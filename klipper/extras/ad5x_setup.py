@@ -134,6 +134,17 @@ class AD5XSetup:
         self.max_total_adjust = config.getfloat('max_total_adjust', 1.,
                                                 above=0.)
         self.user_timeout = config.getfloat('user_timeout', 900., above=0.)
+        # Nozzle-into-bed guard while a test patch prints: the bed weighing
+        # board (ad5x_weight's background reading, at its monitor_rate)
+        # over patch_guard_force grams above its baseline for
+        # patch_guard_samples readings in a row stops the step (0: off).
+        # 600 g is the nozzle-guard plugin's "low" limit: the patch is
+        # squashed on purpose while the offset is tuned, and a nozzle
+        # driven into the bed pushes far harder.
+        self.guard_force = config.getfloat('patch_guard_force', 600.,
+                                           minval=0.)
+        self.guard_samples = config.getint('patch_guard_samples', 3,
+                                           minval=1, maxval=20)
         # Files
         self.tuning_file = config.get(
             'tuning_file', '/home/klipper/printer_data/config/ad5x-tuning.cfg')
@@ -171,6 +182,11 @@ class AD5XSetup:
         self.z_start = 0.
         self.z_saved = None
         self.z_patched = False      # a test patch started printing
+        self.guard_on = False       # patch guard watching
+        self.guard_started = False  # it started the weight monitor
+        self.guard_count = 0
+        self.guard_peak = 0.
+        self.guard_hit = None       # the step's message after a hit
         self.gcode.register_command('SETUP_WIZARD_STEP',
                                     self.cmd_SETUP_WIZARD_STEP,
                                     desc=self.cmd_SETUP_WIZARD_STEP_help)
@@ -182,6 +198,8 @@ class AD5XSetup:
         webhooks = self.printer.lookup_object('webhooks')
         webhooks.register_endpoint("ad5x_setup/control", self._handle_control)
         self.printer.register_event_handler("klippy:ready", self._handle_ready)
+        self.printer.register_event_handler("ad5x_weight:sample",
+                                            self._guard_sample)
     # Status object (cached values only)
     def get_status(self, eventtime):
         progress = self.progress
@@ -480,6 +498,7 @@ class AD5XSetup:
         self.step = step
         self.state = "running"
         self.abort_requested = False
+        self.guard_hit = None
         self.progress = 0.
         self.progress_fn = None
         self.action_fn = None
@@ -507,12 +526,12 @@ class AD5XSetup:
             self.state = "aborted"
             self._set("Aborted")
         except self.printer.command_error as e:
-            if self.abort_requested:
+            if self.abort_requested and not self.guard_hit:
                 self.state = "aborted"
                 self._set("Aborted")
             else:
                 self.state = "failed"
-                self._set(str(e))
+                self._set(self.guard_hit or str(e))
         except Exception as e:
             logging.exception("ad5x_setup: step %s", step)
             self.state = "failed"
@@ -535,6 +554,7 @@ class AD5XSetup:
             finally:
                 self._restore_heaters()
                 self.abort_requested = False
+                self.guard_hit = None
                 self.inline = False
     # Abort
     def _abort(self):
@@ -599,6 +619,8 @@ class AD5XSetup:
             self.gcode.run_script(script)
     def _check(self):
         if self.abort_requested:
+            if self.guard_hit:
+                raise self.printer.command_error(self.guard_hit)
             raise SetupAborted()
         if self.printer.is_shutdown():
             raise self.printer.command_error("Klipper shut down")
@@ -866,6 +888,13 @@ class AD5XSetup:
             self._gcode("G90\n_SET_GCODE_OFFSET Z=0\nG1 Z5 F800\nG1 X60 Y-3 F30000\n"
                         "WEIGHT_TARE\nPROBE")
             self._scrub()
+            # Home Z again before the mesh: the scrub runs below contact,
+            # and a Z slip there would end up in the saved mesh (the next
+            # homed print then starts below the bed). G28 Z only lowers
+            # the bed to its switch, away from the nozzle (_HOME_ZXY)
+            self._act("homing")
+            self._set("Homing Z", .34)
+            self._gcode("G28 Z\nG90\nG1 Z5 F800")
             self._act("probing")
             self._set("Probing the bed", .35)
             self._gcode("BED_MESH_CALIBRATE PROFILE=default")
@@ -1152,7 +1181,10 @@ class AD5XSetup:
                     "No filament in the toolhead: load a slot first")
         nozzle, bed = self._plan(params, ifs, chan)
         if empty:
-            # The IFS step leaves the head empty: load the slot it cut out
+            # The IFS step leaves the head empty: load the slot it cut out.
+            # IFS_LOAD refuses an unhomed printer: home first (an abort's
+            # M84 or the idle timeout unhomes it between steps)
+            self._home()
             self._act("loading", chan)
             self._set("Loading slot %d" % (chan,), .02)
             self._gcode("IFS_LOAD SLOT=%d" % (chan,))
@@ -1185,9 +1217,16 @@ class AD5XSetup:
                       "flatten. Gaps or lifted edges: Closer. Squashed, "
                       "torn lines: Away" % (index + 1,), .5)
             self.z_patched = True
-            for line in self._patch_gcode(index):
-                self._apply_z_deltas()
-                self._gcode(line)
+            self._guard_start()
+            try:
+                for line in self._patch_gcode(index):
+                    self._apply_z_deltas()
+                    self._gcode(line)
+                if self.guard_on:
+                    # The last lines are still queued: watched until done
+                    self._gcode("M400")
+            finally:
+                self._guard_stop()
             self._act("waiting")
             self._set("Check the patch: adjust and print another, or accept",
                       .9)
@@ -1215,6 +1254,65 @@ class AD5XSetup:
         self._result("zoffset", "Z offset %.3f mm" % (
             saved if saved is not None else self._zoffset(),))
         self._clear_bed()
+    # Patch guard: the nozzle pressing into the bed (after a Z slip, a bad
+    # mesh) stops the step as an abort does. ad5x_weight is Kiln's own
+    # module (plugin API 1.10 reading); the nozzle-guard plugin only arms
+    # in a print, which the wizard's PRINT_START is not.
+    def _guard_start(self):
+        self.guard_on = self.guard_started = False
+        self.guard_count, self.guard_peak = 0, 0.
+        weight = self.printer.lookup_object('ad5x_weight', None)
+        if (not self.guard_force or weight is None
+                or not hasattr(weight, 'monitor_start')):
+            return
+        st = weight.get_status(self.reactor.monotonic())
+        if not st.get('connected'):
+            logging.info("ad5x_setup: patch guard off: no bed weighing board")
+            return
+        # The prime line may still be printing: the baseline starts from a
+        # still nozzle
+        self._gcode("M400")
+        if not st.get('monitor'):
+            weight.monitor_start()
+            self.guard_started = True
+        weight.monitor_rebase()
+        self.guard_on = True
+        logging.info("ad5x_setup: patch guard on, limit %.0f g, %d readings",
+                     self.guard_force, self.guard_samples)
+    def _guard_stop(self):
+        if self.guard_on:
+            logging.info("ad5x_setup: patch guard: largest push %.0f g "
+                         "(limit %.0f g)", self.guard_peak, self.guard_force)
+        self.guard_on = False
+        if self.guard_started:
+            self.guard_started = False
+            weight = self.printer.lookup_object('ad5x_weight', None)
+            if weight is not None:
+                weight.monitor_stop()
+    def _guard_sample(self, eventtime, raw, force):
+        if not self.guard_on:
+            return
+        self.guard_peak = max(self.guard_peak, abs(force))
+        if abs(force) < self.guard_force:
+            self.guard_count = 0
+            return
+        self.guard_count += 1
+        if self.guard_count < self.guard_samples:
+            return
+        self.guard_on = False
+        self.guard_hit = ("The nozzle pressed into the bed: stopped. Re-run "
+                          "the Bed mesh step, then the Z offset step")
+        logging.warning("ad5x_setup: patch guard: push of %.0f g (limit %.0f"
+                        " g), %d readings: stopping the step", force,
+                        self.guard_force, self.guard_samples)
+        self.gcode.respond_raw("!! Z offset test patch: the bed felt %.0f g "
+                               "(limit %.0f g). %s" % (
+                                   abs(force), self.guard_force,
+                                   self.guard_hit))
+        # As ACTION=abort: heaters off now, the step stops after the
+        # current line (the moves already queued, about 2 s, still run),
+        # then parks, lifted, with the saved Z offset back
+        self._abort()
     def _clear_bed(self):
         """After printing on the bed: wait until the user has taken the test
         print off (ACTION=accept), so the next step doesn't probe or print
@@ -1329,6 +1427,8 @@ class AD5XSetup:
         if est is None:
             raise self.printer.command_error(
                 "The Z offset estimate isn't in this image")
+        # Z_OFFSET_ESTIMATE refuses an unhomed printer
+        self._home()
         self._set("Heating the nozzle for the estimate", .02)
         self._heat_and_wait({'extruder': nozzle}, (0., .05))
         self._set("Estimating the Z offset from the bed load cells", .06)

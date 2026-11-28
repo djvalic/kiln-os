@@ -260,7 +260,10 @@ The steps:
   to 140 (stock's levelling temperatures; the wait can be aborted). Clean
   the nozzle as a print's Z check does: tare, probe at X60 Y-3, scrub
   along the front edge 0.3 then 0.1 mm above that (plastic on the tip
-  makes the probe's samples exceed `samples_tolerance`). Run
+  makes the probe's samples exceed `samples_tolerance`). Home Z again
+  (`G28 Z`, then Z5): the scrub runs just below contact, and a Z slip
+  there would otherwise be saved in the mesh (the next homed print then
+  starts below the bed; `_CHECK_Z_APPLY` stops such a start). Run
   `BED_MESH_CALIBRATE PROFILE=default`, our wrapper: tare, mesh, then a
   centre probe that saves `ad5x_center_z`. The nozzle goes off. The bed
   goes off too unless `KEEP_BED=1`; send that when the Z offset step
@@ -316,6 +319,14 @@ The steps:
   it and clears the IFS error, and running the step again (Retry) tunes
   from the start.
 - **zoffset** `[MATERIAL=PLA] [EXTRUDER=] [BED=] [HEAD=KEEP]`:
+  - Homes by itself when the printer isn't homed, before `IFS_LOAD`
+    (empty toolhead) and before `Z_OFFSET_ESTIMATE` (`ESTIMATE=1`); both
+    refuse an unhomed printer ("home the printer first"), which the
+    screen had no way round but Skip. An abort (`M84 X Y E`) or the idle
+    timeout (30 min, steppers off) unhomes it between steps. The other
+    steps that move (pid, mesh, shaper, filament and IFS when they
+    unload, purge box) home the same way; `PRINT_START` and
+    `BED_SOAK_CALIBRATE` home themselves.
   - The toolhead is read with the IFS module's sensor, the one
     `IFS_FIND_HEAD_SLOT` uses (the `adc_filament_sensor` only without
     it); no reading: printed with what is there.
@@ -340,6 +351,10 @@ The steps:
     the centre Z check only (no new mesh), then the prime line at the
     saved start offset. The
     patch starts from the same first-layer reference as a print's centre.
+    A bed centre more than 0.5 mm above the saved mesh stops the start
+    (`_CHECK_Z_APPLY` `max_rise`): the step is `failed` with that
+    message before any patch line, heaters off, `zoffset` restored. Run
+    the Bed mesh step again.
   - Starts fresh every run at `patch_start_z` (0.1 mm, a little high),
     not at the saved offset: that may be stock's or zMod's, carried over
     at install and never printed with here, and too low scrapes the bed.
@@ -349,6 +364,25 @@ The steps:
     by line, with a prime line in front. Layer height is nozzle/2 within
     0.2–0.3 mm, line width 1.125 x nozzle, speed 30 mm/s. Afterwards the
     nozzle goes up 10 mm and parks behind the patch.
+  - Patch guard: while each patch prints (from a still nozzle, `M400`,
+    until its last move is done) the bed weighing board is read in the
+    background (`ad5x_weight`'s reading, plugin API 1.10, at its
+    `monitor_rate`, 5 a second). A push over `patch_guard_force` (600 g,
+    the nozzle-guard plugin's `low` limit) above the reading's baseline
+    for `patch_guard_samples` (3) readings in a row stops the step as
+    `ACTION=abort` does: heaters off at once, no more patch lines (the
+    moves already queued, about 2 s, still run), then `_PARK_END`,
+    `M84 X Y E` and the saved Z offset back. The step is `failed` with
+    the message "The nozzle pressed into the bed: stopped. Re-run the Bed
+    mesh step, then the Z offset step", prompt `clear_bed`; the console
+    gets the force. Not watched during `PRINT_START` (homing, probing,
+    the prime line press on purpose) nor while the step waits for an
+    answer (a hand on the bed). The largest push of each patch is in
+    klippy.log (`patch guard: largest push`). Without a weighing board,
+    or with `patch_guard_force: 0`, the patch prints unwatched. This is
+    the wizard's own watch: the nozzle-guard plugin only arms in a
+    print, which the step's `PRINT_START` is not, and it may be off or
+    not loaded.
   - Later patches go 40 mm left, right, front and back of the centre.
   - On accept: `SET_GCODE_OFFSET Z=<live offset>`, then `PRINT_END`.
     ad5x.cfg's wrapper saves `zoffset` into variables.cfg, minus any
@@ -477,6 +511,10 @@ Klipper starts.
     wait;
   - Z offset adjust from G-code and from the API, an extra patch, accept,
     the `clear_bed` prompt and abort;
+  - the patch guard: a push into the bed stops the step (heaters off,
+    no more patch lines, zoffset back), light pushes don't; homing by
+    itself before `IFS_LOAD`, `Z_OFFSET_ESTIMATE` and in the other
+    moving steps;
   - the filament step (materials, `HEAD=`, the slot found), the IFS and
     Z offset steps with an unknown slot in the toolhead, the patch
     temperatures from the slot's material, the status fields;
@@ -514,7 +552,10 @@ Klipper starts.
   - line width, height and placement (centre and ±40 mm);
   - first-layer quality against the offset;
   - baby-steps show up about 2 s later;
-  - accept saves `zoffset` and the next print uses it.
+  - accept saves `zoffset` and the next print uses it;
+  - patch guard: the largest push of normal patches (klippy.log
+    `patch guard: largest push`), also squashed ones, stays well under
+    600 g; a nozzle set too low (Closer several times) stops the step.
 - finish: the SAVE_CONFIG restart; `ad5x-tuning.cfg` is loaded (PID
   values in `printer.configfile.settings`); results show after
   reconnecting.

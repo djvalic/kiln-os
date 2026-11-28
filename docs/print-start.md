@@ -59,7 +59,11 @@ PRINT_START BED=[bed_temperature_initial_layer_single] EXTRUDER=[nozzle_temperat
    the saved one (`zoffset` in `variables.cfg`, written by every
    `SET_GCODE_OFFSET Z=`/`Z_ADJUST=`; seeded at first start from `unit.cfg`
    `z_offset` = stock `zProbeOffset`), as stock sends its tuned offset at
-   print start; the measured drift is reported, not applied.
+   print start; the measured drift is reported, not applied. A centre
+   more than 0.5 mm above the saved one (`_CHECK_Z_APPLY` `max_rise`;
+   the saved mesh is too low, e.g. saved after a Z slip) stops the start
+   with "bed centre is N mm above the saved mesh": re-run the bed mesh.
+   Normal drift is about 0.1 mm.
 6. `Z50`, back to print temperatures, wait ("Heating to print temperature").
 7. With `TOOL` ("Loading first colour"): load the first tool's channel
    (through the tool map) with `IFS_SWAP` (from an empty toolhead that is

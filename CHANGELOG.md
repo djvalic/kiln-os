@@ -11,6 +11,29 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.0.1-rc6 (2026-11-28)
+
+- **The setup wizard can no longer print the Z offset test patch into the
+  bed.** In the Bed mesh step the nozzle is cleaned on the bed's front
+  edge just below touching; if Z slipped there, the saved bed mesh was
+  lower than the bed, and the Z offset step's test patch (or the next
+  print) went into the bed. The Bed mesh step now homes Z again after the
+  cleaning, before it measures. And a print start now stops when the bed
+  centre is more than 0.5 mm above the saved mesh, saying so. If you see
+  that error, run the bed mesh again (the wizard's Bed mesh step, or
+  `G28` then `BED_MESH_CALIBRATE`).
+- **The setup wizard stops the Z offset test patch when the nozzle presses
+  into the bed.** The bed's weighing board is watched while each patch
+  prints; a push of more than 600 g for three readings in a row turns
+  the heaters off, stops the patch, lifts and parks the nozzle and puts
+  the old Z offset back. The screen then says: "The nozzle pressed into
+  the bed: stopped. Re-run the Bed mesh step, then the Z offset step".
+  This works whether the nozzle-hit guard is on or not.
+- **The setup wizard homes by itself** instead of stopping with "home
+  the printer first" in the Z offset step (when it loads the filament,
+  or with the load cell estimate). Without a network connection there was
+  no way to home from the wizard except skipping the step.
+
 ## v1.0.1-rc5 (2026-11-27)
 
 - **The IFS status light is off while the printer is idle** and comes back

@@ -69,7 +69,9 @@ developer's printer). Klipper's `Z=` is absolute, so this replaces the drift off
 step 5 a few seconds after it was set (both appear in the stock app's
 log in the sandbox, drift first). On stock the drift therefore has no
 effect on the print; `_CHECK_Z_APPLY` does the same unless
-`apply_drift` is set.
+`apply_drift` is set. Unlike stock, a drift above `max_rise` (0.5 mm)
+that is not applied stops the start: the bed is that much higher than
+the mesh says and the first layer would go into it.
 
 ## Open stack
 
