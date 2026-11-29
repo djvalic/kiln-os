@@ -2704,6 +2704,13 @@ class IFS:
             return
         tool = gcmd.get_int('TOOL', minval=TOOLS[0], maxval=TOOLS[-1])
         slot = gcmd.get_int('SLOT', minval=CHANNELS[0], maxval=CHANNELS[-1])
+        if slot == CHANNELS[tool]:
+            # A tool's own slot is the reset map, as a print's end leaves
+            # it: no filament check. HelixScreen maps T0-T3 back to slots
+            # 1-4 when a print ends, empty slots included (issue #104).
+            self.tool_map[tool] = slot
+            gcmd.respond_info("IFS: T%d -> slot %d" % (tool, slot))
+            return
         if 'silk_state' not in self.last_status:
             raise gcmd.error("IFS_MAP_TOOL: no IFS reading yet, can't check "
                              "slot %d for filament" % (slot,))

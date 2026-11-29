@@ -134,7 +134,15 @@ class NozzleGuard:
             self.suspended = reason
             self.count = 0
             return
-        self.suspended = None
+        if self.suspended is not None:
+            # Watching again: take the baseline from the next reading. The
+            # one taken when the pause started can hold the push that
+            # tripped it (the head was still on the part), and the baseline
+            # only follows slow drift, so it would stay that far off
+            self.suspended = None
+            self.weight.monitor_rebase()
+            self.count = 0
+            return
         self.history.append((round(now, 2), raw, round(force, 1)))
         self.print_peak = max(self.print_peak, abs(force))
         if abs(force) < self.threshold:

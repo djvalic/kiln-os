@@ -11,6 +11,42 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.0.1-rc7 (2026-11-29)
+
+- **No more red "IFS_MAP_TOOL: slot N has no filament" errors after every
+  print** (issue #104). When a print ends, HelixScreen maps the tools back to
+  their own slots (T0 to slot 1 and so on), and Kiln refused that for empty
+  slots. A tool to its own slot is the normal map, so it is now always
+  accepted; mapping a tool to another, empty slot is still refused.
+- **Time remaining works again for OrcaSlicer files** (issue #106). Moonraker
+  read the slicer's estimate from the first "estimated printing time" text
+  in the file, and OrcaSlicer's settings can hold those words as a template
+  earlier on, so the estimate came out as 0 and HelixScreen and Fluidd had
+  to guess. Moonraker patch 0011 reads only the line of its own.
+- **The board fan no longer runs for half a minute after any command on an
+  idle printer** (issue #105). It treated Klipper's "busy" state, which any
+  G-code command sets (a plain `G4` too), as a print. It now stays on while
+  motors are on, a heater has a target or a print job runs, as intended.
+- **Large G-code uploads over Wi-Fi no longer drop the connection.** With
+  the RTL8821CU Wi-Fi adapter, a big download to the printer (a G-code
+  file over 20 MB, or an scp copy) could kill Wi-Fi 10 to 15 seconds in,
+  and only a restart brought it back. The Wi-Fi driver now keeps and
+  reuses its receive buffers, so a long fast transfer can't leave it
+  unable to receive.
+- **`SET_NOZZLE_SIZE` and `Z_OFFSET_ESTIMATE` no longer stop Klipper when
+  used during a print.** They are meant to refuse during a print ("The
+  nozzle size can't change during a print", "Not during a print"), but
+  while a print was running or paused the check itself failed, and Klipper
+  shut down with "Internal error on command", ending the print. They now
+  refuse with their message and the print goes on.
+- **Nozzle guard: no second pause right after RESUME.** When the guard
+  paused a print, it measured the bed's new zero right away, while the
+  nozzle could still be pressing on the part. That zero only follows slow
+  drift, so after RESUME the bed read about as far off as the push was,
+  and the guard paused the print again and again. It now measures the new
+  zero when it starts watching again after the resume. Nozzle guard plugin
+  1.0.1.
+
 ## v1.0.1-rc6 (2026-11-28)
 
 - **The setup wizard can no longer print the Z offset test patch into the

@@ -142,7 +142,10 @@ class AD5XZEstimate:
             raise gcmd.error("Z_OFFSET_ESTIMATE needs [ad5x_weight] "
                              "and [probe]")
         ps = self.printer.lookup_object('print_stats', None)
-        if ps is not None and ps.get_status(None)['state'] in (
+        # print_stats works out its durations from the time it is given
+        # while printing (None would fail there and shut Klipper down)
+        if ps is not None and ps.get_status(
+                self.reactor.monotonic())['state'] in (
                 'printing', 'paused'):
             raise gcmd.error("Not during a print")
         now = self.reactor.monotonic()

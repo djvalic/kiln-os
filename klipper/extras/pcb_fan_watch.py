@@ -24,7 +24,7 @@ class PCBFanWatch:
                                             self.handle_connect)
         self.printer.register_event_handler("klippy:ready",
                                             self.handle_ready)
-        self.fan = self.stepper_enable = self.idle_obj = None
+        self.fan = self.stepper_enable = self.print_stats = None
         self.heaters = []
         self.idle_start = None
     def handle_connect(self):
@@ -32,7 +32,7 @@ class PCBFanWatch:
         # get_status live on that inner object.
         self.fan = self.printer.lookup_object('fan_generic ' + self.fan_name).fan
         self.stepper_enable = self.printer.lookup_object('stepper_enable')
-        self.idle_obj = self.printer.lookup_object('idle_timeout')
+        self.print_stats = self.printer.lookup_object('print_stats', None)
         pheaters = self.printer.lookup_object('heaters')
         self.heaters = [pheaters.lookup_heater(n) for n in self.heater_names]
     def handle_ready(self):
@@ -43,7 +43,12 @@ class PCBFanWatch:
         motors = any(se.lookup_enable(n).is_motor_enabled()
                      for n in se.get_steppers())
         heat = any(h.get_temp(eventtime)[1] > 0 for h in self.heaters)
-        printing = self.idle_obj.get_status(eventtime)['state'] == "Printing"
+        # A print job running. Not idle_timeout's "Printing": that is set by
+        # any G-code command, a bare G4 included (issue #105); real work
+        # outside a print has the motors on or a heater target anyway.
+        printing = (self.print_stats is not None and
+                    self.print_stats.get_status(eventtime)['state']
+                    == "printing")
         return motors or heat or printing
     def callback(self, eventtime):
         if self.printer.is_shutdown():

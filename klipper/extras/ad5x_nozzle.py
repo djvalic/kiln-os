@@ -85,7 +85,10 @@ class AD5XNozzle:
                 ", ".join("%g" % s for s in SIZES),))
         size = match[0]
         ps = self.printer.lookup_object('print_stats', None)
-        if ps is not None and ps.get_status(None).get('state') in (
+        # print_stats works out its durations from the time it is given
+        # while printing (None would fail there and shut Klipper down)
+        now = self.printer.get_reactor().monotonic()
+        if ps is not None and ps.get_status(now).get('state') in (
                 'printing', 'paused'):
             raise gcmd.error("The nozzle size can't change during a print")
         try:

@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 12:00:00 +0000
+Subject: [PATCH] file_manager: OrcaSlicer's time estimate from its own line
+
+The slicer time estimate of an OrcaSlicer file came out as 0, so
+HelixScreen and Fluidd had no "time remaining" from the slicer (Kiln
+issue #106). PrusaSlicer.parse_estimated_time() takes the first match
+of "; estimated printing time" anywhere in the file's config text, and
+OrcaSlicer's config block can hold those words inside another setting
+earlier in the file, as a template:
+
+  ; file_start_gcode = ; estimated printing time (normal mode) = {print_time_day}d ...
+  ; estimated printing time (normal mode) = 54m 26s
+
+The first line has no numbers, so the estimate was 0. The search now
+takes only a line that starts with "; estimated printing time".
+---
+ moonraker/components/file_manager/metadata.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/moonraker/components/file_manager/metadata.py b/moonraker/components/file_manager/metadata.py
+index 3c9df42..e2751c6 100644
+--- a/moonraker/components/file_manager/metadata.py
++++ b/moonraker/components/file_manager/metadata.py
+@@ -586,8 +586,11 @@ class PrusaSlicer(BaseSlicer):
+         )
+ 
+     def parse_estimated_time(self) -> Optional[float]:
++        # Only a line of its own: OrcaSlicer's config block can hold the
++        # same words inside another setting, earlier in the file
++        # ("; file_start_gcode = ; estimated printing time ... {print_time_day}d")
+         time_match = re.search(
+-            r';\sestimated\sprinting\stime.*', self.config_data
++            r'^;\sestimated\sprinting\stime.*', self.config_data, re.M
+         )
+         if not time_match:
+             return None
+-- 
+2.56.1
+

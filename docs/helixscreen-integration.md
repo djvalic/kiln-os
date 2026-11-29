@@ -60,7 +60,7 @@ of the real configs. Not run against HelixScreen itself.
 | `IFS_UNLOAD [SLOT=n] [TEMP=]` | Cut, unload, pull back 70 mm, `F39`; `SLOT` defaults to `ifs_loaded`; refused if it names a lane other than the loaded one, and while `printer.ifs.tube_blocked` (a strand left in the tube) |
 | `IFS_EJECT SLOT=n` | Idle lane: `F24`, `F11 L1000 S1200` (until the IFS is ready), `F39`, no heat, no toolhead moves. Loaded lane: `IFS_UNLOAD` first. Refused when the toolhead holds filament of an unknown lane |
 | `T0`-`T3` | `IFS_SWAP CHANNEL={tool_map[n]}`; `PRINT_START TOOL=` goes through the map too |
-| `IFS_MAP_TOOL TOOL= SLOT=` / `RESET=1` | As `FX`: refused without a reading or for a lane without filament |
+| `IFS_MAP_TOOL TOOL= SLOT=` / `RESET=1` | As `FX`: refused without a reading or for a lane without filament, except a tool to its own slot (T0 to 1 ... T3 to 4, the reset map; issue #104) |
 | `IFS_SET_MATERIAL SLOT= TYPE= COLOR= [TEMP=] [SPOOL_ID=] [VENDOR=] [NAME=] [FILAMENT_ID=] [BED_TEMP=]` | As `FX`: absent = keep, empty = clear, bare or `#` hex, `RGB` or `RRGGBB`. The spool's details (not `FX`'s; plugin API 1.12, issue #101) go into `lane_data` through kiln_lanes. `IFS_SET_COLOR CHANNEL= COLOR=` kept (slicer start G-code) |
 | `IFS_STOP` | `F112`; during a background pre-feed it ends the pre-feed (F15) |
 | `IFS_RESET_DRIVER` | `F15` (= `IFS_RESET`), clears `error` |
@@ -201,7 +201,8 @@ zMod semantics of those commands (`ZA`):
 - `IFS_SET_MATERIAL SLOT= TYPE= COLOR=` (`ifs_materials.py:261`): absent = keep,
   empty = clear; stores in `Adventurer5M.json` when present, else its own file.
 - `IFS_MAP_TOOL TOOL= SLOT=` / `RESET=1` (`ifs.py:247`): per-print map, refused
-  for an empty lane, cleared at print end.
+  for an empty lane (a tool to its own slot is always accepted: that is the
+  reset map), cleared at print end.
 - `IFS_STOP` (stop feeding), `IFS_RESET_DRIVER` (F15) (`ifs.py:263-282`).
 
 ### 1c. Files
