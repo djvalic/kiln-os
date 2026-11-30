@@ -424,6 +424,17 @@ therefore survive the next print. `LOAD_CELL_TARE` is a macro that runs
 `firmware_managed` strategy stays (the model is AD5X): accept sends
 `SET_GCODE_OFFSET Z=`, which the wrapper saves.
 
+The Z calibration panel's "total jog" starts at `G1 Z0.1` after `G28`. On
+stock that is near the bed; on Kiln, Z=0 after `G28` is the max-endstop
+zero, about 2 mm above the bed (the print start finds the bed with the
+probe and the mesh), so the panel measures the whole gap (e.g. -1.7 mm),
+not a correction, and that offset on top of the mesh puts the nozzle into
+the bed at the next print. The wrapper refuses a Z offset outside
+`min_z`..`max_z` (-1.0 to 1.0 mm), so such an accept fails with "Failed to
+set Z-offset" and nothing is saved. Use the setup wizard's Z offset step
+(Settings > Printer > Run Setup Wizard), or baby-steps during a print, until
+the panel measures from the bed.
+
 Before this (kept for the record): no provider matched, every offset
 HelixScreen set was live only and lost at the next print while the UI
 said it was saved, and the generic `probe_calibrate` strategy would have
