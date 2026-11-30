@@ -317,7 +317,8 @@ class AD5XSetup:
         return sv.allVariables if sv is not None else {}
     def _saved_zoffset(self):
         z = self._variables().get('zoffset')
-        if isinstance(z, dict) and isinstance(z.get('z'), (int, float)):
+        if (isinstance(z, dict) and isinstance(z.get('z'), (int, float))
+                and math.isfinite(z['z'])):
             return float(z['z'])
         return None
     def _set(self, message=None, progress=None):
@@ -453,12 +454,15 @@ class AD5XSetup:
             if action == 'accept':
                 self.z_accept = True
                 return "AD5X setup: %s accepted" % (self.step,)
-            if delta is None or abs(delta) > self.max_adjust:
+            # (NaN passes both range checks: every comparison is false)
+            if (delta is None or not math.isfinite(delta)
+                    or abs(delta) > self.max_adjust):
                 raise self._refuse("bad_parameter", "SETUP_WIZARD_STEP: "
                                    "DELTA= must be between -%g and %g" % (
                                        self.max_adjust, self.max_adjust))
             total = self._zoffset() + sum(self.z_deltas) + delta - self.z_start
-            if abs(total) > self.max_total_adjust + 1e-9:
+            if (not math.isfinite(total)
+                    or abs(total) > self.max_total_adjust + 1e-9):
                 raise self._refuse("bad_parameter", "SETUP_WIZARD_STEP: Z "
                                    "offset would move more than %g mm from "
                                    "where it started"

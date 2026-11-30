@@ -44,6 +44,7 @@ class NozzleGuard:
         self.print_peak = 0.
         self.trips = 0
         self.last_trip = None
+        self.pausing = False    # a trip's PAUSE not run yet
         self.history = collections.deque(maxlen=30)
         self.printer.register_event_handler("klippy:connect",
                                             self._handle_connect)
@@ -90,6 +91,11 @@ class NozzleGuard:
             return "homing"
         if self.pause_resume is not None and self.pause_resume.is_paused:
             return "paused"
+        if self.pausing:
+            # The trip's PAUSE waits for the G-code lock behind the print's
+            # queued moves (seconds): the push still on the bed is the same
+            # hit, not another one
+            return "pausing"
         if self.ifs is not None and getattr(self.ifs, 'busy', False):
             return "colour change"
         if now < self.settle_until:
@@ -97,6 +103,7 @@ class NozzleGuard:
         return None
     def _arm(self):
         self.armed = True
+        self.pausing = False
         self.count = 0
         self.print_peak = 0.
         self.suspended = None
@@ -166,19 +173,24 @@ class NozzleGuard:
                         " last readings (time, raw, g): %s", force,
                         self.threshold, self.last_trip['z'],
                         list(self.history))
+        self.pausing = True
         msg = ("Nozzle hit detected: the bed felt %.0f g (limit %.0f g)%s. "
                "Print paused: check the print and the nozzle, then resume "
                "or cancel." % (abs(force), self.threshold,
                                "" if z is None else " at Z %.2f" % z))
         self.reactor.register_callback(lambda e: self._pause(msg))
     def _pause(self, msg):
-        self.gcode.respond_raw("!! " + msg)
-        if self.pause_resume is not None and not self.pause_resume.is_paused:
-            self.pause_resume.send_pause_command()
-            try:
-                self.gcode.run_script("PAUSE")
-            except Exception:
-                logging.exception("nozzle-guard: PAUSE failed")
+        try:
+            self.gcode.respond_raw("!! " + msg)
+            if (self.pause_resume is not None
+                    and not self.pause_resume.is_paused):
+                self.pause_resume.send_pause_command()
+                try:
+                    self.gcode.run_script("PAUSE")
+                except Exception:
+                    logging.exception("nozzle-guard: PAUSE failed")
+        finally:
+            self.pausing = False
     def get_status(self, eventtime):
         return {'enabled': self.enabled, 'armed': self.armed,
                 'watching': self.armed and self.suspended is None,

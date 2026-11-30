@@ -11,6 +11,91 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.1.0 (2026-11-30)
+
+- **IFS settings can no longer be lost at startup.** Right after Klipper
+  starts, Kiln may save the IFS tool-map mode (after a zMod-compat print
+  that didn't end cleanly) or the slot it found in the toolhead. If a macro
+  or another program saved a variable at the same moment, one of the two
+  saves could be lost. Kiln's own saves now wait for the running command.
+- **IFS commands no longer pause an idle printer.** Running two IFS tuning
+  or find commands one right after the other (the setup wizard's IFS step
+  does: it finds the slot, then tunes) could pause the printer with a
+  filament runout in the middle of the second one. On the IFS with Klipper
+  firmware, `IFS_FEED`, `IFS_RETRACT` and `IFS_PREFEED` could do the same.
+  The toolhead runout check now stays off while these run and comes back
+  2 seconds after the last one ends.
+- **A new-spool pre-feed on the stock IFS firmware is safer.** If the IFS
+  cable came loose while a new spool was being fed in, Klipper shut down.
+  It now logs the failure and reconnects when the IFS answers again.
+  `IFS_STOP` during such a pre-feed now ends it for good: before, the next
+  status check fed the same spool again a few seconds later. A failed
+  pre-feed is not retried until the spool is inserted again (as on the IFS
+  with Klipper firmware), or `IFS_PREFEED CHANNEL=n` feeds it by hand.
+- **IFS with Klipper firmware: a clear error without the toolhead sensor.**
+  Kiln's own config always sets it; a config without `head_sensor` under
+  `[ifs]` made every load feed to its length limit and fail, several times
+  over. Loads, tool changes and `IFS_FEED` are now refused before anything
+  moves, with a message that says why.
+- **A failed IFS tuning unload cleans up after itself.** When the measured
+  unload of `IFS_TUNE` or `IFS_TUNE_UNLOAD` failed, the part fan, the
+  toolhead runout setting and the saved print state were not put back,
+  and a strand left above the toolhead sensor was not noticed. It now
+  cleans up as a failed `IFS_UNLOAD` does and tells you to pull the strand
+  back with `IFS_FIND_HEAD_SLOT SLOT=n` when needed.
+- **The stock IFS lets go of a lane after a motor fault.** When a motor
+  fault (a stall) stopped `IFS_UNLOAD` or `IFS_FIND_HEAD_SLOT`, Kiln asked
+  the IFS to release the lane before clearing the fault, the IFS refused,
+  and the lane stayed clamped. The fault is now cleared first, so the
+  spool can be pulled out by hand.
+- **Loading from the IFS waits for a nozzle that is still heating.** When
+  the nozzle temperature had been set but the nozzle was still cold (for
+  example the setup wizard's Z offset step started right after heating
+  began), `IFS_LOAD` pushed filament at once and failed with "Extrude
+  below minimum temp". It now waits for the nozzle first.
+- **Cancelling a print right after homing no longer drives the bed into the
+  bottom of the printer** (Discord report #3). The park move after a cancel
+  lowers the bed 10 mm, and right after homing the bed is already at the
+  bottom; the move now stops at the bottom switch. The same limit for
+  zmod-compat's `M600` lift (zmod-compat plugin 1.3.1).
+- **Resuming a print after a power cut now backs off, restores the bed mesh
+  and continues the file.** `RESUME_INTERRUPTED CONFIRM=1` called three
+  helper steps whose names Klipper read as a different, unknown command
+  (a name with a digit right after letters), so the resume went on without
+  the Y backoff and the bed mesh, and the file never continued. The helpers
+  are now `_KILN_RESUME_Y_BACKOFF`, `_KILN_RESUME_MESH` and
+  `_KILN_RESUME_SELECT`.
+- **Power-loss recovery now saves the print's progress during the print.**
+  The save was skipped whenever the printer was in the middle of a G-code
+  line, which during a normal print is nearly always, so after a power cut
+  there was usually no recent state to resume from. It now waits for the end
+  of the current line and saves every 10 seconds while printing (written
+  3 seconds later, once the printer has carried out the moves before it), so
+  a resume prints at most about 13 seconds of moves again.
+- **A damaged power-loss state file no longer stops Klipper from starting.**
+  A `print_resume.json` that wasn't a proper saved state (for example edited
+  by hand, or missing a value) shut Klipper down at start. It is now ignored
+  with a message saying why; `CLEAR_INTERRUPTED` removes it.
+- **A damaged bed heat soak calibration no longer stops the print start.**
+  If the saved calibration had no usable settle time (for example after
+  editing `variables.cfg` by hand), `PRINT_START` failed with an internal
+  error. That temperature now counts as not calibrated: the soak uses
+  3 seconds per degree and the console says to run `BED_SOAK_CALIBRATE`
+  again.
+- **Klipper no longer gets stuck at full CPU if the bed weighing board's
+  link drops.** After a read error on the board's serial port, Klipper kept
+  trying to read it in a tight loop. It now closes the port, says the board
+  is not connected, and opens it again every 10 seconds.
+- **Nozzle guard: one "Nozzle hit detected" per pause.** The pause takes a
+  few seconds to start while the printer finishes its queued moves, and a
+  push still on the bed during that time counted as new hits, each with its
+  own error line. Those readings now belong to the same hit. Nozzle guard
+  plugin 1.0.2.
+- **The Z offset no longer accepts "nan" or "inf".** `SET_GCODE_OFFSET`
+  and the setup wizard's Closer/Away adjustment took a value like `nan`,
+  which slipped past every range check, could not be saved, and left the
+  printer unable to finish its next move. Such values are now refused with
+  a message, and a saved Z offset that isn't a number is ignored.
 ## v1.0.1-rc7 (2026-11-29)
 
 - **No more red "IFS_MAP_TOOL: slot N has no filament" errors after every

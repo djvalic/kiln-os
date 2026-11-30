@@ -649,6 +649,10 @@ class IFS:
         self.tune_message = ""
         self.last_feed = 0.           # mm fed by the last measured feed
         self.mcu_stop_at = None       # MCU: mm moved when the stop fired
+        # _runout_off: operations holding the toolhead runout off now, and
+        # the timer that switches it back on after the last one
+        self.runout_holds = 0
+        self.runout_timer = None
         # Events and commands
         self.printer.register_event_handler("klippy:connect",
                                             self._handle_connect)
@@ -683,8 +687,9 @@ class IFS:
             logging.info("ifs: running in native Klipper MCU mode (feeder: %s, selector: %s)",
                          self.feeder_name, self.selector_name)
             if self.head_sensor is None:
-                logging.warning("ifs: MCU mode without head_sensor: every load "
-                                "feeds the full load_length")
+                logging.warning("ifs: MCU mode without head_sensor: loads "
+                                "are refused (only the toolhead sensor can "
+                                "stop the feeder)")
             self._start_status()
             return
         try:
@@ -1007,10 +1012,15 @@ class IFS:
                         reply = self._request("F21")
                         self.silk = parse_counts(reply, "silk") or self.silk
                         self.stall = parse_counts(reply, "stall") or self.stall
-                    if self.adopt_pending:
-                        self._adopt_loaded()
+                    adopt = self.adopt_pending
                 except IfsError as e:
                     logging.info("ifs: status poll failed: %s", e)
+                    adopt = False
+            if adopt and not self.gcode.get_mutex().test():
+                # Its save under the G-code mutex (_background_save), taken
+                # before self.mutex as a command takes them; a command
+                # running now: the next poll adopts
+                self._background_save(self._adopt_after_poll)
             self._prefeed_inserted(eventtime)
             self._check_refill(eventtime)
         if self.auto_refill and self._in_print():
@@ -1035,6 +1045,15 @@ class IFS:
     def _ready_zmod_restore(self, eventtime):
         if self.zmod_prev is not None and not self._in_print():
             self._zmod_restore()
+    def _background_save(self, func, *args):
+        """Run func (it saves variables) from a timer or callback, not a
+        command: under the G-code mutex, as a command would. SAVE_VARIABLE
+        copies the variables, waits for its file write and reads the file
+        back; a command's SAVE_VARIABLE running in that wait wrote a file
+        without this save, or this one a file without the command's, and
+        one of the two was lost (the Rust port of klippy, stage 7 I0)."""
+        with self.gcode.get_mutex():
+            return func(*args)
     def _watch_print(self, eventtime):
         ps = self.printer.lookup_object('print_stats', None)
         if ps is not None:
@@ -1063,6 +1082,9 @@ class IFS:
             self.tool_map = list(CHANNELS)
         if self.printer.is_shutdown():
             return
+        # Only from the print watch timer and the startup callback
+        self._background_save(self._save_zmod_restore, prev)
+    def _save_zmod_restore(self, prev):
         self._save_variable('ifs_zmod_prev', None)
         self._save_variable('ifs_map_mode', prev)
     def _note_print_state(self, state):
@@ -1142,22 +1164,42 @@ class IFS:
         "Printing" there too, and the first park off the sensor left the
         idle printer paused, under the setup wizard's IFS step as well
         (2026-11-23). Only outside a print: both refuse during one.
-        Switches the toolhead runout off; returns the function that puts
-        it back on, or None if nothing changed."""
+        Raw feeder moves in MCU mode (IFS_FEED, IFS_RETRACT, IFS_PREFEED)
+        too. Switches the toolhead runout off; returns the function that
+        puts it back on, or None if nothing changed (it was off already).
+        One that starts while an earlier one's switch-on is still waiting
+        (RUNOUT_SETTLE_TIME) takes it over: two tuning or find commands
+        back to back (the setup wizard's IFS step: the find, then
+        IFS_TUNE) had the runout back on in the middle of the second, and
+        its park off the sensor paused the idle printer (the Rust port of
+        klippy, stage 7 I3b)."""
         if not self.is_mcu_mode and not always:
             return None
         sensor = self.printer.lookup_object(
             'filament_switch_sensor toolhead', None)
         runout = getattr(sensor, 'runout_helper', None)
-        if runout is None or not runout.sensor_enabled:
+        if runout is None:
             return None
+        if self.runout_timer is not None:
+            # Off since an earlier one: its switch-on is this one's now
+            self.reactor.unregister_timer(self.runout_timer)
+            self.runout_timer = None
+        elif not self.runout_holds and not runout.sensor_enabled:
+            return None
+        self.runout_holds += 1
         runout.sensor_enabled = False
         def restore():
+            self.runout_holds -= 1
+            if self.runout_holds:
+                return
             # Back on once the sensor has polled the empty toolhead and
             # idle_timeout has seen the moves end
             def runout_on(eventtime):
+                self.reactor.unregister_timer(self.runout_timer)
+                self.runout_timer = None
                 runout.sensor_enabled = True
-            self.reactor.register_callback(
+                return self.reactor.NEVER
+            self.runout_timer = self.reactor.register_timer(
                 runout_on, self.reactor.monotonic() + RUNOUT_SETTLE_TIME)
         return restore
     def _prefeed_channels(self, chans):
@@ -1200,8 +1242,23 @@ class IFS:
                                 self._request("F15")
                             except IfsError:
                                 pass
+                            # As in MCU mode: the inserted flag cleared
+                            # (F15 leaves it; only F23 clears it), so the
+                            # next poll doesn't pre-feed it again (IFS_STOP
+                            # ended it for good)
+                            try:
+                                self._clear_inserted(chan)
+                            except IfsError as e2:
+                                logging.info("ifs: pre-feed channel %d: "
+                                             "flag not cleared: %s", chan, e2)
                         break
-                self._query_status()
+                try:
+                    self._query_status()
+                except IfsError as e:
+                    # The link gone (a hang-up during the feed): from the
+                    # status timer this must not stop Klipper
+                    logging.info("ifs: status after the pre-feed failed: %s",
+                                 e)
         finally:
             if restore is not None:
                 restore()
@@ -1424,6 +1481,10 @@ class IFS:
         if not t:
             return None
         return value <= self.head_below or value >= self.head_above
+    def _adopt_after_poll(self):
+        with self.mutex:
+            if self.adopt_pending and not self.busy:
+                self._adopt_loaded()
     def _adopt_loaded(self):
         """First status after startup, with no ifs_loaded saved (a lane
         loaded under zMod leaves it unset, issue #13): when the IFS has a
@@ -1490,7 +1551,21 @@ class IFS:
         # "F112 ok." (issue #72), so only a refusal counts as one.
         self._command("F112")
         return self._wait_ready(self.select_timeout, what)
+    NO_HEAD_MCU = ("on Klipper firmware the IFS can't load without the "
+                   "toolhead sensor (head_sensor in [ifs], set in ifs.cfg): "
+                   "nothing else stops the feeder at the toolhead")
+    def _refuse_no_head_mcu(self, gcmd):
+        """MCU mode without head_sensor: refuse a load before anything
+        moves. Only the toolhead sensor stops the feeder (no stall
+        detection), so every attempt ran to the length limit and failed.
+        ifs.cfg always sets head_sensor on the AD5X; a config without it
+        gets this error instead (the Rust port of klippy, stage 7 I3a)."""
+        if self.is_mcu_mode and self.head_sensor is None:
+            raise gcmd.error("IFS: " + self.NO_HEAD_MCU)
     def _load(self, chan, length, speed):
+        if self.is_mcu_mode and self.head_sensor is None:
+            raise IfsError("load channel %d: %s" % (chan, self.NO_HEAD_MCU),
+                           fault=False)
         if self._head_has_filament():
             # Not stock: loading into a toolhead that still holds filament
             # would end at once (the sensor already reads present) or jam.
@@ -1506,16 +1581,12 @@ class IFS:
                         return self.last_status
                     if not self._feed_until_head(chan, length, speed,
                                                  "load channel %d" % (chan,)):
-                        # Nothing stops the feeder but the length limit: no
-                        # stall detection on the feeder (its TMC2209 has no
-                        # StallGuard set up), so without the toolhead sensor
-                        # the load always runs the full length
+                        # Nothing else stops the feeder: no stall detection
+                        # on it (its TMC2209 has no StallGuard set up), so a
+                        # strand the sensor never sees runs the full length
                         raise IfsError(
                             "load channel %d: no filament at the toolhead after"
-                            " %g mm (length limit%s)" % (
-                                chan, length,
-                                "; no head_sensor to stop it"
-                                if self.head_sensor is None else ""))
+                            " %g mm (length limit)" % (chan, length))
                     return self.last_status
                 except IfsError as e:
                     if attempt >= self.load_retries:
@@ -1773,6 +1844,17 @@ class IFS:
             return
         self._command("F39 C%d" % (chan,))
         self._wait_ready(self.release_timeout, "release channel %d" % (chan,))
+    def _release_after_error(self, chan):
+        """Release a lane after a failed operation (the caller logs a
+        failure). Stock firmware: a fault stays latched until F15, and
+        until then the IFS refuses F39 ("FFS not ready"), so the lane stayed
+        clamped (the Rust port of klippy, stage 7 I3b): F15 first, as the
+        reset after the error would send anyway."""
+        if not self.is_mcu_mode:
+            self._request("F15")
+            self._wait_ready(self.select_timeout,
+                             "release channel %d" % (chan,))
+        self._release(chan)
     def _clear_inserted(self, chan):
         if self.is_mcu_mode:
             self.mcu_inserted &= ~(1 << (chan - 1))
@@ -2094,6 +2176,18 @@ class IFS:
             if op:
                 self._end_operation()
             self.busy = False
+    def _run_runout_off(self, func, *args, **kw):
+        """_run with the toolhead runout off in MCU mode (_runout_off): the
+        feeder's moves are toolhead moves, so idle_timeout says "Printing",
+        and a strand leaving the toolhead sensor (a feed's slip back, a
+        retract, a pre-feed's back off) paused the idle printer (the Rust
+        port of klippy, stage 7 I1/I3a)."""
+        restore = self._runout_off()
+        try:
+            return self._run(func, *args, **kw)
+        finally:
+            if restore is not None:
+                restore()
     def _clear_error(self):
         # A success, IFS_RESET or IFS_RESET_DRIVER: no error, no driver_error
         self.error = None
@@ -2166,6 +2260,17 @@ class IFS:
         temp = gcmd.get_float('TEMP', None, minval=0., maxval=350.)
         if temp is None:
             if target >= heater.min_extrude_temp:
+                # Set (a print, an M104 just before), so no new target. Still
+                # below min_extrude_temp (the setup wizard's Z offset step
+                # started while heating): the first extruder move waits for
+                # it, or it was refused "Extrude below minimum temp" (the
+                # Rust port of klippy, stage 7 S)
+                now = self.reactor.monotonic()
+                if heater.get_status(now)['temperature'] \
+                        < heater.min_extrude_temp:
+                    gcmd.respond_info("IFS: waiting for the nozzle to reach "
+                                      "%.0f" % (target,))
+                    self.heat_wait = target
                 return None
             temps = [self._slot_temp(c) for c in chans if c]
             known = [t for t in temps if t]
@@ -2270,6 +2375,7 @@ class IFS:
     cmd_IFS_FEED_help = "Feed a channel toward the toolhead (raw IFS move)"
     def cmd_IFS_FEED(self, gcmd):
         chan = self._get_channel(gcmd)
+        self._refuse_no_head_mcu(gcmd)
         length = gcmd.get_float('LENGTH', self.load_length, above=0.)
         speed = gcmd.get_float('SPEED', self.load_speed, above=0.)
         def feed():
@@ -2278,7 +2384,7 @@ class IFS:
                 # serial link F10 names the slot)
                 self._select(chan)
             return self._load(chan, length, speed)
-        self._run(feed, op="feed", target=chan)
+        self._run_runout_off(feed, op="feed", target=chan)
     cmd_IFS_RETRACT_help = "Retract a channel and wait for the IFS (raw move)"
     def cmd_IFS_RETRACT(self, gcmd):
         chan = self._get_channel(gcmd)
@@ -2289,7 +2395,7 @@ class IFS:
                 self._select(chan)      # as IFS_FEED
             self._unload_start(chan, length, speed)
             self._wait_ready(self.unload_timeout, "retract channel %d" % chan)
-        self._run(retract, op="retract", target=chan)
+        self._run_runout_off(retract, op="retract", target=chan)
     cmd_IFS_RELEASE_help = "Release a channel's filament path"
     def cmd_IFS_RELEASE(self, gcmd):
         chan = self._get_channel(gcmd)
@@ -2904,7 +3010,8 @@ class IFS:
         if chan == self.channel:
             raise gcmd.error("IFS_PREFEED: channel %d is loaded in the "
                              "toolhead" % (chan,))
-        self._run(self._prefeed_channel, chan, op="prefeed", target=chan)
+        self._run_runout_off(self._prefeed_channel, chan, op="prefeed",
+                             target=chan)
     # Full operations
     def _pre_cut_retract(self, old, new):
         """pre_cut_retract_length: before the cut of OLD (the swap to NEW
@@ -3205,7 +3312,7 @@ class IFS:
         except Exception as err:
             if not self.stop_requested:
                 try:
-                    self._release(chan)
+                    self._release_after_error(chan)
                 except Exception as e:
                     # The unload error is the one the user needs to see
                     logging.warning("ifs: release channel %d after a failed "
@@ -3229,6 +3336,7 @@ class IFS:
     def _tool_change(self, gcmd, new):
         old = self.channel
         self._refuse_blocked(gcmd)
+        self._refuse_no_head_mcu(gcmd)
         # A slot only adopted at startup is loaded again (cut, unload: its
         # check, load, purge): what is in the nozzle may be another slot's
         if new == old and not gcmd.get_int('FORCE', 0) \
@@ -3472,7 +3580,7 @@ class IFS:
                 self.find_result = "error"
             if tried and not self.stop_requested:
                 try:
-                    self._release(tried)
+                    self._release_after_error(tried)
                 except Exception as e:
                     logging.warning("ifs: release channel %d after a failed "
                                     "find: %s", tried, e)
@@ -3761,18 +3869,25 @@ class IFS:
     def _tune_unload(self, chan):
         """A real unload of the loaded lane (cut, pull until the head
         sensor clears, tube pull-back), measured. Returns the mm it took
-        to clear the sensor."""
+        to clear the sensor. A failure runs abort_gcode (fan, sensor and
+        G-code state back) and, with the toolhead clear, blocks the tube,
+        as IFS_UNLOAD's (the Rust port of klippy, stage 7 I3b)."""
         toolhead = self.printer.lookup_object('toolhead')
         self._run_template(self.before_template, OLD=chan, NEW=0)
+        self.swap_open = (chan, 0)
         self._ensure_hot()
+        # The strand moves from the cut on (_unload_left_in_tube)
+        self.unload_strand = chan
         self._run_template(self.cut_template, OLD=chan, NEW=0)
         toolhead.wait_moves()
         # Longer than needed: the sensor ends it
         cleared = self._unload(chan, length=1.5 * max(self.unload_length,
                                                       self._unload_len()))
+        self.unload_strand = 0
         self._set_channel(0)
         self._release(chan)
         self._run_template(self.after_template, OLD=chan, NEW=0)
+        self.swap_open = None
         return cleared
     def _tune_tube(self, chan, other, speed):
         """Shortest pull-back after the head sensor clears that still lets

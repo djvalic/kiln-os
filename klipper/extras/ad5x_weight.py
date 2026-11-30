@@ -14,6 +14,9 @@ import termios
 BAUDS = {9600: termios.B9600, 19200: termios.B19200, 57600: termios.B57600,
          115200: termios.B115200}
 
+# After the link hangs up (EIO, end of file), try to open it again this often
+RECONNECT_TIME = 10.
+
 class WeightError(Exception):
     pass
 
@@ -56,6 +59,8 @@ class AD5XWeight:
         self.mon_errors = self.mon_samples = 0
         self.mon_last_time = None
         self.fd = self.fd_handle = None
+        self.reconnect_timer = None
+        self.reconnect_time = RECONNECT_TIME
         self.rx_buf = b""
         self.rx_event = None
         self.mutex = self.reactor.mutex()
@@ -72,6 +77,7 @@ class AD5XWeight:
                                         desc=getattr(self, "cmd_%s_help" % cmd))
     # Serial link
     def _handle_connect(self):
+        self.reconnect_timer = self.reactor.register_timer(self._reconnect)
         try:
             self._open()
         except OSError as e:
@@ -92,17 +98,56 @@ class AD5XWeight:
         self.fd_handle = self.reactor.register_fd(fd, self._handle_read)
     def _close(self):
         self.monitor_stop()
+        if self.reconnect_timer is not None:
+            self.reactor.update_timer(self.reconnect_timer, self.reactor.NEVER)
+        self._close_fd()
+    def _close_fd(self):
         if self.fd_handle is not None:
             self.reactor.unregister_fd(self.fd_handle)
             self.fd_handle = None
         if self.fd is not None:
-            os.close(self.fd)
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
             self.fd = None
+    def _hangup(self, why):
+        # The fd stays readable after a hang-up: left registered, the
+        # reactor would call _handle_read again at once, forever (klippy at
+        # 100 % CPU). Close it and open the port again every reconnect_time
+        # (a background reading or command meanwhile: "not connected")
+        logging.warning("ad5x_weight: lost %s (%s); trying again every "
+                        "%g s", self.serial_port, why, self.reconnect_time)
+        self._close_fd()
+        if self.reconnect_timer is not None:
+            self.reactor.update_timer(
+                self.reconnect_timer,
+                self.reactor.monotonic() + self.reconnect_time)
+        if self.rx_event is not None:
+            ev, self.rx_event = self.rx_event, None
+            ev.complete(True)
+    def _reconnect(self, eventtime):
+        if self.fd is not None:
+            return self.reactor.NEVER
+        try:
+            self._open()
+        except OSError as e:
+            logging.debug("ad5x_weight: %s: %s", self.serial_port, e)
+            return eventtime + self.reconnect_time
+        logging.info("ad5x_weight: %s open again", self.serial_port)
+        return self.reactor.NEVER
     def _handle_read(self, eventtime):
         try:
-            self.rx_buf += os.read(self.fd, 4096)
-        except OSError:
+            data = os.read(self.fd, 4096)
+        except (BlockingIOError, InterruptedError):
             return
+        except OSError as e:
+            self._hangup(str(e))
+            return
+        if not data:
+            self._hangup("end of file")
+            return
+        self.rx_buf += data
         if self.rx_event is not None:
             ev, self.rx_event = self.rx_event, None
             ev.complete(True)
@@ -126,6 +171,9 @@ class AD5XWeight:
         if timeout is None:
             timeout = self.reply_timeout
         for attempt in range(attempts):
+            if self.fd is None:
+                # Hung up while waiting for the last reply
+                raise WeightError("weighing board not connected")
             try:
                 termios.tcflush(self.fd, termios.TCIFLUSH)
             except termios.error:
@@ -143,7 +191,7 @@ class AD5XWeight:
             while not self._complete():
                 n = len(self.rx_buf)
                 end = self.reactor.monotonic() + timeout
-                while len(self.rx_buf) == n:
+                while len(self.rx_buf) == n and self.fd is not None:
                     if self.reactor.monotonic() >= end:
                         break
                     self.rx_event = self.reactor.completion()

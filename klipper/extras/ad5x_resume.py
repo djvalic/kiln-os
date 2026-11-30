@@ -1,9 +1,16 @@
 # Power-loss recovery: resume a print that a power cut (or a crash) ended
 #
-# While a print from the virtual SD card runs, its state is written every
-# `interval` seconds (only when the file has moved on) to `state_file`,
-# always between two G-code lines so that the file position, the G-code
-# state and the toolhead's position belong together:
+# While a print from the virtual SD card runs, its state is taken every
+# `interval` seconds (only when the file has moved on), always between two
+# G-code lines so that the file position, the G-code state and the
+# toolhead's position belong together: the save takes the G-code lock,
+# which the SD reader holds for a whole line (a move waiting for room in
+# the motion queue too), so it waits for the end of the current line. The
+# state is written to `state_file` WRITE_DELAY seconds later, once the
+# toolhead has carried out the moves queued up to it (Klipper plans moves
+# up to about a second ahead; a state ahead of the nozzle would skip those
+# moves and could set Z a layer above where the nozzle stopped). One write
+# of a few KB every 10 s while printing:
 #   file and byte position, G-code position and offsets, coordinate modes,
 #   speed and flow factors, feed rate, heater targets, part fan, pressure
 #   advance, velocity limits, the bed mesh in use, the toolhead position
@@ -19,7 +26,8 @@
 #   probe into the print), lifted, X and Y homed; the bed mesh, offsets,
 #   limits, pressure advance and IFS state restored; the nozzle heated,
 #   moved above the resume point and lowered; the file continues from the
-#   saved position (moves of up to `interval` seconds are printed again).
+#   saved position (moves of up to `interval` + WRITE_DELAY seconds are
+#   printed again).
 # CLEAR_INTERRUPTED forgets it.
 #
 # [ad5x_resume]
@@ -32,10 +40,72 @@
 # of the GNU GPLv3 license.
 import json
 import logging
+import math
 import os
 import time
 
 FORMAT = 1
+# Seconds between taking the state and writing it: the moves queued before
+# it are carried out by then (toolhead.py keeps about 1 s of moves queued)
+WRITE_DELAY = 3.
+
+
+def check_state(st):
+    """None if st is a state RESUME_INTERRUPTED can use, else why not."""
+    def num(v):
+        return (isinstance(v, (int, float)) and not isinstance(v, bool)
+                and math.isfinite(v))
+
+    def nums(v, n, exact=True):
+        return (isinstance(v, list) and (len(v) == n if exact
+                                         else len(v) >= n)
+                and all(num(x) for x in v[:n]))
+    if not isinstance(st, dict):
+        return "not a JSON object"
+    if st.get('format') != FORMAT:
+        return "format %r, not %d" % (st.get('format'), FORMAT)
+    if not isinstance(st.get('file'), str) or not st['file']:
+        return "no file"
+    p = st.get('position')
+    if not isinstance(p, int) or isinstance(p, bool) or p < 0:
+        return "no file position"
+    for key, n, exact in (('gcode_position', 4, True),
+                          ('homing_origin', 3, False),
+                          ('toolhead_position', 3, True),
+                          ('axis_maximum', 3, False)):
+        if not nums(st.get(key), n, exact):
+            return "no %s" % (key,)
+    for key in ('time', 'speed_factor', 'extrude_factor', 'speed', 'fan'):
+        if not num(st.get(key)):
+            return "no %s" % (key,)
+    for key in ('absolute_coordinates', 'absolute_extrude'):
+        if not isinstance(st.get(key), bool):
+            return "no %s" % (key,)
+    v = st.get('velocity')
+    if not (isinstance(v, list) and len(v) == 4 and nums(v[:3], 3)
+            and (v[3] is None or num(v[3]))):
+        return "no velocity limits"
+    h = st.get('heaters')
+    if not isinstance(h, dict) or not all(num(t) for t in h.values()):
+        return "no heater targets"
+    pa = st.get('pressure_advance')
+    if pa is not None and not (isinstance(pa, list) and len(pa) == 2 and (
+            pa[0] is None or nums(pa, 2))):
+        return "bad pressure_advance"
+    mesh = st.get('mesh')
+    if mesh is not None:
+        pts = mesh.get('points') if isinstance(mesh, dict) else None
+        if not (isinstance(mesh, dict) and isinstance(mesh.get('params'), dict)
+                and isinstance(mesh.get('name'), str)
+                and isinstance(pts, list) and pts
+                and all(isinstance(r, list) and r and len(r) == len(pts[0])
+                        and all(num(z) for z in r) for r in pts)):
+            return "bad bed mesh"
+    ifs = st.get('ifs')
+    if ifs is not None and not (isinstance(ifs, dict) and isinstance(
+            ifs.get('channel'), int) and not isinstance(ifs['channel'], bool)):
+        return "bad IFS state"
+    return None
 
 
 class Ad5xResume:
@@ -63,14 +133,24 @@ class Ad5xResume:
                                         desc=desc)
 
     # --- state file ---------------------------------------------------------
-    def _load(self):
+    def _load(self, report=False):
         try:
             with open(self.state_file) as f:
                 st = json.load(f)
-            if st.get('format') == FORMAT and st.get('file'):
-                return st
-        except (OSError, ValueError):
-            pass
+        except OSError:
+            return None
+        except ValueError as e:
+            st, why = None, "not JSON (%s)" % (e,)
+        else:
+            why = check_state(st)
+        if why is None:
+            return st
+        # A file a crash cut short, or one edited by hand: never a shutdown
+        msg = ("Interrupted print: %s can't be resumed: %s. CLEAR_INTERRUPTED "
+               "removes it." % (self.state_file, why))
+        logging.warning("ad5x_resume: %s", msg)
+        if report:
+            self.gcode.respond_info(msg)
         return None
 
     def _write(self, st):
@@ -94,7 +174,7 @@ class Ad5xResume:
 
     # --- recording ----------------------------------------------------------
     def _ready(self):
-        self.saved = self._load()
+        self.saved = self._load(report=True)
         if self.saved is not None:
             self.gcode.respond_info(
                 "Interrupted print: %s at Z %.2f (%s). RESUME_INTERRUPTED "
@@ -111,36 +191,59 @@ class Ad5xResume:
             self._check(eventtime)
         except Exception:
             logging.exception("ad5x_resume")
-        return eventtime + (1. if self.last_state == "printing"
-                            else self.interval)
+        # (_check may have waited for the G-code lock)
+        return self.reactor.monotonic() + (
+            1. if self.last_state == "printing" else self.interval)
 
     def _check(self, eventtime):
         ps = self.printer.lookup_object('print_stats')
         state = ps.get_status(eventtime)['state']
         prev, self.last_state = self.last_state, state
         if state in ("complete", "cancelled") and prev != state:
+            self.to_write = None
             self._remove()
             self.last_pos = None
             return
+        if self.to_write is not None:
+            if state not in ("printing", "paused"):
+                # Ended some other way (error, shutdown): the moves queued
+                # before the taken state may not have run; keep the last
+                # written one
+                self.to_write = None
+            elif eventtime >= self.to_write[0]:
+                self._write(self.to_write[1])
+                self.to_write = None
+                self.saved = None   # this print's file replaces an older one
         if state != "printing":
             return
         vsd = self.printer.lookup_object('virtual_sdcard')
-        if vsd.is_cmd_from_sd() or not vsd.is_active():
-            return      # inside a line (a macro, a wait): try again soon
-        pos = vsd.get_status(eventtime)['file_position']
-        if pos == self.last_pos:
+        if not vsd.is_active():
             return
-        if (self.last_pos is not None and self.saved_at is not None
+        if (self.saved_at is not None
                 and eventtime - self.saved_at < self.interval):
             return
-        st = self.snapshot(eventtime)
+        if vsd.get_status(eventtime)['file_position'] == self.last_pos:
+            return
+        # Between two lines: the SD reader holds the G-code lock for a whole
+        # line, so this waits for the end of the current one (a move waiting
+        # for room in the queue, or a macro, a heater wait)
+        with self.gcode.get_mutex():
+            now = self.reactor.monotonic()
+            if (ps.get_status(now)['state'] != "printing"
+                    or not vsd.is_active() or vsd.is_cmd_from_sd()):
+                return
+            pos = vsd.get_status(now)['file_position']
+            if pos == self.last_pos:
+                return
+            st = self.snapshot(now)
         if st is None:
             return
-        self._write(st)
-        self.saved = None       # this print's file replaces an older one
         self.last_pos = pos
-        self.saved_at = eventtime
+        self.saved_at = now
+        self.to_write = (now + self.write_delay, st)
     saved_at = None
+    to_write = None             # (when, state): taken, not written yet
+    write_delay = WRITE_DELAY
 
     def snapshot(self, eventtime):
         lookup = self.printer.lookup_object
@@ -227,10 +330,10 @@ class Ad5xResume:
             f(tx), f(ty), f(tz)))
         out += ["G90", "G1 Z%s F600" % f(tz + lift)]
         # Back off a pressed Y endstop here (_HOME_ZXY would set Z to 0)
-        out += ["QUERY_ENDSTOPS", "_AD5X_RESUME_Y_BACKOFF", "G28 X", "G28 Y"]
+        out += ["QUERY_ENDSTOPS", "_KILN_RESUME_Y_BACKOFF", "G28 X", "G28 Y"]
         mesh = st.get('mesh')
         if mesh:
-            out.append("_AD5X_RESUME_MESH")
+            out.append("_KILN_RESUME_MESH")
         else:
             out.append("BED_MESH_CLEAR")
         out.append("SET_GCODE_OFFSET X=%s Y=%s Z=%s" % (f(ox), f(oy), f(oz)))
@@ -267,7 +370,7 @@ class Ad5xResume:
                 "G1 F%s" % f(st['speed'] * 60.)]
         rel = os.path.relpath(st['file'], sd_path)
         # (M23 only finds files at the top of the gcodes folder)
-        out += ["_AD5X_RESUME_SELECT FILE=\"%s\"" % (rel,),
+        out += ["_KILN_RESUME_SELECT FILE=\"%s\"" % (rel,),
                 "M26 S%d" % (st['position'],), "M24"]
         return out
 
@@ -311,15 +414,20 @@ class Ad5xResume:
     pending = None
 
     def restore_mesh(self):
-        """_AD5X_RESUME_MESH: the bed mesh of the interrupted print (an
+        """_KILN_RESUME_MESH: the bed mesh of the interrupted print (an
         adaptive mesh isn't a saved profile)."""
         st = self.pending
         mesh = st and st.get('mesh')
         if not mesh:
             return
         from . import bed_mesh
-        zm = bed_mesh.ZMesh(mesh['params'], mesh['name'])
-        zm.build_mesh(mesh['points'])
+        try:
+            zm = bed_mesh.ZMesh(mesh['params'], mesh['name'])
+            zm.build_mesh(mesh['points'])
+        except Exception as e:
+            # Stops the resume script here, before the nozzle goes down
+            raise self.gcode.error("RESUME_INTERRUPTED: can't rebuild the "
+                                   "saved bed mesh: %s" % (e,))
         self.printer.lookup_object('bed_mesh').set_mesh(zm)
 
     def cmd_CLEAR_INTERRUPTED(self, gcmd):
@@ -343,7 +451,7 @@ def load_config(config):
         vsd = obj.printer.lookup_object('virtual_sdcard')
         vsd._reset_file()
         vsd._load_file(gcmd, gcmd.get('FILE'), check_subdirs=True)
-    gcode.register_command("_AD5X_RESUME_SELECT", select)
-    gcode.register_command("_AD5X_RESUME_MESH", mesh)
-    gcode.register_command("_AD5X_RESUME_Y_BACKOFF", backoff)
+    gcode.register_command("_KILN_RESUME_SELECT", select)
+    gcode.register_command("_KILN_RESUME_MESH", mesh)
+    gcode.register_command("_KILN_RESUME_Y_BACKOFF", backoff)
     return obj

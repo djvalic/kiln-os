@@ -68,6 +68,7 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
+import math
 import time
 
 VARIABLE = "ad5x_bed_soak"
@@ -114,23 +115,37 @@ def is_stable(readings, stable, window):
     return len(zs) >= 4 and max(zs) - min(zs) <= stable
 
 
+def _finite(v):
+    """v as a finite float, else None (a calibration edited by hand)."""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
 def soak_seconds(bed, start, calibration, per_degree, max_s):
     """Soak for a print heating the bed from start to bed (see header)."""
     rise = bed - start
     if rise <= HOT:
         return 0., "bed already hot"
     near = None
+    unreadable = []
     for key, cal in (calibration or {}).items():
-        try:
-            t = float(key)
-        except ValueError:
+        t = _finite(key)
+        if t is None:
+            continue
+        settle = _finite(cal.get('settle')) if isinstance(cal, dict) else None
+        frm = _finite(cal.get('from', 20.)) if isinstance(cal, dict) else None
+        if settle is None or settle < 0. or frm is None:
+            # Not calibrated at this temperature
+            unreadable.append(key)
             continue
         if near is None or abs(t - bed) < abs(near[0] - bed):
-            near = (t, cal)
+            near = (t, settle, frm)
     if near is not None:
-        t, cal = near
-        settle = float(cal.get('settle', 0.))
-        cal_rise = max(t - float(cal.get('from', 20.)), 1.)
+        t, settle, frm = near
+        cal_rise = max(t - frm, 1.)
         if bed > t:
             # Hotter: scaled up by the bigger rise, never less than measured
             s = settle * min(max(rise / cal_rise, 1.), 2.)
@@ -138,7 +153,11 @@ def soak_seconds(bed, start, calibration, per_degree, max_s):
             # Not hotter: at most the measured time, less for a smaller rise
             s = settle * min(rise / cal_rise, 1.)
         return min(s, max_s), "calibrated at %d C" % (t,)
-    return min(rise * per_degree, max_s), "%.0f s per degree" % (per_degree,)
+    why = "%.0f s per degree" % (per_degree,)
+    if unreadable:
+        why += "; calibration at %s C has no settle time, BED_SOAK_CALIBRATE" \
+               " again" % (", ".join(str(k) for k in sorted(unreadable)),)
+    return min(rise * per_degree, max_s), why
 
 
 class BedSoak:
