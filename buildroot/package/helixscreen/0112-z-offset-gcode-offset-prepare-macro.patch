@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 30 Nov 2026 21:30:00 -0700
+Subject: [PATCH] z-offset: the manual gcode offset runs _ZOFFSET_CAL_PREPARE
+ before it lowers
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The FIRMWARE_MANAGED calibration (the paper test) homes, moves over the
+plate centre at Z5, lowers to Z0.1 and accepts the jog from there as the
+gcode Z offset. That assumes Z=0 is at the bed once homed. On Kiln OS's
+AD5X, Z=0 after G28 is the max-endstop zero, about 2 mm above the bed
+(the print start finds the bed with the probe and the mesh), so the jog
+was the whole gap: a paper check saved -1.7 mm, and the next print put
+that on top of the mesh and ran into the bed.
+
+Where the printer defines _ZOFFSET_CAL_PREPARE, the panel now sends it
+between the move over the centre and G1 Z0.1. Kiln's clears the live
+offset and loads the saved default mesh, as a print has them before its
+own offset, so Z0.1 is 0.1 mm above the bed and the jog is a correction.
+Without the macro nothing changes.
+
+Tests: the FIRMWARE_MANAGED start sends the macro before G1 Z0.1 when it
+is discovered; PROBE_CALIBRATE ignores it; the existing start scripts
+without it are unchanged.
+---
+ src/ui/calibration/ui_panel_calibration_zoffset.cpp | 15 ++++++++++++++-
+ tests/unit/test_z_offset_calibration_send.cpp       | 19 +++++++++++++++++++
+ 2 files changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/src/ui/calibration/ui_panel_calibration_zoffset.cpp b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
+index c08614e8d8..ff235ecb36 100644
+--- a/src/ui/calibration/ui_panel_calibration_zoffset.cpp
++++ b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
+@@ -53,6 +53,9 @@ static bool s_callbacks_registered = false;
+ /// Default bed temperature for calibration warm-up (°C)
+ static constexpr int kDefaultWarmBedTemp = 45;
+ 
++/// Run before the manual gcode-offset lowering where the printer defines it
++static constexpr const char* kZOffsetCalPrepareMacro = "_ZOFFSET_CAL_PREPARE";
++
+ // CONSTRUCTOR / DESTRUCTOR
+ 
+ ZOffsetCalibrationPanel::~ZOffsetCalibrationPanel() {
+@@ -843,7 +846,17 @@ void ZOffsetCalibrationPanel::begin_probe_sequence() {
+             on_calibration_result(false, lv_tr("Bed size unknown"));
+             return;
+         }
+-        std::string gcode = approach.gcode + "G1 Z0.1 F300";
++        // The accepted offset is the jog from Z0.1, which assumes Z=0 is at the
++        // bed once homed. Firmware whose Z=0 after G28 is elsewhere (Kiln OS on
++        // the AD5X: the max-endstop zero, about 2 mm above the bed, with the bed
++        // found by the probe and the mesh at print start) defines
++        // _ZOFFSET_CAL_PREPARE to put Z=0 where a print has it before the
++        // lowering; without the macro nothing changes.
++        std::string gcode = approach.gcode;
++        if (api_->hardware().has_macro(kZOffsetCalPrepareMacro)) {
++            gcode += std::string(kZOffsetCalPrepareMacro) + "\n";
++        }
++        gcode += "G1 Z0.1 F300";
+ 
+         spdlog::info("[ZOffsetCal] Starting gcode_offset calibration (center={:.1f},{:.1f})",
+                      *approach.nozzle->x, *approach.nozzle->y);
+diff --git a/tests/unit/test_z_offset_calibration_send.cpp b/tests/unit/test_z_offset_calibration_send.cpp
+index 058f12a082..e8d62fa8e3 100644
+--- a/tests/unit/test_z_offset_calibration_send.cpp
++++ b/tests/unit/test_z_offset_calibration_send.cpp
+@@ -508,6 +508,25 @@ TEST_CASE_METHOD(CalibrationSendFixture,
+           centre + "G1 Z0.1 F300");
+ }
+ 
++TEST_CASE_METHOD(CalibrationSendFixture,
++                 "Calibration start: the manual gcode offset runs _ZOFFSET_CAL_PREPARE first",
++                 "[ui_integration][zoffset][zoffset_center]") {
++    // Kiln OS: Z=0 after G28 is the max-endstop zero above the bed, so the
++    // printer's macro puts Z=0 where a print has it before the lowering, and
++    // the jog from Z0.1 is a correction, not the whole gap.
++    const std::string centre = "G90\nG1 Z5.0 F600\nG1 X175.0 Y175.0 F6000\n";
++    helix::PrinterDiscovery hw;
++    hw.parse_objects(json::array({"gcode_macro _ZOFFSET_CAL_PREPARE"}));
++    CHECK(start_script(ZOffsetCalibrationStrategy::FIRMWARE_MANAGED, "G1 Z0.1", std::move(hw)) ==
++          centre + "_ZOFFSET_CAL_PREPARE\nG1 Z0.1 F300");
++
++    // Other strategies run their own calibrate command and ignore it.
++    helix::PrinterDiscovery probe_hw;
++    probe_hw.parse_objects(json::array({"gcode_macro _ZOFFSET_CAL_PREPARE"}));
++    CHECK(start_script(ZOffsetCalibrationStrategy::PROBE_CALIBRATE, "PROBE_CALIBRATE",
++                       std::move(probe_hw)) == centre + "PROBE_CALIBRATE");
++}
++
+ TEST_CASE_METHOD(
+     CalibrationSendFixture,
+     "Calibration start: a probe printer that homes Z on a switch calibrates the endstop",
+-- 
+2.43.0

@@ -427,13 +427,21 @@ therefore survive the next print. `LOAD_CELL_TARE` is a macro that runs
 The Z calibration panel's "total jog" starts at `G1 Z0.1` after `G28`. On
 stock that is near the bed; on Kiln, Z=0 after `G28` is the max-endstop
 zero, about 2 mm above the bed (the print start finds the bed with the
-probe and the mesh), so the panel measures the whole gap (e.g. -1.7 mm),
-not a correction, and that offset on top of the mesh puts the nozzle into
-the bed at the next print. The wrapper refuses a Z offset outside
-`min_z`..`max_z` (-1.0 to 1.0 mm), so such an accept fails with "Failed to
-set Z-offset" and nothing is saved. Use the setup wizard's Z offset step
-(Settings > Printer > Run Setup Wizard), or baby-steps during a print, until
-the panel measures from the bed.
+probe and the mesh). Without help the panel measures the whole gap (e.g.
+-1.7 mm), not a correction, and that offset on top of the mesh puts the
+nozzle into the bed at the next print. So:
+
+- Patch 0112: where the printer defines `_ZOFFSET_CAL_PREPARE`, the panel
+  sends it between the move over the bed centre (Z5) and `G1 Z0.1`.
+- `_ZOFFSET_CAL_PREPARE` (`klipper/ad5x.cfg`) clears the live offset
+  (`_SET_GCODE_OFFSET Z=0`, not saved) and loads the saved `default` mesh,
+  as a print has them before `_APPLY_Z_OFFSET`. Z0.1 is then 0.1 mm above
+  the bed and the jog is the offset to save. Without a default mesh it
+  stops the calibration before the lowering ("no saved bed mesh; run
+  BED_MESH_CALIBRATE first").
+- The wrapper refuses a Z offset outside `min_z`..`max_z` (-1.0 to 1.0
+  mm), whatever sends it: such an accept fails with "Failed to set
+  Z-offset" and nothing is saved.
 
 Before this (kept for the record): no provider matched, every offset
 HelixScreen set was live only and lost at the next print while the UI
