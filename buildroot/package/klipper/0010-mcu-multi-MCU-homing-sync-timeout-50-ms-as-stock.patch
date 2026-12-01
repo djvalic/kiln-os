@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 12:00:00 +0000
+Subject: [PATCH] mcu: multi-MCU homing sync timeout 50 ms, as stock
+
+X homing on the AD5X is a multi-MCU homing move: the X endstop is on the
+toolhead board (eboard), both CoreXY steppers on the mainboard. Each
+board must hear the other's trsync report through the host within
+TRSYNC_TIMEOUT, else the move stops with "Communication timeout during
+homing". At 25 ms the first extension leaves the host about 13 ms, and a
+host stall that long at the first X/Y move after Klipper starts (print
+start load, the steppers' TMC setup at enable) failed the first G28 of
+a print twice on one printer (2026-11-27, 2026-12-01); the retry worked
+both times. Flashforge's Klipper uses 50 ms on this hardware, which
+doubles every margin. The worst-case overshoot when a trigger is lost
+grows from 1.25 to 2.5 mm at the 50 mm/s X homing speed (position_max
+leaves 5 mm past the endstop); the normal overshoot is unchanged.
+---
+ klippy/mcu.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/klippy/mcu.py b/klippy/mcu.py
+index ae18169dc..5c4aa3b4f 100644
+--- a/klippy/mcu.py
++++ b/klippy/mcu.py
+@@ -281,7 +281,7 @@ class MCU_trsync:
+             s.note_homing_end()
+         return params['trigger_reason']
+ 
+-TRSYNC_TIMEOUT = 0.025
++TRSYNC_TIMEOUT = 0.050
+ TRSYNC_SINGLE_MCU_TIMEOUT = 0.250
+ 
+ class TriggerDispatch:
+-- 
+2.43.0
+

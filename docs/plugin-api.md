@@ -8,11 +8,11 @@ with any system update ("Public and internal names" below).
 
 ## Version
 
-Current: **1.12**.
+Current: **1.13**.
 
 - In Klipper: `printer.ad5x_plugins.api_version` (also printed by
   `LIST_PLUGINS`).
-- On the system: `AD5X_PLUGIN_API="1.12"` in `/usr/lib/os-release`
+- On the system: `AD5X_PLUGIN_API="1.13"` in `/usr/lib/os-release`
   (`/etc/os-release`), for scripts.
 - In the code: `PLUGIN_API_VERSION` in `klipper/extras/ad5x_plugins.py`
   (the build copies it to os-release). `tools/test_plugin_api_doc.py`
@@ -65,6 +65,7 @@ they are loaded".
 | 1.10 | 2026-11-24 | v1.0.1-rc2 | The bed weighing board's background reading (`WEIGHT_MONITOR START=1 [RATE=] / START=0 / RESET_PEAK=1 / REBASE=1`; `printer.ad5x_weight` `monitor`, `rate`, `raw`, `baseline`, `force`, `peak`, `samples`, `errors`, `counts_per_gram`), the event `"ad5x_weight:sample"` and the module calls `monitor_start(rate)`, `monitor_stop()`, `monitor_rebase()`; the shipped `nozzle-guard` plugin (`NOZZLE_GUARD`, `printer.ad5x_nozzle_guard`, docs/nozzle-guard.md) |
 | 1.11 | 2026-11-25 | v1.0.1-rc2 | Community plugins (docs/plugins.md): catalog entries may name a `commit` (pinned: `INSTALL_PLUGIN` installs exactly it, `UPDATE_PLUGIN` moves to the catalog's commit), a `follow` (what `tools/update_community_pins.py` follows) and an `author`; `printer.ad5x_plugins` `catalog.<name>` `author`, `commit`, `community` and `available.<name>` `community`, `pinned`; a pinned install's own `[update_manager]` (the one whose `path` is the plugin's folder; others stay, from v1.0.1-rc3) is left out of what Moonraker loads. Installs made by hand are not pinned |
 | 1.12 | 2026-11-26 | v1.0.1 | The spool's details per IFS slot (issue #101): `IFS_SET_MATERIAL` `SPOOL_ID=` (Spoolman spool, a whole number from 1 without leading zeros), `VENDOR=`, `NAME=`, `FILAMENT_ID=` (up to 64 printable characters; `"`, `'`, `\`, `;` and `%` are refused inside the value; text with spaces or `#` must be in double quotes, `NAME="Silk Red"`, `NAME="Red#2"`: unquoted, a space gives "Malformed command" and a `#` cuts the rest of the line; `FILAMENT_ID` kept exactly as sent, e.g. OrcaSlicer's own `OFDSrzZ8` (Generic PLA; `GFL99`-style ids are Bambu's and only match on Bambu printers)) and `BED_TEMP=` (0-130 C, a whole number or plain decimal, rounded; a value above 0 that rounds to 0 is refused); absent = keep, empty = clear (`BED_TEMP=0` too); a `TYPE=` other than the slot's type (another spool) clears all five, except those given in the same command; the same `TYPE=` again, `COLOR=`, `TEMP=` and `IFS_SET_COLOR` keep them; saved with the slot's type and colour. `printer.ifs_materials` `slots.<n>` (and `loaded`) `spool_id`, `vendor`, `name`, `filament_id`, `bed_temp`. kiln_lanes writes them into the slot's `lane_data` record as `spool_id`, `vendor_name`, `name`, `filament_id` (Kiln's `PKLN*` id only when the slot has none) and `bed_temp` (docs/api.md, "Database namespace lane_data"). A plugin sending them checks `printer.ad5x_plugins.api_version` >= 1.12 first: on older releases a call with only the new parameters is refused, and one with `TYPE=`, `COLOR=` or `TEMP=` as well (`TYPE=PLA SPOOL_ID=3`) sets those and silently ignores the new ones; the web interface on port 80, Fluidd or Mainsail (`docs/web-interface.md`): the macro `KILN_WEBUI [NAME=fluidd\|mainsail]` (macros/ `system.cfg`), Moonraker's `GET`/`POST /machine/kiln_os/webui` and the feature name `webui` (`docs/api.md`) |
+| 1.13 | 2026-12-01 | v1.2.0 | The print start helpers ("Print start helpers"): `_PRINT_START_WAIT`, `_PRINT_START_CHECK`, `_KILN_START_DONE`, `_SET_GCODE_OFFSET`, `_CHECK_Z_APPLY` (and its variable `drift`), `_APPLY_Z_OFFSET` and `_PRINT_START_TOOL`, public under their old `_` names, the same on Python klippy and kiln-host; `_PRINT_START_TOOL` `FLUSH=` (passed on to `IFS_SWAP`); `PRINT_START`'s settings `standby_temp`, `brush_temp`, `z_speed`, `z_lift`, `box_z` (v1.2's start) readable with the older ones; `printer['gcode_macro _KILN_START_DONE']` `mesh`, `line` and `printer['gcode_macro _CHECK_Z_APPLY']` `drift`, `apply_drift`, `max_rise`; the Klipper host: `plugin.json` `hosts`, `printer.ad5x_plugins` `host` and `host_reason` (docs/kiln-host.md) |
 
 **1.5\*** marks the few items that came with a later 1.5 release:
 `LOG_MODE` and `printer.ad5x_log` (v0.0.53), `printer.ad5x_soak.cancel`
@@ -214,6 +215,7 @@ Plugins on the touch screen). Plugins with submodules need
 | `conflicts` | no | Plugins that can't be enabled together with this one | 1.0 |
 | `owns_ifs` | no | `true`: the plugin drives the IFS instead of Kiln's `[ifs]` module ("A plugin that drives the IFS") | 1.5 |
 | `module_dirs` | no | More folders of Klipper modules inside the plugin, relative to it (`["AFC-Klipper-Add-On/extras"]`, at most 8; no `..`, not in `extras`, `python`, `moonraker` or `root`). For code from another project that the plugin carries or fetches; see "Module folders" above | 1.7 |
+| `hosts` | no | The Klipper hosts the plugin is written for: a list of `"klippy"` and/or `"kiln-host"` (docs/kiln-host.md). Without it Kiln decides from the plugin's files. A list without `kiln-host` keeps the printer on Python klippy while the plugin is on; listing `kiln-host` is the author's word, not a permission: Python modules still need a native port in kiln-host. Older systems ignore it, so it needs no `requires_os` | 1.13 |
 
 `plugin.cfg` example:
 
@@ -471,6 +473,53 @@ printer` before calling one.
 | `G10`, `G11`, `SET_RETRACTION` | Klipper's `[firmware_retraction]` | | 1.0 |
 | `G2`, `G3`, `G17`-`G19` | Klipper's `[gcode_arcs]` | | 1.0 |
 
+### Print start helpers (1.13)
+
+The steps Kiln's print starts are built from (macros/ `print_start.cfg`,
+`ad5x.cfg`). A plugin that writes its own start, colour change or end
+sequence (the kiln-sequences plugin) calls them, so its sequence handles
+a cancel, the issue #73 marks and the saved Z offset as Kiln's start
+does. From 1.13 they keep these names, parameters and guarantees within
+1.x, and work the same on Python klippy and on kiln-host
+(docs/kiln-host.md): they are macros, and the module they use, Kiln's
+`ad5x_soak` (the heating wait, the cancel flag), has its own port in
+kiln-host.
+
+**An exception to the naming rule.** These names start with `_`, while
+new public names don't ("Public and internal names"). They were Kiln's
+internal start steps first, and plugins call them under these names, so
+they keep them. The other steps of the start stay internal.
+
+| Macro | Parameters | Guarantees | Since |
+|---|---|---|---|
+| `_PRINT_START_WAIT` | `HEATER=extruder\|heater_bed`, and at most one of `MINIMUM=<C>`, `MAXIMUM=<C>` | Waits for that heater; it sets no target (set it first with `M104`/`M140`). Without `MINIMUM`/`MAXIMUM`: as `M109`, until the heater has settled at its target (at once when the target is 0). `MINIMUM=`: until at or above it, as `TEMPERATURE_WAIT` (`PRINT_START` waits for the bed with `MINIMUM={bed - 1}`, so a hot bed is never waited on to cool). `MAXIMUM=`: until at or below it, a cooling wait (the part fan is yours to switch). A cancel during the print start ends the wait within a second with "Print start cancelled". Without `ad5x_soak`: `TEMPERATURE_WAIT` / `M109`, which a cancel doesn't end early | 1.13 |
+| `_PRINT_START_CHECK` | none | Stops the running start with the error "Print start cancelled" when a cancel arrived during it (`printer.ad5x_soak.cancel`); otherwise, and without `ad5x_soak`, nothing. A cancel waits for the whole start (one G-code command) to end, so call this between steps; a probe, mesh or IFS swap already running is finished first. The waiting `CANCEL_PRINT` then runs as on any cancel | 1.13 |
+| `_KILN_START_DONE` | `RESET=1`, or `STEP=mesh\|line` | `RESET=1`: nothing of this start done yet (both marks -1); call it first in a start sequence and in an end sequence (`PRINT_END` and `CANCEL_PRINT` do). `STEP=mesh` after the start's bed mesh, `STEP=line` after its prime line (`_PRIME_LINE` notes it itself): while a print runs, a later `BED_MESH_CALIBRATE`, `LINE_PURGE` or `VORON_PURGE` in the same print is skipped with a console line (1.7, issue #73). Outside a print `STEP=` notes nothing. Variables (read only): `mesh`, `line`, the print time of that step, -1 not in this print | 1.13 |
+| `_SET_GCODE_OFFSET` | Klipper's `SET_GCODE_OFFSET` parameters (`Z=`, `Z_ADJUST=`, `MOVE=`, ...) | Klipper's own `SET_GCODE_OFFSET`, under the name Kiln's `SET_GCODE_OFFSET` renames it to: sets the offset without saving it as `zoffset`. For a temporary offset, `Z=0` at the start of a start sequence; the print's offset then comes from `_APPLY_Z_OFFSET` or `_CHECK_Z_APPLY` | 1.13 |
+| `_CHECK_Z_APPLY` | none. Variables: `drift` (mm it added to the offset; set it to 0 at the start of a start sequence, `SET_GCODE_VARIABLE MACRO=_CHECK_Z_APPLY VARIABLE=drift VALUE=0`, before any `SET_GCODE_OFFSET`); `apply_drift`, `max_rise` (read only, the owner's `local.cfg` settings) | The stock centre Z check's end, after a `WEIGHT_TARE` and `PROBE` at the bed centre (X107.5 Y107.5): loads the saved `default` mesh, compares the centre with the one saved with it (`ad5x_center_z`), sets the saved Z offset (`_APPLY_Z_OFFSET`; plus the drift with `apply_drift: 1`), then `G1 Z5 F800`. Stops the start when no centre is saved, or the centre is more than `max_rise` (0.5 mm) above it with the drift not applied. `drift` holds what it added, so a later `SET_GCODE_OFFSET` saves the offset without it | 1.13 |
+| `_APPLY_Z_OFFSET` | `[DRIFT=<mm>]` (added, not saved; 0) | Sets the print Z offset (`MOVE=1`): the saved `zoffset.z`, else unit.cfg's `z_offset`, on top of whichever mesh is loaded. Call it after a new mesh | 1.13 |
+| `_PRINT_START_TOOL` | `CHANNEL=<slot 1-4>`; `[FLUSH=<mm>]` | The start's first-colour load: `IFS_SWAP CHANNEL=`, which as the print's first swap purges in full at the box, or only primes when the slicer purges (nopoop modes 0 and 2). `FLUSH=` is passed on to `IFS_SWAP` (mm per purge round, 0 or more; absent or empty: the swap's own, as before 1.13; text stops the start before the swap). The owner may replace it in `local.cfg`: call it rather than `IFS_SWAP`, so that version runs (it gets `FLUSH=` too and may ignore it) | 1.13 |
+
+`PRINT_START`'s settings (`[gcode_macro PRINT_START]`, set in
+`local.cfg`) are readable API from 1.13, as
+`printer['gcode_macro PRINT_START']` ("Printer objects"). Read them; the
+owner sets them. They are in macros/ `print_start.cfg` only; the factory
+start (`ad5x.cfg`) has none of them (it meshes only with `LEVEL=1`):
+check that a variable is there before using it.
+
+| Variable | Default | Meaning | Since |
+|---|---|---|---|
+| `mesh_every_print` | 1 | 1 = a new mesh every print, 0 = the stock centre Z check against the saved mesh | 1.1 |
+| `adaptive_mesh` | 1 | That mesh covers only the print area (1) or the whole bed (0) | 1.1 |
+| `retract` | 3 | mm a first-colour change leaves retracted after its purge; the prime line puts it back | 1.1 |
+| `soak_per_degree`, `soak_max` | 3, 600 | Bed soak without a calibration: seconds per degree the bed rose, at most `soak_max` seconds | 1.4 |
+| `soak_mode`, `soak_points` | `"time"`, 1 | `"probe"`: probe until Z stops moving instead of waiting (1 = the centre, 5 = also the corners) | 1.4 |
+| `standby_temp` | 140 | C, the nozzle while homing, brushing, soaking and probing | 1.13 |
+| `brush_temp` | 180 | C, after a first-colour change the nozzle is brushed once it has cooled to this | 1.13 |
+| `z_speed` | 15 | mm/s, the bed's long moves in the start | 1.13 |
+| `z_lift` | 5 | mm the bed is lifted off the bottom Z switch before homing when it rests on it | 1.13 |
+| `box_z` | 5 | Z at the purge box | 1.13 |
+
 ### IFS (`klipper/extras/ifs.py`)
 
 | Command | Parameters | What | Since |
@@ -568,7 +617,14 @@ names and parameters within a major version.
   public ones that start with `_` are older names kept as they were:
   `_PRIME_LINE`, `_PURGE_BOX`, `_PURGE_WIPE`, `_NOZZLE_BRUSH`,
   `_PRINT_STATUS`, and the variables of `_AD5X_UNIT` and
-  `_PURGE_BOX_POS` (read only). New public names don't start with `_`.
+  `_PURGE_BOX_POS` (read only); and from 1.13 the print start helpers
+  (`_PRINT_START_WAIT`, `_PRINT_START_CHECK`, `_KILN_START_DONE`,
+  `_SET_GCODE_OFFSET`, `_CHECK_Z_APPLY`, `_APPLY_Z_OFFSET`,
+  `_PRINT_START_TOOL`, "Print start helpers"), kept under the names
+  plugins already call. New public names don't start with `_`. The other
+  steps of the start stay internal (`_PRINT_START_HEAT`,
+  `_PRINT_START_LIFT`, `_PRINT_START_TO_BOX`, `_PRINT_START_MESH`,
+  `_PRINT_START_END`, `_CHECK_Z`, `_CHECK_Z_SCRUB`, `_HOME_ZXY`).
 - These commands, bench and debugging tools: `IFS_SEND`, `IFS_SELECT`,
   `IFS_FEED`, `IFS_RETRACT`, `IFS_RELEASE`, `IFS_RESET`,
   `IFS_SET_CURRENT`, `WEIGHT_READ`, `WEIGHT_SEND`.
@@ -596,14 +652,16 @@ step.
 | `printer.ad5x_zestimate` | Empty until the first `Z_OFFSET_ESTIMATE`, then: `estimate` (mm, the print Z offset it suggests), `press_in` (mm, first contact relative to where the probe fires), `stiffness` (g/mm), `r2` (fit quality, below 0.95 poor), `points`, `trigger_force` (g, null), `saved` (the saved Z offset then, null), `drift` (g), `first_touch` (mm above the trigger, null) | 1.5 |
 | `printer.ad5x_log` | `mode` (`short`/`extended`), `until` (Unix time back to short, null) | 1.5\* |
 | `printer.ad5x_mlock` | `locked` (Klipper's memory is locked in RAM), `flags` (`current,future,onfault`), `limit` (bytes, null: unlimited), `error` (why not, null; `off (...)` with `/data/ad5x/klipper-mlock.disable`) | 1.8 |
-| `printer.ad5x_plugins` | `api_version`, `enabled`, `available` (per plugin: `source`, `description`, `version`, `author`, `url`, `requires_os`, `compatible`; 1.5: `owns_ifs`; 1.6: `root` (it has root scripts), `root_installed` (its `install.sh` ran); 1.11: `community` (not Kiln OS's own: a community catalog plugin, or installed by hand), `pinned` (installed pinned from the catalog)), `warnings`; 1.4: `catalog` (per plugin: `title`, `description`, `url`, `requires_os`, `compatible`, `installed`; 1.11: `author`, `commit` ("" when not pinned), `community`), `job` (`name`, `action`, `state` idle/running/done/failed, `message`; 1.6: `action` `root install`/`root update`/`root uninstall` for the root scripts); 1.5: `ifs_owner` (the plugin driving the IFS at this start, "" Kiln's `[ifs]`) | 1.0 |
+| `printer.ad5x_plugins` | `api_version`, `enabled`, `available` (per plugin: `source`, `description`, `version`, `author`, `url`, `requires_os`, `compatible`; 1.5: `owns_ifs`; 1.6: `root` (it has root scripts), `root_installed` (its `install.sh` ran); 1.11: `community` (not Kiln OS's own: a community catalog plugin, or installed by hand), `pinned` (installed pinned from the catalog)), `warnings`; 1.4: `catalog` (per plugin: `title`, `description`, `url`, `requires_os`, `compatible`, `installed`; 1.11: `author`, `commit` ("" when not pinned), `community`), `job` (`name`, `action`, `state` idle/running/done/failed, `message`; 1.6: `action` `root install`/`root update`/`root uninstall` for the root scripts); 1.5: `ifs_owner` (the plugin driving the IFS at this start, "" Kiln's `[ifs]`); 1.13: `host` (the Klipper host of this start, `klippy` or `kiln-host`, docs/kiln-host.md) and `host_reason` ("" normally; with the kiln-host switch on but Python klippy running, why: the plugin and its reason, or why kiln-host stopped) | 1.0 |
 | `printer['gcode_macro _AD5X_UNIT']` | `z_offset`, `cut_x_offset`, `cut_y_offset`, `x_offset`, `y_offset` (purge box at X 52.5 + `x_offset`, Y 229 + `y_offset`; cut at X `cut_x_offset` - 2.5, Y `cut_y_offset` - 7.5) | 1.0 |
 | `printer['gcode_macro _PURGE_BOX_POS']` | `x`, `y` (the purge box spot, with the saved `TRASH_OFFSET`), `dx`, `dy` (its offset from X 52.5 / Y 229: `TRASH_OFFSET`, else unit.cfg's `x_offset`/`y_offset`); what every Kiln box move uses | 1.5\* |
 | `printer['filament_switch_sensor toolhead']` | Klipper's runout fields (`enabled`, `filament_detected`); also `adc_filament_sensor toolhead`; `SET_FILAMENT_SENSOR SENSOR=toolhead` | 1.0 |
 | `printer['fan_generic fanM106']`, `printer['fan_generic pcb_fan']` | Part fan, board fan | 1.0 |
 | `printer['led chamber_led']` | Chamber light (`SET_LED LED=chamber_led WHITE=`) | 1.0 |
 | `printer['temperature_sensor filamentValue']`, `printer['temperature_sensor cutValue']` | Toolhead filament and cutter ADCs (`QUERY_ADC`) | 1.0 |
-| `printer['gcode_macro PRINT_START']` | `mesh_every_print`, `adaptive_mesh`, `retract`; 1.4: `soak_per_degree`, `soak_max`, `soak_mode`, `soak_points` (with macros/ `print_start.cfg`) | 1.1 |
+| `printer['gcode_macro PRINT_START']` | `mesh_every_print`, `adaptive_mesh`, `retract`; 1.4: `soak_per_degree`, `soak_max`, `soak_mode`, `soak_points`; 1.13: `standby_temp`, `brush_temp`, `z_speed`, `z_lift`, `box_z` (with macros/ `print_start.cfg`; "Print start helpers") | 1.1 |
+| `printer['gcode_macro _KILN_START_DONE']` | `mesh`, `line` (print time of the start's mesh / prime line, -1 not in this print; read only, "Print start helpers") | 1.13 |
+| `printer['gcode_macro _CHECK_Z_APPLY']` | `drift` (set to 0 only, "Print start helpers"), `apply_drift`, `max_rise` (read only) | 1.13 |
 | `printer['gcode_macro _PRIME_LINE']` | `prime_line`, `length`, `height`, `width` (0 = 2.5 x nozzle), `gap`, `flow`, `speed`, `prime`, `prime_speed`, `margin`, `wipe`, `retract`; 1.5: `owed` (was `unretract`, "Changes") (with macros/ `prime_line.cfg`) | 1.1 |
 
 Save variables (`printer.save_variables.variables`, 1.0): `ifs_loaded`,

@@ -251,17 +251,21 @@ The steps:
   The step is `failed` if a required item fails. Heaters and fans are off
   in every case. `[pcb_fan_watch]` keeps the board fan on while motors or
   heaters are on, so it may start again after its test.
-- **pid**: home and move the nozzle to the X/Y centre at Z10. With the
+- **pid**: home and move the nozzle to the X/Y centre at Z10 (the bed up
+  first at 10 mm/s, as the print start lifts it from the bottom switch,
+  then X/Y). With the
   part fan at `pid_fan_speed` (1.0, as when printing PLA), run
   `PID_CALIBRATE HEATER=extruder TARGET=220`. Then fan off and
   `PID_CALIBRATE HEATER=heater_bed TARGET=60`. Results are read from
   Klipper's pending SAVE_CONFIG values.
-- **mesh** `[KEEP_BED=1]`: home, then heat the bed to 60 and the nozzle
+- **mesh** `[KEEP_BED=1]`: home (`G28 Z` when already homed: a Z
+  position lost since can't reach the first probe), Z10 and the centre
+  as the pid step, then heat the bed to 60 and the nozzle
   to 140 (stock's levelling temperatures; the wait can be aborted). Clean
   the nozzle as a print's Z check does: tare, probe at X60 Y-3, scrub
   along the front edge 0.3 then 0.1 mm above that (plastic on the tip
   makes the probe's samples exceed `samples_tolerance`). Home Z again
-  (`G28 Z`, then Z5): the scrub runs just below contact, and a Z slip
+  (`G28 Z`, then Z5 at 10 mm/s): the scrub runs just below contact, and a Z slip
   there would otherwise be saved in the mesh (the next homed print then
   starts below the bed; `_CHECK_Z_APPLY` stops such a start). Run
   `BED_MESH_CALIBRATE PROFILE=default`, our wrapper: tare, mesh, then a

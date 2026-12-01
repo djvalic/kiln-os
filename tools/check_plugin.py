@@ -233,6 +233,7 @@ class Checker:
                               "shipped nor in the catalog" % (other,))
         if 'owns_ifs' in data and not isinstance(data['owns_ifs'], bool):
             self.error("plugin.json: owns_ifs must be true or false")
+        self.check_hosts(data)
         if 'module_dirs' in data:
             dirs, err = ap.parse_module_dirs(data['module_dirs'])
             if err:
@@ -242,6 +243,39 @@ class Checker:
                     self.warn("plugin.json: module_dirs: %s is not there "
                               "(fine if the plugin fetches it itself; its "
                               "modules load once it is)" % (d,))
+
+    # plugin.json hosts (plugin API 1.13, docs/kiln-host.md): the Klipper
+    # hosts the plugin is written for. A system before 1.13 ignores the
+    # key, so it needs no requires_os.
+    def check_hosts(self, data):
+        if 'hosts' not in data:
+            return
+        val = data['hosts']
+        if not isinstance(val, list) or not val:
+            self.error("plugin.json: hosts must be a list of %s"
+                       % (" and ".join('"%s"' % h for h in ap.HOSTS),))
+            return
+        seen = []
+        for h in val:
+            if h not in ap.HOSTS:
+                self.error("plugin.json: hosts: %s is not a Klipper host "
+                           "(%s)" % (json.dumps(h), ", ".join(ap.HOSTS)))
+            elif h in seen:
+                self.error("plugin.json: hosts: %s twice" % (h,))
+            else:
+                seen.append(h)
+        if 'kiln-host' not in seen:
+            return
+        if data.get('module_dirs'):
+            self.error("plugin.json: hosts lists kiln-host, but module_dirs "
+                       "modules run on Python klippy only")
+        ext = os.path.join(self.dir, "extras")
+        mods = ap.extras_modules(ext) if os.path.isdir(ext) else []
+        if mods:
+            self.warn("plugin.json: hosts lists kiln-host, but extras/%s "
+                      "runs there only through a native port in kiln-host "
+                      "that follows this exact file; without one the "
+                      "printer runs Python klippy" % (mods[0][1],))
 
     # root/: scripts that run as root (docs/plugin-root-hooks.md), packed
     # the way the plugin manager sends them to root
