@@ -1,0 +1,13 @@
+config BR2_PACKAGE_KILN_RUST_BIN
+	bool "kiln-rust-bin (prebuilt Rust programs: kiln-host, kiln-metadata)"
+	depends on BR2_PACKAGE_LIBJPEG # kiln-metadata links libjpeg.so.9
+	select BR2_PACKAGE_ZLIB
+	help
+	  Prebuilt MIPS binaries of Kiln's Rust programs, checked against
+	  files/SHA256SUMS and installed as they are. Their public source
+	  and the commits they were built from are in README.md.
+	  /usr/bin/kiln-host: the Rust Klipper host, used only with the
+	  switch file /data/ad5x/kiln-host.enable (docs/kiln-host.md).
+	  /usr/bin/kiln-metadata: Moonraker's G-code metadata and 3MF
+	  reader in Rust, tried first by Moonraker patches 0012 and 0013,
+	  with the Python code after any error.

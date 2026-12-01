@@ -11,6 +11,21 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.2.0-rc2 (2026-12-01)
+
+- **Faster file reading in Moonraker.** Moonraker now uses
+  `kiln-metadata`, a Rust copy of its own Python code, to read each G-code
+  file's slicer, times and thumbnails, and to check and unpack sliced
+  `.gcode.3mf` uploads. The results are the same, quicker and with less
+  memory. Whenever it isn't sure, fails or takes too long, Moonraker's
+  Python code does the job as before.
+- **For testers: the Rust Klipper host is in the image.** `kiln-host` is
+  installed in `/usr/bin` but stays off: Python klippy runs as before
+  until you create `/data/ad5x/kiln-host.enable` (docs/kiln-host.md).
+  Both Rust programs come prebuilt from their public source
+  (github.com/djvalic/kiln-host, github.com/djvalic/kiln-metadata; source
+  commits and checksums in `buildroot/package/kiln-rust-bin/README.md`).
+
 ## v1.2.0-rc1 (2026-12-01)
 
 - **New plugin in the catalog: Sequences.** See your print start, colour

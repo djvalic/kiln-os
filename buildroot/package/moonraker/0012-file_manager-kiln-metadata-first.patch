@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 12:00:00 +0000
+Subject: [PATCH] file_manager: kiln-metadata first, metadata.py after an error
+
+Moonraker reads the metadata and thumbnails of every G-code file by
+running metadata.py as its own Python process. On the AD5X that is a new
+Python with Pillow per upload and per file at start-up. kiln-metadata is
+the same program in Rust (same command line, same JSON, same thumbnail
+files; Kiln's kiln-metadata repository has the port and its oracle
+results). When /usr/bin/kiln-metadata is there it runs first with the
+same config file; on any non-zero exit (exit 3 is a case it leaves to
+metadata.py, as an image format it does not read), on a timeout, or
+when it is killed, metadata.py runs as before. If kiln-metadata unpacked
+a UFP before it stopped, metadata.py gets the config without ufp_path
+and reads the unpacked G-code. Without the binary nothing changes.
+
+Upstream: not submitted (AD5X open OS)
+---
+ moonraker/components/file_manager/file_manager.py | 40 +++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 35 insertions(+), 5 deletions(-)
+
+diff --git a/moonraker/components/file_manager/file_manager.py b/moonraker/components/file_manager/file_manager.py
+--- a/moonraker/components/file_manager/file_manager.py
++++ b/moonraker/components/file_manager/file_manager.py
+@@ -61,6 +61,9 @@
+ VALID_GCODE_EXTS = ['.gcode', '.g', '.gco', '.ufp', '.nc']
+ METADATA_SCRIPT = os.path.abspath(os.path.join(
+     os.path.dirname(__file__), "metadata.py"))
++# Kiln OS: metadata.py in Rust (the same command line, JSON and thumbnail
++# files); used when present, metadata.py when it exits with an error
++KILN_METADATA = "/usr/bin/kiln-metadata"
+ WATCH_FLAGS = iFlags.CREATE | iFlags.DELETE | iFlags.MODIFY \
+     | iFlags.MOVED_TO | iFlags.MOVED_FROM | iFlags.ONLYDIR \
+     | iFlags.CLOSE_WRITE
+@@ -2734,11 +2737,35 @@
+         result = bytearray()
+         try:
+             sc: SCMDComp = self.server.lookup_component('shell_command')
+-            scmd = sc.build_shell_command(
+-                cmd, callback=result.extend, log_stderr=True
+-            )
+-            if not await scmd.run(timeout=timeout):
+-                raise self.server.error("Extract Metadata returned with error")
++            if os.access(KILN_METADATA, os.X_OK):
++                # Kiln OS: kiln-metadata first, metadata.py after any
++                # non-zero exit (3: a case kiln-metadata leaves to it)
++                kcmd = " ".join([KILN_METADATA, "-c", shlex.quote(md_cfg)])
++                kscmd = sc.build_shell_command(
++                    kcmd, callback=result.extend, log_stderr=True
++                )
++                if await kscmd.run(timeout=timeout):
++                    cmd = ""
++                else:
++                    logging.info(
++                        f"kiln-metadata did not finish '{filename}' (exit "
++                        f"{kscmd.get_return_code()}), running metadata.py"
++                    )
++                    result.clear()
++                    if (
++                        ufp_path is not None and not os.path.exists(ufp_path)
++                        and os.path.isfile(os.path.join(self.gc_path, filename))
++                    ):
++                        # the UFP is unpacked already: parse its G-code
++                        config["ufp_path"] = None
++                        await eventloop.run_in_thread(
++                            self._write_metadata_cfg, md_cfg, config)
++            if cmd:
++                scmd = sc.build_shell_command(
++                    cmd, callback=result.extend, log_stderr=True
++                )
++                if not await scmd.run(timeout=timeout):
++                    raise self.server.error("Extract Metadata returned with error")
+         finally:
+             def _rm_md_config():
+                 with contextlib.suppress(OSError):
+@@ -2765,5 +2792,9 @@
+             f.write(jsonw.dumps(config))
+             return f.name
+ 
++    def _write_metadata_cfg(self, path: str, config: Dict[str, Any]) -> None:
++        with open(path, "wb") as f:
++            f.write(jsonw.dumps(config))
++
+ def load_component(config: ConfigHelper) -> FileManager:
+     return FileManager(config)
+-- 
+2.56.1
+
