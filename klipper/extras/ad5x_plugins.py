@@ -139,24 +139,6 @@
 #   DISABLE_PLUGIN,     uninstall.sh (root's copy) runs, then the plugin is
 #   REMOVE_PLUGIN       switched off or removed, whatever it answered
 #
-# Klipper host (plugin API 1.13, docs/kiln-host.md): Kiln OS has two,
-# Python klippy (the default, always there) and the Rust kiln-host, which
-# the owner may switch on with /data/ad5x/kiln-host.enable. Before Klipper
-# starts, S61klipper asks "ad5x_plugins.py host": kiln-host only when the
-# switch is on, Klipper is the image's (not a daily package), kiln-host's
-# binary runs (kiln-host --native-ports, which also lists the plugin
-# modules it has native ports of, each with the sha256 of the file the
-# port follows) and every plugin that runs can run there (choose_host,
-# kiln_host_problem: plugin.json "hosts", Kiln's list of klippy-only
-# plugins, no Python module or only modules with a current native port).
-# Otherwise Python klippy, with the reason. S61klipper starts Python
-# klippy too when kiln-host stops, reports an error or isn't ready in
-# time ("host-wait", "host-fallback"). Either way the choice is recorded
-# in HOST_FILE, which both hosts read here: printer.ad5x_plugins host and
-# host_reason, a warning when kiln-host is on but Python klippy runs, and
-# ENABLE_PLUGIN says when a plugin would take the next start back to
-# Python klippy. Without the switch nothing of this runs.
-#
 # Copyright (C) 2026  ad5x-open contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
@@ -179,7 +161,7 @@ import tarfile
 # The plugin API this system offers (docs/plugin-api.md): major.minor.
 # Minor: additions only. Major: something plugins may use changed or went.
 # post-build.sh copies it to /usr/lib/os-release as AD5X_PLUGIN_API.
-PLUGIN_API_VERSION = "1.13"
+PLUGIN_API_VERSION = "1.12"
 
 CONFIG_DIR = "/home/klipper/printer_data/config"
 SHIPPED_DIR = "/usr/share/ad5x/plugins"
@@ -241,7 +223,7 @@ MODULE_DIRS_KEPT = ('extras', 'python', 'moonraker', 'root')
 # reported by tools/check_plugin.py
 PLUGIN_JSON_KEYS = ('name', 'description', 'version', 'author', 'url',
                     'requires_os', 'requires', 'conflicts', 'owns_ifs',
-                    'module_dirs', 'hosts')
+                    'module_dirs')
 # Name prefixes kept for Kiln OS and its official plugins (plugin API 1.6,
 # docs/plugin-api.md "Names"): Klipper modules, Moonraker components,
 # plugin.cfg sections and macros of any other plugin starting with them
@@ -305,32 +287,6 @@ MOONRAKER_HEADER = """\
 # Moonraker reads it after moonraker.conf (S62moonraker).
 """
 
-# Klipper host (plugin API 1.13): the hosts' names (plugin.json "hosts",
-# printer.ad5x_plugins host), the owner's switch for kiln-host, where its
-# binary is looked for (the switch's bin= first), the image's klippy (a
-# daily Klipper package runs on Python klippy), S61klipper's record of the
-# host it started (both hosts read it), how long S61klipper waits for
-# kiln-host to be ready and for kiln-host --native-ports
-HOSTS = ('klippy', 'kiln-host')
-KILN_HOST_ENABLE = "/data/ad5x/kiln-host.enable"
-KILN_HOST_BINS = ("/usr/bin/kiln-host", "/data/ad5x/kiln-host/kiln-host")
-IMAGE_KLIPPY_DIR = "/usr/lib/klipper/klippy"
-HOST_FILE = "/run/ad5x/klipper-host"
-HOST_READY_TIMEOUT = 120
-HOST_READY_LIMITS = (10, 3600)
-HOST_CHECK_TIMEOUT = 30.
-HOST_REASON_MAX = 400
-HOST_BIN_RE = re.compile(r"^/[A-Za-z0-9._+/-]+$")
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-# Catalog plugins that run on Python klippy only unless their plugin.json
-# says otherwise ("hosts"; stage 8 decision O6): they change klippy's and
-# Kiln's own objects at run time, which kiln-host doesn't have
-KLIPPY_ONLY = {
-    'afc': "AFC changes klippy's and Kiln's IFS objects at run time",
-    'happy-hare': "Happy Hare drives its own steppers through klippy's "
-                  "motion code",
-}
-
 # Most a plugin file or plugins.cfg can hold (read_regular)
 READ_LIMIT = 1 << 20
 
@@ -373,8 +329,7 @@ def read_metadata(plugin_dir, name):
     the file is unusable (the plugin can't be enabled then)."""
     meta = {'name': name, 'description': "", 'version': "", 'author': "",
             'url': "", 'requires_os': "", 'requires': [], 'conflicts': [],
-            'owns_ifs': False, 'module_dirs': [], 'hosts': None,
-            'error': None}
+            'owns_ifs': False, 'module_dirs': [], 'error': None}
     path = os.path.join(plugin_dir, 'plugin.json')
     try:
         data = json.loads(read_regular(path))
@@ -395,7 +350,6 @@ def read_metadata(plugin_dir, name):
             val = [v.strip() for v in val.split(",")]
         meta[key] = [str(v).strip().lower() for v in val if str(v).strip()]
     meta['owns_ifs'] = data.get('owns_ifs') is True
-    meta['hosts'] = parse_hosts(data.get('hosts'))
     dirs, dirs_error = parse_module_dirs(data.get('module_dirs'))
     meta['module_dirs'] = dirs
     if data.get('name') not in (None, name):
@@ -434,20 +388,6 @@ def parse_module_dirs(val):
         if rel not in out:
             out.append(rel)
     return out, None
-
-def parse_hosts(val):
-    """plugin.json hosts (1.13): the Klipper hosts the plugin is written
-    for, the known names (HOSTS) in its order, each once; None (the
-    default rules, kiln_host_problem) when absent, not a list of names or
-    without a known one. tools/check_plugin.py reports what is wrong with
-    it; here an unknown name is ignored."""
-    if not isinstance(val, list):
-        return None
-    out = []
-    for v in val:
-        if isinstance(v, str) and v in HOSTS and v not in out:
-            out.append(v)
-    return out or None
 
 def inside(path, base):
     """Whether path, with links followed, is base or inside it."""
@@ -1402,301 +1342,6 @@ def unlink_quiet(path):
     except OSError:
         pass
 
-# Klipper host (plugin API 1.13)
-def one_line(text, limit=HOST_REASON_MAX):
-    """text on one line (whitespace runs as one space), at most limit
-    characters"""
-    text = " ".join(str(text).split())
-    return text if len(text) <= limit else text[:limit - 3] + "..."
-
-def read_bytes(path, limit=READ_LIMIT):
-    """read_regular's bytes (a plugin module's file for its sha256)"""
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise OSError("not a regular file")
-        chunks, size = [], 0
-        while size < limit:
-            chunk = os.read(fd, min(1 << 16, limit - size))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            size += len(chunk)
-    finally:
-        os.close(fd)
-    return b"".join(chunks)
-
-def host_options(path=KILN_HOST_ENABLE):
-    """The owner's kiln-host switch: None when it is off (no file), else
-    (options, error). The file may be empty or hold "bin=/path/kiln-host"
-    and "ready_timeout=SECONDS" lines ('#' starts a comment)."""
-    try:
-        text = read_regular(path, 1 << 12)
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError) as e:
-        return {}, "can't be read: %s" % (e,)
-    opts = {}
-    for line in text.splitlines():
-        line = line.split('#', 1)[0].strip()
-        if not line:
-            continue
-        key, eq, val = line.partition('=')
-        key, val = key.strip(), val.strip()
-        if not eq or key not in ('bin', 'ready_timeout'):
-            return opts, "'%s' is not bin= or ready_timeout=" % (
-                one_line(line, 60),)
-        if key == 'bin' and not HOST_BIN_RE.match(val):
-            return opts, "bin= must be an absolute path"
-        if key == 'ready_timeout':
-            lo, hi = HOST_READY_LIMITS
-            if not val.isdigit() or not lo <= int(val) <= hi:
-                return opts, "ready_timeout= must be %d to %d seconds" % (
-                    lo, hi)
-            val = int(val)
-        opts[key] = val
-    return opts, None
-
-def host_bin(opts, bins=KILN_HOST_BINS):
-    """The kiln-host binary: the switch's bin=, else the first of bins
-    that is there (the image's, a copy made by hand), else the image's"""
-    if opts.get('bin'):
-        return opts['bin']
-    for b in bins:
-        if os.path.isfile(b):
-            return b
-    return bins[0]
-
-def _as_klipper():
-    """subprocess arguments that drop root to user klipper ({} when not
-    root or there is no such user)"""
-    if os.geteuid() != 0:
-        return {}
-    try:
-        import pwd
-        pw = pwd.getpwnam('klipper')
-    except (ImportError, KeyError):
-        return {}
-    return {'user': pw.pw_uid, 'group': pw.pw_gid, 'extra_groups': []}
-
-def native_ports(binary, timeout=HOST_CHECK_TIMEOUT):
-    """(ports, None) from "kiln-host --native-ports" (run as klipper):
-    module -> {'plugin', 'sha256', 'version'}; (None, why) when the
-    binary is missing, doesn't run or answers something else."""
-    if not os.path.isfile(binary):
-        return None, "%s is missing" % (binary,)
-    if not os.access(binary, os.X_OK):
-        return None, "%s is not executable" % (binary,)
-    try:
-        p = subprocess.run([binary, '--native-ports'],
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=timeout, cwd='/',
-                           env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'},
-                           **_as_klipper())
-    except subprocess.TimeoutExpired:
-        return None, "%s --native-ports gave no answer in %d s" % (
-            binary, timeout)
-    except OSError as e:
-        return None, "%s doesn't run: %s" % (binary, e)
-    if p.returncode != 0:
-        err = p.stderr.decode('utf-8', 'replace').strip().splitlines()
-        return None, "%s --native-ports failed (exit %d)%s" % (
-            binary, p.returncode, ": " + err[-1] if err else "")
-    try:
-        ports = json.loads(p.stdout.decode('utf-8'))
-    except ValueError:
-        ports = None
-    if not isinstance(ports, dict) or record_ports(ports) != ports:
-        return None, "%s --native-ports: not a table of ports" % (binary,)
-    return ports, None
-
-def record_ports(ports):
-    """The well-formed entries of a native-port table (module name ->
-    {'plugin': str, 'sha256': 64 hex digits, 'version': str})"""
-    out = {}
-    if not isinstance(ports, dict):
-        return out
-    for mod, e in ports.items():
-        if MODULE_RE.match(mod) and isinstance(e, dict) and len(e) == 3 \
-                and isinstance(e.get('sha256'), str) \
-                and SHA256_RE.match(e['sha256']) \
-                and isinstance(e.get('plugin'), str) \
-                and isinstance(e.get('version'), str):
-            out[mod] = e
-    return out
-
-def kiln_host_problem(name, info, ports):
-    """Why a plugin (scan's info) can't run on kiln-host, None when it can.
-    In this order: plugin.json hosts without kiln-host; for a plugin
-    without hosts, Kiln's own knowledge (KLIPPY_ONLY); module_dirs (Python
-    modules loaded on demand); an extras/ module or package without a
-    native port (ports, native_ports) or not the file version the port
-    follows (its sha256). A plugin of config, macros and Moonraker parts
-    runs on both hosts; its python/ libraries are only for its own Python
-    modules and Moonraker parts, so they don't count. hosts with kiln-host
-    is the author's word, not a permission: the modules are checked all
-    the same."""
-    hosts = info.get('hosts')
-    if hosts is not None and 'kiln-host' not in hosts:
-        return "its plugin.json hosts lists %s only" % (", ".join(hosts),)
-    if hosts is None and name in KLIPPY_ONLY:
-        return KLIPPY_ONLY[name]
-    if info.get('module_dirs'):
-        return "its module_dirs (%s) run on Python klippy only" % (
-            ", ".join(os.path.relpath(d, info['dir']).replace(os.sep, '/')
-                      for d in info['module_dirs']),)
-    ext = os.path.join(info['dir'], 'extras')
-    if not os.path.isdir(ext):
-        return None
-    for mod, fn in extras_modules(ext):
-        if not MODULE_RE.match(mod):
-            continue
-        path = os.path.join(ext, fn)
-        port = ports.get(mod)
-        if port is None or os.path.isdir(path):
-            return "extras/%s%s has no port to kiln-host" % (
-                fn, "/" if os.path.isdir(path) else "")
-        try:
-            sha = hashlib.sha256(read_bytes(path)).hexdigest()
-        except OSError as e:
-            return "extras/%s: %s" % (fn, e)
-        if sha != port['sha256']:
-            return ("extras/%s is not the version kiln-host's port follows "
-                    "(%s %s)" % (fn, port['plugin'], port['version']))
-    return None
-
-def choose_host(plugins_file, klippy_dir=IMAGE_KLIPPY_DIR,
-                enable_file=KILN_HOST_ENABLE, shipped_dir=SHIPPED_DIR,
-                user_dir=USER_DIR, catalog_file=CATALOG_FILE, ifs_flag=None,
-                bins=KILN_HOST_BINS, ports_of=native_ports):
-    """S61klipper's choice before Klipper starts, as the record it keeps
-    (HOST_FILE): {'host', 'reason', 'fallback', 'bin', 'ready_timeout',
-    'native_ports'}; None when the kiln-host switch is off. kiln-host
-    only when the switch file is usable, Klipper is the image's
-    (klippy_dir: not a daily package), kiln-host's binary runs and every
-    plugin that runs (plan: skipped ones don't) can run there; else Python
-    klippy and why (the first of those that fails; every plugin that
-    can't, each with its reason)."""
-    opts = host_options(enable_file)
-    if opts is None:
-        return None
-    opts, err = opts
-    rec = {'host': 'klippy', 'reason': '', 'fallback': False, 'bin': '',
-           'ready_timeout': opts.get('ready_timeout', HOST_READY_TIMEOUT),
-           'native_ports': {}}
-    if err:
-        rec['reason'] = one_line("%s: %s" % (enable_file, err))
-        return rec
-    if os.path.realpath(klippy_dir) != os.path.realpath(IMAGE_KLIPPY_DIR):
-        rec['reason'] = one_line(
-            "Klipper runs from a daily package (%s); kiln-host follows the "
-            "image's Klipper" % (klippy_dir,))
-        return rec
-    rec['bin'] = host_bin(opts, bins)
-    ports, why = ports_of(rec['bin'])
-    if why:
-        rec['reason'] = one_line("kiln-host: " + why)
-        return rec
-    rec['native_ports'] = ports
-    found = scan(shipped_dir, user_dir, catalog_file=catalog_file)
-    active = plan(read_enabled(plugins_file)[0], found,
-                  (shipped_dir, user_dir), ifs_flag)[0]
-    problems = []
-    for name in active:
-        why = kiln_host_problem(name, found[name], ports)
-        if why:
-            problems.append("%s: %s" % (name, why))
-    if problems:
-        rec['reason'] = one_line("; ".join(problems))
-        return rec
-    rec['host'] = 'kiln-host'
-    return rec
-
-def fallback_record(why, plugins_file, klippy_dir=IMAGE_KLIPPY_DIR,
-                    **kw):
-    """The record after kiln-host stopped (why: how): the choice made
-    again first, so a plugin enabled while kiln-host ran (ENABLE_PLUGIN,
-    then its RESTART, which kiln-host refuses) gives Python klippy and the
-    plugin's reason, not a fallback. Only when the choice is still
-    kiln-host: Python klippy with why, 'fallback' True. None when the
-    switch is off by now."""
-    rec = choose_host(plugins_file, klippy_dir, **kw)
-    if rec is not None and rec['host'] == 'kiln-host':
-        rec.update(host='klippy', fallback=True, reason=one_line(why))
-    return rec
-
-def write_host_record(rec, path=HOST_FILE):
-    write_new(path, (json.dumps(rec, sort_keys=True) + "\n").encode())
-
-def read_host(path=HOST_FILE):
-    """S61klipper's record of the host it started: (host, reason, record).
-    ('klippy', '', None) when there is none (the kiln-host switch is off,
-    or Klipper was started some other way) or it is unusable."""
-    try:
-        rec = json.loads(read_regular(path))
-    except (OSError, ValueError):
-        return 'klippy', '', None
-    if not isinstance(rec, dict) or rec.get('host') not in HOSTS \
-            or not isinstance(rec.get('reason', ''), str):
-        return 'klippy', '', None
-    return rec['host'], rec.get('reason', ''), rec
-
-def _alive(pid):
-    """Whether process pid runs (not gone, not a zombie)"""
-    try:
-        with open("/proc/%d/stat" % (pid,), "rb") as f:
-            st = f.read()
-    except OSError:
-        return False
-    return st[st.rfind(b")") + 2:][:1] not in (b"Z", b"X", b"")
-
-def host_wait(pid, sock_path, timeout, interval=1.):
-    """S61klipper's watch: wait until the host pid serves its API socket
-    as ready. One connection, asked "info" (as Moonraker asks it) every
-    interval seconds. (0, "") ready; (1, "") the process ended; (3, why)
-    an error or shutdown state, or not ready within timeout seconds (not
-    2: that is the CLI's "unknown mode", S61klipper's plugins_cli asks the
-    image's copy then)."""
-    import socket
-    import time
-    deadline = time.monotonic() + timeout
-    s, buf = None, b""
-    try:
-        while True:
-            if not _alive(pid):
-                return 1, ""
-            if time.monotonic() >= deadline:
-                return 3, "kiln-host not ready after %d s" % (timeout,)
-            try:
-                if s is None:
-                    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                    s.settimeout(2.)
-                    s.connect(sock_path)
-                    buf = b""
-                s.sendall(b'{"id": 1, "method": "info", "params": {}}\x03')
-                while b"\x03" not in buf:
-                    chunk = s.recv(1 << 14)
-                    if not chunk or len(buf) > READ_LIMIT:
-                        raise OSError("connection closed")
-                    buf += chunk
-                msg, _, buf = buf.partition(b"\x03")
-                res = json.loads(msg.decode('utf-8')).get('result')
-                state = res.get('state') if isinstance(res, dict) else None
-            except (OSError, ValueError, AttributeError):
-                if s is not None:
-                    s.close()
-                s, state = None, None
-            if state == 'ready':
-                return 0, ""
-            if state in ('error', 'shutdown'):
-                message = res.get('state_message')
-                return 3, one_line("kiln-host at startup: %s: %s" % (
-                    state, message if isinstance(message, str) else ""))
-            time.sleep(interval)
-    finally:
-        if s is not None:
-            s.close()
-
 class AD5XPlugins:
     def __init__(self, config):
         self.printer = config.get_printer()
@@ -1720,10 +1365,6 @@ class AD5XPlugins:
         # Root scripts: root's copies, the root update agent's folder
         self.roots_dir = config.get('plugins_root_dir', PLUGINS_ROOT_DIR)
         self.agent_dir = config.get('agent_dir', AGENT_DIR)
-        # The Klipper host S61klipper started and why (plugin API 1.13)
-        self.host_file = config.get('host_file', HOST_FILE)
-        self.host, self.host_reason, self.host_record = read_host(
-            self.host_file)
         self.root_done = None
         self.root_updates = []
         self.catalog = read_catalog(self.catalog_file)
@@ -1769,7 +1410,6 @@ class AD5XPlugins:
                                         when_not_ready=True,
                                         desc=getattr(self, "cmd_%s_help" % cmd))
         self._start_active()
-        self._start_host()
         self._check_ifs_owner(config)
         self._load_extras(config)
         self.printer.register_event_handler("klippy:ready",
@@ -1825,29 +1465,6 @@ class AD5XPlugins:
                 effective_lines(before) != effective_lines(text):
             self._warn("Plugins changed after Klipper read %s; RESTART to "
                        "load them as plugins.cfg says" % (ACTIVE_NAME,))
-    def _start_host(self):
-        """The host S61klipper started (its record, only with the
-        kiln-host switch on): a warning with the reason when that is
-        Python klippy, else a log line"""
-        if self.host_record is None:
-            return
-        if self.host == 'klippy' and self.host_reason:
-            self._warn("kiln-host is switched on, but Klipper runs on Python "
-                       "klippy: %s" % (self.host_reason,))
-        else:
-            logging.info("ad5x_plugins: Klipper host %s (S61klipper's "
-                         "choice)", self.host)
-    def _host_warning(self, gcmd, name, info):
-        """ENABLE_PLUGIN on kiln-host: a plugin that can't run there takes
-        Klipper's next start (its RESTART too) to Python klippy; say so"""
-        if self.host != 'kiln-host' or self.host_record is None:
-            return
-        why = kiln_host_problem(name, info, record_ports(
-            self.host_record.get('native_ports')))
-        if why:
-            gcmd.respond_info(
-                "Plugin %s can't run on kiln-host (%s): Klipper's next start "
-                "runs Python klippy" % (name, why))
     def _write_active(self):
         """plugins-active.cfg from plugins.cfg now; the plugins that run."""
         if not self.uses_active:
@@ -2734,7 +2351,6 @@ class AD5XPlugins:
                     "reboot)" % (name,))
         self._check_idle(gcmd)
         self._root_gate(gcmd, name, info)
-        self._host_warning(gcmd, name, info)
         if info['root']:
             # root/install.sh first; plugins.cfg only after it said ok
             restart = gcmd.get_int('RESTART', 1)
@@ -2866,11 +2482,7 @@ class AD5XPlugins:
                         and self.found[n]['source'] == 'user')
                 for n, e in self.catalog.items()},
             'job': dict(self.job),
-            'warnings': list(self.warnings),
-            # plugin API 1.13: the Klipper host of this start and why
-            # ("" when the owner's choice was used)
-            'host': self.host,
-            'host_reason': self.host_reason}
+            'warnings': list(self.warnings)}
 
 def load_config(config):
     return AD5XPlugins(config)
@@ -2880,67 +2492,18 @@ def main(argv):
     list, or print the plugins' library and component directories.
     S61klipper, before Klipper starts: write plugins-active.cfg (next to
     PLUGINS_CFG; prints the skipped plugins), link Kiln's IFS pins, or not.
-    S61klipper with the kiln-host switch on (docs/kiln-host.md): choose
-    the Klipper host (prints "kiln-host BINARY READY_TIMEOUT" or "klippy",
-    writes HOST_FILE, says why on stderr; KLIPPY_DIR is the klippy that
-    would run, default the image's), wait for kiln-host (pid PID) to be
-    ready on its API socket (exit 0; 1: it ended; 3: it isn't, why on
-    stdout), or record why kiln-host stopped before Python klippy starts
-    (the choice made again: a plugin enabled meanwhile is the reason then).
     usage: ad5x_plugins.py moonraker [PLUGINS_CFG [OUT]]
            ad5x_plugins.py env [PLUGINS_CFG]
            ad5x_plugins.py klipper [PLUGINS_CFG]
-           ad5x_plugins.py ifs-mcu [PLUGINS_CFG]
-           ad5x_plugins.py host [PLUGINS_CFG [KLIPPY_DIR]]
-           ad5x_plugins.py host-wait PID SOCKET TIMEOUT
-           ad5x_plugins.py host-fallback REASON PLUGINS_CFG [KLIPPY_DIR]"""
-    modes = ("moonraker", "env", "klipper", "ifs-mcu", "host", "host-wait",
-             "host-fallback")
-    nargs = {"host-wait": (5, 5), "host-fallback": (4, 5), "host": (2, 4)}
-    lo, hi = nargs.get(argv[1] if len(argv) > 1 else "", (2, 4))
-    if len(argv) < 2 or argv[1] not in modes or not lo <= len(argv) <= hi \
-            or (argv[1] == "host-wait" and not (
-                argv[2].isdigit() and argv[4].isdigit())):
+           ad5x_plugins.py ifs-mcu [PLUGINS_CFG]"""
+    modes = ("moonraker", "env", "klipper", "ifs-mcu")
+    if len(argv) < 2 or argv[1] not in modes:
         sys.stderr.write("usage: ad5x_plugins.py moonraker [PLUGINS_CFG "
                          "[OUT]] | env [PLUGINS_CFG] | klipper "
-                         "[PLUGINS_CFG] | ifs-mcu [PLUGINS_CFG] | host "
-                         "[PLUGINS_CFG [KLIPPY_DIR]] | host-wait PID SOCKET "
-                         "TIMEOUT | host-fallback REASON PLUGINS_CFG "
-                         "[KLIPPY_DIR]\n")
+                         "[PLUGINS_CFG] | ifs-mcu [PLUGINS_CFG]\n")
         return 2
-    if argv[1] == "host-wait":
-        rc, why = host_wait(int(argv[2]), argv[3], int(argv[4]))
-        if why:
-            sys.stdout.write(why + "\n")
-        return rc
-    if argv[1] == "host-fallback":
-        rec = fallback_record(argv[2], argv[3], *argv[4:5])
-        if rec is None:
-            unlink_quiet(HOST_FILE)
-            return 0
-        write_host_record(rec)
-        sys.stderr.write("klipper: Python klippy instead of kiln-host: %s\n"
-                         % (rec['reason'],))
-        return 0
     plugins_file = argv[2] if len(argv) > 2 else os.path.join(
         CONFIG_DIR, 'plugins.cfg')
-    if argv[1] == "host":
-        rec = choose_host(plugins_file, *argv[3:4])
-        if rec is None:
-            unlink_quiet(HOST_FILE)
-            sys.stdout.write("klippy\n")
-            return 0
-        write_host_record(rec)
-        if rec['host'] == 'kiln-host':
-            sys.stderr.write("klipper: kiln-host %s (switched on in %s)\n"
-                             % (rec['bin'], KILN_HOST_ENABLE))
-            sys.stdout.write("kiln-host %s %d\n" % (rec['bin'],
-                                                     rec['ready_timeout']))
-        else:
-            sys.stderr.write("klipper: Python klippy, not kiln-host: %s\n"
-                             % (rec['reason'],))
-            sys.stdout.write("klippy\n")
-        return 0
     if argv[1] == "klipper":
         skipped = write_active(plugins_file, SHIPPED_DIR, USER_DIR)[1]
         for name in read_enabled(plugins_file)[0]:

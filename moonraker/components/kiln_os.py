@@ -120,20 +120,6 @@
 # other's is parked in this component and comes back at a switch, with
 # no Moonraker restart. Klipper's macro KILN_WEBUI [NAME=] (macros/
 # system.cfg) calls the remote method kiln_webui, answered in the console.
-# The Rust Klipper host (docs/kiln-host.md), a test feature:
-#   GET  /machine/kiln_os/kiln_host     the owner's switch (/data/ad5x/
-#                                       kiln-host.enable), the host of
-#                                       Klipper's last start and why
-#                                       (S61klipper's record)
-#   POST /machine/kiln_os/kiln_host     ?enable=true|false: the agent
-#                                       creates the switch (or renames
-#                                       kiln-host.enable.off back) or
-#                                       renames it to .off, then restarts
-#                                       Klipper; refused while printing,
-#                                       while an update runs and while the
-#                                       IFS firmware is switched
-# Klipper's macros KILN_HOST_ON and KILN_HOST_OFF (macros/system.cfg) call
-# the remote method kiln_host, answered in the console.
 # Every endpoint answers an object (Moonraker adds HTTP's one "result");
 # errors are KilnError: an HTTP status by kind and "[REASON] text"
 # (docs/api.md, "Errors").
@@ -148,7 +134,6 @@
 from __future__ import annotations
 import asyncio
 import hashlib
-import json
 import logging
 import os
 import pathlib
@@ -192,7 +177,7 @@ OS_RELEASE = pathlib.Path("/usr/lib/os-release")
 # "lane_data" are added while their components run
 FEATURES = ("ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
             "boot_recovery", "3mf_upload", "print_error", "return_stock",
-            "ifs_firmware", "webui", "kiln_host")
+            "ifs_firmware", "webui")
 # The update channel (docs/updates.md, "Test channel"): in Moonraker's
 # database, so it survives Kiln OS updates; only POST /machine/kiln_os/channel
 # writes it (a protected namespace)
@@ -267,20 +252,6 @@ WEBUI_SHUT_OUT_TEXT = "!! This printer now uses {}: reload the page"
 WEBUI_CLOSE_DELAY = 1.0
 WEBUI_CLOSE_CODE = 1008
 REMOTE_WEBUI = "kiln_webui"
-# The Rust Klipper host (docs/kiln-host.md): the owner's switch (root's
-# folder: the agent writes it), the same file switched off (it keeps its
-# bin= and ready_timeout= lines for the next "on"), S61klipper's record of
-# the host it started (JSON, ad5x_plugins.py: host, reason; only while the
-# switch was on at that start) and the binaries S61klipper looks for
-# without a bin= line
-KILN_HOST_ENABLE = pathlib.Path("/data/ad5x/kiln-host.enable")
-KILN_HOST_OFF = pathlib.Path("/data/ad5x/kiln-host.enable.off")
-KILN_HOST_RECORD = pathlib.Path("/run/ad5x/klipper-host")
-KILN_HOST_BINS = (pathlib.Path("/usr/bin/kiln-host"),
-                  pathlib.Path("/data/ad5x/kiln-host/kiln-host"))
-KILN_HOSTS = ("klippy", "kiln-host")
-AGENT_KILN_HOST = WORK_DIR / "kiln-host"
-REMOTE_KILN_HOST = "kiln_host"
 # A Kiln OS release tag (not the daily packages "klipper-v...", not "sources")
 OS_TAG = re.compile(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?")
 
@@ -803,47 +774,6 @@ def ifs_firmware_status(ifs_version: Optional[str] = None
         "version": rec.get("version") or None if state == "done" else None,
         "klipper_version": image_version or None,
     }
-
-
-def read_host_record() -> Tuple[str, str, bool]:
-    """S61klipper's record of the host it started, as ad5x_plugins.py's
-    read_host reads it: (host, reason, there). ("klippy", "", False)
-    without one (the switch was off at Klipper's start, or Klipper is
-    stopped) or when it is unusable."""
-    try:
-        rec = json.loads(KILN_HOST_RECORD.read_text())
-    except (OSError, ValueError):
-        return "klippy", "", False
-    if not isinstance(rec, dict) or rec.get("host") not in KILN_HOSTS \
-            or not isinstance(rec.get("reason", ""), str):
-        return "klippy", "", False
-    return rec["host"], rec.get("reason", ""), True
-
-
-def kiln_host_status() -> Dict[str, Any]:
-    """GET /machine/kiln_os/kiln_host's object"""
-    enabled = KILN_HOST_ENABLE.is_file()
-    host, reason, there = read_host_record()
-    return {
-        "enabled": enabled,
-        "saved_off": KILN_HOST_OFF.is_file(),
-        "host": host,
-        "reason": reason or None,
-        # The switch changed since Klipper's last start (or Klipper is
-        # stopped while the switch is on)
-        "restart_needed": enabled != there,
-        "binary": any(b.is_file() for b in KILN_HOST_BINS),
-    }
-
-
-def kiln_host_report(st: Dict[str, Any]) -> List[str]:
-    """The kiln-host state in the G-code console"""
-    host = "kiln-host" if st["host"] == "kiln-host" else "Python klippy"
-    lines = [f"kiln-host switch: {'on' if st['enabled'] else 'off'}; "
-             f"Klipper runs on {host}"]
-    if st["reason"]:
-        lines.append(f"Why not kiln-host: {st['reason']}")
-    return lines
 
 
 # One request at a time: the agent answers every request in one status file
@@ -1435,17 +1365,11 @@ class KilnOS:
         self.server.register_endpoint(
             "/machine/kiln_os/webui", RequestType.GET | RequestType.POST,
             self._handle_webui)
-        # JSON-RPC machine.kiln_os.get_kiln_host and post_kiln_host
-        self.server.register_endpoint(
-            "/machine/kiln_os/kiln_host",
-            RequestType.GET | RequestType.POST, self._handle_kiln_host)
-        # KILN_MEMORY_MODE, KILN_WEBUI, KILN_HOST_ON/OFF (macros/system.cfg)
+        # KILN_MEMORY_MODE, KILN_WEBUI (macros/system.cfg)
         self.server.register_remote_method(REMOTE_MEMORY,
                                            self._remote_memory_mode)
         self.server.register_remote_method(REMOTE_WEBUI,
                                            self._remote_webui)
-        self.server.register_remote_method(REMOTE_KILN_HOST,
-                                           self._remote_kiln_host)
         # A connection of the web interface that isn't chosen is closed
         self.server.register_event_handler(
             "websockets:client_identified", self._on_client_identified)
@@ -1747,100 +1671,6 @@ class KilnOS:
             return await self.switch_ifs_firmware(
                 str(target).strip().lower() if target is not None else "")
         return await self.ifs_firmware_status()
-
-    # The Rust Klipper host (docs/kiln-host.md)
-
-    async def _print_state(self) -> Optional[str]:
-        """Klipper's print_stats.state; None when Klipper doesn't answer"""
-        kapis = self.server.lookup_component("klippy_apis", None)
-        if kapis is None:
-            return None
-        try:
-            res = await kapis.query_objects({"print_stats": ["state"]}, None)
-        except Exception:
-            return None
-        if not isinstance(res, dict) or \
-                not isinstance(res.get("print_stats"), dict):
-            return None
-        st = res["print_stats"].get("state")
-        return st if isinstance(st, str) else None
-
-    def _update_running(self) -> bool:
-        """The update manager runs an update (Kiln OS, a package, a web
-        interface, ...)"""
-        helper = getattr(self.um, "cmd_helper", None)
-        try:
-            return bool(helper is not None and helper.is_update_busy())
-        except Exception:
-            logging.exception("kiln_os: update manager state")
-            return False
-
-    async def set_kiln_host(self, enable: bool) -> Dict[str, Any]:
-        """The kiln-host switch through the agent ("on": the switch file,
-        "off": renamed to .off; then Klipper restarts). Nothing is asked
-        when the switch and the running host already are what is asked for.
-        "on" with the switch on but Klipper on Python klippy restarts
-        Klipper (the choice is made again). The reply is the GET object
-        with "changed" and the agent's "message"."""
-        st = kiln_host_status()
-        want = "kiln-host" if enable else "klippy"
-        if st["enabled"] == enable and st["host"] == want \
-                and not st["restart_needed"]:
-            return dict(st, changed=False, message=None)
-        if self._update_running():
-            raise KilnError("update_running", "An update is running, try "
-                            "again when it has finished", 409)
-        if ifs_firmware_status()["state"] == "running":
-            raise KilnError("ifs_switching",
-                            "The IFS firmware is being switched, try again "
-                            "in a few minutes", 409)
-        if await self._print_state() in ("printing", "paused"):
-            raise KilnError("printing", "A print is running", 409)
-        mode = "on" if enable else "off"
-        status = await ask_agent(self.server, AGENT_KILN_HOST, f"{mode}\n",
-                                 ("done",), timeout=30)
-        logging.info(f"kiln_os: kiln-host {mode}: {status}")
-        return dict(kiln_host_status(), changed=True,
-                    message=status.partition(":")[2].strip() or None)
-
-    async def _handle_kiln_host(self, web_request: WebRequest
-                                ) -> Dict[str, Any]:
-        if web_request.get_request_type() == RequestType.POST:
-            return await self.set_kiln_host(
-                parse_enable(web_request.get_str("enable", None)))
-        return kiln_host_status()
-
-    async def _remote_kiln_host(self, enable: Any = None) -> None:
-        """KILN_HOST_ON / KILN_HOST_OFF (ENABLE=1|0): switch kiln-host; no
-        enable: the state. The answer in the G-code console (Klipper
-        doesn't wait for it; it restarts once the agent has answered)."""
-        name = "KILN_HOST"
-        try:
-            if enable is None:
-                lines = [f"// {x}" for x in
-                         kiln_host_report(kiln_host_status())]
-            else:
-                on = parse_enable(enable)
-                name = "KILN_HOST_ON" if on else "KILN_HOST_OFF"
-                st = await self.set_kiln_host(on)
-                if not st["changed"]:
-                    lines = ["// kiln-host: already switched "
-                             + ("on and running, no restart" if on
-                                else "off, Klipper runs on Python klippy")]
-                elif on:
-                    lines = ["// kiln-host switched on: Klipper restarts "
-                             "now. Python klippy takes over if kiln-host "
-                             "can't run this setup (printer.ad5x_plugins."
-                             "host_reason says why)"]
-                else:
-                    lines = ["// kiln-host switched off: Klipper restarts "
-                             "on Python klippy now"]
-        except Exception as e:
-            if not isinstance(e, KilnError):
-                logging.exception(f"kiln_os: {name}")
-            lines = [f"!! {name}: {e}"]
-        for line in lines:
-            self.server.send_event("server:gcode_response", line)
 
     # The web interface on port 80 (docs/web-interface.md)
 

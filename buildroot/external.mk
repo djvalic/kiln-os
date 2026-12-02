@@ -1,5 +1,3 @@
-# Package infrastructures first (Kiln's Rust programs: kiln-cargo-package)
-include $(BR2_EXTERNAL_AD5X_PATH)/package/pkg-kiln-cargo.mk
 include $(sort $(wildcard $(BR2_EXTERNAL_AD5X_PATH)/package/*/*.mk))
 
 # NetworkManager and GLib (main image, docs/network.md) built for size, not

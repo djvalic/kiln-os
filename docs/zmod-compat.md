@@ -21,9 +21,9 @@ exists and does what is described below.
 | zMod / slicer | Count in the files | Here | Plugin |
 |---|---|---|---|
 | `START_PRINT EXTRUDER_TEMP= BED_TEMP=` | 140 | `PRINT_START EXTRUDER= BED=`, which draws the prime line (zMod's line purge); `LINE_PURGE` after it only when that line is off (`[gcode_macro _PRIME_LINE] variable_prime_line: 0`), so the line is drawn once either way; without `EXTRUDER_TEMP=`/`BED_TEMP=` the temperatures the file already set (its own `M104`/`M140`), else zMod's 245 / 80. A temperature that is not a number or is out of range stops the start (see the rule below) | zmod-compat |
-| `START_PRINT` without `FORCE_*` | | `PRINT_START` decides: the printer's `macros/print_start.cfg` meshes the print area every print (zMod's `print_leveling: 1` + `use_kamp: 1`); the factory one does the stock Z check. The bed heat soak applies too; `SOAK=<s>` is passed on (ours, not zMod's). Since v1.2 the bed heats while the printer homes, the nozzle waits at 140 C (`standby_temp`) for the homing, soak and mesh, parked over the purge box, and heats to the file's temperature in the box at the end; the front-edge probe and scrub is gone (`docs/print-start.md`) | zmod-compat |
+| `START_PRINT` without `FORCE_*` | | `PRINT_START` decides: the printer's `macros/print_start.cfg` meshes the print area every print (zMod's `print_leveling: 1` + `use_kamp: 1`); the factory one does the stock Z check. The bed heat soak applies too; `SOAK=<s>` is passed on (ours, not zMod's) | zmod-compat |
 | `START_PRINT FORCE_LEVELING=1` / `FORCE_KAMP=1` | | `PRINT_START LEVEL=1 ADAPTIVE=0` / `ADAPTIVE=1` | zmod-compat |
-| `START_PRINT TOOL=n` (Bambufy) | | `PRINT_START TOOL=n`: since v1.2 the slot `START_PRINT`'s tool map gives tool n (`IFS_MAP_MODE MODE=loaded ZMOD=1`, zMod's mapping of the file's tools to the loaded slots) is changed at the purge box right after homing, while the bed heats, and only when it isn't already in the nozzle; already in: no swap and no purge at the box, the prime line flushes the nozzle. TOOL must be a whole number or -1 (see the rule below) | zmod-compat |
+| `START_PRINT TOOL=n` (Bambufy) | | `PRINT_START TOOL=n` (loads it at the end of the start). TOOL must be a whole number or -1 (see the rule below) | zmod-compat |
 | `START_PRINT SKIP_LEVELING= MESH= INTERNAL= EXTERNAL=` | | accepted, not needed | zmod-compat |
 | `START_PRINT Z_OFFSET=` | | ignored, saved Z offset used (zMod with `load_zoffset: 1`, the developer's setting) | zmod-compat |
 | `END_PRINT` | 140 | `PRINT_END`; `unload_filament: 1` unloads the IFS lane first (zMod `remove_filament`) | zmod-compat |
@@ -128,11 +128,8 @@ at the start of each file (the Home profile files don't set it;
 | 2 | slicer-controlled purge | the layer-1 way (prime at the box) on every layer; the slicer then flushes at the box itself (`_GOTO_TRASH`, `G1 E...`, `_SBROS_TRASH`) |
 | 1, unset, anything else | (default) | full purge at the box as stock: rounds of 90 mm push + flush |
 
-With 0 or 2, `PRINT_START` doesn't purge at the box either: a first
-colour it has to change (v1.2: at the box while the bed heats) only
-primes there, and one already in the nozzle isn't touched. The prime line
-flushes the nozzle, as zMod's line purge (`docs/print-start.md`, "Purge
-modes").
+With 0 or 2, `PRINT_START` doesn't purge at the box either (the prime line
+flushes the nozzle, as zMod's line purge; `docs/print-start.md`).
 
 - Outside a print (console, screen, `IFS_LOAD`) every swap purges, as on
   zMod.
@@ -290,8 +287,6 @@ prime tower purges it. On 2026-10-17 a nopoop print started with the previous
 colour in its first layer, which is why the box purge existed; in trash mode
 (`use_trash_on_print` 1) that box purge still runs. Later changes follow
 `use_trash_on_print`. A resume from pause is not
-a new print. A first tool that is already in the nozzle is not purged
-in any mode (v1.2: `PRINT_START` no longer purges at the box first; the
-prime line flushes the nozzle). One `PRINT_START` has to change is
-changed at the box while the bed heats: in trash mode with the full
-purge, in mode 0 or 2 only primed.
+a new print. In trash mode a first tool that is already loaded needs no
+purge (PRINT_START purged the nozzle at the box); in mode 0 or 2
+PRINT_START doesn't purge at the box and the prime line flushes it.

@@ -109,9 +109,9 @@ inside Moonraker's `result`; their replies keep that inner `result`
 
 | Reason | Status | When | Endpoints |
 |---|---|---|---|
-| `bad_parameter` | 400 | A parameter is missing, unknown or out of range | `channel`, `memory`, `ifs_firmware`, `webui`, `kiln_host`, service actions, `ad5x_setup/control`, upload `plate` |
+| `bad_parameter` | 400 | A parameter is missing, unknown or out of range | `channel`, `memory`, `ifs_firmware`, `webui`, service actions, `ad5x_setup/control`, upload `plate` |
 | `bad_3mf` | 400 | The uploaded `.3mf` can't be printed (no sliced plate, not a zip, encrypted, damaged, too large) | upload |
-| `printing` | 409 | A print is running or paused | `kernel_retry`, `boot_recovery`, `ifs_firmware`, `kiln_host`, service actions, reboot and shutdown, Kiln OS and package updates, `ad5x_setup/control` |
+| `printing` | 409 | A print is running or paused | `kernel_retry`, `boot_recovery`, `ifs_firmware`, service actions, reboot and shutdown, Kiln OS and package updates, `ad5x_setup/control` |
 | `print_state_unknown` | 409 | The agent couldn't tell whether a print is running (Klipper or Moonraker didn't say); try again | as `printing`, not `ad5x_setup/control` |
 | `starting_up` | 409 | Start-up hasn't finished (the boot flag still points elsewhere, or `S99ad5x-booted` hasn't marked this boot's start-up finished); try again in a minute | `kernel_retry`, `boot_recovery`, Kiln OS update, reboot and shutdown (only in the first 10 minutes after boot) |
 | `recovery_updating` | 409 | The recovery OS is being written into slot A; try again in a few minutes | `boot_recovery`, Kiln OS update, reboot and shutdown |
@@ -122,20 +122,19 @@ inside Moonraker's `result`; their replies keep that inner `result`
 | `not_available` | 409 | Extended memory needs a printer with 512 MiB (this one has 256 MiB, or its size is unknown); the image has no Klipper firmware for the IFS; the printer has no copy of that web interface | `memory` (POST), `ifs_firmware` (POST), `webui` (POST) |
 | `plugin_manages_webui` | 409 | The mainsail-kiln plugin serves both web interfaces (ports 80 and 81) and picks port 80 itself (its `WEB` macro); disable it to switch with Kiln | `webui` (POST) |
 | `not_enabled` | 409 | The owner hasn't turned the IFS firmware switch on (`/data/ad5x/ifs-switch.enable`) | `ifs_firmware` (POST, `klipper`) |
-| `ifs_switching` | 409 | The IFS firmware is being switched (Klipper is stopped); try again in a few minutes | `ifs_firmware` (POST), `kiln_host` (POST), `kernel_retry`, `boot_recovery`, `return_stock`, service actions, reboot and shutdown, Kiln OS and package updates |
-| `printer_busy` | 409 | Klipper is running a command (`idle_timeout` `Printing`, such as a filament load from the console) | `ifs_firmware` (POST), `kiln_host` (POST) |
-| `update_running` | 409 | The update manager is running an update; try again when it has finished | `kiln_host` (POST) |
+| `ifs_switching` | 409 | The IFS firmware is being switched (Klipper is stopped); try again in a few minutes | `ifs_firmware` (POST), `kernel_retry`, `boot_recovery`, `return_stock`, service actions, reboot and shutdown, Kiln OS and package updates |
+| `printer_busy` | 409 | Klipper is running a command (`idle_timeout` `Printing`, such as a filament load from the console) | `ifs_firmware` (POST) |
 | `step_running` | 409 | Another setup step is running or waiting (abort it first) | `ad5x_setup/control` |
 | `not_waiting` | 409 | `adjust`/`accept` while no step waits for it | `ad5x_setup/control` |
 | `restart_needed` | 409 | An aborted PID test left a heater off: restart Klipper first | `ad5x_setup/control` |
-| `agent_failed` | 500 | The root agent's action failed (`ad5x-kernel retry`, an init script, `ad5x-update`, the boot flag, `ad5x-memory`, `ad5x-webui`, the kiln-host switch) | `kernel_retry`, `boot_recovery`, `memory` (POST), `ifs_firmware` (POST), `webui` (POST), `kiln_host` (POST), service actions, updates |
+| `agent_failed` | 500 | The root agent's action failed (`ad5x-kernel retry`, an init script, `ad5x-update`, the boot flag, `ad5x-memory`, `ad5x-webui`) | `kernel_retry`, `boot_recovery`, `memory` (POST), `ifs_firmware` (POST), `webui` (POST), service actions, updates |
 | `kernel_records_unreadable` | 500 | The kernel fallback's records can't be read | `kernel`, `kernel_retry` |
 | `unpack_failed` | 500 | Writing the G-code of a `.3mf` failed | upload |
 | `failed` | 500 (400 through Moonraker) | Another failure in a Kiln Klipper module (the message says what) | `ad5x_setup/control` |
 | `internal_error` | 500 (400 through Moonraker) | An unexpected error in a Kiln Klipper module (a bug: please report it) | `ad5x_setup/control` |
 | `download_failed` | 502 | The update download failed or doesn't match `SHA256SUMS` | Kiln OS and package updates |
-| `agent_unavailable` | 503 | The root update agent's request folder isn't there (`S68ad5x-update-agent` never started) | `kernel_retry`, `boot_recovery`, `memory` (POST), `webui` (POST), `kiln_host` (POST), service actions, reboot and shutdown, updates |
-| `agent_timeout` | 503 | The root update agent didn't answer in time | `kernel_retry`, `boot_recovery`, `memory` (POST), `webui` (POST), `kiln_host` (POST), service actions, reboot and shutdown, updates |
+| `agent_unavailable` | 503 | The root update agent's request folder isn't there (`S68ad5x-update-agent` never started) | `kernel_retry`, `boot_recovery`, `memory` (POST), `webui` (POST), service actions, reboot and shutdown, updates |
+| `agent_timeout` | 503 | The root update agent didn't answer in time | `kernel_retry`, `boot_recovery`, `memory` (POST), `webui` (POST), service actions, reboot and shutdown, updates |
 | `database_unavailable` | 503 | Moonraker's database isn't loaded | `channel`, `memory_notice_seen` |
 | `no_space` | 507 | Not enough free space for the G-code of a `.3mf` | upload |
 
@@ -181,7 +180,6 @@ manager's `Kiln OS` entry (`version`) there.
 | `memory_mode` | This printer has 512 MiB and can use Extended memory mode: `/machine/kiln_os/memory`, `KILN_MEMORY_MODE`. Absent on 256 MiB printers |
 | `ifs_firmware` | `GET`/`POST /machine/kiln_os/ifs_firmware`, the IFS firmware switch. Whether it can be offered on this printer is its `available` |
 | `webui` | `GET`/`POST /machine/kiln_os/webui`, `KILN_WEBUI`: the web interface on port 80, Fluidd or Mainsail. Which ones this printer has is its `available` |
-| `kiln_host` | `GET`/`POST /machine/kiln_os/kiln_host`, `KILN_HOST_ON`, `KILN_HOST_OFF`: the switch for the Rust Klipper host (a test feature, `docs/kiln-host.md`) |
 
 A feature is listed when Moonraker's side of it is there. The Klipper
 objects behind `ifs`, `soak`, `setup_wizard` and `plugins` exist once
@@ -201,11 +199,10 @@ Klipper has started (`printer.objects.list`).
 | `POST /machine/kiln_os/memory_notice_seen` | `machine.kiln_os.memory_notice_seen` | v1.0.0 |
 | `GET\|POST /machine/kiln_os/ifs_firmware` | `machine.kiln_os.get_ifs_firmware`, `machine.kiln_os.post_ifs_firmware` | (v1.0.0) |
 | `GET\|POST /machine/kiln_os/webui` | `machine.kiln_os.get_webui`, `machine.kiln_os.post_webui` | (v1.0.1) |
-| `GET\|POST /machine/kiln_os/kiln_host` | `machine.kiln_os.get_kiln_host`, `machine.kiln_os.post_kiln_host` | (v1.2.0) |
 | `GET\|POST /printer/ad5x_setup/control` | `printer.ad5x_setup.control` | v0.0.1 |
 | `GET\|POST /printer/ad5x_soak/abort` | `printer.ad5x_soak.abort` | v0.0.10 |
 
-The first eleven are Moonraker's `kiln_os` component
+The first ten are Moonraker's `kiln_os` component
 (`moonraker/components/kiln_os.py`); the last two come from Klipper
 (`klipper/extras/ad5x_setup.py`, `ad5x_soak.py`) and Moonraker passes them
 on.
@@ -697,81 +694,6 @@ Errors:
 | 503 | `agent_timeout`, `agent_unavailable` | As `kernel_retry` |
 
 Since v1.0.1 (API 1.12).
-
-### GET /machine/kiln_os/kiln_host
-
-The switch for the Rust Klipper host kiln-host (`docs/kiln-host.md`), a
-test feature: whether the owner switched it on, and which host Klipper's
-last start runs. No parameters. Never fails while Moonraker runs, also
-while Klipper restarts.
-
-```sh
-curl http://PRINTER/machine/kiln_os/kiln_host
-```
-
-```json
-{"result": {
-  "enabled": true,
-  "saved_off": false,
-  "host": "klippy",
-  "reason": "kiln-host: afc: AFC changes klippy's and Kiln's IFS objects at run time",
-  "restart_needed": false,
-  "binary": true
-}}
-```
-
-| Field | Type | |
-|---|---|---|
-| `enabled` | boolean | The switch is on: `/data/ad5x/kiln-host.enable` exists (root's folder; the agent writes it for `POST`) |
-| `saved_off` | boolean | `/data/ad5x/kiln-host.enable.off` exists: a switched-off file whose `bin=` and `ready_timeout=` lines come back at the next `POST` on |
-| `host` | string | The host Klipper's last start runs: `klippy` or `kiln-host` (`S61klipper`'s record; the same as `printer.ad5x_plugins.host`). `klippy` while Klipper is stopped |
-| `reason` | string or null | With the switch on but Python klippy running: why (`printer.ad5x_plugins.host_reason`) |
-| `restart_needed` | boolean | The switch changed since Klipper's last start (or Klipper is stopped with the switch on): the next start of Klipper follows it |
-| `binary` | boolean | A kiln-host binary is where `S61klipper` looks without a `bin=` line (`/usr/bin/kiln-host`, `/data/ad5x/kiln-host/kiln-host`). Without one, the switch on keeps Python klippy and `reason` says so |
-
-Fields may be added; ignore the ones you don't know.
-
-Since v1.2.0 (API 1.13).
-
-### POST /machine/kiln_os/kiln_host
-
-Switches kiln-host on or off and restarts Klipper. Parameter `enable`:
-`true` or `false` (`1`/`0`, `on`/`off`, `yes`/`no`). The root update
-agent changes the switch: on renames `kiln-host.enable.off` back to
-`kiln-host.enable` (its lines come back) or creates an empty one; off
-renames `kiln-host.enable` to `kiln-host.enable.off`. It answers, then
-restarts Klipper (`S61klipper restart`), whose start chooses the host
-(`docs/kiln-host.md`, "When kiln-host runs"). Nothing is asked and
-nothing restarts when the switch and the running host already are what is
-asked for (`changed` false); on with the switch on but Klipper on Python
-klippy restarts Klipper, so the choice is made again. The reply is the
-`GET` object right after the switch (Klipper is restarting), plus:
-
-| Field | Type | |
-|---|---|---|
-| `changed` | boolean | The agent was asked: the switch changed (or was made again) and Klipper restarts |
-| `message` | string or null | The agent's text, for people (`kiln-host switched on, Klipper restarts`) |
-
-Follow Klipper's restart as after any restart; then `host` and `reason`
-say which host runs. Waits up to 30 s for the agent.
-
-```sh
-curl -X POST 'http://PRINTER/machine/kiln_os/kiln_host?enable=true'
-```
-
-Errors:
-
-| Status | Reason | When |
-|---|---|---|
-| 400 | `bad_parameter` | No `enable`, or not true or false |
-| 409 | `update_running` | The update manager runs an update |
-| 409 | `ifs_switching` | The IFS firmware is being switched |
-| 409 | `printing`, `print_state_unknown` | A print is running or paused, or the agent couldn't tell |
-| 409 | `printer_busy` | Klipper is running a command (`idle_timeout` `Printing`) |
-| 500 | `agent_failed` | The switch file couldn't be changed, or the agent rejected the request |
-| 503 | `agent_timeout`, `agent_unavailable` | As `kernel_retry` |
-
-Since v1.2.0 (API 1.13).
 
 ### /printer/ad5x_setup/control
 
@@ -1429,7 +1351,6 @@ clients.
 | `M300`, `PLAY_MIDI`, `PLAY_SOUND`, `SOUND_STOP`, `SOUND_SETUP` | | Speaker | v0.0.7 |
 | `KILN_MEMORY_MODE` | `[ENABLE=0\|1]` | Extended memory from the next start, as `POST /machine/kiln_os/memory`; without `ENABLE` the mode. A macro (macros/ `system.cfg`) calling Moonraker's remote method `kiln_memory_mode`; the answer comes in the console | v1.0.0 |
 | `KILN_WEBUI` | `[NAME=fluidd\|mainsail]` | The web interface on port 80, as `POST /machine/kiln_os/webui`; without `NAME` which one. A macro (macros/ `system.cfg`) calling Moonraker's remote method `kiln_webui`; the answer comes in the console | v1.0.1 |
-| `KILN_HOST_ON`, `KILN_HOST_OFF` | | The Rust Klipper host (test feature) on or off, as `POST /machine/kiln_os/kiln_host`; Klipper restarts. Macros (macros/ `system.cfg`) that say the current host, refuse while a print runs or is paused, and call Moonraker's remote method `kiln_host` (`enable=1`/`0`; without `enable` it answers the state); its answer comes in the console | v1.2.0 |
 
 `PLUGINS_LIST`, `PLUGIN_ENABLE`, `PLUGIN_DISABLE`, `IFS_TUNE_RUN`,
 `IFS_TUNE_CLEAR`, `IFS_INFO` and `CONFIG_BACKUPS_SHOW` are buttons for

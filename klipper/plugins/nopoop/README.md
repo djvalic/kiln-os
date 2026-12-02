@@ -32,11 +32,9 @@ every change at the box, put this in `local.cfg`:
     [ifs]
     prime_at_print: False
 
-With `0` or `2`, a first colour that `PRINT_START` has to load only
-primes at the box (no purge rounds): the prime line flushes the nozzle
-(`docs/print-start.md`). A colour already in the nozzle gets no purge at
-the box in any mode. Set the variable before `PRINT_START` in the start
-G-code.
+With `0` or `2`, `PRINT_START` doesn't purge at the box at the start: the
+prime line flushes the nozzle (`docs/print-start.md`). Set the variable
+before `PRINT_START` in the start G-code.
 
 Enabled by default (nothing changes until a file sets the variable).
 Mode numbers and idea: zMod, ninjamida's nopoop and QuickSwap.

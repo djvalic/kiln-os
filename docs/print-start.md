@@ -6,11 +6,9 @@ without "level before print"). Values only, no vendor code. Two versions
 (`docs/config-layout.md`): the factory one in `klipper/ad5x.cfg` (read-only
 image) does exactly the stock steps; the printer's editable
 `macros/print_start.cfg` (template `klipper/macros/print_start.cfg`),
-read after it, replaces it with this system's start (v1.2, "Steps (Kiln
-OS start)" below): the bed heating from the first line, the first colour
-changed only when it isn't in the nozzle and then while the bed heats,
-soak and mesh of the print area with the nozzle at 140 parked in the
-purge box, a prime line every print, a status line per step.
+read after it, replaces it with this system's start: a mesh of the print
+area every print, a status line per step, a quick purge instead of a
+reload when the first tool is already in, a prime line otherwise.
 
 ## Slicer start G-code
 
@@ -24,14 +22,12 @@ PRINT_START BED=[bed_temperature_initial_layer_single] EXTRUDER=[nozzle_temperat
 |---|---|---|
 | `BED` | 60 | Bed temperature |
 | `EXTRUDER` | 220 | Nozzle temperature |
-| `TOOL` | -1 | First slicer tool; IFS channel `tool_map[TOOL]` (`TOOL+1` unless `IFS_MAP_TOOL` changed it). Kiln OS start: loaded while the bed heats, only when it isn't in the nozzle; factory start: always loaded fresh at the end. -1 or no IFS: skipped |
+| `TOOL` | -1 | First slicer tool; loads IFS channel `tool_map[TOOL]` (`TOOL+1` unless `IFS_MAP_TOOL` changed it). -1 or no IFS: skipped |
 | `LEVEL` | `mesh_every_print` (1; factory: 0) | 1 = new bed mesh instead of the centre Z check, 0 = the stock check |
 | `SOAK` | the calibrated settle time of the nearest calibrated bed temperature, scaled by how far the bed rose (a hotter target never gets less than the calibration), else `soak_per_degree` 3 s per °C it rose; at most `soak_max` 600 s; 0 when the bed was within 5 °C of `BED` already | Bed heat soak in seconds before the Z check / mesh, counted from when the bed reached `BED` (the purge and brushing count). Set it when the slicer heats the bed (`M190`) before `PRINT_START` |
 | `ADAPTIVE` | `adaptive_mesh` (1; factory: 0) | 1 = the mesh covers only the print area (slicer object labels; whole bed without them). Not saved as a profile: the full `default` mesh stays |
 
-## Steps (stock order: the factory start)
-
-The factory `PRINT_START` in `ad5x.cfg`:
+## Steps (stock order)
 
 1. Heaters and part fan off, absolute positioning and extrusion, mesh and
    Z offset cleared (`_SET_GCODE_OFFSET Z=0`: not saved). Home Z, X, Y.
@@ -39,136 +35,64 @@ The factory `PRINT_START` in `ad5x.cfg`:
    `EXTRUDER`, wait for both.
 3. Purge 90 mm at F300 with the fan off, fan S125 for 3 s, retract 3 mm,
    wipe (Y220/Y229 twice, end at Y220).
-4. Nozzle to 180 and wait until it is there (Kiln: stock brushes while it
-   is still cooling from the print temperature), brush twice across the
-   box (X65 to X78 at Y229).
+4. Nozzle to 180 and wait until it is there (Kiln, both starts: stock
+   brushes while it is still cooling from the print temperature), brush
+   twice across the box (X65 to X78 at Y229).
+   Part fan off (stock leaves the purge's S125 on until the bed-edge
+   scrub; `macros/` only, the factory start keeps stock's).
+   Then the rest of the bed heat soak, if any ("Heat soak m:ss"): the
+   plate's surface keeps warming and growing after the sensor reads the
+   target, which would shift the Z check (e.g. a cold start to 80 °C:
+   180 s from reaching it, about 2 minutes of which the purge and
+   brushing already took).
 5. `_CHECK_Z` (see `docs/bed-weighing-board.md`): tare and probe the front
    edge, scrub the nozzle there while it cools to 140 (screen: "Cleaning
    nozzle on the bed edge"; it runs just above the edge, it isn't
    printing), up to Z5 and wait there with the part fan on until the
-   nozzle is at 140 (Kiln: stock probes on while it is still hotter and
-   can ooze onto the bed), fan off, then either run
+   nozzle is at 140 (Kiln, both starts: stock probes on while it is
+   still hotter and can ooze onto the bed), fan off, then either run
    `BED_MESH_CALIBRATE ADAPTIVE=1` ("Bed mesh: print area"; with
    `ADAPTIVE=0` a full `BED_MESH_CALIBRATE`, "Bed mesh: whole bed";
-   `LEVEL=1`) or tare, probe the centre and set the Z offset from the
-   drift ("Checking Z", `LEVEL=0`, the stock default).
+   `LEVEL=1`, the `macros/` default) or tare, probe the
+   centre and set the Z offset from the drift ("Checking Z", `LEVEL=0`,
+   the stock default). Loads the mesh. The Z offset is then
+   the saved one (`zoffset` in `variables.cfg`, written by every
+   `SET_GCODE_OFFSET Z=`/`Z_ADJUST=`; seeded at first start from `unit.cfg`
+   `z_offset` = stock `zProbeOffset`), as stock sends its tuned offset at
+   print start; the measured drift is reported, not applied. A centre
+   more than 0.5 mm above the saved one (`_CHECK_Z_APPLY` `max_rise`;
+   the saved mesh is too low, e.g. saved after a Z slip) stops the start
+   with "bed centre is N mm above the saved mesh": re-run the bed mesh.
+   Normal drift is about 0.1 mm.
 6. `Z50`, back to print temperatures, wait ("Heating to print temperature").
 7. With `TOOL` ("Loading first colour"): load the first tool's channel
-   (through the tool map) with `IFS_SWAP ... FORCE=1`, always fresh, as
-   stock (from an empty toolhead that is one purge round).
+   (through the tool map) with `IFS_SWAP` (from an empty toolhead that is
+   one purge round, as stock). The factory start always loads it fresh
+   (`FORCE=1`, as stock); `macros/print_start.cfg` purges 90 mm once at the
+   box instead when that channel is already loaded.
 
-## Steps (Kiln OS start, `macros/print_start.cfg`)
+When the slicer purges (`nopoop` plugin, `use_trash_on_print` 0 or 2 when
+`PRINT_START` runs) `macros/print_start.cfg` skips step 3, as zMod does
+with its line purge: the console says "Slicer purges
+(use_trash_on_print 0): no purge at the box", the nozzle is still brushed,
+and the prime line (below) flushes it in front of the objects. A first
+colour that has to be loaded only primes at the box (12 mm, the swap's
+`prime_length`); the prime line then runs after it, so the change from
+the old colour goes into the line, not into the first layer. Nothing is
+retracted in that start, so the prime line puts nothing back first. Set
+the variable before `PRINT_START` in the start G-code: a later line only
+counts from the next print. The factory start keeps the stock purge.
 
-Since v1.2. Temperatures for `PRINT_START BED=55 EXTRUDER=220 TOOL=0`.
-
-1. Part fan off, absolute positioning and extrusion, mesh and Z offset
-   cleared, the start's marks forgotten (issue #73). "Homing": bed to
-   `BED` (55) at once and nozzle to `standby_temp` (140, too cold to
-   ooze). Z homes on its own switch with the bed at the bottom, not on
-   the load cells, so the heating bed doesn't disturb it.
-2. `QUERY_ENDSTOPS`; when the bed rests on the bottom Z switch (after
-   every print: `PRINT_END` and a cancel park it there) `_PRINT_START_LIFT`
-   lifts it `z_lift` (5 mm) at `z_speed` (15 mm/s, F900) first. Then `G28`
-   (`homing_override`: Z, raise to Z215, X, Y).
-3. "Heating bed and nozzle": one move, head to the front of the purge
-   box (X52.5 Y220) while the bed rises to `box_z` (Z5), its feed rate
-   set so the bed moves at `z_speed` (about 14 s for the 210 mm). Into the
-   box (Y229).
-4. The first colour. Needed when `TOOL`'s slot (through the tool map)
-   isn't the slot Kiln knows is loaded: nothing known (after a restart
-   that lost it, or never loaded), another slot, or a slot only guessed
-   at startup (`loaded_source` "adopted"). No `TOOL` (or -1), or Kiln's
-   IFS module off: not needed, the file's own `T<n>` loads.
-   - 4a. Needed: nozzle to `EXTRUDER` (220) in the box, "Purging at the
-     box", `_PRINT_START_TOOL` (`IFS_SWAP CHANNEL=n`, the print's first
-     swap: cut, unload, load, purge rounds at the box; only a prime when
-     the slicer purges, below). "Heating bed and nozzle" again: nozzle to
-     140 with the part fan on, brushed once (`_NOZZLE_BRUSH`) when it is
-     at `brush_temp` (180) or below (PR #100: not straight from the print
-     temperature), fan off.
-   - 4b. Not needed: no purge at the box at all, the nozzle stays at 140;
-     brushed once when it is there (old strings off the tip). A nozzle
-     still hot from the last print cools to 140 with the part fan.
-   The console says which ("First colour: T0 is slot 1, already in the
-   nozzle: no purge at the box" / "... nothing known in the nozzle:
-   changing at the box while the bed heats").
-5. Parked in the purge box (X52.5 Y229, Z5) at 140: wait for the bed
-   (at least `BED` - 1, never for it to cool), then the bed heat soak
-   ("Heat soak m:ss"; `BED_SOAK_START`/`BED_SOAK_WAIT`, its length from
-   the calibration at that bed temperature, at most `soak_max`, `SOAK=`
-   in the file wins, `BED_SOAK_ENABLE` switches it). With `soak_mode:
-   "probe"` the nozzle settles at 140 first (fan on after a colour
-   change), since that soak probes the bed.
-6. The nozzle settled at 140 (after a colour change with the fan on until
-   then), brushed tip: `_PRINT_START_MESH`. `LEVEL=1` (`mesh_every_print`,
-   the default): `BED_MESH_CALIBRATE ADAPTIVE=1` ("Bed mesh: print area";
-   `ADAPTIVE=0`: "Bed mesh: whole bed"), the saved Z offset on top.
-   `LEVEL=0`: the stock centre Z check, one tare and probe at the bed
-   centre ("Checking Z"), `_CHECK_Z_APPLY` with its bed-centre guard
-   (`max_rise`, below). No front-edge probe and scrub on either path: it
-   only set the scrub height, and the nozzle was brushed at the box. The
-   first touch after a tare reads high (0.35 mm at the front edge in the
-   2026-11-30 log); the probe's `samples_tolerance` retries drop it on
-   every path.
-7. "Heating to print temperature": back to the box (X52.5 Y220, Y229),
-   bed and nozzle to `BED` / `EXTRUDER`, wait for both there (the ooze
-   drops in the box), then out over the box edge once (Y220): the wipe.
-8. "Prime line" (`_PRIME_LINE`, below): what the start owes (a full
-   first-colour purge's 3 mm retract, `variable_retract`; nothing else),
-   an 8 mm puddle, the 60 mm line, a 10 mm wipe, 0.5 mm retract for the
-   lift, lift, and the 0.5 mm pushed back: the file starts from a full
-   nozzle (it started 0.5 mm short before). Also after a first-colour
-   change. With the line off or no room, `_PRINT_START_END` pushes the
-   owed mm back.
-9. Status line cleared, nozzle-hit guard armed (nozzle-guard plugin),
-   the file continues.
-
-The nozzle goes 140 (homing, soak, mesh) then 220 (the print) when the
-first colour is in; 140, 220 (the change), 140, 220 when it is changed.
-It never cools to 180 to brush. Nothing is purged at the box when the
-colour is already in.
-
-Purge modes (nopoop plugin, `use_trash_on_print` when `PRINT_START`
-runs; bambufy-compat's `_NOPOOP` only marks later tool changes):
-
-| Mode | First colour needed | First colour in the nozzle |
-|---|---|---|
-| 1, not set, no plugin | 4a with the full purge rounds at the box; 3 mm put back in the prime line | 4b: no purge, prime line |
-| 0 ("nopoop") or 2 ("slicer-controlled purge") | 4a, but the swap only primes at the box (12 mm, `prime_length`; ifs.py's rule for a print's first swap in those modes), nothing owed; the prime line and the prime tower flush the old colour. Console: "Slicer purges (use_trash_on_print 0): the first colour change only primes at the box" | 4b, as mode 1. Console: "... no purge at the box" |
-
-zmod-compat's `START_PRINT` (zMod and Bambufy files) runs this same
-`PRINT_START` (after `IFS_MAP_MODE MODE=loaded ZMOD=1`), so it takes the
-same steps; Bambufy's `TOOL=` is passed on.
-
-Settings (`[gcode_macro PRINT_START]` in `local.cfg`): `standby_temp`
-(140), `brush_temp` (180), `z_speed` (15 mm/s; until the Z current change
-is proven on the printer), `z_lift` (5), `box_z` (5), `retract` (3), and
-as before `mesh_every_print`, `adaptive_mesh`, `soak_per_degree`,
-`soak_max`, `soak_mode`, `soak_points`. `_PRINT_START_TOOL` can be
-replaced in `local.cfg` to load the first colour another way (e.g.
-`IFS_SWAP CHANNEL={params.CHANNEL} FORCE=1`, always fresh as stock).
-It also gets `FLUSH=<mm>` when a plugin's start sets the flush (plugin
-API 1.13, the kiln-sequences plugin); Kiln's passes it on to `IFS_SWAP`,
-a version of yours may pass it on or ignore it.
-
-The saved Z offset (`zoffset` in `variables.cfg`, written by every
-`SET_GCODE_OFFSET Z=`/`Z_ADJUST=`; seeded at first start from `unit.cfg`
-`z_offset` = stock `zProbeOffset`) is applied on both starts, as stock
-sends its tuned offset at print start; the measured centre drift is
-reported, not applied. A centre more than 0.5 mm above the saved one
-(`_CHECK_Z_APPLY` `max_rise`; the saved mesh is too low, e.g. saved after
-a Z slip) stops the start with "bed centre is N mm above the saved mesh":
-re-run the bed mesh. Normal drift is about 0.1 mm.
-
-The prime line (`_PRIME_LINE`, `macros/prime_line.cfg`, "Prime line"):
-back to the plate's front, put back what the start owes, prime 8 mm in
-place (a small puddle that anchors the line), a 60 mm line 5 mm in front
-of the objects at Z 0.3, 2.5 x the nozzle wide (1.5 mm on a 0.6 nozzle,
-about 11 mm of filament at 10 mm/s), then a 10 mm wipe, 0.5 mm retract,
-lift and the 0.5 mm back. Beside the objects when they reach the plate's
-front edge; skipped with a message when there is no room. The old line
-(3 mm before, 6 mm over 60 mm at 20 mm/s) only undid the retract and
-didn't stick. The factory start has no prime line (stock).
+Without a tool load `macros/print_start.cfg` draws the prime line
+(`_PRIME_LINE`, `macros/prime_line.cfg`, "Prime line"): back to the
+plate's front, put the 3 mm retract back, prime 8 mm in place (a small
+puddle that anchors the line), a 60 mm line 5 mm in front of the objects
+at Z 0.3, 2.5 x the nozzle wide (1.5 mm on a 0.6 nozzle, about 11 mm of
+filament at 10 mm/s), then a 10 mm wipe, 0.5 mm retract and lift. Beside
+the objects when they reach the plate's front edge; skipped with a
+message when there is no room. The old line (3 mm before, 6 mm over
+60 mm at 20 mm/s) only undid the retract and didn't stick. The factory
+start has no prime line (stock).
 
 ## One mesh and one prime line per print (KAMP, issue #73)
 
@@ -181,11 +105,10 @@ meshed the bed for this print ..."). `klipper/extras/ad5x_config.py`
 wraps these commands at Klipper start, whoever defines them (Kiln,
 zmod-compat, KAMP), and reads what the print already did from
 `_KILN_START_DONE` (`klipper/ad5x.cfg`): the print's time when
-`_PRINT_START_MESH` (factory start: `_CHECK_Z_SCRUB`) meshed /
-`_PRIME_LINE` drew, or when one of these
+`_CHECK_Z_SCRUB` meshed / `_PRIME_LINE` drew, or when one of these
 commands ran during the print (a `LINE_PURGE` from zmod-compat's
 `START_PRINT` that is KAMP's, for example, so the file's own one after it
-is skipped). `PRINT_START` (factory start: `_CHECK_Z`), `PRINT_END` and `CANCEL_PRINT`
+is skipped). `_CHECK_Z` (every start), `PRINT_END` and `CANCEL_PRINT`
 forget the marks, and so does loading a file to print (Klipper's
 `virtual_sdcard:reset_file`), so a print that ended with an error leaves
 none for the next one; a mark later than the print's time is ignored as
@@ -217,18 +140,12 @@ with Klipper's warnings; also in the console) naming the file; a
 on (it says the later `LINE_PURGE` draws a second line when an edited
 `macros/prime_line.cfg` from before this change doesn't note its line).
 
-Screen status line (`M117`, also in the console) for each step. Kiln OS
-start: Homing, Heating bed and nozzle, (a first-colour change: Purging at
-the box, Heating bed and nozzle), Heat soak m:ss, Bed mesh: print area /
-Bed mesh: whole bed / Checking Z, Heating to print temperature, Prime
-line. Factory start: Homing, Heating bed and nozzle, Purging at the box,
-Checking Z, Cleaning nozzle on the bed edge, Bed mesh: ... / Checking Z,
-Heating to print temperature, Loading first colour. Cleared at the end.
-The touch screen's print start steps (HelixScreen's AD5X profile, patch
-0067) match these texts, so keep them in step when one changes: the
-colour change is shown as part of its Heating step (it runs while the bed
-heats); the Cleaning step leaves the list when the start meshes (no
-"Checking Z").
+Screen status line (`M117`, also in the console) for each step: Homing,
+Heating bed and nozzle, Purging at the box, Heat soak m:ss, Checking Z,
+Cleaning nozzle on the bed edge, Bed mesh: print area / Bed mesh: whole bed /
+Checking Z, Heating to print temperature, Loading first colour or Prime line;
+cleared at the end. The touch screen's print start steps (HelixScreen's AD5X
+profile, patch 0067) match these texts, so keep them in step when one changes.
 
 The print file follows. Slicer end G-code: `PRINT_END` (retract 2 mm, lift 10 mm, park at X107.5 Y215, heaters, fans and X/Y/E motors off). `CANCEL_PRINT` does the same after stopping the file. Stock's swap at the first `T<n>` and the end of the
 print are not part of this macro.
@@ -256,13 +173,11 @@ while a print starts that is the whole `PRINT_START`. `ad5x_soak` wraps
 Klipper's `pause_resume/cancel` endpoint (Moonraker `printer.print.cancel`:
 the touch screen, Fluidd, Mainsail) and notes the cancel when it arrives
 (`printer.ad5x_soak.cancel`). The heating waits (`_PRINT_START_HEAT`, as
-`TEMPERATURE_WAIT MINIMUM=` / `MAXIMUM=` or M109; also the cooling waits
-to 180 and 140) and the bed heat soak then end within a second, and
-`_PRINT_START_CHECK` ends the start between steps (Kiln OS start: after
-the homing, before and after the first-colour change, before the brush,
-after the soak, after the mesh, before the prime line; factory start:
-after the homing and the box purge, before the edge scrub, before the
-mesh, after the Z check), always with the toolhead still. A
+`TEMPERATURE_WAIT MINIMUM=` or M109; also the cooling waits to 180 and
+140) and the bed heat soak then end within
+a second, and `_PRINT_START_CHECK` ends the start between steps (after the
+homing and the box purge, before the edge scrub, before the mesh, after
+the Z check, before the first colour), always with the toolhead still. A
 probe, the mesh or an IFS swap that is running finishes first. The
 `CANCEL_PRINT` that was waiting then runs as on any cancel: heaters off,
 park, the print shows as cancelled. The console shows "Print start
@@ -285,8 +200,7 @@ slowest corner's, the centre's total change and the shape change (corners
 against the centre) in the save variable `ad5x_bed_soak`
 (`printer.ad5x_soak.calibration`). Run it once per bed temperature you use
 (60, 80, 100). `PRINT_START` then soaks the centre's settle time after the
-bed is hot, minus the time since it got there (a first-colour change,
-the brushing).
+bed is hot, minus the purge and brushing time.
 
 Measured (2026-10-20, 60 °C from 17 °C): the centre moved 0.16 mm and was
 within 0.02 mm of its final level after 5 minutes; the corners moved
@@ -317,8 +231,6 @@ readings 60 s apart agree within 0.005 mm (`soak_points` 1 or 5), at most
 the soak time. With the load cells' 0.03 mm scatter two readings rarely
 agree that closely, so in practice it waits the whole soak time with extra
 probing: the calibrated time (the default) is the better choice.
-Before it probes, the nozzle settles at `standby_temp` (140), as for the
-mesh: after a first-colour change it is still cooling from `brush_temp`.
 
 ## Not in the macro
 
@@ -344,18 +256,6 @@ sensor reads 0, so the sensor was off for these runs. Also (2026-10-15):
 saved Z offset applied on both paths (seeded 0.025 from `unit.cfg`, then
 the value from `SET_GCODE_OFFSET Z=` / `Z_ADJUST=`), and `TOOL=1` loading
 channel 3 after `IFS_MAP_TOOL TOOL=1 SLOT=3`. Not run on hardware.
-
-v1.2 start (`tools/test_print_start.py`, class `NewStart`, rendered with
-jinja2 with the toolhead, extruder and heater targets followed): bed
-and standby before `G28`; the lift only with the Z switch pressed; one
-move to the box at `z_speed`; colour change needed (nothing known,
-another slot, adopted) / not needed (Kiln's or the user's slot); soak on,
-off, capped, `SOAK=`; `mesh_every_print` 1 and 0 (no front-edge probe,
-one centre probe); purge modes 0, 1, 2 (and text); zmod-compat's
-`START_PRINT` takes the same steps; heat in the box and one wipe; no
-retraction left after the prime line; no `M104 S180`. Each of these
-failed on the v1.1 macros. `tools/test_ad5x_soak_cancel.py`: the
-`MAXIMUM=` cooling wait and its cancel. Not run on the printer yet.
 
 Issue #73 (one mesh and one prime line per print): `tools/test_print_start.py`
 runs `PRINT_START`, zmod-compat's `START_PRINT` and the slicer's
