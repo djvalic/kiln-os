@@ -184,7 +184,20 @@ started_up() { [ -z "$SLOT" ] || start_done; }
 
 # The recovery OS is being written into slot A (ad5x-update's lock)
 WLOCK=${AD5X_RECOVERY_WLOCK:-/run/ad5x-recovery-write.pid}
-writing() { [ -f $WLOCK ] && kill -0 "$(cat $WLOCK)" 2>/dev/null; }
+# pid_alive FILE: FILE holds a positive whole number (no sign, no leading
+# zero, at most 10 digits) and that process runs. An empty or garbled file
+# counts as no process: BusyBox's kill -0 "" succeeds (it signals nothing),
+# so a bare kill -0 "$(cat FILE)" took an empty file for a running one.
+pid_alive() {
+	local p
+	[ -f "$1" ] || return 1
+	p=$(head -c 32 "$1" 2>/dev/null)
+	case $p in ''|0*|*[!0-9]*) return 1 ;; esac
+	[ ${#p} -le 10 ] && kill -0 "$p" 2>/dev/null
+}
+# ad5x-update's lock (it writes and removes it; not cleaned up here: a
+# file read between its create and its write is empty for a moment)
+writing() { pid_alive $WLOCK; }
 
 # How long after boot a reboot or shutdown waits for start-up to finish
 # (power_request): a start that takes longer has hung somewhere, and
@@ -258,22 +271,34 @@ stage() {
 	if mv "$D/$1" "$t/" 2>/dev/null && plain "$t/$1"; then
 		echo "$t/$1"; return 0
 	fi
+	# an empty folder goes; one with something in it stays in $STAGE
+	[ -d "$t/$1" ] && [ ! -L "$t/$1" ] && rmdir "$t/$1" 2>/dev/null
 	[ -d "$t/$1" ] && [ ! -L "$t/$1" ] || { rm -f "$t/$1"; rmdir "$t"; }
 	return 1
+}
+
+# discard NAME: whatever is at $D/NAME taken out of klipper's folder, a
+# folder too (rm -f leaves a folder, which then counted as a request in
+# every round)
+discard() {
+	local req
+	req=$(stage "$1") && unstage "$req"
+	return 0
 }
 
 # unstage PATH: remove a staged file and its folder
 unstage() { rm -f "$1"; rmdir "${1%/*}" 2>/dev/null; return 0; }
 
 # good_name NAME: one plain file name (letters, digits, . _ + -), not
-# starting with a dot or a dash; good_sum SUM: sha256 hex digits
+# starting with a dot or a dash; good_sum SUM: a sha256, 64 lowercase hex
+# digits
 good_name() {
 	case $1 in ''|.*|-*|*[!A-Za-z0-9._+-]*) return 1 ;; esac
 	[ ${#1} -le 128 ]
 }
 good_sum() {
 	case $1 in ''|*[!0-9a-f]*) return 1 ;; esac
-	[ ${#1} -le 64 ]
+	[ ${#1} -eq 64 ]
 }
 
 # own_links DIR: every regular file in DIR with more than one name has all
@@ -468,7 +493,18 @@ webui_request() {
 }
 
 # The IFS firmware switch's job runs
-ifs_switching() { [ -f $IFS_PID ] && kill -0 "$(cat $IFS_PID 2>/dev/null)" 2>/dev/null; }
+# (a pid file left by a job that has ended, or garbled, is removed)
+ifs_switching() {
+	pid_alive $IFS_PID && return 0
+	{ [ -e $IFS_PID ] || [ -L $IFS_PID ]; } && rm -f $IFS_PID
+	return 1
+}
+
+# ifs_pid PID: the job's pid file written whole (a rename), never seen
+# empty by ifs_switching
+ifs_pid() {
+	printf '%s\n' "$1" > $IFS_PID.$$ && mv -f $IFS_PID.$$ $IFS_PID
+}
 
 # The owner turned the switch on: ifs-switch.enable, or ifs-klipper.enable
 # (Klipper on the IFS, turned on over SSH before the switch existed)
@@ -530,7 +566,7 @@ ifs_request() {
 	# A process of its own, so its pid is its own; not killed when this
 	# loop stops
 	sh $0 ifs-job $t < /dev/null >> $LOG 2>&1 &
-	echo $! > $IFS_PID
+	ifs_pid $!
 }
 
 # ifs_job stock|klipper: the switch itself (S68ad5x-update-agent ifs-job,
@@ -547,7 +583,7 @@ ifs_request() {
 # (ad5x_plugins.py), so Klipper starts either way.
 ifs_job() {
 	local t=$1 rc out v why msg
-	echo $$ > $IFS_PID
+	ifs_pid $$
 	export IFS_FW_STATUS=$IFS_STATUS
 	log "IFS firmware $t: stopping Klipper"
 	$KINIT stop < /dev/null >> $LOG 2>&1
@@ -587,13 +623,13 @@ ifs_refuse_others() {
 	local r
 	for r in kernel-retry boot-recovery return-stock reboot shutdown service install; do
 		if [ -e $D/$r ] || [ -L $D/$r ]; then
-			rm -f $D/$r
+			discard $r
 			log "$r refused: the IFS firmware is being switched"
 			say "refused: the IFS firmware is being switched, try again in a few minutes"
 		fi
 	done
 	if [ -e $D/plugin-request ] || [ -L $D/plugin-request ]; then
-		rm -f $D/plugin-request
+		discard plugin-request
 		log "plugin request refused: the IFS firmware is being switched"
 		( ANSWER=plugin-status; say "refused: the IFS firmware is being switched, try again in a few minutes" )
 	fi
@@ -740,8 +776,15 @@ agent_once() {
 	fi
 	for p in reboot shutdown; do
 		if [ -e $D/$p ] || [ -L $D/$p ]; then
-			rm -f $D/$p
-			power_request $p
+			# a plain file only (Moonraker's); a folder, link or FIFO is
+			# taken away and answered, never a reboot or power-off
+			if req=$(stage $p); then
+				unstage "$req"
+				power_request $p
+			else
+				log "ignored a $p request that is not a plain file"
+				say "failed: bad request"
+			fi
 		fi
 	done
 	if [ -e $D/service ] || [ -L $D/service ]; then
@@ -995,6 +1038,15 @@ start)
 	mkdir -p $STAGE && chown root:root $STAGE && chmod 700 $STAGE
 	rm -rf $STAGE/r.*/klipper $STAGE/r.*/moonraker
 	rm -f $STAGE/r.*/* 2>/dev/null; rmdir $STAGE/r.* 2>/dev/null; rm -f $STAGE/s.*
+	# a folder at a request's name (rm -f above leaves it): out of
+	# klipper's folder, so no round takes it for a request
+	for r in install kernel-retry boot-recovery return-stock service reboot shutdown \
+		memory-mode webui ifs-firmware status; do
+		if [ -d $D/$r ] && [ ! -L $D/$r ]; then
+			log "start: $D/$r is a folder; moved out of the way"
+			discard $r
+		fi
+	done
 	# The plugins' root folder; no plugin request survives a reboot. No
 	# plugin script runs here (S69ad5x-plugin-boot runs the boot scripts).
 	command -v pr_setup > /dev/null && pr_setup

@@ -305,8 +305,11 @@ class BedSoak:
                                  stable, window))
             self.gcode.run_script_from_command("G28")
             self._status("Bed soak test: heating nozzle")
+            # Bed up from the bottom switch at 10 mm/s first (as the
+            # print start), then over to the centre
             self.gcode.run_script_from_command(
-                "G90\nG1 X%.1f Y%.1f Z10 F30000\nM109 S%.0f" % (CENTRE + (nozzle,)))
+                "G90\nG1 Z10 F600\nG1 X%.1f Y%.1f F30000\nM109 S%.0f"
+                % (CENTRE + (nozzle,)))
             end = self.reactor.monotonic() + nozzle_soak
             while self.reactor.monotonic() < end:
                 left = end - self.reactor.monotonic()

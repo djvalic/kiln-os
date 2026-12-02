@@ -134,7 +134,7 @@ mkdir -p $STAGE
 # While the recovery OS is being written (S99ad5x-update-recovery), slot A
 # can't start: an update waits for it before pointing the boot flag there.
 WLOCK=/run/ad5x-recovery-write.pid
-writing() { [ -f $WLOCK ] && kill -0 "$(cat $WLOCK)" 2>/dev/null; }
+writing() { pid_alive $WLOCK; }
 
 if [ $mode = swu ]; then
 	if [ -n "$no_wait" ] && writing; then
@@ -185,8 +185,10 @@ fi
 # --install-recovery
 grep -q "^$AROOT " /proc/mounts && die "$AROOT is mounted"
 writing && die "another recovery OS write is running"
-echo $$ > $WLOCK
-trap 'rm -f $WLOCK' EXIT
+# written whole (a rename): a reader never sees it empty
+trap 'rm -f $WLOCK $WLOCK.$$' EXIT
+printf '%s\n' $$ > $WLOCK.$$
+mv -f $WLOCK.$$ $WLOCK
 if [ "$FILE" = - ]; then cat > $STAGE/recovery.squashfs; FILE=$STAGE/recovery.squashfs; fi
 [ -f "$FILE" ] || die "no image $FILE"
 SIZE=$(wc -c < "$FILE")

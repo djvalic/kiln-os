@@ -53,7 +53,7 @@ slot_a_holds() {
 }
 
 WLOCK=/run/ad5x-recovery-write.pid
-if [ -f $WLOCK ] && kill -0 "$(cat $WLOCK)" 2>/dev/null; then
+if pid_alive $WLOCK; then
 	die "the recovery OS is being written into slot A (S99ad5x-update-recovery); try again in a few minutes"
 fi
 flag=$(read_flag)

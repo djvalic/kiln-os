@@ -72,7 +72,7 @@ fi
 # As ad5x-update: wait for a recovery OS write before looking at slot A
 WLOCK=$RUN/ad5x-recovery-write.pid
 n=0
-while [ -f $WLOCK ] && kill -0 "$(cat $WLOCK)" 2>/dev/null; do
+while pid_alive $WLOCK; do
 	[ $n = 0 ] && say "waiting for the recovery OS write to finish"
 	n=$((n + 1)); [ $n -le 90 ] || die "the recovery OS write didn't finish in 3 minutes"
 	sleep 2

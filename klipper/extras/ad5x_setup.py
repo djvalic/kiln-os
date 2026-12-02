@@ -70,6 +70,12 @@ TUNING_SECTIONS = ("extruder", "heater_bed", "input_shaper")
 # and finish restarts Klipper
 BUSY_STATES = ("printing", "paused")
 
+# Z speed (mm/min) for raising the bed from the bottom switch after homing:
+# PRINT_START's and _HOME_ZXY's 10 mm/s. One G1 with X/Y at F6000 ran the
+# 205 mm at max_z_velocity (25 mm/s); at 0.6 A the Z motor buzzed and
+# skipped about 10 mm (Discord report, v1.1.0).
+Z_UP_SPEED = 600.
+
 # Where successive test patches go (offsets from patch_center, mm)
 PATCH_SPOTS = ((0., 0.), (-40., 0.), (40., 0.), (0., -40.), (0., 40.))
 
@@ -650,11 +656,24 @@ class AD5XSetup:
         toolhead = self.printer.lookup_object('toolhead')
         status = toolhead.get_status(self.reactor.monotonic())
         return all(a in status['homed_axes'] for a in "xyz")
-    def _home(self):
+    def _home(self, z=False):
+        """G28 when not homed; z: else G28 Z, so a Z position lost
+        since (motor skipped on a move, a jog into the base) can't carry
+        into the next probe."""
         if not self._homed():
             self._act("homing")
             self._set("Homing")
             self._gcode("G28")
+        elif z:
+            self._act("homing")
+            self._set("Homing Z")
+            self._gcode("G28 Z")
+    def _to_centre(self):
+        """Over the patch centre at Z10: the bed up first at Z_UP_SPEED
+        (after homing it is at the bottom switch), then X/Y."""
+        cx, cy = self.patch_center
+        self._gcode("G90\nG1 Z10 F%.0f\nG1 X%.1f Y%.1f F6000"
+                    % (Z_UP_SPEED, cx, cy))
     def _settings(self, section):
         cf = self.printer.lookup_object('configfile')
         return cf.get_status(self.reactor.monotonic())['settings'].get(
@@ -839,8 +858,7 @@ class AD5XSetup:
             raise self.printer.command_error(
                 "HEATERS is extruder, bed or both")
         self._home()
-        cx, cy = self.patch_center
-        self._gcode("G90\nG1 X%.1f Y%.1f Z10 F6000" % (cx, cy))
+        self._to_centre()
         if self._batch():
             # Klipper's test mode: no temperatures, PID_CALIBRATE can't run
             self._result("pid", "not tuned (Klipper test mode)")
@@ -874,9 +892,9 @@ class AD5XSetup:
         self._set("PID values ready to save", 1.)
     def _step_mesh(self, params):
         keep_bed = int(params.get('KEEP_BED', 0) or 0)
-        self._home()
-        cx, cy = self.patch_center
-        self._gcode("G90\nG1 X%.1f Y%.1f Z10 F6000" % (cx, cy))
+        # Z homed again when already homed: the first probe below runs on it
+        self._home(z=True)
+        self._to_centre()
         try:
             self._heat_and_wait({'heater_bed': self.mesh_bed,
                                  'extruder': self.mesh_nozzle}, (0., .3))
@@ -898,7 +916,7 @@ class AD5XSetup:
             # the bed to its switch, away from the nozzle (_HOME_ZXY)
             self._act("homing")
             self._set("Homing Z", .34)
-            self._gcode("G28 Z\nG90\nG1 Z5 F800")
+            self._gcode("G28 Z\nG90\nG1 Z5 F%.0f" % (Z_UP_SPEED,))
             self._act("probing")
             self._set("Probing the bed", .35)
             self._gcode("BED_MESH_CALIBRATE PROFILE=default")

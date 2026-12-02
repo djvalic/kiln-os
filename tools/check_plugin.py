@@ -183,6 +183,10 @@ class Checker:
         if not isinstance(data, dict):
             return
         for key in ap.unknown_keys(data):
+            # hosts (plugin API 1.13, Kiln v1.2): which Klipper hosts the
+            # plugin is written for; this manager ignores it
+            if key == 'hosts':
+                continue
             if key == 'root_actions':
                 self.error("plugin.json: root_actions (named root actions) "
                            "were removed in plugin API 1.6; put root "

@@ -318,7 +318,13 @@ class Ad5xResume:
         tx, ty, tz = st['toolhead_position']
         gx, gy, gz, ge = st['gcode_position']
         ox, oy, oz = st['homing_origin'][:3]
+        # The lower of the saved and this config's top of Z: a state saved
+        # before an update that lowered position_max (v1.1.1: 230 -> 220)
         maxz = st['axis_maximum'][2]
+        toolhead = self.printer.lookup_object('toolhead', None)
+        if toolhead is not None:
+            maxz = min(maxz, toolhead.get_status(
+                self.reactor.monotonic())['axis_maximum'][2])
         lift = max(0., min(self.lift, maxz - tz - 1.))
         bed = st['heaters'].get('heater_bed', 0.)
         nozzle = st['heaters'].get('extruder', 0.)
@@ -445,7 +451,8 @@ def load_config(config):
     def backoff(gcmd):
         q = obj.printer.lookup_object('query_endstops', None)
         last = q.get_status(0.)['last_query'] if q else {}
-        if last.get('stepper_y'):
+        # Mainline Klipper's endstop name is the axis ("y"), not "stepper_y"
+        if last.get('y'):
             gcode.run_script_from_command("G91\nG1 Y-20 F600\nG90")
     def select(gcmd):
         vsd = obj.printer.lookup_object('virtual_sdcard')

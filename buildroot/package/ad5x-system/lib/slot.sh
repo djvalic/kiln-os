@@ -97,6 +97,21 @@ kernel_same() {
 	fi
 }
 
+# pid_alive FILE: FILE holds a positive whole number (no sign, no leading
+# zero, at most 10 digits) and that process runs. An empty or garbled file
+# counts as no process: BusyBox's kill -0 "" succeeds (it signals nothing),
+# so a bare kill -0 "$(cat FILE)" took an empty file for a running one.
+# Used for the recovery OS write's lock (ad5x-update, ad5x-boot-recovery,
+# ad5x-restore-stock); S68ad5x-update-agent and S69ad5x-plugin-boot carry
+# the same function (their laptop tests run without this file).
+pid_alive() {
+	local p
+	[ -f "$1" ] || return 1
+	p=$(head -c 32 "$1" 2>/dev/null)
+	case $p in ''|0*|*[!0-9]*) return 1 ;; esac
+	[ ${#p} -le 10 ] && kill -0 "$p" 2>/dev/null
+}
+
 SLOT= OTHER=
 # ad5x.noslot: a test boot of another kernel (kernel-ingenic66/chainload)
 # that must not touch the boot flag.

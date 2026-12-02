@@ -11,6 +11,56 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.1.1 (2026-12-02)
+
+- **Plugin check accepts `hosts`.** `tools/check_plugin.py` no longer calls
+  the `hosts` key in `plugin.json` unknown. Kiln v1.2 (plugin API 1.13)
+  reads it to know which Klipper hosts a plugin is written for; this
+  version ignores it, as its plugin manager always did.
+- **Fixed: a folder could make the printer reboot after every start.** A
+  folder named `reboot` or `shutdown` in the update agent's request folder
+  (which Moonraker and plugins can write) was never removed, so the printer
+  rebooted or powered off about two minutes after each start. Only a
+  normal file counts as a request now; anything else is refused and moved
+  out of the way, also when the agent starts. Also: an empty or damaged
+  pid file of an IFS firmware switch or a recovery OS write no longer
+  blocks reboots and updates (nor makes an update, Boot into recovery,
+  Return to Flashforge firmware or the plugins' boot scripts wait for a
+  write that isn't running), the recovery OS write's lock is never
+  briefly empty, and an update's checksum must be a whole sha256.
+
+- **The Z motor gets its stock current again** (Discord report). Kiln ran
+  the Z motor at 0.6 A, a value from the AD5M; the stock AD5X uses 0.9 A.
+  At 0.6 A the motor could buzz and skip about 10 mm when the setup wizard
+  lifted the bed from the bottom. Z now runs and holds at 0.9 A, as stock.
+- **The setup wizard lifts the bed gently after homing** (Discord report).
+  The PID and bed mesh steps moved the bed up 205 mm and the nozzle to the
+  centre in one move, which ran Z at its top speed. The bed now comes up
+  first at 10 mm/s (as the print start does), then the nozzle moves over.
+  The same goes for `AUTO_FULL_BED_LEVEL`, `BED_LEVEL_SCREWS_TUNE`, the
+  wizard's purge box check, `IFS_PURGE_TEST` and `BED_SOAK_CALIBRATE`. The
+  bed mesh step also homes Z first when the printer was already homed, so
+  a Z position lost since then can't reach the first probe.
+- **The bed can no longer be driven into the base.** Klipper allowed Z
+  moves 10 mm past the bottom switch (as stock), so a jog or a console move
+  there pushed the bed into the base and the motor skipped. The bottom
+  switch is now the end of Z travel in Fluidd, Mainsail, the touch screen
+  and the console. The IFS swap's 5 mm lift stops at the bottom if it gets
+  there, and a power-loss resume saved before this update lifts only as far
+  as the new limit.
+- **Homing backs off a pressed Y endstop again.** If the toolhead sat on
+  the Y endstop, homing was meant to move it 20 mm away first, as stock
+  does, but the check looked for a name mainline Klipper doesn't use, so
+  it never ran. The power-loss resume had the same problem. Both now back
+  off, and only X and Y are marked homed for that move (the stock way also
+  marked Z homed wherever it was).
+- **The first homing of a print no longer fails with "Communication
+  timeout during homing".** Homing X needs the toolhead board and the
+  mainboard to keep confirming to each other within 25 ms. A short stall
+  of the printer's computer as a print starts could miss that, and the
+  print stopped before it began (a retry worked). Kiln now allows 50 ms,
+  as the stock firmware does.
+
 ## v1.1.0 (2026-11-30)
 
 - **IFS settings can no longer be lost at startup.** Right after Klipper
