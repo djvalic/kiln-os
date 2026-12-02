@@ -311,18 +311,6 @@ touched; delete it and reboot to get the default again.
 
 Each has a `README.md` in its directory.
 
-## Plugins and kiln-host
-
-With the opt-in Rust Klipper host switched on (docs/kiln-host.md), every
-plugin that runs must be able to run there, or the printer starts Python
-klippy and says which plugin kept it there and why
-(`printer.ad5x_plugins.host_reason`). Plugins of config, macros and
-Moonraker parts run on both. Python modules run on kiln-host only through
-a native port Kiln keeps (spoolman and the nozzle guard today, each for
-one exact file version); AFC and Happy Hare stay on Python klippy.
-`ENABLE_PLUGIN` says so when a plugin would take the next start back to
-Python klippy.
-
 ## Plugins in their own repositories
 
 Installed into `/data/ad5x/plugins` ("Keeping a git plugin up to date"

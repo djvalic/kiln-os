@@ -11,80 +11,24 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
-## v1.2.0-rc2 (2026-12-01)
+## v1.1.1 (2026-12-02)
 
-- **Faster file reading in Moonraker.** Moonraker now uses
-  `kiln-metadata`, a Rust copy of its own Python code, to read each G-code
-  file's slicer, times and thumbnails, and to check and unpack sliced
-  `.gcode.3mf` uploads. The results are the same, quicker and with less
-  memory. Whenever it isn't sure, fails or takes too long, Moonraker's
-  Python code does the job as before.
-- **For testers: the Rust Klipper host is in the image.** `kiln-host` is
-  installed in `/usr/bin` but stays off: Python klippy runs as before
-  until you create `/data/ad5x/kiln-host.enable` (docs/kiln-host.md).
-  Both Rust programs come prebuilt from their public source
-  (github.com/djvalic/kiln-host, github.com/djvalic/kiln-metadata; source
-  commits and checksums in `buildroot/package/kiln-rust-bin/README.md`).
+- **Plugin check accepts `hosts`.** `tools/check_plugin.py` no longer calls
+  the `hosts` key in `plugin.json` unknown. Kiln v1.2 (plugin API 1.13)
+  reads it to know which Klipper hosts a plugin is written for; this
+  version ignores it, as its plugin manager always did.
+- **Fixed: a folder could make the printer reboot after every start.** A
+  folder named `reboot` or `shutdown` in the update agent's request folder
+  (which Moonraker and plugins can write) was never removed, so the printer
+  rebooted or powered off about two minutes after each start. Only a
+  normal file counts as a request now; anything else is refused and moved
+  out of the way, also when the agent starts. Also: an empty or damaged
+  pid file of an IFS firmware switch or a recovery OS write no longer
+  blocks reboots and updates (nor makes an update, Boot into recovery,
+  Return to Flashforge firmware or the plugins' boot scripts wait for a
+  write that isn't running), the recovery OS write's lock is never
+  briefly empty, and an update's checksum must be a whole sha256.
 
-## v1.2.0-rc1 (2026-12-01)
-
-- **New plugin in the catalog: Sequences.** See your print start, colour
-  change and print end as blocks, with how long each step takes and which
-  IFS slot each tool loads. Edit them for one file or as the default.
-  Installing it changes nothing: Kiln's own sequences keep running until
-  you switch yours on. Editing needs plugin API 1.13; on 1.12 it shows
-  the sequences only.
-- **Plugin API 1.13: plugins can build their own print start from
-  Kiln's steps.** The steps Kiln's print start uses (heating waits that a
-  cancel stops, the cancel check, the Z offset, the first-colour load)
-  are now promised to plugins, under the names they already have, on
-  both Klipper hosts. The print start's settings (`standby_temp`,
-  `brush_temp`, `z_speed` and the others) can be read by plugins too. A
-  plugin can set the first colour's flush and still use your own
-  first-colour load from `local.cfg` (docs/plugin-api.md, "Print start
-  helpers").
-- **A faster, cleaner print start.** The bed starts heating right away,
-  while the printer homes, and the nozzle waits at 140 °C instead of
-  heating up early and oozing. If the bed is resting on the bottom
-  switch, it is lifted a few millimetres before homing. After homing, the
-  head moves to the purge box while the bed rises, in a single move. The
-  first colour is changed only when it isn't already in the nozzle, and
-  that change now happens while the bed heats rather than at the end. A
-  colour that is already loaded gets no 90 mm purge at the box. The bed
-  soak and the bed mesh both run with the nozzle at 140 °C, parked over
-  the purge box. The nozzle is no longer cooled to 180 °C for brushing
-  unless the colour was changed, and the probe-and-scrub on the bed's
-  front edge is gone. The nozzle heats to print temperature in the purge
-  box and wipes once on its edge. The prime line now runs on every start,
-  including after a colour change, and the print begins with nothing
-  pulled back (it used to start 0.5 mm short). The screen no longer says
-  "Loading first colour" when nothing is loaded. zMod and Bambufy files
-  (zmod-compat's `START_PRINT`) take the same path. New settings for
-  `[gcode_macro PRINT_START]` in `local.cfg`: `standby_temp`,
-  `brush_temp`, `z_speed` (bed speed for the long moves, 15 mm/s),
-  `z_lift`, `box_z`. If you kept an edited `macros/print_start.cfg`, the
-  update replaces it and keeps your copy as a `.bak` file, as before
-  (docs/print-start.md).
-- **Bed soak waits for the new start:** `_PRINT_START_HEAT` takes
-  `MAXIMUM=` (wait until the nozzle has cooled to that temperature, or
-  stop at once on a cancel). With `soak_mode: "probe"`, the nozzle now
-  cools to 140 °C before the soak probes the bed, also after a
-  first-colour change.
-
-- **Opt-in: the Rust Klipper host (kiln-host).** With
-  `/data/ad5x/kiln-host.enable`, Klipper starts on kiln-host instead of
-  Python klippy, but only when every plugin you have on can run there.
-  Otherwise, and whenever kiln-host stops or isn't ready in time, Python
-  klippy starts as before, and Fluidd, Mainsail and
-  `printer.ad5x_plugins.host_reason` say why. `ENABLE_PLUGIN` warns when a
-  plugin would take the printer back to Python klippy. Without the file
-  nothing changes (docs/kiln-host.md).
-- **Plugins can say which Klipper host they are written for:**
-  `"hosts": ["klippy", "kiln-host"]` in `plugin.json`, checked by
-  `tools/check_plugin.py`.
-- **Board tools now see kiln-host holding the serial ports**, as they
-  already did for Python klippy (`ad5x-mcu status` doesn't query a board
-  that is in use).
 - **The Z motor gets its stock current again** (Discord report). Kiln ran
   the Z motor at 0.6 A, a value from the AD5M; the stock AD5X uses 0.9 A.
   At 0.6 A the motor could buzz and skip about 10 mm when the setup wizard

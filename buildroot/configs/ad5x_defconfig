@@ -117,8 +117,6 @@ BR2_PACKAGE_AD5X_SYSTEM=y
 # Extended memory mode: the high bank tested once on its first start
 # (S05ad5x-memtest; main OS only)
 BR2_PACKAGE_AD5X_MEMTEST=y
-# Prebuilt Rust kiln-host and kiln-metadata from public source (package/kiln-rust-bin/README.md)
-BR2_PACKAGE_KILN_RUST_BIN=y
 
 # Images: squashfs with LZO (what the stock kernel reads), plus a tarball
 BR2_TARGET_ROOTFS_SQUASHFS=y

@@ -47,12 +47,19 @@ booted() {
 	[ "$(read_flag 2>/dev/null)" = "$(flag_for "$SLOT")" ]
 }
 
-# writing: the recovery OS is being written into slot A (ad5x-update's lock)
-writing() {
+# pid_alive FILE: as lib/slot.sh's (this script's tests run without
+# slot.sh): a positive whole number of a running process; empty, garbled,
+# zero or negative (kill -0 -1 reaches every process) is no process
+pid_alive() {
 	local p
-	p=$(cat "$WLOCK" 2>/dev/null)
-	[ -n "$p" ] && kill -0 "$p" 2>/dev/null
+	[ -f "$1" ] || return 1
+	p=$(head -c 32 "$1" 2>/dev/null)
+	case $p in ''|0*|*[!0-9]*) return 1 ;; esac
+	[ ${#p} -le 10 ] && kill -0 "$p" 2>/dev/null
 }
+
+# writing: the recovery OS is being written into slot A (ad5x-update's lock)
+writing() { pid_alive "$WLOCK"; }
 
 # wait_ready: each wait has a cap, then the scripts start anyway
 wait_ready() {

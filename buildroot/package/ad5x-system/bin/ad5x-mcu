@@ -230,8 +230,7 @@ screen_loop() {	# OWNER BASE: BASE.jpg, BASE-1.jpg .. in turn while OWNER runs
 	done
 }
 klippy_running() {	# Klipper holds both ports: asking a board would break its link
-	# (Python klippy, or kiln-host with its watcher: docs/kiln-host.md)
-	ps w 2>/dev/null | grep -v grep | grep -q -e "klippy/klippy.py" -e "kiln-host"
+	ps w 2>/dev/null | grep -v grep | grep -q "klippy/klippy.py"
 }
 part() {	# GPT name -> device
 	for u in "$AD5X_SYS"/class/block/*/uevent; do

@@ -225,8 +225,6 @@ class Rig:
                 "ifs_mcu_dir": self.mcudir, "ifs_klipper_flag": self.flag,
                 "generic_ifs_cfg": self.generic,
                 "plugins_root_dir": self.roots, "agent_dir": self.agent,
-                # S61klipper's record of the Klipper host (plugin API 1.13)
-                "host_file": os.path.join(self.tmp, "klipper-host"),
                 "factory_cfg": getattr(self, "factory_cfg",
                                        os.path.join(self.tmp, "none.cfg"))}
         all_sections = {"ad5x_plugins": opts}
