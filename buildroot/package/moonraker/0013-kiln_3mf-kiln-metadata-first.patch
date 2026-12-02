@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 13:00:00 +0000
+Subject: [PATCH] kiln_3mf: kiln-metadata first, this file after an error
+
+A sliced .gcode.3mf upload is checked (plan) and unpacked (extract) in
+Moonraker's own process with zipfile. "kiln-metadata 3mf" is the same
+code in Rust (same plate choice, names, refusals and texts; Kiln's
+kiln-metadata repository has the port and its oracle results) and
+streams the plate with a few MiB of memory. When /usr/bin/kiln-metadata
+is there, plan() and extract() run it first; a ThreeMFError it reports
+is raised as before. On any non-zero exit (3 is a case it leaves to
+this file, as a bzip2 plate or a slice_info.config it does not read),
+a timeout or a missing binary, the Python code below runs as before.
+md5 mismatches it finds are logged here as before.
+
+Upstream: not submitted (AD5X open OS)
+---
+ moonraker/components/file_manager/kiln_3mf.py | 44 +++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 43 insertions(+), 1 deletions(-)
+
+diff --git a/moonraker/components/file_manager/kiln_3mf.py b/moonraker/components/file_manager/kiln_3mf.py
+--- a/moonraker/components/file_manager/kiln_3mf.py
++++ b/moonraker/components/file_manager/kiln_3mf.py
+@@ -19,10 +19,12 @@
+ from __future__ import annotations
+ import errno
+ import hashlib
++import json
+ import logging
+ import os
+ import re
+ import shutil
++import subprocess
+ import tempfile
+ import zipfile
+ import xml.etree.ElementTree as ET
+@@ -37,6 +39,9 @@
+ RATIO_FROM = 64 * 1024 ** 2
+ FREE_MARGIN = 64 * 1024 ** 2     # left free on the gcodes filesystem
+ MAX_SMALL = 1024 ** 2            # slice_info.config, .md5
++# plan() and extract() in Rust ("kiln-metadata 3mf"), used when present;
++# the code here runs when it is missing or exits with an error
++KILN_METADATA = "/usr/bin/kiln-metadata"
+ 
+ 
+ class ThreeMFError(Exception):
+@@ -89,8 +94,51 @@
+     return plates
+ 
+ 
++def _kiln_metadata(args: List[str], timeout: float) -> Optional[dict]:
++    """kiln-metadata 3mf ARGS: its JSON answer, or None (not installed, an
++    error, exit 3 for a case it leaves to this file, a timeout)"""
++    if not os.access(KILN_METADATA, os.X_OK):
++        return None
++    try:
++        r = subprocess.run([KILN_METADATA, "3mf"] + args,
++                           capture_output=True, timeout=timeout)
++    except (OSError, subprocess.SubprocessError) as e:
++        logging.info(f"kiln-metadata 3mf {args[0]}: {e}")
++        return None
++    if r.returncode != 0:
++        logging.info(f"kiln-metadata 3mf {args[0]} exited {r.returncode}: "
++                     f"{r.stderr.decode(errors='ignore').strip()}")
++        return None
++    try:
++        out = json.loads(r.stdout)
++    except ValueError:
++        return None
++    if "error" in out:
++        raise ThreeMFError(out["error"], out["reason"], out["status"])
++    return out
++
++
+ def plan(path: str, name: str, plate: Optional[int] = None,
+          free: Optional[int] = None) -> Tuple[List[Tuple[int, str]], bool]:
++    out = _kiln_metadata(
++        ["plan", path, name, "-" if plate is None else str(plate),
++         "-" if free is None else str(free)], 60.)
++    if out is not None and "plates" in out:
++        return [(p, n) for p, n in out["plates"]], out["single"]
++    return _plan(path, name, plate, free)
++
++
++def extract(path: str, plate: int, dest: str) -> None:
++    out = _kiln_metadata(["extract", path, str(plate), dest], 1800.)
++    if out is not None and out.get("done"):
++        if "warning" in out:
++            logging.warning(out["warning"])
++        return
++    _extract(path, plate, dest)
++
++
++def _plan(path: str, name: str, plate: Optional[int] = None,
++          free: Optional[int] = None) -> Tuple[List[Tuple[int, str]], bool]:
+     """Check the upload at @path (sent as @name) and pick what to unpack.
+ 
+     Returns ([(plate, output name), ...], single): one entry and True when
+@@ -158,7 +206,7 @@
+         return [(p, out_name(name, p, several)) for p in chosen], not several
+ 
+ 
+-def extract(path: str, plate: int, dest: str) -> None:
++def _extract(path: str, plate: int, dest: str) -> None:
+     """Stream plate @plate of the .3mf at @path to @dest.
+ 
+     zipfile checks the entry's CRC as its last bytes are read. The slicer's
+-- 
+2.56.1
+

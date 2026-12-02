@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Vendor the crates.io (and git) dependencies of a local Cargo package
+# into a tarball in Buildroot's download dir, so that its build runs
+# offline. Used by pkg-kiln-cargo.mk for packages with SITE_METHOD=local
+# (Buildroot's own cargo vendoring only runs for downloaded sources).
+#
+# usage: kiln-cargo-vendor CARGO SRC_DIR OUTPUT.tar.gz [MANIFEST]
+#   CARGO     cargo binary (host-kiln-rust)
+#   SRC_DIR   package source, with Cargo.toml and Cargo.lock
+#   OUTPUT    tarball to write: TOPDIR/VENDOR + TOPDIR/.cargo/config.toml
+#   MANIFEST  Cargo.toml path relative to SRC_DIR (default Cargo.toml)
+# Env: CARGO_HOME (registry cache, shared between packages).
+#
+# Integrity comes from Cargo.lock: cargo checks every crate against the
+# sha256 recorded there, and the build checks VENDOR against the
+# .cargo-checksum.json files cargo vendor writes.
+set -euo pipefail
+cargo=$1 src=$(cd "$2" && pwd) out=$3 manifest=${4:-Cargo.toml}
+lock=$(dirname "$src/$manifest")/Cargo.lock
+[ -f "$lock" ] || { echo "kiln-cargo-vendor: no Cargo.lock next to $src/$manifest (commit one: cargo generate-lockfile)" >&2; exit 1; }
+: "${CARGO_HOME:?CARGO_HOME not set}"
+
+name=$(basename "$out" .tar.gz)
+tmp=$(mktemp -d "$(dirname "$out")/.vendor.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/$name/.cargo" "$CARGO_HOME"
+cd "$tmp/$name"
+# cargo vendor prints the source replacement for .cargo/config.toml on
+# stdout, with the directory as given (relative: VENDOR)
+flock "$CARGO_HOME/.kiln-lock" \
+	"$cargo" vendor --manifest-path "$src/$manifest" --locked \
+	--versioned-dirs VENDOR > .cargo/config.toml
+mkdir -p VENDOR
+cd "$tmp"
+# Reproducible archive: fixed order, times and owners, no gzip timestamp
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+	--format=gnu -cf - "$name" | gzip -n -9 > "$out.tmp"
+mv "$out.tmp" "$out"

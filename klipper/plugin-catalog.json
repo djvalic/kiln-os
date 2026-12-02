@@ -42,6 +42,14 @@
       "components": ["kiln_macro_pack"]
     },
     {
+      "name": "sequences",
+      "title": "Sequences",
+      "description": "See and edit the print start, colour change and print end as blocks, with time estimates and the IFS slots, per file or as the default; Kiln's own sequences run until you switch yours on (editing needs plugin API 1.13)",
+      "url": "https://github.com/djvalic/kiln-sequences.git",
+      "requires_os": "1.12",
+      "components": ["kiln_sequences"]
+    },
+    {
       "name": "tailscale",
       "title": "Tailscale (remote access)",
       "description": "Fluidd and Moonraker from anywhere through your own Tailscale tailnet, no ports opened on your router (needs Extended memory on a 512 MiB printer)",

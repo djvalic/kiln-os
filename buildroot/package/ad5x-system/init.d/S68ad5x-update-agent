@@ -54,9 +54,13 @@
 # ad5x-mcu flash-ifs, Klipper started again whatever came out), so this
 # loop keeps answering. Its progress and result are in $IFS_STATUS
 # (root's folder, read by Moonraker). While it runs, requests that would
-# restart Klipper, reboot or power off the printer, install an update or
-# run a plugin's root script are refused at once ("the IFS firmware is
-# being switched"); memory-mode still goes through.
+# restart Klipper (kiln-host too), reboot or power off the printer, install
+# an update or run a plugin's root script are refused at once ("the IFS
+# firmware is being switched"); memory-mode still goes through.
+# Also: "kiln-host" (POST /machine/kiln_os/kiln_host, the KILN_HOST_ON and
+# KILN_HOST_OFF macros; docs/kiln-host.md): "on" or "off", the owner's
+# switch for the Rust Klipper host, then Klipper restarted; see
+# kiln_host_request. Not while a print may run or the printer is busy.
 # Also, from the touch screen only: "root-password-default" in $SCREQ, a
 # folder of root's (0700) in /run, so no request survives a restart and
 # Moonraker, Klipper and plugins (user klipper) can't make one. HelixScreen
@@ -90,6 +94,15 @@
 # written in $STAGE and renamed over $D/status (a rename replaces a link or
 # a FIFO klipper put there instead of writing through it), and the log is
 # in a folder of root's, $LOGD, that klipper can only read.
+# The Rust agent (/usr/bin/kiln-agent, docs/kiln-agent.md; off by
+# default): with the owner's switch $RAGENT_ON (an optional line
+# bin=PATH names another binary, root's and not writable by others) "run"
+# starts kiln-agent instead of this loop. It answers the same requests in
+# the same files; what it doesn't do itself (a plugin's root script, a
+# daily package's install) it runs as "S68ad5x-update-agent step NAME".
+# When kiln-agent stops other than after a reboot or power-off, this loop
+# takes over until the next start. The screen requests' loop and "start"
+# always stay here; the recovery OS has neither.
 # "S68ad5x-update-agent once": one round of the loop (tests); "screen-once":
 # one round of the screen requests' loop; AD5X_LIB
 # overrides /usr/lib/ad5x (tools/test_kernel_fallback.sh), AD5X_DATA /data
@@ -129,6 +142,11 @@ IFS_OPTIN=${AD5X_DATA:-/data}/ad5x/ifs-switch.enable
 IFS_KLIPPER=${AD5X_DATA:-/data}/ad5x/ifs-klipper.enable
 KINIT=${AD5X_INITD:-/etc/init.d}/S61klipper
 IFS_HEX=${AD5X_MCU_FW:-/usr/share/ad5x/mcu}/ifs.hex
+# The owner's kiln-host switch (kiln_host_request; S61klipper reads it)
+KHOST=${AD5X_DATA:-/data}/ad5x/kiln-host.enable
+# The owner's switch for the Rust agent and its binary (rust_agent)
+RAGENT_ON=${AD5X_DATA:-/data}/ad5x/kiln-agent.enable
+RAGENT=/usr/bin/kiln-agent
 
 # The touch screen's root-only requests (screen_password_request), and
 # ad5x-fbstream's record of touches from a browser (S65ad5x-screen)
@@ -492,6 +510,59 @@ webui_request() {
 	esac
 }
 
+# kiln_host_request: Moonraker's "kiln-host", one line "on" or "off": the
+# owner's switch for the Rust Klipper host (docs/kiln-host.md). "on":
+# kiln-host.enable.off renamed back (its bin= and ready_timeout= lines
+# come back), else an empty kiln-host.enable; one that is there stays as
+# it is. "off": kiln-host.enable renamed to kiln-host.enable.off (an older
+# .off is replaced). Then Klipper is restarted (S61klipper's start
+# chooses the host), the answer first. Not while a print may run (busy)
+# or a command runs (idle_timeout Printing); while the IFS firmware is
+# switched, ifs_refuse_others has answered already.
+kiln_host_request() {
+	local req r ok=
+	if ! req=$(stage kiln-host); then
+		log "ignored a kiln-host request that is not a plain file"
+		say "failed: bad request"; return
+	fi
+	r=$(head -c 64 "$req" | head -n 1)
+	unstage "$req"
+	case $r in
+	on|off) ;;
+	*)
+		log "ignored a kiln-host request without on or off"
+		say "failed: bad request"; return ;;
+	esac
+	busy "kiln-host $r" && return
+	if [ "$(idle_state)" = Printing ]; then
+		log "kiln-host $r refused: the printer is busy (idle_timeout Printing)"
+		say "refused: the printer is busy, try again when it is idle"
+		return
+	fi
+	if [ $r = on ]; then
+		if [ ! -e $KHOST ] && [ -f $KHOST.off ]; then
+			mv -T -f $KHOST.off $KHOST 2>> $LOG
+		elif [ ! -e $KHOST ]; then
+			# printf, not ":": a failed redirection of a special
+			# built-in would end this loop
+			printf '' 2>/dev/null > $KHOST
+		fi
+		[ -f $KHOST ] && ok=1
+	else
+		[ ! -e $KHOST ] || mv -T -f $KHOST $KHOST.off 2>> $LOG
+		[ ! -e $KHOST ] && ok=1
+	fi
+	if [ -z "$ok" ]; then
+		log "kiln-host $r failed: $KHOST could not be changed"
+		say "failed: the kiln-host switch ($KHOST) could not be changed"
+		return
+	fi
+	log "kiln-host switched $r; restarting Klipper"
+	say "done: kiln-host switched $r, Klipper restarts"
+	sleep 2
+	$KINIT restart < /dev/null >> $LOG 2>&1 || log "kiln-host $r: S61klipper restart failed"
+}
+
 # The IFS firmware switch's job runs
 # (a pid file left by a job that has ended, or garbled, is removed)
 ifs_switching() {
@@ -621,7 +692,7 @@ ifs_job() {
 # it short or restart Klipper under it are answered at once
 ifs_refuse_others() {
 	local r
-	for r in kernel-retry boot-recovery return-stock reboot shutdown service install; do
+	for r in kernel-retry boot-recovery return-stock reboot shutdown service install kiln-host; do
 		if [ -e $D/$r ] || [ -L $D/$r ]; then
 			discard $r
 			log "$r refused: the IFS firmware is being switched"
@@ -774,6 +845,9 @@ agent_once() {
 	if [ -e $D/webui ] || [ -L $D/webui ]; then
 		webui_request
 	fi
+	if [ -e $D/kiln-host ] || [ -L $D/kiln-host ]; then
+		kiln_host_request
+	fi
 	for p in reboot shutdown; do
 		if [ -e $D/$p ] || [ -L $D/$p ]; then
 			# a plain file only (Moonraker's); a folder, link or FIFO is
@@ -794,13 +868,18 @@ agent_once() {
 		install_request
 	fi
 	if [ -e $D/plugin-request ] || [ -L $D/plugin-request ]; then
-		# In a subshell: the request's answer file and variables stay its own
-		if command -v plugin_request > /dev/null; then
-			( plugin_request )
-		else
-			rm -f $D/plugin-request
-			( ANSWER=plugin-status; say "failed: this system has no plugin root scripts" )
-		fi
+		plugin_step
+	fi
+}
+
+# plugin_step: the plugin request (also kiln-agent's "step plugin-request")
+plugin_step() {
+	# In a subshell: the request's answer file and variables stay its own
+	if command -v plugin_request > /dev/null; then
+		( plugin_request )
+	else
+		rm -f $D/plugin-request
+		( ANSWER=plugin-status; say "failed: this system has no plugin root scripts" )
 	fi
 }
 
@@ -943,12 +1022,7 @@ install_request() {
 	fi
 	case "$f" in
 	klipper-*.tar.gz|moonraker-*.tar.gz)
-		busy "$f" && return
-		if ! pkg=$(stage "$f"); then
-			log "$f: missing or not a plain file"
-			say "failed: the download is missing or not a plain file"; return
-		fi
-		install_app "$f" "$sum" "$pkg"
+		app_request "$f" "$sum"
 		return ;;
 	esac
 	if busy "$f"; then
@@ -993,6 +1067,80 @@ install_request() {
 	fi
 }
 
+# app_request FILE SHA256: a daily package's install, once the request is
+# read and checked (also kiln-agent's "step install-app FILE SHA256")
+app_request() {
+	local f=$1 sum=$2 pkg
+	busy "$f" && return
+	if ! pkg=$(stage "$f"); then
+		log "$f: missing or not a plain file"
+		say "failed: the download is missing or not a plain file"; return
+	fi
+	install_app "$f" "$sum" "$pkg"
+}
+
+# rust_agent: kiln-agent's loop while it runs, with the owner's switch and
+# its binary there; returns at once without them. kiln-agent exits 0 only
+# after a reboot or power-off (as this loop does); any other end (a crash,
+# a kill, a bad start) is logged and this loop takes over. Stopped with
+# this loop ("stop"): the trap ends kiln-agent too, which also ends itself
+# when its parent goes (PR_SET_PDEATHSIG).
+rust_agent() {
+	local bin=$RAGENT b d rc child
+	[ -f $RAGENT_ON ] && [ ! -L $RAGENT_ON ] || return 0
+	b=$(head -c 512 $RAGENT_ON | sed -n 's/^bin=//p' | head -n 1)
+	if [ -n "$b" ]; then
+		case $b in
+		/*) ;;
+		*) log "kiln-agent: bin= is not an absolute path; the shell agent runs"
+			return 0 ;;
+		esac
+		# its real path, run as checked: a file, root's, not writable by
+		# group or others, and so is every folder above it (no one else
+		# can swap it; /tmp is refused)
+		bin=$(readlink -f "$b")
+		set -- $(ls -ldn "$bin" 2>/dev/null)
+		case $1 in
+		-????w*|-???????w*|'')
+			log "kiln-agent: $b is missing or writable by others; the shell agent runs"
+			return 0 ;;
+		-*) ;;
+		*) log "kiln-agent: $b is not a file; the shell agent runs"
+			return 0 ;;
+		esac
+		if [ "$3" != "$ROOT_UID" ]; then
+			log "kiln-agent: $b is not root's; the shell agent runs"
+			return 0
+		fi
+		d=$bin
+		while d=${d%/*}; [ -n "$d" ]; do
+			set -- $(ls -ldn "$d" 2>/dev/null)
+			case $1 in
+			d????w*|d???????w*|'')
+				log "kiln-agent: $d is writable by others; the shell agent runs"
+				return 0 ;;
+			esac
+			if [ "$3" != "$ROOT_UID" ] && [ "$3" != 0 ]; then
+				log "kiln-agent: $d is not root's; the shell agent runs"
+				return 0
+			fi
+		done
+	fi
+	if [ ! -f "$bin" ] || [ ! -x "$bin" ]; then
+		log "kiln-agent: switched on but $bin is missing; the shell agent runs"
+		return 0
+	fi
+	log "kiln-agent: starting $bin"
+	"$bin" run --script "$(readlink -f "$0")" < /dev/null >> $LOG 2>&1 &
+	child=$!
+	trap 'kill $child 2>/dev/null; exit 0' TERM INT
+	wait $child
+	rc=$?
+	trap - TERM INT
+	[ $rc = 0 ] && exit 0
+	log "kiln-agent stopped (exit $rc); the shell agent takes over"
+}
+
 agent() {
 	while :; do
 		agent_once
@@ -1020,7 +1168,8 @@ start)
 		chown root:klipper /data/ad5x/kiln-os.token &&
 		chmod 640 /data/ad5x/kiln-os.token
 	rm -f $D/install $D/kernel-retry $D/boot-recovery $D/return-stock \
-		$D/service $D/reboot $D/shutdown $D/memory-mode $D/webui $D/ifs-firmware $D/status
+		$D/service $D/reboot $D/shutdown $D/memory-mode $D/webui $D/ifs-firmware \
+		$D/kiln-host $D/status
 	# The IFS firmware switch's status folder; a switch that was running
 	# when the printer went off (power cut, reset) is reported as such
 	mkdir -p $IFSD && chown root:root $IFSD && chmod 755 $IFSD
@@ -1041,7 +1190,7 @@ start)
 	# a folder at a request's name (rm -f above leaves it): out of
 	# klipper's folder, so no round takes it for a request
 	for r in install kernel-retry boot-recovery return-stock service reboot shutdown \
-		memory-mode webui ifs-firmware status; do
+		memory-mode webui ifs-firmware kiln-host status; do
 		if [ -d $D/$r ] && [ ! -L $D/$r ]; then
 			log "start: $D/$r is a folder; moved out of the way"
 			discard $r
@@ -1054,13 +1203,38 @@ start)
 	start-stop-daemon -S -b -m -p $SPID -x /bin/sh -- $0 screen-run
 	;;
 run)
+	rust_agent
 	agent
 	;;
 screen-run)
 	screen_agent
 	;;
 once)
+	# tests (tools/test_kiln_agent.sh): KILN_AGENT_TEST_BIN runs kiln-agent's
+	# round instead, its programs looked up in PATH as this script does
+	if [ -n "$KILN_AGENT_TEST_BIN" ]; then
+		KILN_AGENT_TEST_PATH=$PATH exec "$KILN_AGENT_TEST_BIN" once --script "$(readlink -f "$0")"
+	fi
 	agent_once
+	;;
+step)
+	# kiln-agent's fallback: one request it leaves to this script, its
+	# arguments checked again here
+	case $2 in
+	plugin-request) plugin_step ;;
+	install-app)
+		f=$3 sum=$4
+		case "$f" in
+		klipper-*.tar.gz|moonraker-*.tar.gz) ;;
+		*) f= ;;
+		esac
+		if ! good_name "$f" || ! good_sum "$sum"; then
+			log "ignored an install request without an update's file name and sha256"
+			say "failed: bad request"
+		else
+			app_request "$f" "$sum"
+		fi ;;
+	esac
 	;;
 screen-once)
 	screen_once
@@ -1072,6 +1246,10 @@ stop)
 	start-stop-daemon -K -p $SPID
 	start-stop-daemon -K -p $PID
 	rm -f $PID $SPID
+	;;
+restart)
+	# docs/kiln-agent.md: picks up the kiln-agent switch
+	$0 stop; sleep 2; $0 start
 	;;
 esac
 exit 0

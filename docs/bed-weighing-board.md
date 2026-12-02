@@ -80,7 +80,10 @@ the mesh says and the first layer would go into it.
   text), `WEIGHT_READ` and `WEIGHT_SEND CMD=...`. Tests:
   `tools/test_ad5x_weight.py`.
 - `klipper/ad5x.cfg`: `BED_MESH_CALIBRATE` tares first, then probes the
-  bed centre and saves it (`ad5x_center_z`). `_CHECK_Z` does steps 2 to 5.
+  bed centre and saves it (`ad5x_center_z`). `_CHECK_Z` (the factory
+  start) does steps 2 to 5; Kiln's `macros/print_start.cfg` skips the
+  front-edge probe and scrub and tares and probes the centre only (or
+  meshes), `_PRINT_START_MESH`.
   Differences are in `docs/deviations-from-stock.md`.
 
 ## Idea: Z offset from the force reading

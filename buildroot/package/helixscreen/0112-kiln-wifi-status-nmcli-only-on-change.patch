@@ -1,0 +1,334 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 18:00:00 -0500
+Subject: [PATCH] wifi: the NetworkManager status thread runs nmcli only when
+ the link changes
+
+Kiln OS: the status thread ran four nmcli commands every 5 s (GENERAL
+device show, the in-use Wi-Fi row, IP4.ADDRESS device show, radio wifi).
+Each nmcli start reads NetworkManager's whole object tree over D-Bus; on
+an idle AD5X that kept NetworkManager at ~1.4% CPU and dbus-daemon at
+~1.1%. The 5 s tick now reads the kernel's view of the link (sysfs flags,
+operstate, carrier; the address from getifaddrs) and runs the nmcli reads
+only when that view changes, when it disagrees with the last read, while
+that read differs from the one before it or failed, while DHCP is pending,
+on request, and at least every 60 s. Between reads the signal comes from
+/proc/net/wireless in NetworkManager's percent (dbm + 120 over -90..-20).
+---
+ include/wifi_backend_networkmanager.h           |  46 ++++++++++
+ src/network/wifi_backend_networkmanager.cpp     | 111 +++++++++++++++++++++--
+ tests/unit/test_wifi_backend_networkmanager.cpp |  86 ++++++++++++++++++
+ 3 files changed, 236 insertions(+), 7 deletions(-)
+
+diff --git a/include/wifi_backend_networkmanager.h b/include/wifi_backend_networkmanager.h
+index 943a82efcc..f7101f35e8 100644
+--- a/include/wifi_backend_networkmanager.h
++++ b/include/wifi_backend_networkmanager.h
+@@ -381,6 +381,52 @@ class WifiBackendNetworkManager : public WifiBackend {
+     /// listeners read the joined network, not the poll from before the join.
+     void refresh_status_cache();
+     void request_status_refresh(); // Wake status thread for immediate poll
++
++    // Kiln: the status thread's nmcli reads run only when something changed.
++    // Each nmcli start asks NetworkManager for its whole object tree over
++    // D-Bus; four of them every 5 s kept NetworkManager and dbus-daemon at
++    // about 1.4% and 1.1% CPU on an idle AD5X. The 5 s tick reads the
++    // kernel's view of the link instead (sysfs, getifaddrs, /proc/net/wireless:
++    // no process, no D-Bus) and asks nmcli when that view changes, when the
++    // view and the last nmcli read disagree, while that read differs from
++    // the one before it, while DHCP is pending, on request, and every
++    // kNmStatusBackstop.
++
++    /// The kernel's view of the Wi-Fi link, read without NetworkManager.
++    struct KernelLinkView {
++        std::string flags;     ///< /sys/class/net/<if>/flags (IFF_UP: radio on)
++        std::string operstate; ///< /sys/class/net/<if>/operstate
++        std::string carrier;   ///< /sys/class/net/<if>/carrier ("" while down)
++        std::string ipv4;      ///< iface_global_ipv4()
++        bool operator==(const KernelLinkView& o) const {
++            return flags == o.flags && operstate == o.operstate && carrier == o.carrier &&
++                   ipv4 == o.ipv4;
++        }
++        bool operator!=(const KernelLinkView& o) const {
++            return !(*this == o);
++        }
++        /// Associated, as probe_os_wifi_link() reads it.
++        bool link_up() const {
++            return operstate == "up" || carrier == "1";
++        }
++    };
++    static constexpr auto kNmStatusBackstop = std::chrono::seconds(60);
++    KernelLinkView read_kernel_link_view() const;
++    /// The in-use network's signal from /proc/net/wireless, in nmcli's percent.
++    std::optional<int> read_kernel_signal() const;
++    /// NetworkManager's percent for a station signal in dBm (its
++    /// nl80211_xbm_to_percent: -90 dBm and below 30%, -20 dBm and above 100%),
++    /// the SIGNAL nmcli lists for the network in use.
++    static int nm_signal_percent(int dbm);
++    /// Whether two nmcli reads say the same about the link (signal aside).
++    static bool same_link(const ConnectionStatus& a, const ConnectionStatus& b);
++    /// Whether an nmcli read and the kernel's view agree on the link.
++    static bool agrees_with_kernel(const ConnectionStatus& status, const KernelLinkView& view);
++    /// Whether this tick runs the nmcli reads. @p settling: the last read
++    /// disagreed with the kernel or with the read before it, or failed.
++    static bool nm_status_read_due(bool refresh_requested, bool settling, bool awaiting_ipv4,
++                                   bool kernel_changed,
++                                   std::chrono::steady_clock::duration since_last_read);
+ };
+ 
+ #endif // __APPLE__
+diff --git a/src/network/wifi_backend_networkmanager.cpp b/src/network/wifi_backend_networkmanager.cpp
+index 62acfaae8f..7e21c53923 100644
+--- a/src/network/wifi_backend_networkmanager.cpp
++++ b/src/network/wifi_backend_networkmanager.cpp
+@@ -16,7 +16,9 @@
+ #include "core/text_io.h"
+ #include "wifi_5ghz_detection.h"
+ #include "wifi_country.h"
++#include "wifi_link_monitor.h"
+ #include "wifi_regdomain.h"
++#include "wifi_ui_utils.h"
+ 
+ #include <algorithm>
+ #include <array>
+@@ -1421,18 +1423,52 @@ void WifiBackendNetworkManager::status_thread_func() {
+     // While DHCP is pending the address is the news the UI is waiting for.
+     constexpr auto kAwaitingIpv4PollInterval = std::chrono::seconds(1);
+ 
++    // Kiln: the nmcli reads run only when due (nm_status_read_due); the first
++    // tick always reads (refresh requested).
++    bool refresh_requested = true;
++    bool settling = true;
++    std::optional<KernelLinkView> last_view;
++    std::optional<ConnectionStatus> last_read;
++    std::chrono::steady_clock::time_point last_read_at{};
++
+     while (status_running_) {
+         // Poll nmcli for current status. nullopt = the poll itself failed
+         // (transient nmcli/popen error); keep the last-known status and skip
+         // event firing so a hiccup doesn't flip the UI to Disconnected (#1059).
+         std::optional<ConnectionStatus> polled;
+         if (running_) {
+-            polled = poll_status_now();
+-            // Pick up a radio state someone changed behind our back (nmcli,
+-            // a hardware kill switch, another UI). Keep the last-known value
+-            // when the query is inconclusive.
+-            if (std::optional<bool> radio = query_radio_enabled()) {
+-                radio_enabled_.store(*radio);
++            const KernelLinkView view = read_kernel_link_view();
++            const auto now = std::chrono::steady_clock::now();
++            bool awaiting_now;
++            bool connected_now;
++            {
++                std::lock_guard<std::mutex> status_lock(status_mutex_);
++                awaiting_now = cached_status_.awaiting_ipv4;
++                connected_now = cached_status_.connected;
++            }
++            if (nm_status_read_due(refresh_requested, settling, awaiting_now,
++                                   !last_view || view != *last_view, now - last_read_at)) {
++                polled = poll_status_now();
++                // Pick up a radio state someone changed behind our back (nmcli,
++                // a hardware kill switch, another UI). Keep the last-known value
++                // when the query is inconclusive.
++                if (std::optional<bool> radio = query_radio_enabled()) {
++                    radio_enabled_.store(*radio);
++                }
++                settling = !polled || !agrees_with_kernel(*polled, view) || !last_read ||
++                           !same_link(*polled, *last_read);
++                if (polled) {
++                    last_read = polled;
++                }
++                last_view = view;
++                last_read_at = now;
++            } else if (connected_now) {
++                // Between reads the signal comes from the kernel, in nmcli's
++                // percent; a signal change fires no event, as before.
++                if (std::optional<int> signal = read_kernel_signal()) {
++                    std::lock_guard<std::mutex> status_lock(status_mutex_);
++                    cached_status_.signal_strength = *signal;
++                }
+             }
+         }
+ 
+@@ -1463,13 +1499,74 @@ void WifiBackendNetworkManager::status_thread_func() {
+             status_cv_.wait_for(
+                 lock, awaiting_ipv4 ? kAwaitingIpv4PollInterval : kPollInterval,
+                 [this] { return !status_running_.load() || status_refresh_requested_.load(); });
+-            status_refresh_requested_ = false;
++            refresh_requested = status_refresh_requested_.exchange(false);
+         }
+     }
+ 
+     spdlog::debug("[WifiBackend] NM: Status polling thread exiting");
+ }
+ 
++// Kiln: the kernel's view of the link between nmcli reads
++
++WifiBackendNetworkManager::KernelLinkView WifiBackendNetworkManager::read_kernel_link_view() const {
++    KernelLinkView view;
++    if (wifi_interface_.empty()) {
++        return view;
++    }
++    const std::string dir = "/sys/class/net/" + wifi_interface_ + "/";
++    auto line = [&dir](const char* name) {
++        return std::string(
++            helix::text_io::trim(helix::text_io::read_first_line(dir + name).value_or("")));
++    };
++    view.flags = line("flags");
++    view.operstate = line("operstate");
++    view.carrier = line("carrier");
++    view.ipv4 = helix::ui::wifi::iface_global_ipv4(wifi_interface_);
++    return view;
++}
++
++std::optional<int> WifiBackendNetworkManager::read_kernel_signal() const {
++    if (wifi_interface_.empty()) {
++        return std::nullopt;
++    }
++    const std::optional<std::string> table = helix::text_io::read_file("/proc/net/wireless");
++    if (!table) {
++        return std::nullopt;
++    }
++    const std::optional<helix::WirelessProcStats> row =
++        helix::parse_proc_net_wireless(*table, wifi_interface_);
++    if (!row || !row->rssi_dbm) {
++        return std::nullopt;
++    }
++    return nm_signal_percent(*row->rssi_dbm);
++}
++
++int WifiBackendNetworkManager::nm_signal_percent(int dbm) {
++    // NetworkManager's nl80211_xbm_to_percent(): 100 - 70 * (-20 - dbm) / 70
++    // over -90..-20 dBm, which is dbm + 120.
++    return std::clamp(dbm, -90, -20) + 120;
++}
++
++bool WifiBackendNetworkManager::same_link(const ConnectionStatus& a, const ConnectionStatus& b) {
++    return a.connected == b.connected && a.ssid == b.ssid && a.ip_address == b.ip_address &&
++           a.mac_address == b.mac_address && a.awaiting_ipv4 == b.awaiting_ipv4;
++}
++
++bool WifiBackendNetworkManager::agrees_with_kernel(const ConnectionStatus& status,
++                                                   const KernelLinkView& view) {
++    if (status.connected != view.link_up()) {
++        return false;
++    }
++    return !status.connected || status.ip_address.empty() == view.ipv4.empty();
++}
++
++bool WifiBackendNetworkManager::nm_status_read_due(
++    bool refresh_requested, bool settling, bool awaiting_ipv4, bool kernel_changed,
++    std::chrono::steady_clock::duration since_last_read) {
++    return refresh_requested || settling || awaiting_ipv4 || kernel_changed ||
++           since_last_read >= kNmStatusBackstop;
++}
++
+ std::string WifiBackendNetworkManager::apply_polled_status(const ConnectionStatus& fresh_status) {
+     // Update cache and fire events on connection state transitions.
+     ConnectionStatus previous;
+diff --git a/tests/unit/test_wifi_backend_networkmanager.cpp b/tests/unit/test_wifi_backend_networkmanager.cpp
+index 886331798a..c70b72bdc3 100644
+--- a/tests/unit/test_wifi_backend_networkmanager.cpp
++++ b/tests/unit/test_wifi_backend_networkmanager.cpp
+@@ -57,6 +57,13 @@ class TestableNMBackend : public WifiBackendNetworkManager {
+     using WifiBackendNetworkManager::parse_scan_output;
+     using WifiBackendNetworkManager::split_nmcli_fields;
+     using WifiBackendNetworkManager::validate_input;
++    // Kiln: the status thread's nmcli reads only when due
++    using WifiBackendNetworkManager::agrees_with_kernel;
++    using WifiBackendNetworkManager::KernelLinkView;
++    using WifiBackendNetworkManager::kNmStatusBackstop;
++    using WifiBackendNetworkManager::nm_signal_percent;
++    using WifiBackendNetworkManager::nm_status_read_due;
++    using WifiBackendNetworkManager::same_link;
+ 
+     // Friend access allows TestableNMBackend to reach private members.
+ 
+@@ -1199,6 +1206,85 @@ TEST_CASE("NM backend: status thread lifecycle", "[network][nm][status]") {
+     }
+ }
+ 
++TEST_CASE("NM backend: Kiln: the status thread asks nmcli only when due",
++          "[network][nm][status][kiln]") {
++    using namespace std::chrono_literals;
++    using B = TestableNMBackend;
++
++    SECTION("an unchanged link waits for the backstop") {
++        CHECK_FALSE(B::nm_status_read_due(false, false, false, false, 5s));
++        CHECK_FALSE(B::nm_status_read_due(false, false, false, false, 59s));
++        CHECK(B::nm_status_read_due(false, false, false, false, B::kNmStatusBackstop));
++        CHECK(B::kNmStatusBackstop >= 60s);
++    }
++
++    SECTION("a request, a change, DHCP or an unsettled read reads at once") {
++        CHECK(B::nm_status_read_due(true, false, false, false, 0s));
++        CHECK(B::nm_status_read_due(false, true, false, false, 0s));
++        CHECK(B::nm_status_read_due(false, false, true, false, 0s));
++        CHECK(B::nm_status_read_due(false, false, false, true, 0s));
++    }
++
++    SECTION("nmcli's percent from the station signal") {
++        CHECK(B::nm_signal_percent(-20) == 100);
++        CHECK(B::nm_signal_percent(-10) == 100);
++        CHECK(B::nm_signal_percent(-55) == 65);
++        CHECK(B::nm_signal_percent(-90) == 30);
++        CHECK(B::nm_signal_percent(-100) == 30);
++    }
++
++    B::KernelLinkView up;
++    up.flags = "0x1003";
++    up.operstate = "up";
++    up.carrier = "1";
++    up.ipv4 = "192.0.2.10";
++    WifiBackend::ConnectionStatus st;
++    st.connected = true;
++    st.ssid = "Home";
++    st.ip_address = "192.0.2.10";
++    st.signal_strength = 70;
++
++    SECTION("a read agrees with the kernel when both see the same link") {
++        CHECK(B::agrees_with_kernel(st, up));
++        B::KernelLinkView no_addr = up;
++        no_addr.ipv4.clear();
++        CHECK_FALSE(B::agrees_with_kernel(st, no_addr));
++        B::KernelLinkView down;
++        down.flags = "0x1002";
++        down.operstate = "down";
++        CHECK_FALSE(B::agrees_with_kernel(st, down));
++        WifiBackend::ConnectionStatus off;
++        CHECK(B::agrees_with_kernel(off, down));
++        CHECK_FALSE(B::agrees_with_kernel(off, up));
++        // operstate "unknown" with carrier counts as associated
++        B::KernelLinkView unknown = up;
++        unknown.operstate = "unknown";
++        CHECK(B::agrees_with_kernel(st, unknown));
++    }
++
++    SECTION("a view differs when any field does") {
++        B::KernelLinkView other = up;
++        CHECK(other == up);
++        other.ipv4 = "192.0.2.11";
++        CHECK(other != up);
++        other = up;
++        other.flags = "0x1002";
++        CHECK(other != up);
++    }
++
++    SECTION("only the signal changing is the same link") {
++        WifiBackend::ConnectionStatus weaker = st;
++        weaker.signal_strength = 40;
++        CHECK(B::same_link(st, weaker));
++        WifiBackend::ConnectionStatus moved = st;
++        moved.ip_address = "192.0.2.11";
++        CHECK_FALSE(B::same_link(st, moved));
++        WifiBackend::ConnectionStatus pending = st;
++        pending.awaiting_ipv4 = true;
++        CHECK_FALSE(B::same_link(st, pending));
++    }
++}
++
+ // Polkit Permission Error Detection Tests
+ 
+ TEST_CASE("NM backend: is_polkit_permission_error", "[network][nm][polkit]") {
+-- 
+2.47.0

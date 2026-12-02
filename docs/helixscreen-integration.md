@@ -23,12 +23,11 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 
 ## Our patches
 
-`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.1: 102
-files, `0001` to `0111` and `0114` (the missing numbers were dropped because
-upstream has them, or with the move to 1.2: 0061, the Z offset arrows, whose
-buttons 1.2 names for what moves (0114 makes them follow the nozzle by
-default again, issue #108), and 0073, a test fix 1.2 has; 0112 and 0113
-are on the v1.2 line only, and 0114 has the same number there). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
+`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.1: 104
+files, `0001` to `0114` (the missing numbers were dropped because upstream
+has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
+1.2 names for what moves (0114 makes them follow the nozzle by default
+again, issue #108), and 0073, a test fix 1.2 has). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
 `0019` with what each does: among them the AD5X setup steps (0001, 0002,
 0003, 0006 time zone), the IFS port sensors (0004), Settings > Plugins
 (0005, `docs/plugins.md`) and the speaker with Settings > Sound > Printer
@@ -425,6 +424,28 @@ therefore survive the next print. `LOAD_CELL_TARE` is a macro that runs
 `WEIGHT_TARE`, so HelixScreen's tare before probing runs too. The
 `firmware_managed` strategy stays (the model is AD5X): accept sends
 `SET_GCODE_OFFSET Z=`, which the wrapper saves.
+
+The Z calibration panel's "total jog" starts at `G1 Z0.1` after `G28`. On
+stock that is near the bed; on Kiln, Z=0 after `G28` is the max-endstop
+zero, about 2 mm above the bed (the print start finds the bed with the
+probe and the mesh). Without help the panel measured the whole gap (e.g.
+-1.7 mm), not a correction, and that offset on top of the mesh put the
+nozzle into the bed at the next print (PR #107 by jolting). So:
+
+- Patch 0113: where the printer defines `_ZOFFSET_CAL_PREPARE`, the panel
+  sends it between the move over the bed centre (Z5) and `G1 Z0.1`.
+- `_ZOFFSET_CAL_PREPARE` (`klipper/ad5x.cfg`) clears the live offset
+  (`_SET_GCODE_OFFSET Z=0`, not saved), sets `_CHECK_Z_APPLY`'s `drift` to
+  0 (so the accept is saved as it is) and loads the saved `default` mesh,
+  as a print has them before `_APPLY_Z_OFFSET`. Z0.1 is then 0.1 mm above
+  the bed and the jog is the offset to save. Without a default mesh it
+  stops the calibration before the lowering ("no saved bed mesh; run
+  BED_MESH_CALIBRATE first"). The mesh stays loaded afterwards; the next
+  print start clears it.
+- The wrapper refuses a Z offset outside `min_z`..`max_z` (-1.0 to 1.0
+  mm, without the drift), whatever sends it: such an accept fails with
+  "Failed to set Z-offset" and nothing is saved. `_APPLY_Z_OFFSET` stops a
+  print start whose saved offset is outside (one saved before the range).
 
 Before this (kept for the record): no provider matched, every offset
 HelixScreen set was live only and lost at the next print while the UI
@@ -946,3 +967,35 @@ now passes `--rescan no` and reads NetworkManager's last scan; the scan on
 the Wi-Fi page still scans. Test: `tests/unit/test_wifi_backend_networkmanager.cpp`
 (the fake nmcli marks a status read without `--rescan no`; the CONNECTED
 case requires none).
+
+## Wi-Fi status without nmcli at idle (implemented: HelixScreen patch 0112)
+
+HelixScreen's NetworkManager backend (`src/network/wifi_backend_networkmanager.cpp`,
+`status_thread_func`) checked the Wi-Fi status every 5 s (every 1 s while
+DHCP is pending) with four nmcli runs: `-t -f GENERAL device show`, the
+in-use row of `device wifi list --rescan no` (0111), `-t -f IP4.ADDRESS
+device show` and `radio wifi`. Each nmcli start reads NetworkManager's
+whole object tree over D-Bus; on an idle AD5X (v1.2.0-rc2) that kept
+NetworkManager at about 1.4% CPU and dbus-daemon at about 1.1%. The
+other timers on the screen (the home network icon every 5 s, the Wi-Fi
+link log every 30 s) only read the backend's cache; the Wi-Fi page's
+scan (every 10 to 30 s) runs only while that page is open; the IPv4
+settings and the joins run nmcli only when used.
+
+The 5 s tick now reads the kernel's view of the link instead: `flags`,
+`operstate` and `carrier` under `/sys/class/net/<wlan>/` and the address
+from `getifaddrs()` (no process, no D-Bus). The four nmcli runs happen
+only when that view changes; when it and the last nmcli read disagree
+(associated or not, an address or none); while the last read differs
+from the one before it or failed; while DHCP is pending (every 1 s, as
+before); when the backend asks for a refresh (joins, disconnects, the
+radio switch, the country); and at least every 60 s. Between reads the
+signal comes from `/proc/net/wireless` (the station's level in dBm) in
+NetworkManager's percent (`dbm + 120` over -90..-20 dBm, its
+`nl80211_xbm_to_percent`), so the signal bars still follow every 5 s. A
+driver whose kernel view never agrees with NetworkManager falls back to
+the old 5 s reads. A radio switched off or on outside the screen shows
+within 60 s at the latest (at once when it takes the link down). Test:
+`tests/unit/test_wifi_backend_networkmanager.cpp` ("the status thread
+asks nmcli only when due": the read rule, the percent, the agreement
+between a read and the kernel's view).
