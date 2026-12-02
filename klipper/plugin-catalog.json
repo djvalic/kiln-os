@@ -92,6 +92,17 @@
       "author": "DIEHARDave (pushraker by noon92)",
       "requires_os": "1.6",
       "components": ["pushraker", "pushraker_cards", "pushraker_updates"]
+    },
+    {
+      "name": "obico",
+      "title": "Obico (remote monitoring)",
+      "description": "Obico remote monitoring and AI print failure detection from webcam snapshots (no live video), linked with the code from the Obico app or your own Obico server",
+      "url": "https://github.com/KilnOS-Plugins/Kiln-Obico.git",
+      "commit": "62b07f571cfa7297900fe790fdc67a38ee96b0c9",
+      "follow": "tags",
+      "author": "Hunter Laux (Kiln OS plugin), the Obico team (moonraker-obico)",
+      "requires_os": "1.3",
+      "components": ["obico_agent"]
     }
   ]
 }

@@ -11,6 +11,26 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.1.2 (2026-12-02)
+
+- **Fixed: the screen's Z up arrow brought the nozzle closer** (issue #108).
+  Since v1.1.0, Print Tune's Z offset buttons were named for the AD5X's
+  bed, which is what moves in Z: the top one raised the bed, so its up
+  arrow brought the nozzle closer to the bed. On the AD5X's screen only the
+  arrows show there. The Z buttons follow the nozzle again, as in v1.0: up
+  moves the nozzle away from the bed (less squish), down brings it closer.
+  The same goes for the Z offset calibration (Raise nozzle / Lower nozzle)
+  and for resuming after a power loss, and the Motion screen's Z buttons
+  now move the print head, up being away from the bed. If you picked a
+  choice in Settings > Printing > Motion > Z Buttons Move yourself, it
+  stays; choose Bed there to have the buttons follow the bed.
+- **New community plugin in the catalog: Obico.** Remote monitoring and
+  AI print failure detection from [Obico](https://www.obico.io), by
+  Hunter Laux ([Kiln-Obico](https://github.com/KilnOS-Plugins/Kiln-Obico)).
+  Install it under Settings > Plugins > Community, then link the printer
+  with the code from the Obico app: `OBICO_LINK CODE=123456`. It runs
+  without root and sends webcam snapshots (no live video).
+
 ## v1.1.1 (2026-12-02)
 
 - **Plugin check accepts `hosts`.** `tools/check_plugin.py` no longer calls

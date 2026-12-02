@@ -23,10 +23,12 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 
 ## Our patches
 
-`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.1: 101
-files, `0001` to `0111` (the missing numbers were dropped because upstream
-has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
-1.2 names for what moves, and 0073, a test fix 1.2 has). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
+`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.1: 102
+files, `0001` to `0111` and `0114` (the missing numbers were dropped because
+upstream has them, or with the move to 1.2: 0061, the Z offset arrows, whose
+buttons 1.2 names for what moves (0114 makes them follow the nozzle by
+default again, issue #108), and 0073, a test fix 1.2 has; 0112 and 0113
+are on the v1.2 line only, and 0114 has the same number there). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
 `0019` with what each does: among them the AD5X setup steps (0001, 0002,
 0003, 0006 time zone), the IFS port sensors (0004), Settings > Plugins
 (0005, `docs/plugins.md`) and the speaker with Settings > Sound > Printer
