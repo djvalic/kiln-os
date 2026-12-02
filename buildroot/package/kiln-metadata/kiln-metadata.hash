@@ -1,0 +1,5 @@
+# Locally computed: Buildroot's git download of the commit in
+# kiln-metadata.mk with the crates of Cargo.lock vendored into it (cargo
+# post-process)
+sha256  331437b4ca734b1fd468efc1f7ef0393568e29534edc4008ea7ae6451e6f515d  kiln-metadata-770281b0af77aba1b6866e9a8abd4ae666295638-git4-cargo4.tar.gz
+sha256  605e9047a563c5c8396ffb18232aa4304ec56586aee537c45064c6fb425e44ad  LICENSE

@@ -117,6 +117,14 @@ BR2_PACKAGE_AD5X_SYSTEM=y
 # Extended memory mode: the high bank tested once on its first start
 # (S05ad5x-memtest; main OS only)
 BR2_PACKAGE_AD5X_MEMTEST=y
+# Kiln's Rust programs kiln-host, kiln-metadata and kiln-agent, built from
+# their public source with the pinned Rust nightly (host-kiln-rust,
+# pkg-kiln-cargo.mk). Fallback: BR2_PACKAGE_KILN_RUST_BIN=y in place of
+# the three lines below installs the prebuilt files
+# (package/kiln-rust-bin/README.md) and turns the source packages off.
+BR2_PACKAGE_KILN_HOST=y
+BR2_PACKAGE_KILN_METADATA=y
+BR2_PACKAGE_KILN_AGENT=y
 
 # Images: squashfs with LZO (what the stock kernel reads), plus a tarball
 BR2_TARGET_ROOTFS_SQUASHFS=y

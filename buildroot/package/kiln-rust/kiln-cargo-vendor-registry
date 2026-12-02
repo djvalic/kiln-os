@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Lay out a package's vendored crates (VENDOR, from the download tarball)
+# and the crates std needs (rust-src's library/vendor, for -Zbuild-std)
+# as one directory of NAME-VERSION entries under CARGO_HOME/registry/src,
+# and point the package's source replacement (.cargo/config.toml,
+# directory = ...) at it. Links, not copies.
+#
+# Why there: with trim-paths, cargo writes the paths of crates.io crates
+# into the binary (panic locations) as /cargo/registry/<id>/NAME-VERSION
+# only when the crate sits under CARGO_HOME/registry/src, as in a build
+# from the registry (rust/build.sh, tools/build-mips.sh); a crate anywhere
+# else becomes /cargo/deps/NAME-VERSION. In this layout the Buildroot
+# build gives the same bytes as those builds.
+#
+# A std crate with the same name and version as one of the package's is
+# skipped (cargo refuses two copies of one package in a directory source).
+#
+# usage: kiln-cargo-vendor-registry VENDOR_DIR STD_VENDOR_DIR CARGO_HOME CONFIG
+set -euo pipefail
+shopt -s nullglob
+vendor=$1 std=$2 home=$3 config=$4
+[ -d "$std" ] || { echo "kiln-cargo-vendor-registry: $std missing (host-kiln-rust installed?)" >&2; exit 1; }
+[ -f "$config" ] || { echo "kiln-cargo-vendor-registry: no $config" >&2; exit 1; }
+reg=$home/registry/src/kiln-vendor
+# directory = "VENDOR" (cargo vendor's), or this script's from a run before
+grep -qxF -e 'directory = "VENDOR"' -e "directory = \"$reg\"" "$config" ||
+	{ echo "kiln-cargo-vendor-registry: $config has no 'directory = \"VENDOR\"'" >&2; exit 1; }
+rm -rf "$reg"
+mkdir -p "$reg"
+
+# NAME-VERSION of a vendored crate, from its (cargo-normalized) Cargo.toml
+id() {
+	awk '/^\[/ { p = ($0 == "[package]") }
+	     p && $1 == "name"    { gsub(/"/, "", $3); n = $3 }
+	     p && $1 == "version" { gsub(/"/, "", $3); v = $3 }
+	     END { if (n == "" || v == "") exit 1; print n "-" v }' "$1/Cargo.toml"
+}
+
+for d in "$vendor"/*/ "$std"/*/; do
+	d=${d%/}
+	[ -f "$d/Cargo.toml" ] || continue
+	i=$(id "$d") || { echo "kiln-cargo-vendor-registry: no name/version in $d/Cargo.toml" >&2; exit 1; }
+	[ -e "$reg/$i" ] && continue
+	ln -s "$(readlink -f "$d")" "$reg/$i"
+done
+sed -i "s|^directory = \"VENDOR\"\$|directory = \"$reg\"|" "$config"
