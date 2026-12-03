@@ -10,8 +10,8 @@ are in the [glossary](docs/glossary.md).
 
 Kiln OS is developed in a private repository. The public GitHub repository
 is an export of it: at every release, `tools/export_public.sh` copies an
-allowlisted part of the tree and GitHub's `main` branch is replaced with
-that copy. Some of the tree is not in the export yet, mainly the test
+allowlisted part of the tree and committed to GitHub: to `main` for a
+stable release, to `development` for a release candidate. Some of the tree is not in the export yet, mainly the test
 scripts and the builder (see below), and some lab notes that are still
 being cleaned up.
 
@@ -199,14 +199,15 @@ example).
 
 ## Pull requests
 
-Pull requests on GitHub are welcome. Because GitHub's `main` is replaced
-by a fresh export at every release, a PR merged on GitHub would be lost at
-the next release. So PRs are not merged there. Instead the maintainer
-**ports** each accepted PR into the private repository by hand, keeps you
-as the author or credits you in the commit and the release notes, adds the
-tests and the CHANGELOG line (which you can't see or keep in the public
-copy), and then closes the PR with a comment that links the release it
-went into.
+Pull requests on GitHub are welcome: fixes for the test line (release
+candidates) against `development`, fixes for the stable line against
+`main`. Because both branches get a fresh export at every release, a PR
+merged on GitHub would be lost at the next release. So PRs are not merged
+there. Instead the maintainer **ports** each accepted PR into the private
+repository by hand, keeps you as the author or credits you in the commit
+and the release notes, adds the tests and the CHANGELOG line (which you
+can't see or keep in the public copy), and then closes the PR with a
+comment that links the release it went into.
 
 What helps:
 

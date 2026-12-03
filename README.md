@@ -251,6 +251,8 @@ files.
 
 **Documentation:** every page is listed in [docs/README.md](docs/README.md); to work on the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
+**Pull requests:** fixes for the test line (release candidates) target the `development` branch, fixes for the stable line target `main`.
+
 ## Sponsoring
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-djvalic-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/djvalic)

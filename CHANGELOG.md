@@ -3,6 +3,22 @@
 What changed for people using Kiln OS. Each release's notes (Gitea and
 GitHub) take its section from here: `## vX.Y.Z (date)`, or `## Unreleased
 
+- **Aux part fan plugin, and a fan on the aux header no longer spins
+  slowly by itself.** The AD5X mainboard has the 4-pin PLA_FAN header the
+  AD5M Pro uses for its side (aux part cooling) fan. Nothing drove its pin,
+  so a fan plugged in there crept round slowly all the time. The
+  mainboard's firmware now holds it off from power-on (the mainboard and
+  toolhead boards are updated once at the first start after this update;
+  the screen shows the board update). The new community plugin **aux-fan**
+  (`INSTALL_PLUGIN NAME=aux-fan ENABLE=1`, or Settings > Plugins >
+  Community) runs the AD5M Pro side fan on that header, no board
+  modification needed: the slicer's auxiliary fan (`M106 P2`) drives it,
+  `AUX_FAN SPEED=0-100` sets it by hand, and the touch screen shows it as
+  the aux fan. It runs at 30% or more; below that it is off, as the fan
+  won't start. Wiring and Klipper config by VoronKor (zMod discussion
+  #197), zMod support by ghzserg, idea and testing from twitchingLeg,
+  mount by Joel Whitington (Printables 1495326).
+
 - **`M190` no longer waits for the bed to cool down.** A slicer start
   G-code with `M190 S40` after the start macro (zMod's start G-code has
   one) waited until a bed still warm from an earlier print had cooled to
@@ -144,6 +160,10 @@ GitHub) take its section from here: `## vX.Y.Z (date)`, or `## Unreleased
   for its nginx port). Mainsail gets **Kiln Fire** in its menu; in Fluidd
   the **WEBSLICER** macro button prints the link. Install from Settings >
   Plugins or `INSTALL_PLUGIN NAME=webslicer ENABLE=1 ROOT=1`.
+
+- **For plugin authors: plugin API 1.15**: `M106`/`M107` `P2` and `P101`
+  drive `[fan_generic chamber_fan]` when a config defines it (ignored as
+  before otherwise; `P102` always).
 
 - **For plugin authors: plugin API 1.14** (`docs/plugin-api.md`):
   `KILN_Z_MODE` and its status and saved setting, `_CHECK_Z_APPLY MODE=`,

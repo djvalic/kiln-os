@@ -120,6 +120,16 @@
       "author": "Hunter Laux (Kiln OS plugin), the Obico team (moonraker-obico)",
       "requires_os": "1.3",
       "components": ["obico_agent"]
+    },
+    {
+      "name": "aux-fan",
+      "title": "Aux part fan",
+      "description": "An aux part cooling fan (the AD5M Pro side fan) on the mainboard's PLA_FAN header: slicer M106 P2, AUX_FAN SPEED=, the touch screen's aux fan; runs at 30% or more",
+      "url": "https://github.com/djvalic/ad5x-aux-fan.git",
+      "commit": "de3588423435b88f2a240dbbf1f789765663cdf2",
+      "author": "djvalic (Kiln OS); wiring and config by VoronKor (zMod), idea from twitchingLeg",
+      "requires_os": "1.15",
+      "components": []
     }
   ]
 }

@@ -23,8 +23,8 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 
 ## Our patches
 
-`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.5: 104
-files, `0001` to `0114` (the missing numbers were dropped because upstream
+`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.5: 105
+files, `0001` to `0115` (the missing numbers were dropped because upstream
 has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
 1.2 names for what moves (0114 makes them follow the nozzle by default
 again, issue #108), and 0073, a test fix 1.2 has). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
@@ -505,12 +505,29 @@ fans: part `fan_generic fanM106`, aux `fan_generic chamber_fan`, board
 preset seeded `fans/aux` with the missing chamber fan (config.cpp seeds
 empty role keys), the missing fan cleared it again, and a one-step "Printer
 Setup: Fans" wizard opened (the part fan is `fan_generic fanM106` now,
-as stock, `klipper/ad5x.cfg`). The wizard has no field for aux. Fix: set
-`printers.<id>.fans.aux` to an existing fan (`fan_generic pcb_fan`) in
-`/data/ad5x/helixscreen/config/settings.json` with HelixScreen stopped;
-the preset then leaves it alone. A cleaner fix for new installs: a
-HelixScreen preset for this firmware, or seeding settings.json at first
-boot.
+as stock, `klipper/ad5x.cfg`). The wizard has no field for aux. Fixed
+by patch 0018: the preset's aux is empty, and HelixScreen 1.2 never seeds
+a stored empty role again (upstream #2040). (The old hand fix, setting
+`printers.<id>.fans.aux` to `fan_generic pcb_fan` in `settings.json`, is
+no longer needed; a printer that has it keeps it.)
+
+### The aux fan (aux-fan plugin, patch 0115)
+
+The aux-fan plugin (`docs/plugins.md`) defines `[fan_generic chamber_fan]`
+on the mainboard's PLA_FAN header (`PB7`), where the AD5M Pro has its side
+fan. Patch 0115, for a printer with the `ad5x` preset: at every discovery
+(`FanRoleConfig::from_config`, before the hardware check) an empty
+`fans/aux` is set to `fan_generic chamber_fan` while Klipper reports it,
+and a `fans/aux` naming it is emptied when Klipper no longer does (plugin
+switched off; an empty fan list changes nothing). Any other aux fan is the
+owner's and is kept. So the Fans wizard never opens for it, the hardware
+check counts it as in use (no "new fan" notice) and doesn't list it as
+missing after the plugin is switched off. The fan row's aux slot
+(`resolve_aux_fan`, which otherwise takes the first commandable fan that
+isn't the part or hotend fan: the board fan, `fan_generic pcb_fan`) shows
+`chamber_fan` while it is the aux role and present. The screen's fan
+controls send `SET_FAN_SPEED FAN=chamber_fan` themselves; the `M106 P2`
+routing in `klipper/ad5x.cfg` is for sliced G-code.
 
 ## Setup wizard (HelixScreen patches, 2026-10-16)
 

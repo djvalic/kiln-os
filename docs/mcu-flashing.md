@@ -2,7 +2,7 @@
 
 How Kiln OS puts mainline Klipper on the two motion MCUs (mainboard, eboard) and how to get back to
 stock. Both boards of the developer's printer were flashed this way and run mainline Klipper
-(v0.13.0-803-g4cd711119, `klipper/mcu-dicts/FLASHED`). Evidence is from the stock 3.1.0 update
+(v0.13.0-803-g4cd711119 first; v0.13.0-807-gf3371004a from Kiln OS v1.2.0, `klipper/mcu-dicts/FLASHED`). Evidence is from the stock 3.1.0 update
 (`firmware/stock-3.1.0/unpacked/`, git-ignored), the stock rootfs mirror
 (`firmware/ff-repo/stock5x`), the behaviour of the stock app and its four control-1.1.1 flashing tools,
 and the AD5M mod / xblax Klipper sources.
