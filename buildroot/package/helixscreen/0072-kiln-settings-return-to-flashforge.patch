@@ -492,10 +492,10 @@ index 02db5e2878..fd58c5f261 100644
 +    process_lvgl(5);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 506d9f2774..4db5b9f80a 100644
+index 7b6bd77e3e..b1223d92e2 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6550,6 +6550,7 @@ translations:
+@@ -6885,6 +6885,7 @@ translations:
    'Calibration stopped. Heaters off, nothing saved.': 'Calibration stopped. Heaters off, nothing saved.'
    'Can''t boot into recovery: {}': 'Can''t boot into recovery: {}'
    'Can''t calibrate now': 'Can''t calibrate now'
@@ -503,7 +503,7 @@ index 506d9f2774..4db5b9f80a 100644
    'Change the nozzle size to {}?': 'Change the nozzle size to {}?'
    'Changing filament': 'Changing filament'
    'Changing the nozzle size... Klipper will restart.': 'Changing the nozzle size... Klipper will restart.'
-@@ -6659,9 +6660,12 @@ translations:
+@@ -6994,9 +6995,12 @@ translations:
    'Purge box': 'Purge box'
    'Remove {}?': 'Remove {}?'
    'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)'
@@ -516,7 +516,7 @@ index 506d9f2774..4db5b9f80a 100644
    'Run Again': 'Run Again'
    'Run Setup Wizard': 'Run Setup Wizard'
    'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)': 'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)'
-@@ -6705,6 +6709,7 @@ translations:
+@@ -7040,6 +7044,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.'
    'The nozzle size can''t change during a print': 'The nozzle size can''t change during a print'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.'
@@ -525,18 +525,10 @@ index 506d9f2774..4db5b9f80a 100644
    'The results so far, before Save': 'The results so far, before Save'
    'The temperature to measure, from a cold bed': 'The temperature to measure, from a cold bed'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index e66f0ace34..8cb93e58fb 100644
+index cc6077b587..0f992ff0a3 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -6726,6 +6726,7 @@ translations:
-   'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
-   'Can''t boot into recovery: {}': 'Не удалось загрузить систему восстановления: {}'
-   'Can''t calibrate now': 'Сейчас калибровка невозможна'
-+  'Can''t return to Flashforge firmware: {}': 'Не удалось вернуть прошивку Flashforge: {}'
-   'Change the nozzle size to {}?': 'Изменить размер сопла на {}?'
-   'Changing filament': 'Смена филамента'
-   'Changing the nozzle size... Klipper will restart.': 'Смена размера сопла... Klipper перезапустится.'
-@@ -6835,9 +6836,12 @@ translations:
+@@ -2688,9 +2688,12 @@ translations:
    'Purge box': 'Лоток для отходов'
    'Remove {}?': 'Удалить {}?'
    'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Перезапуск в систему восстановления (установка обновления с USB-флешки или через веб-страницу на порту 8080)'
@@ -546,10 +538,10 @@ index e66f0ace34..8cb93e58fb 100644
    'Retracting {}': 'Втягивание: {}'
 +  'Return to Flashforge firmware': 'Вернуть прошивку Flashforge'
 +  'Return to Flashforge firmware?': 'Вернуть прошивку Flashforge?'
-   'Run Again': 'Ещё раз'
-   'Run Setup Wizard': 'Запустить мастер настройки'
-   'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)': 'Запустить сейчас настройку PID хотенда и тест смещения по Z на первом слое? (Стол перенастраивать не нужно.)'
-@@ -6881,6 +6885,7 @@ translations:
+   IFS driver failure: Неисправность драйвера IFS
+   IFS updates without polling: 'Обновления IFS без опроса'
+   'IFS: loading': "IFS: загрузка"
+@@ -4658,6 +4661,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
    'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
@@ -557,6 +549,14 @@ index e66f0ace34..8cb93e58fb 100644
    'The results of the tuning so far. Check them, then Save.': 'Результаты настройки на данный момент. Проверьте их, затем сохраните.'
    'The results so far, before Save': 'Результаты на данный момент, до сохранения'
    'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'
+@@ -7244,6 +7248,7 @@ translations:
+   'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
+   'Can''t boot into recovery: {}': 'Не удалось загрузить систему восстановления: {}'
+   'Can''t calibrate now': 'Сейчас калибровка невозможна'
++  'Can''t return to Flashforge firmware: {}': 'Не удалось вернуть прошивку Flashforge: {}'
+   'Change the nozzle size to {}?': 'Изменить размер сопла на {}?'
+   'Changing the nozzle size... Klipper will restart.': 'Смена размера сопла... Klipper перезапустится.'
+   'Check that every part of the printer answers': 'Проверка, что все узлы принтера отвечают'
 diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
 index c9fb2c20a5..975bbd05d1 100644
 --- a/ui_xml/settings_system_overlay.xml

@@ -26,12 +26,18 @@ Upstream: not applicable (AD5X OS specific)
  ui_xml/settings_ad5x_plugins_overlay.xml  |  68 +++
  ui_xml/settings_panel.xml                 |   6 +
  10 files changed, 988 insertions(+)
+ create mode 100644 include/ui_settings_ad5x_plugins.h
+ create mode 100644 src/ui/ui_settings_ad5x_plugins.cpp
+ create mode 100644 tests/unit/test_settings_ad5x_plugins.cpp
+ create mode 100644 ui_xml/components/ad5x_catalog_row.xml
+ create mode 100644 ui_xml/components/ad5x_plugin_row.xml
+ create mode 100644 ui_xml/settings_ad5x_plugins_overlay.xml
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 355944fb7e..045e2b1bf8 100644
+index 742e22465a..ea060ccfc7 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
-@@ -141,6 +141,8 @@ class SettingsPanel : public PanelBase {
+@@ -159,6 +159,8 @@ class SettingsPanel : public PanelBase {
      helix::Subject firmware_update_subject_{};
      // 1 when the printer has the AD5X setup steps: unhides "Run Setup Wizard"
      helix::Subject show_ad5x_setup_subject_{};
@@ -191,7 +197,7 @@ index 0000000000..d6a30416d7
 +
 +} // namespace helix::settings
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 6054bac0ef..5df629fcf4 100644
+index 5fddbeb300..2297877e59 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1567,6 +1567,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
@@ -211,7 +217,7 @@ index 6054bac0ef..5df629fcf4 100644
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 71f0380b98..9427168df7 100644
+index b2277ef352..212408530f 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
 @@ -13,6 +13,7 @@
@@ -222,7 +228,7 @@ index 71f0380b98..9427168df7 100644
  #include "ui_settings_appearance.h"
  #include "ui_settings_connection.h"
  #include "ui_settings_display.h"
-@@ -150,6 +151,7 @@ void SettingsPanel::init_subjects() {
+@@ -173,6 +174,7 @@ void SettingsPanel::init_subjects() {
                             "settings_firmware_update", subjects_);
      // Set from the live printer on every return to the root (refresh_status_lines())
      UI_MANAGED_SUBJECT_INT(show_ad5x_setup_subject_, 0, "settings_show_ad5x_setup", subjects_);
@@ -230,7 +236,7 @@ index 71f0380b98..9427168df7 100644
  
      // Live status line under each stateful root row; refresh_status_lines()
      // fills these in, first from setup() and then on every return to the root.
-@@ -236,6 +238,8 @@ void SettingsPanel::refresh_status_lines() {
+@@ -259,6 +261,8 @@ void SettingsPanel::refresh_status_lines() {
      using namespace helix::settings::status;
  
      lv_subject_set_int(&show_ad5x_setup_subject_, helix::ad5x_setup::available() ? 1 : 0);
@@ -239,7 +245,7 @@ index 71f0380b98..9427168df7 100644
  
      // Formatted here rather than once at init, so it is in the language of the
      // latest return to the settings root.
-@@ -421,6 +425,7 @@ void register_settings_panel_callbacks() {
+@@ -446,6 +450,7 @@ void register_settings_panel_callbacks() {
          {"on_touch_input_clicked", nav_row<get_touch_settings_overlay>()},
          {"on_connection_clicked", nav_row<get_connection_settings_overlay>()},
          {"on_updates_clicked", nav_row<get_updates_settings_overlay>()},

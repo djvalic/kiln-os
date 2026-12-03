@@ -72,6 +72,9 @@ in en.yml and ru.yml only; the other nine get it here (patches 0005,
  translations/zh.yml                           |  13 +
  ui_xml/settings_safety_overlay.xml            |  35 ++
  20 files changed, 1019 insertions(+), 1 deletion(-)
+ create mode 100644 include/ui_settings_ad5x_nozzle_guard.h
+ create mode 100644 src/ui/ui_settings_ad5x_nozzle_guard.cpp
+ create mode 100644 tests/unit/test_settings_ad5x_nozzle_guard.cpp
 
 diff --git a/include/ui_settings_ad5x_nozzle_guard.h b/include/ui_settings_ad5x_nozzle_guard.h
 new file mode 100644
@@ -263,7 +266,7 @@ index b7f3bb0482..ecd99ae59a 100644
  };
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 4c8ad506c3..5b78c0b2bc 100644
+index c099b16c51..148bf709bf 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1651,6 +1651,17 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
@@ -285,7 +288,7 @@ index 4c8ad506c3..5b78c0b2bc 100644
      // auto_refill, refill_match, refill_backups and refill_notice, which the
      // Settings screen and the "No backup spool" pop-up read; `ifs_materials`
 diff --git a/src/application/discovery_steps.cpp b/src/application/discovery_steps.cpp
-index f9582431b1..cf6f049367 100644
+index 2af383b3c0..22d471fcec 100644
 --- a/src/application/discovery_steps.cpp
 +++ b/src/application/discovery_steps.cpp
 @@ -12,6 +12,7 @@
@@ -296,7 +299,7 @@ index f9582431b1..cf6f049367 100644
  #include "ui_settings_ad5x_refill.h"
  #include "ui_wizard.h"
  
-@@ -215,6 +216,13 @@ void ad5x_log_watch_step(DiscoveryContext& ctx) {
+@@ -223,6 +224,13 @@ void ad5x_log_watch_step(DiscoveryContext& ctx) {
      ad5x_log::model().attach(&ctx.api, ctx.status);
  }
  
@@ -310,7 +313,7 @@ index f9582431b1..cf6f049367 100644
  constexpr DiscoveryStep kTailSteps[] = {
      {"update_checker_connected", false, update_checker_connected_step, nullptr},
      {"about_print_hours", false, about_print_hours_step, nullptr},
-@@ -233,6 +241,7 @@ constexpr DiscoveryStep kTailSteps[] = {
+@@ -241,6 +249,7 @@ constexpr DiscoveryStep kTailSteps[] = {
      {"manual_probe_autoopen", false, manual_probe_autoopen_step, nullptr},
      {"ad5x_refill_watch", false, ad5x_refill_watch_step, nullptr},
      {"ad5x_log_watch", false, ad5x_log_watch_step, nullptr},
@@ -827,7 +830,7 @@ index 0000000000..f7b1d3c207
 +
 +} // namespace helix::ad5x_nozzle_guard
 diff --git a/tests/unit/test_discovery_steps.cpp b/tests/unit/test_discovery_steps.cpp
-index 7317fb9ed9..b073166ba0 100644
+index e21e396a34..f185a7c997 100644
 --- a/tests/unit/test_discovery_steps.cpp
 +++ b/tests/unit/test_discovery_steps.cpp
 @@ -158,6 +158,7 @@ TEST_CASE("the tail discovery steps run in this order", "[discovery_steps]") {
@@ -1037,10 +1040,10 @@ index 0000000000..08951c893f
 +    }
 +}
 diff --git a/translations/de.yml b/translations/de.yml
-index 067fdcdfb1..76cd36fc61 100644
+index 18832358a0..8b6c3c218e 100644
 --- a/translations/de.yml
 +++ b/translations/de.yml
-@@ -6559,3 +6559,16 @@ translations:
+@@ -6894,3 +6894,16 @@ translations:
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'Turn on {}?': '{} einschalten?'
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'Dieses Plugin führt einen Teil seines Codes als root aus, dem Administratorkonto des Systems, zum Beispiel um USB-Geräte einzurichten. Schalte es nur ein, wenn du seiner Herkunft vertraust. Klipper startet neu.'
@@ -1058,10 +1061,10 @@ index 067fdcdfb1..76cd36fc61 100644
 +  # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
 +  'Klipper restarts to apply this. Continue?': 'Klipper startet neu, um dies zu übernehmen. Fortfahren?'
 diff --git a/translations/en.yml b/translations/en.yml
-index 3b0cc6e5b6..71e36e0b9e 100644
+index beca3ce362..876b35512b 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6873,3 +6873,13 @@ translations:
+@@ -7208,3 +7208,13 @@ translations:
    'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md': 'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md'
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.'
@@ -1076,10 +1079,10 @@ index 3b0cc6e5b6..71e36e0b9e 100644
 +  'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g': 'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g'
 +  'the nozzle-hit guard': 'the nozzle-hit guard'
 diff --git a/translations/es.yml b/translations/es.yml
-index 6bcead8399..0df32da7ff 100644
+index f871340fb3..e62a95efac 100644
 --- a/translations/es.yml
 +++ b/translations/es.yml
-@@ -6559,3 +6559,16 @@ translations:
+@@ -6894,3 +6894,16 @@ translations:
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'Turn on {}?': '¿Encender {}?'
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'Este plugin ejecuta parte de su código como root, la cuenta de administrador del sistema, por ejemplo para configurar dispositivos USB. Enciéndelo solo si confías en su origen. Klipper se reinicia.'
@@ -1097,10 +1100,10 @@ index 6bcead8399..0df32da7ff 100644
 +  # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
 +  'Klipper restarts to apply this. Continue?': 'Klipper se reinicia para aplicarlo. ¿Continuar?'
 diff --git a/translations/fr.yml b/translations/fr.yml
-index fc26d6c94f..db6e886784 100644
+index 98a87af0d6..256aee17c0 100644
 --- a/translations/fr.yml
 +++ b/translations/fr.yml
-@@ -6571,3 +6571,16 @@ translations:
+@@ -6906,3 +6906,16 @@ translations:
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'Turn on {}?': 'Allumer {} ?'
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'Ce plugin exécute une partie de son code en tant que root, le compte administrateur du système, par exemple pour configurer des périphériques USB. Ne l''activez que si vous faites confiance à sa provenance. Klipper redémarre.'
@@ -1118,10 +1121,10 @@ index fc26d6c94f..db6e886784 100644
 +  # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
 +  'Klipper restarts to apply this. Continue?': 'Klipper redémarre pour appliquer ce changement. Continuer ?'
 diff --git a/translations/it.yml b/translations/it.yml
-index 72e289a722..08e2a0c0cb 100644
+index 7a6c941963..2405bf52ff 100644
 --- a/translations/it.yml
 +++ b/translations/it.yml
-@@ -6559,3 +6559,16 @@ translations:
+@@ -6894,3 +6894,16 @@ translations:
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'Turn on {}?': 'Accendere {}?'
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'Questo plugin esegue parte del suo codice come root, l''account amministratore del sistema, ad esempio per configurare dispositivi USB. Accendilo solo se ti fidi della sua provenienza. Klipper si riavvia.'
@@ -1139,10 +1142,10 @@ index 72e289a722..08e2a0c0cb 100644
 +  # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
 +  'Klipper restarts to apply this. Continue?': 'Klipper si riavvia per applicare la modifica. Continuare?'
 diff --git a/translations/ja.yml b/translations/ja.yml
-index 1f8b2bc5fe..aa39bc7a82 100644
+index 577052315b..9e204ade2d 100644
 --- a/translations/ja.yml
 +++ b/translations/ja.yml
-@@ -6559,3 +6559,16 @@ translations:
+@@ -6894,3 +6894,16 @@ translations:
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'Turn on {}?': '{} をオンにしますか？'
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'このプラグインはコードの一部を root（システムの管理者アカウント）として実行します。たとえば USB デバイスの設定に使います。提供元を信頼できる場合にのみオンにしてください。Klipper が再起動します。'
@@ -1181,10 +1184,10 @@ index 19ad384b1a..5373b5200d 100644
 +  # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
 +  'Klipper restarts to apply this. Continue?': '적용하려면 Klipper가 재시작됩니다. 계속할까요?'
 diff --git a/translations/pt.yml b/translations/pt.yml
-index 4f7912f9ab..69e0a7a35b 100644
+index f406ef7d1d..39fd342743 100644
 --- a/translations/pt.yml
 +++ b/translations/pt.yml
-@@ -6559,3 +6559,16 @@ translations:
+@@ -6894,3 +6894,16 @@ translations:
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'Turn on {}?': 'Ligar {}?'
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'Este plugin executa parte do seu código como root, a conta de administrador do sistema, por exemplo para configurar dispositivos USB. Ligue-o apenas se confiar na sua origem. O Klipper reinicia.'
@@ -1202,10 +1205,10 @@ index 4f7912f9ab..69e0a7a35b 100644
 +  # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
 +  'Klipper restarts to apply this. Continue?': 'O Klipper reinicia para aplicar isto. Continuar?'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 40bd070b50..e2501c3a21 100644
+index b759f63bf3..3c0f7e3c9c 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7049,3 +7049,14 @@ translations:
+@@ -2188,6 +2188,17 @@ translations:
    'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md': 'У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md'
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'Часть кода этого плагина выполняется от имени root, учётной записи администратора системы, например для настройки USB-устройств. Включайте его, только если доверяете его источнику. Klipper перезапустится.'
@@ -1220,6 +1223,9 @@ index 40bd070b50..e2501c3a21 100644
 +  'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g': 'Усилие, при котором печать встаёт на паузу: Низкая 600 г, Средняя 300 г, Высокая 150 г'
 +  # Goes into 'Turn on {}?', the title of the confirmation before Klipper restarts
 +  'the nozzle-hit guard': 'защиту от удара сопла'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
 diff --git a/translations/tr.yml b/translations/tr.yml
 index b5df9c1537..5234291f28 100644
 --- a/translations/tr.yml
@@ -1242,10 +1248,10 @@ index b5df9c1537..5234291f28 100644
 +  # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
 +  'Klipper restarts to apply this. Continue?': 'Bunu uygulamak için Klipper yeniden başlar. Devam edilsin mi?'
 diff --git a/translations/zh.yml b/translations/zh.yml
-index d4dde940e9..1cb0531cb6 100644
+index cad004feb5..ca6c32e548 100644
 --- a/translations/zh.yml
 +++ b/translations/zh.yml
-@@ -6559,3 +6559,16 @@ translations:
+@@ -6894,3 +6894,16 @@ translations:
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'Turn on {}?': '开启 {}？'
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': '此插件的部分代码以 root（系统管理员账户）身份运行，例如用于设置 USB 设备。仅在您信任其来源时才开启。Klipper 将重新启动。'

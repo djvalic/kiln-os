@@ -35,33 +35,33 @@ follow the subject, so pages already built change at once.
 double_bind_widgets.inc is regenerated, which also adds four Kiln pairs
 it lacked. English, English (UK, empty) and Russian strings.
 ---
- include/system_settings_manager.h      |  32 +++-
- src/system/config.cpp                  |   4 +
- src/system/system_settings_manager.cpp |   4 +
- src/ui/settings/ui_panel_settings.cpp  |   6 +
- tests/unit/double_bind_widgets.inc     |  25 ++-
- tests/unit/test_config.cpp             |  16 ++
- tests/unit/test_persisted_setting.cpp  |   4 +
- tests/unit/test_settings_advanced.cpp  | 235 +++++++++++++++++++++++++
- translations/en-GB.yml                 |   1 +
- translations/en.yml                    |   2 +
- translations/ru.yml                    |   2 +
- ui_xml/printer_manager_overlay.xml     |   6 +-
- ui_xml/settings_connection_overlay.xml |  14 +-
- ui_xml/settings_hardware_overlay.xml   |   4 +
- ui_xml/settings_help_overlay.xml       |  17 +-
- ui_xml/settings_panel.xml              |  15 +-
- ui_xml/settings_printing_overlay.xml   |  27 ++-
- ui_xml/settings_safety_overlay.xml     |  11 +-
- ui_xml/settings_system_overlay.xml     |  15 +-
- 19 files changed, 419 insertions(+), 21 deletions(-)
+ include/system_settings_manager.h        |  25 +++
+ src/settings/config.cpp                  |   4 +
+ src/settings/system_settings_manager.cpp |   4 +
+ src/ui/settings/ui_panel_settings.cpp    |   6 +
+ tests/unit/double_bind_widgets.inc       |  25 ++-
+ tests/unit/test_config.cpp               |  16 ++
+ tests/unit/test_persisted_setting.cpp    |   4 +
+ tests/unit/test_settings_advanced.cpp    | 235 +++++++++++++++++++++++
+ translations/en-GB.yml                   |   1 +
+ translations/en.yml                      |   2 +
+ translations/ru.yml                      |   2 +
+ ui_xml/printer_manager_overlay.xml       |   6 +-
+ ui_xml/settings_connection_overlay.xml   |  14 +-
+ ui_xml/settings_hardware_overlay.xml     |   4 +
+ ui_xml/settings_help_overlay.xml         |  17 +-
+ ui_xml/settings_panel.xml                |  15 +-
+ ui_xml/settings_printing_overlay.xml     |  27 ++-
+ ui_xml/settings_safety_overlay.xml       |  11 +-
+ ui_xml/settings_system_overlay.xml       |  15 +-
+ 19 files changed, 413 insertions(+), 20 deletions(-)
  create mode 100644 tests/unit/test_settings_advanced.cpp
 
 diff --git a/include/system_settings_manager.h b/include/system_settings_manager.h
-index f56854b4f4..1e3f646e5b 100644
+index ea0287dcd5..9b1b1230de 100644
 --- a/include/system_settings_manager.h
 +++ b/include/system_settings_manager.h
-@@ -24,6 +24,7 @@ class Config;
+@@ -25,6 +25,7 @@ class Config;
   * - wifi_enabled (radio on/off choice, survives restarts)
   * - wifi_country (regulatory country, "" = leave it to the system)
   * - wifi_country_last_seen (last real country the radio reported)
@@ -69,7 +69,7 @@ index f56854b4f4..1e3f646e5b 100644
   *
   * Thread safety: Single-threaded, main LVGL thread only.
   */
-@@ -116,6 +117,24 @@ class SystemSettingsManager {
+@@ -127,6 +128,24 @@ class SystemSettingsManager {
      /** @brief Set telemetry enabled state (persists to config + notifies TelemetryManager) */
      void set_telemetry_enabled(bool enabled);
  
@@ -94,7 +94,7 @@ index f56854b4f4..1e3f646e5b 100644
      // WIFI SETTINGS
  
      /**
-@@ -217,6 +236,11 @@ class SystemSettingsManager {
+@@ -233,6 +252,11 @@ class SystemSettingsManager {
          return settings_.subject(Key::WifiEnabled);
      }
  
@@ -106,26 +106,19 @@ index f56854b4f4..1e3f646e5b 100644
      /** @brief Log level subject (integer: 0=Warn, 1=Info, 2=Debug, 3=Trace) */
      lv_subject_t* subject_log_level() {
          return &log_level_subject_;
-@@ -226,7 +250,13 @@ class SystemSettingsManager {
-     SystemSettingsManager();
-     ~SystemSettingsManager() = default;
- 
--    enum class Key : uint8_t { UpdateChannel, TelemetryEnabled, WifiEnabled, COUNT };
-+    enum class Key : uint8_t {
-+        UpdateChannel,
-+        TelemetryEnabled,
-+        WifiEnabled,
+@@ -247,6 +271,7 @@ class SystemSettingsManager {
+         TelemetryEnabled,
+         WifiEnabled,
+         AutoUpdateMode,
 +        AdvancedSettings,
-+        COUNT
-+    };
+         COUNT
+     };
  
-     SubjectManager subjects_;
-     settings::PersistedSettings<Key, static_cast<size_t>(Key::COUNT)> settings_;
-diff --git a/src/system/config.cpp b/src/system/config.cpp
-index 6770c75a6c..cbeba3bc74 100644
---- a/src/system/config.cpp
-+++ b/src/system/config.cpp
-@@ -598,6 +598,10 @@ json get_default_config(const std::string& moonraker_host, bool include_user_pre
+diff --git a/src/settings/config.cpp b/src/settings/config.cpp
+index df21c9d647..bf835755e9 100644
+--- a/src/settings/config.cpp
++++ b/src/settings/config.cpp
+@@ -593,6 +593,10 @@ json get_default_config(const std::string& moonraker_host, bool include_user_pre
          config["wizard_completed"] = false;
          config["wifi_expected"] = false;
          config["language"] = "en";
@@ -136,14 +129,14 @@ index 6770c75a6c..cbeba3bc74 100644
      }
  
      return config;
-diff --git a/src/system/system_settings_manager.cpp b/src/system/system_settings_manager.cpp
-index 7bfe8ab0dc..87a0619b4c 100644
---- a/src/system/system_settings_manager.cpp
-+++ b/src/system/system_settings_manager.cpp
-@@ -63,6 +63,10 @@ static constexpr settings::PersistedSetting kSystemSettings[] = {
-     {"settings_telemetry_enabled", "/telemetry_enabled", Scope::Global, true, 0, 0, 1, nullptr},
-     // Default on: a device that has never seen this setting comes up with WiFi enabled
-     {"settings_wifi_enabled", "/wifi_enabled", Scope::Global, true, 1, 0, 1, "wifi_enabled"},
+diff --git a/src/settings/system_settings_manager.cpp b/src/settings/system_settings_manager.cpp
+index 0c02d439be..222dc77490 100644
+--- a/src/settings/system_settings_manager.cpp
++++ b/src/settings/system_settings_manager.cpp
+@@ -67,6 +67,10 @@ static constexpr settings::PersistedSetting kSystemSettings[] = {
+     // helix::update::AutoUpdateMode (0=Off, 1=Download and ask, 2=Install overnight).
+     {"settings_auto_update_mode", "/update/auto_mode", Scope::Global, false, 1, 0, 2,
+      "auto_update_mode"},
 +    // Kiln OS: Settings > Advanced settings. Default on, so a settings.json
 +    // from before the setting keeps every row; the first-install seed and a
 +    // factory reset store it off.
@@ -152,10 +145,10 @@ index 7bfe8ab0dc..87a0619b4c 100644
  
  SystemSettingsManager& SystemSettingsManager::instance() {
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index a677e4ccc4..b9d18d5789 100644
+index d065186dbb..47de897e16 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -492,6 +492,12 @@ void register_settings_panel_callbacks() {
+@@ -517,6 +517,12 @@ void register_settings_panel_callbacks() {
          {"on_ad5x_plugins_clicked", nav_row<get_ad5x_plugins_overlay>()},
          {"on_ad5x_soak_clicked", nav_row<get_ad5x_soak_overlay>()},
          {"on_ad5x_refill_clicked", nav_row<get_ad5x_refill_overlay>()},
@@ -169,16 +162,15 @@ index a677e4ccc4..b9d18d5789 100644
          {"on_plugins_clicked", nav_row<helix::plugin::get_plugins_overlay>()},
  #else
 diff --git a/tests/unit/double_bind_widgets.inc b/tests/unit/double_bind_widgets.inc
-index 95af6e77a1..6b50c3e809 100644
+index 69f481e93f..f7ee8f274a 100644
 --- a/tests/unit/double_bind_widgets.inc
 +++ b/tests/unit/double_bind_widgets.inc
-@@ -21,10 +21,13 @@
+@@ -21,9 +21,12 @@
  
  // clang-format off
  static const BindGroup kDoubleBindWidgets[] = {
 +    {"ad5x_nozzle_modal", "nozzle_dropdown", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"ad5x_nozzle_local", 0}}, 2, {{0, 1}, {1, 1}}, 2, true},
      {"ams_current_tool", "ams_current_tool", 0, {}, 0, BindKind::Flag, "hidden", {{"ams_slot_count", -1}, {"ams_current_tool", 0}}, 2, {{0, 0}, {1, -1}}, 2, true},
-     {"ams_environment_overlay", "drying_progress_bar", 0, {}, 0, BindKind::Flag, "hidden", {{"env_zone_state", 0}, {"ams_env_overlay_drying_progress", 0}}, 2, {{0, 1}, {1, -1}}, 2, true},
      {"cold_pull_overlay", "btn_cold_pull_extrude", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"cold_pull_busy", 0}}, 2, {{0, 1}, {1, 1}}, 2, true},
      {"cold_pull_overlay", "btn_cold_pull_more", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"cold_pull_busy", 0}}, 2, {{0, 1}, {1, 1}}, 2, true},
 +    {"components/ad5x_plugin_row", "update_btn", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"ad5x_plugins_busy", 0}}, 2, {{0, 1}, {1, 1}}, 2, true},
@@ -186,9 +178,9 @@ index 95af6e77a1..6b50c3e809 100644
      {"components/ams_sidebar", "btn_park", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"ams_sidebar_park_disabled", 0}}, 2, {{0, 1}, {1, 1}}, 2, true},
      {"components/filament_operations_group", "btn_load", 0, {}, 0, BindKind::State, "disabled", {{"filament_safety_warning_visible", 0}, {"filament_operation_in_progress", 0}, {"filament_load_disabled", 0}}, 3, {{0, 1}, {1, 1}, {2, 1}}, 3, true},
      {"components/filament_operations_group", "btn_unload", 0, {}, 0, BindKind::State, "disabled", {{"filament_safety_warning_visible", 0}, {"filament_operation_in_progress", 0}, {"filament_unload_disabled", 0}}, 3, {{0, 1}, {1, 1}, {2, 1}}, 3, true},
-@@ -77,12 +80,30 @@ static const BindGroup kDoubleBindWidgets[] = {
+@@ -76,12 +79,30 @@ static const BindGroup kDoubleBindWidgets[] = {
      {"network_settings_overlay", "wifi_disabled_placeholder", 0, {}, 0, BindKind::Flag, "hidden", {{"wifi_enabled", 0}, {"wifi_hardware_available", -1}}, 2, {{0, 1}, {1, 0}}, 2, true},
-     {"pa_tuning_overlay", "pa_btn_start", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"pa_tune_can_start", -1}}, 2, {{0, 1}, {1, 0}}, 2, true},
+     {"panel_belt_tension", "btn_start", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"bt_can_start", -1}}, 2, {{0, 1}, {1, 0}}, 2, true},
      {"print_file_detail", "filament_mapping_card", 0, {}, 0, BindKind::Flag, "hidden", {{"filament_mapping_visible", -1}, {"print_select_button_mode", 0}}, 2, {{0, 0}, {1, 1}}, 2, true},
 +    {"settings_ad5x_soak_overlay", "btn_ad5x_soak_calibrate", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"ad5x_soak_busy", 0}}, 2, {{0, 1}, {1, 1}}, 2, true},
 +    {"settings_connection_overlay", "container_screen_sharing", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"remote_screen_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
@@ -214,13 +206,13 @@ index 95af6e77a1..6b50c3e809 100644
  };
  // clang-format on
  
--// Groups in ui_xml/: 59 drivable, 63 that no test can drive (see the header
--// comment), 122 total. qc_double_binds fails a commit that leaves this file
+-// Groups in ui_xml/: 58 drivable, 67 that no test can drive (see the header
+-// comment), 125 total. qc_double_binds fails a commit that leaves this file
 +// Groups in ui_xml/: 80 drivable, 68 that no test can drive (see the header
 +// comment), 148 total. qc_double_binds fails a commit that leaves this file
  // behind ui_xml/.
 diff --git a/tests/unit/test_config.cpp b/tests/unit/test_config.cpp
-index 6ff905bee8..2f177b0cb6 100644
+index e24d6ff11f..58851e6a02 100644
 --- a/tests/unit/test_config.cpp
 +++ b/tests/unit/test_config.cpp
 @@ -646,6 +646,22 @@ TEST_CASE_METHOD(ConfigTestFixture, "Config: reset_to_defaults installs the ship
@@ -247,13 +239,13 @@ index 6ff905bee8..2f177b0cb6 100644
                   "[config][display][defaults]") {
      // Same table, reached through Config::init() on an empty directory, so this
 diff --git a/tests/unit/test_persisted_setting.cpp b/tests/unit/test_persisted_setting.cpp
-index ad8c653eb6..bc70d9c01a 100644
+index 4d0361953c..2a481edcd8 100644
 --- a/tests/unit/test_persisted_setting.cpp
 +++ b/tests/unit/test_persisted_setting.cpp
-@@ -240,6 +240,10 @@ const std::vector<Row>& rows() {
-         {"settings_wifi_enabled", Mgr::System, false, "/wifi_enabled", true, 1, 0, 1,
-          "wifi_enabled", true, SETB(sys().set_wifi_enabled), GET(sys().get_wifi_enabled),
-          SUBJ(sys().subject_wifi_enabled)},
+@@ -251,6 +251,10 @@ const std::vector<Row>& rows() {
+         {"settings_auto_update_mode", Mgr::System, false, "/update/auto_mode", false, 1, 0, 2,
+          "auto_update_mode", true, SETI(sys().set_auto_update_mode),
+          GET(sys().get_auto_update_mode), SUBJ(sys().subject_auto_update_mode)},
 +        // Kiln OS: Settings > Advanced settings, on when settings.json lacks it
 +        {"settings_advanced", Mgr::System, false, "/advanced_settings", true, 1, 0, 1,
 +         "advanced_settings", true, SETB(sys().set_advanced_settings),
@@ -503,34 +495,37 @@ index 0000000000..e4b36b7ad8
 +    CHECK(lv_obj_has_state(toggle, LV_STATE_CHECKED));
 +}
 diff --git a/translations/en-GB.yml b/translations/en-GB.yml
-index cdde1efc6c..3cfb9334cb 100644
+index fe9048b0dc..c0d50e1375 100644
 --- a/translations/en-GB.yml
 +++ b/translations/en-GB.yml
-@@ -6921,3 +6921,4 @@ translations:
+@@ -7256,3 +7256,4 @@ translations:
    'The root password also becomes root.': ''
    'Settings reset to defaults. Root password is root. Restarting...': ''
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': ''
 +  'Advanced settings': ''
 diff --git a/translations/en.yml b/translations/en.yml
-index 910afd40ae..96be91eeb1 100644
+index ee343ff2ab..4396d636b9 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6906,3 +6906,5 @@ translations:
+@@ -7249,3 +7249,5 @@ translations:
    'The root password also becomes root.': 'The root password also becomes root.'
    'Settings reset to defaults. Root password is root. Restarting...': 'Settings reset to defaults. Root password is root. Restarting...'
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Settings reset to defaults. The root password was not reset: {}. Restarting...'
 +  # Kiln OS: Settings > Advanced settings (patch 0107)
 +  'Advanced settings': 'Advanced settings'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 9dc027a5f4..ee6d723689 100644
+index 883e89a36d..86982eeeff 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7078,3 +7078,5 @@ translations:
+@@ -2230,6 +2230,8 @@ translations:
    'The root password also becomes root.': 'Пароль root тоже станет root.'
    'Settings reset to defaults. Root password is root. Restarting...': 'Настройки сброшены к значениям по умолчанию. Пароль root: root. Перезапуск...'
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Настройки сброшены к значениям по умолчанию. Пароль root не сброшен: {}. Перезапуск...'
 +  # Kiln OS: Settings > Advanced settings (patch 0107)
 +  'Advanced settings': 'Расширенные настройки'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
 diff --git a/ui_xml/printer_manager_overlay.xml b/ui_xml/printer_manager_overlay.xml
 index 7344625139..6c9c3023d0 100644
 --- a/ui_xml/printer_manager_overlay.xml
@@ -742,7 +737,7 @@ index 51866b8f54..50f674b5f3 100644
      <lv_obj width="100%" scrollable="false">
        <bind_style_if_eq name="spacer_micro" subject="ui_breakpoint" ref_value="0"/>
 diff --git a/ui_xml/settings_printing_overlay.xml b/ui_xml/settings_printing_overlay.xml
-index 0fbf0e9b20..b12a93ad8d 100644
+index cdfe5a3ed4..0a6ba43008 100644
 --- a/ui_xml/settings_printing_overlay.xml
 +++ b/ui_xml/settings_printing_overlay.xml
 @@ -5,6 +5,7 @@
@@ -753,7 +748,7 @@ index 0fbf0e9b20..b12a93ad8d 100644
  <component>
    <view name="settings_printing_overlay" extends="overlay_panel" title="Printing" bg_color="#screen_bg">
      <!-- Content Area - no padding, rows handle their own -->
-@@ -18,12 +19,15 @@
+@@ -18,7 +19,9 @@
          <setting_group_header title="MACHINE"/>
          <setting_action_row name="row_machine_limits"
                              label="Machine Limits" icon="dashboard" description="Velocity and acceleration limits"
@@ -764,13 +759,15 @@ index 0fbf0e9b20..b12a93ad8d 100644
          <setting_action_row name="row_motion"
                              label="Motion" icon="axis_arrow" description="Jog layout, speeds and step distances"
                              callback="on_motion_settings_clicked"/>
+@@ -27,6 +30,7 @@
+                             description_min_bp="0" callback="on_toolhead_settings_clicked"/>
          <!-- RETRACTION SETTINGS (conditional) -->
          <lv_obj name="container_firmware_retraction" width="100%" style_pad_all="0" scrollable="false">
 +          <bind_flag_if_eq subject="settings_advanced" flag="hidden" ref_value="0"/>
            <bind_flag_if_eq subject="printer_has_firmware_retraction" flag="hidden" ref_value="0"/>
            <setting_action_row name="row_firmware_retraction"
                                label="Retraction Settings" icon="arrow_up_right"
-@@ -42,6 +46,7 @@
+@@ -45,6 +49,7 @@
          <setting_group_header title="FILAMENT"/>
          <!-- MULTI-FILAMENT MANAGEMENT: same gate as the AMS sidebar's Settings button -->
          <lv_obj name="container_ams_settings" width="100%" style_pad_all="0" scrollable="false">
@@ -778,7 +775,7 @@ index 0fbf0e9b20..b12a93ad8d 100644
            <bind_flag_if_eq subject="ams_has_device_ops" flag="hidden" ref_value="0"/>
            <setting_action_row name="row_ams_settings"
                                label="Multi-Filament System Management" icon="filament"
-@@ -59,11 +64,15 @@
+@@ -62,11 +67,15 @@
          <setting_action_row name="row_material_z_offset"
                              label="Z Offset by Material" icon="layers"
                              description="A first-layer offset and bed mesh for each material"
@@ -796,7 +793,7 @@ index 0fbf0e9b20..b12a93ad8d 100644
          <setting_toggle_row name="row_filament_auto_cooldown"
                              label="Cool nozzle after filament ops" icon="cooldown"
                              description="Turn the extruder heater off after a load or unload finishes"
-@@ -80,7 +89,9 @@
+@@ -83,7 +92,9 @@
          <setting_toggle_row name="row_number_lanes_from_zero"
                              label="Number slots from 0" icon="filament"
                              description="Show slots, lanes, gates and tools counting from 0, matching T0 in G-code"
@@ -807,7 +804,7 @@ index 0fbf0e9b20..b12a93ad8d 100644
          <setting_toggle_row name="row_tool_change_confirm"
                              label="Confirm tool changes" icon="swap_horizontal"
                              description="Ask before switching to another tool" subject="settings_tool_change_confirm"
-@@ -130,11 +141,15 @@
+@@ -142,11 +153,15 @@
                                     feature="print_hooks" label="Apply start options to prints from other apps"
                                     icon="play_circle"
                                     description="Sends your standing print options, such as unload at end, when a print starts from another app or the job queue."

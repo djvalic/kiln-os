@@ -3,6 +3,8 @@
  translations/ko.yml | 4666 +++++++++++++++++++++++++++++++++++++++++++
  translations/tr.yml | 4666 +++++++++++++++++++++++++++++++++++++++++++
  2 files changed, 9332 insertions(+)
+ create mode 100644 translations/ko.yml
+ create mode 100644 translations/tr.yml
 
 diff --git a/translations/ko.yml b/translations/ko.yml
 new file mode 100644

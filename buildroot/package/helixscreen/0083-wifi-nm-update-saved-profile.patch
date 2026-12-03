@@ -61,14 +61,14 @@ and no profile (connect as before).
 ---
  include/wifi_backend_networkmanager.h         |  50 ++++
  src/network/wifi_backend_networkmanager.cpp   | 189 +++++++++++++-
- .../unit/test_wifi_backend_networkmanager.cpp | 239 +++++++++++++++++-
- 3 files changed, 472 insertions(+), 6 deletions(-)
+ .../unit/test_wifi_backend_networkmanager.cpp | 238 +++++++++++++++++-
+ 3 files changed, 472 insertions(+), 5 deletions(-)
 
 diff --git a/include/wifi_backend_networkmanager.h b/include/wifi_backend_networkmanager.h
-index 4894b3f195..ec27858f64 100644
+index 848bae2ba8..f60061cb77 100644
 --- a/include/wifi_backend_networkmanager.h
 +++ b/include/wifi_backend_networkmanager.h
-@@ -268,6 +268,56 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -276,6 +276,56 @@ class WifiBackendNetworkManager : public WifiBackend {
      ConnectAttempt try_nmcli_connect(const std::string& ssid, const std::string& password,
                                       bool is_hidden);
  
@@ -126,10 +126,10 @@ index 4894b3f195..ec27858f64 100644
      // shell injection with caller-supplied SSIDs. Returns true if nmcli exited 0.
      bool delete_connection_profile(const std::string& profile_id);
 diff --git a/src/network/wifi_backend_networkmanager.cpp b/src/network/wifi_backend_networkmanager.cpp
-index a88a0bcea3..15bd898c80 100644
+index d42df8b5bd..acd539ae18 100644
 --- a/src/network/wifi_backend_networkmanager.cpp
 +++ b/src/network/wifi_backend_networkmanager.cpp
-@@ -20,6 +20,7 @@
+@@ -21,6 +21,7 @@
  
  #include <algorithm>
  #include <array>
@@ -137,7 +137,7 @@ index a88a0bcea3..15bd898c80 100644
  #include <cerrno>
  #include <chrono>
  #include <cstdio>
-@@ -665,6 +666,135 @@ std::vector<std::string> WifiBackendNetworkManager::connect_argv(const std::stri
+@@ -669,6 +670,135 @@ std::vector<std::string> WifiBackendNetworkManager::connect_argv(const std::stri
  WifiBackendNetworkManager::ConnectAttempt
  WifiBackendNetworkManager::try_nmcli_connect(const std::string& ssid, const std::string& password,
                                               bool is_hidden) {
@@ -273,7 +273,7 @@ index a88a0bcea3..15bd898c80 100644
      ConnectAttempt result;
  
      // SECURITY: fork/exec (no shell) so SSID/password can't be interpreted by sh.
-@@ -673,7 +803,6 @@ WifiBackendNetworkManager::try_nmcli_connect(const std::string& ssid, const std:
+@@ -677,7 +807,6 @@ WifiBackendNetworkManager::try_nmcli_connect(const std::string& ssid, const std:
  
      // Built before fork(): the child of a multithreaded process must not
      // allocate between fork and exec, so it inherits ready-to-use pointers.
@@ -281,7 +281,7 @@ index a88a0bcea3..15bd898c80 100644
      std::vector<char*> exec_args;
      exec_args.reserve(args.size() + 2);
      exec_args.push_back(const_cast<char*>("nmcli"));
-@@ -782,7 +911,58 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
+@@ -786,7 +915,58 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
          }
      } in_flight{connect_in_flight_};
  
@@ -341,7 +341,7 @@ index a88a0bcea3..15bd898c80 100644
  
      if (!connect_active_) {
          return;
-@@ -793,13 +973,14 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
+@@ -797,13 +977,14 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
      // (e.g. created earlier without security), the password write lands but
      // key-mgmt stays empty and NM refuses with:
      //   Error: 802-11-wireless-security.key-mgmt: property is missing.
@@ -359,7 +359,7 @@ index a88a0bcea3..15bd898c80 100644
          spdlog::warn("[WifiBackend] NM: '{}' has a stale/malformed saved profile "
                       "(key-mgmt missing); deleting and retrying",
 diff --git a/tests/unit/test_wifi_backend_networkmanager.cpp b/tests/unit/test_wifi_backend_networkmanager.cpp
-index d391f0388c..5922b4bf43 100644
+index bd4accaad3..f9fed99027 100644
 --- a/tests/unit/test_wifi_backend_networkmanager.cpp
 +++ b/tests/unit/test_wifi_backend_networkmanager.cpp
 @@ -42,7 +42,14 @@
@@ -377,7 +377,7 @@ index d391f0388c..5922b4bf43 100644
      using WifiBackendNetworkManager::is_polkit_permission_error;
      using WifiBackendNetworkManager::parse_scan_output;
      using WifiBackendNetworkManager::split_nmcli_fields;
-@@ -166,16 +173,33 @@ struct FakeNmcliDir {
+@@ -174,16 +181,33 @@ struct FakeNmcliDir {
      std::string dir;
      std::string argv_file;
      std::string count_file;
@@ -411,22 +411,22 @@ index d391f0388c..5922b4bf43 100644
  if [ -n "$NMCLI_FAIL_ALL" ]; then
    echo "$NMCLI_FAIL_ALL" >&2
    exit 1
-@@ -193,10 +217,11 @@ exit 0
+@@ -205,10 +229,12 @@ exit 0
  
          ::setenv("NMCLI_ARGV", argv_file.c_str(), 1);
          ::setenv("NMCLI_COUNT", count_file.c_str(), 1);
 +        ::setenv("NMCLI_DIR", dir.c_str(), 1);
      }
      ~FakeNmcliDir() {
--        for (const char* var :
--             {"NMCLI_ARGV", "NMCLI_COUNT", "NMCLI_FAIL_FIRST", "NMCLI_FAIL_ALL", "NMCLI_HOLD"}) {
-+        for (const char* var : {"NMCLI_ARGV", "NMCLI_COUNT", "NMCLI_FAIL_FIRST", "NMCLI_FAIL_ALL",
-+                                "NMCLI_HOLD", "NMCLI_DIR", "NMCLI_FAIL_UP"}) {
+         for (const char* var : {"NMCLI_ARGV", "NMCLI_COUNT", "NMCLI_FAIL_FIRST", "NMCLI_FAIL_ALL",
+-                                "NMCLI_HOLD", "NMCLI_DEVICE_DIR"}) {
++                                "NMCLI_HOLD", "NMCLI_DEVICE_DIR", "NMCLI_DIR",
++                                "NMCLI_FAIL_UP"}) {
              ::unsetenv(var);
          }
          std::error_code ec;
-@@ -223,6 +248,34 @@ exit 0
-         ::setenv("NMCLI_FAIL_ALL", stderr_line, 1);
+@@ -248,6 +274,34 @@ exit 0
+         std::filesystem::rename(dir + "/" + name + ".tmp", dir + "/" + name);
      }
  
 +    /// A saved profile NetworkManager lists: `show` is what
@@ -460,7 +460,7 @@ index d391f0388c..5922b4bf43 100644
      /// How many times the fake nmcli was exec'd.
      int call_count() {
          std::ifstream f(count_file);
-@@ -344,6 +397,188 @@ TEST_CASE("NM backend: hidden connect execs nmcli with 'hidden yes'",
+@@ -369,6 +423,188 @@ TEST_CASE("NM backend: hidden connect execs nmcli with 'hidden yes'",
      }
  }
  

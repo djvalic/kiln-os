@@ -22,14 +22,14 @@ and the default is not written. Other builds keep Auto.
 The test mirror's row follows the build, and a test pins the default
 when the key is absent and that a stored Bed or Auto stays.
 ---
- src/system/settings_manager.cpp       | 16 ++++++++++++--
- tests/unit/test_persisted_setting.cpp | 41 +++++++++++++++++++++++++++++++++--
+ src/settings/settings_manager.cpp     | 16 +++++++++--
+ tests/unit/test_persisted_setting.cpp | 41 +++++++++++++++++++++++++--
  2 files changed, 53 insertions(+), 4 deletions(-)
 
-diff --git a/src/system/settings_manager.cpp b/src/system/settings_manager.cpp
-index 11c4f39..e2eb871 100644
---- a/src/system/settings_manager.cpp
-+++ b/src/system/settings_manager.cpp
+diff --git a/src/settings/settings_manager.cpp b/src/settings/settings_manager.cpp
+index 5c65cbfdb0..6148f52bfb 100644
+--- a/src/settings/settings_manager.cpp
++++ b/src/settings/settings_manager.cpp
 @@ -68,12 +68,24 @@ float jog_distance_default(helix::JogMode mode, bool outer) {
  }
  } // namespace
@@ -58,10 +58,10 @@ index 11c4f39..e2eb871 100644
      {"settings_enclosure_style", "enclosure_style", Scope::PerPrinter, false, 0, 0, 2,
       "enclosure_style"},
 diff --git a/tests/unit/test_persisted_setting.cpp b/tests/unit/test_persisted_setting.cpp
-index bc70d9c..39db725 100644
+index 2a481edcd8..6e8b2909db 100644
 --- a/tests/unit/test_persisted_setting.cpp
 +++ b/tests/unit/test_persisted_setting.cpp
-@@ -246,8 +246,14 @@ const std::vector<Row>& rows() {
+@@ -257,8 +257,14 @@ const std::vector<Row>& rows() {
           GET(sys().get_advanced_settings), SUBJ(sys().subject_advanced_settings)},
  
          // SettingsManager
@@ -78,7 +78,7 @@ index bc70d9c..39db725 100644
           [](int v) { sm().set_z_movement_style(static_cast<ZMovementStyle>(v)); },
           GET(sm().get_z_movement_style), SUBJ(sm().subject_z_movement_style)},
          {"settings_enclosure_style", Mgr::Settings, true, "enclosure_style", false, 0, 0, 2,
-@@ -503,6 +509,37 @@ TEST_CASE_METHOD(LVGLTestFixture, "Persisted settings: default when the key is a
+@@ -531,6 +537,37 @@ TEST_CASE_METHOD(LVGLTestFixture, "Persisted settings: default when the key is a
      }
  }
  

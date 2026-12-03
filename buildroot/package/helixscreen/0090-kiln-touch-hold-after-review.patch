@@ -52,6 +52,8 @@ Upstream: not applicable (Kiln OS specific)
  .../input/touch_calibration_wrapper.cpp       |  47 +-
  tests/unit/test_kiln_touch_hold.cpp           | 571 ++++++++++++++++++
  6 files changed, 833 insertions(+), 34 deletions(-)
+ create mode 100644 include/touch_hold_gesture.h
+ create mode 100644 tests/unit/test_kiln_touch_hold.cpp
 
 diff --git a/include/touch_calibration_wrapper.h b/include/touch_calibration_wrapper.h
 index 084be55958..30d976b9fe 100644
@@ -236,10 +238,10 @@ index 0000000000..bc8fcf0f7b
 +
 +} // namespace helix
 diff --git a/include/ui_settings_touch.h b/include/ui_settings_touch.h
-index 1d823c932e..cefc0e47a3 100644
+index 65bab7a869..11f0c53656 100644
 --- a/include/ui_settings_touch.h
 +++ b/include/ui_settings_touch.h
-@@ -40,10 +40,12 @@ class TouchSettingsOverlay : public OverlayBase {
+@@ -44,10 +44,12 @@ class TouchSettingsOverlay : public OverlayBase {
      void deinit_subjects();
      void register_callbacks() override;
      void on_activate() override;
@@ -254,7 +256,7 @@ index 1d823c932e..cefc0e47a3 100644
      void handle_touch_calibration_clicked();
  
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index 5a1f7607e0..6f0a7cbecd 100644
+index bb91606add..5a0187e399 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -152,6 +152,8 @@
@@ -266,7 +268,7 @@ index 5a1f7607e0..6f0a7cbecd 100644
  #include "ui_touch_calibration_overlay.h"
  #include "ui_unit_art.h"
  #include "ui_update_notify_modal.h"
-@@ -385,6 +387,28 @@ void notify_loop_from_other_thread() {
+@@ -386,6 +388,28 @@ void notify_loop_from_other_thread() {
      }
  }
  
@@ -295,7 +297,7 @@ index 5a1f7607e0..6f0a7cbecd 100644
  } // namespace
  
  // C bridge functions called from SDL event handler (lv_sdl_window.c)
-@@ -834,20 +858,71 @@ int Application::run(int argc, char** argv) {
+@@ -839,20 +863,71 @@ int Application::run(int argc, char** argv) {
          // the only input, so a calibration that does not fit the panel must be
          // fixable without hitting anything in particular. Any screen, wizard
          // included; not while calibration is already open.
@@ -374,7 +376,7 @@ index 5a1f7607e0..6f0a7cbecd 100644
          });
  
 diff --git a/src/platform/input/touch_calibration_wrapper.cpp b/src/platform/input/touch_calibration_wrapper.cpp
-index bf9b0b7554..f848ddf9fd 100644
+index 0b952d8b2d..d25228c23d 100644
 --- a/src/platform/input/touch_calibration_wrapper.cpp
 +++ b/src/platform/input/touch_calibration_wrapper.cpp
 @@ -6,6 +6,7 @@
@@ -385,7 +387,7 @@ index bf9b0b7554..f848ddf9fd 100644
  
  #include "lvgl/src/indev/lv_indev_private.h" // pointer.act_obj: no public getter outside dispatch
  
-@@ -143,43 +144,31 @@ void note_raw_sample(CalibrationContext& ctx, int raw_x, int raw_y) {
+@@ -144,43 +145,31 @@ void note_raw_sample(CalibrationContext& ctx, int raw_x, int raw_y) {
  }
  
  /// The hold-to-calibrate gesture (set_calibration_hold_handler). LVGL thread only.
@@ -442,7 +444,7 @@ index bf9b0b7554..f848ddf9fd 100644
      if (!s_hold.handler()) {
          return;
      }
-@@ -187,6 +176,11 @@ void track_calibration_hold(lv_indev_t* indev, const lv_indev_data_t* data) {
+@@ -188,6 +177,11 @@ void track_calibration_hold(lv_indev_t* indev, const lv_indev_data_t* data) {
                   kCalibrationHoldMs / 1000);
      // The widget under the finger loses the press now (a jog pad stops its hold
      // repeat on PRESS_LOST), and the release that follows is not a click.

@@ -62,7 +62,7 @@ index 55687ea50e..084be55958 100644
  /// Chains to original_read_cb first, then transforms coordinates.
  void calibrated_read_cb(lv_indev_t* indev, lv_indev_data_t* data);
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index e590950fd6..5a1f7607e0 100644
+index 862be92f69..bb91606add 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -151,6 +151,7 @@
@@ -73,7 +73,7 @@ index e590950fd6..5a1f7607e0 100644
  #include "ui_touch_calibration_overlay.h"
  #include "ui_unit_art.h"
  #include "ui_update_notify_modal.h"
-@@ -829,6 +830,27 @@ int Application::run(int argc, char** argv) {
+@@ -834,6 +835,27 @@ int Application::run(int argc, char** argv) {
              }
          }
  
@@ -121,7 +121,7 @@ index 369af75c7c..24816833a9 100644
      if (m_shutdown_complete) {
          return;
 diff --git a/src/platform/input/touch_calibration_wrapper.cpp b/src/platform/input/touch_calibration_wrapper.cpp
-index 6040cb1b90..bf9b0b7554 100644
+index a6f7dd3b6f..0b952d8b2d 100644
 --- a/src/platform/input/touch_calibration_wrapper.cpp
 +++ b/src/platform/input/touch_calibration_wrapper.cpp
 @@ -7,6 +7,8 @@
@@ -133,7 +133,7 @@ index 6040cb1b90..bf9b0b7554 100644
  #include <spdlog/fmt/fmt.h>
  #include <spdlog/spdlog.h>
  
-@@ -140,6 +142,57 @@ void note_raw_sample(CalibrationContext& ctx, int raw_x, int raw_y) {
+@@ -141,6 +143,57 @@ void note_raw_sample(CalibrationContext& ctx, int raw_x, int raw_y) {
      helix_display_telemetry_error("display", "touch-range-declared-too-narrow", detail.c_str());
  }
  

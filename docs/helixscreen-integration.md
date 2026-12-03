@@ -4,7 +4,7 @@ What HelixScreen (touch UI, github.com/prestonbrown/helixscreen) needs from
 Klipper/Moonraker to run on an AD5X with an IFS, and how we close the gap.
 Section 0 is what is implemented (option (a2) below); sections 1-4 are the
 research it is based on, describing our stack before the change. Kiln OS
-now runs HelixScreen v1.2.0-alpha.1 with its patches on every printer; the
+now runs HelixScreen v1.2.0-alpha.5 with its patches on every printer; the
 sections below keep the state of the day they were written.
 
 Sources (read 2026-10-15):
@@ -23,7 +23,7 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 
 ## Our patches
 
-`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.1: 104
+`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.5: 104
 files, `0001` to `0114` (the missing numbers were dropped because upstream
 has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
 1.2 names for what moves (0114 makes them follow the nozzle by default
@@ -33,6 +33,25 @@ again, issue #108), and 0073, a test fix 1.2 has). `docs/setup-wizard.md` ("Heli
 (0005, `docs/plugins.md`) and the speaker with Settings > Sound > Printer
 Sounds (0007, `docs/sound.md`). The later ones are listed in
 `docs/deviations-from-stock.md` (row "HelixScreen source").
+
+The move to v1.2.0-alpha.5 (2026-12-02) dropped none. Reworked for
+upstream's changes: 0023 (Hardware Health now keeps a hardware inventory:
+a new LED is recorded as acknowledged, so it is never announced as new),
+0040 (presets lost their expected-hardware list), 0066 ("IFS not detected"
+for a missing IFS in the inventory), 0076/0077 (after an IFS firmware
+switch the IFS objects' notices are left out of the inventory notice),
+0067 (upstream also drops steps passed over), 0109 (the new Settings badge
+for updates waits for Advanced settings like the banner), 0112 (upstream's
+kernel link events count as a reason to read nmcli), and 0108 (it now also
+keeps Kiln's rows and the AD5X hub rows out of HelixScreen's new web Settings
+tab, and the log level row, which follows Klipper's log mode). 0108's
+`bind_options` on `setting_dropdown_row` is upstream's now. Polish (new
+upstream) stays off the picker; `translations/pl.yml` carries only the
+IFS and nozzle-hit strings the tests ask for every catalog.
+HelixScreen's new Automatic Updates setting (Install overnight) needs no
+patch: `HELIX_DISABLE_AUTO_UPDATES=1` (S70helixscreen) makes updates
+firmware-managed, which hides both Automatic Updates rows and never starts
+the overnight installer.
 
 ## 0. Implemented (2026-10-15)
 
@@ -414,7 +433,10 @@ Separately the printer DB gives the AD5X entry
 saves every Z change (`Z=` or `Z_ADJUST=`: the Z calibration panel,
 baby-steps from any UI or the console) as `save_variables.zoffset =
 {'z': ..}`, so HelixScreen picks the Helper-Script provider and reads the
-saved value back. `PRINT_START` applies it (`_APPLY_Z_OFFSET`); its own
+saved value back. During a print only `Z_ADJUST=` (the baby-steps the
+screen and the web UIs send) is saved, as the saved value plus the
+step; a `Z=` then is applied for that
+print only (issue #111). Each save prints "Z offset saved: <z> mm". `PRINT_START` applies it (`_APPLY_Z_OFFSET`); its own
 resets use `_SET_GCODE_OFFSET`, so they are not saved. The first start
 copies `unit.cfg`'s `z_offset` into `zoffset` (`_SEED_ZOFFSET`). With the
 zmod-compat plugin on, its `SAVE_ZMOD_DATA` would select the zMod row;

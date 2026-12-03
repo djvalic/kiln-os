@@ -316,8 +316,12 @@ Each has a `README.md` in its directory.
 With the opt-in Rust Klipper host switched on (docs/kiln-host.md), every
 plugin that runs must be able to run there, or the printer starts Python
 klippy and says which plugin kept it there and why
-(`printer.ad5x_plugins.host_reason`). Plugins of config, macros and
-Moonraker parts run on both. Python modules run on kiln-host only through
+(`printer.ad5x_plugins.host_reason`). Macros and Moonraker parts run on
+both, and so does config, as long as its sections use Klipper modules and
+sensor types kiln-host has ported (`kiln-host --unported` lists the
+others; a `plugin.cfg` with, say, a `[temperature_sensor]` of
+`sensor_type: BME280` keeps the printer on Python klippy). Python modules
+run on kiln-host only through
 a native port Kiln keeps (spoolman and the nozzle guard today, each for
 one exact file version); AFC and Happy Hare stay on Python klippy.
 `ENABLE_PLUGIN` says so when a plugin would take the next start back to
@@ -334,6 +338,7 @@ below) and updated from Fluidd, separately from Kiln OS:
 | `notify` | [kiln-notify](https://github.com/djvalic/kiln-notify) | Notifications with a camera photo through Apprise (Telegram, Discord, ntfy, e-mail, ...): print events, progress, auto-refill, interrupted prints; set up with `NOTIFY_SETUP` (plugin API 1.3) |
 | `timelapse` | [kiln-timelapse](https://github.com/djvalic/kiln-timelapse) | moonraker-timelapse with an ffmpeg built from source for the printer; Fluidd's Timelapse tab (plugin API 1.3) |
 | `macro-pack` | [kiln-macro-pack](https://github.com/djvalic/kiln-macro-pack) | Everyday printer macros (`KILN_LIGHT`, `KILN_PREHEAT`, `KILN_PARK`, `KILN_PURGE`, IFS slots, calibration, camera snapshots...) grouped in Fluidd's and Mainsail's macro panels; refused while printing where they move or heat (plugin API 1.12) |
+| `webslicer` | [kiln-webslicer](https://github.com/djvalic/kiln-webslicer) | **Kiln Fire**: slice and print from a phone or any browser with no slicer installed. Slicing runs in the browser (Kiri:Moto); the page shows the IFS slots, follows the nozzle size, sends with `IFS_MAP_TOOL` and Kiln's `PRINT_START`/`PRINT_END`; Tune page saved in Moonraker's database; Kiln Fire Full with every Kiri:Moto setting and multicolour; "Kiln Fire" in Mainsail's menu and the `WEBSLICER` macro's links (Moonraker component `webslicer`). Its root script adds an nginx server on port 8484 (plugin API 1.6) |
 
 Community plugins in the catalog (next section) are listed there too.
 
@@ -354,7 +359,7 @@ with their author's name; in `printer.ad5x_plugins` they have
 |---|---|---|---|
 | `happy-hare` | moggieuk (Happy Hare), Hunter Laux (AD5X IFS) | [kiln-happy-hare](https://github.com/KilnOS-Plugins/kiln-happy-hare) | Happy Hare v4 drives the IFS instead of Kiln's `[ifs]`: tool changes parked at the toolhead, the IFS feeder synced with the extruder, FlowGuard clog detection from the IFS stall sensors; needs the IFS on Klipper firmware (plugin API 1.5, `owns_ifs`); follows its release tags |
 | `afc` | DIEHARDave | [afc-kiln](https://github.com/DIEHARDave/afc-kiln) | AFC-Klipper-Add-On with the AD5X IFS as an AFC unit, Kiln doing the loads, unloads and swaps; needs the AD5X IFS or an AFC unit through AFC_FF (plugin API 1.7); follows its release tags |
-| `ff_nfc` | DIEHARDave | [FF_NFC](https://github.com/DIEHARDave/FF_NFC) | NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (PN532 or ACR122U); root part: a USB watcher; conflicts with `nfc` (plugin API 1.6); follows its release tags |
+| `ff_nfc` | DIEHARDave | [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) (formerly FF_NFC, lanetag-nfc) | LaneTag for Klipper, NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (PN532 or ACR122U); root part: a USB watcher; conflicts with `nfc` (plugin API 1.6); follows its release tags |
 | `diehard-pushraker` | DIEHARDave (pushraker by noon92) | [diehard-pushraker](https://github.com/DIEHARDave/diehard-pushraker) | pushraker notifications (ntfy, Pushover, Telegram, Discord, e-mail ... with snapshots), Discord status cards and update notices; root part: its settings page in nginx (port 82); conflicts with `notify` and `pushraker` (plugin API 1.6); follows its release tags |
 | `obico` | Hunter Laux (moonraker-obico by the Obico team) | [Kiln-Obico](https://github.com/KilnOS-Plugins/Kiln-Obico) | Obico remote monitoring and AI print failure detection: moonraker-obico runs under Moonraker (no root), linked with `OBICO_LINK CODE=...` from the Obico app or a self-hosted Obico server; webcam snapshots, no live video (plugin API 1.3); follows its release tags |
 
@@ -393,6 +398,16 @@ passes moves the pin. The build then runs the plugins at their new pins:
 their own tests and Moonraker starting with them
 (`tools/test_plugin_repos.sh`). A plugin that fails stays on the last
 commit that passed, and its author is told what failed.
+
+**A renamed or moved repository** (plugin API 1.14). The entry's `url` becomes the new
+address and its old ones go into `old_urls` (a list, https, on the same
+allowed hosts). `UPDATE_PLUGIN` on a pinned install whose git origin is
+one of the old URLs sets the origin to the new `url` and moves to the
+catalog's commit as usual, so printers that installed the plugin under
+its old name keep following the pins (without the entry it would treat
+the install as made by hand and `git pull` the newest commit). The
+origin then matches the plugin's own `[update_manager]` `origin` too. An
+install whose origin is any other repository is left as it is.
 
 ### Getting a plugin listed
 

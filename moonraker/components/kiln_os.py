@@ -842,7 +842,10 @@ def kiln_host_report(st: Dict[str, Any]) -> List[str]:
     lines = [f"kiln-host switch: {'on' if st['enabled'] else 'off'}; "
              f"Klipper runs on {host}"]
     if st["reason"]:
-        lines.append(f"Why not kiln-host: {st['reason']}")
+        end = "" if st["reason"].endswith(".") else "."
+        lines.append(f"kiln-host is switched on, but this printer runs on "
+                     f"Python klippy: {st['reason']}{end} Printing works "
+                     f"as usual.")
     return lines
 
 
@@ -1829,9 +1832,9 @@ class KilnOS:
                                 else "off, Klipper runs on Python klippy")]
                 elif on:
                     lines = ["// kiln-host switched on: Klipper restarts "
-                             "now. Python klippy takes over if kiln-host "
-                             "can't run this setup (printer.ad5x_plugins."
-                             "host_reason says why)"]
+                             "now. If kiln-host can't run this printer's "
+                             "config, Python klippy runs it as usual and "
+                             "Klipper's warning says why"]
                 else:
                     lines = ["// kiln-host switched off: Klipper restarts "
                              "on Python klippy now"]

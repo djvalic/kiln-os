@@ -25,7 +25,7 @@ PRINT_START BED=[bed_temperature_initial_layer_single] EXTRUDER=[nozzle_temperat
 | `BED` | 60 | Bed temperature |
 | `EXTRUDER` | 220 | Nozzle temperature |
 | `TOOL` | -1 | First slicer tool; IFS channel `tool_map[TOOL]` (`TOOL+1` unless `IFS_MAP_TOOL` changed it). Kiln OS start: loaded while the bed heats, only when it isn't in the nozzle; factory start: always loaded fresh at the end. -1 or no IFS: skipped |
-| `LEVEL` | `mesh_every_print` (1; factory: 0) | 1 = new bed mesh instead of the centre Z check, 0 = the stock check |
+| `LEVEL` | the saved `KILN_Z_MODE` (mesh: 1, auto and stock: 0); none saved: `mesh_every_print` (1); factory: 0 | 1 = new bed mesh instead of the centre probe, 0 = the centre probe (`auto` in mode auto, else the stock check) |
 | `SOAK` | the calibrated settle time of the nearest calibrated bed temperature, scaled by how far the bed rose (a hotter target never gets less than the calibration), else `soak_per_degree` 3 s per °C it rose; at most `soak_max` 600 s; 0 when the bed was within 5 °C of `BED` already | Bed heat soak in seconds before the Z check / mesh, counted from when the bed reached `BED` (the purge and brushing count). Set it when the slicer heats the bed (`M190`) before `PRINT_START` |
 | `ADAPTIVE` | `adaptive_mesh` (1; factory: 0) | 1 = the mesh covers only the print area (slicer object labels; whole bed without them). Not saved as a profile: the full `default` mesh stays |
 
@@ -100,12 +100,16 @@ Since v1.2. Temperatures for `PRINT_START BED=55 EXTRUDER=220 TOOL=0`.
    "probe"` the nozzle settles at 140 first (fan on after a colour
    change), since that soak probes the bed.
 6. The nozzle settled at 140 (after a colour change with the fan on until
-   then), brushed tip: `_PRINT_START_MESH`. `LEVEL=1` (`mesh_every_print`,
-   the default): `BED_MESH_CALIBRATE ADAPTIVE=1` ("Bed mesh: print area";
+   then), brushed tip: `_PRINT_START_MESH`, as `KILN_Z_MODE` says
+   (`docs/bed-weighing-board.md`, issue #111). `LEVEL=1` (mode mesh, the
+   default): `BED_MESH_CALIBRATE ADAPTIVE=1` ("Bed mesh: print area";
    `ADAPTIVE=0`: "Bed mesh: whole bed"), the saved Z offset on top.
-   `LEVEL=0`: the stock centre Z check, one tare and probe at the bed
-   centre ("Checking Z"), `_CHECK_Z_APPLY` with its bed-centre guard
-   (`max_rise`, below). No front-edge probe and scrub on either path: it
+   `LEVEL=0` (modes auto and stock): one tare and probe at the bed centre
+   ("Checking Z"), then `_CHECK_Z_APPLY`: in mode auto the drift from the
+   saved mesh added to the Z offset within 0.30 mm, else a mesh of the
+   print area ("Bed mesh: print area"); in mode stock the stock check
+   with its bed-centre guard (`max_rise`, below). One console line says
+   which ran: "Z before print: ...". No front-edge probe and scrub on any path: it
    only set the scrub height, and the nozzle was brushed at the box. The
    first touch after a tare reads high (0.35 mm at the front edge in the
    2026-11-30 log); the probe's `samples_tolerance` retries drop it on
@@ -143,7 +147,7 @@ same steps; Bambufy's `TOOL=` is passed on.
 Settings (`[gcode_macro PRINT_START]` in `local.cfg`): `standby_temp`
 (140), `brush_temp` (180), `z_speed` (15 mm/s; until the Z current change
 is proven on the printer), `z_lift` (5), `box_z` (5), `retract` (3), and
-as before `mesh_every_print`, `adaptive_mesh`, `soak_per_degree`,
+as before `mesh_every_print` (only while no `KILN_Z_MODE` is saved), `adaptive_mesh`, `soak_per_degree`,
 `soak_max`, `soak_mode`, `soak_points`. `_PRINT_START_TOOL` can be
 replaced in `local.cfg` to load the first colour another way (e.g.
 `IFS_SWAP CHANNEL={params.CHANNEL} FORCE=1`, always fresh as stock).
@@ -152,13 +156,21 @@ API 1.13, the kiln-sequences plugin); Kiln's passes it on to `IFS_SWAP`,
 a version of yours may pass it on or ignore it.
 
 The saved Z offset (`zoffset` in `variables.cfg`, written by every
-`SET_GCODE_OFFSET Z=`/`Z_ADJUST=`; seeded at first start from `unit.cfg`
-`z_offset` = stock `zProbeOffset`) is applied on both starts, as stock
+`SET_GCODE_OFFSET Z=`/`Z_ADJUST=` at idle and by every `Z_ADJUST=`
+(baby-step) during a print, which moves the saved value by the step, each save with the console line "Z offset
+saved: <z> mm"; a `Z=` during a print, e.g. from the slicer's G-code, is
+applied for that print only and not saved (issue #111); made the live
+offset at each Klipper start while idle and Z not homed, so an idle
+baby-step moves it too; seeded at first
+start from `unit.cfg` `z_offset` = stock `zProbeOffset`) is applied on
+both starts, as stock
 sends its tuned offset at print start; the measured centre drift is
-reported, not applied. A centre more than 0.5 mm above the saved one
+reported, not applied (added in `KILN_Z_MODE` auto). A centre more than
+0.5 mm above the saved one
 (`_CHECK_Z_APPLY` `max_rise`; the saved mesh is too low, e.g. saved after
 a Z slip) stops the start with "bed centre is N mm above the saved mesh":
-re-run the bed mesh. Normal drift is about 0.1 mm.
+re-run the bed mesh (in mode auto it meshes the print area instead).
+Normal drift is about 0.1 mm.
 
 The prime line (`_PRIME_LINE`, `macros/prime_line.cfg`, "Prime line"):
 back to the plate's front, put back what the start owes, prime 8 mm in
@@ -196,9 +208,10 @@ Not skipped: anything outside a print (console, screen, setup wizard);
 `LINE_PURGE FORCE=1`, `VORON_PURGE FORCE=1`; a `BED_MESH_CALIBRATE` /
 `LINE_PURGE` before `PRINT_START` (that mesh is cleared by
 `PRINT_START`'s `BED_MESH_CLEAR`: take it out of the start G-code). To
-let the slicer's mesh run instead of Kiln's, `mesh_every_print: 0` in
-`local.cfg` (or `LEVEL=0`): `PRINT_START` then does the stock centre Z
-check, and the later mesh runs. Not with KAMP's `Adaptive_Meshing.cfg`
+let the slicer's mesh run instead of Kiln's, `KILN_Z_MODE MODE=stock`
+(or `LEVEL=0` in the file): `PRINT_START` then does the stock centre Z
+check, and the later mesh runs (also in mode auto, unless auto meshed
+itself because the centre was too far off). Not with KAMP's `Adaptive_Meshing.cfg`
 included: with its `BED_MESH_CALIBRATE` no full mesh saves the centre Z
 (`ad5x_center_z`), so that check compares against an old one or stops
 the start with "no saved centre Z" (`_CHECK_Z_APPLY`); remove the include
@@ -356,6 +369,17 @@ one centre probe); purge modes 0, 1, 2 (and text); zmod-compat's
 retraction left after the prime line; no `M104 S180`. Each of these
 failed on the v1.1 macros. `tools/test_ad5x_soak_cancel.py`: the
 `MAXIMUM=` cooling wait and its cancel. Not run on the printer yet.
+
+`KILN_Z_MODE` (issue #111; `tools/test_print_start.py`, classes `ZMode`,
+`ZModeCommand`, `ZModeDrift`): mesh, auto and stock; auto's limit at
++0.300, -0.300, +0.301, +0.31, -0.31 and `auto_max` from `local.cfg`; no
+saved centre or `default` mesh; the rc5 rise of 1.45 mm (auto meshes,
+stock stops); `LEVEL=1`/`LEVEL=0` against each mode and zmod-compat's
+`FORCE_KAMP`/`FORCE_LEVELING`; the old `mesh_every_print`/`apply_drift`
+with no mode saved and ignored with one; one "Z before print:" line on
+every path; the saved value read back as `save_variables` does; the
+drift left out of a saved Z offset and cleared by
+`_ZOFFSET_CAL_PREPARE` and the next start. Not run on the printer yet.
 
 Issue #73 (one mesh and one prime line per print): `tools/test_print_start.py`
 runs `PRINT_START`, zmod-compat's `START_PRINT` and the slicer's

@@ -17,10 +17,10 @@ and forget icons stay in view. Kiln OS issue #4 came back this way.
  1 file changed, 5 insertions(+), 2 deletions(-)
 
 diff --git a/ui_xml/network_settings_overlay.xml b/ui_xml/network_settings_overlay.xml
-index b1841cd169..7fba56ecb7 100644
+index 9be943d7b4..2a3c622d40 100644
 --- a/ui_xml/network_settings_overlay.xml
 +++ b/ui_xml/network_settings_overlay.xml
-@@ -103,8 +103,11 @@
+@@ -121,8 +121,11 @@
                          height="content" style_pad_all="0" scrollable="false" flex_flow="row"
                          style_flex_main_place="start" style_flex_cross_place="center" style_pad_gap="#space_xs">
                    <icon src="check_circle" size="sm" variant="success"/>

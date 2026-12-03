@@ -25,22 +25,23 @@ same machine (backlight, screensaver, wifi_saved_config).
 ---
  tests/unit/test_ams_detail_tray_layout.cpp    |   5 +-
  tests/unit/test_default_layout.cpp            |   9 +-
- tests/unit/test_hardware_validator.cpp        |  12 +-
+ tests/unit/test_hardware_validator.cpp        |  20 +++
  tests/unit/test_helix_test_fixture.cpp        |   5 +-
  tests/unit/test_panel_widget_config.cpp       |   9 +-
- tests/unit/test_print_status_redesign.cpp     | 140 ++++++++++++++----
- tests/unit/test_system_settings_manager.cpp   |  21 ++-
+ tests/unit/test_print_status_redesign.cpp     | 144 ++++++++++++++----
+ tests/unit/test_system_settings_manager.cpp   |  24 +--
  .../unit/test_widget_size_job_queue_tile.cpp  |   9 +-
  .../test_widget_size_print_stats_tile.cpp     |   9 +-
  tests/unit/test_widget_size_print_status.cpp  |   7 +-
+ tests/unit/test_wizard_language_codes.cpp     |   5 +-
  tests/unit/test_wizard_welcome_font.cpp       |   6 +-
- 11 files changed, 172 insertions(+), 60 deletions(-)
+ 12 files changed, 190 insertions(+), 62 deletions(-)
 
 diff --git a/tests/unit/test_ams_detail_tray_layout.cpp b/tests/unit/test_ams_detail_tray_layout.cpp
-index 66db2c84e1..65fb2f3ec0 100644
+index 740135eb53..9d2124241b 100644
 --- a/tests/unit/test_ams_detail_tray_layout.cpp
 +++ b/tests/unit/test_ams_detail_tray_layout.cpp
-@@ -918,9 +918,12 @@ TEST_CASE_METHOD(
+@@ -796,9 +796,12 @@ TEST_CASE_METHOD(
      }
  }
  
@@ -55,10 +56,10 @@ index 66db2c84e1..65fb2f3ec0 100644
      build("passive", 8);
      lv_obj_t* canvas = lv_obj_find_by_name(panel_obj_, "path_canvas");
 diff --git a/tests/unit/test_default_layout.cpp b/tests/unit/test_default_layout.cpp
-index 3110fbf1f6..ced56c4397 100644
+index 9c8a27ac89..4f3603ded3 100644
 --- a/tests/unit/test_default_layout.cpp
 +++ b/tests/unit/test_default_layout.cpp
-@@ -2470,6 +2470,10 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
+@@ -2521,6 +2521,10 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
          const auto* z = placed_widget(r, "z_offset");
          REQUIRE(z);
          CHECK((z->col == 10 && z->row == 5 && z->colspan == 2 && z->rowspan == 1));
@@ -69,7 +70,7 @@ index 3110fbf1f6..ced56c4397 100644
          CHECK(preheat->config.value("show_temps", true) == false);
          CHECK(preheat->config.value("lock_while_printing", false) == true);
          const auto* unload = placed_widget(r, "favorite_macro");
-@@ -2478,11 +2482,12 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
+@@ -2529,11 +2533,12 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
          CHECK(unload->config.value("label", "") == "Unload");
          CHECK(unload->config.value("lock_while_printing", false) == true);
          for (const char* id : {"temperature", "bed_temperature", "fan_stack", "notifications",
@@ -85,61 +86,38 @@ index 3110fbf1f6..ced56c4397 100644
              CHECK(placed_widget(r, id) == nullptr);
              CHECK(resolved_disabled(r, id));
 diff --git a/tests/unit/test_hardware_validator.cpp b/tests/unit/test_hardware_validator.cpp
-index 9737c0a608..677b2bd5ce 100644
+index 947c7d6ba4..d4ee463531 100644
 --- a/tests/unit/test_hardware_validator.cpp
 +++ b/tests/unit/test_hardware_validator.cpp
-@@ -344,7 +344,8 @@ TEST_CASE("HardwareValidator - kinematics none skips the extruder check", "[hard
- TEST_CASE("HardwareValidator - New hardware discovery", "[hardware][validator]") {
-     MoonrakerClientMock client;
- 
--    SECTION("Suggests LED when discovered but not configured") {
-+    // AD5X (patch 0023): no LED suggestion, the chamber LED is on every printer
-+    SECTION("No LED suggestion when discovered but not configured") {
-         client.set_heaters({"extruder", "heater_bed"});
-         client.set_leds({"neopixel chamber_light"});
- 
-@@ -352,7 +353,6 @@ TEST_CASE("HardwareValidator - New hardware discovery", "[hardware][validator]")
-         // Pass nullptr for config = no configured LED
-         auto result = validator.validate(nullptr, client.hardware());
- 
--        // Should suggest the LED
-         bool found_led = false;
-         for (const auto& issue : result.newly_discovered) {
-             if (issue.hardware_type == HardwareType::LED) {
-@@ -360,7 +360,7 @@ TEST_CASE("HardwareValidator - New hardware discovery", "[hardware][validator]")
-                 break;
-             }
-         }
--        REQUIRE(found_led);
-+        REQUIRE_FALSE(found_led);
-     }
+@@ -321,3 +321,23 @@ TEST_CASE_METHOD(ValidatorFixture, "A pass that shows no notice spends no warnin
+     connect(&count);
+     CHECK(count == 1);
  }
- 
-@@ -1300,7 +1300,7 @@ TEST_CASE_METHOD(ExpectedHardwareSuppressFixture,
- }
- 
- TEST_CASE_METHOD(ExpectedHardwareSuppressFixture,
--                 "HardwareValidator - LED still discovered when not in expected",
-+                 "HardwareValidator - no LED suggested even when not in expected",
-                  "[hardware][validator][expected]") {
-     // Printer has LED, expected list has other hardware but not this LED
-     client.set_heaters({"extruder", "heater_bed"});
-@@ -1318,8 +1318,8 @@ TEST_CASE_METHOD(ExpectedHardwareSuppressFixture,
-     HardwareValidator validator;
-     auto result = validator.validate(&config, client.hardware());
- 
--    // LED should still be reported as new (not in expected, not in wizard config)
--    REQUIRE(has_newly_discovered(result, "neopixel case_lights"));
-+    // AD5X (patch 0023): no LED is reported as new
-+    REQUIRE_FALSE(has_newly_discovered(result, "neopixel case_lights"));
- }
- 
- // ============================================================================
++
++// Kiln OS (patch 0023): the chamber LED is declared for every printer, so a new
++// LED is recorded acknowledged, not reported new, and earns no notice.
++TEST_CASE_METHOD(ValidatorFixture, "Kiln OS: a new LED is not reported new",
++                 "[hardware][validator][kiln]") {
++    connect(); // whatever else the mock printer reports is told here
++    client.set_leds({"neopixel chamber_light"});
++    size_t count = 0;
++    const auto result = connect(&count);
++    CHECK_FALSE(lists(result.newly_discovered, "neopixel chamber_light"));
++    CHECK(count == 0);
++    CHECK(stored("neopixel chamber_light") == Stored::Acknowledged);
++
++    // A new fan beside it is still news.
++    client.set_fans({"fan", "fan_generic bed_fans"});
++    const auto again = connect(&count);
++    CHECK(lists(again.newly_discovered, "fan_generic bed_fans"));
++    CHECK_FALSE(lists(again.newly_discovered, "neopixel chamber_light"));
++    CHECK(count == 1);
++}
 diff --git a/tests/unit/test_helix_test_fixture.cpp b/tests/unit/test_helix_test_fixture.cpp
-index a8599a6666..88ed0ac922 100644
+index 567c1cc59c..6f9416f4ad 100644
 --- a/tests/unit/test_helix_test_fixture.cpp
 +++ b/tests/unit/test_helix_test_fixture.cpp
-@@ -21,8 +21,9 @@ TEST_CASE_METHOD(HelixTestFixture,
+@@ -27,8 +27,9 @@ TEST_CASE_METHOD(HelixTestFixture,
      REQUIRE(SystemSettingsManager::instance().get_language() == "en");
  
      // Mutation observable.
@@ -172,7 +150,7 @@ index 8bf9403d0a..16afd6fc1e 100644
  
  TEST_CASE_METHOD(PanelWidgetConfigFixture,
 diff --git a/tests/unit/test_print_status_redesign.cpp b/tests/unit/test_print_status_redesign.cpp
-index 79ee7fa63e..182f158a31 100644
+index bb6c941e07..06647e5702 100644
 --- a/tests/unit/test_print_status_redesign.cpp
 +++ b/tests/unit/test_print_status_redesign.cpp
 @@ -380,7 +380,7 @@ TEST_CASE_METHOD(Landscape800,
@@ -238,7 +216,16 @@ index 79ee7fa63e..182f158a31 100644
      state().update_from_status({{"print_stats", {{"state", "printing"}}}});
      fans_part_spinning_aux_stopped(*this);
  
-@@ -619,7 +619,7 @@ TEST_CASE_METHOD(Portrait272,
+@@ -630,7 +630,7 @@ TEST_CASE_METHOD(Portrait272,
+ }
+ 
+ TEST_CASE_METHOD(Portrait272, "chips in the row go back to the picture when the row is withdrawn",
+-                 "[print_status]") {
++                 "[print_status][.][ad5x_no_picture]") {
+     state().update_from_status({{"print_stats", {{"state", "printing"}}}});
+     fans_part_spinning_aux_stopped(*this);
+     REQUIRE(subject_int("ps_callout_mode") == static_cast<int>(CalloutMode::RowBelow));
+@@ -655,7 +655,7 @@ TEST_CASE_METHOD(Portrait272, "chips in the row go back to the picture when the
  }
  
  TEST_CASE_METHOD(Portrait320, "a stopped fan stays off a tile whose chips land on the picture",
@@ -247,7 +234,7 @@ index 79ee7fa63e..182f158a31 100644
      fans_part_spinning_aux_stopped(*this);
  
      REQUIRE(subject_int("ps_callout_mode") != static_cast<int>(CalloutMode::ImageOnly));
-@@ -1079,7 +1079,7 @@ TEST_CASE_METHOD(Portrait320, "a narrow strip stacks progress over a full row of
+@@ -1115,7 +1115,7 @@ TEST_CASE_METHOD(Portrait320, "a narrow strip stacks progress over a full row of
      CHECK(lv_obj_get_height(buttons) == theme_manager_get_spacing("button_height"));
  }
  
@@ -256,7 +243,7 @@ index 79ee7fa63e..182f158a31 100644
      state().update_from_status({{"print_stats", {{"state", "printing"}}}});
      set_int(state().motion_state().get_speed_factor_subject(), 104);
      settle();
-@@ -1162,7 +1162,7 @@ void check_chips_inside_and_apart(lv_obj_t* root) {
+@@ -1198,7 +1198,7 @@ void check_chips_inside_and_apart(lv_obj_t* root) {
  } // namespace
  
  TEST_CASE_METHOD(Landscape800, "the two-line speed/flow chip lays out at its own height",
@@ -265,7 +252,7 @@ index 79ee7fa63e..182f158a31 100644
      state().update_from_status({{"print_stats", {{"state", "printing"}}}});
      settle();
      lv_obj_update_layout(root_);
-@@ -1188,7 +1188,7 @@ TEST_CASE_METHOD(Landscape800, "the two-line speed/flow chip lays out at its own
+@@ -1224,7 +1224,7 @@ TEST_CASE_METHOD(Landscape800, "the two-line speed/flow chip lays out at its own
  }
  
  TEST_CASE_METHOD(Landscape800, "every chip at once at 800x480: none clips or overlaps",
@@ -274,7 +261,7 @@ index 79ee7fa63e..182f158a31 100644
      all_eight_chips(*this);
      REQUIRE(subject_int("ps_chip_chamber_shown") == 1);
      CHECK(subject_int("ps_callout_mode") != static_cast<int>(CalloutMode::ImageOnly));
-@@ -1310,7 +1310,7 @@ TEST_CASE_METHOD(Landscape800, "a heater reading does not re-read the checklist"
+@@ -1346,7 +1346,7 @@ TEST_CASE_METHOD(Landscape800, "a heater reading does not re-read the checklist"
  }
  
  TEST_CASE_METHOD(Landscape800, "a fan spinning up mid-print does not change the mode",
@@ -283,7 +270,7 @@ index 79ee7fa63e..182f158a31 100644
      size_printer_area(root_, 200, 280);
      three_fans_stopped(*this);
      const int mode = subject_int("ps_callout_mode");
-@@ -1327,7 +1327,7 @@ TEST_CASE_METHOD(Landscape800, "a fan spinning up mid-print does not change the
+@@ -1363,7 +1363,7 @@ TEST_CASE_METHOD(Landscape800, "a fan spinning up mid-print does not change the
  }
  
  TEST_CASE_METHOD(Landscape800, "a heater duty change places the chips without a full chip pass",
@@ -292,8 +279,17 @@ index 79ee7fa63e..182f158a31 100644
      // Beside the picture with labeled fans, the column has room for the bed's duty.
      auto& temps = state().temperature_state();
      lv_subject_t* duty = state().get_heater_power_subject(HeaterType::Bed);
-@@ -1363,7 +1363,7 @@ TEST_CASE_METHOD(Landscape800, "a heater duty change places the chips without a
-     PrinterStateTestAccess::get_fan_state(state()).init_fans({});
+@@ -1429,7 +1429,7 @@ TEST_CASE_METHOD(Landscape800, "a heater temperature reading skips the full chip
+ }
+ 
+ TEST_CASE_METHOD(Landscape800, "a rebuilt tree gets its chips placed by the next pass",
+-                 "[print_status]") {
++                 "[print_status][.][ad5x_no_picture]") {
+     auto& temps = state().temperature_state();
+     set_int(temps.get_bed_target_subject(), 600);
+     set_int(temps.get_bed_temp_subject(), 600);
+@@ -1481,7 +1481,7 @@ TEST_CASE_METHOD(Landscape800, "a temperature tick after the tree is deleted pla
+     CHECK(tiles().layout_count() == before);
  }
  
 -TEST_CASE_METHOD(Landscape800, "a tuned speed does not change the mode", "[print_status]") {
@@ -301,7 +297,7 @@ index 79ee7fa63e..182f158a31 100644
      state().update_from_status({{"print_stats", {{"state", "printing"}}}});
      size_printer_area(root_, 200, 280);
      three_fans_stopped(*this);
-@@ -1385,7 +1385,7 @@ TEST_CASE_METHOD(Landscape800, "a tuned speed does not change the mode", "[print
+@@ -1503,7 +1503,7 @@ TEST_CASE_METHOD(Landscape800, "a tuned speed does not change the mode", "[print
  }
  
  TEST_CASE_METHOD(Landscape800, "a fan taking the part slot mid-print sheds nothing new",
@@ -310,7 +306,7 @@ index 79ee7fa63e..182f158a31 100644
      // At this size the one-side line mode fits the stopped aux fan only by
      // shedding the hotend fan.
      size_printer_area(root_, 320, 220);
-@@ -1416,7 +1416,7 @@ TEST_CASE_METHOD(Landscape800, "a fan taking the part slot mid-print sheds nothi
+@@ -1534,7 +1534,7 @@ TEST_CASE_METHOD(Landscape800, "a fan taking the part slot mid-print sheds nothi
  }
  
  TEST_CASE_METHOD(Landscape800, "a rebuilt tree shows the exact-size copy as an exact copy",
@@ -319,7 +315,7 @@ index 79ee7fa63e..182f158a31 100644
      tiles().use_displayed_image();
      settle();
      const std::string source = helix::PrinterImageManager::instance().get_displayed_image_path(
-@@ -1446,7 +1446,7 @@ TEST_CASE_METHOD(Landscape800, "a rebuilt tree shows the exact-size copy as an e
+@@ -1564,7 +1564,7 @@ TEST_CASE_METHOD(Landscape800, "a rebuilt tree shows the exact-size copy as an e
      CHECK(lv_image_get_inner_align(img) == LV_IMAGE_ALIGN_CENTER);
  }
  
@@ -328,7 +324,7 @@ index 79ee7fa63e..182f158a31 100644
      size_printer_area(root_, 320, 208);
      three_fans_stopped(*this);
      const int mode = subject_int("ps_callout_mode");
-@@ -1472,7 +1472,7 @@ TEST_CASE_METHOD(Landscape800, "a phase-dropped chip that turns unusual docks",
+@@ -1590,7 +1590,7 @@ TEST_CASE_METHOD(Landscape800, "a phase-dropped chip that turns unusual docks",
  }
  
  TEST_CASE_METHOD(Landscape800, "a chip the phase sheds is never placed without room",
@@ -337,7 +333,7 @@ index 79ee7fa63e..182f158a31 100644
      all_eight_chips(*this);
      // Measured: at this size the line mode sheds the hotend fan, the light and
      // speed/flow, and leaves no free room for the spinning aux fan.
-@@ -1497,7 +1497,7 @@ TEST_CASE_METHOD(Landscape800, "a chip the phase sheds is never placed without r
+@@ -1615,7 +1615,7 @@ TEST_CASE_METHOD(Landscape800, "a chip the phase sheds is never placed without r
  
  TEST_CASE_METHOD(Landscape800,
                   "on the print status screen, a warm chamber's glow takes over from the light's",
@@ -346,7 +342,7 @@ index 79ee7fa63e..182f158a31 100644
      auto& ctrl = helix::led::LedController::instance();
      helix::led::LedStripInfo strip;
      strip.id = strip.name = "neopixel chamber_light";
-@@ -1531,7 +1531,7 @@ TEST_CASE_METHOD(Landscape800,
+@@ -1649,7 +1649,7 @@ TEST_CASE_METHOD(Landscape800,
  }
  
  TEST_CASE_METHOD(Landscape800, "each glow and leader line follows its own chip's subjects",
@@ -355,7 +351,7 @@ index 79ee7fa63e..182f158a31 100644
      const char* keys[] = {"nozzle",     "bed",     "chamber", "part_fan",
                            "hotend_fan", "aux_fan", "light",   "speed_flow"};
      const char* colors[] = {nullptr, "warning", "danger",  "info",
-@@ -1594,7 +1594,7 @@ TEST_CASE_METHOD(Landscape800, "each glow and leader line follows its own chip's
+@@ -1712,7 +1712,7 @@ TEST_CASE_METHOD(Landscape800, "each glow and leader line follows its own chip's
  }
  
  TEST_CASE_METHOD(Landscape800, "the printer tile shows the exact-size copy of its picture",
@@ -364,7 +360,7 @@ index 79ee7fa63e..182f158a31 100644
      tiles().use_displayed_image();
      settle();
      const std::string source = helix::PrinterImageManager::instance().get_displayed_image_path(
-@@ -1617,7 +1617,7 @@ TEST_CASE_METHOD(Landscape800, "the printer tile shows the exact-size copy of it
+@@ -1735,7 +1735,7 @@ TEST_CASE_METHOD(Landscape800, "the printer tile shows the exact-size copy of it
  
  TEST_CASE_METHOD(Landscape800,
                   "a new picture during a cache generation still gets its exact-size copy",
@@ -373,7 +369,7 @@ index 79ee7fa63e..182f158a31 100644
      auto& images = helix::PrinterImageManager::instance();
      const int32_t screen_w = lv_display_get_horizontal_resolution(lv_display_get_default());
      const std::string first = images.get_displayed_image_path(screen_w);
-@@ -1654,7 +1654,7 @@ TEST_CASE_METHOD(Landscape800,
+@@ -1772,7 +1772,7 @@ TEST_CASE_METHOD(Landscape800,
  }
  
  TEST_CASE_METHOD(Landscape800, "a cache generation landing after deinit leaves the tile alone",
@@ -382,7 +378,7 @@ index 79ee7fa63e..182f158a31 100644
      auto& images = helix::PrinterImageManager::instance();
      const int32_t screen_w = lv_display_get_horizontal_resolution(lv_display_get_default());
      const std::string source = images.get_displayed_image_path(screen_w);
-@@ -1697,7 +1697,7 @@ TEST_CASE_METHOD(Landscape800, "a cache generation landing after deinit leaves t
+@@ -1815,7 +1815,7 @@ TEST_CASE_METHOD(Landscape800, "a cache generation landing after deinit leaves t
  }
  
  TEST_CASE_METHOD(Landscape800, "the other-tools chip lists the other heads with a target",
@@ -391,7 +387,7 @@ index 79ee7fa63e..182f158a31 100644
      const auto use_heads = [&](const std::vector<std::string>& extruders) {
          state().temperature_state().init_extruders(extruders);
          PrinterDiscovery hardware;
-@@ -1754,7 +1754,7 @@ TEST_CASE_METHOD(Landscape800, "the other-tools chip lists the other heads with
+@@ -1872,7 +1872,7 @@ TEST_CASE_METHOD(Landscape800, "the other-tools chip lists the other heads with
  }
  
  TEST_CASE_METHOD(Landscape800, "the other-tools chip numbers configured names too long to fit",
@@ -400,7 +396,7 @@ index 79ee7fa63e..182f158a31 100644
      const std::vector<std::string> extruders = {"extruder", "extruder1", "extruder2"};
      state().temperature_state().init_extruders(extruders);
      PrinterDiscovery hardware;
-@@ -2183,3 +2183,93 @@ TEST_CASE_METHOD(Landscape800, "800x480 keeps the Tune button and shows no secti
+@@ -2311,3 +2311,93 @@ TEST_CASE_METHOD(Landscape800, "800x480 keeps the Tune button and shows no secti
      CHECK(lv_obj_find_by_name(root_, "ps_tune") == nullptr);
      CHECK(shown(root_, "btn_tune"));
  }
@@ -495,43 +491,44 @@ index 79ee7fa63e..182f158a31 100644
 +    }
 +}
 diff --git a/tests/unit/test_system_settings_manager.cpp b/tests/unit/test_system_settings_manager.cpp
-index bc8928372b..de6bcc40de 100644
+index 378b561be1..eb753c7abd 100644
 --- a/tests/unit/test_system_settings_manager.cpp
 +++ b/tests/unit/test_system_settings_manager.cpp
-@@ -44,9 +44,10 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager default values after in
+@@ -45,9 +45,10 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager default values after in
  
  TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language index/code conversion",
                   "[system_settings]") {
 +    // Kiln OS (patch 0033): English and Russian only
      SECTION("language_index_to_code valid indices") {
--        const char* codes[] = {"en", "en-GB", "de", "fr", "es", "ru", "pt", "it", "zh", "ja"};
--        for (int i = 0; i < 10; ++i) {
+-        const char* codes[] = {"en", "en-GB", "de", "fr", "es", "ru", "pt", "it", "pl", "zh", "ja"};
+-        for (int i = 0; i < 11; ++i) {
 +        const char* codes[] = {"en", "ru"};
 +        for (int i = 0; i < 2; ++i) {
              CAPTURE(i);
              REQUIRE(SystemSettingsManager::language_index_to_code(i) == codes[i]);
          }
-@@ -59,13 +60,16 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language index/code con
+@@ -60,14 +61,16 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language index/code con
  
      SECTION("language_code_to_index valid codes") {
          REQUIRE(SystemSettingsManager::language_code_to_index("en") == 0);
 -        REQUIRE(SystemSettingsManager::language_code_to_index("en-GB") == 1);
 -        REQUIRE(SystemSettingsManager::language_code_to_index("de") == 2);
--        REQUIRE(SystemSettingsManager::language_code_to_index("ja") == 9);
+-        REQUIRE(SystemSettingsManager::language_code_to_index("pl") == 8);
+-        REQUIRE(SystemSettingsManager::language_code_to_index("ja") == 10);
 +        REQUIRE(SystemSettingsManager::language_code_to_index("ru") == 1);
      }
  
      SECTION("language_code_to_index unknown code defaults to 0") {
          REQUIRE(SystemSettingsManager::language_code_to_index("xx") == 0);
 +        // Languages Kiln OS no longer ships read as English
-+        for (const char* gone : {"fr", "de", "zh", "ja", "es", "it", "pt", "tr", "en-GB"}) {
++        for (const char* gone : {"fr", "de", "zh", "ja", "es", "it", "pt", "pl", "tr", "en-GB"}) {
 +            CAPTURE(gone);
 +            REQUIRE(SystemSettingsManager::language_code_to_index(gone) == 0);
 +        }
          REQUIRE(SystemSettingsManager::language_code_to_index("") == 0);
      }
  }
-@@ -148,7 +152,7 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language options string
+@@ -150,7 +153,7 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language options string
      // Verify it starts with English and contains multiple entries
      std::string opts(options);
      REQUIRE(opts.find("English") == 0);
@@ -540,12 +537,14 @@ index bc8928372b..de6bcc40de 100644
  
      // Each option sits at its code's index: a regional variant is named in its own words.
      std::vector<std::string> names;
-@@ -157,8 +161,9 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language options string
+@@ -159,10 +162,9 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language options string
          names.push_back(opts.substr(pos, end - pos));
      }
      REQUIRE(names.at(SystemSettingsManager::language_code_to_index("en")) == "English");
 -    REQUIRE(names.at(SystemSettingsManager::language_code_to_index("en-GB")) == "English (UK)");
 -    REQUIRE(names.at(SystemSettingsManager::language_code_to_index("de")) == "Deutsch");
+-    REQUIRE(names.at(SystemSettingsManager::language_code_to_index("pl")) == "Polski");
+-    REQUIRE(names.at(SystemSettingsManager::language_code_to_index("ja")) == "日本語");
 +    // Kiln OS's list (patch 0033): English and Russian only
 +    REQUIRE(names.size() == 2);
 +    REQUIRE(names.at(SystemSettingsManager::language_code_to_index("ru")) == "Русский");
@@ -574,10 +573,10 @@ index 65b4ee7017..ffa20d54c6 100644
      SystemSettingsManager::instance().set_language("en");
      settle();
 diff --git a/tests/unit/test_widget_size_print_stats_tile.cpp b/tests/unit/test_widget_size_print_stats_tile.cpp
-index 10203371cb..7cffee7191 100644
+index c72120cc4e..c08f46bd4a 100644
 --- a/tests/unit/test_widget_size_print_stats_tile.cpp
 +++ b/tests/unit/test_widget_size_print_stats_tile.cpp
-@@ -283,11 +283,12 @@ TEST_CASE_METHOD(PrintStatsTileFixture, "print stats tile: a language switch rec
+@@ -282,11 +282,12 @@ TEST_CASE_METHOD(PrintStatsTileFixture, "print stats tile: a language switch rec
      h.resize(1, 1, kWide.w, kWide.h);
      REQUIRE(subject_text("print_stats_hero_label") == "this week");
  
@@ -612,6 +611,22 @@ index 1bec19d456..936fdf65e3 100644
          UpdateQueue::instance().drain();
          process_lvgl(30);
          CHECK(library_subject("print_status_library_icon_only") == 1);
+diff --git a/tests/unit/test_wizard_language_codes.cpp b/tests/unit/test_wizard_language_codes.cpp
+index 5953d0d2f7..96664c2150 100644
+--- a/tests/unit/test_wizard_language_codes.cpp
++++ b/tests/unit/test_wizard_language_codes.cpp
+@@ -38,9 +38,8 @@ TEST_CASE_METHOD(LVGLUITestFixture, "Each language chooser row saves its own cod
+     ui_wizard_navigate_to_step(helix::wizard::StepId::Language);
+     get_wizard_language_chooser_step()->stop_cycle_timer();
+ 
+-    const char* rows[] = {"lang_item_en", "lang_item_de", "lang_item_fr", "lang_item_es",
+-                          "lang_item_ru", "lang_item_pt", "lang_item_it", "lang_item_pl",
+-                          "lang_item_ja", "lang_item_zh"};
++    // Kiln OS (patch 0033): the chooser offers English and Russian only
++    const char* rows[] = {"lang_item_en", "lang_item_ru"};
+     for (const char* row : rows) {
+         CAPTURE(row);
+         lv_obj_t* btn = lv_obj_find_by_name(wizard, row);
 diff --git a/tests/unit/test_wizard_welcome_font.cpp b/tests/unit/test_wizard_welcome_font.cpp
 index 879c5fe5b2..4b72a21627 100644
 --- a/tests/unit/test_wizard_welcome_font.cpp

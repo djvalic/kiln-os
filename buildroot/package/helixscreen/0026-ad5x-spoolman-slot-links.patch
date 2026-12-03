@@ -5,10 +5,10 @@
  2 files changed, 75 insertions(+), 2 deletions(-)
 
 diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
-index 24eae86e6a..4aa1543f80 100644
+index 55c00cafab..afc951b58b 100644
 --- a/include/ams_backend_ad5x_ifs.h
 +++ b/include/ams_backend_ad5x_ifs.h
-@@ -480,7 +480,7 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -510,7 +510,7 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      // idle port opens its editor (filament/auto_open_editor), as the stock
      // screen asks for the new spool's material and colour.
      [[nodiscard]] bool slot_has_prep_sensor(int slot_index) const override {
@@ -17,7 +17,7 @@ index 24eae86e6a..4aa1543f80 100644
      }
  
      AmsError recover() override;
-@@ -791,6 +791,18 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -825,6 +825,18 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      /// the remap capability gate as well. Returns true when something we publish
      /// changed. Caller must hold mutex_.
      bool apply_ifs_tool_map_locked(const helix::ad5x::ToolMap& parsed);
@@ -37,10 +37,10 @@ index 24eae86e6a..4aa1543f80 100644
      /// place the reverse direction is projected onto the slot model the UI
      /// reads. Shared by both adapters' edges and set_tool_mapping(). Caller
 diff --git a/src/printer/ams_backend_ad5x_ifs.cpp b/src/printer/ams_backend_ad5x_ifs.cpp
-index 819bc40f73..121172fe8d 100644
+index d65313f001..cd41cdb394 100644
 --- a/src/printer/ams_backend_ad5x_ifs.cpp
 +++ b/src/printer/ams_backend_ad5x_ifs.cpp
-@@ -313,7 +313,10 @@ AmsBackendAd5xIfs::required_status_objects(const helix::PrinterDiscovery& hw) {
+@@ -316,7 +316,10 @@ AmsBackendAd5xIfs::required_status_objects(const helix::PrinterDiscovery& hw) {
      // Klipper's objects/list only carries objects that implement get_status(),
      // so listing them IS the capability check.
      const auto& available = hw.printer_objects();
@@ -52,7 +52,7 @@ index 819bc40f73..121172fe8d 100644
          if (std::find(available.begin(), available.end(), name) != available.end()) {
              objects.emplace_back(name);
          }
-@@ -602,6 +605,58 @@ void AmsBackendAd5xIfs::request_resync() {
+@@ -630,6 +633,58 @@ void AmsBackendAd5xIfs::request_resync() {
  
  // --- Status parsing ---
  
@@ -109,9 +109,9 @@ index 819bc40f73..121172fe8d 100644
 +}
 +
  void AmsBackendAd5xIfs::handle_status(const json& status) {
-     // The parse reads the frame's plugin rows under the prefix already known.
-     std::string known_prefix;
-@@ -636,6 +691,12 @@ void AmsBackendAd5xIfs::handle_status(const json& status) {
+     // First, so the frame's slot readings meet the store this answer opens.
+     apply_lane_writer_status(status);
+@@ -671,6 +726,12 @@ void AmsBackendAd5xIfs::handle_status(const json& status) {
          state_changed = true;
      }
  

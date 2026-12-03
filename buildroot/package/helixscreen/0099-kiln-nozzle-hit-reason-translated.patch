@@ -46,11 +46,15 @@ fonts have.
  translations/it.yml                        |   4 +
  translations/ja.yml                        |   4 +
  translations/ko.yml                        |   4 +
+ translations/pl.yml                        |   3 +
  translations/pt.yml                        |   4 +
  translations/ru.yml                        |   4 +
  translations/tr.yml                        |   4 +
  translations/zh.yml                        |   4 +
- 16 files changed, 551 insertions(+), 3 deletions(-)
+ 17 files changed, 554 insertions(+), 3 deletions(-)
+ create mode 100644 include/kiln_nozzle_hit_reason.h
+ create mode 100644 src/print/kiln_nozzle_hit_reason.cpp
+ create mode 100644 tests/unit/test_kiln_nozzle_hit_reason.cpp
 
 diff --git a/include/kiln_nozzle_hit_reason.h b/include/kiln_nozzle_hit_reason.h
 new file mode 100644
@@ -617,10 +621,10 @@ index 0000000000..6f8ef5ecf0
 +    process_lvgl(20);
 +}
 diff --git a/translations/de.yml b/translations/de.yml
-index 76cd36fc61..b7408d0141 100644
+index 8b6c3c218e..d946d8e6cd 100644
 --- a/translations/de.yml
 +++ b/translations/de.yml
-@@ -6572,3 +6572,7 @@ translations:
+@@ -6907,3 +6907,7 @@ translations:
    'the nozzle-hit guard': 'Düsen-Kollisionsschutz'
    # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
    'Klipper restarts to apply this. Continue?': 'Klipper startet neu, um dies zu übernehmen. Fortfahren?'
@@ -629,10 +633,10 @@ index 76cd36fc61..b7408d0141 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Düsenkollision: Das Heizbett hat {} g erfasst (Grenzwert {} g). Prüfen Sie den Druck und die Düse und setzen Sie dann fort oder brechen Sie ab.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Düsenkollision erkannt. Prüfen Sie den Druck und die Düse und setzen Sie dann fort oder brechen Sie ab.'
 diff --git a/translations/en.yml b/translations/en.yml
-index 71e36e0b9e..e7d3d8fb3d 100644
+index 876b35512b..75deb4f7ba 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6883,3 +6883,7 @@ translations:
+@@ -7218,3 +7218,7 @@ translations:
    'High': 'High'
    'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g': 'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g'
    'the nozzle-hit guard': 'the nozzle-hit guard'
@@ -641,10 +645,10 @@ index 71e36e0b9e..e7d3d8fb3d 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.'
 diff --git a/translations/es.yml b/translations/es.yml
-index 0df32da7ff..d3bc27c868 100644
+index e62a95efac..16d26eb200 100644
 --- a/translations/es.yml
 +++ b/translations/es.yml
-@@ -6572,3 +6572,7 @@ translations:
+@@ -6907,3 +6907,7 @@ translations:
    'the nozzle-hit guard': 'la protección contra choques de boquilla'
    # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
    'Klipper restarts to apply this. Continue?': 'Klipper se reinicia para aplicarlo. ¿Continuar?'
@@ -653,10 +657,10 @@ index 0df32da7ff..d3bc27c868 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Choque de boquilla: la cama detectó {} g (límite {} g). Revise la impresión y la boquilla y luego reanude o cancele.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Choque de boquilla detectado. Revise la impresión y la boquilla y luego reanude o cancele.'
 diff --git a/translations/fr.yml b/translations/fr.yml
-index db6e886784..bbcaac6ff1 100644
+index 256aee17c0..b9a4ce30c2 100644
 --- a/translations/fr.yml
 +++ b/translations/fr.yml
-@@ -6584,3 +6584,7 @@ translations:
+@@ -6919,3 +6919,7 @@ translations:
    'the nozzle-hit guard': 'la protection anti-collision de la buse'
    # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
    'Klipper restarts to apply this. Continue?': 'Klipper redémarre pour appliquer ce changement. Continuer ?'
@@ -665,10 +669,10 @@ index db6e886784..bbcaac6ff1 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Collision de la buse : le plateau a détecté {} g (limite {} g). Vérifiez l''impression et la buse, puis reprenez ou annulez.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Collision de la buse détectée. Vérifiez l''impression et la buse, puis reprenez ou annulez.'
 diff --git a/translations/it.yml b/translations/it.yml
-index 08e2a0c0cb..19c20cb51d 100644
+index 2405bf52ff..4fae1be34d 100644
 --- a/translations/it.yml
 +++ b/translations/it.yml
-@@ -6572,3 +6572,7 @@ translations:
+@@ -6907,3 +6907,7 @@ translations:
    'the nozzle-hit guard': 'la protezione urti dell''ugello'
    # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
    'Klipper restarts to apply this. Continue?': 'Klipper si riavvia per applicare la modifica. Continuare?'
@@ -677,10 +681,10 @@ index 08e2a0c0cb..19c20cb51d 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Urto dell''ugello: il piano ha rilevato {} g (limite {} g). Controlla la stampa e l''ugello, poi riprendi o annulla.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Rilevato un urto dell''ugello. Controlla la stampa e l''ugello, poi riprendi o annulla.'
 diff --git a/translations/ja.yml b/translations/ja.yml
-index aa39bc7a82..3ec3f41b58 100644
+index 9e204ade2d..b27e4ec750 100644
 --- a/translations/ja.yml
 +++ b/translations/ja.yml
-@@ -6572,3 +6572,7 @@ translations:
+@@ -6907,3 +6907,7 @@ translations:
    'the nozzle-hit guard': 'ノズル接触ガード'
    # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
    'Klipper restarts to apply this. Continue?': 'これを適用するため Klipper が再起動します。続行しますか？'
@@ -700,11 +704,25 @@ index 5373b5200d..9cac6f3476 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': '노즐 충돌: 베드가 {} g을 감지했습니다(한도 {} g, Z {}). 출력물과 노즐을 확인한 후 재개하거나 취소하세요.'
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': '노즐 충돌: 베드가 {} g을 감지했습니다(한도 {} g). 출력물과 노즐을 확인한 후 재개하거나 취소하세요.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': '노즐 충돌이 감지되었습니다. 출력물과 노즐을 확인한 후 재개하거나 취소하세요.'
+diff --git a/translations/pl.yml b/translations/pl.yml
+index 35d8bb83b8..6590c821af 100644
+--- a/translations/pl.yml
++++ b/translations/pl.yml
+@@ -112,6 +112,9 @@ translations:
+   'IFS not detected': 'Nie wykryto IFS'
+   Let it cool, lower run_current for {1} or improve the cooling over the drivers, then restart the firmware.: Pozwól mu ostygnąć, obniż run_current dla {1} albo popraw chłodzenie sterowników, a potem uruchom ponownie firmware.
+   Let the printer's tensioners set the belts: Pozwól napinaczom drukarki ustawić paski
++  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Wykryto uderzenie dyszy. Sprawdź wydruk i dyszę, a następnie wznów lub anuluj.'
++  'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Uderzenie dyszy: stół wyczuł {} g (limit {} g) na Z {}. Sprawdź wydruk i dyszę, a następnie wznów lub anuluj.'
++  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Uderzenie dyszy: stół wyczuł {} g (limit {} g). Sprawdź wydruk i dyszę, a następnie wznów lub anuluj.'
+   'The IFS is busy': 'IFS jest zajęty'
+   ? The printer homes X and Y if needed, then drives the toolhead into the cutter to find its position. Unload the filament and clear the bed first.
+   : Drukarka w razie potrzeby zbazuje X i Y, po czym wjedzie głowicą w obcinak, aby znaleźć jego położenie. Najpierw rozładuj filament i opróżnij stół.
 diff --git a/translations/pt.yml b/translations/pt.yml
-index 69e0a7a35b..368e994a0f 100644
+index 39fd342743..c199c21043 100644
 --- a/translations/pt.yml
 +++ b/translations/pt.yml
-@@ -6572,3 +6572,7 @@ translations:
+@@ -6907,3 +6907,7 @@ translations:
    'the nozzle-hit guard': 'a proteção contra batida do bico'
    # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
    'Klipper restarts to apply this. Continue?': 'O Klipper reinicia para aplicar isto. Continuar?'
@@ -713,10 +731,10 @@ index 69e0a7a35b..368e994a0f 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Batida do bico: a mesa detectou {} g (limite {} g). Verifique a impressão e o bico e depois retome ou cancele.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Batida do bico detectada. Verifique a impressão e o bico e depois retome ou cancele.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index e2501c3a21..1960aa7296 100644
+index 3c0f7e3c9c..fa717c40ba 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7060,3 +7060,7 @@ translations:
+@@ -2199,6 +2199,10 @@ translations:
    'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g': 'Усилие, при котором печать встаёт на паузу: Низкая 600 г, Средняя 300 г, Высокая 150 г'
    # Goes into 'Turn on {}?', the title of the confirmation before Klipper restarts
    'the nozzle-hit guard': 'защиту от удара сопла'
@@ -724,6 +742,9 @@ index e2501c3a21..1960aa7296 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Удар сопла: стол почувствовал {} г (предел {} г) на Z {}. Проверьте модель и сопло, затем продолжите или отмените печать.'
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Удар сопла: стол почувствовал {} г (предел {} г). Проверьте модель и сопло, затем продолжите или отмените печать.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Обнаружен удар сопла. Проверьте модель и сопло, затем продолжите или отмените печать.'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
 diff --git a/translations/tr.yml b/translations/tr.yml
 index 5234291f28..434f03f046 100644
 --- a/translations/tr.yml
@@ -737,10 +758,10 @@ index 5234291f28..434f03f046 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Nozul çarpması: tabla {} g algıladı (sınır {} g). Baskıyı ve nozulu kontrol edin, ardından devam edin veya iptal edin.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Nozul çarpması algılandı. Baskıyı ve nozulu kontrol edin, ardından devam edin veya iptal edin.'
 diff --git a/translations/zh.yml b/translations/zh.yml
-index 1cb0531cb6..a08f251c6d 100644
+index ca6c32e548..35b2c4ba20 100644
 --- a/translations/zh.yml
 +++ b/translations/zh.yml
-@@ -6572,3 +6572,7 @@ translations:
+@@ -6907,3 +6907,7 @@ translations:
    'the nozzle-hit guard': '喷嘴冲击保护'
    # The question before a Klipper restart (patches 0005, 0008, 0009 and this switch)
    'Klipper restarts to apply this. Continue?': 'Klipper 将重启以应用此设置。是否继续？'

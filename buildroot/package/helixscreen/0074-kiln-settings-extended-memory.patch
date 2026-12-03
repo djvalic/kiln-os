@@ -70,6 +70,9 @@ Upstream: not applicable (AD5X OS specific)
  translations/ru.yml                           |   9 +
  ui_xml/settings_system_overlay.xml            |  39 +-
  13 files changed, 1234 insertions(+), 2 deletions(-)
+ create mode 100644 include/ui_settings_kiln_memory.h
+ create mode 100644 src/ui/ui_settings_kiln_memory.cpp
+ create mode 100644 tests/unit/test_settings_kiln_memory.cpp
 
 diff --git a/include/ui_settings_kiln_memory.h b/include/ui_settings_kiln_memory.h
 new file mode 100644
@@ -292,7 +295,7 @@ index d8bf41ed67..3b539b2f29 100644
      void register_callbacks() override;
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 9fcc7f5d6c..76d9cf28c4 100644
+index c797e369f4..6f47268ed1 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -5,6 +5,7 @@
@@ -303,7 +306,7 @@ index 9fcc7f5d6c..76d9cf28c4 100644
  #include "accel_sensor_manager.h"
  #include "ams_backend.h"
  #include "ams_state.h"
-@@ -743,6 +744,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -737,6 +738,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
              }
          }
  #endif
@@ -315,7 +318,7 @@ index 9fcc7f5d6c..76d9cf28c4 100644
      }
  
 diff --git a/src/ui/notify/ui_panel_notification_history.cpp b/src/ui/notify/ui_panel_notification_history.cpp
-index 2564a3b30a..895440af07 100644
+index 3859fd4887..5cce3ac3aa 100644
 --- a/src/ui/notify/ui_panel_notification_history.cpp
 +++ b/src/ui/notify/ui_panel_notification_history.cpp
 @@ -7,6 +7,7 @@
@@ -334,7 +337,7 @@ index 2564a3b30a..895440af07 100644
  #include <cstring>
  #include <map>
  #include <memory>
-@@ -150,6 +152,12 @@ void NotificationHistoryPanel::refresh() {
+@@ -147,6 +149,12 @@ void NotificationHistoryPanel::refresh() {
      }
      lv_subject_set_int(&row_count_subject_, static_cast<int>(n));
  
@@ -344,10 +347,10 @@ index 2564a3b30a..895440af07 100644
 +        helix::kiln_memory::model().notice_seen();
 +    }
 +
-     // Mark all as read
      history_.mark_all_read();
  
-@@ -210,6 +218,11 @@ void NotificationHistoryPanel::handle_history_version_change(int32_t version) {
+     helix::ui::notification_update_count(0);
+@@ -205,6 +213,11 @@ void NotificationHistoryPanel::handle_history_version_change(int32_t version) {
  }
  
  void NotificationHistoryPanel::handle_clear_clicked() {
@@ -360,7 +363,7 @@ index 2564a3b30a..895440af07 100644
      // clear() bumps the store revision; the manager publishes it on its next
      // badge refresh. Record it now so that publish does not rebuild the list
 diff --git a/src/ui/panel_widgets/shutdown_widget.cpp b/src/ui/panel_widgets/shutdown_widget.cpp
-index bf718409a9..1d9fc0348c 100644
+index 60e69b27fa..f038a3127d 100644
 --- a/src/ui/panel_widgets/shutdown_widget.cpp
 +++ b/src/ui/panel_widgets/shutdown_widget.cpp
 @@ -513,6 +513,31 @@ std::string kiln_power_failure_message(const std::string& err_message, bool is_r
@@ -396,10 +399,10 @@ index bf718409a9..1d9fc0348c 100644
      return kiln_host_power && job_holds_machine;
  }
 diff --git a/src/ui/panel_widgets/shutdown_widget.h b/src/ui/panel_widgets/shutdown_widget.h
-index 554e82156c..258e37de9b 100644
+index 71cefdfa15..bf9f38ade0 100644
 --- a/src/ui/panel_widgets/shutdown_widget.h
 +++ b/src/ui/panel_widgets/shutdown_widget.h
-@@ -109,6 +109,13 @@ ShutdownDialogPlan plan_power_dialog(bool kiln_host_power, bool api_connected,
+@@ -108,6 +108,13 @@ ShutdownDialogPlan plan_power_dialog(bool kiln_host_power, bool api_connected,
  /// "Shutdown failed" when the message is empty.
  std::string kiln_power_failure_message(const std::string& err_message, bool is_reboot);
  
@@ -1413,10 +1416,10 @@ index fd58c5f261..c50ed955b2 100644
 +    helix::ui::UpdateQueue::instance().drain();
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 4db5b9f80a..955cff5227 100644
+index b1223d92e2..8b0753a851 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6485,6 +6485,15 @@ translations:
+@@ -6820,6 +6820,15 @@ translations:
    # Reboot and Shutdown through Kiln's update agent (patch 0071)
    'Can''t restart the printer: {}': 'Can''t restart the printer: {}'
    'Can''t shut down the printer: {}': 'Can''t shut down the printer: {}'
@@ -1433,10 +1436,10 @@ index 4db5b9f80a..955cff5227 100644
    'Welcome to Kiln OS': 'Welcome to Kiln OS'
    'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 8cb93e58fb..0627e15bb9 100644
+index 0f992ff0a3..d4359f292c 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -6647,6 +6647,15 @@ translations:
+@@ -7169,6 +7169,15 @@ translations:
    # Reboot and Shutdown through Kiln's update agent (patch 0071)
    'Can''t restart the printer: {}': 'Не удалось перезагрузить принтер: {}'
    'Can''t shut down the printer: {}': 'Не удалось выключить принтер: {}'

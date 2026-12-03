@@ -18,18 +18,18 @@ WiFiManager nor the Network Settings overlay saves anything for it.
  3 files changed, 35 insertions(+), 4 deletions(-)
 
 diff --git a/include/wifi_manager.h b/include/wifi_manager.h
-index 73f2a28d2d..492ac1a05b 100644
+index a817c58ca5..e35240ae43 100644
 --- a/include/wifi_manager.h
 +++ b/include/wifi_manager.h
-@@ -11,6 +11,7 @@
- #include "wifi_control_breaker.h"
+@@ -12,6 +12,7 @@
  #include "wifi_scan_scheduler.h"
+ #include "wifi_ui_utils.h"
  
 +#include <atomic>
  #include <chrono>
  #include <condition_variable>
  #include <cstdint>
-@@ -487,7 +488,21 @@ class WiFiManager {
+@@ -514,7 +515,21 @@ class WiFiManager {
       */
      bool has_non_wifi_fallback();
  
@@ -52,10 +52,10 @@ index 73f2a28d2d..492ac1a05b 100644
      // connection handlers and grace-timer state (helixscreen#1050).
      friend class WiFiManagerTestAccess;
 diff --git a/src/network/wifi_manager.cpp b/src/network/wifi_manager.cpp
-index 53864a4ee6..99d782e4bd 100644
+index 09a6ab726d..35cd531808 100644
 --- a/src/network/wifi_manager.cpp
 +++ b/src/network/wifi_manager.cpp
-@@ -1217,6 +1217,9 @@ void WiFiManager::persist_radio_expectation(bool requested, bool success, bool a
+@@ -1273,6 +1273,9 @@ void WiFiManager::persist_radio_expectation(bool requested, bool success, bool a
  void WiFiManager::set_enabled_async(bool enabled, helix::LifetimeToken token,
                                      helix::SharedCallback<void(bool, bool)> on_complete) {
      spdlog::debug("[WiFiManager] set_enabled_async({})", enabled);
@@ -65,7 +65,7 @@ index 53864a4ee6..99d782e4bd 100644
  
      if (!backend_) {
          // Still answer off the call stack, so callers see one async contract.
-@@ -1254,14 +1257,21 @@ void WiFiManager::set_enabled_async(bool enabled, helix::LifetimeToken token,
+@@ -1310,14 +1313,21 @@ void WiFiManager::set_enabled_async(bool enabled, helix::LifetimeToken token,
          [this, enabled, answer]() -> helix::Callback<void()> {
              WiFiError result = apply_radio_enabled(enabled);
              const bool success = result.success();
@@ -91,10 +91,10 @@ index 53864a4ee6..99d782e4bd 100644
              };
          },
 diff --git a/src/ui/settings/ui_overlay_network_settings.cpp b/src/ui/settings/ui_overlay_network_settings.cpp
-index f88d0deb1a..101bed3b8b 100644
+index 46c7372164..6e3af13e13 100644
 --- a/src/ui/settings/ui_overlay_network_settings.cpp
 +++ b/src/ui/settings/ui_overlay_network_settings.cpp
-@@ -1067,7 +1067,13 @@ void NetworkSettingsOverlay::finish_wlan_toggle(bool requested, bool success, bo
+@@ -1085,7 +1085,13 @@ void NetworkSettingsOverlay::finish_wlan_toggle(bool requested, bool success, bo
      // switch. This save also flushes the expectation WiFiManager stages for the
      // same toggle: it queues that write ahead of this callback, so the pair
      // still costs one write.

@@ -28,10 +28,10 @@ setup wizard pages run outside a print).
  8 files changed, 48 insertions(+), 18 deletions(-)
 
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 99d53cf331..bfadabd506 100644
+index da6360642f..3675cd1e34 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -394,15 +394,26 @@ void SettingsPanel::handle_hardware_health_clicked() {
+@@ -419,15 +419,26 @@ void SettingsPanel::handle_hardware_health_clicked() {
      overlay.show(parent_screen_);
  }
  
@@ -101,10 +101,10 @@ index f5f20b8fd4..4db2f33833 100644
                                 lv_tr("The bed soak can't be calibrated during a print."),
                                 ModalSeverity::Warning);
 diff --git a/tests/unit/test_job_holds_machine.cpp b/tests/unit/test_job_holds_machine.cpp
-index 25c693cd93..60ff4b52f7 100644
+index 00c64a1638..3fdcaab050 100644
 --- a/tests/unit/test_job_holds_machine.cpp
 +++ b/tests/unit/test_job_holds_machine.cpp
-@@ -404,6 +404,12 @@ constexpr GuardedFile kGuardedFiles[] = {
+@@ -408,6 +408,12 @@ constexpr GuardedFile kGuardedFiles[] = {
      {"ui_xml/components/firmware_update_image_row.xml", 1},
      {"ui_xml/components/tool_switcher_feeder_segment.xml", 1},
      {"ui_xml/components/tool_switcher_park_segment.xml", 1},
@@ -117,7 +117,7 @@ index 25c693cd93..60ff4b52f7 100644
  };
  
  /// Control-bearing files that command nothing on the printer. A guard appearing
-@@ -809,6 +815,14 @@ constexpr const char* kNoMachineControlFiles[] = {
+@@ -821,6 +827,14 @@ constexpr const char* kNoMachineControlFiles[] = {
      "ui_xml/wizard_touch_calibration.xml",
      "ui_xml/wizard_vendor_row.xml",
      "ui_xml/wizard_wifi_setup.xml",

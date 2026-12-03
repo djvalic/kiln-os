@@ -10,48 +10,53 @@
 #                  "color": "#RRGGBB", "nozzle_temp": 220, "bed_temp": 0,
 #                  "filament_id": "PKLNPLA" (the slot's own, or Kiln's for
 #                  the IFS types below),
-#                  "spool_id", "vendor_name", "name" (the slot's, when set),
+#                  "spool_id" (the slot's, else null),
+#                  "vendor_name", "name" (the slot's, only when set),
 #                  "scan_time" (UTC, "%Y-%m-%dT%H:%M:%SZ", set
-#                  when the slot's content changes after the first write)}
+#                  when the slot's content changes after the first write),
+#                  "writer": "kiln"}
 # The slot's spool details come from IFS_SET_MATERIAL SPOOL_ID= VENDOR=
 # NAME= FILAMENT_ID= BED_TEMP= (plugin API 1.12, issue #101): spool_id,
 # vendor_name, name, filament_id and bed_temp as set, FILAMENT_ID exactly
-# as sent (an id from Orca's own library, e.g. "OFDSrzZ8"). Without a FILAMENT_ID, filament_id is the
-# OrcaSlicer filament id of Kiln's profile for the slot's type (kiln-orca,
-# profiles/tools/gen.py FILAMENT_IDS: keep both the same). OrcaSlicer then
+# as sent (an id from Orca's own library, e.g. "OFDSrzZ8"). Without a
+# FILAMENT_ID, filament_id is the OrcaSlicer filament id of Kiln's profile
+# for the slot's type (kiln-orca, profiles/tools/gen.py FILAMENT_IDS: keep
+# both the same). OrcaSlicer then
 # picks that exact profile, a user preset too; without the key (a custom
 # type, an empty slot) it matches "material" against its system presets
 # only.
 # Kept up to date from Klipper's ifs_materials (IFS_SET_MATERIAL, the touch
 # screen) and ifs.loaded_channels (a slot without filament is empty, its
 # spool details left out as its type and colour are).
-# No "vendor" or "spool_name" key: HelixScreen reads those as its own
-# spellings and would not take an outside edit; Kiln writes the slot's
-# vendor and name under "vendor_name" and "name" (the lane_data names).
+# No "vendor" or "spool_name" key: Kiln writes the slot's vendor and name
+# under "vendor_name" and "name" (the lane_data names).
 #
-# HelixScreen (the touch screen) writes the same records, each time the
-# whole record, with keys of its own ("writer": "helixscreen", spool_id,
-# vendor_name, filament_type, helix_*, its own filament_id). So Kiln merges:
-# it reads the records, changes only its own keys (merge_lane) and writes
-# only the lanes that then differ. Every other key stays, spool_id too.
-# "writer" is never set: HelixScreen won't write a record another program
-# signed, which would stop the screen's own slot edits. A spool detail the
-# slot doesn't have leaves HelixScreen's key as it is; one Kiln wrote and
-# the slot no longer has (cleared, the filament out) is taken out again.
-# A HelixScreen write
-# drops Kiln's keys in turn, so a cheap check (a read; a write only when a
-# Kiln key is missing or wrong) runs a few seconds after each slot change
-# and once a minute.
+# One writer (issue #101; the lane status spec, "One writer per machine",
+# github.com/prestonbrown/lane-status-spec SPEC.md section 5): without AFC,
+# Kiln is the only writer of lane1..lane4 and signs each record with
+# "writer": "kiln". Each write replaces the whole record: any key Kiln
+# doesn't write (HelixScreen's helix_*, FF_NFC's ff_nfc_uid, another
+# writer's "writer", ...) is gone at the next write. The touch screen
+# (HelixScreen from v1.2.0-alpha.5, at plugin API 1.12 or newer) and
+# FF_NFC send their edits through IFS_SET_MATERIAL instead of writing
+# lane_data. Written at each klippy ready (the takeover: every record that
+# isn't exactly Kiln's is rewritten) and when a slot changes; there is no
+# periodic check. scan_time is Kiln's: kept from Kiln's own record (also
+# an unsigned one from a release before signing), "" in a record taken
+# over from another writer.
+# No "lss_version": that names the spec's full profile (lane_name,
+# loaded, null-filled empty lanes, a lane_status object), which Kiln
+# doesn't publish.
 #
 # AFC (AFC-Klipper-Add-On, the afc-kiln plugin) writes lane_data itself,
 # one record per AFC lane (afc-kiln: T0..T3 for the same four slots). So
 # when Klipper has an "AFC" object (its [AFC] section; Klipper names the
 # object as the section is written and loads extras/AFC.py for it only by
-# that spelling, so the check is case-sensitive), Kiln doesn't sync, stops
-# its check and deletes the lane1..lane4 records it wrote alone (own_record:
-# no "writer", only Kiln's keys); a record with HelixScreen's or AFC's keys
-# stays. Checked again at each klippy ready: AFC can come or go with a
-# Klipper restart.
+# that spelling, so the check is case-sensitive), Kiln doesn't sync and
+# deletes the lane1..lane4 records it wrote (own_record: signed "kiln", or
+# an unsigned one with only Kiln's keys from a release before signing); any
+# other record stays. Checked again at each klippy ready: AFC can come or
+# go with a Klipper restart.
 #
 # [kiln_lanes]
 #
@@ -76,21 +81,19 @@ FILAMENT_IDS = {
     "PETG": "PKLNPET", "PETG-CF": "PKLNPGC", "ABS": "PKLNABS",
     "TPU": "PKLNTPU",
 }
-KILN_IDS = frozenset(FILAMENT_IDS.values())
 # Klipper's object for AFC-Klipper-Add-On's [AFC] section
 AFC_OBJECT = "AFC"
-# the keys of a record Kiln wrote alone (merge_lane into no record)
-OWN_KEYS = frozenset(("lane", "material", "color", "nozzle_temp",
+# the signature on Kiln's records (lane status spec: "writer", producer name)
+WRITER = "kiln"
+# the keys of a record Kiln writes (all of them; nothing else is kept)
+OWN_KEYS = frozenset(("writer", "lane", "material", "color", "nozzle_temp",
                       "bed_temp", "filament_id", "spool_id", "vendor_name",
                       "name", "scan_time"))
-# Kiln's content keys that say which filament is in the slot (another
-# writer's bed_temp goes stale when one changes; the spool details don't)
-FILAMENT_KEYS = ("lane", "material", "color", "nozzle_temp", "filament_id",
-                 "slot_filament_id")
-# seconds: re-check after a slot change (HelixScreen writes for the same
-# change land within it), and between the checks otherwise
-RECHECK_DELAY = 5.
-CHECK_PERIOD = 60.
+# a record of a Kiln release before signing (no "writer")
+LEGACY_KEYS = OWN_KEYS - {"writer"}
+# what a record says about the slot (all but writer and scan_time)
+CONTENT_KEYS = ("lane", "material", "color", "nozzle_temp", "bed_temp",
+                "filament_id", "spool_id", "vendor_name", "name")
 
 
 def filament_id(material: Any) -> Optional[str]:
@@ -145,127 +148,91 @@ def slot_content(materials: Dict[str, Any],
     return content
 
 
-def helix_filament_id(rec: Dict[str, Any]) -> bool:
-    """True when the record's filament_id is HelixScreen's: a string id
-    that isn't one of Kiln's, marked with helix_filament_id_source (the
-    linked Spoolman spool's extra.orca_filament_id, "spoolman") or written
-    with a catalog pick (helix_catalog_id: HelixScreen sets no marker then).
-    """
-    fid = rec.get("filament_id")
-    if not isinstance(fid, str) or not fid.strip() or fid in KILN_IDS:
-        return False
-    for marker in ("helix_filament_id_source", "helix_catalog_id"):
-        v = rec.get(marker)
-        if isinstance(v, str) and v:
-            return True
-    return False
-
-
-def merge_lane(old: Optional[Dict[str, Any]], content: Dict[str, Any],
-               changed: bool, now: str,
-               prev: Optional[Dict[str, Any]] = None,
-               untouched: bool = True) -> Dict[str, Any]:
-    """The record Kiln stores: old (another writer's keys kept) with Kiln's
-    keys from content. changed: the slot's content moved since Kiln's last
-    pass (new scan_time). prev: Kiln's content for the lane at its last
-    pass, None at the first (after a Moonraker start). untouched: old is
-    the record as Kiln left it at that pass (nobody wrote it since).
-
-    A spool detail (spool_id, vendor_name, name, filament_id, a positive
-    bed_temp) the slot doesn't have is Kiln's to take out when Kiln wrote
-    it: the value it wrote at the last pass, in a record nobody rewrote
-    since (a HelixScreen write of the same value makes it HelixScreen's).
-    At the first pass, with nothing remembered: all of them in a record
-    without "writer" (only Kiln writes those; HelixScreen signs its own),
-    none in a signed one."""
-    rec = dict(old) if isinstance(old, dict) else {}
-    first = prev is None
-    own_record = first and isinstance(old, dict) and "writer" not in old
-    prev = prev or {}
-
-    def was_kilns(key: str, pkey: Optional[str] = None) -> bool:
-        if own_record:
-            return rec.get(key) is not None
-        p = prev.get(pkey or key)
-        return untouched and p is not None and rec.get(key) == p
-
-    mtype = content["material"]
-    rec["lane"] = content["lane"]
-    rec["material"] = mtype
-    rec["color"] = content["color"]
-    rec["nozzle_temp"] = content["nozzle_temp"]
-    # The slot's spool details (IFS_SET_MATERIAL, 1.12) when it has them;
-    # without, another writer's key stays (HelixScreen's spool link)
+def lane_record(content: Dict[str, Any], scan_time: str) -> Dict[str, Any]:
+    """The whole record Kiln stores for a lane, from its content
+    (slot_content): signed, the slot's spool details, its FILAMENT_ID
+    exactly as set, else Kiln's id for the type, else no filament_id key;
+    vendor_name and name only when set; bed_temp 0 and spool_id None when
+    not set."""
+    rec: Dict[str, Any] = {
+        "writer": WRITER,
+        "lane": content["lane"],
+        "material": content["material"],
+        "color": content["color"],
+        "nozzle_temp": content["nozzle_temp"],
+        "bed_temp": content.get("bed_temp") or 0,
+        "spool_id": content.get("spool_id"),
+    }
     for key in ("vendor_name", "name"):
-        v = content.get(key)
-        if v is not None:
-            rec[key] = v
-        elif was_kilns(key):
-            del rec[key]
-    spool = content.get("spool_id")
-    if spool is not None:
-        rec["spool_id"] = spool
-    elif was_kilns("spool_id"):
-        rec["spool_id"] = None
-    # The slot's bed temperature, else none (0): Kiln's own taken out.
-    # Another writer's (HelixScreen's, for its material) is kept while the
-    # slot holds the same filament: a change of spool details alone
-    # (VENDOR=, ...) leaves it.
-    bed = rec.get("bed_temp")
-    filament_changed = changed and any(
-        prev.get(k) != content.get(k) for k in FILAMENT_KEYS)
-    if content.get("bed_temp") is not None:
-        rec["bed_temp"] = content["bed_temp"]
-    elif isinstance(bed, int) and bed > 0 and was_kilns("bed_temp"):
-        rec["bed_temp"] = 0
-    elif not (mtype and not filament_changed and isinstance(bed, int)
-              and not isinstance(bed, bool) and bed > 0):
-        rec["bed_temp"] = 0
-    # The slot's own FILAMENT_ID, exactly as set, wins. One Kiln wrote and
-    # the slot no longer has is taken out first.
-    # Else a HelixScreen brand id is kept, an empty slot and another
-    # material too: HelixScreen keeps the spool link and its id over both
-    # (it writes it again at its next write), and OrcaSlicer reads a slot
-    # with material "" as empty whatever its filament_id.
-    sfid = content.get("slot_filament_id")
-    if sfid is None and was_kilns("filament_id", "slot_filament_id"):
-        del rec["filament_id"]
-    if sfid is not None:
-        rec["filament_id"] = sfid
-        rec.pop("helix_filament_id_source", None)
-    elif not helix_filament_id(rec):
-        fid = content["filament_id"]
-        if fid is not None:
-            rec["filament_id"] = fid
-            rec.pop("helix_filament_id_source", None)
-        elif isinstance(rec.get("filament_id"), str):
-            # Kiln's id (or an unmarked one) for a type it has none for
-            del rec["filament_id"]
-            rec.pop("helix_filament_id_source", None)
-    rec.setdefault("spool_id", None)
-    if changed:
-        rec["scan_time"] = now
-    elif not isinstance(rec.get("scan_time"), str):
-        rec["scan_time"] = ""
+        if content.get(key) is not None:
+            rec[key] = content[key]
+    fid = content.get("slot_filament_id") or content["filament_id"]
+    if fid is not None:
+        rec["filament_id"] = fid
+    rec["scan_time"] = scan_time
     return rec
 
 
-def merge_lanes(records: Dict[str, Any], content: Dict[str, Dict[str, Any]],
-                prev: Optional[Dict[str, Dict[str, Any]]],
-                now: str, stored: Optional[Dict[str, Any]] = None
-                ) -> Dict[str, Dict[str, Any]]:
-    """The lanes to write: records (as read from the database) merged with
-    content, only those that differ from what's stored. prev is Kiln's
-    content at its last pass (None before the first), stored the records
-    as that pass left them (None: not known, taken as untouched)."""
+def signed(rec: Any) -> bool:
+    """True when rec is signed by Kiln."""
+    return isinstance(rec, dict) and rec.get("writer") == WRITER
+
+
+def kilns(rec: Any) -> bool:
+    """True when rec is Kiln's: signed, or unsigned with only Kiln's keys
+    (written by a Kiln release before signing)."""
+    if signed(rec):
+        return True
+    return (isinstance(rec, dict) and "writer" not in rec
+            and set(rec) <= LEGACY_KEYS)
+
+
+def same_content(a: Any, b: Dict[str, Any]) -> bool:
+    """True when record a says the same about the slot as record b (keys
+    other than Kiln's not counted)."""
+    return isinstance(a, dict) and all(
+        a.get(k) == b.get(k) and (k in a) == (k in b) for k in CONTENT_KEYS)
+
+
+def build_record(old: Any, content: Dict[str, Any], changed: bool, now: str,
+                 last: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The record Kiln stores in place of old. changed: the slot's content
+    moved since Kiln's last pass (scan_time now). last: the record Kiln
+    wrote or kept for the lane at its last pass, None at the first (after
+    a Moonraker start), where scan_time comes from old when it is Kiln's
+    (kilns; now when the slot changed meanwhile) and is "" in a record
+    taken over from another writer."""
+    rec = lane_record(content, "")
+    if changed:
+        rec["scan_time"] = now
+    elif last is not None:
+        scan = last.get("scan_time")
+        rec["scan_time"] = scan if isinstance(scan, str) else ""
+    elif kilns(old):
+        scan = old.get("scan_time")
+        if not same_content(old, rec):
+            rec["scan_time"] = now
+        elif isinstance(scan, str):
+            rec["scan_time"] = scan
+    return rec
+
+
+def build_records(records: Dict[str, Any],
+                  content: Dict[str, Dict[str, Any]],
+                  prev: Optional[Dict[str, Dict[str, Any]]], now: str,
+                  last: Optional[Dict[str, Any]] = None
+                  ) -> Dict[str, Dict[str, Any]]:
+    """The lanes to write: Kiln's record for each lane where the stored one
+    (records, as read from the database) differs from it, in any key. prev
+    is Kiln's content at its last pass (None before the first), last the
+    records that pass left."""
     out = {}
     for key, c in content.items():
         old = records.get(key)
         changed = prev is not None and prev.get(key) != c
-        untouched = stored is None or stored.get(key) == old
-        rec = merge_lane(old, c, changed, now,
-                         prev.get(key) if prev is not None else None,
-                         untouched)
+        rec = build_record(old, c, changed, now,
+                           (last or {}).get(key) if prev is not None
+                           else None)
         if rec != old:
             out[key] = rec
     return out
@@ -279,15 +246,15 @@ def has_afc(objects: Any) -> bool:
 
 
 def own_record(key: str, rec: Any) -> bool:
-    """True when rec, stored under key, is a record Kiln wrote alone: no
-    "writer" (HelixScreen signs its records), only Kiln's keys (none of
-    HelixScreen's or AFC's, such as AFC's "td" and "extruder_index" under
-    an AFC lane named lane1) and Kiln's tool for that key."""
-    if key not in KEYS or not isinstance(rec, dict) or "writer" in rec:
+    """True when rec, stored under key, is Kiln's: signed "kiln", or
+    unsigned with only Kiln's keys (a release before signing; not AFC's,
+    which has "td" and "extruder_index" under an AFC lane named lane1),
+    with Kiln's tool for that key."""
+    if key not in KEYS or not isinstance(rec, dict):
         return False
-    if not set(rec) <= OWN_KEYS:
+    if rec.get("lane") != str(KEYS.index(key)):
         return False
-    return rec.get("lane") == str(KEYS.index(key))
+    return kilns(rec)
 
 
 def build_lanes(materials: Dict[str, Any], ifs: Dict[str, Any],
@@ -295,9 +262,8 @@ def build_lanes(materials: Dict[str, Any], ifs: Dict[str, Any],
                 now: str = "") -> Dict[str, Dict[str, Any]]:
     """The four records Kiln writes into an empty namespace."""
     content = slot_content(materials, ifs)
-    return {key: merge_lane(None, c, prev is not None
-                            and prev.get(key) != c, now,
-                            prev.get(key) if prev is not None else None)
+    return {key: build_record(None, c, prev is not None
+                              and prev.get(key) != c, now)
             for key, c in content.items()}
 
 
@@ -308,14 +274,12 @@ class KilnLanes:
         self.materials: Dict[str, Any] = {}
         self.ifs: Dict[str, Any] = {}
         # Kiln's content at the last pass, None before the first; the
-        # records as that pass left them
+        # records Kiln wrote or kept at that pass
         self.content: Optional[Dict[str, Dict[str, Any]]] = None
         self.stored: Optional[Dict[str, Any]] = None
         # Klipper has AFC (at the last klippy ready): lane_data is AFC's
         self.afc = False
         self.lock = asyncio.Lock()
-        self.timer = self.server.get_event_loop().register_timer(
-            self._on_timer)
         self.server.register_event_handler(
             "server:klippy_ready", self._on_ready)
 
@@ -327,7 +291,6 @@ class KilnLanes:
                          "taken as without AFC")
         self.afc = has_afc(objects)
         if self.afc:
-            self.timer.stop()
             self.materials = {}
             self.ifs = {}
             self.content = None
@@ -347,8 +310,8 @@ class KilnLanes:
             return
         self.materials = status.get("ifs_materials") or {}
         self.ifs = status.get("ifs") or {}
+        # the takeover: every lane rewritten that isn't Kiln's record
         await self._sync()
-        self.timer.start(CHECK_PERIOD)
 
     async def _on_status(self, status: Dict[str, Any],
                          eventtime: float) -> None:
@@ -366,21 +329,10 @@ class KilnLanes:
         if slot_content(self.materials, self.ifs) == self.content:
             return
         await self._sync()
-        # HelixScreen writes for the same change after Kiln: check again
-        self.timer.stop()
-        self.timer.start(RECHECK_DELAY)
-
-    async def _on_timer(self, eventtime: float) -> float:
-        if self.afc:
-            self.timer.stop()
-            return eventtime
-        if self.materials:
-            await self._sync()
-        return eventtime + CHECK_PERIOD
 
     async def _sync(self) -> None:
-        """Read the records, merge Kiln's keys in, write the lanes that
-        differ (none: no write). Nothing with AFC."""
+        """Read the records, write Kiln's whole record for each lane where
+        the stored one differs (none: no write). Nothing with AFC."""
         async with self.lock:
             # checked under the lock: a pass waiting on _remove_own's
             if self.afc:
@@ -393,8 +345,8 @@ class KilnLanes:
                 return
             now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             records = records or {}
-            lanes = merge_lanes(records, content, self.content, now,
-                                self.stored)
+            lanes = build_records(records, content, self.content, now,
+                                  self.stored)
             if lanes:
                 try:
                     await self.db.insert_batch(NAMESPACE, lanes)
@@ -407,7 +359,7 @@ class KilnLanes:
                            for k in KEYS}
 
     async def _remove_own(self) -> None:
-        """Delete the lane1..lane4 records Kiln wrote alone (own_record),
+        """Delete the lane1..lane4 records Kiln wrote (own_record),
         so AFC's are the only ones; any other record stays."""
         async with self.lock:
             try:

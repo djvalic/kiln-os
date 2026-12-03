@@ -14,33 +14,34 @@ row to the wizard. The wizard's welcome text cycles through the two.
 A saved code the list lacks reads as English (index 0), and the locale
 of a saved one follows it; patch 0104 also saves it as English at start.
 ---
- src/system/system_settings_manager.cpp       | 20 ++---
- src/ui/wizard/ui_wizard_language_chooser.cpp |  9 +--
- ui_xml/wizard_language_chooser.xml           | 84 +-------------------
- 3 files changed, 9 insertions(+), 104 deletions(-)
+ src/settings/system_settings_manager.cpp     | 21 ++---
+ src/ui/wizard/ui_wizard_language_chooser.cpp | 10 +--
+ ui_xml/wizard_language_chooser.xml           | 94 +-------------------
+ 3 files changed, 9 insertions(+), 116 deletions(-)
 
-diff --git a/src/system/system_settings_manager.cpp b/src/system/system_settings_manager.cpp
-index bc557c1ff7..e14ffebe25 100644
---- a/src/system/system_settings_manager.cpp
-+++ b/src/system/system_settings_manager.cpp
-@@ -47,20 +47,12 @@ static int spdlog_level_to_index(spdlog::level::level_enum level) {
+diff --git a/src/settings/system_settings_manager.cpp b/src/settings/system_settings_manager.cpp
+index 7ed6d3f162..02de042528 100644
+--- a/src/settings/system_settings_manager.cpp
++++ b/src/settings/system_settings_manager.cpp
+@@ -48,21 +48,12 @@ static int spdlog_level_to_index(spdlog::level::level_enum level) {
  }
  
  // Language options - codes and display names
--// Order: en, en-GB, de, fr, es, ru, pt, it, zh, ja (indices 0-9). A regional
+-// Order: en, en-GB, de, fr, es, ru, pt, it, pl, zh, ja (indices 0-10). A regional
 -// variant sits right after its base language and is named in it ("English (UK)").
 -// The CJK pair comes last so a build without CJK fonts (HELIX_HAS_CJK=0, the
 -// ESP32 firmware) drops it by shortening the list, and every other index keeps
 -// its meaning. A saved zh/ja there reads as English. Settings store the code, so
 -// an index is never persisted.
--static const char* kLanguageCodes[] = {"en", "en-GB", "de", "fr", "es",
--                                       "ru", "pt",    "it", "zh", "ja"};
--static const int kLanguageCount = HELIX_HAS_CJK ? 10 : 8;
+-static const char* kLanguageCodes[] = {"en", "en-GB", "de", "fr", "es", "ru",
+-                                       "pt", "it",    "pl", "zh", "ja"};
+-static const int kLanguageCount = HELIX_HAS_CJK ? 11 : 9;
 -static const char* kLanguageOptionsText =
 -    HELIX_HAS_CJK
 -        ? "English\nEnglish (UK)\nDeutsch\nFrançais\nEspañol\nРусский\nPortuguês\nItaliano"
--          "\n中文\n日本語"
--        : "English\nEnglish (UK)\nDeutsch\nFrançais\nEspañol\nРусский\nPortuguês\nItaliano";
+-          "\nPolski\n中文\n日本語"
+-        : "English\nEnglish (UK)\nDeutsch\nFrançais\nEspañol\nРусский\nPortuguês\nItaliano"
+-          "\nPolski";
 +// Order: en, ru. Kiln OS ships only these two packs (image space); the other
 +// languages' translations/*.yml stay in the source. A saved code not in this
 +// list reads as English. Settings store the code, so an index is never persisted.
@@ -51,10 +52,10 @@ index bc557c1ff7..e14ffebe25 100644
  using settings::Scope;
  // Row order is SystemSettingsManager::Key.
 diff --git a/src/ui/wizard/ui_wizard_language_chooser.cpp b/src/ui/wizard/ui_wizard_language_chooser.cpp
-index 10590bf959..c728810f85 100644
+index 44c70c4312..0431c7a3b4 100644
 --- a/src/ui/wizard/ui_wizard_language_chooser.cpp
 +++ b/src/ui/wizard/ui_wizard_language_chooser.cpp
-@@ -35,16 +35,9 @@ extern helix::Subject connection_test_passed;
+@@ -35,17 +35,9 @@ extern helix::Subject connection_test_passed;
  // Welcome text in each supported language (cycles during animation)
  static const char* kWelcomeTranslations[] = {
      "Welcome!",          // en
@@ -64,19 +65,20 @@ index 10590bf959..c728810f85 100644
      "Добро пожаловать!", // ru
 -    "Bem-vindo!",        // pt
 -    "Benvenuto!",        // it
+-    "Witamy!",           // pl
 -    "欢迎！",            // zh
 -    "ようこそ！",        // ja
  };
--static constexpr int kWelcomeCount = 9;
+-static constexpr int kWelcomeCount = 10;
 +static constexpr int kWelcomeCount = 2;
  
  // Timer period for cycling welcome text
  static constexpr uint32_t kWelcomeCycleMs = 2500;
 diff --git a/ui_xml/wizard_language_chooser.xml b/ui_xml/wizard_language_chooser.xml
-index 380b35c395..38aa78ba33 100644
+index beb772b11d..38aa78ba33 100644
 --- a/ui_xml/wizard_language_chooser.xml
 +++ b/ui_xml/wizard_language_chooser.xml
-@@ -39,94 +39,14 @@
+@@ -39,104 +39,14 @@
            <event_cb trigger="clicked" callback="on_language_selected" user_data="0"/>
          </lv_button>
  
@@ -151,24 +153,34 @@ index 380b35c395..38aa78ba33 100644
 -          <event_cb trigger="clicked" callback="on_language_selected" user_data="7"/>
 -        </lv_button>
 -
--        <lv_button name="lang_item_zh"
+-        <lv_button name="lang_item_pl"
 -                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
 -                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
 -          <style name="styles.picker_row_base"/>
 -          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="8"/>
+-          <lv_image src="flag_pl"/>
+-          <text_body text="Polski" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="8"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_zh"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="9"/>
 -          <lv_image src="flag_zh"/>
 -          <text_body text="中文" flex_grow="1"/>
--          <event_cb trigger="clicked" callback="on_language_selected" user_data="8"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="9"/>
 -        </lv_button>
 -
 -        <lv_button name="lang_item_ja"
 -                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
 -                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
 -          <style name="styles.picker_row_base"/>
--          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="9"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="10"/>
 -          <lv_image src="flag_ja"/>
 -          <text_body text="日本語" flex_grow="1"/>
--          <event_cb trigger="clicked" callback="on_language_selected" user_data="9"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="10"/>
 +          <event_cb trigger="clicked" callback="on_language_selected" user_data="1"/>
          </lv_button>
  

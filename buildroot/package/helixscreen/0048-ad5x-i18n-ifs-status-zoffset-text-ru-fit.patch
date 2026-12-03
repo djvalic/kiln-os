@@ -14,10 +14,10 @@ Content-Transfer-Encoding: 8bit
 - Russian: "Сохр. и рестарт"; the vibration and Z offset wizard titles
   shortened to fit; "Смена филамента".
 ---
- src/ui/wizard/ui_wizard_ad5x_setup.cpp | 2 +-
- translations/en.yml                    | 3 ++-
- translations/ru.yml                    | 9 +++++----
- 3 files changed, 8 insertions(+), 6 deletions(-)
+ src/ui/wizard/ui_wizard_ad5x_setup.cpp |  2 +-
+ translations/en.yml                    |  3 ++-
+ translations/ru.yml                    | 12 ++++++------
+ 3 files changed, 9 insertions(+), 8 deletions(-)
 
 diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
 index 27b1d98fc1..78c4371a06 100644
@@ -33,10 +33,10 @@ index 27b1d98fc1..78c4371a06 100644
      {StepId::Ad5xSoak, "soak", "wizard_ad5x_soak",
       "Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 \xC2\xB0"
 diff --git a/translations/en.yml b/translations/en.yml
-index 2c3532af5b..6b80a9e341 100644
+index 481ba3fcc9..aa82524777 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6517,6 +6517,7 @@ translations:
+@@ -6852,6 +6852,7 @@ translations:
    'Calibration stopped. Heaters off, nothing saved.': 'Calibration stopped. Heaters off, nothing saved.'
    'Can''t calibrate now': 'Can''t calibrate now'
    'Change the nozzle size to {}?': 'Change the nozzle size to {}?'
@@ -44,7 +44,7 @@ index 2c3532af5b..6b80a9e341 100644
    'Changing the nozzle size... Klipper will restart.': 'Changing the nozzle size... Klipper will restart.'
    'Check that every part of the printer answers': 'Check that every part of the printer answers'
    'Check the nozzle is over the trash bin': 'Check the nozzle is over the trash bin'
-@@ -6616,7 +6617,7 @@ translations:
+@@ -6951,7 +6952,7 @@ translations:
    'PRINTER SOUNDS': 'PRINTER SOUNDS'
    'Printer Sounds': 'Printer Sounds'
    'Printer Volume': 'Printer Volume'
@@ -54,27 +54,19 @@ index 2c3532af5b..6b80a9e341 100644
    'Purge box': 'Purge box'
    'Remove {}?': 'Remove {}?'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 90a88265a8..a761683c35 100644
+index 0e0bf3e19d..c82ffadfba 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -4377,7 +4377,7 @@ translations:
-   Samples Tolerance: Допуск образцов
-   Saturation: Насыщенность
-   Save: Сохранить
--  Save & Restart: Сохранить
-+  Save & Restart: 'Сохр. и рестарт'
-   Save As New: Сохранить как новый
-   Save Autotuned Rotation: "Сохранять автоподбор вращения"
-   Save Hardware: Сохранить оборудование
-@@ -6695,6 +6695,7 @@ translations:
-   'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
-   'Can''t calibrate now': 'Сейчас калибровка невозможна'
-   'Change the nozzle size to {}?': 'Изменить размер сопла на {}?'
+@@ -1005,7 +1005,7 @@ translations:
+   Changes apply immediately. Adjust during print for tuning.: Изменения применяются немедленно. Корректируйте во время печати.
+   Changes are temporary and reset on printer reboot: Изменения временные и сбрасываются при перезагрузке принтера
+   Changes printer.cfg and restarts Klipper first: Сначала изменяет printer.cfg и перезапускает Klipper
+-  Changing filament: "Смена филамента"
 +  'Changing filament': 'Смена филамента'
-   'Changing the nozzle size... Klipper will restart.': 'Смена размера сопла... Klipper перезапустится.'
-   'Check that every part of the printer answers': 'Проверка, что все узлы принтера отвечают'
-   'Check the nozzle is over the trash bin': 'Проверьте, что сопло над лотком для отходов'
-@@ -6789,12 +6790,12 @@ translations:
+   Check AFC configuration: 'Проверьте конфигурацию AFC'
+   Check Again: Проверить снова
+   Check Klipper console for details: Подробности смотрите в консоли Klipper
+@@ -2675,12 +2675,12 @@ translations:
    'Printer Setup: Save': 'Настройка принтера: сохранение'
    'Printer Setup: Self-Check': 'Настройка принтера: самопроверка'
    'Printer Setup: Summary': 'Настройка принтера: итоги'
@@ -90,3 +82,21 @@ index 90a88265a8..a761683c35 100644
    'Purge Box': 'Лоток для отходов'
    'Purge box': 'Лоток для отходов'
    'Remove {}?': 'Удалить {}?'
+@@ -4739,7 +4739,7 @@ translations:
+   Samples Tolerance: Допуск образцов
+   Saturation: Насыщенность
+   Save: Сохранить
+-  Save & Restart: Сохранить
++  Save & Restart: 'Сохр. и рестарт'
+   Save As New: Сохранить как новый
+   Save Autotuned Rotation: "Сохранять автоподбор вращения"
+   Save Hardware: Сохранить оборудование
+@@ -6648,7 +6648,7 @@ translations:
+   Z is at its limit ({}mm): Z на пределе ({}mm)
+   Z jog feedrate: Скорость перемещения по оси Z
+   Z motor calibration failed: Не удалась калибровка двигателя Z
+-  'Z offset': 'Смещение по Z'
++  Z offset: 'Смещение Z'
+   Z offset by material: "Z-Offset по материалу"
+   "Z offset found": "Смещение Z найдено"
+   Z offset not set: 'Смещение Z не задано'

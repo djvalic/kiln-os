@@ -55,14 +55,16 @@ checklist unchanged; the rows the screen draws.
  include/preprint_checklist.h                  |  26 +-
  include/print_start_collector.h               |  10 +
  include/print_start_profile.h                 |  40 +
- src/print/preprint_checklist.cpp              |  64 +-
+ src/print/preprint_checklist.cpp              |  62 +-
  src/print/print_start_collector.cpp           |  59 +-
  src/print/print_start_profile.cpp             |  80 ++
  src/ui/print/ui_print_status_tiles.cpp        |  17 +-
- tests/unit/test_kiln_print_start_ad5x.cpp     | 763 ++++++++++++++++++
+ tests/unit/test_kiln_print_start_ad5x.cpp     | 764 ++++++++++++++++++
  tests/unit/test_print_status_redesign.cpp     |  45 ++
  .../components/print_status_job_checklist.xml |  15 +-
- 12 files changed, 1126 insertions(+), 25 deletions(-)
+ 12 files changed, 1126 insertions(+), 24 deletions(-)
+ create mode 100644 assets/config/print_start_profiles/ad5x.json
+ create mode 100644 tests/unit/test_kiln_print_start_ad5x.cpp
 
 diff --git a/assets/config/print_start_profiles/ad5x.json b/assets/config/print_start_profiles/ad5x.json
 new file mode 100644
@@ -101,7 +103,7 @@ index 0000000000..26d1144624
 +  }
 +}
 diff --git a/assets/config/printer_database.json b/assets/config/printer_database.json
-index bfb664d555..8a9261e3b2 100644
+index a4445a88aa..12d125fdd9 100644
 --- a/assets/config/printer_database.json
 +++ b/assets/config/printer_database.json
 @@ -639,6 +639,8 @@
@@ -114,7 +116,7 @@ index bfb664d555..8a9261e3b2 100644
          {
            "type": "object_exists",
 diff --git a/include/preprint_checklist.h b/include/preprint_checklist.h
-index b843979a76..48878d9153 100644
+index 8d6ff72c39..58ae6a2f04 100644
 --- a/include/preprint_checklist.h
 +++ b/include/preprint_checklist.h
 @@ -9,6 +9,7 @@
@@ -158,9 +160,9 @@ index b843979a76..48878d9153 100644
  };
  
  /// Rows the XML declares; the list never grows past this.
-@@ -40,8 +60,10 @@ inline constexpr size_t kPreprintChecklistMaxRows = 8;
- 
- /// The rows, oldest first. IDLE, INITIALIZING and COMPLETE never appear.
+@@ -42,8 +62,10 @@ inline constexpr size_t kPreprintChecklistMaxRows = 8;
+ /// An expected step ahead of the current one in expected_order that never
+ /// showed is dropped.
  /// Upcoming rows come only from expected_order: with it empty, the list is the
 -/// done rows and the current one. Past kPreprintChecklistMaxRows, the oldest
 -/// done rows drop first; the current row never drops.
@@ -172,7 +174,7 @@ index b843979a76..48878d9153 100644
  build_preprint_checklist(const PreprintChecklistInput& in);
  
 diff --git a/include/print_start_collector.h b/include/print_start_collector.h
-index 07e0bba03e..32dc9a20e0 100644
+index 4e573654d9..f1dded8b6c 100644
 --- a/include/print_start_collector.h
 +++ b/include/print_start_collector.h
 @@ -388,6 +388,11 @@ class PrintStartCollector : public std::enable_shared_from_this<PrintStartCollec
@@ -187,7 +189,7 @@ index 07e0bba03e..32dc9a20e0 100644
       */
      [[nodiscard]] helix::PreprintChecklistInput checklist_input() const;
  
-@@ -970,6 +975,11 @@ class PrintStartCollector : public std::enable_shared_from_this<PrintStartCollec
+@@ -974,6 +979,11 @@ class PrintStartCollector : public std::enable_shared_from_this<PrintStartCollec
      /// is appended. Guarded by state_mutex_.
      std::string current_message_;
  
@@ -286,7 +288,7 @@ index 8d6dd5597f..3842b639da 100644
       * @brief Run the compiled-pattern matching loop over one pattern list
       */
 diff --git a/src/print/preprint_checklist.cpp b/src/print/preprint_checklist.cpp
-index 06c74d7925..d495f669d0 100644
+index f0520fc69c..e571a69506 100644
 --- a/src/print/preprint_checklist.cpp
 +++ b/src/print/preprint_checklist.cpp
 @@ -23,6 +23,44 @@ bool contains(const std::vector<PreprintStepRow>& rows, PrintStartPhase p) {
@@ -334,7 +336,7 @@ index 06c74d7925..d495f669d0 100644
  } // namespace
  
  std::vector<PreprintStepRow> build_preprint_checklist(const PreprintChecklistInput& in) {
-@@ -31,20 +69,36 @@ std::vector<PreprintStepRow> build_preprint_checklist(const PreprintChecklistInp
+@@ -31,14 +69,25 @@ std::vector<PreprintStepRow> build_preprint_checklist(const PreprintChecklistInp
      for (PrintStartPhase p : in.done_in_order) {
          if (!is_listed_phase(p) || contains(rows, p))
              continue;
@@ -362,10 +364,15 @@ index 06c74d7925..d495f669d0 100644
 +                        in.current_text});
      }
  
--    for (PrintStartPhase p : in.expected_order) {
+     // Expected steps ahead of the current one that never showed are dropped,
+@@ -48,11 +97,16 @@ std::vector<PreprintStepRow> build_preprint_checklist(const PreprintChecklistInp
+         std::find(in.expected_order.begin(), in.expected_order.end(), in.current);
+     const auto upcoming_from =
+         current_it == in.expected_order.end() ? in.expected_order.begin() : current_it;
 +    const int reached = in.expected_is_sequence ? reached_index(in) : -1;
-+    for (size_t i = 0; i < in.expected_order.size(); ++i) {
-+        const PrintStartPhase p = in.expected_order[i];
+     for (auto it = upcoming_from; it != in.expected_order.end(); ++it) {
++        const auto i = static_cast<size_t>(it - in.expected_order.begin());
+         const PrintStartPhase p = *it;
          if (!is_listed_phase(p) || contains(rows, p))
              continue;
 -        rows.push_back({p, PreprintStepStatus::Upcoming, lookup_seconds(in.predicted_seconds, p)});
@@ -377,7 +384,7 @@ index 06c74d7925..d495f669d0 100644
  
      // Drop the oldest done rows first; the current row and upcoming rows stay.
 diff --git a/src/print/print_start_collector.cpp b/src/print/print_start_collector.cpp
-index 6744a21ef3..cb852dd16d 100644
+index d9a4f6ca5f..c5cb96872f 100644
 --- a/src/print/print_start_collector.cpp
 +++ b/src/print/print_start_collector.cpp
 @@ -506,6 +506,7 @@ void PrintStartCollector::reset_run_locked() {
@@ -401,7 +408,7 @@ index 6744a21ef3..cb852dd16d 100644
      auto& motion = state_.motion_state();
      const double x =
          helix::units::from_centimm(lv_subject_get_int(motion.get_position_x_subject()));
-@@ -943,8 +950,14 @@ void PrintStartCollector::check_fallback_completion() {
+@@ -952,8 +959,14 @@ void PrintStartCollector::check_fallback_completion() {
      // relabel a firmware's ordered non-heating phase (e.g. Snapmaker U1
      // PRINT_BED_DETECTING) as a heating phase. A heater wait's own label is
      // resolved by the wait block below instead.
@@ -418,7 +425,7 @@ index 6744a21ef3..cb852dd16d 100644
          PrintStartPhase resolved = bed_heating      ? PrintStartPhase::HEATING_BED
                                     : nozzle_heating ? PrintStartPhase::HEATING_NOZZLE
                                                      : current;
-@@ -979,7 +992,7 @@ void PrintStartCollector::check_fallback_completion() {
+@@ -988,7 +1001,7 @@ void PrintStartCollector::check_fallback_completion() {
      // What this tick read the wait as holding on; the chamber-wait flag
      // follows it, so the flag drops the tick the chamber stops being why.
      PrintStartPhase tick_waited_on = PrintStartPhase::IDLE;
@@ -427,7 +434,7 @@ index 6744a21ef3..cb852dd16d 100644
          bool waiting;
          bool nozzle_short;
          bool bed_short;
-@@ -1521,6 +1534,11 @@ bool PrintStartCollector::handle_probe_line(const std::string& line) {
+@@ -1530,6 +1543,11 @@ bool PrintStartCollector::handle_probe_line(const std::string& line) {
          if (in_leveling) {
              return false;
          }
@@ -439,7 +446,7 @@ index 6744a21ef3..cb852dd16d 100644
          // A probe line before BED_MESH is buffered before entering the phase.
          // Some printers (e.g. AD5M Klipper mod) emit 1-2 PROBE commands for
          // nozzle wipe before mesh calibration. Require kMeshProbeEntryThreshold
-@@ -1804,6 +1822,15 @@ void PrintStartCollector::apply_profile_match(const PrintStartProfile::MatchResu
+@@ -1813,6 +1831,15 @@ void PrintStartCollector::apply_profile_match(const PrintStartProfile::MatchResu
          }
          spdlog::debug("[PrintStartCollector] Detected phase: {}", static_cast<int>(match.phase));
      }
@@ -455,7 +462,7 @@ index 6744a21ef3..cb852dd16d 100644
  }
  
  bool PrintStartCollector::absorbed_by_owning_step(PrintStartPhase phase) {
-@@ -3126,6 +3153,7 @@ void PrintStartCollector::enter_phase_locked(PrintStartPhase phase) {
+@@ -3137,6 +3164,7 @@ void PrintStartCollector::enter_phase_locked(PrintStartPhase phase) {
          const auto now = helix::sim::SimulatedClock::now();
          phase_time_spent_[static_cast<int>(current_phase_)] += now - phase_since_;
          phase_since_ = now;
@@ -463,7 +470,7 @@ index 6744a21ef3..cb852dd16d 100644
      }
      current_phase_ = phase;
  }
-@@ -3156,13 +3184,38 @@ helix::PreprintChecklistInput PrintStartCollector::checklist_input() const {
+@@ -3167,13 +3195,38 @@ helix::PreprintChecklistInput PrintStartCollector::checklist_input() const {
      }
      in.current = current_phase_;
      in.current_elapsed_seconds = static_cast<int>(phase_seconds_locked(current_phase_).count());
@@ -501,12 +508,12 @@ index 6744a21ef3..cb852dd16d 100644
 +    in.current_text = step_text_;
      in.predicted_seconds = predictor_.predicted_phases();
      helix::apply_declared_to_checklist(declared_, in.expected_order, in.predicted_seconds);
-     return in;
+     // The mesh under way times itself: its row counts down what the probes
 diff --git a/src/print/print_start_profile.cpp b/src/print/print_start_profile.cpp
-index cc6a70bb64..8132bb7c0f 100644
+index a45a0ddcc7..aaf97e2df6 100644
 --- a/src/print/print_start_profile.cpp
 +++ b/src/print/print_start_profile.cpp
-@@ -252,6 +252,11 @@ bool PrintStartProfile::match_pattern_list(const std::vector<ResponsePattern>& p
+@@ -254,6 +254,11 @@ bool PrintStartProfile::match_pattern_list(const std::vector<ResponsePattern>& p
              result.counts_probes = rp.counts_probes;
              result.reported_percent = -1;
              result.owns = rp.owns;
@@ -518,7 +525,7 @@ index cc6a70bb64..8132bb7c0f 100644
              if (rp.progress_group > 0 && static_cast<size_t>(rp.progress_group) < match.size()) {
                  if (auto value = helix::text_io::parse_double(match[rp.progress_group].view)) {
                      result.reported_percent = percent_from_report(*value);
-@@ -374,6 +379,16 @@ bool PrintStartProfile::parse_json(const json& j, const std::string& source_path
+@@ -376,6 +381,16 @@ bool PrintStartProfile::parse_json(const json& j, const std::string& source_path
      position_signals_ =
          json_util::read_field<bool>(j, "position_signals").value_or(position_signals_);
  
@@ -535,7 +542,7 @@ index cc6a70bb64..8132bb7c0f 100644
      // Progress mode (optional, defaults to weighted)
      if (auto progress_mode = json_util::read_field<std::string>(j, "progress_mode")) {
          std::string mode_str = helix::text_io::to_upper(*progress_mode);
-@@ -637,6 +652,19 @@ void PrintStartProfile::parse_pattern_array(const nlohmann::json& array,
+@@ -639,6 +654,19 @@ void PrintStartProfile::parse_pattern_array(const nlohmann::json& array,
              }
          }
  
@@ -555,7 +562,7 @@ index cc6a70bb64..8132bb7c0f 100644
          // Phases the step this text begins emits signals for (optional)
          if (const json* owns_json = json_util::find_member(rp_json, "owns")) {
              const auto& owns = *owns_json;
-@@ -835,6 +863,58 @@ void PrintStartProfile::parse_status_signals(const json& array, const std::strin
+@@ -837,6 +865,58 @@ void PrintStartProfile::parse_status_signals(const json& array, const std::strin
      }
  }
  
@@ -615,10 +622,10 @@ index cc6a70bb64..8132bb7c0f 100644
      // Profiles are hand-written JSON, so the spelling is case-folded before the
      // canonical lookup; the lookup itself is exact.
 diff --git a/src/ui/print/ui_print_status_tiles.cpp b/src/ui/print/ui_print_status_tiles.cpp
-index 51fd1bc121..65b4732901 100644
+index 208ea2e8a0..aaea4f82a3 100644
 --- a/src/ui/print/ui_print_status_tiles.cpp
 +++ b/src/ui/print/ui_print_status_tiles.cpp
-@@ -108,6 +108,18 @@ const char* fan_chip_label(PrintStatusChip c) {
+@@ -122,6 +122,18 @@ const char* fan_chip_label(PrintStatusChip c) {
      return lv_tr(fan_role_label(role, FanLabelLength::Chip));
  }
  
@@ -637,7 +644,7 @@ index 51fd1bc121..65b4732901 100644
  std::string step_time(const PreprintStepRow& row) {
      if (row.seconds < 0) {
          return {};
-@@ -971,8 +983,7 @@ void PrintStatusTiles::refresh_checklist() {
+@@ -1049,8 +1061,7 @@ void PrintStatusTiles::refresh_checklist() {
      for (size_t i = 0; i < kPreprintChecklistMaxRows; ++i) {
          StepSubjects& s = steps_[i];
          if (i < count) {
@@ -647,7 +654,7 @@ index 51fd1bc121..65b4732901 100644
              set_string(&s.time, s.time_buf, sizeof(s.time_buf), step_time(rows[i]));
              set_int(&s.status, static_cast<int>(rows[i].status));
          } else {
-@@ -988,7 +999,7 @@ void PrintStatusTiles::refresh_checklist() {
+@@ -1066,7 +1077,7 @@ void PrintStatusTiles::refresh_checklist() {
      if (pos.index > 0) {
          position = fmt::format(lv_tr("Step {} of {}"), pos.index, pos.count);
          const PreprintStepRow& current = rows[static_cast<size_t>(pos.index - 1)];
@@ -658,10 +665,10 @@ index 51fd1bc121..65b4732901 100644
      set_string(&step_position_text_, step_position_buf_, sizeof(step_position_buf_), position);
 diff --git a/tests/unit/test_kiln_print_start_ad5x.cpp b/tests/unit/test_kiln_print_start_ad5x.cpp
 new file mode 100644
-index 0000000000..e942f34b66
+index 0000000000..72d3323163
 --- /dev/null
 +++ b/tests/unit/test_kiln_print_start_ad5x.cpp
-@@ -0,0 +1,763 @@
+@@ -0,0 +1,764 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +// Kiln OS (AD5X): the print start steps on the PRINT STATUS screen, from the
@@ -965,12 +972,13 @@ index 0000000000..e942f34b66
 +    CHECK(describe(rows) == Rows{"+Homing 0", "+Heating bed 0", "-Heat soak", "-Cleaning nozzle",
 +                                 "-Bed mesh", "-Heating nozzle", "-Purge"});
 +
-+    // Upstream: every expected step not shown yet is upcoming.
++    // Upstream (1.2.0-alpha.5): an expected step ahead of the current one that
++    // never showed is dropped too, without the sequence rule.
 +    in.expected_is_sequence = false;
 +    in.current = P::CLEANING;
 +    rows = build_preprint_checklist(in);
-+    CHECK(describe(rows) == Rows{"+Homing 0", "+Heating bed 0", ">Cleaning nozzle", "-Heat soak",
-+                                 "-Bed mesh", "-Heating nozzle", "-Purge"});
++    CHECK(describe(rows) == Rows{"+Homing 0", "+Heating bed 0", ">Cleaning nozzle", "-Bed mesh",
++                                 "-Heating nozzle", "-Purge"});
 +}
 +
 +TEST_CASE("kiln ad5x checklist: an overrun shows no time, upstream shows 0",
@@ -1426,7 +1434,7 @@ index 0000000000..e942f34b66
 +    CHECK(in.expected_order == std::vector<P>{P::HOMING, P::PURGING, P::CLEANING, P::BED_MESH});
 +}
 diff --git a/tests/unit/test_print_status_redesign.cpp b/tests/unit/test_print_status_redesign.cpp
-index 182f158a31..9fbbd1fc68 100644
+index 06647e5702..2526fa5701 100644
 --- a/tests/unit/test_print_status_redesign.cpp
 +++ b/tests/unit/test_print_status_redesign.cpp
 @@ -320,6 +320,51 @@ TEST_CASE_METHOD(Landscape800, "every locale's step names reach the checklist wh

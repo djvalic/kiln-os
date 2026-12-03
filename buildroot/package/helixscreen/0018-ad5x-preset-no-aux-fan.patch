@@ -4,7 +4,7 @@
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/assets/config/presets/ad5x.json b/assets/config/presets/ad5x.json
-index bfd4baf6f5..d9a0d7df7f 100644
+index 0b445f8a5c..2bd9b99d28 100644
 --- a/assets/config/presets/ad5x.json
 +++ b/assets/config/presets/ad5x.json
 @@ -24,7 +24,7 @@

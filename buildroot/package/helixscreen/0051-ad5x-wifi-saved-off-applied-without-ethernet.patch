@@ -25,10 +25,10 @@ Upstream: not applicable (AD5X OS specific)
  4 files changed, 103 insertions(+), 2 deletions(-)
 
 diff --git a/include/wifi_manager.h b/include/wifi_manager.h
-index 492ac1a05b..6102a76f1b 100644
+index e35240ae43..7036f4dbff 100644
 --- a/include/wifi_manager.h
 +++ b/include/wifi_manager.h
-@@ -856,6 +856,12 @@ class WiFiManager {
+@@ -902,6 +902,12 @@ class WiFiManager {
      // only network path is that radio). Defaults to "/sys"; tests point it at
      // a fixture tree via WiFiManagerTestAccess.
      static std::string sys_root_;
@@ -42,10 +42,10 @@ index 492ac1a05b..6102a76f1b 100644
  
  /**
 diff --git a/src/network/wifi_manager.cpp b/src/network/wifi_manager.cpp
-index 99d782e4bd..bd5c5c5acb 100644
+index 35cd531808..dd33662048 100644
 --- a/src/network/wifi_manager.cpp
 +++ b/src/network/wifi_manager.cpp
-@@ -68,6 +68,14 @@ bool WiFiManager::in_association_grace() const {
+@@ -69,6 +69,14 @@ bool WiFiManager::in_association_grace() const {
  // can be pointed at a fixture tree instead of the real /sys.
  std::string WiFiManager::sys_root_ = "/sys";
  
@@ -59,8 +59,8 @@ index 99d782e4bd..bd5c5c5acb 100644
 +
  // Constructor / Destructor
  
- WiFiManager::WiFiManager(bool silent) : scan_timer_(nullptr), scan_pending_(false) {
-@@ -166,6 +174,9 @@ void WiFiManager::register_backend_callbacks(bool silent) {
+ namespace {
+@@ -220,6 +228,9 @@ void WiFiManager::register_backend_callbacks(bool silent) {
          // network path (wired or otherwise) is actually up. When resolution of
          // the WiFi interface itself is inconclusive, fail safe: treat it the
          // same as "no known wired fallback" and do not disable the radio.
@@ -70,7 +70,7 @@ index 99d782e4bd..bd5c5c5acb 100644
          async_lifetime_.defer("WiFiManager::apply_stored_country",
                                [this]() { apply_stored_country(); });
          async_lifetime_.defer("WiFiManager::reassert_stored_radio_state", [this]() {
-@@ -201,12 +212,16 @@ void WiFiManager::register_backend_callbacks(bool silent) {
+@@ -255,12 +266,16 @@ void WiFiManager::register_backend_callbacks(bool silent) {
              };
              if (!want_on && backend_) {
                  const auto iface = backend_->resolved_interface();
@@ -90,10 +90,10 @@ index 99d782e4bd..bd5c5c5acb 100644
                  } else if (!wifi_configured && !backend_->is_radio_enabled()) {
                      // No HelixScreen WiFi configuration and the radio is
 diff --git a/tests/test_helpers/wifi_manager_test_access.h b/tests/test_helpers/wifi_manager_test_access.h
-index cdb8393d56..1119988ffd 100644
+index bc54b2c78e..cf7bc1cc7a 100644
 --- a/tests/test_helpers/wifi_manager_test_access.h
 +++ b/tests/test_helpers/wifi_manager_test_access.h
-@@ -117,6 +117,14 @@ class WiFiManagerTestAccess {
+@@ -114,6 +114,14 @@ class WiFiManagerTestAccess {
          WiFiManager::sys_root_ = "/sys";
      }
  

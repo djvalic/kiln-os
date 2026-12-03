@@ -104,12 +104,13 @@ Upstream: not applicable (Kiln OS specific)
  .../ui_touch_calibration_overlay.cpp          |   5 +-
  tests/unit/test_kiln_touch_cal_range.cpp      | 769 ++++++++++++++++++
  14 files changed, 1240 insertions(+), 15 deletions(-)
+ create mode 100644 tests/unit/test_kiln_touch_cal_range.cpp
 
 diff --git a/include/display_manager.h b/include/display_manager.h
-index 44713312a5..1363a45245 100644
+index 4e6f207741..3992d5aa9a 100644
 --- a/include/display_manager.h
 +++ b/include/display_manager.h
-@@ -502,6 +502,8 @@ class DisplayManager : public helix::ICalibrationSink {
+@@ -517,6 +517,8 @@ class DisplayManager : public helix::ICalibrationSink {
                 m_backend->apply_touch_range(swap_axes, min_x, min_y, max_x, max_y, source);
      }
      helix::LiveTouchRange current_touch_range() const override;
@@ -119,10 +120,10 @@ index 44713312a5..1363a45245 100644
      /**
       * @brief Mark whether a touch-calibration UI (overlay or wizard) is on screen
 diff --git a/include/touch_calibration.h b/include/touch_calibration.h
-index c58a86fde1..400ef5a87a 100644
+index 978d9c3b43..4f4c7cdfaf 100644
 --- a/include/touch_calibration.h
 +++ b/include/touch_calibration.h
-@@ -462,6 +462,67 @@ struct TouchRangeSettings {
+@@ -467,6 +467,67 @@ struct TouchRangeSettings {
      int capture_rotation = -1;
  };
  
@@ -331,10 +332,10 @@ index 09138e617e..41cfc4a3f5 100644
  /// Sets up ctx with the calibration data, chains to the existing read callback,
  /// and records ctx as the process-wide active calibration context (see the .cpp
 diff --git a/src/application/display_manager.cpp b/src/application/display_manager.cpp
-index 73e50b7c16..2d9d23fdcf 100644
+index f571fb7f26..3d340ddccd 100644
 --- a/src/application/display_manager.cpp
 +++ b/src/application/display_manager.cpp
-@@ -1001,6 +1001,17 @@ helix::LiveTouchRange DisplayManager::current_touch_range() const {
+@@ -902,6 +902,17 @@ helix::LiveTouchRange DisplayManager::current_touch_range() const {
      return live;
  }
  
@@ -353,11 +354,11 @@ index 73e50b7c16..2d9d23fdcf 100644
      if (!m_backend) {
          return {};
 diff --git a/src/platform/display/display_backend_drm.cpp b/src/platform/display/display_backend_drm.cpp
-index 6b4ce4f114..a1229c1dfa 100644
+index bac5570245..4096bf84bf 100644
 --- a/src/platform/display/display_backend_drm.cpp
 +++ b/src/platform/display/display_backend_drm.cpp
-@@ -918,6 +918,14 @@ bool DisplayBackendDRM::open_touch_device(bool reopening) {
-             // been calibrated takes exactly the path it always did.
+@@ -910,6 +910,14 @@ bool DisplayBackendDRM::open_touch_device(bool reopening) {
+             // declared one (#1259, #1276).
              const bool env_range_override = env_min_x && env_max_x && env_min_y && env_max_y;
              const bool env_swap_override = swap_axes != nullptr;
 +            // Kiln OS: the stored range is judged against the declared one, and a
@@ -372,11 +373,11 @@ index 6b4ce4f114..a1229c1dfa 100644
                  pointer_is_evdev_ ? helix::load_touch_range() : helix::TouchRangeSettings{};
              // Asked of the display, not of `/display/rotate`, and via the same
 diff --git a/src/platform/display/display_backend_fbdev.cpp b/src/platform/display/display_backend_fbdev.cpp
-index 7349875fb2..36dfa9f727 100644
+index 59e87fe600..049c5004f2 100644
 --- a/src/platform/display/display_backend_fbdev.cpp
 +++ b/src/platform/display/display_backend_fbdev.cpp
-@@ -480,6 +480,11 @@ bool DisplayBackendFbdev::open_touch_device(const std::string& touch_path, bool
-     // path it always did.
+@@ -466,6 +466,11 @@ bool DisplayBackendFbdev::open_touch_device(const std::string& touch_path, bool
+     // no stored range, so it runs on the declared one (#1259, #1276).
      const bool env_range_override = env_min_x && env_max_x && env_min_y && env_max_y;
      const bool env_swap_override = swap_axes != nullptr;
 +    // Kiln OS: the stored range is judged against the declared one, and a
@@ -388,7 +389,7 @@ index 7349875fb2..36dfa9f727 100644
      // Asked of the display, not of `/display/rotate`, and via the same helper the
      // calibration solver gates on - the key is only the request, and it differs
 diff --git a/src/platform/input/touch_calibration.cpp b/src/platform/input/touch_calibration.cpp
-index 64ae654f6f..f71751aeb9 100644
+index e8ecb33a93..76f6b426db 100644
 --- a/src/platform/input/touch_calibration.cpp
 +++ b/src/platform/input/touch_calibration.cpp
 @@ -12,6 +12,7 @@
@@ -399,7 +400,7 @@ index 64ae654f6f..f71751aeb9 100644
  
  namespace helix {
  
-@@ -624,6 +625,138 @@ TouchRangeSource resolve_touch_range_source(bool env_range_override,
+@@ -616,6 +617,138 @@ TouchRangeSource resolve_touch_range_source(bool env_range_override,
      return TouchRangeSource::Declared;
  }
  
@@ -539,7 +540,7 @@ index 64ae654f6f..f71751aeb9 100644
      if (distinct_samples == 0) {
          min_x = max_x = x;
 diff --git a/src/platform/input/touch_calibration_wrapper.cpp b/src/platform/input/touch_calibration_wrapper.cpp
-index 93865bf269..35c8213188 100644
+index 8331c0df6c..65bfac4637 100644
 --- a/src/platform/input/touch_calibration_wrapper.cpp
 +++ b/src/platform/input/touch_calibration_wrapper.cpp
 @@ -367,12 +367,26 @@ bool get_last_raw_touch(Point& out) {

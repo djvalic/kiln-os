@@ -5,9 +5,10 @@ macro names and parameters, mapped onto this system's own macros:
 
 | zMod | Here |
 |---|---|
-| `START_PRINT EXTRUDER_TEMP= BED_TEMP=` (`FORCE_LEVELING`, `FORCE_KAMP`, `TOOL=`) | `PRINT_START` (which draws the prime line); `LINE_PURGE` after it only when that line is off (`variable_prime_line: 0`); a missing temperature: the one the file already set, else 245 / 80; one that is not a number (an unexpanded placeholder), a nozzle outside 170-350 C or a bed above 130 C stops the start with an error (bed 0 = off is accepted) |
+| `START_PRINT EXTRUDER_TEMP= BED_TEMP=` (`FORCE_LEVELING`, `FORCE_KAMP`, `TOOL=`) | `PRINT_START` (which draws the prime line; Z as `KILN_Z_MODE` says, `MESH_TEST=` / `PRINT_LEVELING=` here only get a line, as zMod's `START_PRINT` ignores them); `LINE_PURGE` after it only when that line is off (`variable_prime_line: 0`); a missing temperature: the one the file already set, else 245 / 80; one that is not a number (an unexpanded placeholder), a nozzle outside 170-350 C or a bed above 130 C stops the start with an error (bed 0 = off is accepted) |
 | `END_PRINT` | `PRINT_END` (optional IFS unload first) |
 | `SAVE_ZMOD_DATA USE_TRASH_ON_PRINT=0|1|2` | the purge mode (`use_trash_on_print`, read by the `nopoop` plugin); other zMod settings: a line says where they are here, nothing saved |
+| `SAVE_ZMOD_DATA MESH_TEST=0-4`, `PRINT_LEVELING=0|1` | Z before each print, `KILN_Z_MODE`: `MESH_TEST` 3, 4 `auto` (further off than 0.30 mm it meshes the print area, zMod's 3 stops), 0, 1, 2 `stock` (the stock centre check, not zMod's min/max test; 0 has no counterpart without a probe); `PRINT_LEVELING=1` `mesh`, `=0` `stock` from mode mesh. A line says how it differs; another value is refused, nothing saved |
 | `_GOTO_TRASH`, `_SBROS_TRASH` | into the purge box / wipe on its edge |
 | `_DISABLE_SENSOR`, `_ENABLE_SENSOR` | toolhead runout sensor off / back on |
 | `TIMELAPSE_TAKE_FRAME` | nothing (moonraker-timelapse replaces it) |

@@ -8,11 +8,11 @@ with any system update ("Public and internal names" below).
 
 ## Version
 
-Current: **1.13**.
+Current: **1.14**.
 
 - In Klipper: `printer.ad5x_plugins.api_version` (also printed by
   `LIST_PLUGINS`).
-- On the system: `AD5X_PLUGIN_API="1.13"` in `/usr/lib/os-release`
+- On the system: `AD5X_PLUGIN_API="1.14"` in `/usr/lib/os-release`
   (`/etc/os-release`), for scripts.
 - In the code: `PLUGIN_API_VERSION` in `klipper/extras/ad5x_plugins.py`
   (the build copies it to os-release). `tools/test_plugin_api_doc.py`
@@ -66,6 +66,7 @@ they are loaded".
 | 1.11 | 2026-11-25 | v1.0.1-rc2 | Community plugins (docs/plugins.md): catalog entries may name a `commit` (pinned: `INSTALL_PLUGIN` installs exactly it, `UPDATE_PLUGIN` moves to the catalog's commit), a `follow` (what `tools/update_community_pins.py` follows) and an `author`; `printer.ad5x_plugins` `catalog.<name>` `author`, `commit`, `community` and `available.<name>` `community`, `pinned`; a pinned install's own `[update_manager]` (the one whose `path` is the plugin's folder; others stay, from v1.0.1-rc3) is left out of what Moonraker loads. Installs made by hand are not pinned |
 | 1.12 | 2026-11-26 | v1.0.1 | The spool's details per IFS slot (issue #101): `IFS_SET_MATERIAL` `SPOOL_ID=` (Spoolman spool, a whole number from 1 without leading zeros), `VENDOR=`, `NAME=`, `FILAMENT_ID=` (up to 64 printable characters; `"`, `'`, `\`, `;` and `%` are refused inside the value; text with spaces or `#` must be in double quotes, `NAME="Silk Red"`, `NAME="Red#2"`: unquoted, a space gives "Malformed command" and a `#` cuts the rest of the line; `FILAMENT_ID` kept exactly as sent, e.g. OrcaSlicer's own `OFDSrzZ8` (Generic PLA; `GFL99`-style ids are Bambu's and only match on Bambu printers)) and `BED_TEMP=` (0-130 C, a whole number or plain decimal, rounded; a value above 0 that rounds to 0 is refused); absent = keep, empty = clear (`BED_TEMP=0` too); a `TYPE=` other than the slot's type (another spool) clears all five, except those given in the same command; the same `TYPE=` again, `COLOR=`, `TEMP=` and `IFS_SET_COLOR` keep them; saved with the slot's type and colour. `printer.ifs_materials` `slots.<n>` (and `loaded`) `spool_id`, `vendor`, `name`, `filament_id`, `bed_temp`. kiln_lanes writes them into the slot's `lane_data` record as `spool_id`, `vendor_name`, `name`, `filament_id` (Kiln's `PKLN*` id only when the slot has none) and `bed_temp` (docs/api.md, "Database namespace lane_data"). A plugin sending them checks `printer.ad5x_plugins.api_version` >= 1.12 first: on older releases a call with only the new parameters is refused, and one with `TYPE=`, `COLOR=` or `TEMP=` as well (`TYPE=PLA SPOOL_ID=3`) sets those and silently ignores the new ones; the web interface on port 80, Fluidd or Mainsail (`docs/web-interface.md`): the macro `KILN_WEBUI [NAME=fluidd\|mainsail]` (macros/ `system.cfg`), Moonraker's `GET`/`POST /machine/kiln_os/webui` and the feature name `webui` (`docs/api.md`) |
 | 1.13 | 2026-12-01 | v1.2.0 | The print start helpers ("Print start helpers"): `_PRINT_START_WAIT`, `_PRINT_START_CHECK`, `_KILN_START_DONE`, `_SET_GCODE_OFFSET`, `_CHECK_Z_APPLY` (and its variable `drift`), `_APPLY_Z_OFFSET` and `_PRINT_START_TOOL`, public under their old `_` names, the same on Python klippy and kiln-host; `_PRINT_START_TOOL` `FLUSH=` (passed on to `IFS_SWAP`); `PRINT_START`'s settings `standby_temp`, `brush_temp`, `z_speed`, `z_lift`, `box_z` (v1.2's start) readable with the older ones; `printer['gcode_macro _KILN_START_DONE']` `mesh`, `line` and `printer['gcode_macro _CHECK_Z_APPLY']` `drift`, `apply_drift`, `max_rise`; the Klipper host: `plugin.json` `hosts`, `printer.ad5x_plugins` `host` and `host_reason` (docs/kiln-host.md); its switch: the macros `KILN_HOST_ON` and `KILN_HOST_OFF` (macros/ `system.cfg`), Moonraker's `GET`/`POST /machine/kiln_os/kiln_host` and the feature name `kiln_host` (`docs/api.md`) |
+| 1.14 | 2026-12-02 | v1.2.0 | Z before each print (issue #111): the macro `KILN_Z_MODE [MODE=mesh\|auto\|stock]` (macros/ `print_start.cfg`), the save variable `kiln_z_mode`, `printer['gcode_macro KILN_Z_MODE']` `mode` and `source`; `_CHECK_Z_APPLY` `MODE=auto\|stock\|drift` and `FILE=1` and its variable `auto_max`; `PRINT_START`'s `LEVEL=` follows the saved mode (`mesh_every_print` only while none is saved). `SET_GCODE_OFFSET` saving during a print changed: only `Z_ADJUST=` is saved, a `Z=` is for that print only, every save prints one console line, and `PRINT_END`/`CANCEL_PRINT` put the saved offset back ("Changes"). `M190 S` waits only while the bed heats, `M190 R` either way ("Print"). kiln_lanes is the only writer of the IFS slots' `lane_data` records (issue #101, "Changes"). The catalog's `old_urls` for a moved or renamed plugin repository (docs/plugins.md). With kiln-host switched on, the config's sections (every plugin's `plugin.cfg` included) are checked before it starts: a Klipper module or sensor type kiln-host hasn't ported keeps Python klippy, and `printer.ad5x_plugins` `host_reason` names the plugin, the section, its file and line; `kiln-host --unported` lists what that is today (docs/kiln-host.md) |
 
 **1.5\*** marks the few items that came with a later 1.5 release:
 `LOG_MODE` and `printer.ad5x_log` (v0.0.53), `printer.ad5x_soak.cancel`
@@ -90,6 +91,29 @@ printer knows the phase (v1.0.0 and later all do).
   version promise) are removed; root scripts (`root/`,
   `docs/plugin-root-hooks.md`) replace them. No plugin used them, so this
   is a minor version.
+- 1.14 (v1.2.0, issue #111): `SET_GCODE_OFFSET Z=` (1.0) no longer saves
+  `zoffset` while a print is printing or paused; it sets the offset for
+  that print only. `Z_ADJUST=` still saves: during a print the saved `zoffset` plus the
+  step (not the live offset plus the step, which holds a file's `Z=`,
+  the drift or the power-loss resume's value), at idle the live offset
+  plus the step minus `drift` as before (the live offset is the saved
+  one at idle: after `PRINT_END`/`CANCEL_PRINT` and from each Klipper
+  start until Z is homed). `Z=` at idle still saves.
+  A plugin that saves an absolute Z offset during a print sends
+  `SAVE_VARIABLE VARIABLE=zoffset VALUE="{'z': <mm>}"` itself (or does it
+  at idle). `PRINT_END` and `CANCEL_PRINT` now set the live offset back to
+  the saved one with `_CHECK_Z_APPLY` `drift` 0: an end sequence that
+  replaces them does the same (`_SET_GCODE_OFFSET Z=<saved>`, no `MOVE`).
+- 1.14 (v1.2.0): kiln_lanes is the only writer of `lane1`..`lane4` in
+  Moonraker's `lane_data` (without AFC) and signs them `"writer": "kiln"`;
+  each write replaces the whole record, so keys another program stored
+  there (HelixScreen's, FF_NFC's `ff_nfc_uid`) are removed (issue #101,
+  `docs/api.md`, "Database namespace lane_data"). Before, it kept them. A
+  plugin passes a slot's spool, vendor, name, `FILAMENT_ID` and bed
+  temperature through `IFS_SET_MATERIAL` (1.12) instead. No command,
+  parameter or status field changed, and the plugins that wrote
+  `lane_data` stop doing so at 1.12 already; it is listed with 1.14, the
+  version of the release that brings it.
 
 ## Plugin layout
 
@@ -436,7 +460,7 @@ printer` before calling one.
 
 | Command | Parameters | What | Since |
 |---|---|---|---|
-| `PRINT_START` | `BED=` `EXTRUDER=` (temperatures), `TOOL=` (first slicer tool, -1 none), `LEVEL=1\|0` (new mesh / the stock Z check; default `mesh_every_print`, 0 in the factory one), `ADAPTIVE=0\|1` (mesh only the print area; default `adaptive_mesh`, 0 in the factory one); 1.4: `SOAK=` (bed heat soak seconds, 0 none) | Home, heat, purge, brush, Z check or mesh, load the first tool or prime line (macros/ `print_start.cfg`; factory: the stock start) | 1.0 |
+| `PRINT_START` | `BED=` `EXTRUDER=` (temperatures), `TOOL=` (first slicer tool, -1 none), `LEVEL=1\|0` (new mesh / the centre probe: the stock Z check, 1.14: auto with `KILN_Z_MODE` auto; default `mesh_every_print`, 1.14: the saved `KILN_Z_MODE` when there is one; 0 in the factory one), `ADAPTIVE=0\|1` (mesh only the print area; default `adaptive_mesh`, 0 in the factory one); 1.4: `SOAK=` (bed heat soak seconds, 0 none) | Home, heat, purge, brush, Z check or mesh, load the first tool or prime line (macros/ `print_start.cfg`; factory: the stock start) | 1.0 |
 | `PRINT_END` | | Retract, lift, park, heaters/fans/motors off | 1.0 |
 | `CANCEL_PRINT` | | Cancel, park, heaters and fans off | 1.0 |
 | `PAUSE`, `RESUME`, `CLEAR_PAUSE` | Klipper's | | 1.0 |
@@ -447,7 +471,8 @@ printer` before calling one.
 | `TRASH_OFFSET` | `X=` `Y=` (mm from the factory spot, -10..10 / -14..2), `DX=` `DY=` (added), `[MOVE=1]`, or `RESET=1` (back to unit.cfg's) | Move the purge box spot, saved; shows it without parameters | 1.5 |
 | `M106` / `M107` | `S` 0-255, `P`/`T` index (2, 101, 102 ignored) | Part fan (`fan_generic fanM106`) | 1.0 |
 | `M900` | `K=` `[E=]` | Pressure advance, Marlin style | 1.0 |
-| `SET_GCODE_OFFSET` | Klipper's; `Z=`/`Z_ADJUST=` also saved as `zoffset` | Print Z offset. 1.13: a Z offset outside the macro's `min_z`..`max_z` (-1.0 to 1.0 mm, without `_CHECK_Z_APPLY`'s `drift`) is refused, nothing set or saved | 1.0 |
+| `SET_GCODE_OFFSET` | Klipper's; `Z=`/`Z_ADJUST=` also saved as `zoffset` | Print Z offset. 1.13: a Z offset outside the macro's `min_z`..`max_z` (-1.0 to 1.0 mm, without `_CHECK_Z_APPLY`'s `drift`) is refused, nothing set or saved. 1.14 (issue #111): every save prints "Z offset saved: <z> mm"; while `printer.print_stats.state` is `printing` or `paused` only `Z_ADJUST=` is saved, as the saved `zoffset` (else `unit.cfg` `z_offset`) plus the step, range-checked on that value (from the live offset while `printer.ad5x_setup` is in its `zoffset` step, `running` or `waiting_user`), a `Z=` is applied and not saved (one console line says so), except while `printer.ad5x_setup` is in its `zoffset` step with state `running`; `PRINT_END` and `CANCEL_PRINT` set `_CHECK_Z_APPLY` `drift` to 0 and the live offset to the saved one (no move); so does each Klipper start, about 1 s after, when print_stats is not `printing`/`paused`, the wizard is not in its `zoffset` step and Z is not homed | 1.0 |
+| `M190` | `S=<°C>` or `R=<°C>` (Marlin's) | 1.14: Kiln's macro, Klipper's own renamed `M190.1`. `S` sets the bed and waits only until it is within 1 °C below (through `_PRINT_START_WAIT`, which a cancel ends), never for it to cool down, as Marlin and Flashforge's firmware; `R` waits either way (`M190.1`); `S0` or no `S` sets the bed off without waiting. Before 1.14 Klipper's `M190`, which waits within 1 °C either way | 1.0 |
 | `BED_MESH_CALIBRATE` | Klipper's; 1.7: `FORCE=1` | Tares the strain gauges first, saves the centre Z after; 1.7: while a print runs, skipped after `PRINT_START`'s mesh (or another mesh) of that print (a console line says so) unless `FORCE=1`, `PROFILE=` or `ADAPTIVE=0` (issue #73) | 1.0 |
 | `LINE_PURGE`, `VORON_PURGE` | `FORCE=1` | The zmod-compat plugin's (or another config's) purge line; Kiln adds: while a print runs, skipped after `PRINT_START`'s prime line or another of these that ran in that print, unless `FORCE=1` (issue #73). Only there when a plugin or config defines it | 1.7 |
 | `SAVE_CONFIG` | Klipper's | PID and input shaper results go to `ad5x-tuning.cfg`, a probe `z_offset` becomes the saved print Z offset; the rest as Klipper | 1.5 |
@@ -460,6 +485,7 @@ printer` before calling one.
 | `_PRINT_STATUS` | `MSG=` (none: clear) | Status line on the screen (`M117`) and the console | 1.0 |
 | `GET_FILAMENT_VALUE`, `GET_CUT_VALUE` | | Raw ADC of the toolhead filament sensor / the cutter sensor (stock names) | 1.0 |
 | `HEATER_IDLE_TIMEOUT` | `[MINUTES=]` (at least 5) | Minutes with no print and no heater change before the heaters go off; saved; shows it without parameters | 1.5 |
+| `KILN_Z_MODE` | `[MODE=mesh\|auto\|stock]` | What `PRINT_START` (macros/ `print_start.cfg`) does about Z before each print, saved as `kiln_z_mode` (issue #111): `mesh` (the default) a new mesh of the print area (`adaptive_mesh: 0`: the whole bed); `auto` tare and probe the bed centre, its drift from the centre saved with the full mesh added to the saved Z offset for that print when at most `_CHECK_Z_APPLY`'s `auto_max` (0.30 mm) either way, else (or no saved centre or `default` mesh) a mesh of the print area for that print; `stock` the stock centre check (drift shown, not applied). A file's `LEVEL=1` meshes, `LEVEL=0` probes the centre (auto, else stock). No mode saved: `mesh_every_print` and `apply_drift` as before. Every start prints one `Z before print: ...` line. No `MODE`: shows the mode. The factory `PRINT_START` ignores it | 1.14 |
 | `M300` | `[S=Hz]` `[P=ms]` | A beep on the speaker | 1.4 |
 | `PLAY_MIDI` | `FILE=` | A MIDI file from the config folder's `midi/` or the image's sounds | 1.4 |
 | `PLAY_SOUND`, `SOUND_STOP` | `EVENT=` startup\|start\|complete\|error\|cancelled\|paused\|refill | An event's sound / stop | 1.4 |
@@ -496,7 +522,7 @@ they keep them. The other steps of the start stay internal.
 | `_PRINT_START_CHECK` | none | Stops the running start with the error "Print start cancelled" when a cancel arrived during it (`printer.ad5x_soak.cancel`); otherwise, and without `ad5x_soak`, nothing. A cancel waits for the whole start (one G-code command) to end, so call this between steps; a probe, mesh or IFS swap already running is finished first. The waiting `CANCEL_PRINT` then runs as on any cancel | 1.13 |
 | `_KILN_START_DONE` | `RESET=1`, or `STEP=mesh\|line` | `RESET=1`: nothing of this start done yet (both marks -1); call it first in a start sequence and in an end sequence (`PRINT_END` and `CANCEL_PRINT` do). `STEP=mesh` after the start's bed mesh, `STEP=line` after its prime line (`_PRIME_LINE` notes it itself): while a print runs, a later `BED_MESH_CALIBRATE`, `LINE_PURGE` or `VORON_PURGE` in the same print is skipped with a console line (1.7, issue #73). Outside a print `STEP=` notes nothing. Variables (read only): `mesh`, `line`, the print time of that step, -1 not in this print | 1.13 |
 | `_SET_GCODE_OFFSET` | Klipper's `SET_GCODE_OFFSET` parameters (`Z=`, `Z_ADJUST=`, `MOVE=`, ...) | Klipper's own `SET_GCODE_OFFSET`, under the name Kiln's `SET_GCODE_OFFSET` renames it to: sets the offset without saving it as `zoffset`. For a temporary offset, `Z=0` at the start of a start sequence; the print's offset then comes from `_APPLY_Z_OFFSET` or `_CHECK_Z_APPLY` | 1.13 |
-| `_CHECK_Z_APPLY` | none. Variables: `drift` (mm it added to the offset; set it to 0 at the start of a start sequence, `SET_GCODE_VARIABLE MACRO=_CHECK_Z_APPLY VARIABLE=drift VALUE=0`, before any `SET_GCODE_OFFSET`); `apply_drift`, `max_rise` (read only, the owner's `local.cfg` settings) | The stock centre Z check's end, after a `WEIGHT_TARE` and `PROBE` at the bed centre (X107.5 Y107.5): loads the saved `default` mesh, compares the centre with the one saved with it (`ad5x_center_z`), sets the saved Z offset (`_APPLY_Z_OFFSET`; plus the drift with `apply_drift: 1`), then `G1 Z5 F800`. Stops the start when no centre is saved, or the centre is more than `max_rise` (0.5 mm) above it with the drift not applied. `drift` holds what it added, so a later `SET_GCODE_OFFSET` saves the offset without it | 1.13 |
+| `_CHECK_Z_APPLY` | 1.14: `[MODE=auto\|stock\|drift]` (none: `drift` with `apply_drift: 1`, else `stock`; pass `printer['gcode_macro KILN_Z_MODE'].mode` when it is `auto` or `stock` to follow the owner's setting), `[FILE=1]` (the line says the file's `LEVEL=0` chose it); without them, as in 1.13. Variables: `drift` (mm it added to the offset; set it to 0 at the start of a start sequence, `SET_GCODE_VARIABLE MACRO=_CHECK_Z_APPLY VARIABLE=drift VALUE=0`, before any `SET_GCODE_OFFSET`); `apply_drift`, `max_rise`, 1.14: `auto_max` (read only, the owner's `local.cfg` settings) | The centre Z check's end, after a `WEIGHT_TARE` and `PROBE` at the bed centre (X107.5 Y107.5): compares the centre with the one saved with the full mesh (`ad5x_center_z`). `stock`/`drift`: loads the saved `default` mesh, sets the saved Z offset (`_APPLY_Z_OFFSET`; plus the drift in `drift` mode between -0.5 and 2.0 mm); stops the start when no centre is saved, or the centre is more than `max_rise` (0.5 mm) above it with the drift not applied. `auto`: within `auto_max` (0.3 mm) either way the `default` mesh and the saved offset plus the drift; further off, or no saved centre or `default` mesh, `BED_MESH_CALIBRATE ADAPTIVE=1`, `_KILN_START_DONE STEP=mesh` and the saved offset instead (no error). Then `G1 Z5 F800`. One `Z before print: ...` console line. `drift` holds what it added, so a later `SET_GCODE_OFFSET` saves the offset without it | 1.13 |
 | `_APPLY_Z_OFFSET` | `[DRIFT=<mm>]` (added, not saved; 0) | Sets the print Z offset (`MOVE=1`): the saved `zoffset.z`, else unit.cfg's `z_offset`, on top of whichever mesh is loaded. Call it after a new mesh. A saved offset outside `SET_GCODE_OFFSET`'s `min_z`..`max_z` is an error (the start stops) | 1.13 |
 | `_PRINT_START_TOOL` | `CHANNEL=<slot 1-4>`; `[FLUSH=<mm>]` | The start's first-colour load: `IFS_SWAP CHANNEL=`, which as the print's first swap purges in full at the box, or only primes when the slicer purges (nopoop modes 0 and 2). `FLUSH=` is passed on to `IFS_SWAP` (mm per purge round, 0 or more; absent or empty: the swap's own, as before 1.13; text stops the start before the swap). The owner may replace it in `local.cfg`: call it rather than `IFS_SWAP`, so that version runs (it gets `FLUSH=` too and may ignore it) | 1.13 |
 
@@ -509,7 +535,7 @@ check that a variable is there before using it.
 
 | Variable | Default | Meaning | Since |
 |---|---|---|---|
-| `mesh_every_print` | 1 | 1 = a new mesh every print, 0 = the stock centre Z check against the saved mesh | 1.1 |
+| `mesh_every_print` | 1 | 1 = a new mesh every print, 0 = the stock centre Z check against the saved mesh. 1.14: only while no `KILN_Z_MODE` is saved (`printer['gcode_macro KILN_Z_MODE'].mode` is the one in use) | 1.1 |
 | `adaptive_mesh` | 1 | That mesh covers only the print area (1) or the whole bed (0) | 1.1 |
 | `retract` | 3 | mm a first-colour change leaves retracted after its purge; the prime line puts it back | 1.1 |
 | `soak_per_degree`, `soak_max` | 3, 600 | Bed soak without a calibration: seconds per degree the bed rose, at most `soak_max` seconds | 1.4 |
@@ -662,14 +688,17 @@ step.
 | `printer['temperature_sensor filamentValue']`, `printer['temperature_sensor cutValue']` | Toolhead filament and cutter ADCs (`QUERY_ADC`) | 1.0 |
 | `printer['gcode_macro PRINT_START']` | `mesh_every_print`, `adaptive_mesh`, `retract`; 1.4: `soak_per_degree`, `soak_max`, `soak_mode`, `soak_points`; 1.13: `standby_temp`, `brush_temp`, `z_speed`, `z_lift`, `box_z` (with macros/ `print_start.cfg`; "Print start helpers") | 1.1 |
 | `printer['gcode_macro _KILN_START_DONE']` | `mesh`, `line` (print time of the start's mesh / prime line, -1 not in this print; read only, "Print start helpers") | 1.13 |
-| `printer['gcode_macro _CHECK_Z_APPLY']` | `drift` (set to 0 only, "Print start helpers"), `apply_drift`, `max_rise` (read only) | 1.13 |
+| `printer['gcode_macro _CHECK_Z_APPLY']` | `drift` (set to 0 only, "Print start helpers"), `apply_drift`, `max_rise`; 1.14: `auto_max` (read only) | 1.13 |
+| `printer['gcode_macro KILN_Z_MODE']` | `mode` (`mesh`, `auto` or `stock`: what `PRINT_START` does about Z before each print), `source` (`saved` with `KILN_Z_MODE`, `legacy` from `mesh_every_print`/`apply_drift`, `default`); set at Klipper start and by `KILN_Z_MODE`, read only (empty for the first second after a start) | 1.14 |
 | `printer['gcode_macro _PRIME_LINE']` | `prime_line`, `length`, `height`, `width` (0 = 2.5 x nozzle), `gap`, `flow`, `speed`, `prime`, `prime_speed`, `margin`, `wipe`, `retract`; 1.5: `owed` (was `unretract`, "Changes") (with macros/ `prime_line.cfg`) | 1.1 |
 
 Save variables (`printer.save_variables.variables`, 1.0): `ifs_loaded`,
 `ifs_materials`, `zoffset` (`{'z': ..}`), `ad5x_center_z`,
 `use_trash_on_print` (nopoop), the `IFS_TUNE` values (`ifs_speed`,
-`ifs_load_dist_<n>`, `ifs_unload_dist`, `ifs_tube_unload`, `ifs_flush`).
-Read them; write only your own (prefixed) variables, except
+`ifs_load_dist_<n>`, `ifs_unload_dist`, `ifs_tube_unload`, `ifs_flush`);
+1.14: `kiln_z_mode` (`'mesh'`, `'auto'` or `'stock'`, absent when none is
+saved; change it with `KILN_Z_MODE`, not `SAVE_VARIABLE`, so its status
+follows). Read them; write only your own (prefixed) variables, except
 `use_trash_on_print`.
 
 ## Python extras

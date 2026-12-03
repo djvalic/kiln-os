@@ -19,23 +19,32 @@ only the choice that is also served sends nothing. Asked at every
 connect and each time the System page opens; behind Settings > Advanced
 settings; on the AD5X build only.
 
+HelixScreen's browser settings page (web_setup_settings) turns off its
+Log Level row, since on Kiln OS the screen's log level follows Klipper's
+log mode (patch 0049), and keeps Kiln's own Settings rows (printer
+sounds, chamber light off on sleep, log mode, extended memory and its
+boot loader notice, web interface) out of its Settings tab: they are set
+on the screen only. The AD5X hub rows that open Kiln's own pages (setup,
+nozzle, purge, soak, refill, plugins) are listed with no setting rows.
+
 setting_dropdown_row takes bind_options for the list. English, English
 (UK, empty) and Russian strings.
 ---
  include/ui_settings_kiln_webui.h         | 179 ++++++++++
  include/ui_settings_system.h             |   2 +
  src/api/moonraker_discovery_sequence.cpp |   4 +
+ src/application/web_setup_settings.cpp   |  19 +-
  src/ui/settings/ui_settings_system.cpp   |  13 +
  src/ui/ui_settings_kiln_webui.cpp        | 340 ++++++++++++++++++
  tests/unit/double_bind_widgets.inc       |   5 +-
  tests/unit/test_settings_advanced.cpp    |   3 +-
  tests/unit/test_settings_kiln_webui.cpp  | 433 +++++++++++++++++++++++
+ tests/unit/test_web_setup_settings.cpp   |  11 +
  translations/en-GB.yml                   |   5 +
  translations/en.yml                      |   6 +
  translations/ru.yml                      |   6 +
- ui_xml/setting_dropdown_row.xml          |   4 +-
  ui_xml/settings_system_overlay.xml       |  26 +-
- 13 files changed, 1021 insertions(+), 5 deletions(-)
+ 14 files changed, 1046 insertions(+), 6 deletions(-)
  create mode 100644 include/ui_settings_kiln_webui.h
  create mode 100644 src/ui/ui_settings_kiln_webui.cpp
  create mode 100644 tests/unit/test_settings_kiln_webui.cpp
@@ -239,7 +248,7 @@ index 2d105c7d91..91efbbcb2c 100644
      /// The Performance row's action: open the Performance overlay.
      void open_performance();
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 5b78c0b2bc..c21d0d3641 100644
+index 148bf709bf..8994401a84 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -7,6 +7,7 @@
@@ -250,7 +259,7 @@ index 5b78c0b2bc..c21d0d3641 100644
  #include "accel_sensor_manager.h"
  #include "ams_backend.h"
  #include "ams_state.h"
-@@ -754,6 +755,9 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -748,6 +749,9 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
          // firmware it found
          helix::ui::queue_update("ad5x_ifs_firmware::fetch",
                                  []() { helix::ad5x_ifs_firmware::model().fetch(); });
@@ -260,6 +269,57 @@ index 5b78c0b2bc..c21d0d3641 100644
          apply_server_info(seq, *result);
      }
  
+diff --git a/src/application/web_setup_settings.cpp b/src/application/web_setup_settings.cpp
+index faa71bfd98..21952e6036 100644
+--- a/src/application/web_setup_settings.cpp
++++ b/src/application/web_setup_settings.cpp
+@@ -271,8 +271,6 @@ const std::vector<SettingAction> kActions = {
+     {"row_date_format", "/display/date_format",
+      [](int i) { display().set_date_format(static_cast<DateFormat>(i)); }, nullptr},
+     // System
+-    {"row_log_level", "/log_level", [](int i) { system_settings().set_log_level_by_index(i); },
+-     nullptr},
+     // Updates
+     {"row_auto_update_mode", "/update/auto_mode",
+      [](int i) { settings::apply_auto_update_mode(i); }, nullptr},
+@@ -282,6 +280,7 @@ const std::vector<SettingAction> kActions = {
+ 
+ constexpr const char* kRestart = "needs a restart: the screen asks to restart after it";
+ constexpr const char* kSafety = "safety setting: never changed from a browser";
++constexpr const char* kKilnScreen = "Kiln OS row: printer settings set on the screen only";
+ constexpr const char* kPluginFeature =
+     "a HelixPrint plugin feature, switched through the plugin and its install state (phase 3)";
+ 
+@@ -303,6 +302,15 @@ const std::vector<ExcludedRow> kExcluded = {
+     {"row_update_channel",
+      "picks which builds this printer installs; with Install overnight a browser could put a "
+      "Dev build on an unattended printer"},
++    // Kiln OS's own rows (patches 0007, 0031, 0049, 0074, 0108): set on the screen only
++    {"row_printer_sounds", kKilnScreen},
++    {"row_chamber_light_off_on_sleep", kKilnScreen},
++    {"row_log_level", "Kiln OS: the screen's log level follows Klipper's log mode (patch 0049)"},
++    {"row_ad5x_log_mode", kKilnScreen},
++    {"row_kiln_extended_memory", kKilnScreen},
++    {"row_kiln_extended_memory_bootloader", kKilnScreen},
++    {"row_kiln_webui", kKilnScreen},
++    {"row_kiln_webui_plugin", kKilnScreen},
+ };
+ 
+ const std::vector<HubPage> kHubPages = {
+@@ -315,6 +323,13 @@ const std::vector<HubPage> kHubPages = {
+     {"row_devices", "settings_hardware_overlay"},
+     {"row_safety", "settings_safety_overlay"},
+     {"row_connection", "settings_connection_overlay"},
++    // Kiln OS's AD5X rows open their own pages (no setting rows to offer)
++    {"row_ad5x_setup", ""},
++    {"row_ad5x_nozzle", ""},
++    {"row_ad5x_purge", ""},
++    {"row_ad5x_soak", ""},
++    {"row_ad5x_refill", ""},
++    {"row_ad5x_plugins", ""},
+     {"row_language_time", "settings_language_time_overlay"},
+     {"row_system", "settings_system_overlay"},
+     {"row_updates", "settings_updates_overlay"},
 diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
 index c3104c6f3b..222a06de3c 100644
 --- a/src/ui/settings/ui_settings_system.cpp
@@ -645,10 +705,10 @@ index 0000000000..6bf64a3ac8
 +
 +} // namespace helix::kiln_webui
 diff --git a/tests/unit/double_bind_widgets.inc b/tests/unit/double_bind_widgets.inc
-index 6b50c3e809..9919a4e7f4 100644
+index f7ee8f274a..b5876ac945 100644
 --- a/tests/unit/double_bind_widgets.inc
 +++ b/tests/unit/double_bind_widgets.inc
-@@ -99,11 +99,12 @@ static const BindGroup kDoubleBindWidgets[] = {
+@@ -98,11 +98,12 @@ static const BindGroup kDoubleBindWidgets[] = {
      {"settings_system_overlay", "row_kiln_boot_recovery", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_boot_recovery_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_system_overlay", "row_kiln_return_stock", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_boot_recovery_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_system_overlay", "container_kiln_extended_memory", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_extended_memory_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
@@ -660,8 +720,8 @@ index 6b50c3e809..9919a4e7f4 100644
  
 -// Groups in ui_xml/: 80 drivable, 68 that no test can drive (see the header
 -// comment), 148 total. qc_double_binds fails a commit that leaves this file
-+// Groups in ui_xml/: 81 drivable, 68 that no test can drive (see the header
-+// comment), 149 total. qc_double_binds fails a commit that leaves this file
++// Groups in ui_xml/: 80 drivable, 72 that no test can drive (see the header
++// comment), 152 total. qc_double_binds fails a commit that leaves this file
  // behind ui_xml/.
 diff --git a/tests/unit/test_settings_advanced.cpp b/tests/unit/test_settings_advanced.cpp
 index e4b36b7ad8..e11a4fc170 100644
@@ -1116,11 +1176,33 @@ index 0000000000..1203272cf4
 +    process_lvgl(5);
 +    CHECK(options("row_kiln_webui") == "Fluidd");
 +}
+diff --git a/tests/unit/test_web_setup_settings.cpp b/tests/unit/test_web_setup_settings.cpp
+index 2d22f6daa6..f438fd4cb5 100644
+--- a/tests/unit/test_web_setup_settings.cpp
++++ b/tests/unit/test_web_setup_settings.cpp
+@@ -37,6 +37,17 @@ TEST_CASE("web settings: every row on the Settings pages is acted on or excluded
+     std::vector<std::string> other_controls;
+     const std::vector<XmlSettingRow> rows = scan_settings_rows(read_ui_xml, &other_controls);
+     REQUIRE(rows.size() > 30);
++    // Kiln OS: Printer Sounds (patch 0007) is set on the screen only
++    // (row_printer_sounds is excluded): its volume slider and the sound dropdown
++    // of each print event row (ad5x_sound_event_row)
++    other_controls.erase(std::remove_if(other_controls.begin(), other_controls.end(),
++                                        [](const std::string& c) {
++                                            return c.rfind("settings_sound_overlay#ad5x_sound_",
++                                                           0) == 0 ||
++                                                   c == "settings_sound_overlay#dropdown "
++                                                        "(lv_dropdown)";
++                                        }),
++                         other_controls.end());
+     // A control that is not a setting row cannot be offered, so it cannot be on a page.
+     CHECK(other_controls.empty());
+     for (const std::string& c : other_controls) {
 diff --git a/translations/en-GB.yml b/translations/en-GB.yml
-index 3cfb9334cb..fa95c7b736 100644
+index c0d50e1375..427ff8b06b 100644
 --- a/translations/en-GB.yml
 +++ b/translations/en-GB.yml
-@@ -6922,3 +6922,8 @@ translations:
+@@ -7257,3 +7257,8 @@ translations:
    'Settings reset to defaults. Root password is root. Restarting...': ''
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': ''
    'Advanced settings': ''
@@ -1130,10 +1212,10 @@ index 3cfb9334cb..fa95c7b736 100644
 +  'Web interface is now {}. Reload the printer''s page in your browser.': ''
 +  'Can''t switch the web interface: {}': ''
 diff --git a/translations/en.yml b/translations/en.yml
-index 96be91eeb1..15ae0b64ae 100644
+index 4396d636b9..d3d2ebed55 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6908,3 +6908,9 @@ translations:
+@@ -7251,3 +7251,9 @@ translations:
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Settings reset to defaults. The root password was not reset: {}. Restarting...'
    # Kiln OS: Settings > Advanced settings (patch 0107)
    'Advanced settings': 'Advanced settings'
@@ -1144,10 +1226,10 @@ index 96be91eeb1..15ae0b64ae 100644
 +  'Web interface is now {}. Reload the printer''s page in your browser.': 'Web interface is now {}. Reload the printer''s page in your browser.'
 +  'Can''t switch the web interface: {}': 'Can''t switch the web interface: {}'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index ee6d723689..859bfcf86f 100644
+index 86982eeeff..fc324ef45a 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7080,3 +7080,9 @@ translations:
+@@ -2232,6 +2232,12 @@ translations:
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Настройки сброшены к значениям по умолчанию. Пароль root не сброшен: {}. Перезапуск...'
    # Kiln OS: Settings > Advanced settings (patch 0107)
    'Advanced settings': 'Расширенные настройки'
@@ -1157,28 +1239,9 @@ index ee6d723689..859bfcf86f 100644
 +  'Managed by the mainsail-kiln plugin': 'Управляется плагином mainsail-kiln'
 +  'Web interface is now {}. Reload the printer''s page in your browser.': 'Теперь веб-интерфейс — {}. Обновите страницу принтера в браузере.'
 +  'Can''t switch the web interface: {}': 'Не удалось переключить веб-интерфейс: {}'
-diff --git a/ui_xml/setting_dropdown_row.xml b/ui_xml/setting_dropdown_row.xml
-index bdf9df6909..2a6e4f43d2 100644
---- a/ui_xml/setting_dropdown_row.xml
-+++ b/ui_xml/setting_dropdown_row.xml
-@@ -13,6 +13,8 @@
-     <prop name="options" type="string" default=""/>
-     <prop name="options_tag" type="string" default=""/>
-     <prop name="bind_selected" type="string"/>
-+    <!-- A string subject with the options, one per line, kept current (empty: options) -->
-+    <prop name="bind_options" type="string" default=""/>
-     <prop name="callback" type="string" default=""/>
-     <prop name="disabled" type="string" default=""/>
-     <prop name="dropdown_width" type="string" default="33%"/>
-@@ -26,7 +28,7 @@
-         info_callback="$info_callback">
-     <lv_dropdown name="dropdown"
-                  width="$dropdown_width" height="content" options="$options" options_tag="$options_tag"
--                 bind_selected="$bind_selected" style_radius="#border_radius">
-+                 bind_options="$bind_options" bind_selected="$bind_selected" style_radius="#border_radius">
-       <bind_state_if_eq subject="$disabled" state="disabled" ref_value="1"/>
-       <event_cb trigger="value_changed" callback="$callback"/>
-     </lv_dropdown>
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
 diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
 index aff13da825..8ea41ec095 100644
 --- a/ui_xml/settings_system_overlay.xml

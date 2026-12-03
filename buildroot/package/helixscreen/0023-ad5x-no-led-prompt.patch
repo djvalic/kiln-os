@@ -1,57 +1,44 @@
 
 ---
- src/printer/hardware_validator.cpp     | 32 ++------------------------
- src/ui/wizard/ui_wizard_led_select.cpp | 19 +++------------
- 2 files changed, 5 insertions(+), 46 deletions(-)
+ src/printer/hardware_validator.cpp     | 19 ++++++++++++++++++-
+ src/ui/wizard/ui_wizard_led_select.cpp | 19 +++----------------
+ 2 files changed, 21 insertions(+), 17 deletions(-)
 
 diff --git a/src/printer/hardware_validator.cpp b/src/printer/hardware_validator.cpp
-index f32d232f79..eefbff442f 100644
+index 585846d9d8..801e8f4d96 100644
 --- a/src/printer/hardware_validator.cpp
 +++ b/src/printer/hardware_validator.cpp
-@@ -694,36 +694,8 @@ void HardwareValidator::validate_new_hardware(Config* config,
-         expected_hardware = config->get_string_array(config->df() + "hardware/expected");
-     }
- 
--    const auto& leds = hardware.leds();
--
--    // Check for LEDs not in config
--    // Only suggest if user hasn't configured any LED yet
--    const bool has_configured_led = !configured_led_strips(config).empty();
--
--    if (!has_configured_led && !leds.empty()) {
--        // User has no LED configured but printer has some
--        // Suggest the first "main" LED (prefer ones with "chamber", "case", "light" in name)
--        std::string suggested;
--        for (const auto& led : leds) {
--            std::string lower = led;
--            lower = helix::text_io::to_lower(lower);
--            if (lower.find("chamber") != std::string::npos ||
--                lower.find("case") != std::string::npos ||
--                lower.find("light") != std::string::npos) {
--                suggested = led;
--                break;
--            }
--        }
--        if (suggested.empty() && !leds.empty()) {
--            suggested = leds[0];
--        }
--
--        if (!suggested.empty() && !contains_name(expected_hardware, suggested)) {
--            result.newly_discovered.push_back(HardwareIssue::info(
--                suggested, HardwareType::LED,
--                TR_NOOP("LED strip available. Add to config for lighting control?")));
--        }
--    }
-+    // No LED suggestion here: the chamber LED is declared for every printer, so
-+    // this prompt would show on all of them. A strip is set up in Settings > LED Settings.
- 
-     const auto& discovered_fans = hardware.fans();
-     std::vector<std::string> configured_fans;
+@@ -101,7 +101,24 @@ HardwareValidationResult HardwareValidator::validate(Config* config,
+     const auto present = inv::discovered_items(hardware);
+     const auto in_use = inv::in_use_names(config, hardware);
+     const auto before = inventory.entries();
+-    const auto recorded_new = inventory.record_discovery(present, in_use);
++    auto recorded_new = inventory.record_discovery(present, in_use);
++    // No LED prompt: the chamber LED is declared for every printer, so a new
++    // LED would be reported on all of them. It is recorded as acknowledged
++    // (Hardware Health lists it, nothing asks); a strip is set up in
++    // Settings > LED Settings.
++    recorded_new.erase(
++        std::remove_if(recorded_new.begin(), recorded_new.end(),
++                       [&](const std::string& name) {
++                           const bool led = std::any_of(
++                               present.begin(), present.end(), [&](const inv::Discovered& d) {
++                                   return d.name == name && d.kind == inv::Kind::Led;
++                               });
++                           if (led) {
++                               inventory.set(name, inv::Stored::Acknowledged);
++                           }
++                           return led;
++                       }),
++        recorded_new.end());
+     if (inventory.entries() != before) {
+         inventory.store(*config);
+         if (!config->save()) {
 diff --git a/src/ui/wizard/ui_wizard_led_select.cpp b/src/ui/wizard/ui_wizard_led_select.cpp
-index d1c36f259e..4c5ac15488 100644
+index 0f1a163e20..aa14d34a19 100644
 --- a/src/ui/wizard/ui_wizard_led_select.cpp
 +++ b/src/ui/wizard/ui_wizard_led_select.cpp
-@@ -184,20 +184,7 @@ bool WizardLedSelectStep::is_validated() const {
+@@ -179,20 +179,7 @@ bool WizardLedSelectStep::is_validated() const {
  // ============================================================================
  
  bool WizardLedSelectStep::should_skip() const {

@@ -69,13 +69,15 @@ test_wizard_step_logic counts the new step.
 ---
  include/ui_wizard_ad5x_setup.h         | 191 ++++++-
  include/wizard_step.h                  |   3 +-
- src/system/wizard_step.cpp             |   2 +
+ src/settings/wizard_step.cpp           |   2 +
  src/ui/wizard/ui_wizard_ad5x_setup.cpp | 744 ++++++++++++++++++++++++-
  tests/unit/test_wizard_ad5x_setup.cpp  | 326 +++++++++++
  tests/unit/test_wizard_step_logic.cpp  |   5 +-
  ui_xml/wizard_ad5x_filament.xml        |  16 +
  ui_xml/wizard_ad5x_setup.xml           | 224 +++++++-
  8 files changed, 1475 insertions(+), 36 deletions(-)
+ create mode 100644 tests/unit/test_wizard_ad5x_setup.cpp
+ create mode 100644 ui_xml/wizard_ad5x_filament.xml
 
 diff --git a/include/ui_wizard_ad5x_setup.h b/include/ui_wizard_ad5x_setup.h
 index 4d03add1d5..a49748ec91 100644
@@ -358,10 +360,10 @@ index 2515c488bd..a411b4dad3 100644
  
  // Plain data needed to decide skips — no LVGL, constructible in tests.
  struct StepContext {
-diff --git a/src/system/wizard_step.cpp b/src/system/wizard_step.cpp
+diff --git a/src/settings/wizard_step.cpp b/src/settings/wizard_step.cpp
 index 98e72877b3..db6ac16f1b 100644
---- a/src/system/wizard_step.cpp
-+++ b/src/system/wizard_step.cpp
+--- a/src/settings/wizard_step.cpp
++++ b/src/settings/wizard_step.cpp
 @@ -41,6 +41,8 @@ const char* to_string(StepId id) {
          return "Ad5xMesh";
      case StepId::Ad5xShaper:

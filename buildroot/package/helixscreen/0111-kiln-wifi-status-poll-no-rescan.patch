@@ -16,10 +16,10 @@ poll now passes "--rescan no"; the Wi-Fi page's scan still scans.
  2 files changed, 16 insertions(+), 4 deletions(-)
 
 diff --git a/src/network/wifi_backend_networkmanager.cpp b/src/network/wifi_backend_networkmanager.cpp
-index cc44de585a..62acfaae8f 100644
+index f896e7b7be..5ef69f78d7 100644
 --- a/src/network/wifi_backend_networkmanager.cpp
 +++ b/src/network/wifi_backend_networkmanager.cpp
-@@ -1349,9 +1349,13 @@ std::optional<WifiBackend::ConnectionStatus> WifiBackendNetworkManager::poll_sta
+@@ -1354,9 +1354,13 @@ std::optional<WifiBackend::ConnectionStatus> WifiBackendNetworkManager::poll_sta
      // GENERAL.CONNECTION gives the NM profile name which can be "preconfigured"
      // or other non-SSID values. The wifi list gives the real broadcast SSID.
      if (status.connected) {
@@ -37,22 +37,22 @@ index cc44de585a..62acfaae8f 100644
              std::istringstream wifi_stream(wifi_info);
              std::string wifi_line;
 diff --git a/tests/unit/test_wifi_backend_networkmanager.cpp b/tests/unit/test_wifi_backend_networkmanager.cpp
-index 6fbb7b1b3a..886331798a 100644
+index f746403aa8..9104120d60 100644
 --- a/tests/unit/test_wifi_backend_networkmanager.cpp
 +++ b/tests/unit/test_wifi_backend_networkmanager.cpp
-@@ -204,8 +204,10 @@ case "$*" in
-   exit 0 ;;
+@@ -213,8 +213,10 @@ case "$*" in
  "-t -f GENERAL device show "*)
-   cat "$NMCLI_DIR/status-general" 2>/dev/null; exit 0 ;;
+   if [ -n "$NMCLI_DEVICE_DIR" ]; then cat "$NMCLI_DEVICE_DIR/GENERAL" 2>/dev/null
+   else cat "$NMCLI_DIR/status-general" 2>/dev/null; fi; exit 0 ;;
 -"-t -f IN-USE,SSID,SIGNAL device wifi list ifname "*)
 +"-t -f IN-USE,SSID,SIGNAL device wifi list ifname "*" --rescan no")
    cat "$NMCLI_DIR/status-wifi" 2>/dev/null; exit 0 ;;
 +"-t -f IN-USE,SSID,SIGNAL device wifi list ifname "*)
 +  : > "$NMCLI_DIR/status-scanned"; cat "$NMCLI_DIR/status-wifi" 2>/dev/null; exit 0 ;;
  "-t -f IP4.ADDRESS device show "*)
-   cat "$NMCLI_DIR/status-ip4" 2>/dev/null; exit 0 ;;
- esac
-@@ -301,6 +303,10 @@ exit 0
+   if [ -n "$NMCLI_DEVICE_DIR" ]; then cat "$NMCLI_DEVICE_DIR/IP4.ADDRESS" 2>/dev/null
+   else cat "$NMCLI_DIR/status-ip4" 2>/dev/null; fi; exit 0 ;;
+@@ -329,6 +331,10 @@ exit 0
          std::ofstream(dir + "/status-ip4") << ip4;
      }
  
@@ -63,7 +63,7 @@ index 6fbb7b1b3a..886331798a 100644
      /// Every acting invocation's argv, in order.
      std::vector<std::vector<std::string>> history() {
          std::ifstream f(history_file);
-@@ -775,6 +781,8 @@ TEST_CASE("NM backend: Kiln: CONNECTED listeners read the joined network",
+@@ -803,6 +809,8 @@ TEST_CASE("NM backend: Kiln: CONNECTED listeners read the joined network",
      CHECK(seen.mac_address == "88:A9:A7:00:11:22");
      // The reads are not joins: only the connect itself acted
      CHECK(fake.call_count() == 1);

@@ -35,12 +35,13 @@ Upstream: not applicable (AD5X OS specific)
  tests/test_helpers/ad5x_ifs_test_access.h |  19 ++
  tests/unit/test_ams_ad5x_kiln_ifs.cpp     | 294 +++++++++++++++++
  4 files changed, 703 insertions(+), 36 deletions(-)
+ create mode 100644 tests/unit/test_ams_ad5x_kiln_ifs.cpp
 
 diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
-index 4aa1543f80..62f32989ea 100644
+index afc951b58b..dad1346ead 100644
 --- a/include/ams_backend_ad5x_ifs.h
 +++ b/include/ams_backend_ad5x_ifs.h
-@@ -657,6 +657,27 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -691,6 +691,27 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      [[nodiscard]] OperationStepModel get_operation_step_model(StepOperationType op) const override;
      [[nodiscard]] lv_subject_t* get_operation_step_index_subject(StepOperationType op) override;
  
@@ -68,7 +69,7 @@ index 4aa1543f80..62f32989ea 100644
      // User-initiated state refresh. Re-reads Adventurer5M.json (the JSON poll
      // is the primary truth source on both old and new zmod) and schedules a
      // GET_ZCOLOR SILENT=1 follow-up to refresh the active-slot view. Both
-@@ -1053,6 +1074,16 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -1156,6 +1177,16 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      /// @return true if the frame carried either object.
      bool apply_ifs_module_objects(const nlohmann::json& status);
  
@@ -85,7 +86,7 @@ index 4aa1543f80..62f32989ea 100644
      /// Z-Mod's change macro keeps the target tool in
      /// `gcode_macro END_CHANGE_FILAMENT`.last_data.channel from the start of a
      /// filament change to its end, and 99 otherwise. Its runout auto-swap and
-@@ -1739,6 +1770,24 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -1876,6 +1907,24 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      /// none), re-supplied into Ports-only diff frames for the same reason
      /// zmod_last_chan_ exists. Guarded by mutex_.
      std::optional<int> module_last_chan_;
@@ -111,10 +112,10 @@ index 4aa1543f80..62f32989ea 100644
      /// apply_zmod_change_macro, so only that source clears it. Guarded by mutex_.
      bool zmod_change_owns_action_ = false;
 diff --git a/src/printer/ams_backend_ad5x_ifs.cpp b/src/printer/ams_backend_ad5x_ifs.cpp
-index 121172fe8d..1d064d9ec7 100644
+index cd41cdb394..4086269d88 100644
 --- a/src/printer/ams_backend_ad5x_ifs.cpp
 +++ b/src/printer/ams_backend_ad5x_ifs.cpp
-@@ -787,6 +787,13 @@ void AmsBackendAd5xIfs::handle_status(const json& status) {
+@@ -822,6 +822,13 @@ void AmsBackendAd5xIfs::handle_status(const json& status) {
              if (system_info_.action != before || system_info_.operation_detail != detail_before) {
                  state_changed = true;
              }
@@ -128,7 +129,7 @@ index 121172fe8d..1d064d9ec7 100644
          }
      }
  
-@@ -2555,6 +2562,11 @@ AmsError AmsBackendAd5xIfs::cancel() {
+@@ -2968,6 +2975,11 @@ AmsError AmsBackendAd5xIfs::do_cancel() {
          } else {
              system_info_.operation_phase = -1;
          }
@@ -140,7 +141,7 @@ index 121172fe8d..1d064d9ec7 100644
      }
      return execute_gcode(cancel_cmd);
  }
-@@ -4751,6 +4763,12 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5303,6 +5315,12 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
      bool saw_module_content = false;
      std::string activity;
      std::string error_text;
@@ -151,9 +152,9 @@ index 121172fe8d..1d064d9ec7 100644
 +    std::optional<int> target_channel;
 +    std::optional<int> activity_channel;
  
-     if (auto it = status.find("ifs"); it != status.end() && it->is_object()) {
+     if (const auto* it = json_util::find_object(status, "ifs")) {
          auto obj = ad5x::parse_ifs_module_object(*it);
-@@ -4774,6 +4792,29 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5326,6 +5344,29 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
          }
          if (obj.error) {
              error_text = std::move(*obj.error);
@@ -183,7 +184,7 @@ index 121172fe8d..1d064d9ec7 100644
              saw_module_content = true;
          }
      }
-@@ -4841,45 +4882,37 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5393,45 +5434,37 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
      // freshly pushed-in lane. Those set no tracker and install no ack callback;
      // the board's activity is the only Moonraker-visible signal they produce.
      // Transitions are deliberately one-directional per frame (busy only from
@@ -257,7 +258,7 @@ index 121172fe8d..1d064d9ec7 100644
      }
      if (action_changed) {
          emit_event(EVENT_STATE_CHANGED);
-@@ -4914,6 +4947,255 @@ bool AmsBackendAd5xIfs::apply_port_count_locked(int count) {
+@@ -5467,6 +5500,255 @@ bool AmsBackendAd5xIfs::apply_port_count_locked(int count) {
      return true;
  }
  
@@ -511,9 +512,9 @@ index 121172fe8d..1d064d9ec7 100644
 +}
 +
  void AmsBackendAd5xIfs::apply_zcolor_result(const ZColorSilentResult& result) {
-     // The port count comes first: every reading below is indexed by it.
-     if (result.port_count) {
-@@ -5704,6 +5986,8 @@ void AmsBackendAd5xIfs::begin_phase_tracking_locked(bool is_unload) {
+     // An offline IFS keeps publishing the Ports and Chan it read before the
+     // link dropped. Neither is evidence of anything now.
+@@ -6289,6 +6571,8 @@ void AmsBackendAd5xIfs::begin_phase_tracking_locked(bool is_unload) {
      phase_tracker_ = IfsPhaseTracker{};
      phase_tracker_.active = true;
      phase_tracker_.is_unload = is_unload;
@@ -522,7 +523,7 @@ index 121172fe8d..1d064d9ec7 100644
      // Seed the indeterminate detector: op just started, so the no-progress clock
      // starts now and the last-progress temp baseline is cleared so the first real
      // extruder frame counts as a value change (#1065 row 14).
-@@ -5726,6 +6010,16 @@ void AmsBackendAd5xIfs::on_klipper_restarted() {
+@@ -6311,6 +6595,16 @@ void AmsBackendAd5xIfs::on_klipper_restarted() {
              end_phase_tracking_locked();
          }
          system_info_.operation_indeterminate = false;
@@ -539,7 +540,7 @@ index 121172fe8d..1d064d9ec7 100644
      }
      AmsSubscriptionBackend::on_klipper_restarted();
  }
-@@ -5917,6 +6211,11 @@ void AmsBackendAd5xIfs::detect_load_unload_completion(bool head_detected) {
+@@ -6501,6 +6795,11 @@ void AmsBackendAd5xIfs::detect_load_unload_completion(bool head_detected) {
      if (phase_tracker_.active) {
          return;
      }
@@ -550,8 +551,8 @@ index 121172fe8d..1d064d9ec7 100644
 +    }
  
      // Legacy / external / firmware-initiated path: a head transition completes
-     // the operation directly. Preserved exactly for backward compatibility.
-@@ -6371,6 +6670,12 @@ void AmsBackendAd5xIfs::check_action_timeout(bool zmod_change_ending) {
+     // the operation directly, for backward compatibility.
+@@ -6954,6 +7253,12 @@ void AmsBackendAd5xIfs::check_action_timeout(bool zmod_change_ending) {
          }
      }
  
@@ -565,7 +566,7 @@ index 121172fe8d..1d064d9ec7 100644
      // Cover every non-idle operation phase: the legacy LOADING/UNLOADING plus
      // the synthesized HEATING/CUTTING/PURGING the phase tracker drives. Without
 diff --git a/tests/test_helpers/ad5x_ifs_test_access.h b/tests/test_helpers/ad5x_ifs_test_access.h
-index a525d1e12f..e2228c71d8 100644
+index 2798d720fe..6c5c143c56 100644
 --- a/tests/test_helpers/ad5x_ifs_test_access.h
 +++ b/tests/test_helpers/ad5x_ifs_test_access.h
 @@ -97,6 +97,15 @@ class Ad5xIfsTestAccess {
@@ -597,7 +598,7 @@ index a525d1e12f..e2228c71d8 100644
      static void status_frame(AmsBackendAd5xIfs& b) {
          b.handle_status_update(
              nlohmann::json{{"params", nlohmann::json::array({nlohmann::json::object()})}});
-@@ -594,6 +609,10 @@ class Ad5xIfsTestAccess {
+@@ -597,6 +612,10 @@ class Ad5xIfsTestAccess {
          std::lock_guard<std::mutex> lock(b.mutex_);
          return b.evaluate_runout_locked();
      }

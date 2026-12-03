@@ -67,6 +67,9 @@ Upstream: not applicable (Kiln OS specific)
  translations/tr.yml                        |  12 +
  translations/zh.yml                        |  12 +
  15 files changed, 874 insertions(+)
+ create mode 100644 include/ui_kiln_bootloader_notice.h
+ create mode 100644 src/ui/ui_kiln_bootloader_notice.cpp
+ create mode 100644 tests/unit/test_kiln_bootloader_notice.cpp
 
 diff --git a/include/ui_kiln_bootloader_notice.h b/include/ui_kiln_bootloader_notice.h
 new file mode 100644
@@ -178,10 +181,10 @@ index 0000000000..98dd95bebd
 +
 +} // namespace helix::kiln_bl_notice
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index 252c324443..645c618a55 100644
+index ae98d251d1..0d79c3044e 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
-@@ -223,6 +223,7 @@
+@@ -224,6 +224,7 @@
  #include "action_prompt_modal.h"
  #include "app_globals.h"
  #include "core/update_queue.h"
@@ -189,7 +192,7 @@ index 252c324443..645c618a55 100644
  #include "ui_kiln_wizard_offer.h"
  #include "detection_manager.h"
  #include "filament_sensor_manager.h"
-@@ -992,6 +993,9 @@ int Application::run(int argc, char** argv) {
+@@ -997,6 +998,9 @@ int Application::run(int argc, char** argv) {
          // kept: ask once whether to run the setup wizard (a wizard running now
          // answers it)
          helix::kiln_wizard_offer::at_start(m_wizard_active);
@@ -861,10 +864,10 @@ index 0000000000..cbcff18120
 +    }
 +}
 diff --git a/translations/de.yml b/translations/de.yml
-index a37226cebd..e1e5967def 100644
+index 539425eebb..1d3332e0e1 100644
 --- a/translations/de.yml
 +++ b/translations/de.yml
-@@ -6543,3 +6543,15 @@ translations:
+@@ -6878,3 +6878,15 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Einrichtungsassistenten starten?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS ist neu installiert und hat deine Einstellungen behalten. Dazwischen lief die Firmware von Flashforge und hat vielleicht das Filament, den Z-Offset oder die Steuerplatinen geändert. Der Einrichtungsassistent prüft und optimiert den Drucker erneut; jeder Schritt lässt sich überspringen.'
@@ -881,10 +884,10 @@ index a37226cebd..e1e5967def 100644
 +  'Restarting into the recovery OS...': 'Neustart ins Wiederherstellungssystem...'
 +  'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Der Drucker startet ins Wiederherstellungssystem neu, wo er nicht drucken kann. Zum Zurückkehren dort auf Boot main OS tippen.'
 diff --git a/translations/en.yml b/translations/en.yml
-index 8342fd1a5d..eb184bcdc5 100644
+index cfb8077072..9f06f815dd 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6865,3 +6865,8 @@ translations:
+@@ -7200,3 +7200,8 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Run the setup wizard?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.'
@@ -894,10 +897,10 @@ index 8342fd1a5d..eb184bcdc5 100644
 +  'Kiln''s own boot loader': 'Kiln''s own boot loader'
 +  'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md': 'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md'
 diff --git a/translations/es.yml b/translations/es.yml
-index b0fd3148cc..c758a036ea 100644
+index 1d2fb65a3d..c588c87d28 100644
 --- a/translations/es.yml
 +++ b/translations/es.yml
-@@ -6543,3 +6543,15 @@ translations:
+@@ -6878,3 +6878,15 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': '¿Ejecutar el asistente de configuración?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS se ha vuelto a instalar y ha conservado tus ajustes. Mientras tanto funcionó el firmware de Flashforge, que puede haber cambiado el filamento, el desfase Z o las placas controladoras. El asistente de configuración vuelve a comprobar y ajustar la impresora; puedes omitir cualquier paso.'
@@ -914,10 +917,10 @@ index b0fd3148cc..c758a036ea 100644
 +  'Restarting into the recovery OS...': 'Reiniciando en el sistema de recuperación...'
 +  'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'La impresora se reinicia en el sistema de recuperación, donde no puede imprimir. Para volver, toca Boot main OS en su pantalla.'
 diff --git a/translations/fr.yml b/translations/fr.yml
-index e3e8a552c7..8ec649a3d6 100644
+index 2f40563e28..410911e3db 100644
 --- a/translations/fr.yml
 +++ b/translations/fr.yml
-@@ -6555,3 +6555,15 @@ translations:
+@@ -6890,3 +6890,15 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Lancer l''assistant de configuration ?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS a été réinstallé et a conservé vos paramètres. Entre-temps, le firmware de Flashforge a fonctionné et a pu modifier le filament, le décalage Z ou les cartes contrôleur. L''assistant de configuration vérifie et règle de nouveau l''imprimante ; chaque étape peut être passée.'
@@ -934,10 +937,10 @@ index e3e8a552c7..8ec649a3d6 100644
 +  'Restarting into the recovery OS...': 'Redémarrage dans le système de récupération...'
 +  'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'L''imprimante redémarre dans le système de récupération, où elle ne peut pas imprimer. Pour revenir, touchez Boot main OS sur son écran.'
 diff --git a/translations/it.yml b/translations/it.yml
-index c5b2e091df..e0a649515e 100644
+index 3215c243b0..5bd5ca31b5 100644
 --- a/translations/it.yml
 +++ b/translations/it.yml
-@@ -6543,3 +6543,15 @@ translations:
+@@ -6878,3 +6878,15 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Avviare la procedura guidata di configurazione?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS è stato reinstallato e ha mantenuto le tue impostazioni. Nel frattempo ha funzionato il firmware di Flashforge, che potrebbe aver cambiato il filamento, l''offset Z o le schede controller. La procedura guidata di configurazione controlla e regola di nuovo la stampante; ogni passaggio si può saltare.'
@@ -954,10 +957,10 @@ index c5b2e091df..e0a649515e 100644
 +  'Restarting into the recovery OS...': 'Riavvio nel sistema di ripristino...'
 +  'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'La stampante si riavvia nel sistema di ripristino, dove non può stampare. Per tornare, tocca Boot main OS sulla sua schermata.'
 diff --git a/translations/ja.yml b/translations/ja.yml
-index f408475f51..1add9590b2 100644
+index 88901be7ea..cc52d1d31b 100644
 --- a/translations/ja.yml
 +++ b/translations/ja.yml
-@@ -6543,3 +6543,15 @@ translations:
+@@ -6878,3 +6878,15 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'セットアップウィザードを実行しますか？'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OSが再インストールされ、設定は保持されています。その間にFlashforgeのファームウェアが動作し、フィラメント、Zオフセット、またはコントローラーボードが変更された可能性があります。セットアップウィザードでプリンターを再度確認・調整します。各ステップはスキップできます。'
@@ -994,10 +997,10 @@ index 28a85e76c7..46c47044e7 100644
 +  'Restarting into the recovery OS...': '복구 시스템으로 다시 시작하는 중...'
 +  'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': '프린터가 복구 시스템으로 다시 시작되며, 그곳에서는 인쇄할 수 없습니다. 돌아오려면 그 화면에서 Boot main OS를 누르세요.'
 diff --git a/translations/pt.yml b/translations/pt.yml
-index e6cbe5587d..1756ccd5ae 100644
+index 00699f152a..aa63257fdc 100644
 --- a/translations/pt.yml
 +++ b/translations/pt.yml
-@@ -6543,3 +6543,15 @@ translations:
+@@ -6878,3 +6878,15 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Executar o assistente de configuração?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'O Kiln OS foi instalado novamente e manteve suas configurações. Nesse meio-tempo, o firmware da Flashforge rodou e pode ter alterado o filamento, o deslocamento Z ou as placas controladoras. O assistente de configuração verifica e ajusta a impressora de novo; qualquer etapa pode ser pulada.'
@@ -1014,10 +1017,10 @@ index e6cbe5587d..1756ccd5ae 100644
 +  'Restarting into the recovery OS...': 'Reiniciando no sistema de recuperação...'
 +  'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'A impressora reinicia no sistema de recuperação, onde não pode imprimir. Para voltar, toque em Boot main OS na tela dele.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 670667c4f2..c3823c392b 100644
+index 3081f45755..77c06232bc 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7041,3 +7041,8 @@ translations:
+@@ -2180,6 +2180,11 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Запустить мастер настройки?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла изменить филамент, смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'
@@ -1026,6 +1029,9 @@ index 670667c4f2..c3823c392b 100644
 +  'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.': 'Готово обновление загрузчика. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Обновить загрузчик Kiln. Пока вы не запустите обновление там, ничего не записывается.'
 +  'Kiln''s own boot loader': 'Собственный загрузчик Kiln'
 +  'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md': 'У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
 diff --git a/translations/tr.yml b/translations/tr.yml
 index 09136f8d07..6104ef6b5e 100644
 --- a/translations/tr.yml
@@ -1047,10 +1053,10 @@ index 09136f8d07..6104ef6b5e 100644
 +  'Restarting into the recovery OS...': 'Kurtarma sisteminde yeniden başlatılıyor...'
 +  'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Yazıcı kurtarma sisteminde yeniden başlar; orada yazdıramaz. Geri dönmek için oradaki ekranda Boot main OS''a dokunun.'
 diff --git a/translations/zh.yml b/translations/zh.yml
-index 92a4152f95..fe3e826159 100644
+index 2563f90454..471787c17e 100644
 --- a/translations/zh.yml
 +++ b/translations/zh.yml
-@@ -6543,3 +6543,15 @@ translations:
+@@ -6878,3 +6878,15 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': '运行设置向导？'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS 已重新安装，并保留了您的设置。在此期间运行过 Flashforge 固件，可能更改了耗材、Z 偏移或控制板。设置向导会重新检查并调校打印机；每一步都可以跳过。'

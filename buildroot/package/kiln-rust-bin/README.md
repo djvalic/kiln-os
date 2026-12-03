@@ -15,9 +15,9 @@ again, so those are a little smaller.
 
 | Installed as | Public source | Built with | sha256 | Size |
 |---|---|---|---|---|
-| `/usr/bin/kiln-host` | https://github.com/djvalic/kiln-host (Kiln OS bleeding-edge `5d1bb9d0`), crate `rust/kiln-host` | `rust/build.sh rust/kiln-host <buildroot host dir>` (release profile, no features: no test harness) | `d62e609881bc41b7bf2a0e6fdbd4e3c57a3b60705bb77474b69b598cae5dd513` | 5,377,388 bytes |
+| `/usr/bin/kiln-host` | https://github.com/djvalic/kiln-host (Kiln OS bleeding-edge `152c64a3`), crate `rust/kiln-host` | `rust/build.sh rust/kiln-host <buildroot host dir>` (release profile, no features: no test harness) | `b975b34a43481c4ce2c170164f25bad90e5c9537e6b48a65b222699e6e0cc410` | 5,574,012 bytes |
 | `/usr/bin/kiln-metadata` | https://github.com/djvalic/kiln-metadata (kiln-metadata `770281b`) | `tools/build-mips.sh <buildroot host dir>` (release profile) | `980fd58473b6ff2494957579ae3fe5841460b2d4f07ec325a17f95f2d5e0a166` | 657,712 bytes |
-| `/usr/bin/kiln-agent` | https://github.com/djvalic/kiln-host (Kiln OS bleeding-edge `6d3aa7da`, which has be-13-agent `9f7b90c1`), crate `rust/kiln-agent` | `rust/build.sh rust/kiln-agent <buildroot host dir>` (release profile, opt-level "s" for the crate) | `dc94e7cd8c8f02c4065b5fd58b3de8c7e1b5f057a3b016830c08a0006c20aef3` | 264,368 bytes |
+| `/usr/bin/kiln-agent` | https://github.com/djvalic/kiln-host (Kiln OS bleeding-edge `152c64a3`, which has be-13-agent `9f7b90c1`), crate `rust/kiln-agent` | `rust/build.sh rust/kiln-agent <buildroot host dir>` (release profile, opt-level "s" for the crate) | `dc94e7cd8c8f02c4065b5fd58b3de8c7e1b5f057a3b016830c08a0006c20aef3` | 264,368 bytes |
 
 All three: Rust nightly-2026-11-26, own target spec `mipsel-kiln-linux-gnu`
 with `-Zbuild-std`, stripped. `readelf -A`: ISA MIPS32r5, hard float with
@@ -54,7 +54,7 @@ that the switch is on but the binary is missing).
 
 | Package | Source, pinned in its .mk and .hash | Builds |
 |---|---|---|
-| `kiln-host` | git `https://github.com/djvalic/kiln-host.git` commit `a95b1fcb` (the export of bleeding-edge `6d3aa7da`), workspace `rust/` | `cargo build -p kiln-host` with `rust/targets/mipsel-kiln-linux-gnu.json` |
+| `kiln-host` | git `https://github.com/djvalic/kiln-host.git` commit `4cdf8055` (the export of bleeding-edge `152c64a3`), workspace `rust/` | `cargo build -p kiln-host` with `rust/targets/mipsel-kiln-linux-gnu.json` |
 | `kiln-agent` | the same commit as kiln-host | `cargo build -p kiln-agent` with `rust/targets/mipsel-kiln-linux-gnu.json` |
 | `kiln-metadata` | git `https://github.com/djvalic/kiln-metadata.git` commit `770281b0` | `cargo build -p kiln-metadata` with `targets/mipsel-kiln-linux-gnu.json` |
 
@@ -79,10 +79,10 @@ new crates.io fetch), and the built
 `target/mipsel-kiln-linux-gnu/release/kiln-host` and `kiln-metadata` (and
 the copies installed into the package's `target/usr/bin`) have the sha256
 in the table at the top, the same as `files/` here. Checked again
-2026-12-02 for the rc3 commits (kiln-host and kiln-agent `a95b1fcb`,
-kiln-metadata `770281b0`), downloaded from local clones of the public
-repositories: all three packages' builds pass their `CARGO_BIN_SHA256`
-check, the sha256 in the table at the top.
+2026-12-03 for the rc5 commits (kiln-host and kiln-agent `4cdf8055`,
+kiln-metadata `770281b0`), downloaded from a local clone of the public
+repository: kiln-host's and kiln-agent's builds pass their
+`CARGO_BIN_SHA256` check, the sha256 in the table at the top.
 
 
 To go back to the prebuilt files: `BR2_PACKAGE_KILN_RUST_BIN=y` in

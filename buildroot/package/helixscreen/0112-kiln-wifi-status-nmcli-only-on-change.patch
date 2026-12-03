@@ -15,16 +15,16 @@ that read differs from the one before it or failed, while DHCP is pending,
 on request, and at least every 60 s. Between reads the signal comes from
 /proc/net/wireless in NetworkManager's percent (dbm + 120 over -90..-20).
 ---
- include/wifi_backend_networkmanager.h           |  46 ++++++++++
- src/network/wifi_backend_networkmanager.cpp     | 111 +++++++++++++++++++++--
- tests/unit/test_wifi_backend_networkmanager.cpp |  86 ++++++++++++++++++
- 3 files changed, 236 insertions(+), 7 deletions(-)
+ include/wifi_backend_networkmanager.h         |  46 +++++++
+ src/network/wifi_backend_networkmanager.cpp   | 114 ++++++++++++++++--
+ .../unit/test_wifi_backend_networkmanager.cpp |  86 +++++++++++++
+ 3 files changed, 239 insertions(+), 7 deletions(-)
 
 diff --git a/include/wifi_backend_networkmanager.h b/include/wifi_backend_networkmanager.h
-index 943a82efcc..f7101f35e8 100644
+index c1ff12122b..b8f7c66638 100644
 --- a/include/wifi_backend_networkmanager.h
 +++ b/include/wifi_backend_networkmanager.h
-@@ -381,6 +381,52 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -389,6 +389,52 @@ class WifiBackendNetworkManager : public WifiBackend {
      /// listeners read the joined network, not the poll from before the join.
      void refresh_status_cache();
      void request_status_refresh(); // Wake status thread for immediate poll
@@ -78,10 +78,10 @@ index 943a82efcc..f7101f35e8 100644
  
  #endif // __APPLE__
 diff --git a/src/network/wifi_backend_networkmanager.cpp b/src/network/wifi_backend_networkmanager.cpp
-index 62acfaae8f..7e21c53923 100644
+index 5ef69f78d7..5fd1c1b8bc 100644
 --- a/src/network/wifi_backend_networkmanager.cpp
 +++ b/src/network/wifi_backend_networkmanager.cpp
-@@ -16,7 +16,9 @@
+@@ -17,7 +17,9 @@
  #include "core/text_io.h"
  #include "wifi_5ghz_detection.h"
  #include "wifi_country.h"
@@ -91,9 +91,9 @@ index 62acfaae8f..7e21c53923 100644
  
  #include <algorithm>
  #include <array>
-@@ -1421,18 +1423,52 @@ void WifiBackendNetworkManager::status_thread_func() {
-     // While DHCP is pending the address is the news the UI is waiting for.
-     constexpr auto kAwaitingIpv4PollInterval = std::chrono::seconds(1);
+@@ -1429,18 +1431,52 @@ void WifiBackendNetworkManager::status_thread_func() {
+     // polls when events keep coming, since each check follows a full poll.
+     constexpr auto kLinkEventCheckInterval = std::chrono::milliseconds(200);
  
 +    // Kiln: the nmcli reads run only when due (nm_status_read_due); the first
 +    // tick always reads (refresh requested).
@@ -150,12 +150,25 @@ index 62acfaae8f..7e21c53923 100644
              }
          }
  
-@@ -1463,13 +1499,74 @@ void WifiBackendNetworkManager::status_thread_func() {
-             status_cv_.wait_for(
-                 lock, awaiting_ipv4 ? kAwaitingIpv4PollInterval : kPollInterval,
-                 [this] { return !status_running_.load() || status_refresh_requested_.load(); });
+@@ -1470,6 +1506,7 @@ void WifiBackendNetworkManager::status_thread_func() {
+         // the activated state must clear the screens now, not at the next poll.
+         const auto deadline = std::chrono::steady_clock::now() +
+                               (awaiting_ipv4 ? kAwaitingIpv4PollInterval : kPollInterval);
++        bool link_event = false;
+         {
+             std::unique_lock<std::mutex> lock(status_cv_mutex_);
+             for (;;) {
+@@ -1486,16 +1523,79 @@ void WifiBackendNetworkManager::status_thread_func() {
+                 }
+                 if (link_events_ && link_events_->poll()) {
+                     spdlog::debug("[WifiBackend] NM: Kernel link/address event; polling now");
++                    link_event = true;
+                     break;
+                 }
+             }
 -            status_refresh_requested_ = false;
-+            refresh_requested = status_refresh_requested_.exchange(false);
++            // Kiln: a kernel event or a request runs the nmcli reads
++            refresh_requested = status_refresh_requested_.exchange(false) || link_event;
          }
      }
  
@@ -227,7 +240,7 @@ index 62acfaae8f..7e21c53923 100644
      // Update cache and fire events on connection state transitions.
      ConnectionStatus previous;
 diff --git a/tests/unit/test_wifi_backend_networkmanager.cpp b/tests/unit/test_wifi_backend_networkmanager.cpp
-index 886331798a..c70b72bdc3 100644
+index 9104120d60..23cbb6abf0 100644
 --- a/tests/unit/test_wifi_backend_networkmanager.cpp
 +++ b/tests/unit/test_wifi_backend_networkmanager.cpp
 @@ -57,6 +57,13 @@ class TestableNMBackend : public WifiBackendNetworkManager {
@@ -244,7 +257,7 @@ index 886331798a..c70b72bdc3 100644
  
      // Friend access allows TestableNMBackend to reach private members.
  
-@@ -1199,6 +1206,85 @@ TEST_CASE("NM backend: status thread lifecycle", "[network][nm][status]") {
+@@ -1227,6 +1234,85 @@ TEST_CASE("NM backend: status thread lifecycle", "[network][nm][status]") {
      }
  }
  

@@ -1,13 +1,13 @@
 
 ---
- src/system/display_settings_manager.cpp | 6 ++++--
+ src/settings/display_settings_manager.cpp | 6 ++++--
  1 file changed, 4 insertions(+), 2 deletions(-)
 
-diff --git a/src/system/display_settings_manager.cpp b/src/system/display_settings_manager.cpp
-index b28d85006b..e3e9228538 100644
---- a/src/system/display_settings_manager.cpp
-+++ b/src/system/display_settings_manager.cpp
-@@ -200,8 +200,10 @@ static int validate_timeout_option(int value, const int (&options)[N], int defau
+diff --git a/src/settings/display_settings_manager.cpp b/src/settings/display_settings_manager.cpp
+index 6c81ac7e98..8d7e875c0a 100644
+--- a/src/settings/display_settings_manager.cpp
++++ b/src/settings/display_settings_manager.cpp
+@@ -206,8 +206,10 @@ static int validate_timeout_option(int value, const int (&options)[N], int defau
  }
  
  // Page-scroll buttons: opt-in on desktop/embedded Linux; on by default on ESP32,

@@ -17,10 +17,10 @@ and watchdog links too.
  3 files changed, 13 insertions(+), 4 deletions(-)
 
 diff --git a/lv_conf.h b/lv_conf.h
-index 52eed4b2d8..856b80ba0e 100644
+index cc2ff488fc..12bc920edd 100644
 --- a/lv_conf.h
 +++ b/lv_conf.h
-@@ -1792,8 +1792,11 @@
+@@ -1789,8 +1789,11 @@
  #endif
  
  /** Read pointer, touch and keyboard input through libinput, which must be available in the build. */
@@ -35,7 +35,7 @@ index 52eed4b2d8..856b80ba0e 100644
  #else
      #define LV_USE_LIBINPUT 0
 diff --git a/mk/splash.mk b/mk/splash.mk
-index b48e764b8d..fd868becc2 100644
+index 53bd7e7fb1..0a457e3b34 100644
 --- a/mk/splash.mk
 +++ b/mk/splash.mk
 @@ -40,7 +40,10 @@ endif
@@ -51,7 +51,7 @@ index b48e764b8d..fd868becc2 100644
              SPLASH_LDFLAGS += -lEGL -lGLESv2 -lgbm -ldl
          endif
 diff --git a/mk/watchdog.mk b/mk/watchdog.mk
-index ea7bab1f2c..f16e00efbe 100644
+index 6d17d58c01..47f9d76219 100644
 --- a/mk/watchdog.mk
 +++ b/mk/watchdog.mk
 @@ -42,7 +42,10 @@ endif

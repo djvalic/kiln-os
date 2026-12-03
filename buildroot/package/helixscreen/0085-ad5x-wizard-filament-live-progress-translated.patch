@@ -14,15 +14,15 @@ Nozzle, Bed, Slot {}, Empty, Done). The Russian uses the printer terms
 of the other Kiln strings (печатающая головка, слот, филамент, смещение
 по Z, лоток для отходов, образец). Other languages show English.
 ---
- translations/en.yml | 55 +++++++++++++++++++++++++++++++++++++++++++++
- translations/ru.yml | 55 +++++++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 110 insertions(+)
+ translations/en.yml | 55 +++++++++++++++++++++++++++++++++++++++++++
+ translations/ru.yml | 57 +++++++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 110 insertions(+), 2 deletions(-)
 
 diff --git a/translations/en.yml b/translations/en.yml
-index 42b218bdcf..d88e17cd6c 100644
+index 5a0995810a..60a8234cc6 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6563,6 +6563,7 @@ translations:
+@@ -6898,6 +6898,7 @@ translations:
    'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.'
    ', corners {:+.3f} to {:+.3f}': ', corners {:+.3f} to {:+.3f}'
    ', not fully settled': ', not fully settled'
@@ -30,7 +30,7 @@ index 42b218bdcf..d88e17cd6c 100644
    'Ad5xFinish': 'Ad5xFinish'
    'Ad5xIfs': 'Ad5xIfs'
    'Ad5xMesh': 'Ad5xMesh'
-@@ -6807,3 +6808,57 @@ translations:
+@@ -7142,3 +7143,57 @@ translations:
    '{}  centre {:+.3f} mm': '{}  centre {:+.3f} mm'
    '{} °C — {} (centre moved {:.2f} mm)': '{} °C — {} (centre moved {:.2f} mm)'
    '{}, set in local.cfg': '{}, set in local.cfg'
@@ -89,35 +89,35 @@ index 42b218bdcf..d88e17cd6c 100644
 +  'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.': 'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.'
 +  'I pulled it out by hand': 'I pulled it out by hand'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 578c03dd71..73d8bc82b3 100644
+index 9b8d66af61..afa182decf 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -6739,6 +6739,7 @@ translations:
-   The plugin didn't say why.: "Плагин не указал причину."
-   ', corners {:+.3f} to {:+.3f}': ', углы от {:+.3f} до {:+.3f}'
-   ', not fully settled': ', не до конца стабилизировался'
-+  'Ad5xFilament': 'Ad5xFilament'
-   'Ad5xFinish': 'Ad5xFinish'
-   'Ad5xIfs': 'Ad5xIfs'
-   'Ad5xMesh': 'Ad5xMesh'
-@@ -6983,3 +6984,57 @@ translations:
-   '{}  centre {:+.3f} mm': '{}  центр {:+.3f} мм'
-   '{} °C — {} (centre moved {:.2f} mm)': '{} °C — {} (центр сместился на {:.2f} мм)'
-   '{}, set in local.cfg': '{}, задано в local.cfg'
-+  # Setup wizard: the filament step, the live view of a running step, the Z offset
-+  # plan and the step's prompts (patches 0084, 0085)
-+  'Set the material in each slot with filament; the tests heat to it. Auto finds which slot is in the toolhead and unloads it, or pick the slot yourself.': 'Укажите материал в каждом слоте с филаментом: тесты нагревают сопло под него. «Авто» само находит слот, который в печатающей головке, и выгружает его; можно выбрать слот и вручную.'
-+  'Toolhead: slot {} was in it, now unloaded': 'Печатающая головка: в ней был слот {}, теперь выгружен'
-+  'Toolhead: slot {}': 'Печатающая головка: слот {}'
-+  'Toolhead: slot {}, {}': 'Печатающая головка: слот {}, {}'
-+  'Toolhead: filament from an unknown slot': 'Печатающая головка: филамент из неизвестного слота'
-+  'Toolhead: empty': 'Печатающая головка: пусто'
-+  'Checking the printer': 'Проверка принтера'
-+  'Testing the fans': 'Проверка вентиляторов'
-+  'Testing the heaters': 'Проверка нагревателей'
-+  'Tuning the nozzle heater': 'Настройка нагревателя сопла'
-+  'Tuning the bed heater': 'Настройка нагревателя стола'
-+  'Cleaning the nozzle': 'Очистка сопла'
+@@ -2164,7 +2164,19 @@ translations:
+   Filament dust packs into the drive gears and costs grip.: "Пыль филамента забивает шестерни и ухудшает захват."
+   Filament fed into {} never reached the Box's feed sensor, or the sensor triggered unreliably.: Филамент, поданный в {}, не дошёл до датчика подачи Бокса, или датчик срабатывал ненадёжно.
+   Filament feeder: Фидер филамента
+-  Filament in the toolhead: "Филамент в печатающей головке"
++  'Filament in the toolhead': 'Филамент в печатающей головке'
++  'Remove the test print from the bed': 'Уберите тестовую печать со стола'
++  'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовую печать со стола, чтобы следующие шаги не проверяли и не печатали по ней, затем нажмите «Готово».'
++  'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».'
++  'Remove the test print from the bed before you retry.': 'Перед повтором уберите тестовую печать со стола.'
++  'Use the filament in the toolhead as it is': 'Использовать филамент в печатающей головке как есть'
++  'Toolhead: strand in the tube, slot unknown': 'Печатающая головка: филамент остался в трубке, слот неизвестен'
++  'Toolhead: filament kept as it is': 'Печатающая головка: филамент оставлен как есть'
++  'Slot {} · {}': 'Слот {} · {}'
++  'A strand is still in the tube: name the slot first': 'В трубке остался филамент: сначала укажите его слот'
++  'Which slot is in the toolhead?': 'Какой слот в печатающей головке?'
++  'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.': 'Kiln не может определить, филамент какого слота в печатающей головке. Посмотрите на трубки и нажмите слот, филамент которого идёт в печатающую головку. Пока вы не выберете, ничего не подаётся.'
++  'I pulled it out by hand': 'Филамент вытянут вручную'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
+@@ -4232,7 +4244,33 @@ translations:
+   Probing point {} of {}: 'Точка замера {} из {}'
+   Probing stopped at {}: 'Измерение остановлено: {}'
+   'Probing stopped: toolhead state': 'Измерение остановлено: состояние головки'
+-  Probing the bed: 'Зондирование стола'
 +  'Probing the bed': 'Проверка стола датчиком'
 +  'Measuring vibrations on X': 'Измерение вибраций по X'
 +  'Measuring vibrations on Y': 'Измерение вибраций по Y'
@@ -145,16 +145,35 @@ index 578c03dd71..73d8bc82b3 100644
 +  'The IFS slots aren''t known yet.': 'Слоты IFS пока неизвестны.'
 +  'Printer Setup: Filament': 'Настройка принтера: филамент'
 +  'The material in each slot and the slot in the toolhead': 'Материал в слотах и слот в печатающей головке'
-+  'Filament in the toolhead': 'Филамент в печатающей головке'
-+  'Remove the test print from the bed': 'Уберите тестовую печать со стола'
-+  'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовую печать со стола, чтобы следующие шаги не проверяли и не печатали по ней, затем нажмите «Готово».'
-+  'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».'
-+  'Remove the test print from the bed before you retry.': 'Перед повтором уберите тестовую печать со стола.'
-+  'Use the filament in the toolhead as it is': 'Использовать филамент в печатающей головке как есть'
-+  'Toolhead: strand in the tube, slot unknown': 'Печатающая головка: филамент остался в трубке, слот неизвестен'
-+  'Toolhead: filament kept as it is': 'Печатающая головка: филамент оставлен как есть'
-+  'Slot {} · {}': 'Слот {} · {}'
-+  'A strand is still in the tube: name the slot first': 'В трубке остался филамент: сначала укажите его слот'
-+  'Which slot is in the toolhead?': 'Какой слот в печатающей головке?'
-+  'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.': 'Kiln не может определить, филамент какого слота в печатающей головке. Посмотрите на трубки и нажмите слот, филамент которого идёт в печатающую головку. Пока вы не выберете, ничего не подаётся.'
-+  'I pulled it out by hand': 'Филамент вытянут вручную'
+   Probing the bed point by point: 'Зондирование стола по точкам'
+   Probing was asked for before homing.: 'Измерение запрошено до парковки.'
+   'Probing... ({} points)':
+@@ -6373,6 +6411,20 @@ translations:
+   '{}  centre {:+.3f} mm': '{}  центр {:+.3f} мм'
+   '{} °C — {} (centre moved {:.2f} mm)': '{} °C — {} (центр сместился на {:.2f} мм)'
+   '{}, set in local.cfg': '{}, задано в local.cfg'
++  # Setup wizard: the filament step, the live view of a running step, the Z offset
++  # plan and the step's prompts (patches 0084, 0085)
++  'Set the material in each slot with filament; the tests heat to it. Auto finds which slot is in the toolhead and unloads it, or pick the slot yourself.': 'Укажите материал в каждом слоте с филаментом: тесты нагревают сопло под него. «Авто» само находит слот, который в печатающей головке, и выгружает его; можно выбрать слот и вручную.'
++  'Toolhead: slot {} was in it, now unloaded': 'Печатающая головка: в ней был слот {}, теперь выгружен'
++  'Toolhead: slot {}': 'Печатающая головка: слот {}'
++  'Toolhead: slot {}, {}': 'Печатающая головка: слот {}, {}'
++  'Toolhead: filament from an unknown slot': 'Печатающая головка: филамент из неизвестного слота'
++  'Toolhead: empty': 'Печатающая головка: пусто'
++  'Checking the printer': 'Проверка принтера'
++  'Testing the fans': 'Проверка вентиляторов'
++  'Testing the heaters': 'Проверка нагревателей'
++  'Tuning the nozzle heater': 'Настройка нагревателя сопла'
++  'Tuning the bed heater': 'Настройка нагревателя стола'
++  'Cleaning the nozzle': 'Очистка сопла'
+   Updates: Обновления
+   Updates & Data: 'Обновления и данные'
+   Updating Configuration...: Обновление конфигурации...
+@@ -7261,6 +7313,7 @@ translations:
+   The plugin didn't say why.: "Плагин не указал причину."
+   ', corners {:+.3f} to {:+.3f}': ', углы от {:+.3f} до {:+.3f}'
+   ', not fully settled': ', не до конца стабилизировался'
++  'Ad5xFilament': 'Ad5xFilament'
+   'Ad5xFinish': 'Ad5xFinish'
+   'Ad5xIfs': 'Ad5xIfs'
+   'Ad5xMesh': 'Ad5xMesh'

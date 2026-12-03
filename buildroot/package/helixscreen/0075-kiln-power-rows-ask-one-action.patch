@@ -52,6 +52,7 @@ Upstream: not applicable (AD5X OS specific)
  translations/ru.yml                      |   5 +
  ui_xml/advanced_panel.xml                |   9 +-
  10 files changed, 401 insertions(+), 28 deletions(-)
+ create mode 100644 tests/unit/test_kiln_power_entries.cpp
 
 diff --git a/include/ui_panel_advanced.h b/include/ui_panel_advanced.h
 index e5d45adef0..11190d67bb 100644
@@ -79,10 +80,10 @@ index edc8dc8b6d..b7f3bb0482 100644
  
  inline SafetySettingsOverlay& get_safety_settings_overlay() {
 diff --git a/src/ui/controls/ui_panel_advanced.cpp b/src/ui/controls/ui_panel_advanced.cpp
-index 08d92ba8f1..6bb70ec51b 100644
+index aae270d2da..c8bae8e3f1 100644
 --- a/src/ui/controls/ui_panel_advanced.cpp
 +++ b/src/ui/controls/ui_panel_advanced.cpp
-@@ -292,9 +292,10 @@ void AdvancedPanel::on_advanced_reboot_clicked(lv_event_t* /*e*/) {
+@@ -293,9 +293,10 @@ void AdvancedPanel::on_advanced_reboot_clicked(lv_event_t* /*e*/) {
  // POWER HANDLER — shares the same dialog the home-panel power widget uses
  
  void AdvancedPanel::handle_power_clicked(PowerIntent intent) {
@@ -97,7 +98,7 @@ index 08d92ba8f1..6bb70ec51b 100644
  
  // TIMELAPSE SETUP HANDLER
 diff --git a/src/ui/panel_widgets/shutdown_widget.cpp b/src/ui/panel_widgets/shutdown_widget.cpp
-index 1d9fc0348c..e2468f7cc3 100644
+index f038a3127d..d77692477b 100644
 --- a/src/ui/panel_widgets/shutdown_widget.cpp
 +++ b/src/ui/panel_widgets/shutdown_widget.cpp
 @@ -5,6 +5,7 @@
@@ -208,10 +209,10 @@ index 1d9fc0348c..e2468f7cc3 100644
  
  bool kiln_power_locked(bool kiln_host_power, bool job_holds_machine) {
 diff --git a/src/ui/panel_widgets/shutdown_widget.h b/src/ui/panel_widgets/shutdown_widget.h
-index 258e37de9b..65bdab81b3 100644
+index bf9f38ade0..faf8507cac 100644
 --- a/src/ui/panel_widgets/shutdown_widget.h
 +++ b/src/ui/panel_widgets/shutdown_widget.h
-@@ -109,13 +109,41 @@ ShutdownDialogPlan plan_power_dialog(bool kiln_host_power, bool api_connected,
+@@ -108,13 +108,41 @@ ShutdownDialogPlan plan_power_dialog(bool kiln_host_power, bool api_connected,
  /// "Shutdown failed" when the message is empty.
  std::string kiln_power_failure_message(const std::string& err_message, bool is_reboot);
  
@@ -558,10 +559,10 @@ index 0000000000..1ad11e0fc4
 +    set_kiln_host_power_override(-1);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 955cff5227..26ae939e53 100644
+index 8b0753a851..4042f4f5e1 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6494,6 +6494,11 @@ translations:
+@@ -6829,6 +6829,11 @@ translations:
    'Extended memory available': 'Extended memory available'
    'This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, the same on every AD5X. You can switch Extended memory on in Settings > System. It isn''t needed; it is off by default.': 'This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, the same on every AD5X. You can switch Extended memory on in Settings > System. It isn''t needed; it is off by default.'
    'Restart now?': 'Restart now?'
@@ -574,10 +575,10 @@ index 955cff5227..26ae939e53 100644
    'Welcome to Kiln OS': 'Welcome to Kiln OS'
    'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 0627e15bb9..5cbc22c052 100644
+index d4359f292c..9d73b84d8c 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -6657,6 +6657,11 @@ translations:
+@@ -7179,6 +7179,11 @@ translations:
    'This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, the same on every AD5X. You can switch Extended memory on in Settings > System. It isn''t needed; it is off by default.': 'В принтере 512 МБ, а Kiln OS на всех AD5X по умолчанию использует 256 МБ. Расширенную память можно включить в Настройки > Система. Это не обязательно.'
    'Restart now?': 'Перезапустить сейчас?'
    'Cancel sent. The printer stops its start sequence at the next safe point.': 'Отмена отправлена. Принтер остановит стартовую последовательность в ближайшей безопасной точке.'
@@ -590,10 +591,10 @@ index 0627e15bb9..5cbc22c052 100644
    'IFS not detected': 'IFS не обнаружен'
    'IFS Active: ': 'IFS активен: '
 diff --git a/ui_xml/advanced_panel.xml b/ui_xml/advanced_panel.xml
-index f3bc129a66..c0250f6c18 100644
+index 1077920c83..0bc183e473 100644
 --- a/ui_xml/advanced_panel.xml
 +++ b/ui_xml/advanced_panel.xml
-@@ -264,15 +264,18 @@
+@@ -283,15 +283,18 @@
        <!-- Both rows open the same dialog the home-panel power widget uses,
             which handles single-/dual-host scope and confirms the action. With
             Safety's power confirmation off, a single-host screen skips the

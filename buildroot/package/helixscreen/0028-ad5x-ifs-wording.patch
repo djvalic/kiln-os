@@ -6,10 +6,10 @@
  3 files changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/src/ui/notify/ui_notification_history.cpp b/src/ui/notify/ui_notification_history.cpp
-index f25291b08e..f8a86f56a5 100644
+index aa54f3ee77..16a81aa2c3 100644
 --- a/src/ui/notify/ui_notification_history.cpp
 +++ b/src/ui/notify/ui_notification_history.cpp
-@@ -164,7 +164,7 @@ void NotificationHistory::seed_test_data() {
+@@ -158,7 +158,7 @@ void NotificationHistory::seed_test_data() {
      warning_entry.timestamp_ms = now - (45 * 60 * 1000); // 45 min ago
      warning_entry.severity = ToastSeverity::WARNING;
      strncpy(warning_entry.title, "Filament Low", sizeof(warning_entry.title) - 1);

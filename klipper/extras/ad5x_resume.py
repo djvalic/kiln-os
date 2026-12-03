@@ -342,7 +342,10 @@ class Ad5xResume:
             out.append("_KILN_RESUME_MESH")
         else:
             out.append("BED_MESH_CLEAR")
-        out.append("SET_GCODE_OFFSET X=%s Y=%s Z=%s" % (f(ox), f(oy), f(oz)))
+        # Klipper's own (ad5x.cfg's wrapper renames it): the print's live
+        # offset back, not saved as the print Z offset
+        out.append("_SET_GCODE_OFFSET X=%s Y=%s Z=%s" % (
+            f(ox), f(oy), f(oz)))
         v = st['velocity']
         lim = "SET_VELOCITY_LIMIT VELOCITY=%s ACCEL=%s " \
               "SQUARE_CORNER_VELOCITY=%s" % (f(v[0]), f(v[1]), f(v[2]))

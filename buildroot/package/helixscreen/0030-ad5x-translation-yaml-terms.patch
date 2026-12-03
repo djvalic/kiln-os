@@ -1,23 +1,23 @@
 
 ---
- translations/de.yml | 18 ++++++++--------
- translations/es.yml | 18 ++++++++--------
- translations/fr.yml | 18 ++++++++--------
- translations/it.yml | 18 ++++++++--------
- translations/ja.yml | 18 ++++++++--------
- translations/pt.yml | 18 ++++++++--------
- translations/ru.yml | 52 +++++++++++++++++++++++----------------------
- translations/zh.yml | 18 ++++++++--------
- 8 files changed, 90 insertions(+), 88 deletions(-)
+ translations/de.yml | 18 +++++++--------
+ translations/es.yml | 18 +++++++--------
+ translations/fr.yml | 18 +++++++--------
+ translations/it.yml | 18 +++++++--------
+ translations/ja.yml | 18 +++++++--------
+ translations/pt.yml | 18 +++++++--------
+ translations/ru.yml | 53 +++++++++++++++++++++++----------------------
+ translations/zh.yml | 18 +++++++--------
+ 8 files changed, 90 insertions(+), 89 deletions(-)
 
 diff --git a/translations/de.yml b/translations/de.yml
-index 3954ed2b19..c47faf6359 100644
+index 16040e5da7..35fc99bbfe 100644
 --- a/translations/de.yml
 +++ b/translations/de.yml
-@@ -310,10 +310,10 @@ translations:
-   AFC reset failed: AFC-Reset fehlgeschlagen
+@@ -320,10 +320,10 @@ translations:
    AFC retracts filament from the toolhead at end of print: AFC zieht das Filament am Druckende aus dem Werkzeugkopf zurück
    ALL DEVICES: ALLE GERÄTE
+   ALL HARDWARE: 'ALLE HARDWARE'
 -  AMS: AMS
 -  'AMS Active: ': 'AMS aktiv: '
 -  AMS is busy: AMS ist beschäftigt
@@ -29,7 +29,7 @@ index 3954ed2b19..c47faf6359 100644
    API Key: 'API-Schlüssel'
    API Key (if Moonraker requires a login): 'API-Schlüssel (falls Moonraker eine Anmeldung verlangt)'
    API not available: API nicht verfügbar
-@@ -435,7 +435,7 @@ translations:
+@@ -446,7 +446,7 @@ translations:
    Always Show Bypass Spool: Bypass-Spule immer anzeigen
    Always show Android navigation bar instead of using gestures: Android-Navigationsleiste immer anzeigen statt Gesten zu nutzen
    Ambient Transfer: Umgebungswärmeübertragung
@@ -38,7 +38,7 @@ index 3954ed2b19..c47faf6359 100644
    An earlier install is still finishing...: 'Eine frühere Installation läuft noch...'
    An API key is 32 characters, each 0-9 or a-f.: 'Ein API-Schlüssel hat 32 Zeichen, jeweils 0-9 oder a-f.'
    An M112 emergency stop from the console, a macro or the slicer shut the printer down.: Ein M112-Notaus von der Konsole, einem Makro oder dem Slicer hat den Drucker abgeschaltet.
-@@ -720,7 +720,7 @@ translations:
+@@ -752,7 +752,7 @@ translations:
    Bypass filament is at the toolhead. Unload it before turning off bypass.: 'Bypass-Filament ist im Werkzeugkopf. Entladen Sie es, bevor Sie den Bypass deaktivieren.'
    Bypass filament is loaded: 'Bypass-Filament ist geladen'
    ? Bypass is active, but this print uses AMS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?
@@ -47,7 +47,7 @@ index 3954ed2b19..c47faf6359 100644
    Bypass mode is not currently active: 'Der Bypass-Modus ist derzeit nicht aktiv'
    Bypass mode is on: 'Der Bypass-Modus ist aktiv'
    Bypass off macro: 'Bypass-aus-Makro'
-@@ -3142,7 +3142,7 @@ translations:
+@@ -3299,7 +3299,7 @@ translations:
    Nixie Clock: 'Nixie-Röhrenuhr'
    'No': Nein
    No ACE unit was found.: "Keine ACE-Einheit gefunden."
@@ -56,26 +56,26 @@ index 3954ed2b19..c47faf6359 100644
    No API connection: Keine API-Verbindung
    No Bluetooth printer selected — pick one in settings: Kein Bluetooth-Drucker ausgewählt — in den Einstellungen auswählen
    No Bluetooth printers found: Keine Bluetooth-Drucker gefunden
-@@ -5330,9 +5330,9 @@ translations:
-   The timelapse plugin is installed. Making videos also needs ffmpeg, which is not installed on this printer.: 'Das Zeitraffer-Plugin ist installiert. Für Videos wird außerdem ffmpeg benötigt, das auf diesem Drucker nicht installiert ist.'
+@@ -5582,9 +5582,9 @@ translations:
    The tool change under way finished, and the tool was not parked: 'Der laufende Werkzeugwechsel wurde abgeschlossen, und das Werkzeug wurde nicht geparkt'
    The tool change under way finished, and {} was not put back on the carriage: 'Der laufende Werkzeugwechsel wurde abgeschlossen, und {} wurde nicht wieder auf den Wagen gesetzt'
+   The tool list is read when HelixScreen connects. Restart now to apply the change.: 'Die Werkzeugliste wird beim Verbinden von HelixScreen gelesen. Jetzt neu starten, um die Änderung zu übernehmen.'
 -  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: Im Werkzeugkopf befindet sich Filament, aber kein AMS-Slot meldet es als geladen. Ziehen Sie es vor dem Drucken manuell heraus. Trotzdem starten?
 +  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: Im Werkzeugkopf befindet sich Filament, aber kein IFS-Slot meldet es als geladen. Ziehen Sie es vor dem Drucken manuell heraus. Trotzdem starten?
    ? The toolhead has filament but no AMS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?
 -  : Im Werkzeugkopf befindet sich Filament, aber kein AMS-Slot meldet es als geladen. Der Drucker verweigert möglicherweise das Laden eines Slots, bis er geleert ist. Trotzdem starten?
 +  : Im Werkzeugkopf befindet sich Filament, aber kein IFS-Slot meldet es als geladen. Der Drucker verweigert möglicherweise das Laden eines Slots, bis er geleert ist. Trotzdem starten?
+   ? The toolhead homes if it needs to, runs the belts once around, and parks where the belts are measured. Its motors stay on, so each belt rings on its own span. Hands off.
+   : 'Der Druckkopf fährt bei Bedarf in die Referenzposition, lässt die Riemen einmal umlaufen und parkt dort, wo die Riemen gemessen werden. Die Motoren bleiben an, damit jeder Riemen auf seinem eigenen Abschnitt schwingt. Hände weg.'
    The toolhead is already loaded: Der Werkzeugkopf ist bereits geladen
-   The toolhead is not homed, so this would home into the print: 'Der Werkzeugkopf ist nicht referenziert, das Referenzieren würde in den Druck fahren'
-   The toolhead is not loaded: Der Werkzeugkopf ist nicht geladen
 diff --git a/translations/es.yml b/translations/es.yml
-index 9471fbb162..c3888e5426 100644
+index 8c7aeb422c..8bb4c5bc6c 100644
 --- a/translations/es.yml
 +++ b/translations/es.yml
-@@ -310,10 +310,10 @@ translations:
-   AFC reset failed: Error en reinicio AFC
+@@ -320,10 +320,10 @@ translations:
    AFC retracts filament from the toolhead at end of print: AFC retrae el filamento del cabezal al finalizar la impresión
    ALL DEVICES: TODOS LOS DISPOSITIVOS
+   ALL HARDWARE: 'TODO EL HARDWARE'
 -  AMS: AMS
 -  'AMS Active: ': 'AMS activo: '
 -  AMS is busy: El AMS está ocupado
@@ -87,7 +87,7 @@ index 9471fbb162..c3888e5426 100644
    API Key: 'Clave API'
    API Key (if Moonraker requires a login): 'Clave API (si Moonraker requiere inicio de sesión)'
    API not available: API no disponible
-@@ -435,7 +435,7 @@ translations:
+@@ -446,7 +446,7 @@ translations:
    Always Show Bypass Spool: Mostrar siempre la bobina de bypass
    Always show Android navigation bar instead of using gestures: Mostrar siempre la barra de navegación de Android en lugar de usar gestos
    Ambient Transfer: Transferencia ambiente
@@ -96,7 +96,7 @@ index 9471fbb162..c3888e5426 100644
    An earlier install is still finishing...: 'Una instalación anterior aún está terminando...'
    An API key is 32 characters, each 0-9 or a-f.: 'Una clave API tiene 32 caracteres, cada uno 0-9 o a-f.'
    An M112 emergency stop from the console, a macro or the slicer shut the printer down.: Una parada de emergencia M112 desde la consola, una macro o el laminador apagó la impresora.
-@@ -720,7 +720,7 @@ translations:
+@@ -752,7 +752,7 @@ translations:
    Bypass filament is at the toolhead. Unload it before turning off bypass.: 'Hay filamento de bypass en el cabezal. Descárguelo antes de desactivar el bypass.'
    Bypass filament is loaded: 'Hay filamento de bypass cargado'
    ? Bypass is active, but this print uses AMS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?
@@ -105,7 +105,7 @@ index 9471fbb162..c3888e5426 100644
    Bypass mode is not currently active: 'El modo bypass no está activo actualmente'
    Bypass mode is on: 'El modo bypass está activo'
    Bypass off macro: 'Macro de bypass desactivado'
-@@ -3142,7 +3142,7 @@ translations:
+@@ -3299,7 +3299,7 @@ translations:
    Nixie Clock: 'Reloj Nixie'
    'No': 'No'
    No ACE unit was found.: "No se encontró ninguna unidad ACE."
@@ -114,26 +114,26 @@ index 9471fbb162..c3888e5426 100644
    No API connection: Sin conexión a la API
    No Bluetooth printer selected — pick one in settings: No hay impresora Bluetooth seleccionada — elige una en ajustes
    No Bluetooth printers found: No se encontraron impresoras Bluetooth
-@@ -5330,9 +5330,9 @@ translations:
-   The timelapse plugin is installed. Making videos also needs ffmpeg, which is not installed on this printer.: 'El plugin de timelapse está instalado. Para crear vídeos también se necesita ffmpeg, que no está instalado en esta impresora.'
+@@ -5582,9 +5582,9 @@ translations:
    The tool change under way finished, and the tool was not parked: 'El cambio de herramienta en curso terminó y la herramienta no se aparcó'
    The tool change under way finished, and {} was not put back on the carriage: 'El cambio de herramienta en curso terminó y {} no se volvió a poner en el carro'
+   The tool list is read when HelixScreen connects. Restart now to apply the change.: 'La lista de herramientas se lee cuando HelixScreen se conecta. Reinicia ahora para aplicar el cambio.'
 -  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: El cabezal tiene filamento, pero ninguna ranura del AMS informa que esté cargado. Retírelo manualmente antes de imprimir. ¿Iniciar de todos modos?
 +  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: El cabezal tiene filamento, pero ninguna ranura del IFS informa que esté cargado. Retírelo manualmente antes de imprimir. ¿Iniciar de todos modos?
    ? The toolhead has filament but no AMS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?
 -  : El cabezal tiene filamento, pero ninguna ranura del AMS informa que esté cargado. La impresora puede negarse a cargar una ranura hasta que se vacíe. ¿Iniciar de todos modos?
 +  : El cabezal tiene filamento, pero ninguna ranura del IFS informa que esté cargado. La impresora puede negarse a cargar una ranura hasta que se vacíe. ¿Iniciar de todos modos?
+   ? The toolhead homes if it needs to, runs the belts once around, and parks where the belts are measured. Its motors stay on, so each belt rings on its own span. Hands off.
+   : 'El cabezal hace home si lo necesita, hace girar las correas una vez y se aparca donde se miden las correas. Los motores siguen encendidos, así cada correa vibra en su propio tramo. No toques la impresora.'
    The toolhead is already loaded: El cabezal ya está cargado
-   The toolhead is not homed, so this would home into the print: 'El cabezal no está referenciado, referenciarlo chocaría contra la impresión'
-   The toolhead is not loaded: El cabezal no está cargado
 diff --git a/translations/fr.yml b/translations/fr.yml
-index 1cc017326b..d189cfe49f 100644
+index dee2e4e3c2..f4f09c6255 100644
 --- a/translations/fr.yml
 +++ b/translations/fr.yml
-@@ -322,10 +322,10 @@ translations:
-   AFC reset failed: Échec de la réinitialisation AFC
+@@ -332,10 +332,10 @@ translations:
    AFC retracts filament from the toolhead at end of print: AFC rétracte le filament de la tête d'outil à la fin de l'impression
    ALL DEVICES: TOUS LES APPAREILS
+   ALL HARDWARE: 'TOUT LE MATÉRIEL'
 -  AMS: AMS
 -  'AMS Active: ': 'AMS actif : '
 -  AMS is busy: L'AMS est occupé
@@ -145,7 +145,7 @@ index 1cc017326b..d189cfe49f 100644
    API Key: 'Clé API'
    API Key (if Moonraker requires a login): 'Clé API (si Moonraker exige une connexion)'
    API not available: API non disponible
-@@ -447,7 +447,7 @@ translations:
+@@ -458,7 +458,7 @@ translations:
    Always Show Bypass Spool: Toujours afficher la bobine de bypass
    Always show Android navigation bar instead of using gestures: Toujours afficher la barre de navigation Android au lieu des gestes
    Ambient Transfer: Transfert ambiant
@@ -154,7 +154,7 @@ index 1cc017326b..d189cfe49f 100644
    An earlier install is still finishing...: 'Une installation précédente est encore en cours...'
    An API key is 32 characters, each 0-9 or a-f.: 'Une clé API compte 32 caractères, chacun 0-9 ou a-f.'
    An M112 emergency stop from the console, a macro or the slicer shut the printer down.: Un arrêt d'urgence M112 depuis la console, une macro ou le trancheur a arrêté l'imprimante.
-@@ -732,7 +732,7 @@ translations:
+@@ -764,7 +764,7 @@ translations:
    Bypass filament is at the toolhead. Unload it before turning off bypass.: 'Du filament bypass est dans la tête d''outil. Déchargez-le avant de désactiver le bypass.'
    Bypass filament is loaded: 'Du filament bypass est chargé'
    ? Bypass is active, but this print uses AMS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?
@@ -163,7 +163,7 @@ index 1cc017326b..d189cfe49f 100644
    Bypass mode is not currently active: 'Le mode bypass n''est pas actif actuellement'
    Bypass mode is on: 'Le mode bypass est actif'
    Bypass off macro: 'Macro de désactivation du bypass'
-@@ -3154,7 +3154,7 @@ translations:
+@@ -3311,7 +3311,7 @@ translations:
    Nixie Clock: 'Horloge Nixie'
    'No': Non
    No ACE unit was found.: "Aucune unité ACE trouvée."
@@ -172,26 +172,26 @@ index 1cc017326b..d189cfe49f 100644
    No API connection: Aucune connexion API
    No Bluetooth printer selected — pick one in settings: Aucune imprimante Bluetooth sélectionnée — choisissez-en une dans les paramètres
    No Bluetooth printers found: Aucune imprimante Bluetooth trouvée
-@@ -5342,9 +5342,9 @@ translations:
-   The timelapse plugin is installed. Making videos also needs ffmpeg, which is not installed on this printer.: 'Le plugin timelapse est installé. Pour créer des vidéos, ffmpeg est aussi nécessaire, et il n''est pas installé sur cette imprimante.'
+@@ -5594,9 +5594,9 @@ translations:
    The tool change under way finished, and the tool was not parked: 'Le changement d''outil en cours s''est terminé et l''outil n''a pas été rangé'
    The tool change under way finished, and {} was not put back on the carriage: 'Le changement d''outil en cours s''est terminé et {} n''a pas été remis sur le chariot'
+   The tool list is read when HelixScreen connects. Restart now to apply the change.: 'La liste des outils est lue quand HelixScreen se connecte. Redémarrez maintenant pour appliquer la modification.'
 -  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: La tête d'outil contient du filament mais aucun slot de l'AMS ne le signale comme chargé. Retirez-le manuellement avant d'imprimer. Démarrer quand même ?
 +  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: La tête d'outil contient du filament mais aucun slot de l'IFS ne le signale comme chargé. Retirez-le manuellement avant d'imprimer. Démarrer quand même ?
    ? The toolhead has filament but no AMS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?
 -  : La tête d'outil contient du filament mais aucun slot de l'AMS ne le signale comme chargé. L'imprimante peut refuser de charger un slot tant qu'il n'est pas vidé. Démarrer quand même ?
 +  : La tête d'outil contient du filament mais aucun slot de l'IFS ne le signale comme chargé. L'imprimante peut refuser de charger un slot tant qu'il n'est pas vidé. Démarrer quand même ?
+   ? The toolhead homes if it needs to, runs the belts once around, and parks where the belts are measured. Its motors stay on, so each belt rings on its own span. Hands off.
+   : 'La tête fait son origine si nécessaire, fait tourner les courroies une fois et se gare là où les courroies sont mesurées. Les moteurs restent alimentés, ainsi chaque courroie vibre sur son propre brin. Ne touchez pas l’imprimante.'
    The toolhead is already loaded: La tête d'outil est déjà chargée
-   The toolhead is not homed, so this would home into the print: 'La tête d''outil n''est pas référencée, le référencement heurterait l''impression'
-   The toolhead is not loaded: La tête d'outil n'est pas chargée
 diff --git a/translations/it.yml b/translations/it.yml
-index dd927a8ed2..c3582b295c 100644
+index 516c7a861a..b08b3b22e1 100644
 --- a/translations/it.yml
 +++ b/translations/it.yml
-@@ -310,10 +310,10 @@ translations:
-   AFC reset failed: Reset AFC fallito
+@@ -320,10 +320,10 @@ translations:
    AFC retracts filament from the toolhead at end of print: AFC ritrae il filamento dalla testina al termine della stampa
    ALL DEVICES: TUTTI I DISPOSITIVI
+   ALL HARDWARE: 'TUTTO L''HARDWARE'
 -  AMS: AMS
 -  'AMS Active: ': 'AMS attivo: '
 -  AMS is busy: AMS occupato
@@ -203,7 +203,7 @@ index dd927a8ed2..c3582b295c 100644
    API Key: 'Chiave API'
    API Key (if Moonraker requires a login): 'Chiave API (se Moonraker richiede l''accesso)'
    API not available: API non disponibile
-@@ -435,7 +435,7 @@ translations:
+@@ -446,7 +446,7 @@ translations:
    Always Show Bypass Spool: Mostra sempre bobina di bypass
    Always show Android navigation bar instead of using gestures: Mostra sempre la barra di navigazione Android invece dei gesti
    Ambient Transfer: Trasferimento ambiente
@@ -212,7 +212,7 @@ index dd927a8ed2..c3582b295c 100644
    An earlier install is still finishing...: 'Un''installazione precedente è ancora in corso...'
    An API key is 32 characters, each 0-9 or a-f.: 'Una chiave API ha 32 caratteri, ciascuno 0-9 o a-f.'
    An M112 emergency stop from the console, a macro or the slicer shut the printer down.: Un arresto di emergenza M112 dalla console, da una macro o dallo slicer ha spento la stampante.
-@@ -720,7 +720,7 @@ translations:
+@@ -752,7 +752,7 @@ translations:
    Bypass filament is at the toolhead. Unload it before turning off bypass.: 'Il filamento del bypass è nella testina. Scaricalo prima di disattivare il bypass.'
    Bypass filament is loaded: 'Il filamento del bypass è caricato'
    ? Bypass is active, but this print uses AMS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?
@@ -221,7 +221,7 @@ index dd927a8ed2..c3582b295c 100644
    Bypass mode is not currently active: 'La modalità bypass non è attiva'
    Bypass mode is on: 'La modalità bypass è attiva'
    Bypass off macro: 'Macro di disattivazione bypass'
-@@ -3142,7 +3142,7 @@ translations:
+@@ -3299,7 +3299,7 @@ translations:
    Nixie Clock: 'Orologio Nixie'
    'No': 'No'
    No ACE unit was found.: "Nessuna unità ACE trovata."
@@ -230,26 +230,26 @@ index dd927a8ed2..c3582b295c 100644
    No API connection: Nessuna connessione API
    No Bluetooth printer selected — pick one in settings: Nessuna stampante Bluetooth selezionata — sceglierne una nelle impostazioni
    No Bluetooth printers found: Nessuna stampante Bluetooth trovata
-@@ -5330,9 +5330,9 @@ translations:
-   The timelapse plugin is installed. Making videos also needs ffmpeg, which is not installed on this printer.: 'Il plugin timelapse è installato. Per creare i video serve anche ffmpeg, che non è installato su questa stampante.'
+@@ -5582,9 +5582,9 @@ translations:
    The tool change under way finished, and the tool was not parked: 'Il cambio utensile in corso è terminato e l''utensile non è stato parcheggiato'
    The tool change under way finished, and {} was not put back on the carriage: 'Il cambio utensile in corso è terminato e {} non è stato rimesso sul carrello'
+   The tool list is read when HelixScreen connects. Restart now to apply the change.: 'L''elenco degli strumenti viene letto quando HelixScreen si connette. Riavvia ora per applicare la modifica.'
 -  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: La testina contiene filamento ma nessuno slot AMS lo riporta come caricato. Estrailo manualmente prima di stampare. Avviare comunque?
 +  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: La testina contiene filamento ma nessuno slot IFS lo riporta come caricato. Estrailo manualmente prima di stampare. Avviare comunque?
    ? The toolhead has filament but no AMS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?
 -  : La testina contiene filamento ma nessuno slot AMS lo riporta come caricato. La stampante potrebbe rifiutare il caricamento di uno slot finché non viene svuotata. Avviare comunque?
 +  : La testina contiene filamento ma nessuno slot IFS lo riporta come caricato. La stampante potrebbe rifiutare il caricamento di uno slot finché non viene svuotata. Avviare comunque?
+   ? The toolhead homes if it needs to, runs the belts once around, and parks where the belts are measured. Its motors stay on, so each belt rings on its own span. Hands off.
+   : 'La testina esegue l’homing se serve, fa girare le cinghie una volta e si parcheggia dove le cinghie vengono misurate. I motori restano accesi, così ogni cinghia vibra sul proprio tratto. Non toccare la stampante.'
    The toolhead is already loaded: La testina è già carica
-   The toolhead is not homed, so this would home into the print: 'La testina non ha eseguito l''homing, l''homing finirebbe contro la stampa'
-   The toolhead is not loaded: La testina non è carica
 diff --git a/translations/ja.yml b/translations/ja.yml
-index 8239ea11fc..e61d6704bc 100644
+index 9796f3d5ef..77489499f5 100644
 --- a/translations/ja.yml
 +++ b/translations/ja.yml
-@@ -310,10 +310,10 @@ translations:
-   AFC reset failed: AFCリセット失敗
+@@ -320,10 +320,10 @@ translations:
    AFC retracts filament from the toolhead at end of print: AFCは印刷終了時にツールヘッドからフィラメントを引き戻します
    ALL DEVICES: すべてのデバイス
+   ALL HARDWARE: 'すべてのハードウェア'
 -  AMS: AMS
 -  'AMS Active: ': 'AMS 有効: '
 -  AMS is busy: AMS はビジー状態です
@@ -261,7 +261,7 @@ index 8239ea11fc..e61d6704bc 100644
    API Key: 'APIキー'
    API Key (if Moonraker requires a login): 'APIキー（Moonrakerがログインを要求する場合）'
    API not available: APIが利用できません
-@@ -435,7 +435,7 @@ translations:
+@@ -446,7 +446,7 @@ translations:
    Always Show Bypass Spool: バイパススプールを常に表示
    Always show Android navigation bar instead of using gestures: ジェスチャーの代わりにAndroidナビゲーションバーを常に表示
    Ambient Transfer: 環境熱伝達
@@ -270,7 +270,7 @@ index 8239ea11fc..e61d6704bc 100644
    An earlier install is still finishing...: '前回のインストールがまだ終わっていません...'
    An API key is 32 characters, each 0-9 or a-f.: 'APIキーは32文字で、各文字は0-9またはa-fです。'
    An M112 emergency stop from the console, a macro or the slicer shut the printer down.: コンソール、マクロ、またはスライサーからの M112 緊急停止でプリンターが停止しました。
-@@ -720,7 +720,7 @@ translations:
+@@ -752,7 +752,7 @@ translations:
    Bypass filament is at the toolhead. Unload it before turning off bypass.: 'バイパスのフィラメントがツールヘッドにあります。バイパスをオフにする前に取り出してください。'
    Bypass filament is loaded: 'バイパスのフィラメントが装填されています'
    ? Bypass is active, but this print uses AMS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?
@@ -279,7 +279,7 @@ index 8239ea11fc..e61d6704bc 100644
    Bypass mode is not currently active: 'バイパスモードは現在アクティブではありません'
    Bypass mode is on: 'バイパスモードがオンです'
    Bypass off macro: 'バイパスオフのマクロ'
-@@ -3142,7 +3142,7 @@ translations:
+@@ -3299,7 +3299,7 @@ translations:
    Nixie Clock: 'ニキシー管時計'
    'No': いいえ
    No ACE unit was found.: "ACEユニットが見つかりません。"
@@ -288,26 +288,26 @@ index 8239ea11fc..e61d6704bc 100644
    No API connection: API 接続なし
    No Bluetooth printer selected — pick one in settings: Bluetooth プリンターが選択されていません — 設定で選択してください
    No Bluetooth printers found: Bluetooth プリンターが見つかりません
-@@ -5330,9 +5330,9 @@ translations:
-   The timelapse plugin is installed. Making videos also needs ffmpeg, which is not installed on this printer.: 'タイムラプスプラグインはインストールされました。動画の作成にはffmpegも必要ですが、このプリンターにはインストールされていません。'
+@@ -5582,9 +5582,9 @@ translations:
    The tool change under way finished, and the tool was not parked: '実行中のツール変更は完了し、ツールは格納されていません'
    The tool change under way finished, and {} was not put back on the carriage: '実行中のツール変更は完了し、{}はキャリッジに戻されていません'
+   The tool list is read when HelixScreen connects. Restart now to apply the change.: 'ツールの一覧は HelixScreen の接続時に読み込まれます。今すぐ再起動して変更を適用してください。'
 -  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: ツールヘッドにフィラメントがありますが、装填済みと報告しているAMSスロットはありません。印刷前に手動で引き抜いてください。それでも印刷を開始しますか？
 +  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: ツールヘッドにフィラメントがありますが、装填済みと報告しているIFSスロットはありません。印刷前に手動で引き抜いてください。それでも印刷を開始しますか？
    ? The toolhead has filament but no AMS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?
 -  : ツールヘッドにフィラメントがありますが、装填済みと報告しているAMSスロットはありません。取り除くまで、プリンターがスロットの装填を拒否する場合があります。それでも印刷を開始しますか？
 +  : ツールヘッドにフィラメントがありますが、装填済みと報告しているIFSスロットはありません。取り除くまで、プリンターがスロットの装填を拒否する場合があります。それでも印刷を開始しますか？
+   ? The toolhead homes if it needs to, runs the belts once around, and parks where the belts are measured. Its motors stay on, so each belt rings on its own span. Hands off.
+   : '必要ならホーミングし、ベルトを一周させてから、ベルトを測る位置に停止します。モーターはオンのままなので、各ベルトは自分の区間で鳴ります。手を触れないでください。'
    The toolhead is already loaded: ツールヘッドにはすでに装填されています
-   The toolhead is not homed, so this would home into the print: 'ツールヘッドがホーミングされていないため、ホーミングするとノズルが造形物に当たります'
-   The toolhead is not loaded: ツールヘッドに装填されていません
 diff --git a/translations/pt.yml b/translations/pt.yml
-index 423e4be96e..b125ec3cd6 100644
+index a7f0968cab..41980deb04 100644
 --- a/translations/pt.yml
 +++ b/translations/pt.yml
-@@ -310,10 +310,10 @@ translations:
-   AFC reset failed: Falha no reinício AFC
+@@ -320,10 +320,10 @@ translations:
    AFC retracts filament from the toolhead at end of print: AFC retrai o filamento do cabeçote ao final da impressão
    ALL DEVICES: TODOS OS DISPOSITIVOS
+   ALL HARDWARE: 'TODO O HARDWARE'
 -  AMS: AMS
 -  'AMS Active: ': 'AMS Ativo: '
 -  AMS is busy: O AMS está ocupado
@@ -319,7 +319,7 @@ index 423e4be96e..b125ec3cd6 100644
    API Key: 'Chave de API'
    API Key (if Moonraker requires a login): 'Chave de API (se o Moonraker exigir login)'
    API not available: API não disponível
-@@ -435,7 +435,7 @@ translations:
+@@ -446,7 +446,7 @@ translations:
    Always Show Bypass Spool: Sempre Mostrar Carretel de Bypass
    Always show Android navigation bar instead of using gestures: Mostrar sempre a barra de navegação Android em vez de usar gestos
    Ambient Transfer: Transferência Ambiente
@@ -328,7 +328,7 @@ index 423e4be96e..b125ec3cd6 100644
    An earlier install is still finishing...: 'Uma instalação anterior ainda está terminando...'
    An API key is 32 characters, each 0-9 or a-f.: 'Uma chave de API tem 32 caracteres, cada um 0-9 ou a-f.'
    An M112 emergency stop from the console, a macro or the slicer shut the printer down.: Uma parada de emergência M112 vinda do console, de uma macro ou do fatiador desligou a impressora.
-@@ -720,7 +720,7 @@ translations:
+@@ -752,7 +752,7 @@ translations:
    Bypass filament is at the toolhead. Unload it before turning off bypass.: 'Há filamento de bypass no cabeçote. Descarregue-o antes de desligar o bypass.'
    Bypass filament is loaded: 'Há filamento de bypass carregado'
    ? Bypass is active, but this print uses AMS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?
@@ -337,7 +337,7 @@ index 423e4be96e..b125ec3cd6 100644
    Bypass mode is not currently active: 'O modo bypass não está ativo no momento'
    Bypass mode is on: 'O modo bypass está ativo'
    Bypass off macro: 'Macro de desligar bypass'
-@@ -3142,7 +3142,7 @@ translations:
+@@ -3299,7 +3299,7 @@ translations:
    Nixie Clock: 'Relógio Nixie'
    'No': Não
    No ACE unit was found.: "Nenhuma unidade ACE encontrada."
@@ -346,26 +346,26 @@ index 423e4be96e..b125ec3cd6 100644
    No API connection: Sem conexão com a API
    No Bluetooth printer selected — pick one in settings: Nenhuma impressora Bluetooth selecionada — escolha uma nas configurações
    No Bluetooth printers found: Nenhuma impressora Bluetooth encontrada
-@@ -5330,9 +5330,9 @@ translations:
-   The timelapse plugin is installed. Making videos also needs ffmpeg, which is not installed on this printer.: 'O plugin de timelapse está instalado. Para criar vídeos também é preciso o ffmpeg, que não está instalado nesta impressora.'
+@@ -5582,9 +5582,9 @@ translations:
    The tool change under way finished, and the tool was not parked: 'A troca de ferramenta em andamento terminou e a ferramenta não foi estacionada'
    The tool change under way finished, and {} was not put back on the carriage: 'A troca de ferramenta em andamento terminou e {} não foi devolvida ao carro'
+   The tool list is read when HelixScreen connects. Restart now to apply the change.: 'A lista de ferramentas é lida quando o HelixScreen se conecta. Reinicie agora para aplicar a alteração.'
 -  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: O cabeçote tem filamento, mas nenhum slot AMS o reporta como carregado. Retire-o manualmente antes de imprimir. Iniciar mesmo assim?
 +  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: O cabeçote tem filamento, mas nenhum slot IFS o reporta como carregado. Retire-o manualmente antes de imprimir. Iniciar mesmo assim?
    ? The toolhead has filament but no AMS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?
 -  : O cabeçote tem filamento, mas nenhum slot AMS o reporta como carregado. A impressora pode não conseguir carregar um slot até que ele seja esvaziado. Iniciar mesmo assim?
 +  : O cabeçote tem filamento, mas nenhum slot IFS o reporta como carregado. A impressora pode não conseguir carregar um slot até que ele seja esvaziado. Iniciar mesmo assim?
+   ? The toolhead homes if it needs to, runs the belts once around, and parks where the belts are measured. Its motors stay on, so each belt rings on its own span. Hands off.
+   : 'O cabeçote faz home se precisar, gira as correias uma vez e estaciona onde as correias são medidas. Os motores continuam ligados, assim cada correia vibra no seu próprio trecho. Não toque na impressora.'
    The toolhead is already loaded: O cabeçote já está carregado
-   The toolhead is not homed, so this would home into the print: 'O cabeçote não fez home, fazer home colidiria com a impressão'
-   The toolhead is not loaded: O cabeçote não está carregado
 diff --git a/translations/ru.yml b/translations/ru.yml
-index b0096f600c..d6e5972d40 100644
+index 63cb2cac39..734465e8b7 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -358,10 +358,10 @@ translations:
-   AFC reset failed: Ошибка сброса AFC
+@@ -368,10 +368,10 @@ translations:
    AFC retracts filament from the toolhead at end of print: AFC выгружает филамент из печатающей головки по завершении печати
    ALL DEVICES: ВСЕ УСТРОЙСТВА
+   ALL HARDWARE: 'ВСЁ ОБОРУДОВАНИЕ'
 -  AMS: AMS
 -  'AMS Active: ': 'AMS активен: '
 -  AMS is busy: AMS занят
@@ -377,7 +377,7 @@ index b0096f600c..d6e5972d40 100644
    API Key: 'API-ключ'
    API Key (if Moonraker requires a login): 'API-ключ (если Moonraker требует входа)'
    API not available: API недоступен
-@@ -483,7 +483,7 @@ translations:
+@@ -494,7 +494,7 @@ translations:
    Always Show Bypass Spool: Всегда показывать катушку байпаса
    Always show Android navigation bar instead of using gestures: Всегда показывать панель навигации Android вместо жестов
    Ambient Transfer: Теплообмен с окружающей средой
@@ -386,7 +386,7 @@ index b0096f600c..d6e5972d40 100644
    An earlier install is still finishing...: 'Предыдущая установка ещё завершается...'
    An API key is 32 characters, each 0-9 or a-f.: 'API-ключ состоит из 32 символов, каждый 0-9 или a-f.'
    An M112 emergency stop from the console, a macro or the slicer shut the printer down.: Аварийная остановка M112 из консоли, макроса или слайсера выключила принтер.
-@@ -920,7 +920,7 @@ translations:
+@@ -958,7 +958,7 @@ translations:
    'Capabilities: ': 'Возможности: '
    Carriage empty: Каретка пуста
    Carriage empty · tap a head: 'Каретка пуста · выберите головку'
@@ -395,7 +395,7 @@ index b0096f600c..d6e5972d40 100644
    Cartographer touch calibrate sent: Cartographer тактильная калибровка отправлена
    Category: Категория
    Celsius (°C): Цельсий (°C)
-@@ -2237,7 +2237,7 @@ translations:
+@@ -2331,7 +2331,7 @@ translations:
    Give each feature its own pin and check its spelling against the board's sample configuration, then restart Klipper.: Назначьте каждой функции свой пин и сверьте написание с примером конфигурации платы, затем перезапустите Klipper.
    Glass Effects: Эффекты стекла
    Global: Общий
@@ -404,7 +404,7 @@ index b0096f600c..d6e5972d40 100644
    Good: Хорошо
    Good Accuracy: Хорошая точность
    Good Enough: "Достаточно"
-@@ -2938,7 +2938,7 @@ translations:
+@@ -3076,7 +3076,7 @@ translations:
    MCU disconnected: MCU отключён
    MCU, host, and auxiliary temperature monitoring: Мониторинг температуры MCU, хоста и вспомогательных датчиков
    'MCU: ': 'MCU: '
@@ -413,7 +413,7 @@ index b0096f600c..d6e5972d40 100644
    MDI Icons: Иконки MDI
    MISSING CONFIGURED: ОТСУТСТВУЕТ НАСТРОЕННОЕ
    MMU command failed: Ошибка команды MMU
-@@ -3206,7 +3206,7 @@ translations:
+@@ -3363,7 +3363,7 @@ translations:
    Nixie Clock: 'Часы на газоразрядных лампах'
    'No': Нет
    No ACE unit was found.: "Блок ACE не найден."
@@ -422,7 +422,7 @@ index b0096f600c..d6e5972d40 100644
    No API connection: Нет соединения с API
    No Bluetooth printer selected — pick one in settings: Bluetooth-принтер не выбран — выберите его в настройках
    No Bluetooth printers found: Bluetooth-принтеры не найдены
-@@ -3466,7 +3466,7 @@ translations:
+@@ -3645,7 +3645,7 @@ translations:
    Off for This Print: 'Без таймлапса'
    'Off:': 'Выкл:'
    'Off: runs with these values without asking': 'Выкл.: запуск с этими значениями без запроса'
@@ -431,7 +431,7 @@ index b0096f600c..d6e5972d40 100644
    Offset: Смещение
    Offset per material: "Смещение по материалу"
    Offsets Saved: Смещения сохранены
-@@ -4382,9 +4382,9 @@ translations:
+@@ -4588,9 +4588,9 @@ translations:
    Save Hardware: Сохранить оборудование
    Save Printer Configuration: Сохранить конфигурацию принтера
    Save Theme As: Сохранить тему как
@@ -441,10 +441,10 @@ index b0096f600c..d6e5972d40 100644
 +  Save Z-Offset: Сохранить Z-смещение
 +  Save Z-Offset Buttons: 'Кнопки сохранения Z-смещения'
 +  Save Z-Offset?: Сохранить Z-смещение?
+   Save a support bundle: Сохранить пакет для поддержки
    Save all: 'Сохранить все'
    Save and restart Klipper: Сохранить и перезапустить Klipper
-   Save as {} mesh?: "Сохранить как сетку {}?"
-@@ -4402,7 +4402,7 @@ translations:
+@@ -4614,7 +4614,7 @@ translations:
    Save writes the print's material; off, it saves one offset for every print: "Сохранение пишет материал печати; выкл. — одно смещение для всех печатей"
    Save writes these values to the extruder's config section and restarts Klipper. Keep runs them until the next restart.: "Сохранить записывает эти значения в секцию экструдера конфигурации и перезапускает Klipper. Оставить применяет их до следующего перезапуска."
    Save {} mm for {}? Other materials keep their own offsets.: "Сохранить {} мм для {}? Другие материалы сохранят свои смещения."
@@ -453,7 +453,7 @@ index b0096f600c..d6e5972d40 100644
    Saved for the mounted head; other heads keep their own: 'Сохранено для установленной печатающей головки; остальные головки сохраняют своё'
    "Saved {} mm": "Сохранено {} мм"
    Saved {} mm for {}: "Сохранено {} мм для {}"
-@@ -4428,7 +4428,7 @@ translations:
+@@ -4641,7 +4641,7 @@ translations:
    Saves when the unload on {} finishes.: 'Сохранится после завершения выгрузки: {}.'
    Saving 1 result: Сохранение 1 результата
    Saving Configuration...: Сохранение конфигурации...
@@ -462,16 +462,16 @@ index b0096f600c..d6e5972d40 100644
    Saving and finishing...: Сохранение и завершение...
    Saving calibration: Сохранение калибровки
    Saving calibration results...: 'Сохранение результатов калибровки...'
-@@ -5418,7 +5418,7 @@ translations:
-   The timelapse plugin is installed. Making videos also needs ffmpeg, which is not installed on this printer.: 'Плагин таймлапса установлен. Для создания видео также нужен ffmpeg, который не установлен на этом принтере.'
+@@ -5670,7 +5670,7 @@ translations:
    The tool change under way finished, and the tool was not parked: 'Текущая смена инструмента завершена, инструмент не припаркован'
    The tool change under way finished, and {} was not put back on the carriage: 'Текущая смена инструмента завершена, {} не возвращён на каретку'
+   The tool list is read when HelixScreen connects. Restart now to apply the change.: 'Список инструментов читается при подключении HelixScreen. Перезапустите сейчас, чтобы применить изменение.'
 -  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: В печатающей головке есть филамент, но ни один слот AMS не сообщает о его загрузке. Извлеките его вручную перед печатью. Всё равно начать?
 +  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: В печатающей головке есть филамент, но ни один слот IFS не сообщает о его загрузке. Извлеките его вручную перед печатью. Всё равно начать?
    ? The toolhead has filament but no AMS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?
    : 'В печатающей головке есть филамент, но ни один слот AMS не сообщает о его загрузке. Принтер может отказаться загружать слот, пока она не будет очищена. Всё равно начать?'
-   The toolhead is already loaded: Печатающая головка уже загружена
-@@ -5620,7 +5620,7 @@ translations:
+   ? The toolhead homes if it needs to, runs the belts once around, and parks where the belts are measured. Its motors stay on, so each belt rings on its own span. Hands off.
+@@ -5886,7 +5886,7 @@ translations:
    This will restart Klipper firmware. Any active operations will be interrupted.: Прошивка Klipper будет перезапущена. Активные операции будут прерваны.
    This will restart Klipper.: Это перезапустит Klipper.
    This will restore the default jog step distances for all three modes.: Это восстановит шаги перемещения по умолчанию для всех трёх режимов.
@@ -480,7 +480,7 @@ index b0096f600c..d6e5972d40 100644
    ? This writes the tool offsets to the printer's config and restarts Klipper, which takes a few seconds. Until then they apply only to this session.
    : Смещения инструментов будут записаны в конфигурацию принтера, и Klipper перезапустится, это займёт несколько секунд. До этого они действуют только в текущем сеансе.
    ? This {0} is set up for {1}, but it looks stock ({2}% confidence). A wrong profile applies incorrect pre-print options and presets.
-@@ -6083,7 +6083,7 @@ translations:
+@@ -6379,7 +6379,7 @@ translations:
    Width: Ширина
    Width Sensor: 'Датчик диаметра'
    Width Sensors: Датчики ширины
@@ -489,7 +489,7 @@ index b0096f600c..d6e5972d40 100644
    Will not switch spools on runout: При обрыве катушка не переключится
    Will switch to MPC (more stable): Будет переведено на MPC (стабильнее)
    Will switch to PID: Будет переведено на PID
-@@ -6162,7 +6162,7 @@ translations:
+@@ -6462,7 +6462,7 @@ translations:
    Z Buttons Move: "Кнопки Z двигают"
    Z Calibration: Калибровка Z
    Z Movement: Движение Z
@@ -498,7 +498,7 @@ index b0096f600c..d6e5972d40 100644
    Z Offset by Material: "Z-Offset по материалу"
    ? Z Offset by Material is off here but was still on on the printer, so this offset includes a material's. It is now switched off on the printer; tap Save again to store the offset in the probe.
    : "Z-Offset по материалу здесь выключен, но на принтере был ещё включён, поэтому это смещение включает смещение материала. Теперь он выключен на принтере; нажмите «Сохранить» ещё раз, чтобы записать смещение в зонд."
-@@ -6186,9 +6186,9 @@ translations:
+@@ -6487,9 +6487,9 @@ translations:
    Z {}, will lift to {}mm: 'Z {}, подъём до {}мм'
    'Z {}, will lift to {}mm: last print is {}mm tall': 'Z {}, подъём до {}мм: высота последней печати {}мм'
    'Z-Off:': 'Z-Off:'
@@ -510,7 +510,7 @@ index b0096f600c..d6e5972d40 100644
    Z-Tilt: Z-наклон
    Z-Tilt Adjust: Регулировка Z-наклона
    Z-Tilt Adjust complete: Z-Tilt завершён
-@@ -6197,13 +6197,15 @@ translations:
+@@ -6498,13 +6498,14 @@ translations:
    Z-Tilt levels the gantry or bed using its separate Z motors. HelixScreen offers it on the Controls and Motion screens.: 'Z-наклон выравнивает портал или стол с помощью отдельных Z-моторов. HelixScreen предлагает его на экранах «Управление» и «Движение».'
    Z-Tilt may still be running — response timed out: Z-Tilt может ещё выполняться — время ожидания истекло
    Z-Tilt timed out: Z-Tilt — время ожидания истекло
@@ -520,8 +520,8 @@ index b0096f600c..d6e5972d40 100644
 +  'Z-offset failed: {}': 'Ошибка Z-смещения: {}'
    Z-offset is auto-saved by firmware: Z-смещение автосохраняется прошивкой
 -  Z-offset saved: Z-offset сохранён
+-  Z-offset saved ({:+.3f}mm). Klipper restarting...: Z-offset сохранён ({:+.3f}мм). Перезапуск Klipper...
 +  Z-offset saved: Z-смещение сохранено
-   Z-offset saved ({:+.3f}mm). Klipper restarting...: Z-offset сохранён ({:+.3f}мм). Перезапуск Klipper...
 +  Z-offset saved ({:+.3f}mm). Klipper restarting...: Z-смещение сохранено ({:+.3f}мм). Перезапуск Klipper...
 +    Перезапуск Klipper...
    Z-offset saved - Klipper restarting...: Z-смещение сохранено — Klipper перезапускается...
@@ -531,13 +531,13 @@ index b0096f600c..d6e5972d40 100644
    'Z: 0.000': 'Z: 0.000'
    Zone {:.0f}-{:.0f} Hz: "Зона {:.0f}-{:.0f} Гц"
 diff --git a/translations/zh.yml b/translations/zh.yml
-index dbdd5036dc..bdf2104e91 100644
+index 583f92384c..cc9dbe345b 100644
 --- a/translations/zh.yml
 +++ b/translations/zh.yml
-@@ -310,10 +310,10 @@ translations:
-   AFC reset failed: AFC重置失败
+@@ -320,10 +320,10 @@ translations:
    AFC retracts filament from the toolhead at end of print: AFC 在打印结束时将耗材从工具头退出
    ALL DEVICES: 所有设备
+   ALL HARDWARE: '全部硬件'
 -  AMS: AMS
 -  'AMS Active: ': 'AMS 已激活: '
 -  AMS is busy: AMS 正忙
@@ -549,7 +549,7 @@ index dbdd5036dc..bdf2104e91 100644
    API Key: 'API 密钥'
    API Key (if Moonraker requires a login): 'API 密钥（如果 Moonraker 要求登录）'
    API not available: API 不可用
-@@ -435,7 +435,7 @@ translations:
+@@ -446,7 +446,7 @@ translations:
    Always Show Bypass Spool: 始终显示旁路料盘
    Always show Android navigation bar instead of using gestures: 始终显示 Android 导航栏而不使用手势
    Ambient Transfer: 环境传热
@@ -558,7 +558,7 @@ index dbdd5036dc..bdf2104e91 100644
    An earlier install is still finishing...: '之前的安装仍在进行中...'
    An API key is 32 characters, each 0-9 or a-f.: 'API 密钥为 32 个字符，每个为 0-9 或 a-f。'
    An M112 emergency stop from the console, a macro or the slicer shut the printer down.: 来自控制台、宏或切片软件的 M112 紧急停止使打印机关机。
-@@ -720,7 +720,7 @@ translations:
+@@ -752,7 +752,7 @@ translations:
    Bypass filament is at the toolhead. Unload it before turning off bypass.: '旁通耗材仍在工具头中。关闭旁通前请先卸载。'
    Bypass filament is loaded: '旁通耗材已装载'
    ? Bypass is active, but this print uses AMS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?
@@ -567,7 +567,7 @@ index dbdd5036dc..bdf2104e91 100644
    Bypass mode is not currently active: '旁通模式当前未启用'
    Bypass mode is on: '旁通模式已开启'
    Bypass off macro: '关闭旁路宏'
-@@ -3142,7 +3142,7 @@ translations:
+@@ -3299,7 +3299,7 @@ translations:
    Nixie Clock: '辉光管时钟'
    'No': 否
    No ACE unit was found.: "未找到 ACE 单元。"
@@ -576,15 +576,15 @@ index dbdd5036dc..bdf2104e91 100644
    No API connection: 无 API 连接
    No Bluetooth printer selected — pick one in settings: 未选择蓝牙打印机 — 请在设置中选择
    No Bluetooth printers found: 未找到蓝牙打印机
-@@ -5330,9 +5330,9 @@ translations:
-   The timelapse plugin is installed. Making videos also needs ffmpeg, which is not installed on this printer.: '延时摄影插件已安装。生成视频还需要 ffmpeg，但此打印机上没有安装它。'
+@@ -5582,9 +5582,9 @@ translations:
    The tool change under way finished, and the tool was not parked: '正在进行的换工具已完成，工具未停放'
    The tool change under way finished, and {} was not put back on the carriage: '正在进行的换工具已完成，{}未放回打印头'
+   The tool list is read when HelixScreen connects. Restart now to apply the change.: '工具列表在 HelixScreen 连接时读取。立即重启以应用更改。'
 -  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: 工具头内有耗材，但没有 AMS 槽位报告已装载。请在打印前手动取出耗材。仍要开始打印吗？
 +  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: 工具头内有耗材，但没有 IFS 槽位报告已装载。请在打印前手动取出耗材。仍要开始打印吗？
    ? The toolhead has filament but no AMS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?
 -  : '工具头内有耗材，但没有 AMS 槽位报告已装载。在清空之前，打印机可能拒绝装载槽位。仍要开始打印吗？'
 +  : '工具头内有耗材，但没有 IFS 槽位报告已装载。在清空之前，打印机可能拒绝装载槽位。仍要开始打印吗？'
+   ? The toolhead homes if it needs to, runs the belts once around, and parks where the belts are measured. Its motors stay on, so each belt rings on its own span. Hands off.
+   : '如有需要，打印头会先归零，让皮带运转一圈，然后停在测量皮带的位置。电机保持通电，这样每条皮带只在自己的那一段上振动。请勿触碰打印机。'
    The toolhead is already loaded: 工具头已加载
-   The toolhead is not homed, so this would home into the print: '工具头尚未归位，归位会使喷嘴碰到打印件'
-   The toolhead is not loaded: 工具头未加载

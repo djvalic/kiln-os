@@ -24,14 +24,14 @@ the ps_chip_* subjects without a callout layout; there the fans now
 publish without their label, as each stat has its own caption.
 ---
  src/ui/print/ui_print_status_tiles.cpp        |   6 +-
- .../components/print_status_printer_tile.xml  | 376 +++++++++++-------
- 2 files changed, 237 insertions(+), 145 deletions(-)
+ .../components/print_status_printer_tile.xml  | 377 +++++++++++-------
+ 2 files changed, 237 insertions(+), 146 deletions(-)
 
 diff --git a/src/ui/print/ui_print_status_tiles.cpp b/src/ui/print/ui_print_status_tiles.cpp
-index 798b81be62..51fd1bc121 100644
+index 0624dd43aa..208ea2e8a0 100644
 --- a/src/ui/print/ui_print_status_tiles.cpp
 +++ b/src/ui/print/ui_print_status_tiles.cpp
-@@ -681,9 +681,13 @@ void PrintStatusTiles::update_now() {
+@@ -727,9 +727,13 @@ void PrintStatusTiles::update_now() {
      laid_out_ = {};
      if (!area || !probe) {
          // No printer tile in this tree: the chips publish their content alone.
@@ -47,10 +47,10 @@ index 798b81be62..51fd1bc121 100644
          return;
      }
 diff --git a/ui_xml/components/print_status_printer_tile.xml b/ui_xml/components/print_status_printer_tile.xml
-index 7c65462aa2..1ed8f4e4a5 100644
+index d8aad1bf51..1ed8f4e4a5 100644
 --- a/ui_xml/components/print_status_printer_tile.xml
 +++ b/ui_xml/components/print_status_printer_tile.xml
-@@ -1,159 +1,247 @@
+@@ -1,160 +1,247 @@
  <?xml version="1.0"?>
  <!-- Copyright (C) 2026 356C LLC -->
  <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
@@ -60,7 +60,8 @@ index 7c65462aa2..1ed8f4e4a5 100644
 -     ps_printer_area's content box; everything else is bound here.
 -     ps_callout_mode: 0 ImageOnly, 1 Pinned (compact chips on the picture),
 -     2 Docked (untagged image, no lines or glows), 3 BothSides, 4 OneSide,
--     5 Staggered (compact chips at the side edges, over the picture's edge).
+-     5 Staggered (compact chips at the side edges, over the picture's edge),
+-     6 RowBelow (the chips leave for ps_chip_row under both tiles).
 -     A glow is strong while its chip's tone is Active (a heater climbing, a fan
 -     spinning, the light on) and soft otherwise; ps_glow_<key> 0 hides it. The bed
 -     and chamber glow by how hot they are instead (heat_glow). -->

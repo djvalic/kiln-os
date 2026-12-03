@@ -115,11 +115,11 @@ index 06ef004d9f..f7d7587008 100644
  
  /// The answer, on the main thread: @p rebooting true when the printer is
 diff --git a/src/api/moonraker_error_rpc.cpp b/src/api/moonraker_error_rpc.cpp
-index bfa794bc7a..1d09112369 100644
+index 7846d79495..5804b8576f 100644
 --- a/src/api/moonraker_error_rpc.cpp
 +++ b/src/api/moonraker_error_rpc.cpp
-@@ -26,6 +26,20 @@ MoonrakerError MoonrakerError::from_json_rpc(const json& error_obj,
-         err.message = extract_friendly_message(msg_it->get<std::string>());
+@@ -25,6 +25,20 @@ MoonrakerError MoonrakerError::from_json_rpc(const json& error_obj,
+         err.message = extract_friendly_message(*msg_it);
      }
  
 +    // Kiln OS: its endpoints' errors start with their reason, "[printing] A

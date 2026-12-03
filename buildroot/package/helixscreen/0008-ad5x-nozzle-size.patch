@@ -26,7 +26,7 @@ Upstream: not applicable (AD5X OS specific)
  include/ui_wizard_ad5x_setup.h           |  90 +++++-
  include/wizard_step.h                    |  12 +-
  src/api/moonraker_discovery_sequence.cpp |   9 +
- src/system/wizard_step.cpp               |   2 +
+ src/settings/wizard_step.cpp             |   2 +
  src/ui/settings/ui_panel_settings.cpp    |  16 +-
  src/ui/ui_ad5x_nozzle.cpp                | 370 +++++++++++++++++++++++
  src/ui/wizard/ui_wizard.cpp              |  12 +
@@ -36,6 +36,10 @@ Upstream: not applicable (AD5X OS specific)
  ui_xml/settings_panel.xml                |   6 +
  ui_xml/wizard_ad5x_nozzle.xml            |  69 +++++
  15 files changed, 1074 insertions(+), 14 deletions(-)
+ create mode 100644 include/ui_ad5x_nozzle.h
+ create mode 100644 src/ui/ui_ad5x_nozzle.cpp
+ create mode 100644 ui_xml/ad5x_nozzle_modal.xml
+ create mode 100644 ui_xml/wizard_ad5x_nozzle.xml
 
 diff --git a/include/ui_ad5x_nozzle.h b/include/ui_ad5x_nozzle.h
 new file mode 100644
@@ -211,10 +215,10 @@ index 0000000000..451fe764ba
 +
 +} // namespace helix::ui
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 045e2b1bf8..309e2bb36c 100644
+index ea060ccfc7..772e6a4f6b 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
-@@ -143,6 +143,8 @@ class SettingsPanel : public PanelBase {
+@@ -161,6 +161,8 @@ class SettingsPanel : public PanelBase {
      helix::Subject show_ad5x_setup_subject_{};
      // 1 when the printer has the AD5X plugin object: unhides the printer's "Plugins"
      helix::Subject show_ad5x_plugins_subject_{};
@@ -224,7 +228,7 @@ index 045e2b1bf8..309e2bb36c 100644
      // Live status line shown under each stateful root row (settings_panel.xml),
      // refreshed by refresh_status_lines().
 diff --git a/include/ui_wizard.h b/include/ui_wizard.h
-index 2cb6478eef..f0371d4458 100644
+index 4e78d8839b..d86ff4b209 100644
 --- a/include/ui_wizard.h
 +++ b/include/ui_wizard.h
 @@ -86,6 +86,14 @@ lv_obj_t* ui_wizard_create(lv_obj_t* parent);
@@ -409,7 +413,7 @@ index 43a510c5bc..66bbcbc7bf 100644
  
  const char* to_string(StepId); // for logs/debug
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index d5422411cf..d47d1e7b84 100644
+index ab7e789155..a5dd34fec3 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1585,6 +1585,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
@@ -428,10 +432,10 @@ index d5422411cf..d47d1e7b84 100644
      // Print start macros — only the boolean flags PrintStartCollector reads.
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
-diff --git a/src/system/wizard_step.cpp b/src/system/wizard_step.cpp
+diff --git a/src/settings/wizard_step.cpp b/src/settings/wizard_step.cpp
 index df96889905..edf9375fff 100644
---- a/src/system/wizard_step.cpp
-+++ b/src/system/wizard_step.cpp
+--- a/src/settings/wizard_step.cpp
++++ b/src/settings/wizard_step.cpp
 @@ -31,6 +31,8 @@ const char* to_string(StepId id) {
          return "FilamentSensor";
      case StepId::Ad5xTimezone:
@@ -442,7 +446,7 @@ index df96889905..edf9375fff 100644
          return "Ad5xSelfcheck";
      case StepId::Ad5xPid:
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index a5d1013fdc..2ebf9ed44e 100644
+index 5273b22056..b9209a0ad8 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
 @@ -10,6 +10,7 @@
@@ -453,7 +457,7 @@ index a5d1013fdc..2ebf9ed44e 100644
  #include "ui_nav.h"
  #include "ui_panel_memory_stats.h"
  #include "ui_printer_manager_overlay.h"
-@@ -152,6 +153,9 @@ void SettingsPanel::init_subjects() {
+@@ -175,6 +176,9 @@ void SettingsPanel::init_subjects() {
      // Set from the live printer on every return to the root (refresh_status_lines())
      UI_MANAGED_SUBJECT_INT(show_ad5x_setup_subject_, 0, "settings_show_ad5x_setup", subjects_);
      UI_MANAGED_SUBJECT_INT(show_ad5x_plugins_subject_, 0, "settings_show_ad5x_plugins", subjects_);
@@ -463,7 +467,7 @@ index a5d1013fdc..2ebf9ed44e 100644
  
      // Live status line under each stateful root row; refresh_status_lines()
      // fills these in, first from setup() and then on every return to the root.
-@@ -240,6 +244,11 @@ void SettingsPanel::refresh_status_lines() {
+@@ -263,6 +267,11 @@ void SettingsPanel::refresh_status_lines() {
      lv_subject_set_int(&show_ad5x_setup_subject_, helix::ad5x_setup::available() ? 1 : 0);
      lv_subject_set_int(&show_ad5x_plugins_subject_,
                         helix::settings::Ad5xPluginsOverlay::available() ? 1 : 0);
@@ -475,7 +479,7 @@ index a5d1013fdc..2ebf9ed44e 100644
  
      // Formatted here rather than once at init, so it is in the language of the
      // latest return to the settings root.
-@@ -375,9 +384,9 @@ void SettingsPanel::handle_ad5x_setup_clicked() {
+@@ -400,9 +409,9 @@ void SettingsPanel::handle_ad5x_setup_clicked() {
      opts.owner_token = lifetime_.token();
      helix::ui::modal_confirm(
          lv_tr("Run Setup Wizard"),
@@ -488,7 +492,7 @@ index a5d1013fdc..2ebf9ed44e 100644
          ModalSeverity::Info, lv_tr("Start"),
          [this]() { helix::ad5x_setup::launch_targeted(parent_screen_); }, opts);
  }
-@@ -439,6 +448,7 @@ void register_settings_panel_callbacks() {
+@@ -464,6 +473,7 @@ void register_settings_panel_callbacks() {
           [](lv_event_t*) { get_global_settings_panel().handle_hardware_health_clicked(); }},
          {"on_ad5x_setup_clicked",
           [](lv_event_t*) { get_global_settings_panel().handle_ad5x_setup_clicked(); }},
@@ -873,10 +877,10 @@ index 0000000000..2fcfda8396
 +
 +} // namespace helix::ui
 diff --git a/src/ui/wizard/ui_wizard.cpp b/src/ui/wizard/ui_wizard.cpp
-index 35c8e411c5..ef5be78412 100644
+index bb4db6747e..14287946ea 100644
 --- a/src/ui/wizard/ui_wizard.cpp
 +++ b/src/ui/wizard/ui_wizard.cpp
-@@ -1195,6 +1195,14 @@ static void on_next_clicked(lv_event_t* e) {
+@@ -1199,6 +1199,14 @@ static void on_next_clicked(lv_event_t* e) {
      navigating = true;
      auto current = static_cast<StepId>(lv_subject_get_int(&current_step));
  
@@ -891,7 +895,7 @@ index 35c8e411c5..ef5be78412 100644
      // Targeted (subset) session: advance only within the requested subset; the
      // last subset step finishes via ui_wizard_complete_targeted() (which does
      // NOT set wizard_completed).
-@@ -1285,3 +1293,7 @@ static void on_next_clicked(lv_event_t* e) {
+@@ -1288,3 +1296,7 @@ static void on_next_clicked(lv_event_t* e) {
      schedule_navigate_to_step(*next);
      spdlog::debug("[Wizard] Next button clicked, step: {}", helix::wizard::to_string(*next));
  }
@@ -1205,7 +1209,7 @@ index b8c6d33301..ff5506066c 100644
 +    lv_subject_set_int(&connection_test_passed, view == View::Applying ? 0 : 1);
 +}
 diff --git a/src/ui/wizard/wizard_step_registry.cpp b/src/ui/wizard/wizard_step_registry.cpp
-index 49a96bcff9..348fed64ab 100644
+index b17b94f7c9..010ee1224c 100644
 --- a/src/ui/wizard/wizard_step_registry.cpp
 +++ b/src/ui/wizard/wizard_step_registry.cpp
 @@ -48,6 +48,7 @@ std::vector<Step*> steps() {

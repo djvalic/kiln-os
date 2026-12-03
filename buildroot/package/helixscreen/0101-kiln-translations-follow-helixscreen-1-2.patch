@@ -27,22 +27,21 @@ Upstream: not applicable (AD5X OS specific)
 ---
  translations/de.yml    |    3 +-
  translations/en-GB.yml |  434 +++++++
- translations/en.yml    |   24 +-
  translations/es.yml    |    3 +-
  translations/fr.yml    |    3 +-
  translations/it.yml    |    3 +-
  translations/ja.yml    |    3 +-
  translations/pt.yml    |    3 +-
- translations/ru.yml    |   91 +-
+ translations/ru.yml    |   70 +-
  translations/tr.yml    | 2535 ++++++++++++++++++++++++++++++++++++++--
  translations/zh.yml    |    3 +-
- 11 files changed, 2912 insertions(+), 193 deletions(-)
+ 10 files changed, 2899 insertions(+), 161 deletions(-)
 
 diff --git a/translations/de.yml b/translations/de.yml
-index 07202436c9..16e0f9bfa2 100644
+index 598fdd20ce..3b059153b2 100644
 --- a/translations/de.yml
 +++ b/translations/de.yml
-@@ -5809,7 +5809,7 @@ translations:
+@@ -6100,7 +6100,7 @@ translations:
    Update {} from {} to {}?: '{} von {} auf {} aktualisieren?'
    Update {} system packages?: '{} Systempakete aktualisieren?'
    Update {} to {}?: '{} auf {} aktualisieren?'
@@ -51,7 +50,7 @@ index 07202436c9..16e0f9bfa2 100644
    Updates: Updates
    Updates & Data: 'Updates & Daten'
    Updating Configuration...: Konfiguration wird aktualisiert...
-@@ -6602,7 +6602,6 @@ translations:
+@@ -6937,7 +6937,6 @@ translations:
    'Turn off {}?': '{} ausschalten?'
    'Install {}?': '{} installieren?'
    'Downloads the plugin and turns it on. Klipper restarts when it is installed.': 'Lädt das Plugin herunter und schaltet es ein. Klipper startet nach der Installation neu.'
@@ -60,7 +59,7 @@ index 07202436c9..16e0f9bfa2 100644
    'Remove {}?': '{} entfernen?'
    'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Schaltet das Plugin aus und löscht es vom Drucker. Klipper startet neu.'
 diff --git a/translations/en-GB.yml b/translations/en-GB.yml
-index 3d15a2f2f2..4ffbf7e41d 100644
+index b2786946dc..d10179d383 100644
 --- a/translations/en-GB.yml
 +++ b/translations/en-GB.yml
 @@ -5,6 +5,7 @@ locale: en-GB
@@ -71,7 +70,7 @@ index 3d15a2f2f2..4ffbf7e41d 100644
    ' (timed out)': ''
    ' frames': ''
    ' left': ''
-@@ -73,6 +74,8 @@ translations:
+@@ -77,6 +78,8 @@ translations:
    The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.
    X belt: ''
    Y belt: ''
@@ -79,8 +78,8 @@ index 3d15a2f2f2..4ffbf7e41d 100644
 +  Chamber light turns off when the screen sleeps, but stays on during a print: ''
    "'{}' already exists. Replace the stored mesh?": ""
    "'{}' and '{}' already exist. Replace the stored meshes?": ""
-   (different grade): ''
-@@ -91,6 +94,9 @@ translations:
+   '(Auto: {})': ''
+@@ -97,6 +100,9 @@ translations:
    +{} more: ''
    +{} tools: ''
    ', also {}': ''
@@ -90,15 +89,15 @@ index 3d15a2f2f2..4ffbf7e41d 100644
    '- Check [resonance_tester] in printer.cfg': ''
    '- Ensure ADXL345 is connected': ''
    '- Try Measure Noise first': ''
-@@ -1312,6 +1318,7 @@ translations:
-   Unload stopped: ''
+@@ -1367,6 +1373,7 @@ translations:
+   Use {}: ''
    Used when a material has no entry: ''
    "User Guide": ""
 +  Wrong password? The network did not accept it.: ''
    "Your filament system": ""
    '{} could not be checked from Home - review it and tap Print': ''
    Could not apply the new IPv4 settings.: ''
-@@ -3834,6 +3841,7 @@ translations:
+@@ -4031,6 +4038,7 @@ translations:
    Proceed: ''
    # Source: abort_progress_modal.xml:20
    Processing...: ''
@@ -106,7 +105,7 @@ index 3d15a2f2f2..4ffbf7e41d 100644
    Product: ''
    Profile '{}': ''
    Profile deleted: ''
-@@ -5997,6 +6005,8 @@ translations:
+@@ -6293,6 +6301,8 @@ translations:
    X is at its limit ({}mm): ''
    X motor: ''
    X only: ''
@@ -115,7 +114,7 @@ index 3d15a2f2f2..4ffbf7e41d 100644
    'X:': ''
    XY: ''
    XY axis: ''
-@@ -6140,6 +6150,7 @@ translations:
+@@ -6442,6 +6452,7 @@ translations:
    e.g. Jet Black: ''
    e.g. NAME=my_var VALUE=123: ''
    e.g. Polymaker: ''
@@ -123,7 +122,7 @@ index 3d15a2f2f2..4ffbf7e41d 100644
    eSpooler Mode: ''
    eSpooler, clog detection, and sensor settings: ''
    elapsed: ''
-@@ -6312,6 +6323,7 @@ translations:
+@@ -6638,6 +6649,7 @@ translations:
    '{} PID': ''
    '{} Sensor': ''
    '{} Settings': ''
@@ -131,7 +130,7 @@ index 3d15a2f2f2..4ffbf7e41d 100644
    '{} Tools': ''
    '{} accelerometers': ''
    '{} and {}': ''
-@@ -6457,6 +6469,7 @@ translations:
+@@ -6792,6 +6804,7 @@ translations:
    '{} — response timed out': ''
    '{} → {}: no filament loaded.': ''
    "{}'s nozzle is still heating": ""
@@ -139,7 +138,7 @@ index 3d15a2f2f2..4ffbf7e41d 100644
    '{}, {}': ''
    '{}/{} · needs you': ''
    "{}: the tag names Spoolman spool #{}, which doesn't exist": ""
-@@ -6472,3 +6485,424 @@ translations:
+@@ -6807,3 +6820,424 @@ translations:
    RUNNING: ""
    NOT AVAILABLE HERE: ""
    The plugin didn't say why.: ""
@@ -564,151 +563,11 @@ index 3d15a2f2f2..4ffbf7e41d 100644
 +  This plugin needs root access, so it can change system files. Install it only if you trust the author.: ''
 +  No community plugins installed: ''
 +  No community plugins in the catalog: ''
-diff --git a/translations/en.yml b/translations/en.yml
-index 285ced2aa5..9aa63b1204 100644
---- a/translations/en.yml
-+++ b/translations/en.yml
-@@ -918,7 +918,7 @@ translations:
-   Changes apply immediately. Adjust during print for tuning.: Changes apply immediately. Adjust during print for tuning.
-   Changes are temporary and reset on printer reboot: Changes are temporary and reset on printer reboot
-   Changes printer.cfg and restarts Klipper first: Changes printer.cfg and restarts Klipper first
--  Changing filament: Changing filament
-+  'Changing filament': 'Changing filament'
-   Check AFC configuration: Check AFC configuration
-   Check Again: Check Again
-   Check Klipper console for details: Check Klipper console for details
-@@ -1424,7 +1424,7 @@ translations:
-   Cutter jam: Cutter jam
-   Cutter position: Cutter position
-   Cutting: Cutting
--  Cutting filament: Cutting filament
-+  'Cutting filament': 'Cutting filament'
-   Cutting filament...: Cutting filament...
-   Cycle every tool: Cycle every tool
-   Cycling tools...: Cycling tools...
-@@ -1997,7 +1997,7 @@ translations:
-   Filament dust packs into the drive gears and costs grip.: Filament dust packs into the drive gears and costs grip.
-   Filament fed into {} never reached the Box's feed sensor, or the sensor triggered unreliably.: Filament fed into {} never reached the Box's feed sensor, or the sensor triggered unreliably.
-   Filament feeder: Filament feeder
--  Filament in the toolhead: Filament in the toolhead
-+  'Filament in the toolhead': 'Filament in the toolhead'
-   Filament is clear of the toolhead. Pull it out the rest of the way.: Filament is clear of the toolhead. Pull it out the rest of the way.
-   Filament is dragging: Filament is dragging
-   Filament is in the toolhead, but no lane is loaded.: Filament is in the toolhead, but no lane is loaded.
-@@ -2418,7 +2418,7 @@ translations:
-   Hyperspace: Hyperspace
-   I understand: I understand
-   ID (optional): ID (optional)
--  IFS driver error: IFS driver error
-+  'IFS driver error': 'IFS driver error'
-   IFS driver failure: IFS driver failure
-   IFS updates without polling: IFS updates without polling
-   'IFS: loading': 'IFS: loading'
-@@ -3830,7 +3830,7 @@ translations:
-   Probing point {} of {}: Probing point {} of {}
-   Probing stopped at {}: Probing stopped at {}
-   'Probing stopped: toolhead state': 'Probing stopped: toolhead state'
--  Probing the bed: Probing the bed
-+  'Probing the bed': 'Probing the bed'
-   Probing the bed point by point: Probing the bed point by point
-   Probing was asked for before homing.: Probing was asked for before homing.
-   Probing... ({} points): Probing... ({} points)
-@@ -4209,7 +4209,7 @@ translations:
-   Round {}: Round {}
-   Rounded: Rounded
-   Run: Run
--  Run Again: Run Again
-+  'Run Again': 'Run Again'
-   ? Run BLTOUCH_DEBUG COMMAND=reset and check that the pin moves freely and the wiring is sound. Clones may need pin_up_touch_mode_reports_triggered set to False.
-   : Run BLTOUCH_DEBUG COMMAND=reset and check that the pin moves freely and the wiring is sound. Clones may need pin_up_touch_mode_reports_triggered set to False.
-   Run Calibration Wizard: Run Calibration Wizard
-@@ -5778,7 +5778,7 @@ translations:
-   Update {} from {} to {}?: Update {} from {} to {}?
-   Update {} system packages?: Update {} system packages?
-   Update {} to {}?: Update {} to {}?
--  Update {}?: Update {}?
-+  'Update {}?': 'Update {}?'
-   Updates: Updates
-   Updates & Data: Updates & Data
-   Updating Configuration...: Updating Configuration...
-@@ -6065,7 +6065,7 @@ translations:
-   Z is at its limit ({}mm): Z is at its limit ({}mm)
-   Z jog feedrate: Z jog feedrate
-   Z motor calibration failed: Z motor calibration failed
--  Z offset: Z offset
-+  'Z offset': 'Z offset'
-   Z offset by material: Z offset by material
-   Z offset not set: Z offset not set
-   Z probes for bed leveling and mesh generation: Z probes for bed leveling and mesh generation
-@@ -6614,7 +6614,6 @@ translations:
-   'Can''t calibrate now': 'Can''t calibrate now'
-   'Can''t return to Flashforge firmware: {}': 'Can''t return to Flashforge firmware: {}'
-   'Change the nozzle size to {}?': 'Change the nozzle size to {}?'
--  'Changing filament': 'Changing filament'
-   'Changing the nozzle size... Klipper will restart.': 'Changing the nozzle size... Klipper will restart.'
-   'Check that every part of the printer answers': 'Check that every part of the printer answers'
-   'Check the nozzle is over the trash bin': 'Check the nozzle is over the trash bin'
-@@ -6622,7 +6621,6 @@ translations:
-   'Closer 0.01': 'Closer 0.01'
-   'Closer 0.05': 'Closer 0.05'
-   'Colour match': 'Colour match'
--  'Cutting filament': 'Cutting filament'
-   'Deletes the plugin from the printer.': 'Deletes the plugin from the printer.'
-   'Downloads the plugin and turns it on. Klipper restarts when it is installed.': 'Downloads the plugin and turns it on. Klipper restarts when it is installed.'
-   'Ejecting filament': 'Ejecting filament'
-@@ -6650,7 +6648,6 @@ translations:
-   'Homing and heating...': 'Homing and heating...'
-   'Homing the IFS': 'Homing the IFS'
-   'HUB': 'HUB'
--  'IFS driver error': 'IFS driver error'
-   'IFS tuning': 'IFS tuning'
-   'Input shaping against ringing': 'Input shaping against ringing'
-   'Install {}?': 'Install {}?'
-@@ -6728,7 +6725,6 @@ translations:
-   'Retracting {}': 'Retracting {}'
-   'Return to Flashforge firmware': 'Return to Flashforge firmware'
-   'Return to Flashforge firmware?': 'Return to Flashforge firmware?'
--  'Run Again': 'Run Again'
-   'Run Setup Wizard': 'Run Setup Wizard'
-   'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)': 'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)'
-   'Save the results to the printer configuration': 'Save the results to the printer configuration'
-@@ -6794,7 +6790,6 @@ translations:
-   'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Turns the plugin off and deletes it from the printer. Klipper restarts.'
-   'Unload distance': 'Unload distance'
-   'Unloading {}': 'Unloading {}'
--  'Update {}?': 'Update {}?'
-   'Updating {}...': 'Updating {}...'
-   'Used by the screen''s clock and screensaver. You can change it later in Settings > Language & Time.': 'Used by the screen''s clock and screensaver. You can change it later in Settings > Language & Time.'
-   'Vibration compensation': 'Vibration compensation'
-@@ -6805,7 +6800,6 @@ translations:
-   'Which slot each tool of a print uses': 'Which slot each tool of a print uses'
-   'Which spool auto-refill takes over with': 'Which spool auto-refill takes over with'
-   'Working on {}...': 'Working on {}...'
--  'Z offset': 'Z offset'
-   '{}  centre {:+.3f} mm': '{}  centre {:+.3f} mm'
-   '{} °C — {} (centre moved {:.2f} mm)': '{} °C — {} (centre moved {:.2f} mm)'
-   '{}, set in local.cfg': '{}, set in local.cfg'
-@@ -6823,7 +6817,6 @@ translations:
-   'Tuning the nozzle heater': 'Tuning the nozzle heater'
-   'Tuning the bed heater': 'Tuning the bed heater'
-   'Cleaning the nozzle': 'Cleaning the nozzle'
--  'Probing the bed': 'Probing the bed'
-   'Measuring vibrations on X': 'Measuring vibrations on X'
-   'Measuring vibrations on Y': 'Measuring vibrations on Y'
-   'Setting the slot materials': 'Setting the slot materials'
-@@ -6850,7 +6843,6 @@ translations:
-   'The IFS slots aren''t known yet.': 'The IFS slots aren''t known yet.'
-   'Printer Setup: Filament': 'Printer Setup: Filament'
-   'The material in each slot and the slot in the toolhead': 'The material in each slot and the slot in the toolhead'
--  'Filament in the toolhead': 'Filament in the toolhead'
-   'Remove the test print from the bed': 'Remove the test print from the bed'
-   'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.'
-   'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.'
 diff --git a/translations/es.yml b/translations/es.yml
-index 0dcb23fa76..732e5501a5 100644
+index 1402f8e648..54b176dc6d 100644
 --- a/translations/es.yml
 +++ b/translations/es.yml
-@@ -5809,7 +5809,7 @@ translations:
+@@ -6100,7 +6100,7 @@ translations:
    Update {} from {} to {}?: '¿Actualizar {} de {} a {}?'
    Update {} system packages?: '¿Actualizar {} paquetes del sistema?'
    Update {} to {}?: '¿Actualizar {} a {}?'
@@ -717,7 +576,7 @@ index 0dcb23fa76..732e5501a5 100644
    Updates: Actualizaciones
    Updates & Data: 'Actualizaciones y datos'
    Updating Configuration...: Actualizando configuración...
-@@ -6602,7 +6602,6 @@ translations:
+@@ -6937,7 +6937,6 @@ translations:
    'Turn off {}?': '¿Apagar {}?'
    'Install {}?': '¿Instalar {}?'
    'Downloads the plugin and turns it on. Klipper restarts when it is installed.': 'Descarga el plugin y lo enciende. Klipper se reinicia al terminar la instalación.'
@@ -726,10 +585,10 @@ index 0dcb23fa76..732e5501a5 100644
    'Remove {}?': '¿Eliminar {}?'
    'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Apaga el plugin y lo elimina de la impresora. Klipper se reinicia.'
 diff --git a/translations/fr.yml b/translations/fr.yml
-index a97f550f2b..5b7a7e9cf4 100644
+index 5fba6e9b13..cc72e0bc78 100644
 --- a/translations/fr.yml
 +++ b/translations/fr.yml
-@@ -5821,7 +5821,7 @@ translations:
+@@ -6112,7 +6112,7 @@ translations:
    Update {} from {} to {}?: 'Mettre à jour {} de {} vers {} ?'
    Update {} system packages?: 'Mettre à jour {} paquets système ?'
    Update {} to {}?: 'Mettre à jour {} vers {} ?'
@@ -738,7 +597,7 @@ index a97f550f2b..5b7a7e9cf4 100644
    Updates: Mises à jour
    Updates & Data: 'Mises à jour et données'
    Updating Configuration...: Mise à jour de la configuration...
-@@ -6614,7 +6614,6 @@ translations:
+@@ -6949,7 +6949,6 @@ translations:
    'Turn off {}?': 'Éteindre {} ?'
    'Install {}?': 'Installer {} ?'
    'Downloads the plugin and turns it on. Klipper restarts when it is installed.': 'Télécharge le plugin et l''active. Klipper redémarre une fois l''installation terminée.'
@@ -747,10 +606,10 @@ index a97f550f2b..5b7a7e9cf4 100644
    'Remove {}?': 'Supprimer {} ?'
    'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Désactive le plugin et le supprime de l''imprimante. Klipper redémarre.'
 diff --git a/translations/it.yml b/translations/it.yml
-index 52afb028e7..ce231a9316 100644
+index 3eeb202794..8cf7063e15 100644
 --- a/translations/it.yml
 +++ b/translations/it.yml
-@@ -5809,7 +5809,7 @@ translations:
+@@ -6100,7 +6100,7 @@ translations:
    Update {} from {} to {}?: 'Aggiornare {} da {} a {}?'
    Update {} system packages?: 'Aggiornare {} pacchetti di sistema?'
    Update {} to {}?: 'Aggiornare {} a {}?'
@@ -759,7 +618,7 @@ index 52afb028e7..ce231a9316 100644
    Updates: Aggiornamenti
    Updates & Data: 'Aggiornamenti e dati'
    Updating Configuration...: Aggiornamento configurazione...
-@@ -6602,7 +6602,6 @@ translations:
+@@ -6937,7 +6937,6 @@ translations:
    'Turn off {}?': 'Spegnere {}?'
    'Install {}?': 'Installare {}?'
    'Downloads the plugin and turns it on. Klipper restarts when it is installed.': 'Scarica il plugin e lo accende. Klipper si riavvia dopo l''installazione.'
@@ -768,10 +627,10 @@ index 52afb028e7..ce231a9316 100644
    'Remove {}?': 'Rimuovere {}?'
    'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Spegne il plugin e lo elimina dalla stampante. Klipper si riavvia.'
 diff --git a/translations/ja.yml b/translations/ja.yml
-index 1721347525..1f9bac2d72 100644
+index bc0e47b4e1..e3a9c7a178 100644
 --- a/translations/ja.yml
 +++ b/translations/ja.yml
-@@ -5809,7 +5809,7 @@ translations:
+@@ -6100,7 +6100,7 @@ translations:
    Update {} from {} to {}?: '{} を {} から {} に更新しますか?'
    Update {} system packages?: '{} 件のシステムパッケージを更新しますか?'
    Update {} to {}?: '{} を {} に更新しますか?'
@@ -780,7 +639,7 @@ index 1721347525..1f9bac2d72 100644
    Updates: 更新
    Updates & Data: '更新とデータ'
    Updating Configuration...: 設定を更新中...
-@@ -6602,7 +6602,6 @@ translations:
+@@ -6937,7 +6937,6 @@ translations:
    'Turn off {}?': '{} をオフにしますか？'
    'Install {}?': '{} をインストールしますか？'
    'Downloads the plugin and turns it on. Klipper restarts when it is installed.': 'プラグインをダウンロードしてオンにします。インストール後に Klipper が再起動します。'
@@ -789,10 +648,10 @@ index 1721347525..1f9bac2d72 100644
    'Remove {}?': '{} を削除しますか？'
    'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'プラグインをオフにしてプリンターから削除します。Klipper が再起動します。'
 diff --git a/translations/pt.yml b/translations/pt.yml
-index 768ad1cb27..081ffe170f 100644
+index 2eb64eea0e..100f098c17 100644
 --- a/translations/pt.yml
 +++ b/translations/pt.yml
-@@ -5809,7 +5809,7 @@ translations:
+@@ -6100,7 +6100,7 @@ translations:
    Update {} from {} to {}?: 'Atualizar {} de {} para {}?'
    Update {} system packages?: 'Atualizar {} pacotes do sistema?'
    Update {} to {}?: 'Atualizar {} para {}?'
@@ -801,7 +660,7 @@ index 768ad1cb27..081ffe170f 100644
    Updates: Atualizações
    Updates & Data: 'Atualizações e dados'
    Updating Configuration...: Atualizando Configuração...
-@@ -6602,7 +6602,6 @@ translations:
+@@ -6937,7 +6937,6 @@ translations:
    'Turn off {}?': 'Desligar {}?'
    'Install {}?': 'Instalar {}?'
    'Downloads the plugin and turns it on. Klipper restarts when it is installed.': 'Baixa o plugin e o liga. O Klipper reinicia após a instalação.'
@@ -810,10 +669,10 @@ index 768ad1cb27..081ffe170f 100644
    'Remove {}?': 'Remover {}?'
    'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Desliga o plugin e o exclui da impressora. O Klipper reinicia.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index cd076e4e35..9f0faad1eb 100644
+index c35e75a8cf..12ae2fe1df 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -398,7 +398,7 @@ translations:
+@@ -408,7 +408,7 @@ translations:
    'Accepted Z Position: 0.000': 'Принятая позиция Z: 0.000'
    'Accepted Z Position: {:.3f}': 'Принятая позиция Z: {:.3f}'
    Accepted at Z {:.3f} mm: 'Принято при Z {:.3f} мм'
@@ -822,16 +681,7 @@ index cd076e4e35..9f0faad1eb 100644
    Accessories: 'Аксессуары'
    Accuracy: Точность
    Action Required: Требуется действие
-@@ -969,7 +969,7 @@ translations:
-   Changes apply immediately. Adjust during print for tuning.: Изменения применяются немедленно. Корректируйте во время печати.
-   Changes are temporary and reset on printer reboot: Изменения временные и сбрасываются при перезагрузке принтера
-   Changes printer.cfg and restarts Klipper first: Сначала изменяет printer.cfg и перезапускает Klipper
--  Changing filament: "Смена филамента"
-+  'Changing filament': 'Смена филамента'
-   Check AFC configuration: 'Проверьте конфигурацию AFC'
-   Check Again: Проверить снова
-   Check Klipper console for details: Подробности смотрите в консоли Klipper
-@@ -1001,7 +1001,7 @@ translations:
+@@ -1042,7 +1042,7 @@ translations:
    ? Check that the model fits the bed and that the slicer's bed size matches this printer, and check macros that park or purge.
    : Убедитесь, что модель помещается на столе и что размер стола в слайсере совпадает с этим принтером, и проверьте макросы парковки и прочистки.
    Check that the printer is powered on and connected to the network: Проверьте, что принтер включён и подключён к сети
@@ -840,7 +690,7 @@ index cd076e4e35..9f0faad1eb 100644
    Check that the toolhead is really empty, then resume.: Убедитесь, что печатающая головка действительно пуста, затем продолжите.
    Check the CAN wiring and bitrate and the host's load, then home again.: Проверьте проводку CAN, скорость шины и нагрузку на хост, затем снова выполните парковку.
    Check the IFS cable, make sure the native screen is off, and power the printer off and on.: Проверьте кабель IFS, убедитесь, что родной экран выключен, и выключите и включите принтер.
-@@ -1028,7 +1028,7 @@ translations:
+@@ -1069,7 +1069,7 @@ translations:
    Check the filament path and try again.: Проверьте путь филамента и попробуйте снова.
    ? Check the heater and thermistor wiring and that the thermistor is seated, keep fans off the heater block and run PID tuning again, then restart the firmware.
    : Проверьте проводку нагревателя и термистора и посадку термистора, не направляйте вентиляторы на нагревательный блок и снова выполните калибровку PID, затем перезапустите прошивку.
@@ -849,7 +699,7 @@ index cd076e4e35..9f0faad1eb 100644
    Check the motor cable, the driver's cooling and the motor power, then restart the firmware.: Проверьте кабель мотора, охлаждение драйвера и питание моторов, затем перезапустите прошивку.
    Check the nozzle temperature in the slicer's filament profile.: 'Проверьте температуру сопла в профиле филамента в слайсере.'
    ? Check the path from the slot to the hub for a tangle or drag. If the slot feeds freely, the hub sensor or the feeder motor may have failed
-@@ -1265,7 +1265,7 @@ translations:
+@@ -1314,7 +1314,7 @@ translations:
    Connected to {}: Подключено к {}
    Connected! Discovering printer...: Подключено! Обнаружение принтера...
    Connected, discovering...: Подключено, обнаружение...
@@ -858,25 +708,7 @@ index cd076e4e35..9f0faad1eb 100644
    Connecting Camera...: Подключение камеры...
    'Connecting to ': 'Подключение к '
    Connecting to %s...: Подключение к %s...
-@@ -1485,7 +1485,7 @@ translations:
-   Cutter jam: Замятие резака
-   Cutter position: 'Положение резака'
-   Cutting: Резка
--  Cutting filament: "Обрезка филамента"
-+  'Cutting filament': 'Обрезка филамента'
-   Cutting filament...: Обрезка филамента...
-   Cycle every tool: Перебрать все инструменты
-   Cycling tools...: Перебор инструментов...
-@@ -2065,7 +2065,7 @@ translations:
-   Filament dust packs into the drive gears and costs grip.: "Пыль филамента забивает шестерни и ухудшает захват."
-   Filament fed into {} never reached the Box's feed sensor, or the sensor triggered unreliably.: Филамент, поданный в {}, не дошёл до датчика подачи Бокса, или датчик срабатывал ненадёжно.
-   Filament feeder: Фидер филамента
--  Filament in the toolhead: "Филамент в печатающей головке"
-+  'Filament in the toolhead': 'Филамент в печатающей головке'
-   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
-   Filament is dragging: Филамент идёт с натягом
-   Filament is in the toolhead, but no lane is loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
-@@ -2113,7 +2113,7 @@ translations:
+@@ -2263,7 +2263,7 @@ translations:
    Filament slot menu: 'Меню слота филамента'
    Filament snapped inside CFS: Филамент сломался внутри CFS
    Filament stalled between CFS hub and extruder sensor: Филамент остановился между хабом CFS и датчиком экструдера
@@ -885,16 +717,16 @@ index cd076e4e35..9f0faad1eb 100644
    Filament still feeding: 'Филамент ещё подаётся'
    Filament stuck in connector during unload: Филамент застрял в разъёме при выгрузке
    Filament stuck in the extruder: Филамент застрял в экструдере
-@@ -2494,7 +2494,7 @@ translations:
-   I understand: Я понимаю
- 
-   ID (optional): ID (необязательно)
--  IFS driver error: "Ошибка драйвера IFS"
-+  'IFS driver error': 'Ошибка драйвера IFS'
-   IFS driver failure: Неисправность драйвера IFS
-   IFS updates without polling: 'Обновления IFS без опроса'
-   'IFS: loading': "IFS: загрузка"
-@@ -2541,7 +2541,7 @@ translations:
+@@ -2732,7 +2732,7 @@ translations:
+   'Printer Setup: Self-Check': 'Настройка принтера: самопроверка'
+   'Printer Setup: Summary': 'Настройка принтера: итоги'
+   'Printer Setup: Vibration Compensation': 'Настройка принтера: вибрации'
+-  'Printer Setup: Z Offset': 'Настройка принтера: смещение Z'
++  'Printer Setup: Z Offset': 'Настройка принтера: смещение по Z'
+   'PRINTER SOUNDS': 'ЗВУКИ ПРИНТЕРА'
+   'Printer Sounds': 'Звуки принтера'
+   'Printer Volume': 'Громкость принтера'
+@@ -2799,7 +2799,7 @@ translations:
    Input Shaper Calibration: 'Калибровка компенсации вибраций'
    Input Shaper Help: 'Справка: компенсация вибраций'
    Input Shaping: Компенсация вибраций
@@ -903,7 +735,7 @@ index cd076e4e35..9f0faad1eb 100644
    Input shaper calibration sensors: Датчики калибровки компенсации вибраций
    Input shaper calibration...: Калибровка компенсации вибраций...
    Input shaper settings applied!: Настройки компенсатора вибраций применены!
-@@ -2553,7 +2553,7 @@ translations:
+@@ -2811,7 +2811,7 @@ translations:
    Insert a USB stick with the {} firmware file in its top folder.: 'Вставьте USB-накопитель с файлом прошивки {} в корневой папке.'
    Insert filament: 'Вставить филамент'
    Insert filament before resuming: Вставьте филамент перед возобновлением
@@ -912,7 +744,7 @@ index cd076e4e35..9f0faad1eb 100644
    Insert filament into this head's feeder until it grabs, then load the head again.: 'Вставьте филамент в фидер этой головки до захвата, затем снова загрузите головку.'
    Insert the filament again and read the tag again.: Вставьте филамент снова и ещё раз прочитайте метку.
    Inspecting bed...: Осмотр стола...
-@@ -2751,10 +2751,10 @@ translations:
+@@ -3015,10 +3015,10 @@ translations:
    Lane Settings: Настройки канала
    Lane name contains invalid characters: 'Имя канала содержит недопустимые символы'
    Lane tests and motor resets: 'Тесты каналов и сброс моторов'
@@ -927,7 +759,7 @@ index cd076e4e35..9f0faad1eb 100644
    Lanes: Каналы
    Language: Язык
    Language & Time: Язык и время
-@@ -2858,7 +2858,7 @@ translations:
+@@ -3146,7 +3146,7 @@ translations:
    Load filament by hand and resume.: Загрузите филамент вручную и продолжите.
    Load filament first: Сначала загрузите филамент
    Load filament into head T{1}, then resume.: Загрузите филамент в головку T{1}, затем продолжите.
@@ -936,7 +768,7 @@ index cd076e4e35..9f0faad1eb 100644
    Load filament into this head, then resume. If filament is there, check for a break between the spool and the head.: 'Загрузите филамент в эту головку, затем продолжите. Если филамент есть, проверьте, нет ли обрыва между катушкой и головкой.'
    Load filament into {}, then resume.: Загрузите филамент в {}, затем продолжите.
    Load filament or clear the jam, then resume. For false alarms, tune detection_length (8 to 17).: Загрузите филамент или устраните замятие, затем продолжите. При ложных срабатываниях настройте detection_length (от 8 до 17).
-@@ -3257,7 +3257,7 @@ translations:
+@@ -3566,7 +3566,7 @@ translations:
    No feeder attached: "Фидер не подключён"
    No filament: Нет филамента
    No filament environment sensors: Нет датчиков среды филамента
@@ -945,7 +777,7 @@ index cd076e4e35..9f0faad1eb 100644
    No filament loaded: Филамент не загружен
    No filament loaded to unload: Нет загруженного филамента для выгрузки
    No filament sensor detected: 'Датчик филамента не обнаружен'
-@@ -3270,7 +3270,7 @@ translations:
+@@ -3579,7 +3579,7 @@ translations:
    No hub configured: 'Hub не настроен'
    No humidity sensor detected: 'Датчик влажности не обнаружен'
    No images found on USB drive: Изображения на USB-накопителе не найдены
@@ -954,16 +786,16 @@ index cd076e4e35..9f0faad1eb 100644
    No jobs in queue: Очередь пуста
    No lane holds filament, so none can be pulled back. Clearing cuts the filament in the extruder and withdraws it.: 'Ни в одном канале нет филамента, поэтому втянуть нечего. Очистка обрезает филамент в экструдере и извлекает его.'
    No macro devices configured: Макро-устройства не настроены
-@@ -3932,7 +3932,7 @@ translations:
+@@ -4281,7 +4281,7 @@ translations:
    Probing point {} of {}: 'Точка замера {} из {}'
    Probing stopped at {}: 'Измерение остановлено: {}'
    'Probing stopped: toolhead state': 'Измерение остановлено: состояние головки'
 -  Probing the bed: 'Зондирование стола'
 +  'Probing the bed': 'Проверка стола датчиком'
-   Probing the bed point by point: 'Зондирование стола по точкам'
-   Probing was asked for before homing.: 'Измерение запрошено до парковки.'
-   'Probing... ({} points)':
-@@ -4043,7 +4043,7 @@ translations:
+   'Measuring vibrations on X': 'Измерение вибраций по X'
+   'Measuring vibrations on Y': 'Измерение вибраций по Y'
+   'Setting the slot materials': 'Сохранение материалов слотов'
+@@ -4419,7 +4419,7 @@ translations:
    Raspberry Pi: Raspberry Pi
    Raspberry Pi (32-bit): Raspberry Pi (32-bit)
    'Re-apply spool': 'Применить катушку снова'
@@ -972,16 +804,16 @@ index cd076e4e35..9f0faad1eb 100644
    Re-identify: Определить снова
    Re-measure: 'Измерить снова'
    Re-measure (~{} min): "Замер (~{} мин)"
-@@ -4316,7 +4316,7 @@ translations:
+@@ -4698,7 +4698,7 @@ translations:
    Round {}: "Раунд {}"
    Rounded: Скруглённый
    Run: Запуск
 -  Run Again: 'Запустить снова'
 +  'Run Again': 'Ещё раз'
-   ? Run BLTOUCH_DEBUG COMMAND=reset and check that the pin moves freely and the wiring is sound. Clones may need pin_up_touch_mode_reports_triggered set to False.
-   : Выполните BLTOUCH_DEBUG COMMAND=reset и убедитесь, что щуп двигается свободно, а проводка исправна. Клонам может потребоваться pin_up_touch_mode_reports_triggered со значением False.
-   Run Calibration Wizard: 'Запустить мастер калибровки'
-@@ -5071,8 +5071,8 @@ translations:
+   'Run Setup Wizard': 'Запустить мастер настройки'
+   'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)': 'Запустить сейчас настройку PID хотенда и тест смещения по Z на первом слое? (Стол перенастраивать не нужно.)'
+   'Save the results to the printer configuration': 'Сохранение результатов в конфигурацию принтера'
+@@ -5551,8 +5551,8 @@ translations:
    The IFS board reported a driver error on every retry.: Плата IFS сообщала об ошибке драйвера при каждой повторной попытке.
    The IFS did not answer: IFS не ответил
    The IFS did not finish moving filament: IFS не завершил перемещение филамента
@@ -992,7 +824,7 @@ index cd076e4e35..9f0faad1eb 100644
    ? 'The IFS motion sensor saw no filament movement while printing: a tangled spool, a kinked tube, the wrong slot recorded as loaded, or old filament still in the head.'
    : 'Датчик движения IFS не видел движения филамента во время печати: катушка запуталась, трубка пережата, записан неверный загруженный слот или в головке остался старый филамент.'
    The IFS state file can't be read.: "Не удаётся прочитать файл состояния IFS."
-@@ -5083,7 +5083,7 @@ translations:
+@@ -5563,7 +5563,7 @@ translations:
    ? 'The QIDI Box dryer could not reach its target: an open lid, a failed heater or a cold room. Only the dryer stopped; the print goes on.'
    : 'Сушилка QIDI Box не смогла достичь заданной температуры: открыта крышка, неисправен нагреватель или в помещении холодно. Остановилась только сушилка, печать продолжается.'
    The Spoolman spool currently loaded: Текущая катушка Spoolman
@@ -1001,16 +833,16 @@ index cd076e4e35..9f0faad1eb 100644
    The accelerometer did not respond as expected, usually from a loose cable.: 'Акселерометр ответил не так, как ожидалось, обычно из-за отошедшего кабеля.'
    The accelerometer is attached: 'Акселерометр установлен'
    The accelerometer stopped answering in the middle of a measurement.: Акселерометр перестал отвечать во время измерения.
-@@ -5438,7 +5438,7 @@ translations:
+@@ -5935,7 +5935,7 @@ translations:
    : 'Печатающая головка движется взад и вперёд на скоростях от 20 до 300 mm/s, а акселерометр измеряет, насколько сильно трясёт каждый мотор. Это займёт около {0} минут и будет шумно. Скорости с самой сильной тряской и есть те, которых следует избегать для внешних стенок.'
    The toolhead sensor indicates filament is already loaded. Proceed with load anyway?: Датчик печатающей головки показывает, что филамент уже загружен. Всё равно продолжить загрузку?
    The toolhead sensor indicates no filament is present. Proceed with unload anyway?: Датчик печатающей головки показывает, что филамент отсутствует. Всё равно продолжить выгрузку?
 -  The toolhead sensor went empty, and no other lane holds the same type and color, or backup is off.: Датчик печатающей головки показывает пусто, а другого канала с тем же типом и цветом нет или резерв выключен.
 +  The toolhead sensor went empty, and no other lane holds the same type and color, or backup is off.: Датчик печатающей головки показывает пусто, а другого слота с тем же типом и цветом нет или резерв выключен.
+   The toolhead shakes along each belt path and the two responses are compared. Hands off.: 'Печатающая головка вибрирует вдоль каждого пути ремня, и два отклика сравниваются. Не трогайте.'
    The toolhead this lane loads into: 'Печатающая головка, в которую подаёт этот канал'
    The toolhead's pogo pins are not making contact.: 'Пого-контакты печатающей головки не замыкаются.'
-   The toolheads have changed enough times since their last maintenance.: 'С последнего обслуживания печатающие головки сменились достаточно раз.'
-@@ -5590,7 +5590,7 @@ translations:
+@@ -6095,7 +6095,7 @@ translations:
    This printer's network service manages saved WiFi networks: Сохранёнными сетями Wi-Fi управляет сетевая служба этого принтера
    This printer's screen has not shared a layout: "Экран этого принтера не поделился раскладкой"
    ? This printer's start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material to save it for the print's material.
@@ -1019,7 +851,7 @@ index cd076e4e35..9f0faad1eb 100644
    This printer's travel or settings cannot hold the test moves.: 'Ход или настройки этого принтера не позволяют выполнить тестовые движения.'
    ? This removes the plugin's Moonraker component and restarts Moonraker. The printer will briefly disconnect. If old phase-tracking lines are still in PRINT_START, they are removed too, with backups kept. A Klipper restart applies that.
    : Это удаляет компонент Moonraker плагина и перезапускает Moonraker. Принтер ненадолго отключится. Если в PRINT_START всё ещё остались старые строки отслеживания фаз, они также удаляются, при этом резервные копии сохраняются. Перезапуск Klipper применяет эти изменения.
-@@ -5613,16 +5613,12 @@ translations:
+@@ -6122,10 +6122,8 @@ translations:
    This upgrades the printer's operating system packages.: 'Будут обновлены пакеты операционной системы принтера.'
    This video could not be played: 'Не удалось воспроизвести это видео'
    'This wait ends only at its temperature: canceling takes an emergency stop and a firmware restart.': 'Это ожидание заканчивается только по достижении температуры: для отмены нужны аварийная остановка и перезапуск прошивки.'
@@ -1032,22 +864,7 @@ index cd076e4e35..9f0faad1eb 100644
    ? This will collect system info, logs, settings, and printer data to help diagnose issues. No passwords or sensitive data will be included.
    : Будут собраны системная информация, логи, настройки и данные принтера для диагностики. Пароли и конфиденциальные данные включены не будут.
    This will immediately halt all printer operations. The printer will require a restart to resume.: Это немедленно остановит все операции принтера. Для продолжения потребуется перезапуск.
-   This will remove all custom pages and restore the default widget layout.: Все пользовательские страницы будут удалены, и будет восстановлен макет виджетов по умолчанию.
--  'This will apply the Z-offset to your endstop and restart Klipper to save the configuration. The printer will briefly disconnect.': 'Смещение по Z будет применено к вашему концевику, и Klipper перезапустится для сохранения конфигурации. Принтер ненадолго отключится.'
--  'This will apply the Z-offset to your probe and restart Klipper to save the configuration. The printer will briefly disconnect.': 'Смещение по Z будет применено к вашему зонду, и Klipper перезапустится для сохранения конфигурации. Принтер ненадолго отключится.'
-   This will remove all entries from the display.: Это удалит все записи с экрана.
-   This will remove the Spoolman configuration from Moonraker and restart the service.: Конфигурация Spoolman будет удалена из Moonraker, и сервис будет перезапущен.
-   This will reset all settings to defaults. This action cannot be undone.: Это сбросит все настройки к значениям по умолчанию. Это действие нельзя отменить.
-@@ -5902,7 +5898,7 @@ translations:
-   Update {} from {} to {}?: 'Обновить {} с {} до {}?'
-   Update {} system packages?: 'Обновить системные пакеты ({})?'
-   Update {} to {}?: 'Обновить {} до {}?'
--  Update {}?: 'Обновить {}?'
-+  'Update {}?': 'Обновить {}?'
-   Updates: Обновления
-   Updates & Data: 'Обновления и данные'
-   Updating Configuration...: Обновление конфигурации...
-@@ -6016,7 +6012,7 @@ translations:
+@@ -6577,7 +6575,7 @@ translations:
    Waiting for the printer to finish its command: "Ожидание завершения команды принтера"
    Waiting for the printer to start the tower: "Ожидание запуска башни принтером"
    Waiting for the printer's status; try again once it is connected: 'Ожидание состояния принтера; повторите попытку после подключения'
@@ -1056,7 +873,7 @@ index cd076e4e35..9f0faad1eb 100644
    Waiting to read the printer's configuration from Klipper.: "Ожидание чтения конфигурации принтера из Klipper."
    Walk away, about {} min: Можно отойти, около {} мин
    Wall Speed Shakes This Printer: 'Скорость стенок вызывает тряску принтера'
-@@ -6070,7 +6066,7 @@ translations:
+@@ -6634,7 +6632,7 @@ translations:
    WiFi: Wi-Fi
    WiFi Disabled: Wi-Fi отключён
    WiFi Enabled: Wi-Fi включён
@@ -1065,7 +882,7 @@ index cd076e4e35..9f0faad1eb 100644
    WiFi Network: Сеть Wi-Fi
    WiFi Permission Denied: Нет доступа к Wi-Fi
    WiFi Service Not Running: Служба Wi-Fi не запущена
-@@ -6175,9 +6171,9 @@ translations:
+@@ -6743,9 +6741,9 @@ translations:
    Z Calibration: Калибровка Z
    Z Movement: Движение Z
    Z Offset: Смещение по Z
@@ -1077,20 +894,21 @@ index cd076e4e35..9f0faad1eb 100644
    Z POSITION: "ПОЛОЖЕНИЕ Z"
    Z Probe: Z-зонд
    Z Range: Диапазон Z
-@@ -6189,9 +6185,9 @@ translations:
+@@ -6757,10 +6755,10 @@ translations:
    Z is at its limit ({}mm): Z на пределе ({}mm)
    Z jog feedrate: Скорость перемещения по оси Z
    Z motor calibration failed: Не удалась калибровка двигателя Z
 -  Z offset: 'Смещение Z'
 -  Z offset by material: "Z-Offset по материалу"
--  Z offset not set: 'Смещение Z не задано'
 +  'Z offset': 'Смещение по Z'
 +  Z offset by material: "Смещение по Z для материалов"
+   "Z offset found": "Смещение Z найдено"
+-  Z offset not set: 'Смещение Z не задано'
 +  Z offset not set: Смещение по Z не задано
    Z probes for bed leveling and mesh generation: Z-зонды для выравнивания стола и создания сетки
    Z tilt: Наклон Z
    Z {:.2f} mm: Z {:.2f} мм
-@@ -6213,10 +6209,9 @@ translations:
+@@ -6782,7 +6780,7 @@ translations:
    'Z-offset failed: {}': 'Ошибка смещения по Z: {}'
    Z-offset is auto-saved by firmware: Смещение по Z автосохраняется прошивкой
    Z-offset saved: Смещение по Z сохранено
@@ -1098,11 +916,8 @@ index cd076e4e35..9f0faad1eb 100644
 +  Z-offset saved ({:+.3f}mm). Klipper restarting...: Смещение по Z сохранено ({:+.3f}мм). Перезапуск Klipper...
    Z-offset saved - Klipper restarting...: Смещение по Z сохранено — Klipper перезапускается...
    'Z-offset saving is off, so HelixScreen did not save this. Klipper holds it until the next config save.': 'Сохранение смещения по Z выключено, поэтому HelixScreen не сохранил его. Klipper хранит значение до следующего сохранения конфигурации.'
--  Z-offset saved ({:+.3f}mm). Klipper restarting...: Смещение по Z сохранено ({:+.3f}мм). Перезапуск Klipper...
    'Z:': 'Z:'
-   'Z: 0.000': 'Z: 0.000'
-   Zone {:.0f}-{:.0f} Hz: "Зона {:.0f}-{:.0f} Гц"
-@@ -6721,7 +6716,7 @@ translations:
+@@ -7331,7 +7329,7 @@ translations:
    'Product': 'Продукт'
    'Remaining weight': 'Остаток веса'
    'Reset to tag': 'Восстановить по метке'
@@ -1111,79 +926,6 @@ index cd076e4e35..9f0faad1eb 100644
    'Save the changes to this spool?': 'Сохранить изменения этой катушки?'
    'This doesn''t match the linked Spoolman spool. Update it in Spoolman, or unlink and keep it on this slot?': 'Не совпадает со связанной катушкой Spoolman. Обновить в Spoolman или отвязать и оставить на этом слоте?'
    Unknown setting in the configuration: Неизвестный параметр в конфигурации
-@@ -6790,7 +6785,6 @@ translations:
-   'Can''t calibrate now': 'Сейчас калибровка невозможна'
-   'Can''t return to Flashforge firmware: {}': 'Не удалось вернуть прошивку Flashforge: {}'
-   'Change the nozzle size to {}?': 'Изменить размер сопла на {}?'
--  'Changing filament': 'Смена филамента'
-   'Changing the nozzle size... Klipper will restart.': 'Смена размера сопла... Klipper перезапустится.'
-   'Check that every part of the printer answers': 'Проверка, что все узлы принтера отвечают'
-   'Check the nozzle is over the trash bin': 'Проверьте, что сопло над лотком для отходов'
-@@ -6798,7 +6792,6 @@ translations:
-   'Closer 0.01': 'Ближе 0.01'
-   'Closer 0.05': 'Ближе 0.05'
-   'Colour match': 'Подбор цвета'
--  'Cutting filament': 'Обрезка филамента'
-   'Deletes the plugin from the printer.': 'Удаляет плагин с принтера.'
-   'Downloads the plugin and turns it on. Klipper restarts when it is installed.': 'Загружает плагин и включает его. После установки Klipper перезапускается.'
-   'Ejecting filament': 'Извлечение филамента'
-@@ -6826,7 +6819,6 @@ translations:
-   'Homing and heating...': 'Парковка и нагрев...'
-   'Homing the IFS': 'Парковка IFS'
-   'HUB': 'ХАБ'
--  'IFS driver error': 'Ошибка драйвера IFS'
-   'IFS tuning': 'Настройка IFS'
-   'Input shaping against ringing': 'Компенсация вибраций против звона'
-   'Install {}?': 'Установить {}?'
-@@ -6889,7 +6881,7 @@ translations:
-   'Printer Setup: Self-Check': 'Настройка принтера: самопроверка'
-   'Printer Setup: Summary': 'Настройка принтера: итоги'
-   'Printer Setup: Vibration Compensation': 'Настройка принтера: вибрации'
--  'Printer Setup: Z Offset': 'Настройка принтера: смещение Z'
-+  'Printer Setup: Z Offset': 'Настройка принтера: смещение по Z'
-   'PRINTER SOUNDS': 'ЗВУКИ ПРИНТЕРА'
-   'Printer Sounds': 'Звуки принтера'
-   'Printer Volume': 'Громкость принтера'
-@@ -6904,7 +6896,6 @@ translations:
-   'Retracting {}': 'Втягивание: {}'
-   'Return to Flashforge firmware': 'Вернуть прошивку Flashforge'
-   'Return to Flashforge firmware?': 'Вернуть прошивку Flashforge?'
--  'Run Again': 'Ещё раз'
-   'Run Setup Wizard': 'Запустить мастер настройки'
-   'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)': 'Запустить сейчас настройку PID хотенда и тест смещения по Z на первом слое? (Стол перенастраивать не нужно.)'
-   'Save the results to the printer configuration': 'Сохранение результатов в конфигурацию принтера'
-@@ -6970,7 +6961,6 @@ translations:
-   'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Выключает плагин и удаляет его с принтера. Klipper перезапускается.'
-   'Unload distance': 'Расстояние выгрузки'
-   'Unloading {}': 'Выгрузка: {}'
--  'Update {}?': 'Обновить {}?'
-   'Updating {}...': 'Обновление {}...'
-   'Used by the screen''s clock and screensaver. You can change it later in Settings > Language & Time.': 'Используется часами экрана и заставкой. Изменить можно позже в разделе «Настройки > Язык и время».'
-   'Vibration compensation': 'Компенсация вибраций'
-@@ -6981,7 +6971,6 @@ translations:
-   'Which slot each tool of a print uses': 'Какой слот использует каждый инструмент печати'
-   'Which spool auto-refill takes over with': 'Какой катушкой автозамена продолжает печать'
-   'Working on {}...': 'Обработка {}...'
--  'Z offset': 'Смещение по Z'
-   '{}  centre {:+.3f} mm': '{}  центр {:+.3f} мм'
-   '{} °C — {} (centre moved {:.2f} mm)': '{} °C — {} (центр сместился на {:.2f} мм)'
-   '{}, set in local.cfg': '{}, задано в local.cfg'
-@@ -6999,7 +6988,6 @@ translations:
-   'Tuning the nozzle heater': 'Настройка нагревателя сопла'
-   'Tuning the bed heater': 'Настройка нагревателя стола'
-   'Cleaning the nozzle': 'Очистка сопла'
--  'Probing the bed': 'Проверка стола датчиком'
-   'Measuring vibrations on X': 'Измерение вибраций по X'
-   'Measuring vibrations on Y': 'Измерение вибраций по Y'
-   'Setting the slot materials': 'Сохранение материалов слотов'
-@@ -7026,7 +7014,6 @@ translations:
-   'The IFS slots aren''t known yet.': 'Слоты IFS пока неизвестны.'
-   'Printer Setup: Filament': 'Настройка принтера: филамент'
-   'The material in each slot and the slot in the toolhead': 'Материал в слотах и слот в печатающей головке'
--  'Filament in the toolhead': 'Филамент в печатающей головке'
-   'Remove the test print from the bed': 'Уберите тестовую печать со стола'
-   'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовую печать со стола, чтобы следующие шаги не проверяли и не печатали по ней, затем нажмите «Готово».'
-   'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».'
 diff --git a/translations/tr.yml b/translations/tr.yml
 index e788aa7a8b..ef0206566e 100644
 --- a/translations/tr.yml
@@ -7027,10 +6769,10 @@ index e788aa7a8b..ef0206566e 100644
 -  'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Eklentiyi kapatır ve yazıcıdan siler. Klipper yeniden başlar.'
 -  'Deletes the plugin from the printer.': 'Eklentiyi yazıcıdan siler.'
 diff --git a/translations/zh.yml b/translations/zh.yml
-index c7edca897d..eca1bc6dff 100644
+index 87aa2f9114..966a59dbaa 100644
 --- a/translations/zh.yml
 +++ b/translations/zh.yml
-@@ -5809,7 +5809,7 @@ translations:
+@@ -6100,7 +6100,7 @@ translations:
    Update {} from {} to {}?: '将 {} 从 {} 更新到 {}?'
    Update {} system packages?: '更新 {} 个系统软件包?'
    Update {} to {}?: '将 {} 更新到 {}?'
@@ -7039,7 +6781,7 @@ index c7edca897d..eca1bc6dff 100644
    Updates: 更新
    Updates & Data: '更新与数据'
    Updating Configuration...: 正在更新配置...
-@@ -6602,7 +6602,6 @@ translations:
+@@ -6937,7 +6937,6 @@ translations:
    'Turn off {}?': '关闭 {}？'
    'Install {}?': '安装 {}？'
    'Downloads the plugin and turns it on. Klipper restarts when it is installed.': '下载插件并开启。安装完成后 Klipper 将重新启动。'

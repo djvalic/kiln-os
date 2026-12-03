@@ -62,8 +62,8 @@ Upstream: not applicable (AD5X OS specific)
  include/favorite_macro_config.h               |   8 +
  include/favorite_macro_widget.h               |   5 +
  include/preheat_widget.h                      |  14 +
- src/system/default_layout_resolver.cpp        |  14 +-
- src/system/panel_widget_registry.cpp          |   2 +-
+ src/layout/default_layout_resolver.cpp        |  14 +-
+ src/layout/panel_widget_registry.cpp          |   2 +-
  src/ui/modals/favorite_macro_config_modal.cpp |   8 +-
  src/ui/panel_widgets/preheat_widget.cpp       |  39 ++
  src/ui/panel_widgets/print_status_widget.cpp  |   9 +
@@ -81,6 +81,7 @@ Upstream: not applicable (AD5X OS specific)
  .../panel_widget_favorite_macro.xml           |   5 +-
  .../print_status_detailed_active.xml          |   5 +-
  23 files changed, 868 insertions(+), 34 deletions(-)
+ create mode 100644 assets/config/panel_widgets/ad5x/home.json
 
 diff --git a/assets/config/panel_widgets/ad5x/home.json b/assets/config/panel_widgets/ad5x/home.json
 new file mode 100644
@@ -573,12 +574,12 @@ index 1088187b88..3e677ef427 100644
      bool ok = false; // false: table unusable (missing, no tier it authors fits); caller falls back
  };
 diff --git a/include/favorite_macro_config.h b/include/favorite_macro_config.h
-index b25ac00fad..47514c0b98 100644
+index 26da851c61..b8b9d1f2b3 100644
 --- a/include/favorite_macro_config.h
 +++ b/include/favorite_macro_config.h
 @@ -25,6 +25,14 @@ struct FavoriteMacroConfig {
      /// carry the inverse "skip_param_prompt", which favorite_macro_config_from_json()
-     /// still reads; see also migrate_v22_to_v23() in src/system/config.cpp.
+     /// still reads; see also migrate_v22_to_v23() in src/settings/config.cpp.
      bool require_confirmation = true;
 +
 +    /// Tile text in place of the macro's display name (empty = the name). A
@@ -592,7 +593,7 @@ index b25ac00fad..47514c0b98 100644
  
  /// Parse config from PanelWidgetConfig JSON (tolerant of missing/wrong types).
 diff --git a/include/favorite_macro_widget.h b/include/favorite_macro_widget.h
-index fb9fbe1ed4..a85da84890 100644
+index fe8ca77657..c3326aa4c5 100644
 --- a/include/favorite_macro_widget.h
 +++ b/include/favorite_macro_widget.h
 @@ -60,6 +60,10 @@ class FavoriteMacroWidget : public TiledPanelWidget {
@@ -606,7 +607,7 @@ index fb9fbe1ed4..a85da84890 100644
      helix::AsyncLifetimeGuard lifetime_;
  
      std::unique_ptr<FavoriteMacroConfigModal> config_modal_;
-@@ -77,6 +81,7 @@ class FavoriteMacroWidget : public TiledPanelWidget {
+@@ -78,6 +82,7 @@ class FavoriteMacroWidget : public TiledPanelWidget {
  
      void update_display();
      void save_config();
@@ -646,10 +647,10 @@ index 14d15da64e..232ff5b7b6 100644
      // Thermal tint for the two heater glyphs. Each binder owns its own animator
      // and temperature observers, so the tile's numbers and icons agree.
      helix::ui::HeaterIconBinder nozzle_icon_binder_;
-diff --git a/src/system/default_layout_resolver.cpp b/src/system/default_layout_resolver.cpp
+diff --git a/src/layout/default_layout_resolver.cpp b/src/layout/default_layout_resolver.cpp
 index 4763456453..f89e908971 100644
---- a/src/system/default_layout_resolver.cpp
-+++ b/src/system/default_layout_resolver.cpp
+--- a/src/layout/default_layout_resolver.cpp
++++ b/src/layout/default_layout_resolver.cpp
 @@ -570,9 +570,19 @@ ResolvedDefault resolve_default_layout(const json& table, const json* overlay,
                                         const std::vector<std::string>& variant_chain,
                                         std::string_view preset, const CapabilitySnapshot& caps) {
@@ -680,10 +681,10 @@ index 4763456453..f89e908971 100644
                                     ju::safe_int(doc, "version", 0));
      out.ok = !out.placed.empty();
      spdlog::debug("[DefaultLayoutResolver] tier={} grid={}x{} table={} placed={} disabled={} "
-diff --git a/src/system/panel_widget_registry.cpp b/src/system/panel_widget_registry.cpp
-index f6e2b34f87..edc5d216db 100644
---- a/src/system/panel_widget_registry.cpp
-+++ b/src/system/panel_widget_registry.cpp
+diff --git a/src/layout/panel_widget_registry.cpp b/src/layout/panel_widget_registry.cpp
+index 4c96737512..43a597e2b6 100644
+--- a/src/layout/panel_widget_registry.cpp
++++ b/src/layout/panel_widget_registry.cpp
 @@ -71,7 +71,7 @@ static std::vector<PanelWidgetDef> s_widget_defs = {
      {"temp_stack",       TR_NOOP("Temperatures"),      "thermometer",      TR_NOOP("Nozzle, bed, and chamber in one widget"),     nullptr,              nullptr,                               kCatTemp,     false, 2, 2, 2, 2, 6, 4, false, true, true},
      {"thermistor",       TR_NOOP("Temperature Sensors"), "thermometer",    TR_NOOP("Readings from extra temperature sensors"), "temp_sensor_count", "No temperature sensors detected", kCatTemp,     false, 2, 2, 1, 1, kBandColspan, kBandColspan, true, true, true},
@@ -713,7 +714,7 @@ index 514393d1d3..2a84257d26 100644
      if (on_change_)
          on_change_();
 diff --git a/src/ui/panel_widgets/preheat_widget.cpp b/src/ui/panel_widgets/preheat_widget.cpp
-index 063aa14d5d..90f62622c6 100644
+index ef6d65fb55..b6302d8c4f 100644
 --- a/src/ui/panel_widgets/preheat_widget.cpp
 +++ b/src/ui/panel_widgets/preheat_widget.cpp
 @@ -27,6 +27,7 @@
@@ -782,7 +783,7 @@ index 063aa14d5d..90f62622c6 100644
      extruder_target_obs_.reset();
      bed_target_lifetime_.reset();
      bed_target_obs_.reset();
-@@ -305,7 +331,20 @@ bool PreheatWidget::send_bed_and_chamber(int bed, int chamber) {
+@@ -304,7 +330,20 @@ bool PreheatWidget::send_bed_and_chamber(int bed, int chamber) {
      return targets.bed.has_value();
  }
  
@@ -804,7 +805,7 @@ index 063aa14d5d..90f62622c6 100644
          handle_cooldown();
          return;
 diff --git a/src/ui/panel_widgets/print_status_widget.cpp b/src/ui/panel_widgets/print_status_widget.cpp
-index 43a1a3726f..16bf8ba038 100644
+index c62e1a2f88..5c3ca0217c 100644
 --- a/src/ui/panel_widgets/print_status_widget.cpp
 +++ b/src/ui/panel_widgets/print_status_widget.cpp
 @@ -140,6 +140,8 @@ void PrintStatusWidget::init_static_subjects() {
@@ -816,7 +817,7 @@ index 43a1a3726f..16bf8ba038 100644
          library_icon_only_subject_.init_int(0);
          s_static_subjects.publish("print_status_library_icon_only", &library_icon_only_subject_);
          library_grid_subject_.init_int(0);
-@@ -1421,6 +1423,12 @@ void PrintStatusWidget::set_config(const nlohmann::json& config) {
+@@ -1413,6 +1415,12 @@ void PrintStatusWidget::set_config(const nlohmann::json& config) {
      if (auto v = read_field<bool>(config, "show_job_queue")) {
          show_job_queue_ = *v;
      }
@@ -829,7 +830,7 @@ index 43a1a3726f..16bf8ba038 100644
      if (s_formatter_ && !s_formatter_->set_nozzle_tool_override(nozzle_tool_override_)) {
          nozzle_tool_override_ = "auto";
          config_["nozzle_tool_override"] = "auto";
-@@ -1450,6 +1458,7 @@ void PrintStatusWidget::apply_visibility_config() {
+@@ -1441,6 +1449,7 @@ void PrintStatusWidget::apply_visibility_config() {
      lv_subject_set_int(&files_hidden_subject_, show_print_files_ ? 0 : 1);
      lv_subject_set_int(&last_hidden_subject_, show_reprint_last_ ? 0 : 1);
      lv_subject_set_int(&recent_hidden_subject_, show_recent_prints_ ? 0 : 1);
@@ -838,7 +839,7 @@ index 43a1a3726f..16bf8ba038 100644
      // Queue row uses a live count — defer to the dedicated helper, which also
      // triggers recompute_actions_visibility() since queue state affects it.
 diff --git a/src/ui/panel_widgets/print_status_widget.h b/src/ui/panel_widgets/print_status_widget.h
-index 18fd510a09..8fc25ec649 100644
+index 34267df5f8..da3e100a9d 100644
 --- a/src/ui/panel_widgets/print_status_widget.h
 +++ b/src/ui/panel_widgets/print_status_widget.h
 @@ -364,6 +364,9 @@ class PrintStatusWidget : public PanelWidget {
@@ -851,7 +852,7 @@ index 18fd510a09..8fc25ec649 100644
  
      // The library actions' measured fit (decide_library_actions_layout): 1 = every
      // label hidden; 1 = two rows of buttons instead of one column; and in two
-@@ -703,6 +706,7 @@ class PrintStatusWidget : public PanelWidget {
+@@ -689,6 +692,7 @@ class PrintStatusWidget : public PanelWidget {
      bool show_reprint_last_ = true;
      bool show_recent_prints_ = true;
      bool show_job_queue_ = true;
@@ -886,7 +887,7 @@ index c416d0eaa3..4e830a3c80 100644
  }
  
 diff --git a/src/ui/widgets/favorite_macro_widget.cpp b/src/ui/widgets/favorite_macro_widget.cpp
-index 78626ff89e..e51d34e969 100644
+index 8fca8615ec..8f4bab9804 100644
 --- a/src/ui/widgets/favorite_macro_widget.cpp
 +++ b/src/ui/widgets/favorite_macro_widget.cpp
 @@ -3,6 +3,8 @@
@@ -898,7 +899,7 @@ index 78626ff89e..e51d34e969 100644
  #include "ui_event_safety.h"
  #include "ui_icon.h"
  #include "ui_icon_codepoints.h"
-@@ -17,6 +19,7 @@
+@@ -18,6 +20,7 @@
  #include "home_macro_run.h"
  #include "i_moonraker_api.h"
  #include "lvgl.h"
@@ -906,7 +907,7 @@ index 78626ff89e..e51d34e969 100644
  #include "panel_widget_config.h"
  #include "panel_widget_manager.h"
  #include "panel_widget_registry.h"
-@@ -86,6 +89,18 @@ void FavoriteMacroWidget::set_config(const nlohmann::json& config) {
+@@ -87,6 +90,18 @@ void FavoriteMacroWidget::set_config(const nlohmann::json& config) {
      }
      icon_color_ = c.color;
      require_confirmation_ = c.require_confirmation;
@@ -925,9 +926,9 @@ index 78626ff89e..e51d34e969 100644
      spdlog::debug("[FavoriteMacroWidget] Config: {}={} icon={} color=0x{:06X} require_confirm={}",
                    widget_id_, macro_name_, icon_name_.empty() ? "default" : icon_name_, icon_color_,
                    require_confirmation_);
-@@ -107,11 +122,20 @@ void FavoriteMacroWidget::attach(lv_obj_t* widget_obj, lv_obj_t* parent_screen)
- 
-     update_display();
+@@ -112,12 +127,21 @@ void FavoriteMacroWidget::attach(lv_obj_t* widget_obj, lv_obj_t* parent_screen)
+         theme_manager_get_changed_subject(), this,
+         [](FavoriteMacroWidget* self, int) { self->update_display(); }, subject_never_freed());
  
 +    if (lock_while_printing_) {
 +        print_active_obs_ = helix::ui::observe<int>(
@@ -941,12 +942,13 @@ index 78626ff89e..e51d34e969 100644
  }
  
  void FavoriteMacroWidget::detach() {
+     theme_observer_.reset();
 +    print_active_obs_.reset();
 +    locked_ = false;
      lifetime_.invalidate();
      config_modal_.reset();
  
-@@ -136,6 +160,12 @@ void FavoriteMacroWidget::handle_clicked() {
+@@ -142,6 +166,12 @@ void FavoriteMacroWidget::handle_clicked() {
                       widget_id_);
          open_config_modal();
      } else {
@@ -959,7 +961,7 @@ index 78626ff89e..e51d34e969 100644
          // Execute assigned macro
          spdlog::info("[FavoriteMacroWidget] {} clicked - executing {}", widget_id_, macro_name_);
          fetch_and_execute();
-@@ -165,8 +195,9 @@ void FavoriteMacroWidget::update_display() {
+@@ -171,8 +201,9 @@ void FavoriteMacroWidget::update_display() {
      // Unconfigured shows the component's own "Configure" label, which
      // re-translates itself.
      if (!unconfigured) {
@@ -971,7 +973,7 @@ index 78626ff89e..e51d34e969 100644
      }
      lv_subject_set_int(&named_subject_, unconfigured ? 0 : 1);
  
-@@ -189,8 +220,19 @@ void FavoriteMacroWidget::update_display() {
+@@ -195,8 +226,19 @@ void FavoriteMacroWidget::update_display() {
                                                      : theme_manager_get_color("secondary"));
  }
  
@@ -1011,12 +1013,12 @@ index df0d7e82c7..6bc8cef3c1 100644
      /// tile's label to bind.
      static std::string tool_target_caption(PreheatWidget& widget) {
 diff --git a/tests/unit/test_default_layout.cpp b/tests/unit/test_default_layout.cpp
-index 15a7b27f11..3110fbf1f6 100644
+index 960490a6c7..9c8a27ac89 100644
 --- a/tests/unit/test_default_layout.cpp
 +++ b/tests/unit/test_default_layout.cpp
-@@ -2392,3 +2392,138 @@ TEST_CASE("default_layout: a printer that is not a tool changer gets the layout
-         }
+@@ -2443,3 +2443,138 @@ TEST_CASE("default_layout: a printer that is not a tool changer gets the layout
      }
+     samples.done(2 * resolutions + 6 * entries);
  }
 +
 +// ============================================================================
@@ -1210,7 +1212,7 @@ index 635276beb1..51c94a2fb5 100644
 +    }
 +}
 diff --git a/tests/unit/test_grid_edit_mode.cpp b/tests/unit/test_grid_edit_mode.cpp
-index 5e2489169c..92f99b34b8 100644
+index ad7694e454..75678f401c 100644
 --- a/tests/unit/test_grid_edit_mode.cpp
 +++ b/tests/unit/test_grid_edit_mode.cpp
 @@ -159,19 +159,20 @@ TEST_CASE("clamp_span: a span is held to the widget's registry range per axis",
@@ -1294,10 +1296,10 @@ index 414f4f5ffa..73916f2614 100644
          {"thermistor", {true, true}},        // user sensor name, long_mode=dots
          {"bypass", {true, true}},            // material name, long_mode=dots
 diff --git a/tests/unit/test_material_preheat_actions.cpp b/tests/unit/test_material_preheat_actions.cpp
-index 10a40abaac..8f1b565c55 100644
+index 0c8a6c3e8e..c22d8e90f6 100644
 --- a/tests/unit/test_material_preheat_actions.cpp
 +++ b/tests/unit/test_material_preheat_actions.cpp
-@@ -783,3 +783,44 @@ TEST_CASE_METHOD(LVGLUITestFixture, "A refused spool-preset nozzle target is not
+@@ -1050,3 +1050,44 @@ TEST_CASE_METHOD(LVGLUITestFixture, "A refused spool-preset nozzle target is not
      }
      helix::AmsState::instance().clear_backends();
  }

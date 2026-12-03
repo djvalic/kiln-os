@@ -1110,10 +1110,14 @@ Moonraker's database namespace `lane_data` holds the IFS slots in the
 shape AFC uses, for OrcaSlicer's Moonraker printer agent (filament list
 from what is loaded, `docs/orcaslicer.md`). Kiln writes it from
 `printer.ifs_materials` and `printer.ifs.loaded_channels` whenever they
-change, only the records whose content changed; it isn't written when
-Klipper has no `ifs` object. Kiln changes only the fields in the table
-below and keeps any other key a client stored in a record; what you write
-into those fields is overwritten at the next change or check.
+change, only the records that differ from what it writes; it isn't
+written when Klipper has no `ifs` object. Kiln is the only writer of
+`lane1`..`lane4` (since v1.2.0, API 1.14, issue #101): each write replaces the whole
+record, so a key Kiln doesn't write, or a record another program wrote
+under those keys, is gone at Kiln's next write (at each Klipper start and
+whenever a slot changes). To change a slot, send `IFS_SET_MATERIAL`
+(below); don't write these records. Other keys of the namespace (`T0`,
+...) are left alone.
 
 ```sh
 curl 'http://PRINTER/server/database/item?namespace=lane_data'
@@ -1121,54 +1125,57 @@ curl 'http://PRINTER/server/database/item?namespace=lane_data'
 
 ```json
 {"result": {"namespace": "lane_data", "key": null, "value": {
-  "lane1": {"lane": "0", "material": "PLA", "color": "#FF0000",
-            "nozzle_temp": 220, "bed_temp": 0, "filament_id": "PKLNPLA",
-            "spool_id": null, "scan_time": "2026-11-13T09:12:44Z"},
-  "lane2": {"lane": "1", "material": "", "color": "", "nozzle_temp": 0,
-            "bed_temp": 0, "spool_id": null, "scan_time": ""},
+  "lane1": {"writer": "kiln", "lane": "0", "material": "PLA",
+            "color": "#FF0000", "nozzle_temp": 220, "bed_temp": 0,
+            "spool_id": null, "filament_id": "PKLNPLA",
+            "scan_time": "2026-11-13T09:12:44Z"},
+  "lane2": {"writer": "kiln", "lane": "1", "material": "", "color": "",
+            "nozzle_temp": 0, "bed_temp": 0, "spool_id": null,
+            "scan_time": ""},
   "lane3": {...}, "lane4": {...}}}}
 ```
 
 | Field | Type | |
 |---|---|---|
 | key `lane1`..`lane4` | | IFS slot 1-4 |
+| `writer` | string | `"kiln"`: Kiln's signature, as the lane status draft spec (github.com/prestonbrown/lane-status-spec, "One writer per machine") asks of the one writer. Since v1.2.0 (API 1.14) |
 | `lane` | string | Slicer tool index, `"0"`-`"3"` (slot 1 = T0, the default tool map) |
 | `material` | string | Material type, "" when the slot has no filament or no type set |
 | `color` | string | `#RRGGBB`, "" with no material |
 | `nozzle_temp` | int | The slot's nozzle temperature (its own or the material's default), 0 none |
-| `bed_temp` | int | The slot's `IFS_SET_MATERIAL BED_TEMP=` (plugin API 1.12), else 0. Without one, a positive one HelixScreen stored stays until the slot's material changes or the slot empties. Since v1.0.1 |
-| `filament_id` | string | The slot's `IFS_SET_MATERIAL FILAMENT_ID=`, exactly as sent (an id from OrcaSlicer's own filament library, e.g. `OFDSrzZ8` for Generic PLA; plugin API 1.12). Without one: the OrcaSlicer filament id of Kiln's profile for the type (kiln-orca): PLA `PKLNPLA`, SILK `PKLNSLK`, PLA-CF `PKLNPCF`, PETG `PKLNPET`, PETG-CF `PKLNPGC`, ABS `PKLNABS`, TPU `PKLNTPU` (type matched in any case); no key for any other type or an empty slot; HelixScreen's own string id (with `helix_filament_id_source` or `helix_catalog_id` in the record) is kept instead, also over an empty slot or a material change. Since v1.0.1 |
-| `spool_id` | int or null | The slot's `IFS_SET_MATERIAL SPOOL_ID=` (plugin API 1.12). Without one, kept as stored (HelixScreen's linked Spoolman spool, also over an empty slot); null in a record Kiln creates |
-| `vendor_name`, `name` | string | The slot's `IFS_SET_MATERIAL VENDOR=` and `NAME=` (plugin API 1.12). Without one, kept as stored (HelixScreen's); no key in a record Kiln creates |
-| `scan_time` | string | UTC `YYYY-MM-DDTHH:MM:SSZ` of the slot's last change Kiln saw, or of the last HelixScreen write; "" in a record Kiln creates |
+| `bed_temp` | int | The slot's `IFS_SET_MATERIAL BED_TEMP=` (plugin API 1.12), else 0. Since v1.0.1 |
+| `filament_id` | string | The slot's `IFS_SET_MATERIAL FILAMENT_ID=`, exactly as sent (an id from OrcaSlicer's own filament library, e.g. `OFDSrzZ8` for Generic PLA; plugin API 1.12). Without one: the OrcaSlicer filament id of Kiln's profile for the type (kiln-orca): PLA `PKLNPLA`, SILK `PKLNSLK`, PLA-CF `PKLNPCF`, PETG `PKLNPET`, PETG-CF `PKLNPGC`, ABS `PKLNABS`, TPU `PKLNTPU` (type matched in any case); no key for any other type or an empty slot. Since v1.0.1 |
+| `spool_id` | int or null | The slot's `IFS_SET_MATERIAL SPOOL_ID=` (plugin API 1.12), else null |
+| `vendor_name`, `name` | string | The slot's `IFS_SET_MATERIAL VENDOR=` and `NAME=` (plugin API 1.12); no key when not set |
+| `scan_time` | string | UTC `YYYY-MM-DDTHH:MM:SSZ` of the slot's last change Kiln saw, "" in a record Kiln creates or takes over from another writer |
 
-The slot's own `SPOOL_ID`, `VENDOR`, `NAME`, `FILAMENT_ID` and
-`BED_TEMP` (all optional, `IFS_SET_MATERIAL`) win over what another
-writer stored; one Kiln wrote and the slot no longer has (cleared, or
-the slot's filament out) is taken out again, unless HelixScreen wrote
-the record since (then the value counts as HelixScreen's). After a
-Moonraker restart, a record without `writer` counts as Kiln's: its
-spool details follow the slot as it is now. A change of spool details
-alone leaves HelixScreen's `bed_temp`. Like the type and colour,
-they are left out while the slot has no filament or no type. No `vendor`
-or `spool_name` keys from Kiln (HelixScreen's own spellings), and never
-`writer`. Since v0.0.5.
-HelixScreen writes records under the same keys too (`"writer":
-"helixscreen"` and more fields: `filament_type`, `vendor_name`, `name`,
-`spool_id`, `helix_*`, its `filament_id` a string or null), each time the
-whole record. Since v1.0.1 Kiln merges: it keeps HelixScreen's keys, and a
-check 5 s after each slot change and every 60 s (a read; a write only for
-a record that needs it) puts Kiln's fields back after a HelixScreen
-write. Before, the last write of a record won.
+The slot's spool details (`SPOOL_ID`, `VENDOR`, `NAME`, `FILAMENT_ID`,
+`BED_TEMP`, all optional, `IFS_SET_MATERIAL`) are left out, as the type
+and colour are, while the slot has no filament or no type. No `vendor` or
+`spool_name` keys, and no `lss_version` (the draft spec's full profile
+also needs `lane_name`, `loaded` and a `lane_status` object, which Kiln
+doesn't publish). Since v0.0.5.
+
+Before v1.2.0 Kiln shared the records: HelixScreen (the touch screen)
+and FF_NFC wrote `lane_data` too, and Kiln kept their keys and put its own
+fields back after their writes (a check 5 s after each slot change and
+every 60 s). From v1.2.0 they send the slot's details through
+`IFS_SET_MATERIAL` when `printer.ad5x_plugins.api_version` is 1.12 or
+newer (HelixScreen from v1.2.0-alpha.5), and at the first Klipper start
+Kiln takes `lane1`..`lane4` over: every record that isn't exactly Kiln's
+is replaced, which removes HelixScreen's `writer`, `helix_*`,
+`lss_version`, `lane_name`, `loaded` and its spool fields, FF_NFC's
+`ff_nfc_uid` and `scan_time`, and any other key. The periodic check is
+gone.
 
 With AFC (AFC-Klipper-Add-On, the afc-kiln plugin) the namespace is AFC's:
 when `printer.objects.list` has `AFC` at Klipper ready (exact name, AFC's
-`[AFC]` section), Kiln writes nothing, stops its check and deletes the
-`lane1`..`lane4` records it wrote alone (no `writer`, none but the fields
-above); a record HelixScreen signed or with AFC's own fields stays. AFC
-writes one record per AFC lane (afc-kiln: `T0`..`T3`). Checked at every
-Klipper ready, so installing or removing AFC takes effect at the next
-Klipper restart. Since v1.0.1 (issue #101).
+`[AFC]` section), Kiln writes nothing and deletes its own `lane1`..`lane4`
+records (signed `"kiln"`, or unsigned with only the fields above from an
+earlier release); any other record stays. AFC writes one record per AFC
+lane (afc-kiln: `T0`..`T3`). Checked at every Klipper ready, so installing
+or removing AFC takes effect at the next Klipper restart. Since v1.0.1
+(issue #101).
 
 Kiln also writes Fluidd's own namespace `fluidd` once (key `macros`: macro
 categories, internal macros hidden), only while Fluidd has no macro
@@ -1349,7 +1356,7 @@ Plugins. Since v0.0.1.
 | `ad5x_zestimate` | Empty until `Z_OFFSET_ESTIMATE` ran; then `estimate`, `press_in` (mm), `stiffness` (g/mm), `r2`, `points`, `trigger_force` (g or null), `saved` (mm or null), `drift` (g), `first_touch` | v0.0.17 |
 
 Macro variables clients read (`printer["gcode_macro PRINT_START"]`,
-`_PRIME_LINE`, `_AD5X_UNIT`, `_PURGE_BOX_POS`) are listed in
+`KILN_Z_MODE`, `_PRIME_LINE`, `_AD5X_UNIT`, `_PURGE_BOX_POS`) are listed in
 `docs/plugin-api.md`, "Printer objects and status fields".
 
 ## G-code commands
@@ -1369,10 +1376,11 @@ are not API and may change in any release. Commands from plugins
 | `CANCEL_PRINT`, `PAUSE`, `RESUME` | upstream's | Wrapped: park, heaters; `PAUSE`/`RESUME` since v0.0.34 | v0.0.1 |
 | `M106`, `M107` | `S` 0-255 | Part fan (`fan_generic fanM106`) | v0.0.1 |
 | `M900` | `K` `[E=extruder]` | Pressure advance, Marlin style | v0.0.1 |
-| `SET_GCODE_OFFSET` | upstream's | Wrapped: `Z`/`Z_ADJUST` are also saved as the print Z offset | v0.0.1 |
+| `SET_GCODE_OFFSET` | upstream's | Wrapped: `Z`/`Z_ADJUST` are also saved as the print Z offset, each save with the console line "Z offset saved: <z> mm". Since v1.2.0 (API 1.14, issue #111), while a print is printing or paused only `Z_ADJUST` (baby-steps) is saved, as the saved offset plus the step (the live offset moves by the step; a file's `Z=` or the drift is not taken into the saved value, and the -1 to 1 mm range is checked on the value saved); a `Z=` then is applied for that print only ("... applied for this print only, not saved (baby-steps are saved)"), except from the setup wizard's Z offset step. `PRINT_END` and `CANCEL_PRINT` put the live offset back to the saved one, and so does each Klipper start (about 1 s after, only when not printing or paused, not in the setup wizard's Z offset step and Z not homed), so an idle `Z_ADJUST` moves the saved offset by the step | v0.0.1 |
 | `BED_MESH_CALIBRATE` | upstream's; `FORCE=1` | Wrapped: tares the strain gauges first; during a print, skipped after `PRINT_START`'s mesh (or another mesh of that print) unless `FORCE=1`, `PROFILE=` or `ADAPTIVE=0` (issue #73) | v0.0.1 |
 | `SAVE_CONFIG` | upstream's | Wrapped: PID/shaper results go to `ad5x-tuning.cfg` | v0.0.14 |
 | `HEATER_IDLE_TIMEOUT` | `[MINUTES=]` | Show or set when idle heaters go off | v0.0.34 |
+| `KILN_Z_MODE` | `[MODE=mesh\|auto\|stock]` | Show or set what `PRINT_START` does about Z before each print, saved (issue #111): `mesh` a new mesh of the print area (default), `auto` probe the bed centre and add its drift from the saved mesh to the Z offset (within 0.30 mm, else a mesh of the print area), `stock` the stock centre check. A file's `LEVEL=1`/`LEVEL=0` still wins for that print. The mode for screens: `printer["gcode_macro KILN_Z_MODE"].mode` (`source`: `saved`, `legacy`, `default`) | v1.2.0 |
 | `TRASH_OFFSET` | `X=` `Y=` or `RESET=1` | Move the purge box spot | v0.0.17 |
 | `BED_SOAK_CALIBRATE` | `BED=` `[POINTS=]` ... | Measure the bed's settling (abort: `/printer/ad5x_soak/abort`) | v0.0.7 |
 | `BED_SOAK_ENABLE` | `[ENABLE=0\|1]` | Soak on/off for every print | v0.0.8 |
