@@ -125,6 +125,9 @@ BR2_PACKAGE_AD5X_MEMTEST=y
 BR2_PACKAGE_KILN_HOST=y
 BR2_PACKAGE_KILN_METADATA=y
 BR2_PACKAGE_KILN_AGENT=y
+# Print-time estimate in Fluidd (klipper_estimator under Moonraker's
+# [analysis], docs/analysis.md; main OS only)
+BR2_PACKAGE_KILN_KLIPPER_ESTIMATOR=y
 
 # Images: squashfs with LZO (what the stock kernel reads), plus a tarball
 BR2_TARGET_ROOTFS_SQUASHFS=y

@@ -24,6 +24,7 @@ not yet in the public copy on GitHub.
 - [orcaslicer.md](orcaslicer.md): OrcaSlicer with Kiln OS.
 - [sound.md](sound.md): the speaker, chimes, `M300` and MIDI files.
 - [logs.md](logs.md): where the logs are and how to get more detail.
+- [analysis.md](analysis.md): the estimated print time in Fluidd (Moonraker's `[analysis]`, klipper_estimator).
 - [network.md](network.md): Ethernet and Wi-Fi with NetworkManager, the files you edit, the old way and the safety net.
 - [memory.md](memory.md): 256 MiB and 512 MiB boards, and what Kiln OS changes at start-up for each.
 - [web-interface.md](web-interface.md): Fluidd or Mainsail on the printer's address, and how to switch.

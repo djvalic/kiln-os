@@ -1,0 +1,10 @@
+config BR2_PACKAGE_KILN_KLIPPER_ESTIMATOR
+	bool "kiln-klipper-estimator"
+	depends on BR2_INIT_BUSYBOX
+	help
+	  klipper_estimator (Annex-Engineering, MIT): the print-time
+	  estimator Moonraker's [analysis] component runs. Cross-built
+	  for the X2600 (mipsel); S61ad5x-estimator copies it under
+	  /data/ad5x/printer_data/tools/klipper_estimator as
+	  klipper_estimator_linux, where the component looks for it
+	  (docs/analysis.md). Main OS only.
