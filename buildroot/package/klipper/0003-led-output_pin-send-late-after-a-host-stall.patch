@@ -13,6 +13,13 @@ Kiln OS: when the scheduled time is already less than the MCU's minimum
 schedule time (0.1 s) away, use now + 0.1 s instead. Nothing changes
 when the host keeps up; batch (file output) mode is unchanged. Step
 timing is not touched. Issue #40.
+
+The same clamp in GCodeRequestQueue.send_async_request, the requests
+sent at once rather than with the motion: heater_fan, temperature_fan
+and controller_fan. A temperature_fan schedules its speed at the ADC
+report's time plus the report interval, so a report read late after a
+stall gave a time in the past. This part follows Klipper PR #7447 by
+ghzserg (zMod), who took the patch upstream and added it; thanks.
 ---
 --- a/klippy/extras/led.py
 +++ b/klippy/extras/led.py
@@ -48,3 +55,17 @@ timing is not touched. Issue #40.
              # Invoke callback for the request
              ret = self.callback(next_time, req_val)
              if ret is not None:
+@@ -72,6 +78,13 @@ class GCodeRequestQueue:
+             print_time = self.mcu.estimated_print_time(systime + min_sched_time)
+         while 1:
+             next_time = max(print_time, self.next_min_flush_time)
++            if not self.mcu.is_fileoutput():
++                # Kiln OS: the same for the requests sent at once
++                # (heater_fan, temperature_fan, controller_fan; Klipper
++                # PR #7447)
++                systime = self.printer.get_reactor().monotonic()
++                next_time = max(next_time, min_sched_time
++                                + self.mcu.estimated_print_time(systime))
+             # Invoke callback for the request
+             action, next_min_time = "normal", 0.
+             ret = self.callback(next_time, value)

@@ -11,6 +11,67 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.1.3 (2026-12-04)
+
+- **During a print only baby-steps are saved as your Z offset** (issue
+  #111). Before, any `SET_GCODE_OFFSET Z=` was saved, also one in a
+  slicer's start or end G-code (for example `SET_GCODE_OFFSET Z=0`), so
+  it replaced the baby-steps you made during the print. Now an absolute
+  `Z=` sent while a print runs or is paused is used for that print only,
+  and the console says so: "Z offset Z=0.000 from the print applied for
+  this print only, not saved (baby-steps are saved)". Baby-steps from the
+  screen, Fluidd or Mainsail are still saved as you make them: each one
+  moves your saved offset by the step, also after a slicer's `Z=`, and the
+  screen's Z offset calibration and the setup wizard still save when the
+  printer is idle. Every save now prints one console line, for example
+  "Z offset saved: -0.085 mm". At the end of a print or a cancel, and
+  when Klipper starts, the live offset goes back to the saved one, so an
+  adjustment afterwards starts from your saved value. A print resumed after a power cut gets
+  its Z offset back without saving it.
+
+- **Fixed: the screen's Z offset calibration measured from 2 mm above the
+  bed.** The paper test (Settings > Z offset calibration) lowered to Z0.1
+  from the zero Kiln uses after homing, about 2 mm above the bed, so it
+  saved the whole gap (-1.7 mm on one printer) and the next print's prime
+  line ran into the bed. It now clears the offset and loads the saved bed
+  mesh before it lowers, so Z0.1 is 0.1 mm above the bed and what you save
+  is a small correction. Without a saved bed mesh it stops and asks for
+  one (run the bed mesh first). (PR #107 by jolting)
+- **A Z offset beyond ±1 mm is refused.** `SET_GCODE_OFFSET` from the
+  screen, Fluidd, Mainsail or the console no longer sets or saves a Z offset
+  outside -1.0 to 1.0 mm; the probe and the mesh find the bed, so the
+  offset is only a small correction. A print start with such an offset
+  saved earlier stops with a message instead of printing: run the Z
+  offset calibration again, or `SET_GCODE_OFFSET Z=0` and tune from there.
+  The range can be changed in local.cfg (`variable_min_z` /
+  `variable_max_z` under `[gcode_macro SET_GCODE_OFFSET]`). (PR #107 by
+  jolting)
+
+- **Fixed: an added temperature fan or controller fan could stop the
+  printer with "Timer too close" after the printer's computer was briefly
+  busy.** A `temperature_fan` (it times its speed from the temperature
+  reading) or a `controller_fan` set up in `local.cfg` or by a plugin
+  could have a speed change timed in the past right after such a pause,
+  and the boards shut down. The change now goes out a moment late instead,
+  as LED, pin and M106 fan changes have done since issue #40. The
+  printer's own fans as Kiln sets them up were not affected. Thanks to
+  ghzserg (zMod), who took Kiln's fix into Klipper and added the fan part
+  (Klipper PR #7447).
+
+- **`M190` no longer waits for the bed to cool down.** A slicer start
+  G-code with `M190 S40` after the start macro (zMod's start G-code has
+  one) waited until a bed still warm from an earlier print had cooled to
+  within 1 °C, so the print stopped right after the purge line and sat
+  there. `M190 S` now waits only while the bed heats up, as in Marlin and
+  Flashforge's own firmware; `M190 R` still waits either way.
+
+- **Homing backs Y off its switch again** (issue #114, thanks
+  alexshev86). When the Y endstop was already pressed at `G28`, homing was
+  meant to move Y 20 mm away first so the switch can let go. Since v1.1.1
+  it looked for the endstop under the wrong name (`y`; Klipper calls it
+  `stepper_y`), so the move never ran, also on a resumed print. It runs
+  again now.
+
 ## v1.1.2 (2026-12-02)
 
 - **Fixed: the screen's Z up arrow brought the nozzle closer** (issue #108).

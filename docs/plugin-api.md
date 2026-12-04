@@ -89,6 +89,20 @@ printer knows the phase (v1.0.0 and later all do).
   version promise) are removed; root scripts (`root/`,
   `docs/plugin-root-hooks.md`) replace them. No plugin used them, so this
   is a minor version.
+- From v1.1.3 (issue #111; the API version stays 1.12):
+  `SET_GCODE_OFFSET Z=` (1.0) no longer saves `zoffset` while a print is
+  printing or paused; it sets the offset for that print only.
+  `Z_ADJUST=` still saves: during a print the saved `zoffset` plus the
+  step (not the live offset plus the step, which holds a file's `Z=`,
+  the drift or the power-loss resume's value), at idle the live offset
+  plus the step minus the drift as before (the live offset is the saved
+  one at idle: after `PRINT_END`/`CANCEL_PRINT` and from each Klipper
+  start until Z is homed). `Z=` at idle still saves. A plugin that
+  saves an absolute Z offset during a print sends
+  `SAVE_VARIABLE VARIABLE=zoffset VALUE="{'z': <mm>}"` itself (or does it
+  at idle). `PRINT_END` and `CANCEL_PRINT` now set the live offset back to
+  the saved one: an end sequence that replaces them does the same
+  (`_SET_GCODE_OFFSET Z=<saved>`, no `MOVE`).
 
 ## Plugin layout
 
@@ -445,7 +459,8 @@ printer` before calling one.
 | `TRASH_OFFSET` | `X=` `Y=` (mm from the factory spot, -10..10 / -14..2), `DX=` `DY=` (added), `[MOVE=1]`, or `RESET=1` (back to unit.cfg's) | Move the purge box spot, saved; shows it without parameters | 1.5 |
 | `M106` / `M107` | `S` 0-255, `P`/`T` index (2, 101, 102 ignored) | Part fan (`fan_generic fanM106`) | 1.0 |
 | `M900` | `K=` `[E=]` | Pressure advance, Marlin style | 1.0 |
-| `SET_GCODE_OFFSET` | Klipper's; `Z=`/`Z_ADJUST=` also saved as `zoffset` | Print Z offset | 1.0 |
+| `SET_GCODE_OFFSET` | Klipper's; `Z=`/`Z_ADJUST=` also saved as `zoffset` | Print Z offset. From v1.1.3 a Z offset outside the macro's `min_z`..`max_z` (-1.0 to 1.0 mm, without the drift the print start's centre Z check added) is refused, nothing set or saved. From v1.1.3 (issue #111) every save prints "Z offset saved: <z> mm"; while `printer.print_stats.state` is `printing` or `paused` only `Z_ADJUST=` is saved, as the saved `zoffset` (else `unit.cfg` `z_offset`) plus the step, range-checked on that value (from the live offset while `printer.ad5x_setup` is in its `zoffset` step, `running` or `waiting_user`), a `Z=` is applied and not saved (one console line says so), except while `printer.ad5x_setup` is in its `zoffset` step with state `running`; `PRINT_END` and `CANCEL_PRINT` set the live offset back to the saved one (no move); so does each Klipper start, about 1 s after, when print_stats is not `printing`/`paused`, the wizard is not in its `zoffset` step and Z is not homed | 1.0 |
+| `M190` | `S=<°C>` or `R=<°C>` (Marlin's) | Kiln's macro (from v1.1.3), Klipper's own renamed `M190.1`. `S` sets the bed and waits only until it is within 1 °C below (through the print start's heating wait, which a cancel ends), never for it to cool down, as Marlin and Flashforge's firmware; `R` waits either way (`M190.1`); `S0` or no `S` sets the bed off without waiting. Before v1.1.3 Klipper's `M190`, which waits within 1 °C either way | 1.0 |
 | `BED_MESH_CALIBRATE` | Klipper's; 1.7: `FORCE=1` | Tares the strain gauges first, saves the centre Z after; 1.7: while a print runs, skipped after `PRINT_START`'s mesh (or another mesh) of that print (a console line says so) unless `FORCE=1`, `PROFILE=` or `ADAPTIVE=0` (issue #73) | 1.0 |
 | `LINE_PURGE`, `VORON_PURGE` | `FORCE=1` | The zmod-compat plugin's (or another config's) purge line; Kiln adds: while a print runs, skipped after `PRINT_START`'s prime line or another of these that ran in that print, unless `FORCE=1` (issue #73). Only there when a plugin or config defines it | 1.7 |
 | `SAVE_CONFIG` | Klipper's | PID and input shaper results go to `ad5x-tuning.cfg`, a probe `z_offset` becomes the saved print Z offset; the rest as Klipper | 1.5 |

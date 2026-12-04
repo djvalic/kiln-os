@@ -57,8 +57,14 @@ PRINT_START BED=[bed_temperature_initial_layer_single] EXTRUDER=[nozzle_temperat
    centre and set the Z offset from the drift ("Checking Z", `LEVEL=0`,
    the stock default). Loads the mesh. The Z offset is then
    the saved one (`zoffset` in `variables.cfg`, written by every
-   `SET_GCODE_OFFSET Z=`/`Z_ADJUST=`; seeded at first start from `unit.cfg`
-   `z_offset` = stock `zProbeOffset`), as stock sends its tuned offset at
+   `SET_GCODE_OFFSET Z=`/`Z_ADJUST=` at idle and by every `Z_ADJUST=`
+   (baby-step) during a print, which moves the saved value by the step,
+   each save with the console line "Z offset
+   saved: <z> mm"; a `Z=` during a print, e.g. from the slicer's G-code, is
+   applied for that print only and not saved (issue #111); made the live
+   offset at each Klipper start while idle and Z not homed, so an idle
+   baby-step moves it too; seeded at first
+   start from `unit.cfg` `z_offset` = stock `zProbeOffset`), as stock sends its tuned offset at
    print start; the measured drift is reported, not applied. A centre
    more than 0.5 mm above the saved one (`_CHECK_Z_APPLY` `max_rise`;
    the saved mesh is too low, e.g. saved after a Z slip) stops the start

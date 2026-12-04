@@ -390,7 +390,11 @@ The steps:
   - Later patches go 40 mm left, right, front and back of the centre.
   - On accept: `SET_GCODE_OFFSET Z=<live offset>`, then `PRINT_END`.
     ad5x.cfg's wrapper saves `zoffset` into variables.cfg, minus any
-    applied drift.
+    applied drift ("Z offset saved: <z> mm" in the console). The step's
+    print is not a print_stats print, and the wrapper also saves a `Z=`
+    while `printer.ad5x_setup` is in this step with state `running`, so
+    the save holds even though a `Z=` during a print is not saved
+    (issue #111).
   - After `user_timeout` (15 min) with no answer, the offset is kept the
     same way.
   - Then the step waits with `prompt` `clear_bed` ("Remove the test

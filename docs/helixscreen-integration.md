@@ -23,12 +23,12 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 
 ## Our patches
 
-`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.1: 102
-files, `0001` to `0111` and `0114` (the missing numbers were dropped because
+`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.1: 103
+files, `0001` to `0111`, `0113` and `0114` (the missing numbers were dropped because
 upstream has them, or with the move to 1.2: 0061, the Z offset arrows, whose
 buttons 1.2 names for what moves (0114 makes them follow the nozzle by
-default again, issue #108), and 0073, a test fix 1.2 has; 0112 and 0113
-are on the v1.2 line only, and 0114 has the same number there). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
+default again, issue #108), and 0073, a test fix 1.2 has; 0112 is
+on the v1.2 line only; 0113 and 0114 have the same numbers there). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
 `0019` with what each does: among them the AD5X setup steps (0001, 0002,
 0003, 0006 time zone), the IFS port sensors (0004), Settings > Plugins
 (0005, `docs/plugins.md`) and the speaker with Settings > Sound > Printer
@@ -415,7 +415,10 @@ Separately the printer DB gives the AD5X entry
 saves every Z change (`Z=` or `Z_ADJUST=`: the Z calibration panel,
 baby-steps from any UI or the console) as `save_variables.zoffset =
 {'z': ..}`, so HelixScreen picks the Helper-Script provider and reads the
-saved value back. `PRINT_START` applies it (`_APPLY_Z_OFFSET`); its own
+saved value back. During a print only `Z_ADJUST=` (the baby-steps the
+screen and the web UIs send) is saved, as the saved value plus the
+step; a `Z=` then is applied for that
+print only (issue #111). Each save prints "Z offset saved: <z> mm". `PRINT_START` applies it (`_APPLY_Z_OFFSET`); its own
 resets use `_SET_GCODE_OFFSET`, so they are not saved. The first start
 copies `unit.cfg`'s `z_offset` into `zoffset` (`_SEED_ZOFFSET`). With the
 zmod-compat plugin on, its `SAVE_ZMOD_DATA` would select the zMod row;
@@ -425,6 +428,28 @@ therefore survive the next print. `LOAD_CELL_TARE` is a macro that runs
 `WEIGHT_TARE`, so HelixScreen's tare before probing runs too. The
 `firmware_managed` strategy stays (the model is AD5X): accept sends
 `SET_GCODE_OFFSET Z=`, which the wrapper saves.
+
+The Z calibration panel's "total jog" starts at `G1 Z0.1` after `G28`. On
+stock that is near the bed; on Kiln, Z=0 after `G28` is the max-endstop
+zero, about 2 mm above the bed (the print start finds the bed with the
+probe and the mesh). Without help the panel measured the whole gap (e.g.
+-1.7 mm), not a correction, and that offset on top of the mesh put the
+nozzle into the bed at the next print (PR #107 by jolting). So:
+
+- Patch 0113: where the printer defines `_ZOFFSET_CAL_PREPARE`, the panel
+  sends it between the move over the bed centre (Z5) and `G1 Z0.1`.
+- `_ZOFFSET_CAL_PREPARE` (`klipper/ad5x.cfg`) clears the live offset
+  (`_SET_GCODE_OFFSET Z=0`, not saved), sets `_CHECK_Z_APPLY`'s `drift` to
+  0 (so the accept is saved as it is) and loads the saved `default` mesh,
+  as a print has them before `_APPLY_Z_OFFSET`. Z0.1 is then 0.1 mm above
+  the bed and the jog is the offset to save. Without a default mesh it
+  stops the calibration before the lowering ("no saved bed mesh; run
+  BED_MESH_CALIBRATE first"). The mesh stays loaded afterwards; the next
+  print start clears it.
+- The wrapper refuses a Z offset outside `min_z`..`max_z` (-1.0 to 1.0
+  mm, without the drift), whatever sends it: such an accept fails with
+  "Failed to set Z-offset" and nothing is saved. `_APPLY_Z_OFFSET` stops a
+  print start whose saved offset is outside (one saved before the range).
 
 Before this (kept for the record): no provider matched, every offset
 HelixScreen set was live only and lost at the next print while the UI

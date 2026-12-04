@@ -342,7 +342,10 @@ class Ad5xResume:
             out.append("_KILN_RESUME_MESH")
         else:
             out.append("BED_MESH_CLEAR")
-        out.append("SET_GCODE_OFFSET X=%s Y=%s Z=%s" % (f(ox), f(oy), f(oz)))
+        # Klipper's own (ad5x.cfg's wrapper renames it): the print's live
+        # offset back, not saved as the print Z offset
+        out.append("_SET_GCODE_OFFSET X=%s Y=%s Z=%s" % (
+            f(ox), f(oy), f(oz)))
         v = st['velocity']
         lim = "SET_VELOCITY_LIMIT VELOCITY=%s ACCEL=%s " \
               "SQUARE_CORNER_VELOCITY=%s" % (f(v[0]), f(v[1]), f(v[2]))
@@ -451,8 +454,9 @@ def load_config(config):
     def backoff(gcmd):
         q = obj.printer.lookup_object('query_endstops', None)
         last = q.get_status(0.)['last_query'] if q else {}
-        # Mainline Klipper's endstop name is the axis ("y"), not "stepper_y"
-        if last.get('y'):
+        # Klipper names the Y endstop after its rail, "stepper_y" (issue
+        # #114); "y" is still accepted in case a later Klipper changes it
+        if last.get('stepper_y') or last.get('y'):
             gcode.run_script_from_command("G91\nG1 Y-20 F600\nG90")
     def select(gcmd):
         vsd = obj.printer.lookup_object('virtual_sdcard')

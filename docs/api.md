@@ -1291,7 +1291,7 @@ are not API and may change in any release. Commands from plugins
 | `CANCEL_PRINT`, `PAUSE`, `RESUME` | upstream's | Wrapped: park, heaters; `PAUSE`/`RESUME` since v0.0.34 | v0.0.1 |
 | `M106`, `M107` | `S` 0-255 | Part fan (`fan_generic fanM106`) | v0.0.1 |
 | `M900` | `K` `[E=extruder]` | Pressure advance, Marlin style | v0.0.1 |
-| `SET_GCODE_OFFSET` | upstream's | Wrapped: `Z`/`Z_ADJUST` are also saved as the print Z offset | v0.0.1 |
+| `SET_GCODE_OFFSET` | upstream's | Wrapped: `Z`/`Z_ADJUST` are also saved as the print Z offset, each save with the console line "Z offset saved: <z> mm". Since v1.1.3 (issue #111), while a print is printing or paused only `Z_ADJUST` (baby-steps) is saved, as the saved offset plus the step (the live offset moves by the step; a file's `Z=` or the drift is not taken into the saved value, and the -1 to 1 mm range is checked on the value saved); a `Z=` then is applied for that print only ("... applied for this print only, not saved (baby-steps are saved)"), except from the setup wizard's Z offset step. `PRINT_END` and `CANCEL_PRINT` put the live offset back to the saved one, and so does each Klipper start (about 1 s after, only when not printing or paused, not in the setup wizard's Z offset step and Z not homed), so an idle `Z_ADJUST` moves the saved offset by the step | v0.0.1 |
 | `BED_MESH_CALIBRATE` | upstream's; `FORCE=1` | Wrapped: tares the strain gauges first; during a print, skipped after `PRINT_START`'s mesh (or another mesh of that print) unless `FORCE=1`, `PROFILE=` or `ADAPTIVE=0` (issue #73) | v0.0.1 |
 | `SAVE_CONFIG` | upstream's | Wrapped: PID/shaper results go to `ad5x-tuning.cfg` | v0.0.14 |
 | `HEATER_IDLE_TIMEOUT` | `[MINUTES=]` | Show or set when idle heaters go off | v0.0.34 |
