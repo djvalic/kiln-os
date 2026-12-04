@@ -1060,7 +1060,7 @@ def config_sections(text):
             out.append((m.group(1), {None: [i]}))
             continue
         opt_indent = indent
-        parts = re.split(r"[:=]", line, 1)
+        parts = re.split(r"[:=]", line, maxsplit=1)
         key, value = parts[0], parts[1] if len(parts) > 1 else ""
         last = key.strip().lower()
         opts[last] = (value.strip(), [i])
@@ -1661,7 +1661,7 @@ def _config_lines(path, text, sections, seen, autosave=False, first=1):
             continue
         m = CONFIG_OPTION_RE.match(line)
         if m is not None:
-            value = re.split(r"\s;", m.group('value'), 1)[0].strip()
+            value = re.split(r"\s;", m.group('value'), maxsplit=1)[0].strip()
             cur['opts'][m.group('key').strip().lower()] = (value, path, i)
 
 def _config_file(path, sections, seen):

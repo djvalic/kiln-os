@@ -1,0 +1,83 @@
+# Editor settings for Kiln OS (https://editorconfig.org), written from what
+# the files already use (docs/code-standards.md). Editors apply them to
+# lines they write; nothing here rewrites a file by itself.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Shell: tabs (93 % of the scripts). The shfmt keys below are what the
+# code does most where it is mixed; shfmt is not run on the tree.
+[*.sh]
+indent_style = tab
+tab_width = 8
+switch_case_indent = false
+space_redirects = true
+binary_next_line = false
+
+# Shell scripts without .sh: init scripts and programs in the image
+[{buildroot/package/*/init.d/*,buildroot/package/*/bin/*,buildroot/package/*/lib/*,buildroot/package/*/swupdate/*,buildroot/package/ad5x-memtest/S*,buildroot/board/*/rootfs-overlay/etc/init.d/*,tools/bench/ad5x-*,tools/kiln-build,buildroot/package/kiln-rust/kiln-cargo-vendor*}]
+indent_style = tab
+tab_width = 8
+switch_case_indent = false
+space_redirects = true
+binary_next_line = false
+
+# Python: 4 spaces, Klipper's 80 columns (ruff.toml); also the Python
+# programs among the shell scripts in bin/
+[{*.py,buildroot/package/ad5x-system/bin/ad5x-fb-progress,buildroot/package/ad5x-system/bin/ad5x-fb-show,buildroot/package/ad5x-system/bin/ad5x-sound,buildroot/package/ad5x-system/bin/ad5x-touch-units}]
+indent_style = space
+indent_size = 4
+max_line_length = 80
+
+# Klipper config and G-code macros: 2 spaces in gcode: blocks
+[*.cfg]
+indent_style = space
+indent_size = 2
+
+[*.{json,yml,yaml}]
+indent_style = space
+indent_size = 2
+
+# Makefiles, Buildroot .mk and Kconfig (Config.in): tabs
+[{Makefile,*.mk,Config.in,Config.in.host}]
+indent_style = tab
+tab_width = 8
+
+# C (recovery UI, kernel modules, U-Boot additions): kernel style, tabs
+[*.{c,h,S,dts,dtsi}]
+indent_style = tab
+tab_width = 8
+
+[*.md]
+indent_style = space
+max_line_length = 80
+
+# Patch files are the upstream's text: trailing spaces and blank lines are
+# part of the diff. Never touch them in an editor.
+[*.{patch,diff}]
+trim_trailing_whitespace = false
+insert_final_newline = unset
+indent_style = unset
+
+# Translation tables: "id<TAB>" with an empty text is data
+[recovery-ui/i18n/*.txt]
+trim_trailing_whitespace = false
+
+# Binaries and generated data
+[*.{png,jpg,svg,gz,bin,hex,mid,raw,ico,dict}]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+
+[buildroot/package/kiln-rust-bin/files/*]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset

@@ -1614,7 +1614,7 @@ class AD5XSetup:
                             sections[section] = {}
                             order.append(section)
                     elif section and re.match(r"^[^:=]+[:=]", line):
-                        key, val = re.split(r"[:=]", line, 1)
+                        key, val = re.split(r"[:=]", line, maxsplit=1)
                         sections[section][key.strip()] = val.strip()
         except OSError:
             pass

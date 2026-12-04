@@ -1,7 +1,42 @@
 # Changelog
 
 What changed for people using Kiln OS. Each release's notes (Gitea and
-GitHub) take its section from here: `## vX.Y.Z (date)`, or `## Unreleased
+GitHub) take its section from here: `## vX.Y.Z (date)`, or `## Unreleased` when
+the release has no section of its own yet. `tools/release.sh` renames
+`## Unreleased` to the release's heading and starts a new empty one.
+
+When an entry fixes a reported issue, add its number as `(issue #N)` in the
+entry, so the GitHub release links to the issue. A release does not close
+the issue: it is closed by hand after the release.
+
+## Unreleased
+
+## v1.2.0-rc7 (2026-12-04)
+
+- **NFC filament tags plugin updated to v0.8.0** (LaneTag for Klipper by
+  DIEHARDave, catalog pin moved from v0.6.0). New in the plugin:
+  `NFC_WRITE` writes a Spoolman spool or a filament to a tag, and
+  `NFC_SCREEN` lets the printer's screen take over the slot prompt.
+
+- **An update file with a space in its name is installed as one file.**
+  The recovery OS's start-up update (a `.swu` or `.zip` in the printer's
+  update folder) split the folder's list at spaces, so such a name was
+  taken as two files and neither was found. It now splits only at line
+  breaks.
+
+- **Homing backs Y off its switch again** (issue #114, thanks
+  alexshev86). When the Y endstop was already pressed at `G28`, homing was
+  meant to move Y 20 mm away first so the switch can let go. Since v1.1.1
+  it looked for the endstop under the wrong name (`y`; Klipper calls it
+  `stepper_y`), so the move never ran, also on a resumed print. It runs
+  again now.
+
+- **kiln-host (test feature): the same Y back-off fix** (issue #114), so
+  homing with the Y switch already pressed backs off first on kiln-host
+  too. kiln-host also reports plugin API 1.15 when it can't read the
+  paired klippy's version (before: 1.14).
+
+## v1.2.0-rc6 (2026-12-03)
 
 - **Aux part fan plugin, and a fan on the aux header no longer spins
   slowly by itself.** The AD5X mainboard has the 4-pin PLA_FAN header the
@@ -18,6 +53,12 @@ GitHub) take its section from here: `## vX.Y.Z (date)`, or `## Unreleased
   won't start. Wiring and Klipper config by VoronKor (zMod discussion
   #197), zMod support by ghzserg, idea and testing from twitchingLeg,
   mount by Joel Whitington (Printables 1495326).
+
+- **For plugin authors: plugin API 1.15**: `M106`/`M107` `P2` and `P101`
+  drive `[fan_generic chamber_fan]` when a config defines it (ignored as
+  before otherwise; `P102` always).
+
+## v1.2.0-rc5 (2026-12-03)
 
 - **`M190` no longer waits for the bed to cool down.** A slicer start
   G-code with `M190 S40` after the start macro (zMod's start G-code has
@@ -61,13 +102,16 @@ GitHub) take its section from here: `## vX.Y.Z (date)`, or `## Unreleased
   a console line saying how it differs from zMod; any other value is
   refused and nothing is saved.
 
-- **Fixed: temperature-controlled fans could stop the printer with "Timer
-  too close" after the printer's computer was briefly busy.** A heater fan,
-  a temperature fan or a controller fan that changed speed right after such
-  a pause could be timed in the past, and the boards shut down. The change
-  now goes out a moment late instead, as LED, pin and M106 fan changes have
-  done since issue #40. Thanks to ghzserg (zMod), who took Kiln's fix into
-  Klipper and added the fan part (Klipper PR #7447).
+- **Fixed: an added temperature fan or controller fan could stop the
+  printer with "Timer too close" after the printer's computer was briefly
+  busy.** A `temperature_fan` (it times its speed from the temperature
+  reading) or a `controller_fan` set up in `local.cfg` or by a plugin
+  could have a speed change timed in the past right after such a pause,
+  and the boards shut down. The change now goes out a moment late instead,
+  as LED, pin and M106 fan changes have done since issue #40. The
+  printer's own fans as Kiln sets them up were not affected. Thanks to
+  ghzserg (zMod), who took Kiln's fix into Klipper and added the fan part
+  (Klipper PR #7447).
 
 - **Touch screen: HelixScreen 1.2.0-alpha.5** (from alpha.1), with every
   Kiln change carried over. What you may notice on the screen:
@@ -160,10 +204,6 @@ GitHub) take its section from here: `## vX.Y.Z (date)`, or `## Unreleased
   for its nginx port). Mainsail gets **Kiln Fire** in its menu; in Fluidd
   the **WEBSLICER** macro button prints the link. Install from Settings >
   Plugins or `INSTALL_PLUGIN NAME=webslicer ENABLE=1 ROOT=1`.
-
-- **For plugin authors: plugin API 1.15**: `M106`/`M107` `P2` and `P101`
-  drive `[fan_generic chamber_fan]` when a config defines it (ignored as
-  before otherwise; `P102` always).
 
 - **For plugin authors: plugin API 1.14** (`docs/plugin-api.md`):
   `KILN_Z_MODE` and its status and saved setting, `_CHECK_Z_APPLY MODE=`,

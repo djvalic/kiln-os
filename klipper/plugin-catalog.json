@@ -93,7 +93,7 @@
       "description": "Scan a spool's NFC/RFID tag, pick the IFS slot, and its material, colour and Spoolman spool are set (needs a USB NFC reader: ACR1552U, ACR122U or another PC/SC reader, or a PN532; RC522 and PN5180 through a USB bridge). Formerly FF_NFC and LaneTag NFC",
       "url": "https://github.com/DIEHARDave/lanetag-klipper.git",
       "old_urls": ["https://github.com/DIEHARDave/FF_NFC.git", "https://github.com/DIEHARDave/lanetag-nfc.git"],
-      "commit": "cd59d9f3de35cabec6896ad0a89a649720b499d8",
+      "commit": "d4da3f693e6b1c16b21076d2d6f573164d36aabe",
       "follow": "tags",
       "author": "DIEHARDave",
       "requires_os": "1.6",

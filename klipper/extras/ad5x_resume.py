@@ -454,8 +454,9 @@ def load_config(config):
     def backoff(gcmd):
         q = obj.printer.lookup_object('query_endstops', None)
         last = q.get_status(0.)['last_query'] if q else {}
-        # Mainline Klipper's endstop name is the axis ("y"), not "stepper_y"
-        if last.get('y'):
+        # Klipper names the Y endstop after its rail, "stepper_y" (issue
+        # #114); "y" is still accepted in case a later Klipper changes it
+        if last.get('stepper_y') or last.get('y'):
             gcode.run_script_from_command("G91\nG1 Y-20 F600\nG90")
     def select(gcmd):
         vsd = obj.printer.lookup_object('virtual_sdcard')

@@ -91,8 +91,13 @@ if [ -n "$why" ]; then
 	exit 0
 fi
 
-# 1. Update drop folder on userdata
+# 1. Update drop folder on userdata (oldest first; split the list on new
+# lines only, so a file name with a space stays one name)
+nl='
+'
+ifs=$IFS IFS=$nl
 for f in $(ls -tr "$UPD"/*.swu "$UPD"/*.zip 2>/dev/null); do
+	IFS=$ifs
 	if apply "$f"; then
 		rm -f "$UPD"/*.done "$UPD"/*.failed "$UPD"/*.stale
 		mv "$f" "$f.done"; done_reboot
@@ -100,6 +105,7 @@ for f in $(ls -tr "$UPD"/*.swu "$UPD"/*.zip 2>/dev/null); do
 		mv "$f" "$f.failed"
 	fi
 done
+IFS=$ifs
 
 # 2./3. USB sticks (usb-storage needs a few seconds after power-on)
 [ -n "${list+x}" ] || list=$(ad5x-usb mount 8)

@@ -73,6 +73,12 @@ done
 # Release candidates stop at -rc9: Fluidd sorts -rc10 before -rc9; v0.1.0
 # and its candidates became v1.0.0 (docs/releasing.md, "Release candidates")
 python3 tools/release_version.py rc "$VERSION" || exit 1
+# The notes' "What's new" is CHANGELOG.md's section of VERSION, or its
+# "## Unreleased": refused when CHANGELOG.md has neither heading, before
+# anything is built or tagged (v1.2.0-rc5 and -rc6 went out without a
+# What's new: the "## Unreleased" line was lost and nothing said so); a
+# warning when the section is empty
+python3 tools/release_version.py notes "$VERSION" CHANGELOG.md || exit 1
 # A version with a suffix, a release candidate (-rcN) too, is a
 # pre-release on Gitea and GitHub: printers on the stable update channel
 # read releases/latest, which skips it, and stay on the last vX.Y.Z; the

@@ -165,6 +165,8 @@ class NozzleGuard:
         try:
             z = self.printer.lookup_object('toolhead').get_position()[2]
         except Exception:
+            # Z is only for the report: without a toolhead position the
+            # trip still pauses, and the log says Z=None
             pass
         self.last_trip = {'time': now, 'force': round(force, 1),
                           'threshold': self.threshold,
