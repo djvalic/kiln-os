@@ -222,6 +222,11 @@ writing() { pid_alive $WLOCK; }
 # rebooting it (into the recovery OS, the boot flag still points there) is
 # what the user then needs. A normal start finishes in 1-2 minutes.
 POWER_GRACE=600
+# Written right before a power-off this agent runs (power_request), so the
+# shutdown scripts (rcK, the plugins' boot scripts' "stop") can tell it
+# from a reboot: BusyBox's init runs the same rcK for both. A poweroff run
+# by hand over SSH doesn't write it (docs/plugin-root-hooks.md).
+POWEROFF_MARK=${AD5X_POWEROFF_MARK:-/run/ad5x-poweroff}
 
 # uptime: whole seconds since boot
 uptime_s() { cut -d. -f1 /proc/uptime; }
@@ -731,6 +736,7 @@ power_request() {
 		started_up || log "$what: start-up not finished after $POWER_GRACE s, going ahead"
 		log "$what: $ans"
 		say "$ans"
+		[ $what = shutdown ] && : > "$POWEROFF_MARK"
 		sync
 		sleep 2
 		$cmd

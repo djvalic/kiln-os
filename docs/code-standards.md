@@ -48,6 +48,13 @@ firmware's Python 3.8 and is checked as 3.8.
 These follow Klipper's own layout, because Klipper's CONTRIBUTING asks for
 code that matches the existing code. `ruff format` is never run on them.
 
+Plugin modules that kiln-host runs natively (kiln-config's `NATIVE_SHA256`:
+today `klipper/plugins/nozzle-guard/extras/ad5x_nozzle_guard.py`) are
+pinned byte for byte: any change, a comment too, makes kiln-host fall back
+to Python klippy until a kiln-host pin with a new port. Leave them alone in
+a style change; `tools/test_kiln_host_native.py` (builder step
+`kiln-host-native`) fails when one no longer matches.
+
 | Rule | Example | Today | Check |
 |---|---|---|---|
 | Header: what the module does, its commands, then `# This file may be distributed under the terms of the GNU GPLv3 license.` | `klipper/extras/ad5x_log.py:1-19` | 15/15 | [review] |
@@ -56,7 +63,7 @@ code that matches the existing code. `ruff format` is never run on them.
 | `%` formatting in log and error text, not f-strings | `klipper/extras/ifs.py:697` | consistent | [review] (UP031 deliberately off) |
 | Log lines start with the module name: `logging.info("ifs: ...")` | `klipper/extras/ifs.py:697` | 115/118 | [review] |
 | Bad config raises `config.error(...)`; G-code errors raise `gcmd.error(...)` | `klipper/extras/ad5x_weight.py:31` | consistent | [review] |
-| `except Exception:` only with `logging.exception(...)` or a comment saying why it is safe; never a silent `pass` | `klipper/extras/ad5x_resume.py:193` | 2 silent ones: `ad5x_log.py:195` says why, `ad5x_nozzle_guard.py:167` doesn't | [tool] S110, S112 |
+| `except Exception:` only with `logging.exception(...)` or a comment saying why it is safe; never a silent `pass` | `klipper/extras/ad5x_resume.py:193` | 2 silent ones: `ad5x_log.py:195` says why, `ad5x_nozzle_guard.py:167` doesn't (kiln-host pins that file: comment it with its next port) | [tool] S110, S112 |
 | `import logging, os` on one line is fine here (Klipper's habit) | | | E401 off for `klipper/` |
 | Keyword arguments for `re.split`/`re.sub` counts and flags (positional ones are deprecated since 3.13) | | 3 positional, all in `ad5x_plugins.py`, `ad5x_setup.py` | [tool] B034 |
 | Quotes: either. The code mixes them (about 57 % double); keep each file's habit | | | none (formatter `preserve`) |

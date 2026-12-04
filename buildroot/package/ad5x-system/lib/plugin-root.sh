@@ -2,14 +2,18 @@
 # may ship root/install.sh, root/update.sh and root/uninstall.sh, which run
 # as root when the plugin is enabled with ROOT=1, updated, and disabled or
 # removed. They may also leave boot scripts in $PR_INITD, which
-# S69ad5x-plugin-boot runs at each boot.
+# S69ad5x-plugin-boot runs at each boot once the start-up is complete, and
+# in $PR_INITD_EARLY, which S06ad5x-early-hooks runs right after /data is
+# mounted (issue #98).
 #
 # Sourced by:
 #   S68ad5x-update-agent  runs Klipper's requests (plugin_request). It uses
 #                         S68's own helpers: log, say, busy, stage,
 #                         unstage, good_sum, own_links.
 #   S69ad5x-plugin-boot   the boot scripts; it uses only the pr_* helpers.
-# The recovery image gets neither this file nor S69 (ad5x-recovery.mk).
+#   S06ad5x-early-hooks  the early boot scripts; the same.
+# The recovery image gets neither this file nor S06ad5x-early-hooks nor
+# S69 (ad5x-recovery.mk).
 #
 # How a request comes in: Klipper (klipper/extras/ad5x_plugins.py) packs the
 # plugin's root/ folder into $D/plugin-NAME.tar and then writes
@@ -33,6 +37,9 @@ PR_DATA=${AD5X_DATA:-/data}
 PR_DIR=$PR_DATA/ad5x/plugins-root
 # Boot scripts: S<NN><plugin>[.suffix], run by S69ad5x-plugin-boot
 PR_INITD=$PR_DIR/init.d
+# Early boot scripts: the same names, run by S06ad5x-early-hooks with
+# "start" only, a few seconds after the kernel starts (issue #98)
+PR_INITD_EARLY=$PR_DIR/init.d-early
 # While this file exists no boot script runs (create it from recovery SSH)
 PR_OFF=$PR_DIR/.off
 PR_LOG=$PR_DATA/ad5x/kiln-log/plugins-root.log
@@ -135,10 +142,56 @@ pr_result() {
 	esac
 }
 
+# pr_scripts DIR: the boot scripts in DIR ($PR_INITD or $PR_INITD_EARLY)
+# that may run, in name order, one per line. Each skipped one is logged
+# once per call, with the reason (PR_TAG before it: "early: " for DIR's
+# early run).
+pr_scripts() {
+	local d=$1 f base rest plugin suffix
+	pr_safe "$PR_DIR" && pr_safe "$d" && [ -d "$d" ] || {
+		[ -e "$d" ] && pr_log "${PR_TAG:-}boot scripts skipped: $d or its folder is not root's own"
+		return 0
+	}
+	for f in "$d"/S[0-9][0-9]*; do
+		[ -e "$f" ] || [ -L "$f" ] || continue
+		base=${f##*/}
+		rest=${base#S??}
+		plugin=${rest%%.*}
+		suffix=${rest#"$plugin"}
+		if ! pr_name "$plugin"; then
+			pr_log "${PR_TAG:-}$base skipped: no plugin name after S<NN>"
+		elif case $suffix in *[!A-Za-z0-9._-]*) true ;; *) false ;; esac; then
+			pr_log "${PR_TAG:-}$base skipped: characters a boot script's name can't have"
+		elif [ -L "$PR_DIR/$plugin" ] || [ ! -d "$PR_DIR/$plugin" ]; then
+			pr_log "${PR_TAG:-}$base skipped: plugin $plugin's root files are not installed"
+		elif [ -L "$f" ] || [ ! -f "$f" ] || ! pr_safe "$f"; then
+			pr_log "${PR_TAG:-}$base skipped: not a plain file of root's (owned by root, not writable by group or others)"
+		else
+			echo "$f"
+		fi
+	done
+}
+
+# pr_step FILE ACTION SECS: one boot script, its result in the log
+pr_step() {
+	local f=$1 base=${1##*/} plugin rc
+	plugin=${base#S??}
+	plugin=${plugin%%.*}
+	set -- "$1" "$2" "$3"
+	[ -x "$f" ] && set -- "$@" "$f" || set -- "$@" /bin/sh "$f"
+	pr_limited "$3" / "$PR_LOG" \
+		env -i PATH="$PR_PATH" HOME=/root LANG=C PLUGIN="$plugin" \
+		PLUGIN_DIR="$(pr_plugin_dir "$plugin")" KILN_ACTION="$2" \
+		"$4" ${5:+"$5"} "$2"
+	rc=$?
+	pr_log "${PR_TAG:-}$base $2: $(pr_result $rc)"
+}
+
 # pr_remove NAME: the plugin's boot scripts and root's copy, gone.
 # S50NAME and S50NAME.x are NAME's; S50NAME-x belongs to plugin NAME-x.
 pr_remove() {
-	rm -f "$PR_INITD"/S[0-9][0-9]"$1" "$PR_INITD"/S[0-9][0-9]"$1".*
+	rm -f "$PR_INITD"/S[0-9][0-9]"$1" "$PR_INITD"/S[0-9][0-9]"$1".* \
+		"$PR_INITD_EARLY"/S[0-9][0-9]"$1" "$PR_INITD_EARLY"/S[0-9][0-9]"$1".*
 	if [ -d "$PR_DIR/$1" ]; then
 		rm -rf "$PR_DIR/.old-$1"
 		mv "$PR_DIR/$1" "$PR_DIR/.old-$1" && rm -rf "$PR_DIR/.old-$1"
@@ -176,9 +229,9 @@ pr_hook() {
 
 # pr_setup: root's folders; what a reboot left behind is cleared (S68 start)
 pr_setup() {
-	mkdir -p "$PR_INITD"
-	chown root:root "$PR_DIR" "$PR_INITD"
-	chmod 755 "$PR_DIR" "$PR_INITD"
+	mkdir -p "$PR_INITD" "$PR_INITD_EARLY"
+	chown root:root "$PR_DIR" "$PR_INITD" "$PR_INITD_EARLY"
+	chmod 755 "$PR_DIR" "$PR_INITD" "$PR_INITD_EARLY"
 	rm -rf "$PR_DIR"/.old-*
 	# Klipper's request of before the reboot: never run after it
 	rm -f "$D/plugin-request" "$D/plugin-status" "$D"/plugin-*.tar
@@ -254,7 +307,7 @@ pr_swap() {
 # Moonraker's "status" is never touched.
 plugin_request() {
 	local req r act name sum tar new
-	ANSWER=plugin-status
+	ANSWER="plugin-status"
 	if ! req=$(stage plugin-request); then
 		pr_log "ignored a plugin request that is not a plain file"
 		say "failed: bad request"; return

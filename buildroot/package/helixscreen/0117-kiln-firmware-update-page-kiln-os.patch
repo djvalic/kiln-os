@@ -1,0 +1,366 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 4 Dec 2026 12:30:00 -0500
+Subject: [PATCH] settings: Firmware Update updates Kiln OS
+
+Settings > System > Firmware Update lists Moonraker's update_manager
+entries, Kiln OS's own "Kiln OS" entry (configured_type kiln_os) among
+them, each with an Update button. For Kiln OS it said the wrong things:
+
+- "Update available" was a string compare of version and remote_version.
+  Kiln OS compares versions itself (pre-releases, test builds) and now
+  reports has_update; the page uses that for kiln_os entries (no field:
+  no update).
+- The confirm said "Klipper or Moonraker may restart while it updates".
+  A Kiln OS update restarts the printer into its recovery system, which
+  installs it and starts again: new ConfirmPoint::RestartsToInstall with
+  that sentence (every language file).
+- "Installing FlashForge firmware from this screen is not available yet"
+  showed under the list: Kiln OS updates the boards' firmware itself, so
+  the vendor note is left out when update_manager lists Kiln OS.
+- The row sat behind Advanced settings (patch 0107); it is where the
+  screen updates Kiln OS, so it shows without them.
+
+Tests: Kiln OS entry (has_update true, false, missing), its confirm
+points; the Advanced settings split moves row_firmware_update to the
+everyday rows.
+
+---
+diff --git a/include/firmware_update.h b/include/firmware_update.h
+index d4899a3..dccb898 100644
+--- a/include/firmware_update.h
++++ b/include/firmware_update.h
+@@ -144,6 +144,7 @@ enum class ConfirmPoint {
+     UpgradesOsPackages, ///< the host's operating system packages are upgraded
+     MayNeedReboot,      ///< the printer may need a reboot afterwards
+     StayOnUntilDone,    ///< do not turn the printer off until the update finishes
++    RestartsToInstall,  ///< Kiln OS: restarts into its recovery system to install, then again
+ };
+ 
+ /// Whether a confirm listing @p points carries the danger style: it flashes the
+diff --git a/include/ui_settings_firmware_update.h b/include/ui_settings_firmware_update.h
+index c01603f..050bfe1 100644
+--- a/include/ui_settings_firmware_update.h
++++ b/include/ui_settings_firmware_update.h
+@@ -143,6 +143,7 @@ class FirmwareUpdateOverlay : public OverlayBase {
+     ImageRoots image_roots_;
+     ProcessRunner runner_ = helix::run_process;
+     const fwupdate::Provider* provider_ = nullptr;
++    bool kiln_os_managed_ = false; ///< update_manager lists Kiln OS: no vendor firmware note
+     std::vector<fwupdate::ManagedEntry> entries_;
+     std::vector<fwupdate::FileEntry> images_;
+     bool update_manager_busy_ = false;
+diff --git a/include/update_manager_status.h b/include/update_manager_status.h
+index b9b22cb..57657b4 100644
+--- a/include/update_manager_status.h
++++ b/include/update_manager_status.h
+@@ -18,6 +18,10 @@ namespace helix::fwupdate {
+ /// update_manager's entry for HelixScreen itself. Settings > Updates owns it.
+ inline constexpr const char* kHelixScreenEntry = "helixscreen";
+ 
++/// configured_type of Kiln OS's own entry ("Kiln OS"): the whole printer OS, installed by
++/// its recovery system after a restart. Its has_update says whether it offers one.
++inline constexpr const char* kKilnOsKind = "kiln_os";
++
+ /// One update_manager entry.
+ struct ManagedEntry {
+     std::string name;           ///< "klipper", "mainsail", "system"
+diff --git a/src/ui/settings/ui_settings_firmware_update.cpp b/src/ui/settings/ui_settings_firmware_update.cpp
+index a1a8e13..2ee976e 100644
+--- a/src/ui/settings/ui_settings_firmware_update.cpp
++++ b/src/ui/settings/ui_settings_firmware_update.cpp
+@@ -16,6 +16,7 @@
+ #include "moonraker_error.h"
+ #include "printer_state.h"
+ 
++#include <algorithm>
+ #include <spdlog/fmt/fmt.h>
+ #include <spdlog/spdlog.h>
+ 
+@@ -125,6 +126,9 @@ const char* confirm_point_text(ConfirmPoint p) {
+         return lv_tr("The printer may need a reboot afterwards.");
+     case ConfirmPoint::StayOnUntilDone:
+         return lv_tr("Do not turn the printer off until the update finishes.");
++    case ConfirmPoint::RestartsToInstall:
++        return lv_tr("The printer restarts into its recovery system to install the update, then "
++                     "starts again (3 to 6 minutes).");
+     }
+     return "";
+ }
+@@ -306,7 +310,9 @@ void FirmwareUpdateOverlay::update_provider() {
+     const bool vendor = vendor_apply_available(provider_);
+     lv_subject_set_int(&vendor_shown_, vendor ? 1 : 0);
+     lv_subject_set_string(
+-        &vendor_note_, provider_ != nullptr && !vendor ? readiness_note(*provider_).c_str() : "");
++        &vendor_note_,
++        provider_ != nullptr && !vendor && !kiln_os_managed_ ? readiness_note(*provider_).c_str()
++                                                             : "");
+ }
+ 
+ void FirmwareUpdateOverlay::show_status(const std::optional<UpdateStatus>& status) {
+@@ -336,6 +342,12 @@ void FirmwareUpdateOverlay::show_status(const std::optional<UpdateStatus>& statu
+     }
+     lv_subject_set_int(&entry_count_, static_cast<int>(entries_.size()));
+     lv_subject_set_int(&list_state_, kListReady);
++    // Kiln OS updates the whole printer, its boards' firmware included: no vendor note
++    kiln_os_managed_ = std::any_of(entries_.begin(), entries_.end(),
++                                   [](const ManagedEntry& e) { return e.kind == kKilnOsKind; });
++    if (kiln_os_managed_) {
++        lv_subject_set_string(&vendor_note_, "");
++    }
+ }
+ 
+ void FirmwareUpdateOverlay::scan_images() {
+diff --git a/src/update/update_manager_status.cpp b/src/update/update_manager_status.cpp
+index f60ecb4..913970a 100644
+--- a/src/update/update_manager_status.cpp
++++ b/src/update/update_manager_status.cpp
+@@ -51,6 +51,12 @@ ManagedEntry parse_entry(const std::string& name, const nlohmann::json& info) {
+     if (!e.valid) {
+         return e;
+     }
++    if (e.kind == kKilnOsKind) {
++        // Kiln OS compares its versions itself (pre-releases, test builds) and says so in
++        // has_update; a plain string compare would offer an older release as an update.
++        e.update_available = safe_bool(info, "has_update", false);
++        return e;
++    }
+     if (const auto behind = commits_behind(info)) {
+         e.update_available = *behind > 0;
+     } else {
+@@ -85,6 +91,9 @@ std::vector<ConfirmPoint> confirm_points(const ManagedEntry& e) {
+         return {ConfirmPoint::UpgradesOsPackages, ConfirmPoint::MayNeedReboot,
+                 ConfirmPoint::StayOnUntilDone};
+     }
++    if (e.kind == kKilnOsKind) {
++        return {ConfirmPoint::RestartsToInstall, ConfirmPoint::StayOnUntilDone};
++    }
+     return {ConfirmPoint::ServicesRestart, ConfirmPoint::StayOnUntilDone};
+ }
+ 
+diff --git a/tests/unit/test_firmware_update.cpp b/tests/unit/test_firmware_update.cpp
+index 8e088c3..1132d10 100644
+--- a/tests/unit/test_firmware_update.cpp
++++ b/tests/unit/test_firmware_update.cpp
+@@ -437,6 +437,39 @@ TEST_CASE("Update manager: entries, what each has available, HelixScreen's own l
+     CHECK_FALSE(by_name["unknownremote"].update_available);
+ }
+ 
++TEST_CASE("Update manager: Kiln OS's entry offers what its has_update says", "[fwupdate]") {
++    // Kiln OS compares versions itself: an rc older than the installed test build, or the
++    // same version, is no update, whatever the strings say.
++    const json result = json::parse(R"({
++      "busy": false,
++      "version_info": {
++        "Kiln OS": {"name": "Kiln OS", "configured_type": "kiln_os", "is_valid": true,
++                    "version": "v1.2.0-rc7", "remote_version": "v1.2.0-rc8", "has_update": true},
++        "older": {"configured_type": "kiln_os", "version": "v1.2.0-rc7-test.20261204-1",
++                  "remote_version": "v1.2.0-rc6", "has_update": false},
++        "nofield": {"configured_type": "kiln_os", "version": "v1.1.3",
++                    "remote_version": "v1.2.0"}
++      }
++    })");
++    const auto status = parse_update_status(result);
++    REQUIRE(status.has_value());
++    std::map<std::string, ManagedEntry> by_name;
++    for (const auto& e : status->entries) {
++        by_name[e.name] = e;
++    }
++    REQUIRE(by_name.size() == 3);
++    CHECK(by_name["Kiln OS"].kind == kKilnOsKind);
++    CHECK(by_name["Kiln OS"].update_available);
++    CHECK(by_name["Kiln OS"].remote_version == "v1.2.0-rc8");
++    CHECK_FALSE(by_name["older"].update_available);
++    CHECK_FALSE(by_name["nofield"].update_available);
++
++    const auto points = confirm_points(by_name["Kiln OS"]);
++    CHECK(points ==
++          std::vector<ConfirmPoint>{ConfirmPoint::RestartsToInstall, ConfirmPoint::StayOnUntilDone});
++    CHECK_FALSE(confirm_is_destructive(points));
++}
++
+ TEST_CASE("Update manager: a status without busy reads as busy; junk is no status", "[fwupdate]") {
+     const auto status = parse_update_status(json{{"version_info", json::object()}});
+     REQUIRE(status.has_value());
+diff --git a/tests/unit/test_settings_advanced.cpp b/tests/unit/test_settings_advanced.cpp
+index e11a4fc..b4d94e1 100644
+--- a/tests/unit/test_settings_advanced.cpp
++++ b/tests/unit/test_settings_advanced.cpp
+@@ -116,7 +116,7 @@ const std::vector<Split>& splits() {
+          {"row_printers", "row_printer_host", "row_printer_api_key", "container_screen_sharing"},
+          {"container_network_settings"}},
+         {"settings_system_overlay",
+-         {"container_performance", "row_storage", "row_firmware_update", "container_telemetry",
++         {"container_performance", "row_storage", "container_telemetry",
+           "row_telemetry_view_data", "row_log_level", "row_ad5x_log_mode", "container_kiln_rootpw",
+           "row_kiln_boot_recovery", "row_kiln_return_stock", "container_kiln_extended_memory",
+           "container_kiln_webui"},
+diff --git a/translations/de.yml b/translations/de.yml
+index 66f3116..0669533 100644
+--- a/translations/de.yml
++++ b/translations/de.yml
+@@ -5542,6 +5542,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: 'Der Drucker hat sich zur Sicherheit selbst gestoppt; die Firmware nannte keinen genauen Grund.'
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : 'Der Drucker startet mit dem Snapmaker-Bildschirm neu, und HelixScreen startet nicht mehr. Ihre HelixScreen-Einstellungen bleiben auf dem Drucker; führen Sie das Installationsprogramm erneut aus, um zurückzukehren.'
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: 'Der Drucker startet in sein Wiederherstellungssystem neu, installiert das Update und startet dann wieder (3 bis 6 Minuten).'
+   The printer restarts when the update finishes.: 'Der Drucker startet neu, wenn das Update abgeschlossen ist.'
+   The printer stops and cannot print until the update is done.: 'Der Drucker hält an und kann bis zum Ende des Updates nicht drucken.'
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: 'Der Drucker wechselt zwischen mehreren Werkzeugköpfen. Verwalte die Werkzeuge im Filamentsystem-Bildschirm.'
+diff --git a/translations/en-GB.yml b/translations/en-GB.yml
+index 05782c4..a5d0434 100644
+--- a/translations/en-GB.yml
++++ b/translations/en-GB.yml
+@@ -5512,6 +5512,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: ''
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : ''
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: ''
+   The printer restarts when the update finishes.: ''
+   The printer stops and cannot print until the update is done.: ''
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: ''
+diff --git a/translations/en.yml b/translations/en.yml
+index 8bdb746..5be574a 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -5509,6 +5509,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: The printer stopped itself for safety; the firmware gave no specific reason.
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: 'The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).'
+   The printer restarts when the update finishes.: The printer restarts when the update finishes.
+   The printer stops and cannot print until the update is done.: The printer stops and cannot print until the update is done.
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: The printer swaps between several toolheads. Manage the tools on the filament system screen.
+diff --git a/translations/es.yml b/translations/es.yml
+index dbb857a..051dbb1 100644
+--- a/translations/es.yml
++++ b/translations/es.yml
+@@ -5542,6 +5542,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: 'La impresora se detuvo por seguridad; el firmware no dio un motivo concreto.'
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : 'La impresora se reinicia con la pantalla de Snapmaker y HelixScreen deja de iniciarse. Sus ajustes de HelixScreen se conservan en la impresora; ejecute de nuevo el instalador para volver.'
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: 'La impresora se reinicia en su sistema de recuperación para instalar la actualización y luego vuelve a arrancar (de 3 a 6 minutos).'
+   The printer restarts when the update finishes.: 'La impresora se reinicia cuando termina la actualización.'
+   The printer stops and cannot print until the update is done.: 'La impresora se detiene y no puede imprimir hasta que termine la actualización.'
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: 'La impresora cambia entre varios cabezales. Gestiona las herramientas en la pantalla del sistema de filamento.'
+diff --git a/translations/fr.yml b/translations/fr.yml
+index 8fb5c4a..2e6dc60 100644
+--- a/translations/fr.yml
++++ b/translations/fr.yml
+@@ -5554,6 +5554,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: 'L''imprimante s''est arrêtée par sécurité ; le firmware n''a donné aucune raison précise.'
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : 'L''imprimante redémarre avec l''écran Snapmaker et HelixScreen ne démarre plus. Vos réglages HelixScreen restent sur l''imprimante ; relancez l''installateur pour revenir.'
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: 'L''imprimante redémarre dans son système de récupération pour installer la mise à jour, puis redémarre (3 à 6 minutes).'
+   The printer restarts when the update finishes.: 'L''imprimante redémarre à la fin de la mise à jour.'
+   The printer stops and cannot print until the update is done.: 'L''imprimante s''arrête et ne peut pas imprimer tant que la mise à jour n''est pas terminée.'
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: 'L''imprimante change entre plusieurs têtes d''outil. Gérez les outils sur l''écran du système de filament.'
+diff --git a/translations/it.yml b/translations/it.yml
+index 9568508..32fe16a 100644
+--- a/translations/it.yml
++++ b/translations/it.yml
+@@ -5542,6 +5542,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: 'La stampante si è fermata per sicurezza; il firmware non ha indicato un motivo specifico.'
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : 'La stampante si riavvia con lo schermo Snapmaker e HelixScreen non si avvia più. Le impostazioni di HelixScreen restano sulla stampante; esegui di nuovo il programma di installazione per tornare.'
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: 'La stampante si riavvia nel sistema di ripristino per installare l''aggiornamento, poi si riavvia di nuovo (da 3 a 6 minuti).'
+   The printer restarts when the update finishes.: 'La stampante si riavvia al termine dell''aggiornamento.'
+   The printer stops and cannot print until the update is done.: 'La stampante si ferma e non può stampare finché l''aggiornamento non è terminato.'
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: 'La stampante cambia tra più testine. Gestisci gli strumenti nella schermata del sistema filamento.'
+diff --git a/translations/ja.yml b/translations/ja.yml
+index 5a2b47c..1861fc7 100644
+--- a/translations/ja.yml
++++ b/translations/ja.yml
+@@ -5542,6 +5542,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: 'プリンターが安全のため停止しました。ファームウェアから具体的な理由は報告されていません。'
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : 'プリンターはSnapmakerの画面で再起動し、HelixScreenは起動しなくなります。HelixScreenの設定はプリンターに残ります。戻すにはインストーラーを再度実行してください。'
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: 'プリンターはリカバリーシステムで再起動して更新をインストールし、その後もう一度起動します（3〜6分）。'
+   The printer restarts when the update finishes.: '更新が完了するとプリンターは再起動します。'
+   The printer stops and cannot print until the update is done.: '更新が完了するまでプリンターは停止し、印刷できません。'
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: 'プリンターは複数のツールヘッドを切り替えます。ツールはフィラメントシステム画面で管理できます。'
+diff --git a/translations/ko.yml b/translations/ko.yml
+index e1a8b01..7862f56 100644
+--- a/translations/ko.yml
++++ b/translations/ko.yml
+@@ -4758,3 +4758,4 @@ translations:
+   'The root password also becomes root.': 'root 비밀번호도 root가 됩니다.'
+   'Settings reset to defaults. Root password is root. Restarting...': '설정을 기본값으로 재설정했습니다. root 비밀번호는 root입니다. 재시작 중...'
+   'Settings reset to defaults. The root password was not reset: {}. Restarting...': '설정을 기본값으로 재설정했습니다. root 비밀번호는 재설정되지 않았습니다: {}. 재시작 중...'
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: '프린터가 복구 시스템으로 재시작하여 업데이트를 설치한 다음 다시 시작합니다(3~6분).'
+diff --git a/translations/pl.yml b/translations/pl.yml
+index 6590c82..7f1d5f0 100644
+--- a/translations/pl.yml
++++ b/translations/pl.yml
+@@ -5716,6 +5716,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: Drukarka zatrzymała się dla bezpieczeństwa; firmware nie podało konkretnej przyczyny.
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : Drukarka uruchomi się z ekranem Snapmakera, a HelixScreen nie będzie startować. Ustawienia HelixScreen zostają na drukarce; uruchom instalator ponownie, aby wrócić.
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: 'Drukarka uruchomi się ponownie w systemie odzyskiwania, zainstaluje aktualizację i uruchomi się znowu (3–6 minut).'
+   The printer restarts when the update finishes.: Drukarka uruchomi się ponownie po zakończeniu aktualizacji.
+   The printer stops and cannot print until the update is done.: Drukarka się zatrzyma i nie będzie drukować do końca aktualizacji.
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: Drukarka przełącza się między kilkoma głowicami. Zarządzaj narzędziami na ekranie systemu filamentu.
+diff --git a/translations/pt.yml b/translations/pt.yml
+index 4cd9039..d1ea78a 100644
+--- a/translations/pt.yml
++++ b/translations/pt.yml
+@@ -5542,6 +5542,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: 'A impressora parou por segurança; o firmware não deu um motivo específico.'
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : 'A impressora reinicia com a tela da Snapmaker e o HelixScreen deixa de iniciar. Suas configurações do HelixScreen permanecem na impressora; execute o instalador novamente para voltar.'
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: 'A impressora reinicia no sistema de recuperação para instalar a atualização e depois arranca de novo (3 a 6 minutos).'
+   The printer restarts when the update finishes.: 'A impressora reinicia quando a atualização termina.'
+   The printer stops and cannot print until the update is done.: 'A impressora para e não pode imprimir até a atualização terminar.'
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: 'A impressora alterna entre vários cabeçotes. Gerencie as ferramentas na tela do sistema de filamento.'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index a6c7e10..40e5426 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -5906,6 +5906,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: 'Принтер остановился ради безопасности; прошивка не указала конкретной причины.'
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : 'Принтер перезапустится со штатным экраном Snapmaker, и HelixScreen больше не будет запускаться. Настройки HelixScreen останутся на принтере; чтобы вернуться, снова запустите установщик.'
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: 'Принтер перезапустится в систему восстановления, установит обновление и запустится снова (3–6 минут).'
+   The printer restarts when the update finishes.: 'Принтер перезапустится после завершения обновления.'
+   The printer stops and cannot print until the update is done.: 'Принтер остановится и не сможет печатать до завершения обновления.'
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: 'Принтер переключается между несколькими печатающими головками. Инструментами можно управлять на экране системы филамента.'
+diff --git a/translations/tr.yml b/translations/tr.yml
+index c624b4a..2d582fd 100644
+--- a/translations/tr.yml
++++ b/translations/tr.yml
+@@ -5379,6 +5379,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: Yazıcı güvenlik için kendini durdurdu; donanım yazılımı belirli bir neden vermedi.
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : Yazıcı Snapmaker ekranıyla yeniden başlar ve HelixScreen artık başlamaz. HelixScreen ayarlarınız yazıcıda kalır; geri dönmek için yükleyiciyi yeniden çalıştırın.
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: 'Yazıcı güncellemeyi kurmak için kurtarma sistemine yeniden başlar, ardından tekrar açılır (3 ila 6 dakika).'
+   The printer restarts when the update finishes.: Güncelleme bitince yazıcı yeniden başlar.
+   The printer stops and cannot print until the update is done.: Yazıcı durur ve güncelleme bitene kadar baskı yapamaz.
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: Yazıcı birkaç takım kafası arasında geçiş yapar. Takımları filament sistemi ekranından yönetin.
+diff --git a/translations/zh.yml b/translations/zh.yml
+index 6c13d96..02519a3 100644
+--- a/translations/zh.yml
++++ b/translations/zh.yml
+@@ -5542,6 +5542,7 @@ translations:
+   The printer stopped itself for safety; the firmware gave no specific reason.: '打印机出于安全自行停止；固件未给出具体原因。'
+   ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
+   : '打印机将以 Snapmaker 屏幕重新启动，HelixScreen 不再启动。HelixScreen 设置会保留在打印机上；再次运行安装程序即可恢复。'
++  The printer restarts into its recovery system to install the update, then starts again (3 to 6 minutes).: '打印机将重启进入恢复系统安装更新，然后再次启动（3 到 6 分钟）。'
+   The printer restarts when the update finishes.: '更新完成后打印机将重启。'
+   The printer stops and cannot print until the update is done.: '更新完成之前打印机会停止，无法打印。'
+   The printer swaps between several toolheads. Manage the tools on the filament system screen.: '打印机在多个工具头之间切换。在耗材系统界面管理工具。'
+diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
+index 8ea41ec..f9a417b 100644
+--- a/ui_xml/settings_system_overlay.xml
++++ b/ui_xml/settings_system_overlay.xml
+@@ -45,7 +45,7 @@
+         <setting_action_row name="row_firmware_update"
+                             label="Firmware Update" icon="update" callback="on_firmware_update_clicked"
+                             bind_description="settings_status_firmware_update" description_min_bp="0">
+-          <bind_flag_if_eq subject="settings_advanced" flag="hidden" ref_value="0"/>
++          <!-- Kiln OS: shown without Advanced settings, it is where the screen updates Kiln OS -->
+           <bind_flag_if cond="settings_firmware_update eq 0 or (settings_firmware_update eq 1 and printer_has_update_manager eq 0)"
+                         flag="hidden"/>
+         </setting_action_row>
+-- 
+2.47.0
+

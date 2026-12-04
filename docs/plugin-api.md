@@ -8,11 +8,11 @@ with any system update ("Public and internal names" below).
 
 ## Version
 
-Current: **1.15**.
+Current: **1.16**.
 
 - In Klipper: `printer.ad5x_plugins.api_version` (also printed by
   `LIST_PLUGINS`).
-- On the system: `AD5X_PLUGIN_API="1.15"` in `/usr/lib/os-release`
+- On the system: `AD5X_PLUGIN_API="1.16"` in `/usr/lib/os-release`
   (`/etc/os-release`), for scripts.
 - In the code: `PLUGIN_API_VERSION` in `klipper/extras/ad5x_plugins.py`
   (the build copies it to os-release). `tools/test_plugin_api_doc.py`
@@ -68,6 +68,7 @@ they are loaded".
 | 1.13 | 2026-12-01 | v1.2.0 | The print start helpers ("Print start helpers"): `_PRINT_START_WAIT`, `_PRINT_START_CHECK`, `_KILN_START_DONE`, `_SET_GCODE_OFFSET`, `_CHECK_Z_APPLY` (and its variable `drift`), `_APPLY_Z_OFFSET` and `_PRINT_START_TOOL`, public under their old `_` names, the same on Python klippy and kiln-host; `_PRINT_START_TOOL` `FLUSH=` (passed on to `IFS_SWAP`); `PRINT_START`'s settings `standby_temp`, `brush_temp`, `z_speed`, `z_lift`, `box_z` (v1.2's start) readable with the older ones; `printer['gcode_macro _KILN_START_DONE']` `mesh`, `line` and `printer['gcode_macro _CHECK_Z_APPLY']` `drift`, `apply_drift`, `max_rise`; the Klipper host: `plugin.json` `hosts`, `printer.ad5x_plugins` `host` and `host_reason` (docs/kiln-host.md); its switch: the macros `KILN_HOST_ON` and `KILN_HOST_OFF` (macros/ `system.cfg`), Moonraker's `GET`/`POST /machine/kiln_os/kiln_host` and the feature name `kiln_host` (`docs/api.md`) |
 | 1.14 | 2026-12-02 | v1.2.0 | Z before each print (issue #111): the macro `KILN_Z_MODE [MODE=mesh\|auto\|stock]` (macros/ `print_start.cfg`), the save variable `kiln_z_mode`, `printer['gcode_macro KILN_Z_MODE']` `mode` and `source`; `_CHECK_Z_APPLY` `MODE=auto\|stock\|drift` and `FILE=1` and its variable `auto_max`; `PRINT_START`'s `LEVEL=` follows the saved mode (`mesh_every_print` only while none is saved). `SET_GCODE_OFFSET` saving during a print changed: only `Z_ADJUST=` is saved, a `Z=` is for that print only, every save prints one console line, and `PRINT_END`/`CANCEL_PRINT` put the saved offset back ("Changes"). `M190 S` waits only while the bed heats, `M190 R` either way ("Print"). kiln_lanes is the only writer of the IFS slots' `lane_data` records (issue #101, "Changes"). The catalog's `old_urls` for a moved or renamed plugin repository (docs/plugins.md). With kiln-host switched on, the config's sections (every plugin's `plugin.cfg` included) are checked before it starts: a Klipper module or sensor type kiln-host hasn't ported keeps Python klippy, and `printer.ad5x_plugins` `host_reason` names the plugin, the section, its file and line; `kiln-host --unported` lists what that is today (docs/kiln-host.md) |
 | 1.15 | 2026-12-03 | v1.2.0 | The aux part fan on the mainboard header the AD5M Pro uses (PB7, `[fan_generic chamber_fan]`, the `aux-fan` plugin): `M106`/`M107` `P2` and `P101` (also as `T`) drive `chamber_fan` when a config defines it; without it they are still ignored, and `P102` always is. The mainboard firmware holds PB7 low from power-on until Klipper configures it |
+| 1.16 | 2026-12-04 | v1.2.0 | Early boot scripts (issue #98): `install.sh` and `update.sh` may also put boot scripts into `/data/ad5x/plugins-root/init.d-early` (same names and checks as `plugins-root/init.d`). `S06ad5x-early-hooks` runs them with `start` only, 5 s each, right after `/data` is mounted (a few seconds after the kernel starts), in the background; none run while `plugins-root/.off` exists, on a tmpfs `/data`, in USB test mode, on Flashforge's 5.10 kernel or after a start-up that didn't finish (docs/plugin-root-hooks.md, "Early boot scripts"). For what can't wait half a minute, for example a GPIO a power relay watches. And `/run/ad5x-poweroff`: written right before a power-off Kiln OS runs (the touch screen's Shutdown, Moonraker's `/machine/shutdown`), so a boot script's `stop` can tell it from a reboot; not written for a reboot or a `poweroff` typed over SSH |
 
 **1.5\*** marks the few items that came with a later 1.5 release:
 `LOG_MODE` and `printer.ad5x_log` (v0.0.53), `printer.ad5x_soak.cancel`

@@ -825,13 +825,13 @@ by itself when none of its rows shows.
 
 | Page | Hidden while off |
 |---|---|
-| Settings | Touch & Input, Purge Box, Updates, Plugins (HelixScreen's own, under HELIXSCREEN; Kiln's Plugins under PRINTER stays) |
+| Settings | Touch & Input, Purge Box, Plugins (HelixScreen's own, under HELIXSCREEN; Kiln's Plugins under PRINTER stays); HelixScreen's own Updates row is gone on Kiln OS (patch 0116) |
 | Printer | the model row, Manage Printers (header button); name and image stay |
 | Printing | Machine Limits, Retraction Settings, Multi-Filament System Management, Z Offset by Material, Allow cold load/unload, Number slots from 0, Apply start options to prints from other apps, Macro Buttons |
 | Devices | Sensors, IFS firmware, Power Devices |
 | Safety & Alerts | Cancel Escalation and Escalation Timeout, Confirm before running macros, the nozzle-hit guard's Sensitivity (the guard's switch stays) |
 | Connection | Printers, Host, API Key, Screen Sharing (Network Settings stays) |
-| System | Performance, Storage, Firmware Update, Share Usage Data and View Telemetry Data, Log Level and Log detail, Reset root password, Boot into recovery, Return to Flashforge firmware, Extended memory (with its notes) |
+| System | Performance, Storage, Share Usage Data and View Telemetry Data, Log Level and Log detail, Reset root password, Boot into recovery, Return to Flashforge firmware, Extended memory (with its notes) |
 | Help & About | Upload Debug Bundle, Discord Community, Getting Started, User Guide |
 
 Confirm shutdown and reboot (Safety & Alerts) stays hidden from C++ as
@@ -921,6 +921,31 @@ the options and the selection from the GET, the dropdown's pick posting
 and greying it, the rollback, the plugin row greyed, and the one-line
 list. `tests/unit/test_settings_advanced.cpp` lists the container among
 the advanced rows.
+
+## Kiln OS updates on the screen (implemented: HelixScreen patches 0116, 0117)
+
+Settings > System > Firmware Update is HelixScreen's page for Moonraker's
+update manager: every entry (Kiln OS, Fluidd, Mainsail, the plugins that
+add one) with its version and an Update button. Kiln OS's entry is the
+`kiln_os` component's "Kiln OS" (`configured_type` `kiln_os`). With
+patch 0117 the page:
+
+- offers a Kiln OS update only when the entry's `has_update` is true (the
+  component compares versions with `version_key`: pre-releases, test
+  builds, the update channel); a plain compare of the version strings
+  would offer an older release;
+- asks "Update Kiln OS from X to Y?" with "The printer restarts into its
+  recovery system to install the update, then starts again (3 to 6
+  minutes)." and "Do not turn the printer off until the update
+  finishes." (in place of "Klipper or Moonraker may restart");
+- leaves out the note "Installing FlashForge firmware from this screen is
+  not available yet": Kiln OS updates the boards' firmware itself;
+- shows without Advanced settings (the row was hidden by patch 0107).
+
+Patch 0116 hides Settings > Updates, HelixScreen's own updater (it checks
+HelixScreen's GitHub releases and replaces its install folder): Kiln OS
+starts the screen with `HELIX_DISABLE_AUTO_UPDATES=1`, so the row only
+said "Managed by your firmware". The screen is updated with Kiln OS.
 
 ## Tips and problems behind Advanced settings (implemented: HelixScreen patch 0109)
 

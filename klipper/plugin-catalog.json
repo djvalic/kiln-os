@@ -58,6 +58,14 @@
       "components": ["webslicer"]
     },
     {
+      "name": "edge",
+      "title": "Kiln Edge (filament tuning)",
+      "description": "Tune a new filament step by step: short test prints for the first layer (Z offset), pressure advance, flow, temperature, retraction and max volumetric speed, quick or full, with pictures of what to look for. Results are kept per filament; the pressure advance is set whenever that filament loads, and HelixScreen and Kiln Fire get the values. Page in Mainsail's menu; runs a root script to take its menu entry out when switched off",
+      "url": "https://github.com/djvalic/kiln-edge.git",
+      "requires_os": "1.14",
+      "components": ["kiln_edge"]
+    },
+    {
       "name": "tailscale",
       "title": "Tailscale (remote access)",
       "description": "Fluidd and Moonraker from anywhere through your own Tailscale tailnet, no ports opened on your router (needs Extended memory on a 512 MiB printer)",

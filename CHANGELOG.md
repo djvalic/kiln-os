@@ -11,6 +11,68 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.2.0-rc8 (2026-12-04)
+
+- **zMod-profile prints can keep your own slot order** (zmod-compat
+  plugin). A file sliced with a zMod profile always mapped its colours to
+  the loaded IFS slots by material and colour, so a Fixed tool map or the
+  slots you picked on the screen or with `IFS_MAP_TOOL` were not used. Type
+  `SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=0` in the console (zMod's own setting
+  for this) and such prints keep the map the printer has; the console says
+  "tool map kept" at the start. It is off by default, so nothing changes
+  unless you set it, and it stays set after a restart.
+  `SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=1` turns the matching back on.
+
+- **Plugins can run a root script a few seconds after the start**
+  (issue #98, plugin API 1.16). A plugin that runs code as root may now
+  also leave boot scripts in `/data/ad5x/plugins-root/init.d-early`. They
+  run right after the data partition is mounted, about 4 seconds after the
+  kernel starts on Kiln's boot loader, instead of half a minute after the
+  screen. That is for things that can't wait, such as the GPIO a power
+  relay watches: on a reboot the pin is reset, and a relay that cuts power
+  10 seconds later now gets it back in time. They run in the background,
+  5 seconds each, with the same checks as the other boot scripts, and not
+  after a start-up that didn't finish, so a bad one can't stop the printer
+  from falling back. `/data/ad5x/plugins-root/.off` switches them off too.
+  For plugin authors: `docs/plugin-root-hooks.md`, "Early boot scripts".
+  Also new for them: `/run/ad5x-poweroff` is there while the printer
+  powers off from the touch screen, Fluidd or Mainsail, and not on a
+  reboot, so a plugin's shutdown script can tell the two apart.
+
+- **New plugin in the catalog: Kiln Edge (filament tuning).** A page in
+  Mainsail's menu walks you through short test prints for the filament in
+  one IFS slot: first layer (Z offset), pressure advance, flow,
+  temperature, retraction and max volumetric speed, as a quick Express run
+  or a Full one, with pictures of what to look for. You tap the best
+  result and it is saved for that filament and nozzle; the pressure
+  advance is then set whenever that filament loads, and HelixScreen and
+  Kiln Fire get the values too. Switch it on in HelixScreen Settings >
+  Plugins or with `INSTALL_PLUGIN NAME=edge` (it asks for root, to take its
+  menu entry out again when switched off).
+
+- **Kiln Fire 0.5.0** (plugin, catalog): Kiln Edge's "Slice a test model
+  in Kiln Fire" link opens Kiln Fire with a small test model, the slot
+  picked and the values Kiln Edge saved for that filament.
+
+- **kiln-host runs again with the nozzle guard plugin on** (test feature).
+  In v1.2.0-rc7 a comment added to the nozzle guard's Klipper module made
+  it differ from the version kiln-host's own copy was made from, so a
+  printer with kiln-host switched on ran Python klippy instead (it printed
+  as usual and said why in the warnings). The comment is gone, and the
+  builder now checks that these files match kiln-host before a release.
+
+- **The touch screen's Settings > Updates row is gone.** It was
+  HelixScreen's own updater, which Kiln OS switches off, so it only opened
+  a page saying "Managed by your firmware". The screen is updated with
+  Kiln OS.
+
+- **Update Kiln OS from the touch screen:** Settings > System > Firmware
+  Update lists Kiln OS (and Fluidd, Mainsail and plugins with updates)
+  with an Update button, now without turning on Advanced settings. For
+  Kiln OS it offers only a newer version than the one installed, says
+  the printer restarts into its recovery system to install it (3 to 6
+  minutes), and no longer shows a note about Flashforge firmware.
+
 ## v1.2.0-rc7 (2026-12-04)
 
 - **NFC filament tags plugin updated to v0.8.0** (LaneTag for Klipper by

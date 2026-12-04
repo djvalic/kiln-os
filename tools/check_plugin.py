@@ -302,8 +302,44 @@ class Checker:
             self.warn("root/ scripts need plugin API 1.6: set \"requires_os\": "
                       "\"1.6\" (an older Kiln OS enables the plugin without "
                       "running them)")
+        self.check_boot_scripts(path, req)
         self.note("runs code as root: enabled only with ENABLE_PLUGIN "
                   "NAME=%s ROOT=1 (docs/plugin-root-hooks.md)" % (self.name,))
+
+    # Boot scripts a plugin's install.sh copies into plugins-root/init.d
+    # (S69ad5x-plugin-boot) or plugins-root/init.d-early
+    # (S06ad5x-early-hooks, plugin API 1.16, issue #98). Kept in root/ as
+    # root/init.d/ and root/init.d-early/ by convention: their names are
+    # checked as root checks them at boot (lib/plugin-root.sh, pr_scripts).
+    BOOT_SCRIPT_RE = re.compile(
+        r"^S[0-9][0-9]([a-z0-9][a-z0-9_-]*)(\.[A-Za-z0-9._-]*)?$")
+
+    def check_boot_scripts(self, root, req):
+        early = False
+        for sub in ("init.d", "init.d-early"):
+            d = os.path.join(root, sub)
+            if not os.path.isdir(d):
+                continue
+            early = early or sub == "init.d-early"
+            for fn in sorted(os.listdir(d)):
+                m = self.BOOT_SCRIPT_RE.match(fn)
+                if not m or m.group(1) != self.name:
+                    self.warn("root/%s/%s: a boot script is named S<NN>%s or "
+                              "S<NN>%s.<suffix>; root skips any other name"
+                              % (sub, fn, self.name, self.name))
+        if not early:
+            for base, _dirs, files in os.walk(root):
+                for fn in files:
+                    try:
+                        with open(os.path.join(base, fn), "rb") as f:
+                            if b"init.d-early" in f.read(1 << 20):
+                                early = True
+                    except OSError:
+                        pass
+        if early and (not req or req < (1, 16)):
+            self.warn("early boot scripts (plugins-root/init.d-early) need "
+                      "plugin API 1.16: set \"requires_os\": \"1.16\" (an "
+                      "older Kiln OS has no such folder and never runs them)")
 
     # plugin.cfg
     def check_cfg(self):

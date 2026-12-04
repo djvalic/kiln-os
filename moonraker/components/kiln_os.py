@@ -1259,6 +1259,10 @@ class KilnDeploy(BaseDeploy):
             "configured_type": "kiln_os",
             "version": self.version,
             "remote_version": self.remote_version,
+            # Whether an update is offered, by version_key (HelixScreen's
+            # Firmware Update page reads it, patch 0117: a plain string
+            # compare would offer an older release)
+            "has_update": self._has_update(),
             "full_version_string": self.version,
             "remote_url": self.release_url.split("/releases")[0],
             "release_notes": self.notes,
