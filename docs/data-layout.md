@@ -94,6 +94,7 @@ both paths name the same files.
 | `printer_data/comms/log-mode` | `short` or `extended [until]`: log detail for Moonraker (`-v`) and HelixScreen | Klipper's `LOG_MODE` (`ad5x_log.py`); read by `S62moonraker`, `S70helixscreen` |
 | `printer_data/comms/run-setup-wizard` | Run the setup wizard once more at the next screen start | `SETUP_WIZARD` (`ad5x_setup.py`); HelixScreen deletes it |
 | `printer_data/comms/klippy-config.json` | Remembers whether the current `klippy.log` already holds the full config | Klipper (host patch 0006) |
+| `printer_data/tools/klipper_estimator/` | `klipper_estimator_linux` and its `release_info.json`: the print-time estimator Moonraker's `[analysis]` component runs ([analysis.md](analysis.md)). Delete the folder and reboot to go back to the image's copy | `S61ad5x-estimator` |
 
 ## State the system keeps
 

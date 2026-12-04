@@ -1,0 +1,38 @@
+#!/bin/sh
+# klipper_estimator for Moonraker's [analysis] component (docs/analysis.md):
+# a copy of the image's binary in
+# /data/ad5x/printer_data/tools/klipper_estimator, made when it is missing
+# or not the image's. Moonraker (S62) looks for klipper_estimator_linux
+# there at its start (data_path/tools/klipper_estimator); without it the
+# component tries to download an x86_64 release, which cannot run on the
+# X2600. Runs before Moonraker, like S61ad5x-web does for Fluidd.
+# Back to the image's version: delete the copy and reboot.
+
+# Files this creates are readable by klipper and www-data, whoever started
+# it (a root SSH session may run with umask 077; issue #31)
+umask 022
+
+IMG=/usr/share/ad5x/estimator
+D=/data/ad5x/printer_data/tools/klipper_estimator
+B=klipper_estimator_linux
+
+case "$1" in
+start)
+	[ -f $IMG/$B ] || exit 0
+	mkdir -p $D 2>/dev/null || exit 0
+	# Replace the copy unless it is byte for byte the image's, so an update
+	# brings a new estimator in.
+	if [ ! -f $D/$B ] || ! cmp -s $IMG/$B $D/$B; then
+		echo "estimator: from the image"
+		if cp -f $IMG/$B $D/$B.new; then
+			chmod 0755 $D/$B.new && mv -f $D/$B.new $D/$B
+		else
+			rm -f $D/$B.new
+		fi
+	fi
+	[ -f $IMG/release_info.json ] && \
+		cp -f $IMG/release_info.json $D/release_info.json
+	chown -R klipper:klipper $D
+	;;
+esac
+exit 0
