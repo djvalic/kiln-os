@@ -6,14 +6,14 @@
 
 # The root update agent's request loop in Rust (docs/kiln-agent.md), built
 # from its public source: crate rust/kiln-agent of github.com/djvalic/kiln-host,
-# the same commit as kiln-host.mk (bleeding-edge 0a16aac4). Cargo.lock pins
+# the same commit as kiln-host.mk (bleeding-edge 44ab9cfe). Cargo.lock pins
 # every crate, vendored at download time (Buildroot's cargo post-process),
 # so kiln-agent.hash covers the source and the crates. Built with
 # host-kiln-rust (pkg-kiln-cargo.mk) as rust/build.sh builds it: the same
 # bytes as that build (package/kiln-rust-bin/README.md has the sha256).
 # S68ad5x-update-agent runs it only with /data/ad5x/kiln-agent.enable.
 # To update: as kiln-host.mk says, with the same commit as kiln-host.
-KILN_AGENT_VERSION = c216ec18732375bb1ef07b00c9e9302e09e7ebe7
+KILN_AGENT_VERSION = e29379b30a65bf69dcd8c9f37e5cd502dd02f7ea
 KILN_AGENT_SITE = https://github.com/djvalic/kiln-host.git
 KILN_AGENT_SITE_METHOD = git
 KILN_AGENT_SUBDIR = rust
@@ -24,6 +24,6 @@ KILN_AGENT_CARGO_BINS = kiln-agent
 KILN_AGENT_CARGO_TARGET_SPEC = $(KILN_AGENT_SRCDIR)/targets/mipsel-kiln-linux-gnu.json
 # The binary this source gives (rust/build.sh, kiln-rust-bin's files/):
 # any other result stops the build
-KILN_AGENT_CARGO_BIN_SHA256 = kiln-agent:dc94e7cd8c8f02c4065b5fd58b3de8c7e1b5f057a3b016830c08a0006c20aef3
+KILN_AGENT_CARGO_BIN_SHA256 = kiln-agent:7a8b116b6232c65c0031433fcc948bb012fcbf5b9f0f921b5319c162e4514330
 
 $(eval $(kiln-cargo-package))

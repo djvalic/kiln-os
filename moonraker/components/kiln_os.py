@@ -1160,6 +1160,9 @@ class KilnDeploy(BaseDeploy):
         self.sums_url = ""
         self.notes = ""
         self.warnings: List[str] = []
+        # the catalog plugins' check (PluginUpdates.check), run after
+        # this entry's own
+        self.after_refresh: Optional[Callable[[], Any]] = None
 
     async def initialize(self) -> Dict[str, Any]:
         storage = await super().initialize()
@@ -1233,6 +1236,11 @@ class KilnDeploy(BaseDeploy):
         self._save_state()
         self.log_info(f"local {self.version}, newest {self.remote_version} "
                       f"({self.channel} channel)")
+        if self.after_refresh is not None:
+            try:
+                await self.after_refresh()
+            except Exception:
+                logging.exception("kiln_os: plugin list check")
 
     async def update(self) -> bool:
         if not self._has_update():
@@ -1405,6 +1413,318 @@ class AppUpdates:
         }
 
 
+
+# Kiln OS's catalog plugins in the update manager (plugin API 1.17,
+# docs/plugins.md "Plugin list updates"): one entry per installed plugin
+# the catalog pins (Kiln's own installed before they were pinned too), so
+# Fluidd, Mainsail and HelixScreen's Firmware Update page list them.
+#   refresh: UPDATE_PLUGIN_CATALOG (the signed plugin list, at most once a
+#            minute for all entries; the Kiln OS entry's refresh runs it
+#            too, so a newly installed plugin gets its entry), then the
+#            entries from printer.ad5x_plugins
+#   update:  UPDATE_PLUGIN NAME=..., waiting for its job (Klipper may
+#            restart meanwhile); it refuses itself during a print
+# The entries also follow Klipper's start and the plugin jobs' result
+# lines (an Update tapped on the touch screen).
+PLUGIN_TYPE = "kiln_plugin"
+PLUGIN_CHECK_MIN_AGE = 60.
+PLUGIN_CHECK_TIMEOUT = 90.
+PLUGIN_UPDATE_TIMEOUT = 1200.
+PLUGIN_POLL = 1.
+# "// check catalog: ...", "// update webslicer: ...", "// root update x: "
+PLUGIN_JOB_LINE = re.compile(
+    r"^(?://\s*)?(?:check catalog|(?:root )?(?:install|update|remove|"
+    r"uninstall) [a-z0-9_-]+): ")
+# Entries that are never a plugin's
+RESERVED_ENTRIES = ("klipper", "moonraker", "system", KILN_OS) + WEBUIS
+
+
+def same_url(a: Any, b: Any) -> bool:
+    """Two git URLs naming the same repository (case, .git, a slash)"""
+    def norm(u: Any) -> str:
+        u = str(u or "").strip().lower().rstrip("/")
+        return u[:-4] if u.endswith(".git") else u
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
+def plugin_rows(st: Any) -> Dict[str, Dict[str, Any]]:
+    """name -> row for every installed (git) plugin the catalog pins in
+    printer.ad5x_plugins ST: pinned installs, and Kiln's own installed
+    from the catalog's repository before they were pinned (UPDATE_PLUGIN
+    pins them). Community plugins installed by hand have no row."""
+    rows: Dict[str, Dict[str, Any]] = {}
+    if not isinstance(st, dict):
+        return rows
+    avail = st.get("available")
+    cat = st.get("catalog")
+    if not isinstance(avail, dict) or not isinstance(cat, dict):
+        return rows
+    for name, info in sorted(avail.items()):
+        entry = cat.get(name)
+        if not isinstance(info, dict) or info.get("source") != "user" \
+                or not isinstance(entry, dict):
+            continue
+        want = str(entry.get("commit") or "")
+        pinned = bool(info.get("pinned"))
+        if not want or (not pinned and (
+                entry.get("community")
+                or not same_url(info.get("url"), entry.get("url")))):
+            continue
+        head = str(info.get("commit") or "")
+        rows[name] = {
+            "title": str(entry.get("title") or name),
+            "url": str(entry.get("url") or ""),
+            "commit": head,
+            "catalog_commit": want,
+            "pinned": pinned,
+            "has_update": bool(head) and head != want,
+        }
+    return rows
+
+
+class PluginUpdates:
+    """The catalog plugins' update entries (PluginDeploy) and the plugin
+    list check they share"""
+
+    def __init__(self, server: Any, um: Any, config: Any) -> None:
+        self.server = server
+        self.um = um
+        self.config = config
+        self.entries: Dict[str, PluginDeploy] = {}
+        # a plugin's own [update_manager] entry of the same name (an
+        # install from before it was pinned), back when its row goes
+        self.parked: Dict[str, Any] = {}
+        self.rows: Dict[str, Dict[str, Any]] = {}
+        self.catalog_info: Dict[str, Any] = {}
+        self.last_check = 0.
+        self.check_error = ""
+        self.check_result = ""
+        self.check_task: Optional[asyncio.Future] = None
+        self.load_task: Optional[asyncio.Future] = None
+        self.load_again = False
+
+    def klippy(self) -> Any:
+        return self.server.lookup_component("klippy_apis", None)
+
+    async def query(self) -> Optional[Dict[str, Any]]:
+        """printer.ad5x_plugins; None when Klipper doesn't answer"""
+        kapis = self.klippy()
+        if kapis is None:
+            return None
+        try:
+            res = await kapis.query_objects({"ad5x_plugins": [
+                "available", "catalog", "catalog_info", "job"]}, None)
+        except Exception:
+            return None
+        if not isinstance(res, dict) or \
+                not isinstance(res.get("ad5x_plugins"), dict):
+            return None
+        return res["ad5x_plugins"]
+
+    async def load(self) -> bool:
+        """The rows and entries from Klipper's status now"""
+        st = await self.query()
+        if st is None:
+            return False
+        info = st.get("catalog_info")
+        self.catalog_info = info if isinstance(info, dict) else {}
+        rows = plugin_rows(st)
+        changed = rows != self.rows
+        self.rows = rows
+        if await self.sync() or changed:
+            helper = getattr(BaseDeploy, "cmd_helper", None)
+            try:
+                if helper is not None:
+                    helper.notify_update_refreshed()
+            except Exception:
+                logging.exception("kiln_os: plugin update entries")
+        return True
+
+    def _updating(self, name: str) -> bool:
+        helper = getattr(BaseDeploy, "cmd_helper", None)
+        try:
+            return bool(helper is not None and helper.is_app_updating(name))
+        except Exception:
+            return False
+
+    async def sync(self) -> bool:
+        """An entry for every row and none for a plugin without one (not
+        while it updates). Whether an entry came or went."""
+        um = self.um
+        changed = False
+        for name in list(self.entries):
+            if name in self.rows or self._updating(name):
+                continue
+            if um.updaters.get(name) is self.entries[name]:
+                del um.updaters[name]
+            del self.entries[name]
+            if name in self.parked:
+                um.updaters[name] = self.parked.pop(name)
+            changed = True
+            logging.info(f"kiln_os: plugin update entry {name} removed")
+        for name in self.rows:
+            if name in self.entries or name in RESERVED_ENTRIES:
+                continue
+            upd = PluginDeploy(self.config, name, self)
+            try:
+                await upd.initialize()
+            except Exception:
+                logging.exception(f"kiln_os: plugin update entry {name}")
+                continue
+            old = um.updaters.get(name)
+            if old is not None:
+                self.parked[name] = old
+            um.updaters[name] = upd
+            self.entries[name] = upd
+            changed = True
+            logging.info(f"kiln_os: plugin update entry {name}")
+        return changed
+
+    def request_load(self) -> None:
+        """load() in the background; one at a time, once more when asked
+        while one runs"""
+        if self.load_task is not None and not self.load_task.done():
+            self.load_again = True
+            return
+        self.load_task = asyncio.ensure_future(self._load_loop())
+
+    async def _load_loop(self) -> None:
+        while True:
+            self.load_again = False
+            try:
+                await self.load()
+            except Exception:
+                logging.exception("kiln_os: plugin update entries")
+            if not self.load_again:
+                return
+
+    async def on_klippy_ready(self) -> None:
+        self.request_load()
+
+    async def on_gcode_response(self, line: str) -> None:
+        if isinstance(line, str) and PLUGIN_JOB_LINE.match(line):
+            self.request_load()
+
+    async def wait_job(self, name: str, actions: Tuple[str, ...],
+                       timeout: float) -> Optional[Dict[str, Any]]:
+        """The plugin job NAME's result (done or failed) after the command
+        that started it; None after TIMEOUT. Klipper not answering (a
+        restart) is waited out."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            await asyncio.sleep(PLUGIN_POLL)
+            st = await self.query()
+            job = st.get("job") if st else None
+            if isinstance(job, dict) and job.get("name") == name \
+                    and job.get("action") in actions \
+                    and job.get("state") in ("done", "failed"):
+                return job
+        return None
+
+    async def check(self, force: bool = False) -> None:
+        """The plugin list check (UPDATE_PLUGIN_CATALOG), shared by every
+        entry: one at a time, at most once a minute unless FORCE"""
+        if self.check_task is not None and not self.check_task.done():
+            await asyncio.shield(self.check_task)
+            return
+        if not force and time.time() < self.last_check + \
+                PLUGIN_CHECK_MIN_AGE:
+            return
+        self.check_task = asyncio.ensure_future(self._check())
+        await asyncio.shield(self.check_task)
+
+    async def _check(self) -> None:
+        self.last_check = time.time()
+        self.check_error = ""
+        kapis = self.klippy()
+        if kapis is None:
+            self.check_error = "Plugin list check: Klipper isn't connected"
+            return
+        try:
+            await kapis.run_gcode("UPDATE_PLUGIN_CATALOG")
+        except Exception as e:
+            self.check_error = f"Plugin list check: {e}"
+        else:
+            job = await self.wait_job("catalog", ("check",),
+                                      PLUGIN_CHECK_TIMEOUT)
+            if job is None:
+                self.check_error = "Plugin list check: no answer from Klipper"
+            elif job["state"] == "failed":
+                self.check_error = \
+                    f"Plugin list check failed: {job.get('message', '')}"
+            else:
+                self.check_result = str(job.get("message", ""))
+        if self.check_error:
+            logging.info(f"kiln_os: {self.check_error}")
+        await self.load()
+
+
+class PluginDeploy(BaseDeploy):
+    """One catalog plugin's update entry"""
+
+    def __init__(self, config: Any, name: str, owner: PluginUpdates) -> None:
+        super().__init__(config, name, "Plugin")
+        self.owner = owner
+
+    def row(self) -> Dict[str, Any]:
+        return self.owner.rows.get(self.name, {})
+
+    async def refresh(self) -> None:
+        await self.owner.check()
+        self._save_state()
+
+    def notify(self, msg: str, is_complete: bool = False) -> None:
+        self.cmd_helper.notify_update_response(msg, is_complete)
+
+    async def update(self) -> bool:
+        row = self.row()
+        title = row.get("title", self.name)
+        if not row.get("has_update"):
+            self.notify(f"{title} is up to date")
+            return False
+        kapis = self.owner.klippy()
+        if kapis is None:
+            raise self.server.error("Klipper isn't connected")
+        self.notify(f"Updating {title} to {row['catalog_commit'][:7]}...")
+        # Klipper's refusal (printing, another job) is the error
+        await kapis.run_gcode(f"UPDATE_PLUGIN NAME={self.name}")
+        job = await self.owner.wait_job(self.name, ("update", "root update"),
+                                        PLUGIN_UPDATE_TIMEOUT)
+        await self.owner.load()
+        if job is None:
+            raise self.server.error(f"{title}: no result from Klipper")
+        if job["state"] == "failed":
+            raise self.server.error(f"{title}: {job.get('message', '')}")
+        self.notify(f"{title}: {job.get('message', '')}", is_complete=True)
+        return True
+
+    def get_update_status(self) -> Dict[str, Any]:
+        row = self.row()
+        head = str(row.get("commit", ""))[:7] or "?"
+        want = str(row.get("catalog_commit", ""))[:7]
+        has = bool(row.get("has_update"))
+        return {
+            "name": self.name,
+            "configured_type": PLUGIN_TYPE,
+            "version": head,
+            # the same as version when there is nothing to update to
+            "remote_version": want if has else head,
+            "has_update": has,
+            "full_version_string": head,
+            "title": row.get("title", self.name),
+            "pinned": bool(row.get("pinned")),
+            "remote_url": row.get("url", ""),
+            "release_notes": "",
+            # the plugin list: image or download, its serial
+            "catalog": dict(self.owner.catalog_info),
+            "is_valid": True,
+            "debug_enabled": False,
+            "info_tags": [],
+            "warnings": [self.owner.check_error] if self.owner.check_error
+            else [],
+            "anomalies": [],
+        }
+
 class KilnOS:
     def __init__(self, config: ConfigHelper) -> None:
         self.server = config.get_server()
@@ -1461,6 +1781,7 @@ class KilnOS:
             "announcements:dismissed", self._on_announcement_dismissed)
         self.notice_lock = asyncio.Lock()
         self.deploy: Optional[KilnDeploy] = None
+        self.plugin_updates: Optional[PluginUpdates] = None
         # The web interfaces' update entries (update_manager's updaters
         # dict) and the ones parked while their UI isn't served
         self.um: Any = None
@@ -1518,6 +1839,12 @@ class KilnOS:
         cfg = um.app_config.read_supplemental_dict({"kiln_os": {}})
         self.deploy = KilnDeploy(cfg, src, self.get_channel)
         um.updaters[KILN_OS] = self.deploy
+        self.plugin_updates = PluginUpdates(self.server, um, cfg)
+        self.deploy.after_refresh = self.plugin_updates.check
+        self.server.register_event_handler(
+            "server:klippy_ready", self.plugin_updates.on_klippy_ready)
+        self.server.register_event_handler(
+            "server:gcode_response", self.plugin_updates.on_gcode_response)
         self.updates = True
         self.apps = []
         for name in ("klipper", "moonraker"):

@@ -229,6 +229,10 @@ class Rig:
                 "host_file": os.path.join(self.tmp, "klipper-host"),
                 "factory_cfg": getattr(self, "factory_cfg",
                                        os.path.join(self.tmp, "none.cfg"))}
+        # plugin list updates (plugin API 1.17): off unless a test sets them
+        opts["catalog_download"] = getattr(self, "catalog_download", "")
+        if hasattr(self, "catalog_key_file"):
+            opts["catalog_key_file"] = self.catalog_key_file
         all_sections = {"ad5x_plugins": opts}
         all_sections.update(self.sections)
         self.mod = ad5x_plugins.AD5XPlugins(

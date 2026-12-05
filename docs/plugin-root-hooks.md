@@ -133,8 +133,10 @@ a script is. `S69ad5x-plugin-boot` runs them:
   `/run/ad5x-poweroff` exists during a power-off Kiln OS started (Shutdown
   on the touch screen, in Fluidd or Mainsail, Moonraker's
   `/machine/shutdown`; plugin API 1.16), and not during a reboot. A
-  `poweroff` typed over SSH doesn't write it, so treat its absence as
-  "probably a reboot", not as a promise:
+  `poweroff` typed over SSH doesn't write it, and neither does the opt-in
+  Rust update agent in v1.2.0-rc8 (`/data/ad5x/kiln-agent.enable`, a
+  test feature), so treat its absence as "probably a reboot", not as a
+  promise:
 
   ```sh
   if [ -e /run/ad5x-poweroff ]; then
@@ -208,6 +210,30 @@ Example, from `install.sh` (the script in your `root/init.d-early/`):
 `tools/check_plugin.py` warns when a script in `root/init.d/` or
 `root/init.d-early/` has another plugin's name, and when `root/` uses
 `init.d-early` with a `requires_os` below 1.16.
+
+### Pins held in the recovery OS
+
+Plugin API 1.17 (issue #98). A reboot into the recovery OS (a Kiln OS
+update, Boot into recovery, Return to Flashforge firmware) resets the pins
+too, and no plugin script runs there. A plugin whose pin must stay set
+through it (a power relay) writes `/data/ad5x/recovery-pins` from
+`install.sh`/`update.sh`: root's, mode 0644, one line per pin,
+`<pin> high|low`, J19's pins only (PB0, PB1, PB2, PB3). The recovery OS's
+`S06ad5x-early-pins` sets them right after it mounts `/data` and starts
+the watchdog's feeder, as early as the main OS's early boot scripts. It is data, not a
+script: any other pin, word or line is refused (the recovery OS's
+`/run/ad5x/recovery-pins.log` says why), and the file is ignored when it is a link, not root's or writable by
+group or others. `uninstall.sh` removes the file (or its own line).
+
+```sh
+echo "PB0 high" > /data/ad5x/recovery-pins
+chmod 644 /data/ad5x/recovery-pins
+```
+
+Not covered: a recovery OS that starts with no data partition (tmpfs),
+Flashforge's 5.10 kernel without `/sys/class/gpio` (logged), and
+Flashforge's own firmware after a Return to Flashforge firmware, which
+holds no pin.
 
 ## Klipper commands and status
 
@@ -371,6 +397,7 @@ passes, not a busy loop).
 | `/data/ad5x/plugins-root/<name>/` | root, nothing group/other-writable | The copy the scripts run from; `.sha256`, the sha256 of the tar it came from |
 | `/data/ad5x/plugins-root/init.d/` | root, 0755 | The plugins' boot scripts |
 | `/data/ad5x/plugins-root/init.d-early/` | root, 0755 | The plugins' early boot scripts (1.16) |
+| `/data/ad5x/recovery-pins` | root, 0644 | Pins the recovery OS holds (1.17) |
 | `/data/ad5x/plugins-root/.off` | root | While it exists, no boot script runs |
 | `/run/ad5x-poweroff` | root | Exists during a power-off Kiln OS started (1.16), not during a reboot |
 | `/data/ad5x/kiln-update/plugin-request`, `plugin-<name>.tar` | klipper | Klipper's request; root moves them away before reading them |

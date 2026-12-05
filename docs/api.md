@@ -1104,6 +1104,32 @@ the `Kiln OS` entry's (without `starting_up`).
 
 Since v0.0.1.
 
+### Catalog plugins (`kiln_plugin`)
+
+One entry per installed plugin the plugin list pins (named as the plugin,
+`webslicer`, ...; plugin API 1.17, docs/plugins.md "Plugin list
+updates"). Refresh fetches the signed plugin list
+(`UPDATE_PLUGIN_CATALOG`, once a minute at most for all entries; the
+`Kiln OS` entry's refresh runs it too). Upgrade runs
+`UPDATE_PLUGIN NAME=<name>` and answers when Klipper's job ends (Klipper
+restarts when the plugin is on); Klipper's refusal (during a print,
+another plugin job running) is the error.
+
+| Field | |
+|---|---|
+| `configured_type` | `kiln_plugin` |
+| `version` | The installed commit, short (`4e78dd4`); `?` when unknown |
+| `remote_version` | The commit the plugin list names, short; the same as `version` when there is nothing to update |
+| `has_update` | Whether Upgrade moves it |
+| `title` | The plugin list's title (`Kiln Fire`) |
+| `pinned` | false for one of Kiln's plugins installed before it was pinned (Upgrade pins it) |
+| `remote_url` | Its repository |
+| `catalog` | `printer.ad5x_plugins.catalog_info`: which plugin list (`source` `image` or `download`), `os_line`, `serial`, `url` |
+| `warnings` | Why the last plugin list check failed, when it did |
+| others | `is_valid` true, `release_notes` "", `info_tags`, `anomalies` empty |
+
+Since v1.2.0.
+
 ## Database namespace lane_data
 
 Moonraker's database namespace `lane_data` holds the IFS slots in the

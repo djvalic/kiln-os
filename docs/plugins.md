@@ -329,8 +329,10 @@ Python klippy.
 
 ## Plugins in their own repositories
 
-Installed into `/data/ad5x/plugins` ("Keeping a git plugin up to date"
-below) and updated from Fluidd, separately from Kiln OS:
+Installed into `/data/ad5x/plugins` from the catalog, pinned to the commit
+the catalog names (plugin API 1.17; "Plugin list updates" below), and
+updated with Update on the touch screen or `UPDATE_PLUGIN`, separately
+from Kiln OS:
 
 | Plugin | Repository | What |
 |---|---|---|
@@ -347,6 +349,79 @@ They are listed in the image's catalog (`klipper/plugin-catalog.json`,
 HelixScreen's Settings > Plugins offer, and each release is tested with
 them (`tools/test_plugin_repos.sh`): their own tests, and Moonraker
 starting with all of them enabled.
+
+### Plugin list updates
+
+Plugin API 1.17. The plugin list can change between Kiln OS releases:
+a newer plugin version, a new plugin, a community plugin's new pin. The
+printer fetches it from GitHub with `UPDATE_PLUGIN_CATALOG`: Check for
+updates on the touch screen runs it, and so does Moonraker's update check
+(refresh in Fluidd or Mainsail, and Moonraker's own daily check, which it
+skips during a print). A fetch only changes what is offered: nothing
+installs or updates by itself.
+
+- **What is fetched.** `https://raw.githubusercontent.com/djvalic/kiln-catalog/main/<os_line>.json`
+  and its signature (`.json.sig`). `os_line` is the Kiln OS line the image's
+  catalog names (`"1.2"`): a 1.2 printer only ever takes a 1.2 list, the
+  one tested with 1.2 builds.
+- **Signed.** RSA (3072 bits) PKCS#1 v1.5 with SHA-256, by Kiln OS's
+  catalog key; the printer has the public key
+  (`/usr/share/ad5x/catalog-key.json`, `klipper/catalog-key.json`). A list
+  that isn't signed by it, is for another OS line, isn't valid or offers
+  no plugins is refused and changes nothing. HTTPS already says it came
+  from GitHub; the signature says Kiln OS made it, so a taken-over
+  account or address can't hand printers other code.
+- **Used while newer.** Each list has a `serial` (YYYYMMDDNN). The
+  printer keeps the fetched one at
+  `/home/klipper/printer_data/kiln-catalog/plugin-catalog.json` and uses
+  it instead of the image's while its serial is higher. An OS update
+  whose own catalog is newer wins again; a lower serial is never taken,
+  so nobody can hand a printer an older list. `printer.ad5x_plugins`
+  `catalog_info` says which one is used (`source` `image` or `download`)
+  and its serial.
+- **Every plugin is pinned**, Kiln's own too. A new list moves no plugin
+  by itself: a plugin whose pin moved shows an update (`available.<name>`
+  `update`), and Update on the touch screen or `UPDATE_PLUGIN` moves it.
+  A Kiln plugin installed from the catalog before its pin (plugin API
+  1.16 and older) is pinned at its next `UPDATE_PLUGIN`; from then on its
+  own `[update_manager]` is no longer given to Moonraker, as for every
+  pinned install. Installs made by hand stay free.
+- **Where updates show.** Settings > Plugins on the touch screen ("Update
+  available" on the plugin's row), one bell notice per new tested version
+  (never during a print), and Moonraker's update list: Kiln OS's
+  Moonraker component (`kiln_os`) adds an entry per installed catalog
+  plugin (`configured_type` `kiln_plugin`, versions as short commits), so
+  Fluidd, Mainsail and HelixScreen's Firmware Update page list it next to
+  Kiln OS. Its Update runs `UPDATE_PLUGIN` and waits for the result
+  (Klipper restarts when the plugin is on; refused during a print). A Kiln
+  plugin installed before it was pinned gets that entry in place of its
+  own `[update_manager]` entry of the same name.
+
+Publishing a list (the owner's step, from a computer with the private
+key, never from a printer):
+
+1. Move the pins: `tools/update_community_pins.py` for community plugins,
+   the new commit in `klipper/plugin-catalog.json` for Kiln's own.
+2. `tools/catalog_publish.py --bump OUT_DIR` (OUT_DIR: a clone of the
+   kiln-catalog repository). It checks every plugin the same way, Kiln's
+   own and community ones alike, before it signs anything:
+   - each entry whose commit differs from the published list (or that is
+     new) gets the community pin review: `tools/check_plugin.py` at the
+     new commit, and a change in `root/` (scripts run as root),
+     `.gitmodules` or `moonraker.conf` since the published commit holds
+     the publish until a person has read it and passes `--accept NAME`;
+   - `tools/test_plugin_catalog.py`;
+   - `tools/test_plugin_repos.sh`: every catalog plugin at its pin, its
+     own tests, all of them enabled in the line's Moonraker (`--rootfs`, a
+     build of the catalog's os_line; needs bwrap: the builder container).
+
+   A failure or a hold signs and writes nothing. Then it raises the serial
+   in `klipper/plugin-catalog.json` (so the next OS build carries it too),
+   writes `<os_line>.json` and its signature and checks the signature with
+   the printer's own code. The private key is
+   `~/.config/ad5x/catalog-private.pem`.
+3. Commit the catalog change, and push `OUT_DIR`'s two files to the
+   kiln-catalog repository.
 
 ## Community plugins
 
@@ -371,13 +446,15 @@ page (the repository's issues). Any plugin can be switched off or
 removed at any time (`DISABLE_PLUGIN`, `REMOVE_PLUGIN`, or Settings >
 Plugins); a plugin with root scripts runs its `uninstall.sh` then.
 
-**Pinned.** The catalog names one commit of each community plugin.
+**Pinned.** The catalog names one commit of each plugin (community
+plugins since plugin API 1.11, Kiln's own since 1.17).
 `INSTALL_PLUGIN` installs exactly that commit and `UPDATE_PLUGIN` moves to
 the commit the catalog names, never to whatever the author pushed last
 (git submodules follow that commit too). A newer version of a community
-plugin comes with a Kiln OS update whose catalog names its new commit,
-after we looked at what changed (above all its root scripts) and tested it
-with `tools/test_plugin_repos.sh`. The plugin's folder is then a git
+plugin comes with a catalog that names its new commit (a Kiln OS update,
+or a plugin list update: "Plugin list updates"), after we looked at what
+changed (above all its root scripts) and tested it with
+`tools/test_plugin_repos.sh`. The plugin's folder is then a git
 checkout of that commit ("detached HEAD"), not a branch.
 
 A plugin installed by hand (`git clone`, then `ENABLE_PLUGIN`) isn't
@@ -502,8 +579,8 @@ below.
 
 ### Keeping a git plugin up to date
 
-Not for community plugins in the catalog: they follow the catalog's
-pinned commit ("Community plugins").
+Not for plugins installed from the catalog: they follow the catalog's
+pinned commit ("Community plugins", "Plugin list updates").
 
 Moonraker's update manager updates a git repository; it doesn't switch
 the plugin on or off (that stays `ENABLE_PLUGIN`), and it doesn't update

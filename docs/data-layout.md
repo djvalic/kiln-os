@@ -90,6 +90,7 @@ both paths name the same files.
 | `printer_data/logs/` | `klippy.log` (and dated copies, at most 5 and 50 MB), `moonraker.log`, `helixscreen.log`, `wifi.log` (+ `.1`), `network.log` (+ `.1`, main OS); see [logs.md](logs.md) | the services, `S42ad5x-wifi` or `S46ad5x-wifi-log`, `S40ad5x-network` |
 | `printer_data/gcodes/` | Uploaded print files | Moonraker |
 | `printer_data/plugin-staging/` | A plugin while `INSTALL_PLUGIN` clones it; moved into `/data/ad5x/plugins/` in one step when complete, so Moonraker (which watches `config/plugins`) never sees a half-cloned plugin. Empty between installs | `ad5x_plugins.py` |
+| `printer_data/kiln-catalog/` | A newer signed plugin list `UPDATE_PLUGIN_CATALOG` fetched (`plugin-catalog.json` and its `.sig`), used instead of the image's while its serial is higher (plugin API 1.17, docs/plugins.md "Plugin list updates"); delete the folder to go back to the image's list | `ad5x_plugins.py` |
 | `printer_data/comms/klippy.sock` | Klipper's API socket | Klipper (`S61klipper` passes the path) |
 | `printer_data/comms/log-mode` | `short` or `extended [until]`: log detail for Moonraker (`-v`) and HelixScreen | Klipper's `LOG_MODE` (`ad5x_log.py`); read by `S62moonraker`, `S70helixscreen` |
 | `printer_data/comms/run-setup-wizard` | Run the setup wizard once more at the next screen start | `SETUP_WIZARD` (`ad5x_setup.py`); HelixScreen deletes it |
@@ -129,6 +130,7 @@ both paths name the same files.
 | `plugins-root/<name>/` | Root's copy of a plugin's `root/` folder (root-owned), made when `install.sh` or `update.sh` ran; `.sha256` says which `root/` it is. Deleted after `uninstall.sh`. ([plugin-root-hooks.md](plugin-root-hooks.md)) | `S68ad5x-update-agent` | `S68ad5x-update-agent` (runs the scripts from it), `ad5x_plugins.py` (`root_installed`, whether `update.sh` must run) |
 | `plugins-root/init.d/` | Plugins' boot scripts (`S<NN><plugin>[.suffix]`), put there by their root scripts | the plugins' root scripts | `S69ad5x-plugin-boot` |
 | `plugins-root/init.d-early/` | Plugins' early boot scripts (plugin API 1.16, issue #98), run right after `/data` is mounted | the plugins' root scripts | `S06ad5x-early-hooks` |
+| `recovery-pins` | J19 pins the recovery OS holds (`PB0 high`; plugin API 1.17, issue #98) | the plugins' root scripts | the recovery OS's `S06ad5x-early-pins` |
 | `plugins-root/.off` | Skips all plugin boot scripts (create it from the recovery OS's SSH when one keeps the printer from working) | you | `S69ad5x-plugin-boot` |
 | `web/fluidd/` | Fluidd that Moonraker can update (owned by `klipper`). Delete it and reboot to go back to the image's Fluidd. | `S61ad5x-web`, Moonraker's update manager | nginx (through `/run/nginx/fluidd-root.conf`) |
 | `web/mainsail/` | Mainsail that Moonraker can update (owned by `klipper`), made the first time Mainsail is chosen (the mainsail-kiln plugin uses the same folder). Delete it and reboot to go back to the image's Mainsail. | `ad5x-webui`, `S61ad5x-web`, Moonraker's update manager | nginx (through `/run/nginx/fluidd-root.conf`) while Mainsail is chosen |

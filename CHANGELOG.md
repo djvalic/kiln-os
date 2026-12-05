@@ -11,6 +11,68 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.2.0-rc9 (2026-12-05)
+
+- **Plugin updates no longer wait for a Kiln OS update.** The printer
+  fetches the newest plugin list for your Kiln OS version from GitHub,
+  signed by Kiln OS, and only uses it when the signature checks out: with
+  **Check for updates** in Settings > Plugins, with refresh in Fluidd or
+  Mainsail, or at Moonraker's daily update check (or run
+  `UPDATE_PLUGIN_CATALOG`). A plugin with a newer tested version then
+  shows **Update available** in Settings > Plugins, gets a notice in the
+  bell (once per version, never during a print), and is listed with an
+  Update button in Fluidd's and Mainsail's update list and on the touch
+  screen's Firmware Update page. Nothing updates by itself. The list's
+  date is shown under PLUGIN LIST.
+
+- **kiln-host connects to a USB board with no `baud:` line** (issue #109).
+  Klipper uses 250000 when an `[mcu]` section gives no baud, and kiln-host
+  only knew the rates with a fixed termios code, so a board like an EBB42
+  on USB made kiln-host give way to Python klippy. kiln-host now sets any
+  rate the way Python klippy's serial library does (Linux's custom-rate
+  call). kiln-host and kiln-agent from kiln-host e29379b3 (bleeding-edge
+  44ab9cfe), which also carries plugin list updates (plugin API 1.17) and
+  the power-off marker for the power relay.
+
+- **A power relay stays on through a Kiln OS update** (issue #98). The
+  printer resets its pins when it restarts into the recovery system for
+  an update, so a relay that cuts power unless a J19 pin is held (the
+  power-relay plugin) could switch the printer off in the middle of the
+  update. The recovery system now sets the pins a plugin lists in
+  `/data/ad5x/recovery-pins` right after it starts. Plugin API 1.17. The
+  update to rc9 itself still runs in the old recovery system (it is
+  updated after the first start on rc9): keep the relay on another way
+  for that one update.
+
+- **Kiln's own plugins follow tested versions too.** Like community
+  plugins, they are now pinned to a version that was tested with your
+  Kiln OS, instead of following the newest code. A Kiln plugin you
+  installed before switches over at its next Update. Plugin API 1.17.
+
+- **Kiln Fire opens 3MF files**, including multicolour MakerWorld,
+  Bambu Studio, OrcaSlicer and PrusaSlicer projects. It shows the file's
+  plates, matches each file colour to the IFS slot with the nearest colour
+  (tap to change), and the preview shows the slot colours. Only the model
+  and its colours come from the file; Kiln Fire's own profile and each
+  slot's temperatures are used. Colours painted on with a brush print in
+  one colour for now. Plugin update (Kiln Fire 0.6.0); installed copies
+  update from Fluidd or Mainsail.
+
+- **New plugin in the catalog: Power relay** (issue #98). For a mains
+  relay such as the BTT Relay V1.2 wired to a free pin on header J19: it
+  drives the relay's input a few seconds into every start, so the relay
+  no longer cuts power during a reboot, and lets it cut mains after a
+  power-off from the touch screen, Fluidd or Mainsail. The pin (PB0 to
+  PB3) and the level are in its settings. Switch it on in HelixScreen
+  Settings > Plugins or with `INSTALL_PLUGIN NAME=power-relay` (it asks
+  for root, to drive the pin).
+
+- **A power-off from the touch screen, Fluidd or Mainsail goes ahead even
+  if the power-off marker can't be written.** If something root had left
+  at `/run/ad5x-poweroff` couldn't be written over (a folder), the update
+  agent stopped instead of powering off, and later requests got no
+  answer until a restart.
+
 ## v1.2.0-rc8 (2026-12-04)
 
 - **zMod-profile prints can keep your own slot order** (zmod-compat

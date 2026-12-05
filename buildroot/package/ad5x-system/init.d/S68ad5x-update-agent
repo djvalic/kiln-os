@@ -736,7 +736,9 @@ power_request() {
 		started_up || log "$what: start-up not finished after $POWER_GRACE s, going ahead"
 		log "$what: $ans"
 		say "$ans"
-		[ $what = shutdown ] && : > "$POWEROFF_MARK"
+		# "true", not ":": a redirect that fails on the special builtin ":"
+		# ends the shell (POSIX), and the power-off must go ahead without it
+		[ "$what" = shutdown ] && { true > "$POWEROFF_MARK"; } 2>/dev/null
 		sync
 		sleep 2
 		$cmd

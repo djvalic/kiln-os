@@ -1,0 +1,109 @@
+#!/bin/sh
+# Pins held in the recovery OS (issue #98, docs/recovery-os.md "Pins held
+# in recovery"). The X2600 resets every output on a reboot, also into the
+# recovery OS (a Kiln OS update, Boot into recovery). A plugin that keeps
+# the printer's power on through a pin (a relay that cuts power unless a
+# J19 pin is held, power-relay) writes /data/ad5x/recovery-pins, and the
+# recovery OS sets those pins right after /data is mounted (S05ad5x-data)
+# and the watchdog's feeder started (S05ad5x-watchdog: first, as in the
+# main OS, where S06ad5x-early-hooks follows it), within seconds of the
+# reset. No plugin code runs here: the file is data.
+#
+# The file: root's, a regular file (no link), not writable by group or
+# others, lines of "<pin> high|low" (# comments and blank lines
+# allowed); the pins are J19's PB0-PB3 only (free in Kiln OS, on no other
+# header). Anything else in it is refused line by line. Nothing here stops
+# the boot: it always exits 0.
+#
+# What it did goes to the console and to /run/ad5x/recovery-pins.log (rcS
+# keeps only the start and end lines in /run/ad5x-boot.log).
+#
+# Environment (tests): AD5X_PINS_FILE, AD5X_SYS (default /sys),
+# AD5X_PINS_UID (the owner the file must have, default 0), AD5X_PINS_LOG.
+set -f	# no globbing of the file's words
+PINS_FILE=${AD5X_PINS_FILE:-/data/ad5x/recovery-pins}
+SYS=${AD5X_SYS:-/sys}
+OWNER=${AD5X_PINS_UID:-0}
+ALLOWED="PB0 PB1 PB2 PB3"
+LOG=${AD5X_PINS_LOG:-/run/ad5x/recovery-pins.log}
+
+say() {
+	echo "pins: $*"
+	{ mkdir -p "${LOG%/*}" && echo "pins: $*" >> "$LOG"; } 2>/dev/null
+}
+
+# gpio_number PIN: the port's gpiochip base (labelled GPB on 6.6, GPIOB on
+# mainline) + the pin; without such a chip 32 per port from A
+gpio_number() {
+	_port=$(echo "$1" | cut -c2) _n=$(echo "$1" | cut -c3-)
+	set +f
+	for _c in "$SYS"/class/gpio/gpiochip*; do
+		[ -f "$_c/label" ] || continue
+		case "$(cat "$_c/label")" in
+		"GP$_port"|"GPIO$_port") set -f; echo $(( $(cat "$_c/base") + _n )); return 0 ;;
+		esac
+	done
+	set -f
+	case "$_port" in A) _i=0 ;; B) _i=1 ;; C) _i=2 ;; D) _i=3 ;; *) return 1 ;; esac
+	echo $(( _i * 32 + _n ))
+}
+
+# drive NUMBER high|low: export if needed, then output at that level in one
+# write (direction "high"/"low": no glitch to the other level)
+drive() {
+	_g=$SYS/class/gpio
+	[ -d "$_g/gpio$1" ] || echo "$1" > "$_g/export" 2>/dev/null
+	[ -d "$_g/gpio$1" ] || return 1
+	echo "$2" > "$_g/gpio$1/direction" 2>/dev/null
+}
+
+hold_pins() {
+	[ -e "$PINS_FILE" ] || [ -L "$PINS_FILE" ] || return 0
+	if [ -L "$PINS_FILE" ] || [ ! -f "$PINS_FILE" ]; then
+		say "$PINS_FILE is not a regular file, ignored"; return 0
+	fi
+	# ls -ln: owner uid in field 3, permissions in field 1
+	# shellcheck disable=SC2046 # the fields are wanted
+	set -- $(ls -ln "$PINS_FILE")
+	case "$1" in
+	?????w????*|????????w?*) say "$PINS_FILE is writable by others, ignored"; return 0 ;;
+	esac
+	[ "$3" = "$OWNER" ] || { say "$PINS_FILE is not root's, ignored"; return 0; }
+	if [ ! -d "$SYS/class/gpio" ]; then
+		say "no /sys/class/gpio on this kernel ($(uname -r)), pins not held"
+		return 0
+	fi
+	done=""
+	while IFS= read -r line || [ -n "$line" ]; do
+		line=${line%%#*}
+		# shellcheck disable=SC2086 # words wanted, globbing off (set -f)
+		set -- $line
+		[ $# -eq 0 ] && continue
+		pin=$1 level=$2
+		case " $ALLOWED " in
+		*" $pin "*) ;;
+		*) say "'$line' refused: the pin must be one of $ALLOWED (J19)"; continue ;;
+		esac
+		case "$level" in
+		high|low) ;;
+		*) say "'$line' refused: high or low"; continue ;;
+		esac
+		[ $# -eq 2 ] || { say "'$line' refused: <pin> high|low"; continue; }
+		case " $done " in
+		*" $pin "*) say "$pin given twice, the first kept"; continue ;;
+		esac
+		g=$(gpio_number "$pin")
+		if drive "$g" "$level"; then
+			say "$pin (gpio$g) held $level"
+			done="$done $pin"
+		else
+			say "$pin (gpio$g) could not be set"
+		fi
+	done < "$PINS_FILE"
+}
+
+case "$1" in
+start) hold_pins ;;
+stop|restart|reload) ;;
+esac
+exit 0

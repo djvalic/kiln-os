@@ -166,6 +166,7 @@
 import configparser
 import errno
 import hashlib
+import hmac
 import importlib
 import io
 import json
@@ -182,7 +183,7 @@ import tarfile
 # The plugin API this system offers (docs/plugin-api.md): major.minor.
 # Minor: additions only. Major: something plugins may use changed or went.
 # post-build.sh copies it to /usr/lib/os-release as AD5X_PLUGIN_API.
-PLUGIN_API_VERSION = "1.16"
+PLUGIN_API_VERSION = "1.17"
 
 CONFIG_DIR = "/home/klipper/printer_data/config"
 SHIPPED_DIR = "/usr/share/ad5x/plugins"
@@ -203,6 +204,21 @@ def dir_mtime(path):
     except OSError:
         return None
 CATALOG_FILE = "/usr/share/ad5x/plugin-catalog.json"
+# Catalog updates without an OS update (plugin API 1.17,
+# docs/plugins.md "Plugin list updates"): UPDATE_PLUGIN_CATALOG fetches
+# CATALOG_URL for the image catalog's os_line, with its signature
+# (<url>.sig, RSA PKCS#1 v1.5 SHA-256 by the key in CATALOG_KEY_FILE), and
+# keeps it at CATALOG_DOWNLOAD. It is used instead of the image's while
+# its os_line is the image's and its serial is higher (effective_catalog);
+# a failed or refused download changes nothing. Checked here when it is
+# fetched, not at every read: the klipper user who could swap the file
+# can install any plugin by hand anyway.
+CATALOG_DOWNLOAD = "/home/klipper/printer_data/kiln-catalog/plugin-catalog.json"
+CATALOG_KEY_FILE = "/usr/share/ad5x/catalog-key.json"
+CATALOG_URL = "https://raw.githubusercontent.com/djvalic/kiln-catalog/main/{line}.json"
+CATALOG_MAX_BYTES = 512 * 1024
+CATALOG_FETCH_TIMEOUT = 30.
+OS_LINE_RE = re.compile(r"^\d+\.\d+$")
 # Picked up by S68ad5x-update-agent (root), which restarts Moonraker
 MOONRAKER_RESTART_FILE = "/data/ad5x/kiln-update/restart-moonraker"
 GIT_TIMEOUT = 600.
@@ -562,14 +578,17 @@ def is_core_module(mod, core_dir):
     return False
 
 def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
-         roots_dir=PLUGINS_ROOT_DIR, catalog_file=CATALOG_FILE):
+         roots_dir=PLUGINS_ROOT_DIR, catalog_file=CATALOG_FILE,
+         catalog_download=None):
     """name -> info for every directory holding a plugin.cfg; user plugins
     replace shipped ones of the same name. 'root': the plugin has root
     scripts; 'root_installed': root has its copy of them (roots_dir).
     'official': shipped, or from Kiln's own repositories (catalog_file);
-    any other plugin with names kept for Kiln OS gets an 'error'."""
+    any other plugin with names kept for Kiln OS gets an 'error'.
+    'update' (plugin API 1.17): installed pinned and the catalog names
+    another commit (UPDATE_PLUGIN moves it there)."""
     found = {}
-    catalog = read_catalog(catalog_file)
+    catalog = read_catalog(catalog_file, catalog_download)
     for source, base in (("shipped", shipped_dir), ("user", user_dir)):
         try:
             names = sorted(os.listdir(base))
@@ -602,6 +621,13 @@ def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
                                                              name)),
                 # plugin API 1.11: installed pinned from the catalog
                 'pinned': source == 'user' and is_pinned(d)})
+            entry = catalog.get(name)
+            # plugin API 1.17: the checked-out commit of a git install
+            # ("" otherwise), and whether the catalog moved its pin
+            info['commit'] = head_commit(d) if source == 'user' else ''
+            info['update'] = bool(
+                info['pinned'] and entry and entry['commit'] and
+                info['commit'] not in ('', entry['commit']))
             found[name] = info
     return found
 
@@ -950,14 +976,176 @@ def env_text(names, found):
     return "AD5X_PLUGIN_PYTHON='%s'\nAD5X_MOONRAKER_COMPONENTS='%s'\n" % (
         ":".join(python), ":".join(components))
 
-def read_catalog(path):
+def catalog_meta(path):
+    """(os_line, serial) of a catalog file; (None, 0) when it can't be read
+    or has none (catalogs before plugin API 1.17 have neither)."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None, 0
+    if not isinstance(data, dict):
+        return None, 0
+    line, serial = data.get('os_line'), data.get('serial')
+    if not isinstance(line, str) or not OS_LINE_RE.match(line):
+        line = None
+    if not isinstance(serial, int) or isinstance(serial, bool) or serial < 0:
+        serial = 0
+    return line, serial
+
+def effective_catalog(image, download):
+    """The catalog file to use: download when it is for the image's
+    os_line, has a higher serial and offers plugins; else image."""
+    if not download:
+        return image
+    line, serial = catalog_meta(image)
+    dline, dserial = catalog_meta(download)
+    if line and dline == line and dserial > serial and \
+            read_catalog(download, ''):
+        return download
+    return image
+
+def catalog_info(image, download=None):
+    """printer.ad5x_plugins.catalog_info: which catalog is used (source
+    "image" or "download"), its os_line and serial, and the address
+    UPDATE_PLUGIN_CATALOG fetches."""
+    if download is None:
+        download = CATALOG_DOWNLOAD if image == CATALOG_FILE else ''
+    used = effective_catalog(image, download)
+    line, serial = catalog_meta(used)
+    image_line = catalog_meta(image)[0]
+    return {'source': 'download' if used != image else 'image',
+            'os_line': line or '', 'serial': serial,
+            'url': CATALOG_URL.format(line=image_line) if image_line else ''}
+
+# DER DigestInfo prefix of a SHA-256 hash (RFC 8017, 9.2 note 1)
+SHA256_DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")
+
+def rsa_verify(data, sig, key):
+    """RSA PKCS#1 v1.5 SHA-256 signature check (RFC 8017 RSASSA-PKCS1-v1_5
+    verify): the whole encoded block is built and compared, nothing in it
+    is parsed. key: {"n": modulus in hex, "e": exponent}."""
+    try:
+        n, e = int(key['n'], 16), int(key['e'])
+    except (KeyError, TypeError, ValueError):
+        return False
+    k = (n.bit_length() + 7) // 8
+    if n < (1 << 2047) or e < 3 or len(sig) != k:
+        return False
+    s = int.from_bytes(sig, 'big')
+    if s >= n:
+        return False
+    em = pow(s, e, n).to_bytes(k, 'big')
+    t = SHA256_DIGEST_INFO + hashlib.sha256(data).digest()
+    expected = b'\x00\x01' + b'\xff' * (k - len(t) - 3) + b'\x00' + t
+    return hmac.compare_digest(em, expected)
+
+def http_get(url, limit, timeout):
+    """The body of an https GET (file:// for tests), at most limit bytes."""
+    if not url.startswith(('https://', 'file://')):
+        raise ValueError("not an https address: %s" % (url,))
+    import urllib.request
+    req = urllib.request.Request(url, headers={'User-Agent': 'Kiln-OS'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        body = r.read(limit + 1)
+    if len(body) > limit:
+        raise ValueError("%s is larger than %d bytes" % (url, limit))
+    return body
+
+def fetch_catalog(image=CATALOG_FILE, download=CATALOG_DOWNLOAD,
+                  key_file=CATALOG_KEY_FILE, url=None,
+                  timeout=CATALOG_FETCH_TIMEOUT):
+    """UPDATE_PLUGIN_CATALOG's work (run as "ad5x_plugins.py
+    catalog-fetch"): fetch the catalog for the image's os_line and its
+    signature, check both, keep it at download when it is newer than the
+    one used now. Returns the message; ValueError/OSError when it is
+    refused or can't be fetched (nothing changed then)."""
+    line, _ = catalog_meta(image)
+    if not line:
+        raise ValueError("this system's catalog has no os_line: plugin "
+                         "list updates need Kiln OS with plugin API 1.17")
+    url = url or CATALOG_URL.format(line=line)
+    with open(key_file) as f:
+        key = json.load(f)
+    body = http_get(url, CATALOG_MAX_BYTES, timeout)
+    sig = http_get(url + ".sig", 4096, timeout)
+    if not rsa_verify(body, sig, key):
+        raise ValueError("the plugin list from %s isn't signed by Kiln OS's "
+                         "key: not used" % (url,))
+    try:
+        data = json.loads(body.decode('utf-8'))
+    except ValueError:
+        raise ValueError("the plugin list from %s isn't valid JSON" % (url,))
+    dline = data.get('os_line') if isinstance(data, dict) else None
+    serial = data.get('serial') if isinstance(data, dict) else None
+    if dline != line:
+        raise ValueError("the plugin list from %s is for Kiln OS %s, this "
+                         "is %s: not used" % (url, dline, line))
+    if not isinstance(serial, int) or isinstance(serial, bool):
+        raise ValueError("the plugin list from %s has no serial" % (url,))
+    current = catalog_meta(effective_catalog(image, download))[1]
+    if serial <= current:
+        return "plugin list up to date (%d)" % (current,)
+    folder = os.path.dirname(download)
+    os.makedirs(folder, exist_ok=True)
+    tmp = download + ".new"
+    with open(tmp, 'wb') as f:
+        f.write(body)
+        f.flush()
+        os.fsync(f.fileno())
+    with open(download + ".sig.new", 'wb') as f:
+        f.write(sig)
+    os.replace(download + ".sig.new", download + ".sig")
+    os.replace(tmp, download)
+    if effective_catalog(image, download) != download:
+        raise ValueError("the plugin list from %s offers no valid plugins: "
+                         "not used" % (url,))
+    return "plugin list updated: %d -> %d (%d plugins)" % (
+        current, serial, len(read_catalog(download, '')))
+
+def head_commit(plugin_dir):
+    """The commit a git install has checked out, read from .git (no git:
+    root reads it too, see is_pinned); '' when it can't be told."""
+    git = os.path.join(plugin_dir, '.git')
+    try:
+        head = read_regular(os.path.join(git, 'HEAD')).strip()
+    except (OSError, ValueError):
+        return ''
+    if COMMIT_RE.match(head):
+        return head
+    if not head.startswith('ref: refs/'):
+        return ''
+    ref = head[5:]
+    try:
+        value = read_regular(os.path.join(git, *ref.split('/'))).strip()
+        return value if COMMIT_RE.match(value) else ''
+    except (OSError, ValueError):
+        pass
+    try:
+        packed = read_regular(os.path.join(git, 'packed-refs'))
+        for line in packed.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1] == ref and \
+                    COMMIT_RE.match(parts[0]):
+                return parts[0]
+    except (OSError, ValueError):
+        pass
+    return ''
+
+def read_catalog(path, download=None):
     """name -> {title, description, url, requires_os, author, commit,
     community, old_urls} of the catalog's valid entries (https git URLs;
     file:// for tests; commit, when given, 40 hex digits); a missing file
     is empty. community: not from one of Kiln's own repositories.
+    download: a fetched catalog used instead of path when it is newer
+    (effective_catalog); None: CATALOG_DOWNLOAD for the image's catalog,
+    none for any other path (tests), '' none.
     old_urls: where the repository was before it moved or was renamed
     (UPDATE_PLUGIN moves a pinned install's origin from one of them to
     url); URLs that aren't https/file:// are left out."""
+    if download is None:
+        download = CATALOG_DOWNLOAD if path == CATALOG_FILE else ''
+    path = effective_catalog(path, download)
     try:
         with open(path) as f:
             data = json.load(f)
@@ -1986,6 +2174,10 @@ class AD5XPlugins:
         self.user_dir = config.get('user_dir', USER_DIR)
         self.staging_dir = config.get('staging_dir', STAGING_DIR)
         self.catalog_file = config.get('catalog_file', CATALOG_FILE)
+        # plugin API 1.17: a fetched catalog (UPDATE_PLUGIN_CATALOG)
+        self.catalog_download = config.get('catalog_download', None)
+        self.catalog_key_file = config.get('catalog_key_file',
+                                           CATALOG_KEY_FILE)
         self.restart_file = config.get('moonraker_restart_file',
                                        MOONRAKER_RESTART_FILE)
         self.ifs_mcu_dir = config.get('ifs_mcu_dir', IFS_MCU_DIR)
@@ -2002,7 +2194,7 @@ class AD5XPlugins:
             self.host_file)
         self.root_done = None
         self.root_updates = []
-        self.catalog = read_catalog(self.catalog_file)
+        self.catalog = read_catalog(self.catalog_file, self.catalog_download)
         # The last install/update/remove result survives the Klipper restart
         # that enabling a plugin makes (the screen shows it after)
         self.job_file = os.path.join(self.user_dir, '.last-job.json')
@@ -2050,13 +2242,14 @@ class AD5XPlugins:
         self._load_extras(config)
         self.printer.register_event_handler("klippy:ready",
                                             self._handle_ready)
-        for cmd in ("INSTALL_PLUGIN", "UPDATE_PLUGIN", "REMOVE_PLUGIN"):
+        for cmd in ("INSTALL_PLUGIN", "UPDATE_PLUGIN", "REMOVE_PLUGIN",
+                    "UPDATE_PLUGIN_CATALOG"):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=getattr(self, "cmd_%s_help" % cmd))
     # Startup
     def _scan(self):
         return scan(self.shipped_dir, self.user_dir, self.roots_dir,
-                    self.catalog_file)
+                    self.catalog_file, self.catalog_download)
     def _warn(self, msg):
         logging.warning("ad5x_plugins: %s", msg)
         self.warnings.append(msg)
@@ -2399,7 +2592,7 @@ class AD5XPlugins:
     # Catalog plugins: git in the background
     def _catalog_entry(self, gcmd):
         name = gcmd.get('NAME').strip().lower()
-        self.catalog = read_catalog(self.catalog_file)
+        self.catalog = read_catalog(self.catalog_file, self.catalog_download)
         if name not in self.catalog:
             raise gcmd.error("'%s' is not in the plugin catalog. Offered: %s"
                              % (name, ", ".join(sorted(self.catalog))
@@ -2767,6 +2960,31 @@ class AD5XPlugins:
                 raise gcmd.error("Can't create %s: %s" % (d, e))
         self._start_job(gcmd, name, "install",
                         ["git", "clone", "-q", entry['url'], tmp], done)
+    cmd_UPDATE_PLUGIN_CATALOG_help = ("Fetch the newest signed plugin list "
+                                      "for this Kiln OS (plugin API 1.17)")
+    def cmd_UPDATE_PLUGIN_CATALOG(self, gcmd):
+        download = self.catalog_download
+        if download is None:
+            download = CATALOG_DOWNLOAD if self.catalog_file == CATALOG_FILE \
+                else ''
+        if not download:
+            raise gcmd.error("No catalog_download set: plugin list updates "
+                             "are off")
+        argv = [sys.executable, os.path.abspath(__file__), "catalog-fetch",
+                self.catalog_file, download, self.catalog_key_file]
+        url = gcmd.get('URL', None)
+        if url is not None:
+            # tests (file://); the address is checked like the default one
+            argv.append(url)
+        def done(rc, out):
+            out = out.strip()
+            if rc != 0:
+                raise Exception(out[-300:] or "the plugin list check failed")
+            self.catalog = read_catalog(self.catalog_file,
+                                        self.catalog_download)
+            self.found = self._scan()
+            return out
+        self._start_job(gcmd, "catalog", "check", argv, done)
     cmd_UPDATE_PLUGIN_help = ("Update an installed plugin (git pull, or the "
                               "catalog's pinned commit): NAME=")
     def cmd_UPDATE_PLUGIN(self, gcmd):
@@ -2779,10 +2997,17 @@ class AD5XPlugins:
         if on:
             self._check_idle(gcmd)
         # Installed pinned from the catalog (plugin API 1.11): fetch, then
-        # the catalog's commit. A clone made by hand isn't pinned.
-        self.catalog = read_catalog(self.catalog_file)
+        # the catalog's commit. A clone made by hand isn't pinned. Kiln's
+        # own plugins (plugin API 1.17: pinned in the catalog too) get
+        # pinned here when they come from the catalog's repository, so an
+        # install made before they were pinned follows the catalog after
+        # its next update.
+        self.catalog = read_catalog(self.catalog_file, self.catalog_download)
         entry = self.catalog.get(name)
-        commit = entry['commit'] if entry and is_pinned(d) else ''
+        pin_now = bool(entry and entry['commit'] and not is_pinned(d)
+                       and not entry['community'])
+        commit = entry['commit'] if entry and (is_pinned(d) or pin_now) \
+            else ''
         if commit:
             rc, origin = run_git(["git", "-C", d, "config", "--get",
                                   "remote.origin.url"])
@@ -2868,11 +3093,14 @@ class AD5XPlugins:
                 return self._restart_after(self.found.get(name), msg)
             return msg
         if commit:
+            def pinned():
+                if pin_now:
+                    run_git(["git", "-C", d, "config", PIN_GIT_KEY, "true"])
+                return done(0, "")
             def fetched(rc, out):
                 if rc != 0:
                     raise Exception("git fetch failed: %s" % (out[-300:],))
-                return self._pin(d, commit, lambda: done(0, ""), name,
-                                 "update")
+                return self._pin(d, commit, pinned, name, "update")
             self._start_job(gcmd, name, "update",
                             ["git", "-C", d, "fetch", "-q",
                              "--no-recurse-submodules", "origin"], fetched)
@@ -3154,13 +3382,17 @@ class AD5XPlugins:
                                            'version', 'author', 'url',
                                            'requires_os', 'compatible',
                                            'owns_ifs', 'root',
-                                           'root_installed', 'pinned')},
+                                           'root_installed', 'pinned',
+                                           'update', 'commit')},
                         # plugin API 1.11: not Kiln OS's own (installed
                         # by hand, or a community catalog entry)
                         community=not is_official(n, i['source'],
                                                   self.catalog))
                 for n, i in self.found.items()},
             'ifs_owner': self.ifs_owner,
+            # plugin API 1.17: which catalog is used and its serial
+            'catalog_info': catalog_info(self.catalog_file,
+                                         self.catalog_download),
             'catalog': {
                 n: dict({k: v for k, v in e.items() if k != 'old_urls'},
                         compatible=api_compatible(e['requires_os']),
@@ -3197,8 +3429,9 @@ def main(argv):
            ad5x_plugins.py host-wait PID SOCKET TIMEOUT
            ad5x_plugins.py host-fallback REASON PLUGINS_CFG [KLIPPY_DIR]"""
     modes = ("moonraker", "env", "klipper", "ifs-mcu", "host", "host-wait",
-             "host-fallback")
-    nargs = {"host-wait": (5, 5), "host-fallback": (4, 5), "host": (2, 4)}
+             "host-fallback", "catalog-fetch")
+    nargs = {"host-wait": (5, 5), "host-fallback": (4, 5), "host": (2, 4),
+             "catalog-fetch": (2, 6)}
     lo, hi = nargs.get(argv[1] if len(argv) > 1 else "", (2, 4))
     if len(argv) < 2 or argv[1] not in modes or not lo <= len(argv) <= hi \
             or (argv[1] == "host-wait" and not (
@@ -3208,8 +3441,19 @@ def main(argv):
                          "[PLUGINS_CFG] | ifs-mcu [PLUGINS_CFG] | host "
                          "[PLUGINS_CFG [KLIPPY_DIR]] | host-wait PID SOCKET "
                          "TIMEOUT | host-fallback REASON PLUGINS_CFG "
-                         "[KLIPPY_DIR]\n")
+                         "[KLIPPY_DIR] | catalog-fetch [IMAGE [DOWNLOAD "
+                         "[KEY [URL]]]]\n")
         return 2
+    if argv[1] == "catalog-fetch":
+        # UPDATE_PLUGIN_CATALOG's background step (klippy and kiln-host)
+        args = dict(zip(("image", "download", "key_file", "url"),
+                        argv[2:]))
+        try:
+            sys.stdout.write(fetch_catalog(**args) + "\n")
+        except (OSError, ValueError) as e:
+            sys.stdout.write("%s\n" % (e,))
+            return 1
+        return 0
     if argv[1] == "host-wait":
         rc, why = host_wait(int(argv[2]), argv[3], int(argv[4]))
         if why:

@@ -67,6 +67,8 @@ define KLIPPER_INSTALL_TARGET_CMDS
 	# Plugins in their own repositories this release offers (INSTALL_PLUGIN)
 	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/plugin-catalog.json \
 		$(TARGET_DIR)/usr/share/ad5x/plugin-catalog.json
+	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/catalog-key.json \
+		$(TARGET_DIR)/usr/share/ad5x/catalog-key.json
 	# First-boot templates, copied to printer_data/config once
 	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/printer.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/defaults/printer.cfg

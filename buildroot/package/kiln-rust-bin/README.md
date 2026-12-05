@@ -15,9 +15,9 @@ again, so those are a little smaller.
 
 | Installed as | Public source | Built with | sha256 | Size |
 |---|---|---|---|---|
-| `/usr/bin/kiln-host` | https://github.com/djvalic/kiln-host (Kiln OS bleeding-edge `0a16aac4`), crate `rust/kiln-host` | `rust/build.sh rust/kiln-host <buildroot host dir>` (release profile, no features: no test harness) | `bc7f8661c8a94dc8f8a8e1fd8d1d88f978db94add0e3664b3b934d0c7c9b30ba` | 5,574,012 bytes |
+| `/usr/bin/kiln-host` | https://github.com/djvalic/kiln-host (Kiln OS bleeding-edge `44ab9cfe`), crate `rust/kiln-host` | `rust/build.sh rust/kiln-host <buildroot host dir>` (release profile, no features: no test harness) | `33904f187e9ec4c1e034d1abaa09a3998f20f577ac1db8c2e771df8f7ee36ca5` | 5,639,548 bytes |
 | `/usr/bin/kiln-metadata` | https://github.com/djvalic/kiln-metadata (kiln-metadata `770281b`) | `tools/build-mips.sh <buildroot host dir>` (release profile) | `980fd58473b6ff2494957579ae3fe5841460b2d4f07ec325a17f95f2d5e0a166` | 657,712 bytes |
-| `/usr/bin/kiln-agent` | https://github.com/djvalic/kiln-host (Kiln OS bleeding-edge `0a16aac4`, which has be-13-agent `9f7b90c1`), crate `rust/kiln-agent` | `rust/build.sh rust/kiln-agent <buildroot host dir>` (release profile, opt-level "s" for the crate) | `dc94e7cd8c8f02c4065b5fd58b3de8c7e1b5f057a3b016830c08a0006c20aef3` | 264,368 bytes |
+| `/usr/bin/kiln-agent` | https://github.com/djvalic/kiln-host (Kiln OS bleeding-edge `44ab9cfe`, which has be-13-agent `9f7b90c1`), crate `rust/kiln-agent` | `rust/build.sh rust/kiln-agent <buildroot host dir>` (release profile, opt-level "s" for the crate) | `7a8b116b6232c65c0031433fcc948bb012fcbf5b9f0f921b5319c162e4514330` | 264,368 bytes |
 
 All three: Rust nightly-2026-11-26, own target spec `mipsel-kiln-linux-gnu`
 with `-Zbuild-std`, stripped. `readelf -A`: ISA MIPS32r5, hard float with
@@ -54,7 +54,7 @@ that the switch is on but the binary is missing).
 
 | Package | Source, pinned in its .mk and .hash | Builds |
 |---|---|---|
-| `kiln-host` | git `https://github.com/djvalic/kiln-host.git` commit `c216ec18` (the export of bleeding-edge `0a16aac4`), workspace `rust/` | `cargo build -p kiln-host` with `rust/targets/mipsel-kiln-linux-gnu.json` |
+| `kiln-host` | git `https://github.com/djvalic/kiln-host.git` commit `e29379b3` (the export of bleeding-edge `44ab9cfe`), workspace `rust/` | `cargo build -p kiln-host` with `rust/targets/mipsel-kiln-linux-gnu.json` |
 | `kiln-agent` | the same commit as kiln-host | `cargo build -p kiln-agent` with `rust/targets/mipsel-kiln-linux-gnu.json` |
 | `kiln-metadata` | git `https://github.com/djvalic/kiln-metadata.git` commit `770281b0` | `cargo build -p kiln-metadata` with `targets/mipsel-kiln-linux-gnu.json` |
 

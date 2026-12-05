@@ -947,6 +947,32 @@ HelixScreen's GitHub releases and replaces its install folder): Kiln OS
 starts the screen with `HELIX_DISABLE_AUTO_UPDATES=1`, so the row only
 said "Managed by your firmware". The screen is updated with Kiln OS.
 
+## Plugin list updates on the screen (implemented: HelixScreen patch 0118)
+
+Plugin API 1.17 (docs/plugins.md "Plugin list updates"): the plugin list
+can be updated without a Kiln OS update, and every catalog plugin is
+pinned. Settings > Plugins shows it:
+
+- an "Update available" pill on an installed plugin whose pin moved
+  (`available.<name>.update`); its Update button moves it as before;
+- a PLUGIN LIST group at the bottom: "Plugin list from 2026-12-05 (comes
+  with Kiln OS)" or "(updated)" (`catalog_info` `serial` and `source`)
+  and a Check for updates button (`UPDATE_PLUGIN_CATALOG`); hidden on a
+  Kiln OS without `catalog_info`;
+- "Checking for plugin updates..." in the job line while it runs, then
+  Klipper's result ("plugin list updated: ...", "up to date", or why the
+  list was refused);
+- a bell notice ("Plugin update available", its action opens Settings >
+  Plugins) for each new tested version: from the connection on the screen
+  watches `printer.ad5x_plugins`; `kiln/plugin_updates_told` in its config
+  keeps the `name@commit` pairs already told, so a version is told once
+  and a later one again. During a print it waits for `print_stats.state`
+  to change.
+
+The Firmware Update page lists the plugins' own entries from Kiln OS's
+Moonraker component (`configured_type` `kiln_plugin`) as any other entry:
+an update when the versions differ.
+
 ## Tips and problems behind Advanced settings (implemented: HelixScreen patch 0109)
 
 With Settings > Advanced settings off (patch 0107), on-screen texts that

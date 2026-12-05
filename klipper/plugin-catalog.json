@@ -1,11 +1,14 @@
 {
-  "comment": "Plugins in their own repositories that this release offers (INSTALL_PLUGIN, HelixScreen Settings > Plugins) and is tested with (tools/test_plugin_repos.sh). components: Moonraker components that must load (test only). Community plugins (not Kiln's own repositories): commit (pinned, 40 hex) and author required (tools/test_plugin_catalog.py, docs/plugins.md).",
+  "comment": "Plugins in their own repositories that this release offers (INSTALL_PLUGIN, HelixScreen Settings > Plugins) and is tested with (tools/test_plugin_repos.sh). components: Moonraker components that must load (test only). commit: every plugin is pinned (40 hex; plugin API 1.17 for Kiln's own); community plugins (not Kiln's own repositories) also need author (tools/test_plugin_catalog.py, docs/plugins.md). os_line and serial: printers fetch a newer signed copy for their os_line without an OS update (UPDATE_PLUGIN_CATALOG, tools/catalog_publish.py, docs/plugins.md \"Plugin list updates\").",
+  "os_line": "1.2",
+  "serial": 2026120500,
   "plugins": [
     {
       "name": "notify",
       "title": "Notifications",
       "description": "Print notifications with a camera photo: Telegram, Discord, ntfy, e-mail and 100+ more (set up with NOTIFY_SETUP)",
       "url": "https://github.com/djvalic/kiln-notify.git",
+      "commit": "b34e3689c52b33bfa69edf33beff6ea3e126f4da",
       "requires_os": "1.3",
       "components": ["kiln_notify"]
     },
@@ -14,6 +17,7 @@
       "title": "Timelapse",
       "description": "Timelapse videos of your prints from the camera (Fluidd's Timelapse tab)",
       "url": "https://github.com/djvalic/kiln-timelapse.git",
+      "commit": "78cd0e962dd11eb95cb69250b69d8c66a79b7fbe",
       "requires_os": "1.3",
       "components": ["timelapse"]
     },
@@ -22,6 +26,7 @@
       "title": "Spoolman",
       "description": "A Spoolman spool per IFS slot: the loaded slot's spool is the active one (needs a Spoolman server: Spool inventory below, or Spoolman on another computer)",
       "url": "https://github.com/djvalic/kiln-spoolman.git",
+      "commit": "7ca4caabdd9a4405dcf31b450dd55eadf4408e94",
       "requires_os": "1.3",
       "components": ["spoolman_slots"]
     },
@@ -30,6 +35,7 @@
       "title": "Spool inventory",
       "description": "Spools on the printer itself: microspool, a small Spoolman-compatible server with a web page on port 7912 (with the IFS, also install Spoolman)",
       "url": "https://github.com/djvalic/kiln-microspool.git",
+      "commit": "06264fdf8305c311c832d88f1a5e82510ed3725b",
       "requires_os": "1.4",
       "components": ["microspool"]
     },
@@ -38,6 +44,7 @@
       "title": "Macro pack",
       "description": "Everyday printer macros for Fluidd and Mainsail (light, preheat, park, purge, IFS, calibration, camera snapshots), grouped and coloured in their macro panels",
       "url": "https://github.com/djvalic/kiln-macro-pack.git",
+      "commit": "2f855fcb4bf076401ac5a374dcee7e98bf1605cf",
       "requires_os": "1.12",
       "components": ["kiln_macro_pack"]
     },
@@ -46,14 +53,16 @@
       "title": "Sequences",
       "description": "See and edit the print start, colour change and print end as blocks, with time estimates and the IFS slots, per file or as the default; Kiln's own sequences run until you switch yours on (editing needs plugin API 1.13)",
       "url": "https://github.com/djvalic/kiln-sequences.git",
+      "commit": "778d4d91d1442a3cf04dfdc182d0fb2b7f41915d",
       "requires_os": "1.12",
       "components": ["kiln_sequences"]
     },
     {
       "name": "webslicer",
       "title": "Kiln Fire (slice from your phone)",
-      "description": "Slice and print from your phone or any browser, no slicer to install: pick an STL and an IFS slot, slicing runs in the browser (Kiri:Moto) with settings for your nozzle size; a Tune page, and Kiln Fire Full with every setting and multicolour. Page on port 8484; runs a root script for its nginx server",
+      "description": "Slice and print from your phone or any browser, no slicer to install: pick an STL or a 3MF (MakerWorld, Bambu Studio, OrcaSlicer, PrusaSlicer; multicolour plates map each file colour to an IFS slot) and the slots, slicing runs in the browser (Kiri:Moto) with settings for your nozzle size; a Tune page, and Kiln Fire Full with every setting and multicolour. Page on port 8484; runs a root script for its nginx server",
       "url": "https://github.com/djvalic/kiln-webslicer.git",
+      "commit": "4e78dd44cd29124eb6f55fa418cf249e6cabfc2a",
       "requires_os": "1.6",
       "components": ["webslicer"]
     },
@@ -62,6 +71,7 @@
       "title": "Kiln Edge (filament tuning)",
       "description": "Tune a new filament step by step: short test prints for the first layer (Z offset), pressure advance, flow, temperature, retraction and max volumetric speed, quick or full, with pictures of what to look for. Results are kept per filament; the pressure advance is set whenever that filament loads, and HelixScreen and Kiln Fire get the values. Page in Mainsail's menu; runs a root script to take its menu entry out when switched off",
       "url": "https://github.com/djvalic/kiln-edge.git",
+      "commit": "67b2c7c6b830bf62708816a38137233d2f61176d",
       "requires_os": "1.14",
       "components": ["kiln_edge"]
     },
@@ -70,8 +80,18 @@
       "title": "Tailscale (remote access)",
       "description": "Fluidd and Moonraker from anywhere through your own Tailscale tailnet, no ports opened on your router (needs Extended memory on a 512 MiB printer)",
       "url": "https://github.com/djvalic/kiln-tailscale.git",
+      "commit": "34a88a12ef9cd8cf0bff9c56f5221aa2876781ad",
       "requires_os": "1.8",
       "components": ["tailscale"]
+    },
+    {
+      "name": "power-relay",
+      "title": "Power relay (mains relay on J19)",
+      "description": "Keeps a mains power relay (for example BTT Relay V1.2) on through a reboot: drives its input from a free pin on header J19 a few seconds into every start, and lets the relay cut mains after a power-off from the touch screen, Fluidd or Mainsail. Pin and level in its settings; runs root scripts to drive the pin",
+      "url": "https://github.com/djvalic/kiln-power-relay.git",
+      "commit": "1f200cd436a593e0cdf715d8b5bb80713e178705",
+      "requires_os": "1.16",
+      "components": []
     },
     {
       "name": "happy-hare",
