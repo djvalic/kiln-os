@@ -11,6 +11,56 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.2.1 (2026-12-06)
+
+- **Fluidd 1.38.1** (from 1.38.0): Fluidd's sandboxed code now runs in
+  an isolated frame (a security fix), Klipper can be restarted from Fluidd
+  when it isn't ready, and the G-code preview can colour by temperature.
+- **Moonraker v0.11.0-11** (from v0.11.0-4): Spoolman tracks the filament
+  position correctly, PrusaSlicer files show the right object height and
+  filament weights, and file metadata values are checked before use.
+  Kiln's 13 Moonraker patches apply unchanged.
+
+- **A print ending near the top of the Z travel could leave the heaters
+  on.** With a positive Z offset (or a bed mesh that is higher there), a
+  print that ended at Z 210 or higher asked the end park for a move past
+  the bottom switch. Klipper refused it ("Move out of range") and
+  `PRINT_END` stopped before it switched the nozzle and bed heaters off. The park now counts the Z offset and the bed mesh, never
+  moves the bed up, and `PRINT_END` switches the heaters and the part fan
+  off before it parks. A cancel was not affected.
+- **zMod's `END_PRINT` with the IFS unload could leave the nozzle hot**
+  (zmod-compat 1.4.1). With `unload_filament: 1` the lane is unloaded
+  before `PRINT_END`, and an unload that failed stopped `END_PRINT` there,
+  so `PRINT_END` never switched the heaters off. In a print file Klipper's
+  error handler still turned the heaters off, but not the part fan, and
+  `END_PRINT` sent from the console or a macro left the nozzle and bed
+  hot. The bed now goes off before the unload (only the nozzle needs heat
+  for it), and a failed unload switches the heaters and the part fan off
+  with the console line "END_PRINT: the IFS unload failed, PRINT_END did
+  not run". The head stays where the unload stopped.
+- **A warning when Kiln's saved settings are read from another file**
+  (Discord report). Kiln keeps its saved values (Z offset, the bed centre
+  the auto and stock Z checks compare with, Z mode, IFS state and more) in
+  `variables.cfg`. A config that points `[save_variables]` at another file,
+  such as Happy Hare's `mmu_vars.cfg`, moves all of them there, and Kiln
+  then seems to forget them: auto said there was no full bed mesh although
+  there was one. Klipper start now warns about it (Fluidd's and Mainsail's
+  Klipper warnings and the console), names the file and the config that set
+  it, and says what to do: run a full `BED_MESH_CALIBRATE` once and check
+  the Z offset and `KILN_Z_MODE`, or point `[save_variables]` back to
+  `variables.cfg`. Klipper still starts.
+- **Clearer message when no bed centre is saved** (Discord report). When
+  the default bed mesh exists but no bed centre was saved with it, `auto`
+  now says exactly that ("no bed centre is saved with the default bed mesh,
+  meshing the print area instead. A full BED_MESH_CALIBRATE (the whole bed)
+  saves one") instead of "no full bed mesh yet". Without a default mesh it
+  says no full bed mesh is saved yet. `stock`'s error says the same.
+- **Every print start says which Z offset it uses** (Discord report). After
+  the "Z before print:" line, one console line gives the offset: "Z offset
+  for this print: 0.120 mm (saved 0.100 + centre +0.020)", or "(saved
+  0.100)" when no centre drift is added. In every Z mode and in the factory
+  print start.
+
 ## v1.2.0 (2026-12-05)
 
 The v1.2 line, tested as v1.2.0-rc1 to rc9. Coming from v1.1.x, the main
