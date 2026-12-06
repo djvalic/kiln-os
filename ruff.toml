@@ -1,0 +1,97 @@
+# Ruff: lint and format settings for Kiln OS's own Python
+# (docs/code-standards.md). Checks only: nothing here has been applied to
+# the existing files, and `ruff format` is not run on the tree. The
+# findings that exist today are recorded in tools/lint-baseline.json;
+# tools/lint_baseline.py fails only on new ones.
+#
+#   ruff check .                      everything, with today's findings
+#   python3 tools/lint_baseline.py    only what is new against the baseline
+#
+# Every tracked .py file in this repository is Kiln's own: upstream code
+# (Klipper, Moonraker, HelixScreen, Buildroot, the kernels, U-Boot) is
+# carried as patch files, which ruff does not read. The excludes below are
+# the trees the build fetches or makes (also git-ignored).
+
+# Lowest Python that runs this code: the builder's Debian trixie Python
+# 3.13 runs the tools and imports klipper/extras in the tests. The printer
+# has Buildroot 2026.02.3's CPython 3.14 (python3.mk: 3.14.5).
+target-version = "py313"
+
+# Klipper's own limit (scripts/check_whitespace.py: "Line longer than 80
+# characters" for .py, .c, .h), which klipper/extras follows. The rest of
+# the tree keeps to it too: 98 % of lines in tools/ are within 80.
+line-length = 80
+
+extend-exclude = [
+    "buildroot/src",
+    "buildroot/dl",
+    "buildroot/output*",
+    "dist",
+]
+
+[per-file-target-version]
+# Runs inside the qemu sandbox on the stock firmware's Python 3.8.
+"tools/qemu/lan_print.py" = "py38"
+
+[lint]
+# Ruff's default (E4, E7, E9, F) plus a few groups chosen for bugs, not
+# looks. Why each one is here:
+#   F        pyflakes: undefined names, unused imports and variables
+#   E4,E7,E9 the default pycodestyle errors (imports, statements, syntax)
+#   E501     line length (80, above)
+#   W        trailing whitespace, missing final newline, invalid escapes
+#   B        bugbear: loop-variable closures, mutable defaults, and so on
+#   S110     try/except/pass: hides errors
+#   S112     try/except/continue: hides errors
+#   SIM115   open() without `with`: a file handle left to the GC
+#   PLE      pylint errors
+#   PLW      pylint warnings (subprocess.run without check=, and so on)
+#   RUF006   asyncio task created and dropped (may be garbage collected)
+#   RUF100   a `# noqa` that no longer suppresses anything
+select = [
+    "F", "E4", "E7", "E9", "E501", "W",
+    "B", "S110", "S112", "SIM115", "PLE", "PLW",
+    "RUF006", "RUF100",
+]
+# Not selected, on purpose:
+#   UP (pyupgrade): UP031 would rewrite Klipper's "%" formatting (1,479
+#     places) and UP006/UP045 Moonraker's typing style; no bug value.
+#   I (isort): Klipper writes `import logging, os` on one line.
+#   BLE001: `except Exception:` with a log line is the normal pattern in
+#     klippy and Moonraker modules; S110/S112 catch the silent ones.
+#   PLR, PLC: size and complexity counts; review, not a gate.
+ignore = [
+    "E741",     # ambiguous name `l`: naming nit, no bug value
+    "B905",     # zip() without strict=: never used here, lengths match
+    "PLW0603",  # `global`: the tools use module state on purpose
+    "PLW2901",  # loop variable reassigned: common, deliberate idiom
+]
+
+[lint.per-file-ignores]
+# Klipper-side modules follow Klipper's own conventions (CONTRIBUTING.md:
+# "follow the ... format of that existing code"): imports on one line,
+# `raise config.error(...)` inside except without `from`.
+"klipper/**/*.py" = ["E401", "B904"]
+"tools/plugin-template/extras/*.py" = ["E401", "B904"]
+
+[format]
+# Written down, not applied (no mass reformat without the owner's go; one
+# tool, one folder, one commit, with .git-blame-ignore-revs). Today every
+# .py file would change (docs/code-standards-baseline.md).
+#
+# Never for Klipper- and Moonraker-side modules: they follow their
+# upstream's layout (Klipper: no blank line between methods, `1.` floats,
+# continuation lines aligned under the open bracket), which `ruff format`
+# rewrites. Markdown: ruff would reformat Python examples inside docs.
+exclude = [
+    "klipper/**",
+    "moonraker/**",
+    "tools/plugin-template/extras/**",
+    "tools/plugin-template/moonraker/**",
+    "*.md",
+]
+# `preserve`: the code mixes quotes, so the formatter must not flip them.
+quote-style = "preserve"
+indent-style = "space"
+line-ending = "lf"
+docstring-code-format = false

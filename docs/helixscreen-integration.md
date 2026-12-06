@@ -4,7 +4,7 @@ What HelixScreen (touch UI, github.com/prestonbrown/helixscreen) needs from
 Klipper/Moonraker to run on an AD5X with an IFS, and how we close the gap.
 Section 0 is what is implemented (option (a2) below); sections 1-4 are the
 research it is based on, describing our stack before the change. Kiln OS
-now runs HelixScreen v1.2.0-alpha.1 with its patches on every printer; the
+now runs HelixScreen v1.2.0-alpha.5 with its patches on every printer; the
 sections below keep the state of the day they were written.
 
 Sources (read 2026-10-15):
@@ -23,17 +23,35 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 
 ## Our patches
 
-`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.1: 103
-files, `0001` to `0111`, `0113` and `0114` (the missing numbers were dropped because
-upstream has them, or with the move to 1.2: 0061, the Z offset arrows, whose
-buttons 1.2 names for what moves (0114 makes them follow the nozzle by
-default again, issue #108), and 0073, a test fix 1.2 has; 0112 is
-on the v1.2 line only; 0113 and 0114 have the same numbers there). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
+`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.5: 105
+files, `0001` to `0115` (the missing numbers were dropped because upstream
+has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
+1.2 names for what moves (0114 makes them follow the nozzle by default
+again, issue #108), and 0073, a test fix 1.2 has). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
 `0019` with what each does: among them the AD5X setup steps (0001, 0002,
 0003, 0006 time zone), the IFS port sensors (0004), Settings > Plugins
 (0005, `docs/plugins.md`) and the speaker with Settings > Sound > Printer
 Sounds (0007, `docs/sound.md`). The later ones are listed in
 `docs/deviations-from-stock.md` (row "HelixScreen source").
+
+The move to v1.2.0-alpha.5 (2026-12-02) dropped none. Reworked for
+upstream's changes: 0023 (Hardware Health now keeps a hardware inventory:
+a new LED is recorded as acknowledged, so it is never announced as new),
+0040 (presets lost their expected-hardware list), 0066 ("IFS not detected"
+for a missing IFS in the inventory), 0076/0077 (after an IFS firmware
+switch the IFS objects' notices are left out of the inventory notice),
+0067 (upstream also drops steps passed over), 0109 (the new Settings badge
+for updates waits for Advanced settings like the banner), 0112 (upstream's
+kernel link events count as a reason to read nmcli), and 0108 (it now also
+keeps Kiln's rows and the AD5X hub rows out of HelixScreen's new web Settings
+tab, and the log level row, which follows Klipper's log mode). 0108's
+`bind_options` on `setting_dropdown_row` is upstream's now. Polish (new
+upstream) stays off the picker; `translations/pl.yml` carries only the
+IFS and nozzle-hit strings the tests ask for every catalog.
+HelixScreen's new Automatic Updates setting (Install overnight) needs no
+patch: `HELIX_DISABLE_AUTO_UPDATES=1` (S70helixscreen) makes updates
+firmware-managed, which hides both Automatic Updates rows and never starts
+the overnight installer.
 
 ## 0. Implemented (2026-10-15)
 
@@ -487,12 +505,29 @@ fans: part `fan_generic fanM106`, aux `fan_generic chamber_fan`, board
 preset seeded `fans/aux` with the missing chamber fan (config.cpp seeds
 empty role keys), the missing fan cleared it again, and a one-step "Printer
 Setup: Fans" wizard opened (the part fan is `fan_generic fanM106` now,
-as stock, `klipper/ad5x.cfg`). The wizard has no field for aux. Fix: set
-`printers.<id>.fans.aux` to an existing fan (`fan_generic pcb_fan`) in
-`/data/ad5x/helixscreen/config/settings.json` with HelixScreen stopped;
-the preset then leaves it alone. A cleaner fix for new installs: a
-HelixScreen preset for this firmware, or seeding settings.json at first
-boot.
+as stock, `klipper/ad5x.cfg`). The wizard has no field for aux. Fixed
+by patch 0018: the preset's aux is empty, and HelixScreen 1.2 never seeds
+a stored empty role again (upstream #2040). (The old hand fix, setting
+`printers.<id>.fans.aux` to `fan_generic pcb_fan` in `settings.json`, is
+no longer needed; a printer that has it keeps it.)
+
+### The aux fan (aux-fan plugin, patch 0115)
+
+The aux-fan plugin (`docs/plugins.md`) defines `[fan_generic chamber_fan]`
+on the mainboard's PLA_FAN header (`PB7`), where the AD5M Pro has its side
+fan. Patch 0115, for a printer with the `ad5x` preset: at every discovery
+(`FanRoleConfig::from_config`, before the hardware check) an empty
+`fans/aux` is set to `fan_generic chamber_fan` while Klipper reports it,
+and a `fans/aux` naming it is emptied when Klipper no longer does (plugin
+switched off; an empty fan list changes nothing). Any other aux fan is the
+owner's and is kept. So the Fans wizard never opens for it, the hardware
+check counts it as in use (no "new fan" notice) and doesn't list it as
+missing after the plugin is switched off. The fan row's aux slot
+(`resolve_aux_fan`, which otherwise takes the first commandable fan that
+isn't the part or hotend fan: the board fan, `fan_generic pcb_fan`) shows
+`chamber_fan` while it is the aux role and present. The screen's fan
+controls send `SET_FAN_SPEED FAN=chamber_fan` themselves; the `M106 P2`
+routing in `klipper/ad5x.cfg` is for sliced G-code.
 
 ## Setup wizard (HelixScreen patches, 2026-10-16)
 
@@ -790,13 +825,13 @@ by itself when none of its rows shows.
 
 | Page | Hidden while off |
 |---|---|
-| Settings | Touch & Input, Purge Box, Updates, Plugins (HelixScreen's own, under HELIXSCREEN; Kiln's Plugins under PRINTER stays) |
+| Settings | Touch & Input, Purge Box, Plugins (HelixScreen's own, under HELIXSCREEN; Kiln's Plugins under PRINTER stays); HelixScreen's own Updates row is gone on Kiln OS (patch 0116) |
 | Printer | the model row, Manage Printers (header button); name and image stay |
 | Printing | Machine Limits, Retraction Settings, Multi-Filament System Management, Z Offset by Material, Allow cold load/unload, Number slots from 0, Apply start options to prints from other apps, Macro Buttons |
 | Devices | Sensors, IFS firmware, Power Devices |
 | Safety & Alerts | Cancel Escalation and Escalation Timeout, Confirm before running macros, the nozzle-hit guard's Sensitivity (the guard's switch stays) |
 | Connection | Printers, Host, API Key, Screen Sharing (Network Settings stays) |
-| System | Performance, Storage, Firmware Update, Share Usage Data and View Telemetry Data, Log Level and Log detail, Reset root password, Boot into recovery, Return to Flashforge firmware, Extended memory (with its notes) |
+| System | Performance, Storage, Share Usage Data and View Telemetry Data, Log Level and Log detail, Reset root password, Boot into recovery, Return to Flashforge firmware, Extended memory (with its notes) |
 | Help & About | Upload Debug Bundle, Discord Community, Getting Started, User Guide |
 
 Confirm shutdown and reboot (Safety & Alerts) stays hidden from C++ as
@@ -887,6 +922,57 @@ and greying it, the rollback, the plugin row greyed, and the one-line
 list. `tests/unit/test_settings_advanced.cpp` lists the container among
 the advanced rows.
 
+## Kiln OS updates on the screen (implemented: HelixScreen patches 0116, 0117)
+
+Settings > System > Firmware Update is HelixScreen's page for Moonraker's
+update manager: every entry (Kiln OS, Fluidd, Mainsail, the plugins that
+add one) with its version and an Update button. Kiln OS's entry is the
+`kiln_os` component's "Kiln OS" (`configured_type` `kiln_os`). With
+patch 0117 the page:
+
+- offers a Kiln OS update only when the entry's `has_update` is true (the
+  component compares versions with `version_key`: pre-releases, test
+  builds, the update channel); a plain compare of the version strings
+  would offer an older release;
+- asks "Update Kiln OS from X to Y?" with "The printer restarts into its
+  recovery system to install the update, then starts again (3 to 6
+  minutes)." and "Do not turn the printer off until the update
+  finishes." (in place of "Klipper or Moonraker may restart");
+- leaves out the note "Installing FlashForge firmware from this screen is
+  not available yet": Kiln OS updates the boards' firmware itself;
+- shows without Advanced settings (the row was hidden by patch 0107).
+
+Patch 0116 hides Settings > Updates, HelixScreen's own updater (it checks
+HelixScreen's GitHub releases and replaces its install folder): Kiln OS
+starts the screen with `HELIX_DISABLE_AUTO_UPDATES=1`, so the row only
+said "Managed by your firmware". The screen is updated with Kiln OS.
+
+## Plugin list updates on the screen (implemented: HelixScreen patch 0118)
+
+Plugin API 1.17 (docs/plugins.md "Plugin list updates"): the plugin list
+can be updated without a Kiln OS update, and every catalog plugin is
+pinned. Settings > Plugins shows it:
+
+- an "Update available" pill on an installed plugin whose pin moved
+  (`available.<name>.update`); its Update button moves it as before;
+- a PLUGIN LIST group at the bottom: "Plugin list from 2026-12-05 (comes
+  with Kiln OS)" or "(updated)" (`catalog_info` `serial` and `source`)
+  and a Check for updates button (`UPDATE_PLUGIN_CATALOG`); hidden on a
+  Kiln OS without `catalog_info`;
+- "Checking for plugin updates..." in the job line while it runs, then
+  Klipper's result ("plugin list updated: ...", "up to date", or why the
+  list was refused);
+- a bell notice ("Plugin update available", its action opens Settings >
+  Plugins) for each new tested version: from the connection on the screen
+  watches `printer.ad5x_plugins`; `kiln/plugin_updates_told` in its config
+  keeps the `name@commit` pairs already told, so a version is told once
+  and a later one again. During a print it waits for `print_stats.state`
+  to change.
+
+The Firmware Update page lists the plugins' own entries from Kiln OS's
+Moonraker component (`configured_type` `kiln_plugin`) as any other entry:
+an update when the versions differ.
+
 ## Tips and problems behind Advanced settings (implemented: HelixScreen patch 0109)
 
 With Settings > Advanced settings off (patch 0107), on-screen texts that
@@ -971,3 +1057,35 @@ now passes `--rescan no` and reads NetworkManager's last scan; the scan on
 the Wi-Fi page still scans. Test: `tests/unit/test_wifi_backend_networkmanager.cpp`
 (the fake nmcli marks a status read without `--rescan no`; the CONNECTED
 case requires none).
+
+## Wi-Fi status without nmcli at idle (implemented: HelixScreen patch 0112)
+
+HelixScreen's NetworkManager backend (`src/network/wifi_backend_networkmanager.cpp`,
+`status_thread_func`) checked the Wi-Fi status every 5 s (every 1 s while
+DHCP is pending) with four nmcli runs: `-t -f GENERAL device show`, the
+in-use row of `device wifi list --rescan no` (0111), `-t -f IP4.ADDRESS
+device show` and `radio wifi`. Each nmcli start reads NetworkManager's
+whole object tree over D-Bus; on an idle AD5X (v1.2.0-rc2) that kept
+NetworkManager at about 1.4% CPU and dbus-daemon at about 1.1%. The
+other timers on the screen (the home network icon every 5 s, the Wi-Fi
+link log every 30 s) only read the backend's cache; the Wi-Fi page's
+scan (every 10 to 30 s) runs only while that page is open; the IPv4
+settings and the joins run nmcli only when used.
+
+The 5 s tick now reads the kernel's view of the link instead: `flags`,
+`operstate` and `carrier` under `/sys/class/net/<wlan>/` and the address
+from `getifaddrs()` (no process, no D-Bus). The four nmcli runs happen
+only when that view changes; when it and the last nmcli read disagree
+(associated or not, an address or none); while the last read differs
+from the one before it or failed; while DHCP is pending (every 1 s, as
+before); when the backend asks for a refresh (joins, disconnects, the
+radio switch, the country); and at least every 60 s. Between reads the
+signal comes from `/proc/net/wireless` (the station's level in dBm) in
+NetworkManager's percent (`dbm + 120` over -90..-20 dBm, its
+`nl80211_xbm_to_percent`), so the signal bars still follow every 5 s. A
+driver whose kernel view never agrees with NetworkManager falls back to
+the old 5 s reads. A radio switched off or on outside the screen shows
+within 60 s at the latest (at once when it takes the link down). Test:
+`tests/unit/test_wifi_backend_networkmanager.cpp` ("the status thread
+asks nmcli only when due": the read rule, the percent, the agreement
+between a read and the kernel's view).

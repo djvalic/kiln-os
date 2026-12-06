@@ -129,7 +129,20 @@ a script is. `S69ad5x-plugin-boot` runs them:
   wait for it: boot scripts start about half a minute to a minute after the
   screen.
 - At shutdown it runs each one with `stop`, in reverse order, 10 seconds
-  each.
+  each. BusyBox runs the same shutdown scripts for a reboot and a power-off;
+  `/run/ad5x-poweroff` exists during a power-off Kiln OS started (Shutdown
+  on the touch screen, in Fluidd or Mainsail, Moonraker's
+  `/machine/shutdown`; plugin API 1.16), and not during a reboot. A
+  `poweroff` typed over SSH doesn't write it, and neither does the opt-in
+  Rust update agent in v1.2.0-rc8 (`/data/ad5x/kiln-agent.enable`, a
+  test feature), so treat its absence as "probably a reboot", not as a
+  promise:
+
+  ```sh
+  if [ -e /run/ad5x-poweroff ]; then
+  	echo 0 > /sys/class/gpio/gpio32/value	# power-off: let the relay go
+  fi
+  ```
 - A script runs only when it is a plain file owned by root and not writable
   by group or others, and root has a copy of its plugin
   (`plugins-root/<plugin>`). Copy it from root's copy (for example
@@ -149,6 +162,78 @@ pidfile:
 start-stop-daemon -S -b -m -p /run/myplugin-watch.pid -x /bin/sh -- /data/ad5x/plugins-root/myplugin/watch.sh
 start-stop-daemon -K -p /run/myplugin-watch.pid
 ```
+
+## Early boot scripts
+
+Plugin API 1.16 (issue #98). Some things can't wait until half a minute
+after the screen: a power relay that cuts mains when a GPIO stays low for
+10 seconds, for example, since a reboot resets the pin. For those,
+`install.sh` and `update.sh` may also write boot scripts into
+`/data/ad5x/plugins-root/init.d-early`, with the same names as above
+(`S<NN><plugin>[.<suffix>]`). `S06ad5x-early-hooks` runs them right after
+`S05ad5x-data` has mounted `/data` and `S05ad5x-watchdog` has started the
+watchdog's feeder, a few seconds after the kernel starts:
+
+- In the background: the rest of the start-up never waits for them.
+- Each with `start` only, in name order, 5 seconds each. There is no
+  `stop`: stop what an early script started from your normal boot script
+  (its `stop`) or from `uninstall.sh`. An early script should do one quick
+  thing (write a GPIO, set a value) and end.
+- The same checks and the same clean environment as the boot scripts above,
+  output in the same log, each line with `early:`.
+- None run, with one line in the log saying why:
+  - while `/data/ad5x/plugins-root/.off` exists;
+  - when `/data` is not the data partition (no partition: tmpfs);
+  - when the system didn't start from an installed slot (USB test mode);
+  - on Flashforge's 5.10 kernel, before the chainload to Kiln's (on
+    Flashforge's boot loader they run on Kiln's kernel that follows, which
+    is later than on Kiln's boot loader);
+  - after a start-up that didn't finish (the count of unfinished starts in
+    `/data/ad5x/kernel/unfinished`, or Kiln's U-Boot starting the kernel
+    again). An early script that takes the board down then can't do it on
+    every start: the printer falls back as it would without it, and the
+    start after that runs it again.
+- At that point there is no network, no udev, no Moonraker and no Klipper,
+  the clock is the last saved time, and `/sys/class/gpio` is there (Kiln's
+  6.6 and 7.3 kernels).
+- On a Kiln OS older than 1.16 the folder is ignored: set
+  `"requires_os": "1.16"`, or check for the folder in `install.sh` and use
+  a normal boot script there instead.
+
+Example, from `install.sh` (the script in your `root/init.d-early/`):
+
+```sh
+[ -d /data/ad5x/plugins-root/init.d-early ] &&
+	cp init.d-early/S05myplugin /data/ad5x/plugins-root/init.d-early/
+```
+
+`tools/check_plugin.py` warns when a script in `root/init.d/` or
+`root/init.d-early/` has another plugin's name, and when `root/` uses
+`init.d-early` with a `requires_os` below 1.16.
+
+### Pins held in the recovery OS
+
+Plugin API 1.17 (issue #98). A reboot into the recovery OS (a Kiln OS
+update, Boot into recovery, Return to Flashforge firmware) resets the pins
+too, and no plugin script runs there. A plugin whose pin must stay set
+through it (a power relay) writes `/data/ad5x/recovery-pins` from
+`install.sh`/`update.sh`: root's, mode 0644, one line per pin,
+`<pin> high|low`, J19's pins only (PB0, PB1, PB2, PB3). The recovery OS's
+`S06ad5x-early-pins` sets them right after it mounts `/data` and starts
+the watchdog's feeder, as early as the main OS's early boot scripts. It is data, not a
+script: any other pin, word or line is refused (the recovery OS's
+`/run/ad5x/recovery-pins.log` says why), and the file is ignored when it is a link, not root's or writable by
+group or others. `uninstall.sh` removes the file (or its own line).
+
+```sh
+echo "PB0 high" > /data/ad5x/recovery-pins
+chmod 644 /data/ad5x/recovery-pins
+```
+
+Not covered: a recovery OS that starts with no data partition (tmpfs),
+Flashforge's 5.10 kernel without `/sys/class/gpio` (logged), and
+Flashforge's own firmware after a Return to Flashforge firmware, which
+holds no pin.
 
 ## Klipper commands and status
 
@@ -311,7 +396,10 @@ passes, not a busy loop).
 | `/data/ad5x/plugins-root/` | root, 0755 | Root's copies of the plugins' `root/` folders |
 | `/data/ad5x/plugins-root/<name>/` | root, nothing group/other-writable | The copy the scripts run from; `.sha256`, the sha256 of the tar it came from |
 | `/data/ad5x/plugins-root/init.d/` | root, 0755 | The plugins' boot scripts |
+| `/data/ad5x/plugins-root/init.d-early/` | root, 0755 | The plugins' early boot scripts (1.16) |
+| `/data/ad5x/recovery-pins` | root, 0644 | Pins the recovery OS holds (1.17) |
 | `/data/ad5x/plugins-root/.off` | root | While it exists, no boot script runs |
+| `/run/ad5x-poweroff` | root | Exists during a power-off Kiln OS started (1.16), not during a reboot |
 | `/data/ad5x/kiln-update/plugin-request`, `plugin-<name>.tar` | klipper | Klipper's request; root moves them away before reading them |
 | `/data/ad5x/kiln-update/plugin-status` | root, renamed into klipper's folder | Root's answer |
 | `/data/ad5x/kiln-stage/` | root, 0700 | Where root unpacks a request before it is put in place |
@@ -323,16 +411,17 @@ If a boot script keeps the main system from working (for example nginx or
 the network), boot into the recovery system (`docs/recovery-os.md`), log in
 over SSH and run one of these, then reboot into the main system:
 
-- `touch /data/ad5x/plugins-root/.off`: no boot script runs (`rm` it again
-  to switch them back on);
-- `rm -f /data/ad5x/plugins-root/init.d/S??<name>*`: that plugin's boot
+- `touch /data/ad5x/plugins-root/.off`: no boot script runs, early ones
+  neither (`rm` it again to switch them back on);
+- `rm -f /data/ad5x/plugins-root/init.d/S??<name>*
+  /data/ad5x/plugins-root/init.d-early/S??<name>*`: that plugin's boot
   scripts are gone;
 - `rm -rf /data/ad5x/plugins-root/<name>`: root's copy is gone too, so its
   boot scripts are skipped; also delete the plugin's line in
   `printer_data/config/plugins.cfg` so it stays off.
 
 The recovery system never runs plugin scripts: it has neither
-`S69ad5x-plugin-boot` nor `plugin-root.sh`. Boot scripts also wait until the
+`S69ad5x-plugin-boot`, `S06ad5x-early-hooks` nor `plugin-root.sh`. Boot scripts also wait until the
 start-up was marked complete, so a plugin can't stop the printer from keeping
 a new system after an update.
 
@@ -350,5 +439,8 @@ boot: `sysctl fs.protected_hardlinks fs.protected_symlinks
 fs.protected_fifos fs.protected_regular` (all 1), `ENABLE_PLUGIN ROOT=1` with
 a trial plugin (log, `printer.ad5x_plugins.job`), the refusal during a print,
 an update with a changed `root/`, `DISABLE_PLUGIN`, a boot script after
-`S99ad5x-booted`, then a reboot. And the recovery check: boot recovery,
-`.off` works, `ad5x-boot-main`.
+`S99ad5x-booted`, then a reboot. An early boot script (1.16): its `early:`
+lines and the time they were written against `/run/ad5x-boot.log`, on a
+reboot and a cold start, through Kiln's U-Boot and through Flashforge's boot
+loader (the chainload); `.off` skips it. And the recovery check: boot
+recovery (it runs no early script either), `.off` works, `ad5x-boot-main`.

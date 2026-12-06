@@ -5,10 +5,10 @@
  2 files changed, 8 insertions(+), 6 deletions(-)
 
 diff --git a/src/printer/ams_state.cpp b/src/printer/ams_state.cpp
-index a735030b82..85304e8992 100644
+index a99b2b48ea..392f9dc3d3 100644
 --- a/src/printer/ams_state.cpp
 +++ b/src/printer/ams_state.cpp
-@@ -1453,9 +1453,11 @@ bool AmsState::write_slot_subjects(AmsBackend& backend, int slot_index, const Sl
+@@ -1478,9 +1478,11 @@ bool AmsState::write_slot_subjects(AmsBackend& backend, int slot_index, const Sl
          changed = true;
      }
  
@@ -24,7 +24,7 @@ index a735030b82..85304e8992 100644
          lv_subject_set_string(&slot_remaining_[slot_index], remaining.c_str());
      }
 diff --git a/ui_xml/ams_slot_view.xml b/ui_xml/ams_slot_view.xml
-index 202d173d8b..e97ad71e64 100644
+index 271499fd78..bbf28fc0ba 100644
 --- a/ui_xml/ams_slot_view.xml
 +++ b/ui_xml/ams_slot_view.xml
 @@ -15,7 +15,7 @@
@@ -36,7 +36,7 @@ index 202d173d8b..e97ad71e64 100644
      - spool_container: holds the lane spool widget and the badges
      - lane_spool: ams_lane_spool widget (spool graphic, empty placeholder,
        error glow or dot; renders itself from AmsState's per-slot subjects - C++ only
-@@ -145,8 +145,8 @@
+@@ -150,8 +150,8 @@
        </lv_obj>
  
      </lv_obj>

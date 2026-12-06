@@ -150,7 +150,7 @@ in the format the AFC filament changer uses (Moonraker component
 
 | Record | Fields |
 |---|---|
-| `lane1` .. `lane4` (IFS slot 1-4) | `lane`: slicer tool `"0"`..`"3"` (slot 1 = T0); `material` (`""` when the slot has no filament or no type); `color` (`#RRGGBB`); `nozzle_temp`; `bed_temp` (the slot's `BED_TEMP`, else 0 or the touch screen's); `filament_id` (the slot's `FILAMENT_ID` exactly as set, else Kiln's OrcaSlicer profile for the slot's type, see below; no key for other types or an empty slot); `spool_id` (the slot's `SPOOL_ID`, else null or the touch screen's); `vendor_name`, `name` (the slot's `VENDOR` and `NAME`, else the touch screen's or no key); `scan_time` (UTC, set when the slot changes; empty until the first change). The slot's values are set with `IFS_SET_MATERIAL` (plugin API 1.12). No `vendor` key: HelixScreen treats `vendor` as its own and would not adopt a later edit |
+| `lane1` .. `lane4` (IFS slot 1-4) | `lane`: slicer tool `"0"`..`"3"` (slot 1 = T0); `material` (`""` when the slot has no filament or no type); `color` (`#RRGGBB`); `nozzle_temp`; `bed_temp` (the slot's `BED_TEMP`, else 0); `filament_id` (the slot's `FILAMENT_ID` exactly as set, else Kiln's OrcaSlicer profile for the slot's type, see below; no key for other types or an empty slot); `spool_id` (the slot's `SPOOL_ID`, else null); `vendor_name`, `name` (the slot's `VENDOR` and `NAME`, no key when not set); `scan_time` (UTC, set when the slot changes; empty until the first change); `writer`: `"kiln"`. The slot's values are set with `IFS_SET_MATERIAL` (plugin API 1.12) |
 
 It's updated whenever a slot's material, colour or temperature changes
 (touch screen, `IFS_SET_MATERIAL`) or a spool goes in or out, only the
@@ -186,40 +186,29 @@ as before (a `filament_id` it doesn't have falls back the same way, with a
 notice). Imported profiles are never picked by `material` alone, so
 without `filament_id` the sync didn't pick Kiln's profiles.
 
-The touch screen (HelixScreen) writes these records too, when a slot is
-edited there or a Spoolman spool is linked to it. Its `filament_id` is
-the linked spool's own (the Spoolman filament's extra field
-`orca_filament_id`, a brand profile), the one of a filament picked from
-the screen's list, or null. The two share each record: Kiln changes only
-its own fields (`lane`, `material`, `color`, `nozzle_temp`, `bed_temp`,
-`filament_id`, `scan_time`) and keeps everything the screen stored (spool,
-brand, weight, its `helix_` fields). The screen replaces the whole record
-when it writes, so Kiln checks a few seconds after each slot change and
-once a minute, and puts its fields back where they are missing or out of
-date (a database read; a write only for a record that needs it).
+Kiln is the only program that writes these four records (since v1.2.0,
+issue #101). The touch screen (HelixScreen) and FF_NFC send a slot's
+spool, brand, name and `filament_id` through `IFS_SET_MATERIAL`, and Kiln
+writes them here. Each write replaces the whole record: whatever another
+program left in it before v1.2.0 (the screen's `helix_` fields, its own
+`writer`, FF_NFC's tag UID) is removed at the first Klipper start after
+the update.
 
 With the afc-kiln plugin (AFC-Klipper-Add-On) installed, AFC writes
 `lane_data` itself, as `T0`..`T3` for the same four slots. Kiln then
 leaves the namespace to AFC: at each Klipper start it checks for AFC's
 `AFC` object, and while it's there Kiln writes nothing and deletes the
 `lane1`..`lane4` records it wrote, so OrcaSlicer and Fluidd list each slot
-once. A record the touch screen wrote is left as it is.
+once. Any other record is left as it is.
 
-- **`filament_id`**: the screen's brand id (marked
-  `helix_filament_id_source`, or written with a filament from its list,
-  `helix_catalog_id`) is kept, so a linked spool's own profile wins over
-  Kiln's. It stays when the slot's material changes, as the screen keeps
-  it: unlink the spool (or pick another one) when a different filament
-  goes in. Otherwise Kiln's id for the type, or none.
+- **`filament_id`**: the slot's `FILAMENT_ID` (a linked Spoolman spool's
+  `orca_filament_id`, or one picked on the screen) wins; without it,
+  Kiln's id for the type, or none. A new type in the slot (another spool)
+  clears it.
 - **Filament out**: `material` and `color` become `""`, the temperatures
-  0 and Kiln's `filament_id` goes; the spool link (`spool_id`) and the
-  screen's fields stay, as the screen and kiln-spoolman keep the link over
-  an empty slot. OrcaSlicer shows a slot with an empty `material` as
-  empty, whatever its `filament_id`.
-- **`bed_temp`**: Kiln has none (0); the screen's stays until the slot's
-  material changes or it empties.
-- Kiln never sets `writer`: the screen doesn't write a record another
-  program signed.
+  0, `spool_id` null, and `filament_id`, `vendor_name` and `name` go.
+  They come back when the filament goes in again. OrcaSlicer shows a slot
+  with an empty `material` as empty.
 
 Read it by hand:
 

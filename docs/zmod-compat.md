@@ -21,15 +21,18 @@ exists and does what is described below.
 | zMod / slicer | Count in the files | Here | Plugin |
 |---|---|---|---|
 | `START_PRINT EXTRUDER_TEMP= BED_TEMP=` | 140 | `PRINT_START EXTRUDER= BED=`, which draws the prime line (zMod's line purge); `LINE_PURGE` after it only when that line is off (`[gcode_macro _PRIME_LINE] variable_prime_line: 0`), so the line is drawn once either way; without `EXTRUDER_TEMP=`/`BED_TEMP=` the temperatures the file already set (its own `M104`/`M140`), else zMod's 245 / 80. A temperature that is not a number or is out of range stops the start (see the rule below) | zmod-compat |
-| `START_PRINT` without `FORCE_*` | | `PRINT_START` decides: the printer's `macros/print_start.cfg` meshes the print area every print (zMod's `print_leveling: 1` + `use_kamp: 1`); the factory one does the stock Z check. The bed heat soak applies too; `SOAK=<s>` is passed on (ours, not zMod's) | zmod-compat |
+| `START_PRINT` without `FORCE_*` | | `PRINT_START` decides: the printer's `macros/print_start.cfg` does what the saved `KILN_Z_MODE` says, by default a mesh of the print area every print (zMod's `print_leveling: 1` + `use_kamp: 1`; `SAVE_ZMOD_DATA MESH_TEST=` / `PRINT_LEVELING=` set the mode, "Z before each print" below); the factory one does the stock Z check. The bed heat soak applies too; `SOAK=<s>` is passed on (ours, not zMod's). Since v1.2 the bed heats while the printer homes, the nozzle waits at 140 C (`standby_temp`) for the homing, soak and mesh, parked over the purge box, and heats to the file's temperature in the box at the end; the front-edge probe and scrub is gone (`docs/print-start.md`) | zmod-compat |
 | `START_PRINT FORCE_LEVELING=1` / `FORCE_KAMP=1` | | `PRINT_START LEVEL=1 ADAPTIVE=0` / `ADAPTIVE=1` | zmod-compat |
-| `START_PRINT TOOL=n` (Bambufy) | | `PRINT_START TOOL=n` (loads it at the end of the start). TOOL must be a whole number or -1 (see the rule below) | zmod-compat |
+| `START_PRINT TOOL=n` (Bambufy) | | `PRINT_START TOOL=n`: since v1.2 the slot `START_PRINT`'s tool map gives tool n (`IFS_MAP_MODE MODE=loaded ZMOD=1`, zMod's mapping of the file's tools to the loaded slots; with `AUTO_ASSIGN_COLORS=0` the printer's own map) is changed at the purge box right after homing, while the bed heats, and only when it isn't already in the nozzle; already in: no swap and no purge at the box, the prime line flushes the nozzle. TOOL must be a whole number or -1 (see the rule below) | zmod-compat |
 | `START_PRINT SKIP_LEVELING= MESH= INTERNAL= EXTERNAL=` | | accepted, not needed | zmod-compat |
+| `START_PRINT MESH_TEST= PRINT_LEVELING=` | | not `START_PRINT` parameters on zMod either (its `START_PRINT` doesn't read them): a line each, the saved `KILN_Z_MODE` runs, nothing saved | zmod-compat |
 | `START_PRINT Z_OFFSET=` | | ignored, saved Z offset used (zMod with `load_zoffset: 1`, the developer's setting) | zmod-compat |
 | `END_PRINT` | 140 | `PRINT_END`; `unload_filament: 1` unloads the IFS lane first (zMod `remove_filament`) | zmod-compat |
 | `T0`-`T3` | 5,665 | `IFS_SWAP` through the tool map (`ifs.cfg`); purge decided by the mode below | core / nopoop |
 | `SAVE_VARIABLE VARIABLE=use_trash_on_print VALUE=0|2` | 50 | purge mode for the print's tool changes | nopoop |
-| `SAVE_ZMOD_DATA USE_TRASH_ON_PRINT=0|1|2` | | the same save variable (zMod's documented way); another value is refused, not saved. `REMOVE_FILAMENT`, `DISABLE_PRIMING`, `PRINT_LEVELING`, `USE_KAMP`: not saved, a line names the `local.cfg` setting here (table below). `ZCONTROL_Z`: not saved, a line ("Nozzle control" below). Other keys: one line, ignored | zmod-compat |
+| `SAVE_ZMOD_DATA USE_TRASH_ON_PRINT=0|1|2` | | the same save variable (zMod's documented way); another value is refused, not saved. `REMOVE_FILAMENT`, `DISABLE_PRIMING`, `USE_KAMP`: not saved, a line names the `local.cfg` setting here (table below). `ZCONTROL_Z`: not saved, a line ("Nozzle control" below). Other keys: one line, ignored | zmod-compat |
+| `SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=0-30` | | saved as `auto_assign_colors` (zMod's name), read by `START_PRINT`: 1 or not set (the default) maps the file's tools to the loaded slots for the print (`IFS_MAP_MODE MODE=loaded ZMOD=1`); 0 keeps the printer's map mode and tool map, with one line at the start. Another value is refused, nothing saved ("Tool map at the print start" below) | zmod-compat |
+| `SAVE_ZMOD_DATA MESH_TEST=0-4`, `PRINT_LEVELING=0|1` | | `KILN_Z_MODE MODE=` (saved as `kiln_z_mode`): `MESH_TEST` 3, 4 `auto`; 1, 2, 0 `stock`; `PRINT_LEVELING=1` `mesh`, `=0` `stock` from mode mesh (auto and stock stay). One line says what it became and how it differs from zMod; another value is refused with a line, nothing saved ("Z before each print" below) | zmod-compat |
 | `_GOTO_TRASH [SPEED=]` | 337 | into the purge box: X 52.5, Y 229 plus this printer's offset (`TRASH_OFFSET`, else `unit.cfg`; as `_PURGE_BOX_POS` holds it); X first, leaving the box towards Y 220 if inside it; nothing if already there | zmod-compat |
 | `_SBROS_TRASH` | 337 | out of the box to Y 220, back in, out again (knocks the purge off) | zmod-compat |
 | `_DISABLE_SENSOR` / `_ENABLE_SENSOR` | 81 / 81 | toolhead runout sensor (`toolhead`) off / back on, only if it was on | zmod-compat |
@@ -85,6 +88,84 @@ camera, MIDI, Telegram and display macros, Bambufy's colour dialogs,
 `POOP` and port sensors, QuickSwap's calibration macros (`IFS_TUNE` does
 that here).
 
+## Tool map at the print start (AUTO_ASSIGN_COLORS)
+
+zMod matches the file's tools to the spools in the IFS by material and
+colour when a print starts (`AUTO_ASSIGN_COLORS`, on by default); with
+`AUTO_ASSIGN_COLORS=0` it uses the slots set before. zmod-compat's
+`START_PRINT` does the same with the saved `auto_assign_colors`:
+
+| `auto_assign_colors` | `START_PRINT` | Tool map for the print |
+|---|---|---|
+| not set (the default), 1 | `IFS_MAP_MODE MODE=loaded ZMOD=1` before `PRINT_START` | the file's tools to the loaded slots by material and colour (`klipper/extras/ifs.py`); the map mode from before comes back when the print ends, in any state |
+| 0 | no `IFS_MAP_MODE`, one console line | as the printer has it: fixed mode keeps T0-T3 -> slots 1-4 and any `IFS_MAP_TOOL` (console or screen) set before the print; loaded mode stays loaded |
+| 2-30 | as 1 | as 1; zMod's checks that stop a silent print on a poor match are not done (a line says so when it is saved) |
+
+Set it from the console, kept in `variables.cfg` over restarts:
+
+```
+SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=0
+SAVE_ZMOD_DATA: auto_assign_colors = 0, START_PRINT keeps the printer's tool map (IFS map mode and IFS_MAP_TOOL / screen choices), no matching to the loaded slots
+```
+
+and at each zMod-profile print start:
+
+```
+START_PRINT: tool map kept (IFS map mode fixed), the file's tools are not matched to the loaded slots. SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=1 turns the matching back on
+```
+
+`SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=1` turns the matching back on. Any value
+other than a whole number 0-30 is refused with an error line and nothing is
+saved. The map itself is ifs.py's (and the tool map still resets when the
+print ends, as for every print); this setting only decides whether
+`START_PRINT` asks for the loaded-slot matching. zMod's colour dialog
+(`SILENT`, `SCAN_FILE_COLORS`) has no counterpart here.
+
+## Z before each print (MESH_TEST, PRINT_LEVELING)
+
+zMod decides with two settings what happens to Z before each print:
+`print_leveling` (1: a mesh before every print) and, when that is 0,
+`mesh_test` (0 to 4, its default 1). Kiln has one saved setting,
+`KILN_Z_MODE MODE=mesh|auto|stock` (`docs/bed-weighing-board.md`,
+issue #111). zmod-compat's `SAVE_ZMOD_DATA` sets it by calling
+`KILN_Z_MODE`, so `printer['gcode_macro KILN_Z_MODE']` (what screens
+read) follows:
+
+| zMod | What zMod does | `KILN_Z_MODE` | Difference here |
+|---|---|---|---|
+| `MESH_TEST=0` | no test, prints on the saved mesh | `stock` | Kiln has no mode without a probe; `stock` is the closest: it probes the bed centre and shows the difference from the saved mesh, not applied (a centre more than `max_rise`, 0.5 mm, above it stops the print) |
+| `MESH_TEST=1` | probe once, stop the print when it is outside the mesh's lowest point - 0.21 mm to highest point + 0.21 mm | `stock` | Kiln's stock centre check against the centre saved with the full mesh, not zMod's min/max test; it stops only for a centre more than 0.5 mm above the saved one |
+| `MESH_TEST=2` | as 1, KAMP instead of the stop | `stock` | as 1; stock never meshes (`MODE=auto` meshes the print area when the centre is off) |
+| `MESH_TEST=3` | AutoZOffset: probe the mesh centre, add the difference to the Z offset when it is under 0.31 mm, else stop with an error | `auto` | further off than `auto_max` (0.30 mm) Kiln meshes the print area instead of stopping |
+| `MESH_TEST=4` | as 3, KAMP instead of the error | `auto` | the same |
+| `PRINT_LEVELING=1` | a mesh before every print (native screen or KAMP), `MESH_TEST` not used | `mesh` | the print area (`adaptive_mesh: 1`, zMod's `USE_KAMP=1`) or the whole bed (`adaptive_mesh: 0`); with `MESH_TEST=` in the same command the mesh wins, as on zMod |
+| `PRINT_LEVELING=0` | no mesh before every print, `MESH_TEST` decides | `stock` from mode `mesh`; `auto` and `stock` stay (nothing saved) | with `MESH_TEST=` in the same command `MESH_TEST` picks the mode; Kiln doesn't remember a `MESH_TEST` sent while the mode was `mesh` |
+
+Any other value (`MESH_TEST=5`, `PRINT_LEVELING=yes`, an empty value) is
+refused with an error line and nothing is saved; the file goes on. One
+line says what the mode became and how it differs, then `KILN_Z_MODE`
+reports as usual:
+
+```
+SAVE_ZMOD_DATA: MESH_TEST=3 is KILN_Z_MODE MODE=auto: zMod's AutoZOffset: the bed centre probed, the difference from the saved mesh added to the Z offset within 0.30 mm. Further off, Kiln meshes the print area, where zMod's 3 stops the print with an error (its 4 meshes too)
+Z before each print: auto (saved with KILN_Z_MODE)
+SAVE_ZMOD_DATA: MESH_TEST=7 is not 0, 1, 2, 3 or 4, not saved
+SAVE_ZMOD_DATA: PRINT_LEVELING=0, Z mode stays auto (it does not mesh before every print already), nothing saved
+```
+
+Other differences from zMod's AutoZOffset: Kiln probes at its standby
+temperature (140 C) after brushing the nozzle at the purge box; zMod
+wipes on the bed and cools to `TEMP_TEST_MIN` / `TEMP_TEST_MAX` (121 /
+151 C, not used here). Kiln compares against the centre saved with the
+last full `BED_MESH_CALIBRATE` (`ad5x_center_z`), zMod against the mesh
+point at the centre; with no saved centre or `default` mesh mode auto
+meshes the print area. `START_PRINT FORCE_KAMP=1` / `FORCE_LEVELING=1`
+mesh for that print in any mode, as on zMod.
+
+`MESH_TEST=` / `PRINT_LEVELING=` on a `START_PRINT` line are not zMod
+parameters (zMod's `START_PRINT` doesn't read them): a line each, the
+saved mode runs, nothing is saved.
+
 ## Nozzle control (nozzle-guard plugin)
 
 zMod's `NOZZLE_CONTROL` and its `ZCONTROL_*` switches drive the
@@ -128,8 +209,11 @@ at the start of each file (the Home profile files don't set it;
 | 2 | slicer-controlled purge | the layer-1 way (prime at the box) on every layer; the slicer then flushes at the box itself (`_GOTO_TRASH`, `G1 E...`, `_SBROS_TRASH`) |
 | 1, unset, anything else | (default) | full purge at the box as stock: rounds of 90 mm push + flush |
 
-With 0 or 2, `PRINT_START` doesn't purge at the box either (the prime line
-flushes the nozzle, as zMod's line purge; `docs/print-start.md`).
+With 0 or 2, `PRINT_START` doesn't purge at the box either: a first
+colour it has to change (v1.2: at the box while the bed heats) only
+primes there, and one already in the nozzle isn't touched. The prime line
+flushes the nozzle, as zMod's line purge (`docs/print-start.md`, "Purge
+modes").
 
 - Outside a print (console, screen, `IFS_LOAD`) every swap purges, as on
   zMod.
@@ -201,7 +285,9 @@ Differences from zMod:
 | `clear = 'LINE_PURGE'`, `disable_priming = 0` | `START_PRINT` `variable_line_purge: 1`; the line itself: `macros/prime_line.cfg` (`_PRIME_LINE`) |
 | `remove_filament = 1` | `END_PRINT` `variable_unload_filament` (0 by default; set 1 in `local.cfg` to unload at the end) |
 | `load_zoffset = 1` | always: the saved Z offset (`zoffset`) |
-| `use_kamp = 1`, `print_leveling = 1` | the default: `PRINT_START` meshes the print area every print (`variable_mesh_every_print: 1`, `variable_adaptive_mesh: 1` in `macros/print_start.cfg`; set 0 in `local.cfg` for the stock Z check); no KAMP include needed ("KAMP" below) |
+| `use_kamp = 1`, `print_leveling = 1` | the default: `PRINT_START` meshes the print area every print (`KILN_Z_MODE` mesh, `variable_adaptive_mesh: 1` in `macros/print_start.cfg`; `KILN_Z_MODE MODE=stock` for the stock Z check, `MODE=auto` for zMod's AutoZOffset); no KAMP include needed ("KAMP" below) |
+| `auto_assign_colors` | the same save variable (`SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=`; "Tool map at the print start" above) |
+| `mesh_test` | `KILN_Z_MODE` ("Z before each print" below; `SAVE_ZMOD_DATA MESH_TEST=` sets it) |
 | `[extruder] pressure_advance: 0.035` (0.6 nozzle) | the files set it with `SET_PRESSURE_ADVANCE`; for others put it in `local.cfg` |
 | `[quickswap] insert_base_distance: 8.0` | `[ifs] prime_length` (see above) |
 | `filament_unload_before_cutting` | `[ifs] pre_cut_retract_length` (experimental, mode 2 PLA only; see above) |
@@ -272,9 +358,11 @@ these commands, not for an include as such:
   while Kiln's prime line is on.
 
 With upstream KAMP's `BED_MESH_CALIBRATE` in place, don't turn Kiln's mesh
-off (`mesh_every_print: 0`): the stock Z check then needs a saved bed
-centre, which only Kiln's full mesh writes, so without one each print stops
-at the start with "no saved centre Z". Remove the KAMP include instead.
+off (`KILN_Z_MODE MODE=stock`, or `mesh_every_print: 0` with no mode
+saved): the stock Z check then needs a saved bed centre, which only Kiln's
+full mesh writes, so without one each print stops at the start with "no
+saved centre Z" (mode auto meshes the print area instead each time).
+Remove the KAMP include instead.
 
 `docs/print-start.md`, "One mesh and one prime line per print", has the
 details and the settings to let the slicer's mesh or line run instead.
@@ -287,6 +375,8 @@ prime tower purges it. On 2026-10-17 a nopoop print started with the previous
 colour in its first layer, which is why the box purge existed; in trash mode
 (`use_trash_on_print` 1) that box purge still runs. Later changes follow
 `use_trash_on_print`. A resume from pause is not
-a new print. In trash mode a first tool that is already loaded needs no
-purge (PRINT_START purged the nozzle at the box); in mode 0 or 2
-PRINT_START doesn't purge at the box and the prime line flushes it.
+a new print. A first tool that is already in the nozzle is not purged
+in any mode (v1.2: `PRINT_START` no longer purges at the box first; the
+prime line flushes the nozzle). One `PRINT_START` has to change is
+changed at the box while the bed heats: in trash mode with the full
+purge, in mode 0 or 2 only primed.

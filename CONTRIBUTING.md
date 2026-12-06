@@ -10,8 +10,8 @@ are in the [glossary](docs/glossary.md).
 
 Kiln OS is developed in a private repository. The public GitHub repository
 is an export of it: at every release, `tools/export_public.sh` copies an
-allowlisted part of the tree and GitHub's `main` branch is replaced with
-that copy. Some of the tree is not in the export yet, mainly the test
+allowlisted part of the tree and committed to GitHub: to `main` for a
+stable release, to `development` for a release candidate. Some of the tree is not in the export yet, mainly the test
 scripts and the builder (see below), and some lab notes that are still
 being cleaned up.
 
@@ -118,7 +118,7 @@ Run them from the repository root. What they need:
 |---|---|
 | Python 3 only (some with `jinja2`) | `test_ad5x_nozzle.py`, `test_web_trim.py`, `test_ad5x_soak.py`, `test_ad5x_soak_cancel.py`, `test_ad5x_sound.py`, `test_boot_eboard.py` (uses a pty; also runs stock's tool under qemu when the stock files are there), `test_kiln_lanes.py`, `test_kiln_os.py`, `test_moonraker_3mf.py`, `test_print_temps.py`, `test_print_start.py`, `test_quick_actions.py`, `test_heater_idle.py`, `test_pcb_fan_watch.py`, `test_flash_tools.py`, `test_plugin_api_doc.py`, `test_plugin_root_klipper.py`, `test_release_process.py`, `test_service_provider.py` (also checks Moonraker patch 0006 when a patched Moonraker source is given or built), `test_pyserial_mips.py` (pyserial built by Buildroot, or its tarball in `buildroot/dl` and `patch`), `test_network_nm.py` (with `nmcli` 1.40+ it also checks every keyfile with NetworkManager's own parser) |
 | A Klipper checkout's `klippy/` as the argument, with `greenlet`, `cffi`, `pyserial` and `gcc` (Klipper builds its C helper) | `test_ad5x_plugins.py` (argument optional), `test_ad5x_setup.py`, `test_ad5x_weight.py`, `test_ifs.py`, `test_ad5x_resume.py`, `test_ad5x_log.py`, `test_klipper_reactor.py`, `test_klipper_mcu_restart.py`, `test_serial_tdd.py`, `test_plugin_tooling.py` (argument optional). Use the Klipper commit in `buildroot/package/klipper/klipper.mk`; the tests that need Kiln's host patches apply them to a copy. |
-| A POSIX shell (some need a C compiler) | `test_ad5x_umask.sh`, `test_root_password.sh` (bash; `--busybox ROOTFS` as below), `test_ad5x_web.sh`, `test_ad5x_webui.sh`, `test_webui_nginx.sh` (with an nginx built as the image's; skipped without), `test_camera_conf.sh`, `test_config_templates.sh` (`--busybox ROOTFS` runs it with the image's BusyBox under qemu), `test_log_retention.sh`, `test_restore_stock.sh`, `test_touch_cal.sh`, `test_update_agent_links.sh`, `test_recovery_lang.sh`, `test_ifs_flash.sh` (bash), `test_plugin_root.sh`, `test_update_agent_service.sh`, `test_moonraker_migrate.sh`, `test_screen_tile.sh`, `test_watchdog.sh`, `test_memory.sh` |
+| A POSIX shell (some need a C compiler) | `test_ad5x_umask.sh`, `test_root_password.sh` (bash; `--busybox ROOTFS` as below), `test_ad5x_web.sh`, `test_ad5x_webui.sh`, `test_webui_nginx.sh` (with an nginx built as the image's; skipped without), `test_camera_conf.sh`, `test_config_templates.sh` (`--busybox ROOTFS` runs it with the image's BusyBox under qemu), `test_log_retention.sh`, `test_restore_stock.sh`, `test_touch_cal.sh`, `test_update_agent_links.sh`, `test_recovery_lang.sh`, `test_ifs_flash.sh` (bash), `test_plugin_root.sh`, `test_update_agent_service.sh`, `test_moonraker_migrate.sh`, `test_screen_tile.sh`, `test_watchdog.sh`, `test_memory.sh`, `test_klipper_host.sh` (bash and bwrap: S61klipper's host choice in a sandbox) |
 | `bwrap` (bubblewrap) | `test_kernel_fallback.sh`, `test_wifi.sh`, `test_network_nm.sh` (also runs the computer's own NetworkManager on Kiln's config, when it has one) |
 | A built image (`buildroot/output/images/rootfs.tar`), `qemu-user-static` (binfmt for MIPS) and `bwrap` | `test_image.sh`, `test_moonraker.sh`, `test_wizard.sh`, `test_mcu.sh`; `test_fb_show.sh` and `test_boot_logo.sh` run partly without one |
 | Built images plus a `.swu` from `tools/make_swu.sh` | `test_recovery.sh` |
@@ -199,14 +199,15 @@ example).
 
 ## Pull requests
 
-Pull requests on GitHub are welcome. Because GitHub's `main` is replaced
-by a fresh export at every release, a PR merged on GitHub would be lost at
-the next release. So PRs are not merged there. Instead the maintainer
-**ports** each accepted PR into the private repository by hand, keeps you
-as the author or credits you in the commit and the release notes, adds the
-tests and the CHANGELOG line (which you can't see or keep in the public
-copy), and then closes the PR with a comment that links the release it
-went into.
+Pull requests on GitHub are welcome: fixes for the test line (release
+candidates) against `development`, fixes for the stable line against
+`main`. Because both branches get a fresh export at every release, a PR
+merged on GitHub would be lost at the next release. So PRs are not merged
+there. Instead the maintainer **ports** each accepted PR into the private
+repository by hand, keeps you as the author or credits you in the commit
+and the release notes, adds the tests and the CHANGELOG line (which you
+can't see or keep in the public copy), and then closes the PR with a
+comment that links the release it went into.
 
 What helps:
 

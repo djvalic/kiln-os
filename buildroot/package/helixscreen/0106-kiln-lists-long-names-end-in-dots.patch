@@ -16,28 +16,28 @@ IPv4 chevron included. They take the rest of their row now and end in
  3 files changed, 16 insertions(+), 11 deletions(-)
 
 diff --git a/ui_xml/network_settings_overlay.xml b/ui_xml/network_settings_overlay.xml
-index 7fba56ecb7..845618d640 100644
+index 2a3c622d40..c6ac7e573b 100644
 --- a/ui_xml/network_settings_overlay.xml
 +++ b/ui_xml/network_settings_overlay.xml
-@@ -121,7 +121,7 @@
+@@ -139,7 +139,7 @@
                          height="content" style_pad_all="0" scrollable="false" flex_flow="row"
-                         style_flex_cross_place="center" style_pad_gap="#space_xs">
+                         style_flex_cross_place="center" style_pad_gap="#space_sm">
                    <text_small text="IP:"/>
 -                  <text_small name="ip_label" bind_text="wifi_ip_display"/>
 +                  <text_small name="ip_label" width="1" flex_grow="1" long_mode="dots" bind_text="wifi_ip_display"/>
                  </lv_obj>
-                 <!-- MAC Address: the line micro screens give up for the Country row -->
+                 <!-- MAC Address: the line every screen below LARGE gives up so both status cards fit without a scrollbar -->
                  <lv_obj width="100%"
-@@ -129,7 +129,7 @@
+@@ -147,7 +147,7 @@
                          style_flex_cross_place="center" style_pad_gap="#space_xs">
-                   <bind_flag_if_eq subject="ui_breakpoint" flag="hidden" ref_value="0"/>
+                   <bind_flag_if_lt subject="ui_breakpoint" flag="hidden" ref_value="4"/>
                    <text_small text="MAC:"/>
 -                  <text_small name="mac_label" bind_text="mac_address"/>
 +                  <text_small name="mac_label" width="1" flex_grow="1" long_mode="dots" bind_text="mac_address"/>
                  </lv_obj>
                </lv_obj>
                <!-- Disconnected (shown when wifi_connected == 0 AND hardware available) -->
-@@ -155,8 +155,10 @@
+@@ -173,8 +173,10 @@
                      flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_xs" clickable="true">
                <bind_flag_if_eq subject="wifi_ipv4_row_visible" flag="hidden" ref_value="0"/>
                <text_small text="IPv4" clickable="false" event_bubble="true"/>
@@ -50,25 +50,25 @@ index 7fba56ecb7..845618d640 100644
                            bind_text="wifi_ipv4_summary" clickable="false" event_bubble="true"/>
                <icon src="chevron_right" size="sm" variant="secondary" clickable="false" event_bubble="true"/>
                <event_cb trigger="clicked" callback="on_network_settings_wifi_ipv4"/>
-@@ -199,7 +201,7 @@
+@@ -218,7 +220,7 @@
                          height="content" style_pad_all="0" scrollable="false" flex_flow="row"
-                         style_flex_cross_place="center" style_pad_gap="#space_xs">
+                         style_flex_cross_place="center" style_pad_gap="#space_sm">
                    <text_small text="IP:"/>
 -                  <text_small name="eth_ip_label" bind_text="eth_ip_address"/>
 +                  <text_small name="eth_ip_label" width="1" flex_grow="1" long_mode="dots" bind_text="eth_ip_address"/>
                  </lv_obj>
-                 <!-- MAC Address: the line micro screens give up for the Country row -->
+                 <!-- MAC Address: the line every screen below LARGE gives up so both status cards fit without a scrollbar -->
                  <lv_obj width="100%"
-@@ -207,7 +209,7 @@
+@@ -226,7 +228,7 @@
                          style_flex_cross_place="center" style_pad_gap="#space_xs">
-                   <bind_flag_if_eq subject="ui_breakpoint" flag="hidden" ref_value="0"/>
+                   <bind_flag_if_lt subject="ui_breakpoint" flag="hidden" ref_value="4"/>
                    <text_small text="MAC:"/>
 -                  <text_small name="eth_mac_label" bind_text="eth_mac_address"/>
 +                  <text_small name="eth_mac_label" width="1" flex_grow="1" long_mode="dots" bind_text="eth_mac_address"/>
                  </lv_obj>
                </lv_obj>
                <!-- Disconnected State (shown when eth_connected == 0) -->
-@@ -225,8 +227,10 @@
+@@ -244,8 +246,10 @@
                      flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_xs" clickable="true">
                <bind_flag_if_eq subject="eth_ipv4_row_visible" flag="hidden" ref_value="0"/>
                <text_small text="IPv4" clickable="false" event_bubble="true"/>

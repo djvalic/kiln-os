@@ -7,8 +7,8 @@
 # HELIXSCREEN_COMMIT: the tag's commit (tools/bump_upstream.py keeps both
 # current). Git with submodules: LVGL, libhv, spdlog/fmt, libnl,
 # wpa_supplicant's client, Lua, helix-xml etc. are vendored there.
-HELIXSCREEN_VERSION = v1.2.0-alpha.1
-HELIXSCREEN_COMMIT = f8c0c57687429f73c10b5f0a74297c10739febdc
+HELIXSCREEN_VERSION = v1.2.0-alpha.5
+HELIXSCREEN_COMMIT = 0f519ff667a03b61fdcbc33fd2c3f1ffde407b01
 HELIXSCREEN_SITE = https://github.com/prestonbrown/helixscreen.git
 HELIXSCREEN_SITE_METHOD = git
 HELIXSCREEN_GIT_SUBMODULES = YES

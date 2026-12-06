@@ -183,10 +183,6 @@ class Checker:
         if not isinstance(data, dict):
             return
         for key in ap.unknown_keys(data):
-            # hosts (plugin API 1.13, Kiln v1.2): which Klipper hosts the
-            # plugin is written for; this manager ignores it
-            if key == 'hosts':
-                continue
             if key == 'root_actions':
                 self.error("plugin.json: root_actions (named root actions) "
                            "were removed in plugin API 1.6; put root "
@@ -237,6 +233,7 @@ class Checker:
                               "shipped nor in the catalog" % (other,))
         if 'owns_ifs' in data and not isinstance(data['owns_ifs'], bool):
             self.error("plugin.json: owns_ifs must be true or false")
+        self.check_hosts(data)
         if 'module_dirs' in data:
             dirs, err = ap.parse_module_dirs(data['module_dirs'])
             if err:
@@ -246,6 +243,39 @@ class Checker:
                     self.warn("plugin.json: module_dirs: %s is not there "
                               "(fine if the plugin fetches it itself; its "
                               "modules load once it is)" % (d,))
+
+    # plugin.json hosts (plugin API 1.13, docs/kiln-host.md): the Klipper
+    # hosts the plugin is written for. A system before 1.13 ignores the
+    # key, so it needs no requires_os.
+    def check_hosts(self, data):
+        if 'hosts' not in data:
+            return
+        val = data['hosts']
+        if not isinstance(val, list) or not val:
+            self.error("plugin.json: hosts must be a list of %s"
+                       % (" and ".join('"%s"' % h for h in ap.HOSTS),))
+            return
+        seen = []
+        for h in val:
+            if h not in ap.HOSTS:
+                self.error("plugin.json: hosts: %s is not a Klipper host "
+                           "(%s)" % (json.dumps(h), ", ".join(ap.HOSTS)))
+            elif h in seen:
+                self.error("plugin.json: hosts: %s twice" % (h,))
+            else:
+                seen.append(h)
+        if 'kiln-host' not in seen:
+            return
+        if data.get('module_dirs'):
+            self.error("plugin.json: hosts lists kiln-host, but module_dirs "
+                       "modules run on Python klippy only")
+        ext = os.path.join(self.dir, "extras")
+        mods = ap.extras_modules(ext) if os.path.isdir(ext) else []
+        if mods:
+            self.warn("plugin.json: hosts lists kiln-host, but extras/%s "
+                      "runs there only through a native port in kiln-host "
+                      "that follows this exact file; without one the "
+                      "printer runs Python klippy" % (mods[0][1],))
 
     # root/: scripts that run as root (docs/plugin-root-hooks.md), packed
     # the way the plugin manager sends them to root
@@ -272,8 +302,44 @@ class Checker:
             self.warn("root/ scripts need plugin API 1.6: set \"requires_os\": "
                       "\"1.6\" (an older Kiln OS enables the plugin without "
                       "running them)")
+        self.check_boot_scripts(path, req)
         self.note("runs code as root: enabled only with ENABLE_PLUGIN "
                   "NAME=%s ROOT=1 (docs/plugin-root-hooks.md)" % (self.name,))
+
+    # Boot scripts a plugin's install.sh copies into plugins-root/init.d
+    # (S69ad5x-plugin-boot) or plugins-root/init.d-early
+    # (S06ad5x-early-hooks, plugin API 1.16, issue #98). Kept in root/ as
+    # root/init.d/ and root/init.d-early/ by convention: their names are
+    # checked as root checks them at boot (lib/plugin-root.sh, pr_scripts).
+    BOOT_SCRIPT_RE = re.compile(
+        r"^S[0-9][0-9]([a-z0-9][a-z0-9_-]*)(\.[A-Za-z0-9._-]*)?$")
+
+    def check_boot_scripts(self, root, req):
+        early = False
+        for sub in ("init.d", "init.d-early"):
+            d = os.path.join(root, sub)
+            if not os.path.isdir(d):
+                continue
+            early = early or sub == "init.d-early"
+            for fn in sorted(os.listdir(d)):
+                m = self.BOOT_SCRIPT_RE.match(fn)
+                if not m or m.group(1) != self.name:
+                    self.warn("root/%s/%s: a boot script is named S<NN>%s or "
+                              "S<NN>%s.<suffix>; root skips any other name"
+                              % (sub, fn, self.name, self.name))
+        if not early:
+            for base, _dirs, files in os.walk(root):
+                for fn in files:
+                    try:
+                        with open(os.path.join(base, fn), "rb") as f:
+                            if b"init.d-early" in f.read(1 << 20):
+                                early = True
+                    except OSError:
+                        pass
+        if early and (not req or req < (1, 16)):
+            self.warn("early boot scripts (plugins-root/init.d-early) need "
+                      "plugin API 1.16: set \"requires_os\": \"1.16\" (an "
+                      "older Kiln OS has no such folder and never runs them)")
 
     # plugin.cfg
     def check_cfg(self):

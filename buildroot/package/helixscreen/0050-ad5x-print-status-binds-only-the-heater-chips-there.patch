@@ -13,10 +13,10 @@ A chip that isn't there is now skipped.
  1 file changed, 12 insertions(+), 6 deletions(-)
 
 diff --git a/src/ui/print/ui_panel_print_status.cpp b/src/ui/print/ui_panel_print_status.cpp
-index 318f7659ea..c270dc9e88 100644
+index fad14017d6..3b3787ccae 100644
 --- a/src/ui/print/ui_panel_print_status.cpp
 +++ b/src/ui/print/ui_panel_print_status.cpp
-@@ -1261,12 +1261,18 @@ lv_obj_t* PrintStatusPanel::create(lv_obj_t* parent) {
+@@ -1242,12 +1242,18 @@ lv_obj_t* PrintStatusPanel::create(lv_obj_t* parent) {
  
      // Thermal tint for the heater chip icons. The binder owns its own
      // observers, so this needs no hook into on_temperature_changed().

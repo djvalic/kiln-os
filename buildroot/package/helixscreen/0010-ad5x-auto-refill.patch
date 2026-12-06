@@ -36,12 +36,18 @@ Upstream: not applicable (AD5X OS specific)
  ui_xml/settings_ad5x_refill_overlay.xml    |  67 ++
  ui_xml/settings_panel.xml                  |   6 +
  12 files changed, 1216 insertions(+)
+ create mode 100644 include/ui_settings_ad5x_refill.h
+ create mode 100644 src/ui/ui_settings_ad5x_refill.cpp
+ create mode 100644 tests/unit/test_settings_ad5x_refill.cpp
+ create mode 100644 ui_xml/ad5x_refill_notice_modal.xml
+ create mode 100644 ui_xml/components/ad5x_refill_slot_row.xml
+ create mode 100644 ui_xml/settings_ad5x_refill_overlay.xml
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 3c4d6baccc..2974b425e1 100644
+index afcf621212..52490d4d1b 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
-@@ -147,6 +147,8 @@ class SettingsPanel : public PanelBase {
+@@ -165,6 +165,8 @@ class SettingsPanel : public PanelBase {
      helix::Subject show_ad5x_nozzle_subject_{};
      // 1 when the printer has the AD5X bed soak object: unhides "Bed Heat Soak"
      helix::Subject show_ad5x_soak_subject_{};
@@ -308,7 +314,7 @@ index 0000000000..a8e8ec1d55
 +
 +} // namespace helix::settings
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 3a0cb27bc3..dd7b075442 100644
+index 69bfec82d1..966c221684 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1604,6 +1604,20 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
@@ -333,7 +339,7 @@ index 3a0cb27bc3..dd7b075442 100644
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
 diff --git a/src/application/discovery_steps.cpp b/src/application/discovery_steps.cpp
-index f5b654be57..9729bc36b3 100644
+index c4fd78a223..c9afeee098 100644
 --- a/src/application/discovery_steps.cpp
 +++ b/src/application/discovery_steps.cpp
 @@ -10,6 +10,7 @@
@@ -344,7 +350,7 @@ index f5b654be57..9729bc36b3 100644
  #include "ui_wizard.h"
  
  #include "app_globals.h"
-@@ -173,6 +174,13 @@ void remote_screen_webcam_step(DiscoveryContext&) {
+@@ -172,6 +173,13 @@ void remote_screen_webcam_step(DiscoveryContext&) {
      RemoteScreenService::instance().apply_settings();
  }
  
@@ -358,7 +364,7 @@ index f5b654be57..9729bc36b3 100644
  constexpr DiscoveryStep kTailSteps[] = {
      {"update_checker_connected", false, update_checker_connected_step, nullptr},
      {"about_print_hours", false, about_print_hours_step, nullptr},
-@@ -189,6 +197,7 @@ constexpr DiscoveryStep kTailSteps[] = {
+@@ -188,6 +196,7 @@ constexpr DiscoveryStep kTailSteps[] = {
      {"filament_temperatures", false, filament_temperatures_step, nullptr},
      {"remote_screen_webcam", false, remote_screen_webcam_step, nullptr},
      {"manual_probe_autoopen", false, manual_probe_autoopen_step, nullptr},
@@ -367,7 +373,7 @@ index f5b654be57..9729bc36b3 100644
  
  } // namespace
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index c71797db6b..9b5097efc1 100644
+index 57b071b75b..9bfc1804b7 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
 @@ -15,6 +15,7 @@
@@ -378,7 +384,7 @@ index c71797db6b..9b5097efc1 100644
  #include "ui_settings_ad5x_soak.h"
  #include "ui_settings_appearance.h"
  #include "ui_settings_connection.h"
-@@ -160,6 +161,9 @@ void SettingsPanel::init_subjects() {
+@@ -183,6 +184,9 @@ void SettingsPanel::init_subjects() {
      UI_MANAGED_SUBJECT_INT(show_ad5x_soak_subject_, 0, "settings_show_ad5x_soak", subjects_);
      // The Bed Heat Soak row's line (ad5x_soak_summary) follows the printer's object
      helix::ad5x_soak::model().init_subjects();
@@ -388,7 +394,7 @@ index c71797db6b..9b5097efc1 100644
  
      // Live status line under each stateful root row; refresh_status_lines()
      // fills these in, first from setup() and then on every return to the root.
-@@ -258,6 +262,11 @@ void SettingsPanel::refresh_status_lines() {
+@@ -281,6 +285,11 @@ void SettingsPanel::refresh_status_lines() {
      if (has_soak) {
          helix::ad5x_soak::model().start();
      }
@@ -400,7 +406,7 @@ index c71797db6b..9b5097efc1 100644
  
      // Formatted here rather than once at init, so it is in the language of the
      // latest return to the settings root.
-@@ -445,6 +454,7 @@ void register_settings_panel_callbacks() {
+@@ -470,6 +479,7 @@ void register_settings_panel_callbacks() {
          {"on_updates_clicked", nav_row<get_updates_settings_overlay>()},
          {"on_ad5x_plugins_clicked", nav_row<get_ad5x_plugins_overlay>()},
          {"on_ad5x_soak_clicked", nav_row<get_ad5x_soak_overlay>()},
@@ -1121,7 +1127,7 @@ index 0000000000..668663c72c
 +
 +} // namespace helix::settings
 diff --git a/tests/unit/test_discovery_steps.cpp b/tests/unit/test_discovery_steps.cpp
-index 7b9a2fac03..35f8554e7e 100644
+index 5f96f37f88..d1bc942533 100644
 --- a/tests/unit/test_discovery_steps.cpp
 +++ b/tests/unit/test_discovery_steps.cpp
 @@ -156,6 +156,7 @@ TEST_CASE("the tail discovery steps run in this order", "[discovery_steps]") {

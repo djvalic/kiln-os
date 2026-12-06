@@ -25,15 +25,15 @@ Tests: the FIRMWARE_MANAGED start sends the macro before G1 Z0.1 when it
 is discovered; PROBE_CALIBRATE ignores it; the existing start scripts
 without it are unchanged.
 ---
- src/ui/calibration/ui_panel_calibration_zoffset.cpp | 15 ++++++++++++++-
- tests/unit/test_z_offset_calibration_send.cpp       | 19 +++++++++++++++++++
+ .../ui_panel_calibration_zoffset.cpp          | 15 ++++++++++++++-
+ tests/unit/test_z_offset_calibration_send.cpp | 19 +++++++++++++++++++
  2 files changed, 33 insertions(+), 1 deletion(-)
 
 diff --git a/src/ui/calibration/ui_panel_calibration_zoffset.cpp b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
-index c08614e8d8..ff235ecb36 100644
+index 3bb554a49f..655006007f 100644
 --- a/src/ui/calibration/ui_panel_calibration_zoffset.cpp
 +++ b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
-@@ -53,6 +53,9 @@ static bool s_callbacks_registered = false;
+@@ -55,6 +55,9 @@ static bool s_callbacks_registered = false;
  /// Default bed temperature for calibration warm-up (°C)
  static constexpr int kDefaultWarmBedTemp = 45;
  
@@ -43,7 +43,7 @@ index c08614e8d8..ff235ecb36 100644
  // CONSTRUCTOR / DESTRUCTOR
  
  ZOffsetCalibrationPanel::~ZOffsetCalibrationPanel() {
-@@ -843,7 +846,17 @@ void ZOffsetCalibrationPanel::begin_probe_sequence() {
+@@ -877,7 +880,17 @@ void ZOffsetCalibrationPanel::begin_probe_sequence() {
              on_calibration_result(false, lv_tr("Bed size unknown"));
              return;
          }
@@ -59,14 +59,14 @@ index c08614e8d8..ff235ecb36 100644
 +            gcode += std::string(kZOffsetCalPrepareMacro) + "\n";
 +        }
 +        gcode += "G1 Z0.1 F300";
- 
-         spdlog::info("[ZOffsetCal] Starting gcode_offset calibration (center={:.1f},{:.1f})",
-                      *approach.nozzle->x, *approach.nozzle->y);
+         // The accept sets the offset absolutely, so the paper test must run
+         // with nothing under it where a leftover live offset would be dropped.
+         restore_offset_on_abort_mm_.reset();
 diff --git a/tests/unit/test_z_offset_calibration_send.cpp b/tests/unit/test_z_offset_calibration_send.cpp
-index 058f12a082..e8d62fa8e3 100644
+index 30c16d37cb..95988ebbce 100644
 --- a/tests/unit/test_z_offset_calibration_send.cpp
 +++ b/tests/unit/test_z_offset_calibration_send.cpp
-@@ -508,6 +508,25 @@ TEST_CASE_METHOD(CalibrationSendFixture,
+@@ -570,6 +570,25 @@ TEST_CASE_METHOD(CalibrationSendFixture,
            centre + "G1 Z0.1 F300");
  }
  

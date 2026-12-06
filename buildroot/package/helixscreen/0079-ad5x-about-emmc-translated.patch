@@ -19,7 +19,7 @@ The tests check the fields, and an eMMC without a name, maker or size.
 ---
  include/system/kiln_hardware.h        | 23 +++++++++++++---
  include/ui_settings_about.h           |  6 +++++
- src/system/kiln_hardware.cpp          | 36 ++++++++++++-------------
+ src/platform/kiln_hardware.cpp        | 36 ++++++++++++-------------
  src/ui/settings/ui_settings_about.cpp | 38 ++++++++++++++++++++++-----
  tests/unit/test_kiln_hardware.cpp     | 36 ++++++++++++++++++++++---
  translations/en.yml                   |  2 ++
@@ -92,11 +92,11 @@ index bcee833622..739476410b 100644
  };
  
  inline AboutSettingsOverlay& get_about_settings_overlay() {
-diff --git a/src/system/kiln_hardware.cpp b/src/system/kiln_hardware.cpp
-index 1b9b5d3ddc..190a6701d2 100644
---- a/src/system/kiln_hardware.cpp
-+++ b/src/system/kiln_hardware.cpp
-@@ -21,35 +21,33 @@ std::string read_trimmed(const std::string& path) {
+diff --git a/src/platform/kiln_hardware.cpp b/src/platform/kiln_hardware.cpp
+index 567b3c86c8..a685523197 100644
+--- a/src/platform/kiln_hardware.cpp
++++ b/src/platform/kiln_hardware.cpp
+@@ -22,35 +22,33 @@ std::string read_trimmed(const std::string& path) {
  
  } // namespace
  
@@ -150,10 +150,10 @@ index 1b9b5d3ddc..190a6701d2 100644
  
  } // namespace helix::kiln_hardware
 diff --git a/src/ui/settings/ui_settings_about.cpp b/src/ui/settings/ui_settings_about.cpp
-index 465e399f3e..4ce16e589e 100644
+index 26bc25069c..18665756e2 100644
 --- a/src/ui/settings/ui_settings_about.cpp
 +++ b/src/ui/settings/ui_settings_about.cpp
-@@ -108,15 +108,14 @@ void AboutSettingsOverlay::init_subjects() {
+@@ -106,15 +106,14 @@ void AboutSettingsOverlay::init_subjects() {
                                    diag.identity.host_arch.c_str(), "host_arch_value", subjects_);
  
          // Kiln OS on the AD5X: the eMMC (a part that differs between
@@ -175,7 +175,7 @@ index 465e399f3e..4ce16e589e 100644
                                 subjects_);
      });
  }
-@@ -301,6 +300,26 @@ void AboutSettingsOverlay::setup_contributor_marquee() {
+@@ -288,6 +287,26 @@ void AboutSettingsOverlay::setup_contributor_marquee() {
  
  // INFO ROWS
  
@@ -202,7 +202,7 @@ index 465e399f3e..4ce16e589e 100644
  void AboutSettingsOverlay::populate_info_rows() {
      // Version
      lv_subject_set_string(&version_value_subject_, helix_version());
-@@ -314,6 +333,11 @@ void AboutSettingsOverlay::populate_info_rows() {
+@@ -301,6 +320,11 @@ void AboutSettingsOverlay::populate_info_rows() {
          config->get_printer_display_name(config->get_active_printer_id(), lv_tr("Unknown"));
      lv_subject_set_string(&printer_value_subject_, printer_name.c_str());
      spdlog::trace("[{}] Printer: {}", get_name(), printer_name);
@@ -272,7 +272,7 @@ index 2ca5243647..94fc531456 100644
      }
  }
 diff --git a/translations/en.yml b/translations/en.yml
-index 4805521a1f..b7b97bf69d 100644
+index 872aecd6ca..7c168bfdd1 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -2,6 +2,7 @@ locale: en
@@ -283,7 +283,7 @@ index 4805521a1f..b7b97bf69d 100644
    ' (timed out)': ' (timed out)'
    ' frames': ' frames'
    ' left': ' left'
-@@ -90,6 +91,7 @@ translations:
+@@ -96,6 +97,7 @@ translations:
    +{} more: +{} more
    +{} tools: +{} tools
    ', also {}': ', also {}'
@@ -292,7 +292,7 @@ index 4805521a1f..b7b97bf69d 100644
    '- Ensure ADXL345 is connected': '- Ensure ADXL345 is connected'
    '- Try Measure Noise first': '- Try Measure Noise first'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 4af2b5d88a..d1de1be417 100644
+index 736eeccd77..39d87f03cf 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -2,6 +2,7 @@ locale: ru
@@ -303,7 +303,7 @@ index 4af2b5d88a..d1de1be417 100644
    ' (timed out)': ' (время ожидания истекло)'
    ' frames': ' кадров'
    ' left': ' осталось'
-@@ -139,6 +140,7 @@ translations:
+@@ -145,6 +146,7 @@ translations:
      other: '+{} инструмента'
    ', also {}': ', также {}'
    '- Check [resonance_tester] in printer.cfg': '- Проверьте блок [resonance_tester] в printer.cfg'

@@ -15,12 +15,13 @@ Upstream: not applicable (AD5X OS specific)
 ---
  include/ui_wizard_ad5x_setup.h         | 43 ++++++++++++++++++--
  include/wizard_step.h                  |  6 ++-
- src/system/wizard_step.cpp             |  2 +
+ src/settings/wizard_step.cpp           |  2 +
  src/ui/settings/ui_panel_settings.cpp  |  6 +--
  src/ui/wizard/ui_wizard_ad5x_setup.cpp | 55 +++++++++++++++++++++++++-
  src/ui/wizard/wizard_step_registry.cpp |  5 ++-
  ui_xml/wizard_ad5x_timezone.xml        | 28 +++++++++++++
  7 files changed, 132 insertions(+), 13 deletions(-)
+ create mode 100644 ui_xml/wizard_ad5x_timezone.xml
 
 diff --git a/include/ui_wizard_ad5x_setup.h b/include/ui_wizard_ad5x_setup.h
 index 9094aa45be..29cae29e26 100644
@@ -112,10 +113,10 @@ index 9704305729..43a510c5bc 100644
  
  // Plain data needed to decide skips — no LVGL, constructible in tests.
  struct StepContext {
-diff --git a/src/system/wizard_step.cpp b/src/system/wizard_step.cpp
+diff --git a/src/settings/wizard_step.cpp b/src/settings/wizard_step.cpp
 index 33350d7ec6..df96889905 100644
---- a/src/system/wizard_step.cpp
-+++ b/src/system/wizard_step.cpp
+--- a/src/settings/wizard_step.cpp
++++ b/src/settings/wizard_step.cpp
 @@ -29,6 +29,8 @@ const char* to_string(StepId id) {
          return "LedSelect";
      case StepId::FilamentSensor:
@@ -126,10 +127,10 @@ index 33350d7ec6..df96889905 100644
          return "Ad5xSelfcheck";
      case StepId::Ad5xPid:
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 9427168df7..a5d1013fdc 100644
+index 212408530f..5273b22056 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -375,9 +375,9 @@ void SettingsPanel::handle_ad5x_setup_clicked() {
+@@ -400,9 +400,9 @@ void SettingsPanel::handle_ad5x_setup_clicked() {
      opts.owner_token = lifetime_.token();
      helix::ui::modal_confirm(
          lv_tr("Run Setup Wizard"),
@@ -251,7 +252,7 @@ index 5f642ce9c9..b8c6d33301 100644
 +    root_ = nullptr;
 +}
 diff --git a/src/ui/wizard/wizard_step_registry.cpp b/src/ui/wizard/wizard_step_registry.cpp
-index 4727d22c10..49a96bcff9 100644
+index bd3d4bbb5e..b17b94f7c9 100644
 --- a/src/ui/wizard/wizard_step_registry.cpp
 +++ b/src/ui/wizard/wizard_step_registry.cpp
 @@ -47,8 +47,9 @@ std::vector<Step*> steps() {

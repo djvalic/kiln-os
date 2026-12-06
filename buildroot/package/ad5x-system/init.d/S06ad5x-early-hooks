@@ -1,0 +1,124 @@
+#!/bin/sh
+# The plugins' early root boot scripts (docs/plugin-root-hooks.md, issue
+# #98). A plugin's root/install.sh (run as root when the plugin was enabled
+# with ROOT=1) may leave scripts in /data/ad5x/plugins-root/init.d-early,
+# named S<NN><plugin>[.suffix] like those in plugins-root/init.d. This runs
+# them right after S05ad5x-watchdog (the hardware watchdog's feeder starts
+# first, so a hook that hangs the printer is reset by it), once
+# S05ad5x-data has mounted /data: a few seconds after the kernel starts, for what can't wait for S69ad5x-plugin-boot (about half a
+# minute later): for example driving a GPIO a power relay watches.
+#   start  in the background (rcS never waits for it): each script with
+#          "start", in name order, 5 s each. There is no "stop": a plugin
+#          stops what it started from its normal boot script
+#          (plugins-root/init.d, S69ad5x-plugin-boot) or uninstall.sh.
+# A script runs only under the same checks as S69's (lib/plugin-root.sh,
+# pr_scripts: a plain file owned by root, not writable by group or others,
+# its plugin's root copy there), with the same clean environment. None run:
+#   - while /data/ad5x/plugins-root/.off exists;
+#   - when /data is not the ext4 data partition (S05ad5x-data's tmpfs);
+#   - when this is not an installed slot (USB test mode, ad5x.noslot);
+#   - on Flashforge's 5.10 kernel (its first pass before the chainload);
+#   - after a start-up that didn't finish: S00ad5x-kernel's count of
+#     unfinished starts (/data/ad5x/kernel/unfinished), or Kiln's U-Boot
+#     starting this kernel again (its state sector's "tries" over 1). A
+#     script that brings the board down then can't do it on every start,
+#     and the printer falls back as it would without it.
+# Output and results in /data/ad5x/kiln-log/plugins-root.log, each line
+# with "early:". Not in the recovery image (ad5x-recovery.mk).
+#
+# "S06ad5x-early-hooks early": the run in the foreground (tests;
+# AD5X_PLUGIN_EARLY_TEST=1 takes the file system, slot, kernel release,
+# U-Boot tries and unfinished count from AD5X_PLUGIN_EARLY_FS, _SLOT,
+# _KREL, _TRIES and _UNFINISHED instead of the system's).
+
+# Files this creates are readable by klipper and www-data, whoever started
+# it (a root SSH session may run with umask 077; issue #31)
+umask 022
+
+LIB=${AD5X_LIB:-/usr/lib/ad5x}
+. $LIB/plugin-root.sh
+
+PID=${AD5X_PLUGIN_EARLY_PID:-/run/ad5x-early-hooks.pid}
+SECS=${AD5X_PLUGIN_EARLY_SECS:-5}
+PR_TAG="early: "
+
+# facts: FS, SLOT, KREL, TRIES and UNFINISHED for this boot
+facts() {
+	if [ -n "${AD5X_PLUGIN_EARLY_TEST:-}" ]; then
+		FS=${AD5X_PLUGIN_EARLY_FS:-} SLOT=${AD5X_PLUGIN_EARLY_SLOT:-}
+		KREL=${AD5X_PLUGIN_EARLY_KREL:-} TRIES=${AD5X_PLUGIN_EARLY_TRIES:-}
+		UNFINISHED=${AD5X_PLUGIN_EARLY_UNFINISHED:-}
+		return
+	fi
+	FS=$(awk '$2 == "/data" { t = $3 } END { print t }' /proc/mounts 2>/dev/null)
+	KREL=$(uname -r)
+	UNFINISHED=$(head -c 16 "$PR_DATA/ad5x/kernel/unfinished" 2>/dev/null)
+	# lib/slot.sh sets SLOT (empty in USB test mode); uboot.sh needs it
+	. $LIB/slot.sh
+	TRIES=
+	if [ -f $LIB/uboot.sh ]; then
+		. $LIB/uboot.sh
+		if uboot_started; then
+			TRIES=$(uboot_val "$(uboot_text $UBOOT_STATE "$UBOOT_STATE_MAGIC")" tries)
+		fi
+	fi
+}
+
+# skip_reason: why no early script may run at this boot (empty: they may)
+skip_reason() {
+	if [ -e "$PR_OFF" ]; then
+		echo "plugin boot scripts are off ($PR_OFF)"
+	elif [ "$FS" != ext4 ]; then
+		echo "/data is not the data partition (${FS:-not mounted})"
+	elif [ -z "$SLOT" ]; then
+		echo "not started from an installed slot (USB test mode)"
+	else
+		case $KREL in
+		5.10*) echo "Flashforge's kernel $KREL (before the chainload)"; return ;;
+		esac
+		case $UNFINISHED in
+		''|0) ;;
+		*) echo "the last start-up didn't finish ($UNFINISHED in a row)"; return ;;
+		esac
+		case $TRIES in
+		''|0|1) ;;
+		*[!0-9]*) echo "Kiln's U-Boot's start count can't be read ($TRIES)" ;;
+		*) echo "Kiln's U-Boot is starting this kernel again (start $TRIES)" ;;
+		esac
+	fi
+}
+
+early() {
+	local why list f
+	[ -d "$PR_INITD_EARLY" ] || return 0
+	# nothing to check without a script
+	set -- "$PR_INITD_EARLY"/S[0-9][0-9]*
+	[ -e "$1" ] || [ -L "$1" ] || return 0
+	facts
+	why=$(skip_reason)
+	if [ -n "$why" ]; then
+		pr_log "${PR_TAG}none run: $why"
+		return 0
+	fi
+	# the log's folder: at this point nothing else may have made it yet
+	mkdir -p "${PR_LOG%/*}"
+	list=$(pr_scripts "$PR_INITD_EARLY")
+	for f in $list; do
+		pr_step "$f" start "$SECS"
+	done
+}
+
+case "$1" in
+start)
+	# the common case, no early script: nothing started
+	set -- "$PR_INITD_EARLY"/S[0-9][0-9]*
+	[ -e "$1" ] || [ -L "$1" ] || exit 0
+	# -b: rcS goes on at once; -p: only this script's own run counts
+	start-stop-daemon -S -b -m -p "$PID" -x /bin/sh -- "$0" early
+	;;
+early)
+	early
+	rm -f "$PID"
+	;;
+esac
+exit 0

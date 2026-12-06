@@ -311,10 +311,28 @@ touched; delete it and reboot to get the default again.
 
 Each has a `README.md` in its directory.
 
+## Plugins and kiln-host
+
+With the opt-in Rust Klipper host switched on (docs/kiln-host.md), every
+plugin that runs must be able to run there, or the printer starts Python
+klippy and says which plugin kept it there and why
+(`printer.ad5x_plugins.host_reason`). Macros and Moonraker parts run on
+both, and so does config, as long as its sections use Klipper modules and
+sensor types kiln-host has ported (`kiln-host --unported` lists the
+others; a `plugin.cfg` with, say, a `[temperature_sensor]` of
+`sensor_type: BME280` keeps the printer on Python klippy). Python modules
+run on kiln-host only through
+a native port Kiln keeps (spoolman and the nozzle guard today, each for
+one exact file version); AFC and Happy Hare stay on Python klippy.
+`ENABLE_PLUGIN` says so when a plugin would take the next start back to
+Python klippy.
+
 ## Plugins in their own repositories
 
-Installed into `/data/ad5x/plugins` ("Keeping a git plugin up to date"
-below) and updated from Fluidd, separately from Kiln OS:
+Installed into `/data/ad5x/plugins` from the catalog, pinned to the commit
+the catalog names (plugin API 1.17; "Plugin list updates" below), and
+updated with Update on the touch screen or `UPDATE_PLUGIN`, separately
+from Kiln OS:
 
 | Plugin | Repository | What |
 |---|---|---|
@@ -322,6 +340,7 @@ below) and updated from Fluidd, separately from Kiln OS:
 | `notify` | [kiln-notify](https://github.com/djvalic/kiln-notify) | Notifications with a camera photo through Apprise (Telegram, Discord, ntfy, e-mail, ...): print events, progress, auto-refill, interrupted prints; set up with `NOTIFY_SETUP` (plugin API 1.3) |
 | `timelapse` | [kiln-timelapse](https://github.com/djvalic/kiln-timelapse) | moonraker-timelapse with an ffmpeg built from source for the printer; Fluidd's Timelapse tab (plugin API 1.3) |
 | `macro-pack` | [kiln-macro-pack](https://github.com/djvalic/kiln-macro-pack) | Everyday printer macros (`KILN_LIGHT`, `KILN_PREHEAT`, `KILN_PARK`, `KILN_PURGE`, IFS slots, calibration, camera snapshots...) grouped in Fluidd's and Mainsail's macro panels; refused while printing where they move or heat (plugin API 1.12) |
+| `webslicer` | [kiln-webslicer](https://github.com/djvalic/kiln-webslicer) | **Kiln Fire**: slice and print from a phone or any browser with no slicer installed. Slicing runs in the browser (Kiri:Moto); the page shows the IFS slots, follows the nozzle size, sends with `IFS_MAP_TOOL` and Kiln's `PRINT_START`/`PRINT_END`; Tune page saved in Moonraker's database; Kiln Fire Full with every Kiri:Moto setting and multicolour; "Kiln Fire" in Mainsail's menu and the `WEBSLICER` macro's links (Moonraker component `webslicer`). Its root script adds an nginx server on port 8484 (plugin API 1.6) |
 
 Community plugins in the catalog (next section) are listed there too.
 
@@ -330,6 +349,79 @@ They are listed in the image's catalog (`klipper/plugin-catalog.json`,
 HelixScreen's Settings > Plugins offer, and each release is tested with
 them (`tools/test_plugin_repos.sh`): their own tests, and Moonraker
 starting with all of them enabled.
+
+### Plugin list updates
+
+Plugin API 1.17. The plugin list can change between Kiln OS releases:
+a newer plugin version, a new plugin, a community plugin's new pin. The
+printer fetches it from GitHub with `UPDATE_PLUGIN_CATALOG`: Check for
+updates on the touch screen runs it, and so does Moonraker's update check
+(refresh in Fluidd or Mainsail, and Moonraker's own daily check, which it
+skips during a print). A fetch only changes what is offered: nothing
+installs or updates by itself.
+
+- **What is fetched.** `https://raw.githubusercontent.com/djvalic/kiln-catalog/main/<os_line>.json`
+  and its signature (`.json.sig`). `os_line` is the Kiln OS line the image's
+  catalog names (`"1.2"`): a 1.2 printer only ever takes a 1.2 list, the
+  one tested with 1.2 builds.
+- **Signed.** RSA (3072 bits) PKCS#1 v1.5 with SHA-256, by Kiln OS's
+  catalog key; the printer has the public key
+  (`/usr/share/ad5x/catalog-key.json`, `klipper/catalog-key.json`). A list
+  that isn't signed by it, is for another OS line, isn't valid or offers
+  no plugins is refused and changes nothing. HTTPS already says it came
+  from GitHub; the signature says Kiln OS made it, so a taken-over
+  account or address can't hand printers other code.
+- **Used while newer.** Each list has a `serial` (YYYYMMDDNN). The
+  printer keeps the fetched one at
+  `/home/klipper/printer_data/kiln-catalog/plugin-catalog.json` and uses
+  it instead of the image's while its serial is higher. An OS update
+  whose own catalog is newer wins again; a lower serial is never taken,
+  so nobody can hand a printer an older list. `printer.ad5x_plugins`
+  `catalog_info` says which one is used (`source` `image` or `download`)
+  and its serial.
+- **Every plugin is pinned**, Kiln's own too. A new list moves no plugin
+  by itself: a plugin whose pin moved shows an update (`available.<name>`
+  `update`), and Update on the touch screen or `UPDATE_PLUGIN` moves it.
+  A Kiln plugin installed from the catalog before its pin (plugin API
+  1.16 and older) is pinned at its next `UPDATE_PLUGIN`; from then on its
+  own `[update_manager]` is no longer given to Moonraker, as for every
+  pinned install. Installs made by hand stay free.
+- **Where updates show.** Settings > Plugins on the touch screen ("Update
+  available" on the plugin's row), one bell notice per new tested version
+  (never during a print), and Moonraker's update list: Kiln OS's
+  Moonraker component (`kiln_os`) adds an entry per installed catalog
+  plugin (`configured_type` `kiln_plugin`, versions as short commits), so
+  Fluidd, Mainsail and HelixScreen's Firmware Update page list it next to
+  Kiln OS. Its Update runs `UPDATE_PLUGIN` and waits for the result
+  (Klipper restarts when the plugin is on; refused during a print). A Kiln
+  plugin installed before it was pinned gets that entry in place of its
+  own `[update_manager]` entry of the same name.
+
+Publishing a list (the owner's step, from a computer with the private
+key, never from a printer):
+
+1. Move the pins: `tools/update_community_pins.py` for community plugins,
+   the new commit in `klipper/plugin-catalog.json` for Kiln's own.
+2. `tools/catalog_publish.py --bump OUT_DIR` (OUT_DIR: a clone of the
+   kiln-catalog repository). It checks every plugin the same way, Kiln's
+   own and community ones alike, before it signs anything:
+   - each entry whose commit differs from the published list (or that is
+     new) gets the community pin review: `tools/check_plugin.py` at the
+     new commit, and a change in `root/` (scripts run as root),
+     `.gitmodules` or `moonraker.conf` since the published commit holds
+     the publish until a person has read it and passes `--accept NAME`;
+   - `tools/test_plugin_catalog.py`;
+   - `tools/test_plugin_repos.sh`: every catalog plugin at its pin, its
+     own tests, all of them enabled in the line's Moonraker (`--rootfs`, a
+     build of the catalog's os_line; needs bwrap: the builder container).
+
+   A failure or a hold signs and writes nothing. Then it raises the serial
+   in `klipper/plugin-catalog.json` (so the next OS build carries it too),
+   writes `<os_line>.json` and its signature and checks the signature with
+   the printer's own code. The private key is
+   `~/.config/ad5x/catalog-private.pem`.
+3. Commit the catalog change, and push `OUT_DIR`'s two files to the
+   kiln-catalog repository.
 
 ## Community plugins
 
@@ -342,9 +434,10 @@ with their author's name; in `printer.ad5x_plugins` they have
 |---|---|---|---|
 | `happy-hare` | moggieuk (Happy Hare), Hunter Laux (AD5X IFS) | [kiln-happy-hare](https://github.com/KilnOS-Plugins/kiln-happy-hare) | Happy Hare v4 drives the IFS instead of Kiln's `[ifs]`: tool changes parked at the toolhead, the IFS feeder synced with the extruder, FlowGuard clog detection from the IFS stall sensors; needs the IFS on Klipper firmware (plugin API 1.5, `owns_ifs`); follows its release tags |
 | `afc` | DIEHARDave | [afc-kiln](https://github.com/DIEHARDave/afc-kiln) | AFC-Klipper-Add-On with the AD5X IFS as an AFC unit, Kiln doing the loads, unloads and swaps; needs the AD5X IFS or an AFC unit through AFC_FF (plugin API 1.7); follows its release tags |
-| `ff_nfc` | DIEHARDave | [FF_NFC](https://github.com/DIEHARDave/FF_NFC) | NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (PN532 or ACR122U); root part: a USB watcher; conflicts with `nfc` (plugin API 1.6); follows its release tags |
+| `ff_nfc` | DIEHARDave | [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) (formerly FF_NFC, lanetag-nfc) | LaneTag for Klipper, NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (PN532 or ACR122U); root part: a USB watcher; conflicts with `nfc` (plugin API 1.6); follows its release tags |
 | `diehard-pushraker` | DIEHARDave (pushraker by noon92) | [diehard-pushraker](https://github.com/DIEHARDave/diehard-pushraker) | pushraker notifications (ntfy, Pushover, Telegram, Discord, e-mail ... with snapshots), Discord status cards and update notices; root part: its settings page in nginx (port 82); conflicts with `notify` and `pushraker` (plugin API 1.6); follows its release tags |
 | `obico` | Hunter Laux (moonraker-obico by the Obico team) | [Kiln-Obico](https://github.com/KilnOS-Plugins/Kiln-Obico) | Obico remote monitoring and AI print failure detection: moonraker-obico runs under Moonraker (no root), linked with `OBICO_LINK CODE=...` from the Obico app or a self-hosted Obico server; webcam snapshots, no live video (plugin API 1.3); follows its release tags |
+| `aux-fan` | djvalic (Kiln OS); wiring and config by VoronKor (zMod, [discussion #197](https://github.com/ghzserg/zmod/discussions/197#discussioncomment-15126286)), idea from twitchingLeg | [ad5x-aux-fan](https://github.com/djvalic/ad5x-aux-fan) | An aux part cooling fan, the AD5M Pro's side fan, on the mainboard's 4-pin PLA_FAN header (`PB7`, no board modification): `[fan_generic chamber_fan]` with 1 kHz hardware PWM and off under 30% (the fan won't start lower), slicer `M106 P2`/`P101` (Kiln's `M106` routes them to it), `AUX_FAN SPEED=0-100`, the touch screen's aux fan (patch 0115); mount by Joel Whitington ([Printables 1495326](https://www.printables.com/model/1495326)) (plugin API 1.15); follows its default branch |
 
 **Made and supported by their authors.** Kiln OS doesn't write these
 plugins or test every change to them, and offers them as they are: you
@@ -353,13 +446,15 @@ page (the repository's issues). Any plugin can be switched off or
 removed at any time (`DISABLE_PLUGIN`, `REMOVE_PLUGIN`, or Settings >
 Plugins); a plugin with root scripts runs its `uninstall.sh` then.
 
-**Pinned.** The catalog names one commit of each community plugin.
+**Pinned.** The catalog names one commit of each plugin (community
+plugins since plugin API 1.11, Kiln's own since 1.17).
 `INSTALL_PLUGIN` installs exactly that commit and `UPDATE_PLUGIN` moves to
 the commit the catalog names, never to whatever the author pushed last
 (git submodules follow that commit too). A newer version of a community
-plugin comes with a Kiln OS update whose catalog names its new commit,
-after we looked at what changed (above all its root scripts) and tested it
-with `tools/test_plugin_repos.sh`. The plugin's folder is then a git
+plugin comes with a catalog that names its new commit (a Kiln OS update,
+or a plugin list update: "Plugin list updates"), after we looked at what
+changed (above all its root scripts) and tested it with
+`tools/test_plugin_repos.sh`. The plugin's folder is then a git
 checkout of that commit ("detached HEAD"), not a branch.
 
 A plugin installed by hand (`git clone`, then `ENABLE_PLUGIN`) isn't
@@ -381,6 +476,16 @@ passes moves the pin. The build then runs the plugins at their new pins:
 their own tests and Moonraker starting with them
 (`tools/test_plugin_repos.sh`). A plugin that fails stays on the last
 commit that passed, and its author is told what failed.
+
+**A renamed or moved repository** (plugin API 1.14). The entry's `url` becomes the new
+address and its old ones go into `old_urls` (a list, https, on the same
+allowed hosts). `UPDATE_PLUGIN` on a pinned install whose git origin is
+one of the old URLs sets the origin to the new `url` and moves to the
+catalog's commit as usual, so printers that installed the plugin under
+its old name keep following the pins (without the entry it would treat
+the install as made by hand and `git pull` the newest commit). The
+origin then matches the plugin's own `[update_manager]` `origin` too. An
+install whose origin is any other repository is left as it is.
 
 ### Getting a plugin listed
 
@@ -474,8 +579,8 @@ below.
 
 ### Keeping a git plugin up to date
 
-Not for community plugins in the catalog: they follow the catalog's
-pinned commit ("Community plugins").
+Not for plugins installed from the catalog: they follow the catalog's
+pinned commit ("Community plugins", "Plugin list updates").
 
 Moonraker's update manager updates a git repository; it doesn't switch
 the plugin on or off (that stays `ENABLE_PLUGIN`), and it doesn't update

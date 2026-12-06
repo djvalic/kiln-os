@@ -48,9 +48,11 @@
 # BED_SOAK_WAIT
 #   Waits for what is left of the soak (the purge and brushing since
 #   BED_SOAK_START count), with a countdown on the screen.
-# _PRINT_START_HEAT HEATER=heater_bed|extruder [MINIMUM=]
-#   PRINT_START's heating waits: TEMPERATURE_WAIT MINIMUM= (with MINIMUM)
-#   or M109's wait for the heater to settle (without), set the target first.
+# _PRINT_START_HEAT HEATER=heater_bed|extruder [MINIMUM=] [MAXIMUM=]
+#   PRINT_START's heating waits: TEMPERATURE_WAIT MINIMUM= (with MINIMUM),
+#   TEMPERATURE_WAIT MAXIMUM= (with MAXIMUM: the cooling wait before the
+#   brush) or M109's wait for the heater to settle (without either), set
+#   the target first.
 # Cancel during the print start: a cancel (Moonraker printer.print.cancel,
 #   Klipper endpoint pause_resume/cancel: Fluidd, Mainsail, HelixScreen)
 #   queues CANCEL_PRINT behind the running G-code command, which during
@@ -454,6 +456,7 @@ class BedSoak:
         except self.printer.config_error as e:
             raise gcmd.error(str(e))    # not a shutdown for a wrong name
         minimum = gcmd.get_float('MINIMUM', None)
+        maximum = gcmd.get_float('MAXIMUM', None)
         if self.printer.get_start_args().get('debugoutput') is not None:
             return      # batch mode (tools/test_image.sh), as heaters.py
         toolhead = self.printer.lookup_object('toolhead')
@@ -461,8 +464,9 @@ class BedSoak:
         while not self.printer.is_shutdown():
             self._check_cancel()
             temp, target = heater.get_temp(eventtime)
-            if minimum is not None:
-                if temp >= minimum:
+            if minimum is not None or maximum is not None:
+                if (minimum is None or temp >= minimum) and \
+                        (maximum is None or temp <= maximum):
                     return
             elif target <= 0. or not heater.check_busy(eventtime):
                 return

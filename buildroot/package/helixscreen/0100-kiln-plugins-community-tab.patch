@@ -523,10 +523,10 @@ index 0238b84e4c..b8c9575947 100644
              if (!lv_xml_create(group, "ad5x_catalog_row", attrs)) {
                  spdlog::warn("[AD5X plugins] cannot create a row for {}", p.name);
 diff --git a/tests/unit/test_job_holds_machine.cpp b/tests/unit/test_job_holds_machine.cpp
-index 62ca12c28c..7a46930d5e 100644
+index 22f9bcdf03..fe83277361 100644
 --- a/tests/unit/test_job_holds_machine.cpp
 +++ b/tests/unit/test_job_holds_machine.cpp
-@@ -823,6 +823,9 @@ constexpr const char* kNoMachineControlFiles[] = {
+@@ -835,6 +835,9 @@ constexpr const char* kNoMachineControlFiles[] = {
      // Kiln OS: the IFS firmware switch moves nothing; Kiln's agent refuses it
      // during a print and its buttons are greyed then
      "ui_xml/settings_ad5x_ifs_firmware_overlay.xml",
@@ -852,10 +852,10 @@ index 49480d888d..8ee6a4ca39 100644
 +    CHECK(ad5x_community_notice().button == "Понятно");
 +}
 diff --git a/translations/de.yml b/translations/de.yml
-index b7408d0141..07202436c9 100644
+index d946d8e6cd..598fdd20ce 100644
 --- a/translations/de.yml
 +++ b/translations/de.yml
-@@ -6576,3 +6576,34 @@ translations:
+@@ -6911,3 +6911,34 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Düsenkollision: Das Heizbett hat {} g erfasst (Grenzwert {} g) bei Z {}. Prüfen Sie den Druck und die Düse und setzen Sie dann fort oder brechen Sie ab.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Düsenkollision: Das Heizbett hat {} g erfasst (Grenzwert {} g). Prüfen Sie den Druck und die Düse und setzen Sie dann fort oder brechen Sie ab.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Düsenkollision erkannt. Prüfen Sie den Druck und die Düse und setzen Sie dann fort oder brechen Sie ab.'
@@ -891,10 +891,10 @@ index b7408d0141..07202436c9 100644
 +  'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Schaltet das Plugin aus und löscht es vom Drucker. Klipper startet neu.'
 +  'Deletes the plugin from the printer.': 'Löscht das Plugin vom Drucker.'
 diff --git a/translations/en.yml b/translations/en.yml
-index e7d3d8fb3d..285ced2aa5 100644
+index 75deb4f7ba..cb265c9b7a 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6887,3 +6887,14 @@ translations:
+@@ -7222,3 +7222,14 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.'
@@ -910,10 +910,10 @@ index e7d3d8fb3d..285ced2aa5 100644
 +  'No community plugins installed': 'No community plugins installed'
 +  'No community plugins in the catalog': 'No community plugins in the catalog'
 diff --git a/translations/es.yml b/translations/es.yml
-index d3bc27c868..0dcb23fa76 100644
+index 16d26eb200..1402f8e648 100644
 --- a/translations/es.yml
 +++ b/translations/es.yml
-@@ -6576,3 +6576,34 @@ translations:
+@@ -6911,3 +6911,34 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Choque de boquilla: la cama detectó {} g (límite {} g) en Z {}. Revise la impresión y la boquilla y luego reanude o cancele.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Choque de boquilla: la cama detectó {} g (límite {} g). Revise la impresión y la boquilla y luego reanude o cancele.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Choque de boquilla detectado. Revise la impresión y la boquilla y luego reanude o cancele.'
@@ -949,10 +949,10 @@ index d3bc27c868..0dcb23fa76 100644
 +  'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Apaga el plugin y lo elimina de la impresora. Klipper se reinicia.'
 +  'Deletes the plugin from the printer.': 'Elimina el plugin de la impresora.'
 diff --git a/translations/fr.yml b/translations/fr.yml
-index bbcaac6ff1..a97f550f2b 100644
+index b9a4ce30c2..5fba6e9b13 100644
 --- a/translations/fr.yml
 +++ b/translations/fr.yml
-@@ -6588,3 +6588,34 @@ translations:
+@@ -6923,3 +6923,34 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Collision de la buse : le plateau a détecté {} g (limite {} g) à Z {}. Vérifiez l''impression et la buse, puis reprenez ou annulez.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Collision de la buse : le plateau a détecté {} g (limite {} g). Vérifiez l''impression et la buse, puis reprenez ou annulez.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Collision de la buse détectée. Vérifiez l''impression et la buse, puis reprenez ou annulez.'
@@ -988,10 +988,10 @@ index bbcaac6ff1..a97f550f2b 100644
 +  'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Désactive le plugin et le supprime de l''imprimante. Klipper redémarre.'
 +  'Deletes the plugin from the printer.': 'Supprime le plugin de l''imprimante.'
 diff --git a/translations/it.yml b/translations/it.yml
-index 19c20cb51d..52afb028e7 100644
+index 4fae1be34d..3eeb202794 100644
 --- a/translations/it.yml
 +++ b/translations/it.yml
-@@ -6576,3 +6576,34 @@ translations:
+@@ -6911,3 +6911,34 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Urto dell''ugello: il piano ha rilevato {} g (limite {} g) a Z {}. Controlla la stampa e l''ugello, poi riprendi o annulla.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Urto dell''ugello: il piano ha rilevato {} g (limite {} g). Controlla la stampa e l''ugello, poi riprendi o annulla.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Rilevato un urto dell''ugello. Controlla la stampa e l''ugello, poi riprendi o annulla.'
@@ -1027,10 +1027,10 @@ index 19c20cb51d..52afb028e7 100644
 +  'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Spegne il plugin e lo elimina dalla stampante. Klipper si riavvia.'
 +  'Deletes the plugin from the printer.': 'Elimina il plugin dalla stampante.'
 diff --git a/translations/ja.yml b/translations/ja.yml
-index 3ec3f41b58..1721347525 100644
+index b27e4ec750..bc0e47b4e1 100644
 --- a/translations/ja.yml
 +++ b/translations/ja.yml
-@@ -6576,3 +6576,34 @@ translations:
+@@ -6911,3 +6911,34 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'ノズル接触：ベッドが {} g を検知しました（上限 {} g、Z {}）。印刷物とノズルを確認してから、再開またはキャンセルしてください。'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'ノズル接触：ベッドが {} g を検知しました（上限 {} g）。印刷物とノズルを確認してから、再開またはキャンセルしてください。'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'ノズル接触を検知しました。印刷物とノズルを確認してから、再開またはキャンセルしてください。'
@@ -1105,10 +1105,10 @@ index 9cac6f3476..e94efaa75f 100644
 +  'Turns the plugin off and deletes it from the printer. Klipper restarts.': '플러그인을 끄고 프린터에서 삭제합니다. Klipper가 재시작됩니다.'
 +  'Deletes the plugin from the printer.': '플러그인을 프린터에서 삭제합니다.'
 diff --git a/translations/pt.yml b/translations/pt.yml
-index 368e994a0f..768ad1cb27 100644
+index c199c21043..2eb64eea0e 100644
 --- a/translations/pt.yml
 +++ b/translations/pt.yml
-@@ -6576,3 +6576,34 @@ translations:
+@@ -6911,3 +6911,34 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Batida do bico: a mesa detectou {} g (limite {} g) em Z {}. Verifique a impressão e o bico e depois retome ou cancele.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Batida do bico: a mesa detectou {} g (limite {} g). Verifique a impressão e o bico e depois retome ou cancele.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Batida do bico detectada. Verifique a impressão e o bico e depois retome ou cancele.'
@@ -1144,10 +1144,10 @@ index 368e994a0f..768ad1cb27 100644
 +  'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Desliga o plugin e o exclui da impressora. O Klipper reinicia.'
 +  'Deletes the plugin from the printer.': 'Exclui o plugin da impressora.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 1960aa7296..cd076e4e35 100644
+index fa717c40ba..c35e75a8cf 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7064,3 +7064,14 @@ translations:
+@@ -2203,6 +2203,17 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Удар сопла: стол почувствовал {} г (предел {} г) на Z {}. Проверьте модель и сопло, затем продолжите или отмените печать.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Удар сопла: стол почувствовал {} г (предел {} г). Проверьте модель и сопло, затем продолжите или отмените печать.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Обнаружен удар сопла. Проверьте модель и сопло, затем продолжите или отмените печать.'
@@ -1162,6 +1162,9 @@ index 1960aa7296..cd076e4e35 100644
 +  'This plugin needs root access, so it can change system files. Install it only if you trust the author.': 'Этому плагину нужен доступ root, поэтому он может менять системные файлы. Устанавливайте его, только если доверяете автору.'
 +  'No community plugins installed': 'Нет установленных плагинов сообщества'
 +  'No community plugins in the catalog': 'В каталоге нет плагинов сообщества'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
 diff --git a/translations/tr.yml b/translations/tr.yml
 index 434f03f046..e788aa7a8b 100644
 --- a/translations/tr.yml
@@ -1202,10 +1205,10 @@ index 434f03f046..e788aa7a8b 100644
 +  'Turns the plugin off and deletes it from the printer. Klipper restarts.': 'Eklentiyi kapatır ve yazıcıdan siler. Klipper yeniden başlar.'
 +  'Deletes the plugin from the printer.': 'Eklentiyi yazıcıdan siler.'
 diff --git a/translations/zh.yml b/translations/zh.yml
-index a08f251c6d..c7edca897d 100644
+index 35b2c4ba20..87aa2f9114 100644
 --- a/translations/zh.yml
 +++ b/translations/zh.yml
-@@ -6576,3 +6576,34 @@ translations:
+@@ -6911,3 +6911,34 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': '喷嘴冲击：热床检测到 {} g（上限 {} g，Z {}）。请检查打印件和喷嘴，然后恢复或取消。'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': '喷嘴冲击：热床检测到 {} g（上限 {} g）。请检查打印件和喷嘴，然后恢复或取消。'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': '检测到喷嘴冲击。请检查打印件和喷嘴，然后恢复或取消。'

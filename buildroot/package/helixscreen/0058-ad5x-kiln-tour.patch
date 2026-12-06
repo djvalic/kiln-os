@@ -30,6 +30,7 @@ and ru.
  translations/en.yml             |  16 ++++
  translations/ru.yml             |  16 ++++
  6 files changed, 190 insertions(+)
+ create mode 100644 src/ui/tour/tour_steps_kiln.cpp
 
 diff --git a/include/first_run_tour.h b/include/first_run_tour.h
 index eb787f1686..7213ff3132 100644
@@ -48,7 +49,7 @@ index eb787f1686..7213ff3132 100644
  /// Singleton used by runtime methods (start, advance, skip); gate helpers below are static.
  class FirstRunTour {
 diff --git a/include/tour_steps.h b/include/tour_steps.h
-index 9680af2f27..67c836be59 100644
+index 6ec9584c33..16007804f7 100644
 --- a/include/tour_steps.h
 +++ b/include/tour_steps.h
 @@ -58,6 +58,15 @@ struct TourStep {
@@ -230,10 +231,10 @@ index 0000000000..b8ef5af3fb
 +
 +} // namespace helix::tour
 diff --git a/translations/en.yml b/translations/en.yml
-index 94ce5f5db1..54fbbafa82 100644
+index 86ff310c86..f5d0256aa7 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6472,6 +6472,22 @@ translations:
+@@ -6807,6 +6807,22 @@ translations:
    NOT AVAILABLE HERE: "NOT AVAILABLE HERE"
    The plugin didn't say why.: "The plugin didn't say why."
    # Kiln OS (AD5X) strings from the Kiln HelixScreen patches
@@ -257,10 +258,10 @@ index 94ce5f5db1..54fbbafa82 100644
    ', not fully settled': ', not fully settled'
    'Ad5xFinish': 'Ad5xFinish'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index bc99e33206..b122c8bb12 100644
+index adc86c5287..4afb9e90df 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -6627,6 +6627,22 @@ translations:
+@@ -7145,6 +7145,22 @@ translations:
    Add to Spoolman: 'Добавить в Spoolman'
    Add to Spoolman & Assign: Добавить в Spoolman и назначить
    'Add to Spoolman + label': 'Добавить в Spoolman + этикетка'

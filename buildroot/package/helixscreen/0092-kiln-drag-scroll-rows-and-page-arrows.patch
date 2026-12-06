@@ -65,6 +65,7 @@ Upstream: not applicable (Kiln OS specific)
  tests/unit/test_kiln_drag_scroll.cpp     | 429 +++++++++++++++++++++++
  ui_xml/components/page_scroll_gutter.xml |  10 +-
  4 files changed, 471 insertions(+), 12 deletions(-)
+ create mode 100644 tests/unit/test_kiln_drag_scroll.cpp
 
 diff --git a/include/ui_utils.h b/include/ui_utils.h
 index 33806cddb6..6bdee1e999 100644

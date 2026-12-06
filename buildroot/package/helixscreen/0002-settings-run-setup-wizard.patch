@@ -15,10 +15,10 @@ Upstream: not applicable (AD5X OS specific)
  3 files changed, 33 insertions(+)
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index ed24a2dc5b..355944fb7e 100644
+index 1e6c8785f3..742e22465a 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
-@@ -139,6 +139,8 @@ class SettingsPanel : public PanelBase {
+@@ -157,6 +157,8 @@ class SettingsPanel : public PanelBase {
      // 1 once a plugin host exists: unhides the Plugins row (settings_panel.xml)
      helix::Subject plugins_available_subject_{};
      helix::Subject firmware_update_subject_{};
@@ -27,7 +27,7 @@ index ed24a2dc5b..355944fb7e 100644
  
      // Live status line shown under each stateful root row (settings_panel.xml),
      // refreshed by refresh_status_lines().
-@@ -185,6 +187,9 @@ class SettingsPanel : public PanelBase {
+@@ -206,6 +208,9 @@ class SettingsPanel : public PanelBase {
      /// Opens the Hardware Health overlay; also the target of the hardware-issue toast action.
      void handle_hardware_health_clicked();
  
@@ -38,7 +38,7 @@ index ed24a2dc5b..355944fb7e 100644
      // and reaches the handlers above.
      friend void register_settings_panel_callbacks();
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index bed8bc4d90..71f0380b98 100644
+index 37b83ffa20..b2277ef352 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
 @@ -33,6 +33,7 @@
@@ -49,7 +49,7 @@ index bed8bc4d90..71f0380b98 100644
  #include "ui_wizard_hardware_selector.h"
  
  #include "app_globals.h"
-@@ -147,6 +148,8 @@ void SettingsPanel::init_subjects() {
+@@ -170,6 +171,8 @@ void SettingsPanel::init_subjects() {
  #endif
      UI_MANAGED_SUBJECT_INT(firmware_update_subject_, firmware_update_page,
                             "settings_firmware_update", subjects_);
@@ -58,7 +58,7 @@ index bed8bc4d90..71f0380b98 100644
  
      // Live status line under each stateful root row; refresh_status_lines()
      // fills these in, first from setup() and then on every return to the root.
-@@ -232,6 +235,8 @@ std::string status_string_subject(const char* name, const char* fallback) {
+@@ -255,6 +258,8 @@ std::string status_string_subject(const char* name, const char* fallback) {
  void SettingsPanel::refresh_status_lines() {
      using namespace helix::settings::status;
  
@@ -67,7 +67,7 @@ index bed8bc4d90..71f0380b98 100644
      // Formatted here rather than once at init, so it is in the language of the
      // latest return to the settings root.
      lv_subject_set_string(&settings_status_display_subject_,
-@@ -358,6 +363,21 @@ void SettingsPanel::handle_hardware_health_clicked() {
+@@ -383,6 +388,21 @@ void SettingsPanel::handle_hardware_health_clicked() {
      overlay.show(parent_screen_);
  }
  
@@ -89,7 +89,7 @@ index bed8bc4d90..71f0380b98 100644
  // GLOBAL INSTANCE
  
  SettingsPanel& get_global_settings_panel() {
-@@ -412,6 +432,8 @@ void register_settings_panel_callbacks() {
+@@ -437,6 +457,8 @@ void register_settings_panel_callbacks() {
          // Devices page
          {"on_hardware_health_clicked",
           [](lv_event_t*) { get_global_settings_panel().handle_hardware_health_clicked(); }},

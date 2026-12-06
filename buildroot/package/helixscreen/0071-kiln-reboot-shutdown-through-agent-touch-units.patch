@@ -41,7 +41,7 @@ Upstream: not applicable (AD5X OS specific)
  include/touch_calibration_wrapper.h           |  15 ++
  src/application/subject_initializer.cpp       |  10 +
  .../input/touch_calibration_wrapper.cpp       |  35 ++++
- src/system/platform_info.cpp                  |  18 ++
+ src/platform/platform_info.cpp                |  18 ++
  src/ui/panel_widgets/shutdown_widget.cpp      | 155 ++++++++++++++-
  src/ui/panel_widgets/shutdown_widget.h        |  37 ++++
  tests/unit/test_kiln_host_power.cpp           | 185 ++++++++++++++++++
@@ -51,9 +51,11 @@ Upstream: not applicable (AD5X OS specific)
  ui_xml/advanced_panel.xml                     |   7 +-
  ui_xml/components/panel_widget_shutdown.xml   |   3 +-
  13 files changed, 572 insertions(+), 6 deletions(-)
+ create mode 100644 tests/unit/test_kiln_host_power.cpp
+ create mode 100644 tests/unit/test_kiln_touch_units.cpp
 
 diff --git a/include/platform_info.h b/include/platform_info.h
-index 6faa192b8a..d71a4bb97e 100644
+index 84589e46a8..3ce8491041 100644
 --- a/include/platform_info.h
 +++ b/include/platform_info.h
 @@ -37,6 +37,17 @@ bool firmware_supervised();
@@ -108,10 +110,10 @@ index 207da237c9..55687ea50e 100644
  /// Sets up ctx with the calibration data, chains to the existing read callback,
  /// and records ctx as the process-wide active calibration context (see the .cpp
 diff --git a/src/application/subject_initializer.cpp b/src/application/subject_initializer.cpp
-index c303a2a152..61b97e6b68 100644
+index 8a824327db..9b39c94120 100644
 --- a/src/application/subject_initializer.cpp
 +++ b/src/application/subject_initializer.cpp
-@@ -106,6 +106,12 @@
+@@ -109,6 +109,12 @@
  #include <chrono>
  #include <memory>
  
@@ -124,9 +126,9 @@ index c303a2a152..61b97e6b68 100644
  SubjectInitializer::SubjectInitializer() = default;
  // PanelWidgetManager outlives this object, and the next printer's widget subjects read
  // their shared resources before that printer's SubjectInitializer registers its own, so a
-@@ -177,6 +183,10 @@ void SubjectInitializer::init_core_and_state() {
-     helix::material_zoffset::MaterialZOffsetState::instance().init_subjects();
+@@ -184,6 +190,10 @@ void SubjectInitializer::init_core_and_state() {
      helix::zoffset::init_save_available_subject();
+     helix::zoffset::init_step_index_subject();
  
 +    // Kiln OS: kiln_power_locked greys the power entries while a job holds the
 +    // machine (from PrinterState's job_holds_machine), before any panel XML
@@ -136,7 +138,7 @@ index c303a2a152..61b97e6b68 100644
      // exist from here, so neither depends on the panel having been opened.
      helix::BedMeshState::instance().init_subjects();
 diff --git a/src/platform/input/touch_calibration_wrapper.cpp b/src/platform/input/touch_calibration_wrapper.cpp
-index 43e3b361c4..6040cb1b90 100644
+index 01c1cc1e97..a6f7dd3b6f 100644
 --- a/src/platform/input/touch_calibration_wrapper.cpp
 +++ b/src/platform/input/touch_calibration_wrapper.cpp
 @@ -11,7 +11,9 @@
@@ -192,10 +194,10 @@ index 43e3b361c4..6040cb1b90 100644
      cfg->set<bool>("/input/touch_range/valid", range.valid);
      if (!range.valid) {
          // Leave the numbers alone but make sure nothing reads them. A calibration
-diff --git a/src/system/platform_info.cpp b/src/system/platform_info.cpp
-index 69ed33559b..bca6e8db52 100644
---- a/src/system/platform_info.cpp
-+++ b/src/system/platform_info.cpp
+diff --git a/src/platform/platform_info.cpp b/src/platform/platform_info.cpp
+index b69182a1f4..f676afcf1b 100644
+--- a/src/platform/platform_info.cpp
++++ b/src/platform/platform_info.cpp
 @@ -70,6 +70,24 @@ bool platform_host_terminal_supported() {
      return HELIX_HAS_HOST_TERMINAL && !is_android_platform();
  }
@@ -222,7 +224,7 @@ index 69ed33559b..bca6e8db52 100644
  static int s_printer_embedded_override = -1;
  
 diff --git a/src/ui/panel_widgets/shutdown_widget.cpp b/src/ui/panel_widgets/shutdown_widget.cpp
-index c8985e4613..bf718409a9 100644
+index 30d45f3c5b..60e69b27fa 100644
 --- a/src/ui/panel_widgets/shutdown_widget.cpp
 +++ b/src/ui/panel_widgets/shutdown_widget.cpp
 @@ -5,6 +5,7 @@
@@ -433,7 +435,7 @@ index c8985e4613..bf718409a9 100644
          // Moonraker's machine.shutdown brings the whole device down. Moonraker
          // with `provider: none` answers it by shelling out to sudo, which a
 diff --git a/src/ui/panel_widgets/shutdown_widget.h b/src/ui/panel_widgets/shutdown_widget.h
-index a9c0a1b142..554e82156c 100644
+index 608b843dfe..71cefdfa15 100644
 --- a/src/ui/panel_widgets/shutdown_widget.h
 +++ b/src/ui/panel_widgets/shutdown_widget.h
 @@ -15,6 +15,7 @@
@@ -444,7 +446,7 @@ index a9c0a1b142..554e82156c 100644
  
  class ShutdownWidget : public TiledPanelWidget {
    public:
-@@ -63,6 +64,7 @@ enum class ShutdownDialogMode {
+@@ -62,6 +63,7 @@ enum class ShutdownDialogMode {
      SingleViaMoonraker,  ///< Same host, Moonraker up: machine.shutdown takes the device down.
      SingleViaLocalPower, ///< Same host, Moonraker down or unable to: SystemPower on this host.
      Dual,                ///< Different hosts: Both / Printer / Screen split buttons.
@@ -452,7 +454,7 @@ index a9c0a1b142..554e82156c 100644
  };
  
  struct ShutdownDialogPlan {
-@@ -87,6 +89,41 @@ struct ShutdownDialogPlan {
+@@ -86,6 +88,41 @@ struct ShutdownDialogPlan {
  ShutdownDialogPlan plan_shutdown_dialog(bool api_connected, bool live_moonraker_remote,
                                          bool configured_host_same, bool this_host_runs_systemd);
  
@@ -788,10 +790,10 @@ index 0000000000..0c3437c840
 +    forget_touch_keys(cfg);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 6a96fae4f1..506d9f2774 100644
+index a5241ccf2c..7b6bd77e3e 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6482,6 +6482,9 @@ translations:
+@@ -6817,6 +6817,9 @@ translations:
    'Cancel sent. The printer stops its start sequence at the next safe point.': 'Cancel sent. The printer stops its start sequence at the next safe point.'
    # Moonraker's warnings on the screen (patch 0059)
    'Printer warning': 'Printer warning'
@@ -802,10 +804,10 @@ index 6a96fae4f1..506d9f2774 100644
    'Welcome to Kiln OS': 'Welcome to Kiln OS'
    'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index a72ea8df0b..e66f0ace34 100644
+index 2c380953ca..cc6077b587 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -6644,6 +6644,9 @@ translations:
+@@ -7162,6 +7162,9 @@ translations:
    'Macros, G-code console, print history, Spoolman, calibration, and Shutdown or Reboot.': 'Макросы, консоль G-code, история печати, Spoolman, калибровка, выключение и перезагрузка.'
    'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Экран, звук, соединение и настройки принтера: «Запустить мастер настройки», «Размер сопла», «Автозамена филамента», «Плагины». Повторить тур: «Помощь и о программе».'
    'Printer warning': 'Предупреждение принтера'
@@ -816,10 +818,10 @@ index a72ea8df0b..e66f0ace34 100644
    # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
    'IFS not detected': 'IFS не обнаружен'
 diff --git a/ui_xml/advanced_panel.xml b/ui_xml/advanced_panel.xml
-index f155436d5d..f3bc129a66 100644
+index f3daf4ee6f..1077920c83 100644
 --- a/ui_xml/advanced_panel.xml
 +++ b/ui_xml/advanced_panel.xml
-@@ -273,11 +273,14 @@
+@@ -292,11 +292,14 @@
          <setting_group_header title="POWER" icon="power" hide_icon="false"/>
          <!-- Shutdown / Reboot — both rows open the same dialog (which presents
             both actions plus, on dual-host, the printer/screen/both scope). -->

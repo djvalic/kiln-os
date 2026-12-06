@@ -120,6 +120,20 @@
 # other's is parked in this component and comes back at a switch, with
 # no Moonraker restart. Klipper's macro KILN_WEBUI [NAME=] (macros/
 # system.cfg) calls the remote method kiln_webui, answered in the console.
+# The Rust Klipper host (docs/kiln-host.md), a test feature:
+#   GET  /machine/kiln_os/kiln_host     the owner's switch (/data/ad5x/
+#                                       kiln-host.enable), the host of
+#                                       Klipper's last start and why
+#                                       (S61klipper's record)
+#   POST /machine/kiln_os/kiln_host     ?enable=true|false: the agent
+#                                       creates the switch (or renames
+#                                       kiln-host.enable.off back) or
+#                                       renames it to .off, then restarts
+#                                       Klipper; refused while printing,
+#                                       while an update runs and while the
+#                                       IFS firmware is switched
+# Klipper's macros KILN_HOST_ON and KILN_HOST_OFF (macros/system.cfg) call
+# the remote method kiln_host, answered in the console.
 # Every endpoint answers an object (Moonraker adds HTTP's one "result");
 # errors are KilnError: an HTTP status by kind and "[REASON] text"
 # (docs/api.md, "Errors").
@@ -134,6 +148,7 @@
 from __future__ import annotations
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import pathlib
@@ -177,7 +192,7 @@ OS_RELEASE = pathlib.Path("/usr/lib/os-release")
 # "lane_data" are added while their components run
 FEATURES = ("ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
             "boot_recovery", "3mf_upload", "print_error", "return_stock",
-            "ifs_firmware", "webui")
+            "ifs_firmware", "webui", "kiln_host")
 # The update channel (docs/updates.md, "Test channel"): in Moonraker's
 # database, so it survives Kiln OS updates; only POST /machine/kiln_os/channel
 # writes it (a protected namespace)
@@ -252,6 +267,20 @@ WEBUI_SHUT_OUT_TEXT = "!! This printer now uses {}: reload the page"
 WEBUI_CLOSE_DELAY = 1.0
 WEBUI_CLOSE_CODE = 1008
 REMOTE_WEBUI = "kiln_webui"
+# The Rust Klipper host (docs/kiln-host.md): the owner's switch (root's
+# folder: the agent writes it), the same file switched off (it keeps its
+# bin= and ready_timeout= lines for the next "on"), S61klipper's record of
+# the host it started (JSON, ad5x_plugins.py: host, reason; only while the
+# switch was on at that start) and the binaries S61klipper looks for
+# without a bin= line
+KILN_HOST_ENABLE = pathlib.Path("/data/ad5x/kiln-host.enable")
+KILN_HOST_OFF = pathlib.Path("/data/ad5x/kiln-host.enable.off")
+KILN_HOST_RECORD = pathlib.Path("/run/ad5x/klipper-host")
+KILN_HOST_BINS = (pathlib.Path("/usr/bin/kiln-host"),
+                  pathlib.Path("/data/ad5x/kiln-host/kiln-host"))
+KILN_HOSTS = ("klippy", "kiln-host")
+AGENT_KILN_HOST = WORK_DIR / "kiln-host"
+REMOTE_KILN_HOST = "kiln_host"
 # A Kiln OS release tag (not the daily packages "klipper-v...", not "sources")
 OS_TAG = re.compile(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?")
 
@@ -776,6 +805,50 @@ def ifs_firmware_status(ifs_version: Optional[str] = None
     }
 
 
+def read_host_record() -> Tuple[str, str, bool]:
+    """S61klipper's record of the host it started, as ad5x_plugins.py's
+    read_host reads it: (host, reason, there). ("klippy", "", False)
+    without one (the switch was off at Klipper's start, or Klipper is
+    stopped) or when it is unusable."""
+    try:
+        rec = json.loads(KILN_HOST_RECORD.read_text())
+    except (OSError, ValueError):
+        return "klippy", "", False
+    if not isinstance(rec, dict) or rec.get("host") not in KILN_HOSTS \
+            or not isinstance(rec.get("reason", ""), str):
+        return "klippy", "", False
+    return rec["host"], rec.get("reason", ""), True
+
+
+def kiln_host_status() -> Dict[str, Any]:
+    """GET /machine/kiln_os/kiln_host's object"""
+    enabled = KILN_HOST_ENABLE.is_file()
+    host, reason, there = read_host_record()
+    return {
+        "enabled": enabled,
+        "saved_off": KILN_HOST_OFF.is_file(),
+        "host": host,
+        "reason": reason or None,
+        # The switch changed since Klipper's last start (or Klipper is
+        # stopped while the switch is on)
+        "restart_needed": enabled != there,
+        "binary": any(b.is_file() for b in KILN_HOST_BINS),
+    }
+
+
+def kiln_host_report(st: Dict[str, Any]) -> List[str]:
+    """The kiln-host state in the G-code console"""
+    host = "kiln-host" if st["host"] == "kiln-host" else "Python klippy"
+    lines = [f"kiln-host switch: {'on' if st['enabled'] else 'off'}; "
+             f"Klipper runs on {host}"]
+    if st["reason"]:
+        end = "" if st["reason"].endswith(".") else "."
+        lines.append(f"kiln-host is switched on, but this printer runs on "
+                     f"Python klippy: {st['reason']}{end} Printing works "
+                     f"as usual.")
+    return lines
+
+
 # One request at a time: the agent answers every request in one status file
 AGENT_LOCK = asyncio.Lock()
 
@@ -1087,6 +1160,9 @@ class KilnDeploy(BaseDeploy):
         self.sums_url = ""
         self.notes = ""
         self.warnings: List[str] = []
+        # the catalog plugins' check (PluginUpdates.check), run after
+        # this entry's own
+        self.after_refresh: Optional[Callable[[], Any]] = None
 
     async def initialize(self) -> Dict[str, Any]:
         storage = await super().initialize()
@@ -1160,6 +1236,11 @@ class KilnDeploy(BaseDeploy):
         self._save_state()
         self.log_info(f"local {self.version}, newest {self.remote_version} "
                       f"({self.channel} channel)")
+        if self.after_refresh is not None:
+            try:
+                await self.after_refresh()
+            except Exception:
+                logging.exception("kiln_os: plugin list check")
 
     async def update(self) -> bool:
         if not self._has_update():
@@ -1186,6 +1267,10 @@ class KilnDeploy(BaseDeploy):
             "configured_type": "kiln_os",
             "version": self.version,
             "remote_version": self.remote_version,
+            # Whether an update is offered, by version_key (HelixScreen's
+            # Firmware Update page reads it, patch 0117: a plain string
+            # compare would offer an older release)
+            "has_update": self._has_update(),
             "full_version_string": self.version,
             "remote_url": self.release_url.split("/releases")[0],
             "release_notes": self.notes,
@@ -1328,6 +1413,318 @@ class AppUpdates:
         }
 
 
+
+# Kiln OS's catalog plugins in the update manager (plugin API 1.17,
+# docs/plugins.md "Plugin list updates"): one entry per installed plugin
+# the catalog pins (Kiln's own installed before they were pinned too), so
+# Fluidd, Mainsail and HelixScreen's Firmware Update page list them.
+#   refresh: UPDATE_PLUGIN_CATALOG (the signed plugin list, at most once a
+#            minute for all entries; the Kiln OS entry's refresh runs it
+#            too, so a newly installed plugin gets its entry), then the
+#            entries from printer.ad5x_plugins
+#   update:  UPDATE_PLUGIN NAME=..., waiting for its job (Klipper may
+#            restart meanwhile); it refuses itself during a print
+# The entries also follow Klipper's start and the plugin jobs' result
+# lines (an Update tapped on the touch screen).
+PLUGIN_TYPE = "kiln_plugin"
+PLUGIN_CHECK_MIN_AGE = 60.
+PLUGIN_CHECK_TIMEOUT = 90.
+PLUGIN_UPDATE_TIMEOUT = 1200.
+PLUGIN_POLL = 1.
+# "// check catalog: ...", "// update webslicer: ...", "// root update x: "
+PLUGIN_JOB_LINE = re.compile(
+    r"^(?://\s*)?(?:check catalog|(?:root )?(?:install|update|remove|"
+    r"uninstall) [a-z0-9_-]+): ")
+# Entries that are never a plugin's
+RESERVED_ENTRIES = ("klipper", "moonraker", "system", KILN_OS) + WEBUIS
+
+
+def same_url(a: Any, b: Any) -> bool:
+    """Two git URLs naming the same repository (case, .git, a slash)"""
+    def norm(u: Any) -> str:
+        u = str(u or "").strip().lower().rstrip("/")
+        return u[:-4] if u.endswith(".git") else u
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
+def plugin_rows(st: Any) -> Dict[str, Dict[str, Any]]:
+    """name -> row for every installed (git) plugin the catalog pins in
+    printer.ad5x_plugins ST: pinned installs, and Kiln's own installed
+    from the catalog's repository before they were pinned (UPDATE_PLUGIN
+    pins them). Community plugins installed by hand have no row."""
+    rows: Dict[str, Dict[str, Any]] = {}
+    if not isinstance(st, dict):
+        return rows
+    avail = st.get("available")
+    cat = st.get("catalog")
+    if not isinstance(avail, dict) or not isinstance(cat, dict):
+        return rows
+    for name, info in sorted(avail.items()):
+        entry = cat.get(name)
+        if not isinstance(info, dict) or info.get("source") != "user" \
+                or not isinstance(entry, dict):
+            continue
+        want = str(entry.get("commit") or "")
+        pinned = bool(info.get("pinned"))
+        if not want or (not pinned and (
+                entry.get("community")
+                or not same_url(info.get("url"), entry.get("url")))):
+            continue
+        head = str(info.get("commit") or "")
+        rows[name] = {
+            "title": str(entry.get("title") or name),
+            "url": str(entry.get("url") or ""),
+            "commit": head,
+            "catalog_commit": want,
+            "pinned": pinned,
+            "has_update": bool(head) and head != want,
+        }
+    return rows
+
+
+class PluginUpdates:
+    """The catalog plugins' update entries (PluginDeploy) and the plugin
+    list check they share"""
+
+    def __init__(self, server: Any, um: Any, config: Any) -> None:
+        self.server = server
+        self.um = um
+        self.config = config
+        self.entries: Dict[str, PluginDeploy] = {}
+        # a plugin's own [update_manager] entry of the same name (an
+        # install from before it was pinned), back when its row goes
+        self.parked: Dict[str, Any] = {}
+        self.rows: Dict[str, Dict[str, Any]] = {}
+        self.catalog_info: Dict[str, Any] = {}
+        self.last_check = 0.
+        self.check_error = ""
+        self.check_result = ""
+        self.check_task: Optional[asyncio.Future] = None
+        self.load_task: Optional[asyncio.Future] = None
+        self.load_again = False
+
+    def klippy(self) -> Any:
+        return self.server.lookup_component("klippy_apis", None)
+
+    async def query(self) -> Optional[Dict[str, Any]]:
+        """printer.ad5x_plugins; None when Klipper doesn't answer"""
+        kapis = self.klippy()
+        if kapis is None:
+            return None
+        try:
+            res = await kapis.query_objects({"ad5x_plugins": [
+                "available", "catalog", "catalog_info", "job"]}, None)
+        except Exception:
+            return None
+        if not isinstance(res, dict) or \
+                not isinstance(res.get("ad5x_plugins"), dict):
+            return None
+        return res["ad5x_plugins"]
+
+    async def load(self) -> bool:
+        """The rows and entries from Klipper's status now"""
+        st = await self.query()
+        if st is None:
+            return False
+        info = st.get("catalog_info")
+        self.catalog_info = info if isinstance(info, dict) else {}
+        rows = plugin_rows(st)
+        changed = rows != self.rows
+        self.rows = rows
+        if await self.sync() or changed:
+            helper = getattr(BaseDeploy, "cmd_helper", None)
+            try:
+                if helper is not None:
+                    helper.notify_update_refreshed()
+            except Exception:
+                logging.exception("kiln_os: plugin update entries")
+        return True
+
+    def _updating(self, name: str) -> bool:
+        helper = getattr(BaseDeploy, "cmd_helper", None)
+        try:
+            return bool(helper is not None and helper.is_app_updating(name))
+        except Exception:
+            return False
+
+    async def sync(self) -> bool:
+        """An entry for every row and none for a plugin without one (not
+        while it updates). Whether an entry came or went."""
+        um = self.um
+        changed = False
+        for name in list(self.entries):
+            if name in self.rows or self._updating(name):
+                continue
+            if um.updaters.get(name) is self.entries[name]:
+                del um.updaters[name]
+            del self.entries[name]
+            if name in self.parked:
+                um.updaters[name] = self.parked.pop(name)
+            changed = True
+            logging.info(f"kiln_os: plugin update entry {name} removed")
+        for name in self.rows:
+            if name in self.entries or name in RESERVED_ENTRIES:
+                continue
+            upd = PluginDeploy(self.config, name, self)
+            try:
+                await upd.initialize()
+            except Exception:
+                logging.exception(f"kiln_os: plugin update entry {name}")
+                continue
+            old = um.updaters.get(name)
+            if old is not None:
+                self.parked[name] = old
+            um.updaters[name] = upd
+            self.entries[name] = upd
+            changed = True
+            logging.info(f"kiln_os: plugin update entry {name}")
+        return changed
+
+    def request_load(self) -> None:
+        """load() in the background; one at a time, once more when asked
+        while one runs"""
+        if self.load_task is not None and not self.load_task.done():
+            self.load_again = True
+            return
+        self.load_task = asyncio.ensure_future(self._load_loop())
+
+    async def _load_loop(self) -> None:
+        while True:
+            self.load_again = False
+            try:
+                await self.load()
+            except Exception:
+                logging.exception("kiln_os: plugin update entries")
+            if not self.load_again:
+                return
+
+    async def on_klippy_ready(self) -> None:
+        self.request_load()
+
+    async def on_gcode_response(self, line: str) -> None:
+        if isinstance(line, str) and PLUGIN_JOB_LINE.match(line):
+            self.request_load()
+
+    async def wait_job(self, name: str, actions: Tuple[str, ...],
+                       timeout: float) -> Optional[Dict[str, Any]]:
+        """The plugin job NAME's result (done or failed) after the command
+        that started it; None after TIMEOUT. Klipper not answering (a
+        restart) is waited out."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            await asyncio.sleep(PLUGIN_POLL)
+            st = await self.query()
+            job = st.get("job") if st else None
+            if isinstance(job, dict) and job.get("name") == name \
+                    and job.get("action") in actions \
+                    and job.get("state") in ("done", "failed"):
+                return job
+        return None
+
+    async def check(self, force: bool = False) -> None:
+        """The plugin list check (UPDATE_PLUGIN_CATALOG), shared by every
+        entry: one at a time, at most once a minute unless FORCE"""
+        if self.check_task is not None and not self.check_task.done():
+            await asyncio.shield(self.check_task)
+            return
+        if not force and time.time() < self.last_check + \
+                PLUGIN_CHECK_MIN_AGE:
+            return
+        self.check_task = asyncio.ensure_future(self._check())
+        await asyncio.shield(self.check_task)
+
+    async def _check(self) -> None:
+        self.last_check = time.time()
+        self.check_error = ""
+        kapis = self.klippy()
+        if kapis is None:
+            self.check_error = "Plugin list check: Klipper isn't connected"
+            return
+        try:
+            await kapis.run_gcode("UPDATE_PLUGIN_CATALOG")
+        except Exception as e:
+            self.check_error = f"Plugin list check: {e}"
+        else:
+            job = await self.wait_job("catalog", ("check",),
+                                      PLUGIN_CHECK_TIMEOUT)
+            if job is None:
+                self.check_error = "Plugin list check: no answer from Klipper"
+            elif job["state"] == "failed":
+                self.check_error = \
+                    f"Plugin list check failed: {job.get('message', '')}"
+            else:
+                self.check_result = str(job.get("message", ""))
+        if self.check_error:
+            logging.info(f"kiln_os: {self.check_error}")
+        await self.load()
+
+
+class PluginDeploy(BaseDeploy):
+    """One catalog plugin's update entry"""
+
+    def __init__(self, config: Any, name: str, owner: PluginUpdates) -> None:
+        super().__init__(config, name, "Plugin")
+        self.owner = owner
+
+    def row(self) -> Dict[str, Any]:
+        return self.owner.rows.get(self.name, {})
+
+    async def refresh(self) -> None:
+        await self.owner.check()
+        self._save_state()
+
+    def notify(self, msg: str, is_complete: bool = False) -> None:
+        self.cmd_helper.notify_update_response(msg, is_complete)
+
+    async def update(self) -> bool:
+        row = self.row()
+        title = row.get("title", self.name)
+        if not row.get("has_update"):
+            self.notify(f"{title} is up to date")
+            return False
+        kapis = self.owner.klippy()
+        if kapis is None:
+            raise self.server.error("Klipper isn't connected")
+        self.notify(f"Updating {title} to {row['catalog_commit'][:7]}...")
+        # Klipper's refusal (printing, another job) is the error
+        await kapis.run_gcode(f"UPDATE_PLUGIN NAME={self.name}")
+        job = await self.owner.wait_job(self.name, ("update", "root update"),
+                                        PLUGIN_UPDATE_TIMEOUT)
+        await self.owner.load()
+        if job is None:
+            raise self.server.error(f"{title}: no result from Klipper")
+        if job["state"] == "failed":
+            raise self.server.error(f"{title}: {job.get('message', '')}")
+        self.notify(f"{title}: {job.get('message', '')}", is_complete=True)
+        return True
+
+    def get_update_status(self) -> Dict[str, Any]:
+        row = self.row()
+        head = str(row.get("commit", ""))[:7] or "?"
+        want = str(row.get("catalog_commit", ""))[:7]
+        has = bool(row.get("has_update"))
+        return {
+            "name": self.name,
+            "configured_type": PLUGIN_TYPE,
+            "version": head,
+            # the same as version when there is nothing to update to
+            "remote_version": want if has else head,
+            "has_update": has,
+            "full_version_string": head,
+            "title": row.get("title", self.name),
+            "pinned": bool(row.get("pinned")),
+            "remote_url": row.get("url", ""),
+            "release_notes": "",
+            # the plugin list: image or download, its serial
+            "catalog": dict(self.owner.catalog_info),
+            "is_valid": True,
+            "debug_enabled": False,
+            "info_tags": [],
+            "warnings": [self.owner.check_error] if self.owner.check_error
+            else [],
+            "anomalies": [],
+        }
+
 class KilnOS:
     def __init__(self, config: ConfigHelper) -> None:
         self.server = config.get_server()
@@ -1365,11 +1762,17 @@ class KilnOS:
         self.server.register_endpoint(
             "/machine/kiln_os/webui", RequestType.GET | RequestType.POST,
             self._handle_webui)
-        # KILN_MEMORY_MODE, KILN_WEBUI (macros/system.cfg)
+        # JSON-RPC machine.kiln_os.get_kiln_host and post_kiln_host
+        self.server.register_endpoint(
+            "/machine/kiln_os/kiln_host",
+            RequestType.GET | RequestType.POST, self._handle_kiln_host)
+        # KILN_MEMORY_MODE, KILN_WEBUI, KILN_HOST_ON/OFF (macros/system.cfg)
         self.server.register_remote_method(REMOTE_MEMORY,
                                            self._remote_memory_mode)
         self.server.register_remote_method(REMOTE_WEBUI,
                                            self._remote_webui)
+        self.server.register_remote_method(REMOTE_KILN_HOST,
+                                           self._remote_kiln_host)
         # A connection of the web interface that isn't chosen is closed
         self.server.register_event_handler(
             "websockets:client_identified", self._on_client_identified)
@@ -1378,6 +1781,7 @@ class KilnOS:
             "announcements:dismissed", self._on_announcement_dismissed)
         self.notice_lock = asyncio.Lock()
         self.deploy: Optional[KilnDeploy] = None
+        self.plugin_updates: Optional[PluginUpdates] = None
         # The web interfaces' update entries (update_manager's updaters
         # dict) and the ones parked while their UI isn't served
         self.um: Any = None
@@ -1435,6 +1839,12 @@ class KilnOS:
         cfg = um.app_config.read_supplemental_dict({"kiln_os": {}})
         self.deploy = KilnDeploy(cfg, src, self.get_channel)
         um.updaters[KILN_OS] = self.deploy
+        self.plugin_updates = PluginUpdates(self.server, um, cfg)
+        self.deploy.after_refresh = self.plugin_updates.check
+        self.server.register_event_handler(
+            "server:klippy_ready", self.plugin_updates.on_klippy_ready)
+        self.server.register_event_handler(
+            "server:gcode_response", self.plugin_updates.on_gcode_response)
         self.updates = True
         self.apps = []
         for name in ("klipper", "moonraker"):
@@ -1671,6 +2081,100 @@ class KilnOS:
             return await self.switch_ifs_firmware(
                 str(target).strip().lower() if target is not None else "")
         return await self.ifs_firmware_status()
+
+    # The Rust Klipper host (docs/kiln-host.md)
+
+    async def _print_state(self) -> Optional[str]:
+        """Klipper's print_stats.state; None when Klipper doesn't answer"""
+        kapis = self.server.lookup_component("klippy_apis", None)
+        if kapis is None:
+            return None
+        try:
+            res = await kapis.query_objects({"print_stats": ["state"]}, None)
+        except Exception:
+            return None
+        if not isinstance(res, dict) or \
+                not isinstance(res.get("print_stats"), dict):
+            return None
+        st = res["print_stats"].get("state")
+        return st if isinstance(st, str) else None
+
+    def _update_running(self) -> bool:
+        """The update manager runs an update (Kiln OS, a package, a web
+        interface, ...)"""
+        helper = getattr(self.um, "cmd_helper", None)
+        try:
+            return bool(helper is not None and helper.is_update_busy())
+        except Exception:
+            logging.exception("kiln_os: update manager state")
+            return False
+
+    async def set_kiln_host(self, enable: bool) -> Dict[str, Any]:
+        """The kiln-host switch through the agent ("on": the switch file,
+        "off": renamed to .off; then Klipper restarts). Nothing is asked
+        when the switch and the running host already are what is asked for.
+        "on" with the switch on but Klipper on Python klippy restarts
+        Klipper (the choice is made again). The reply is the GET object
+        with "changed" and the agent's "message"."""
+        st = kiln_host_status()
+        want = "kiln-host" if enable else "klippy"
+        if st["enabled"] == enable and st["host"] == want \
+                and not st["restart_needed"]:
+            return dict(st, changed=False, message=None)
+        if self._update_running():
+            raise KilnError("update_running", "An update is running, try "
+                            "again when it has finished", 409)
+        if ifs_firmware_status()["state"] == "running":
+            raise KilnError("ifs_switching",
+                            "The IFS firmware is being switched, try again "
+                            "in a few minutes", 409)
+        if await self._print_state() in ("printing", "paused"):
+            raise KilnError("printing", "A print is running", 409)
+        mode = "on" if enable else "off"
+        status = await ask_agent(self.server, AGENT_KILN_HOST, f"{mode}\n",
+                                 ("done",), timeout=30)
+        logging.info(f"kiln_os: kiln-host {mode}: {status}")
+        return dict(kiln_host_status(), changed=True,
+                    message=status.partition(":")[2].strip() or None)
+
+    async def _handle_kiln_host(self, web_request: WebRequest
+                                ) -> Dict[str, Any]:
+        if web_request.get_request_type() == RequestType.POST:
+            return await self.set_kiln_host(
+                parse_enable(web_request.get_str("enable", None)))
+        return kiln_host_status()
+
+    async def _remote_kiln_host(self, enable: Any = None) -> None:
+        """KILN_HOST_ON / KILN_HOST_OFF (ENABLE=1|0): switch kiln-host; no
+        enable: the state. The answer in the G-code console (Klipper
+        doesn't wait for it; it restarts once the agent has answered)."""
+        name = "KILN_HOST"
+        try:
+            if enable is None:
+                lines = [f"// {x}" for x in
+                         kiln_host_report(kiln_host_status())]
+            else:
+                on = parse_enable(enable)
+                name = "KILN_HOST_ON" if on else "KILN_HOST_OFF"
+                st = await self.set_kiln_host(on)
+                if not st["changed"]:
+                    lines = ["// kiln-host: already switched "
+                             + ("on and running, no restart" if on
+                                else "off, Klipper runs on Python klippy")]
+                elif on:
+                    lines = ["// kiln-host switched on: Klipper restarts "
+                             "now. If kiln-host can't run this printer's "
+                             "config, Python klippy runs it as usual and "
+                             "Klipper's warning says why"]
+                else:
+                    lines = ["// kiln-host switched off: Klipper restarts "
+                             "on Python klippy now"]
+        except Exception as e:
+            if not isinstance(e, KilnError):
+                logging.exception(f"kiln_os: {name}")
+            lines = [f"!! {name}: {e}"]
+        for line in lines:
+            self.server.send_event("server:gcode_response", line)
 
     # The web interface on port 80 (docs/web-interface.md)
 

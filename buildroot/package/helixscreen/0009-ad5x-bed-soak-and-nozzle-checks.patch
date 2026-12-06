@@ -41,6 +41,10 @@ Upstream: not applicable (AD5X OS specific)
  ui_xml/settings_ad5x_soak_overlay.xml    | 126 ++++
  ui_xml/settings_panel.xml                |   6 +
  12 files changed, 1390 insertions(+), 6 deletions(-)
+ create mode 100644 include/ui_settings_ad5x_soak.h
+ create mode 100644 src/ui/ui_settings_ad5x_soak.cpp
+ create mode 100644 tests/unit/test_settings_ad5x_soak.cpp
+ create mode 100644 ui_xml/settings_ad5x_soak_overlay.xml
 
 diff --git a/include/ui_ad5x_nozzle.h b/include/ui_ad5x_nozzle.h
 index 451fe764ba..004cf40a9f 100644
@@ -70,10 +74,10 @@ index 451fe764ba..004cf40a9f 100644
  
  namespace helix::ui {
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 309e2bb36c..3c4d6baccc 100644
+index 772e6a4f6b..afcf621212 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
-@@ -145,6 +145,8 @@ class SettingsPanel : public PanelBase {
+@@ -163,6 +163,8 @@ class SettingsPanel : public PanelBase {
      helix::Subject show_ad5x_plugins_subject_{};
      // 1 when the printer has the AD5X nozzle object: unhides "Nozzle Size"
      helix::Subject show_ad5x_nozzle_subject_{};
@@ -386,7 +390,7 @@ index 09a2e251d9..cf6906a639 100644
  /// `// action:ad5x_setup_wizard`, and drop the start-up flag file it wrote
  /// (HELIX_WIZARD_FLAG_FILE), which this run then answers. Idempotent per client.
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index d47d1e7b84..3a0cb27bc3 100644
+index a5dd34fec3..69bfec82d1 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1594,6 +1594,16 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
@@ -407,7 +411,7 @@ index d47d1e7b84..3a0cb27bc3 100644
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 2ebf9ed44e..c71797db6b 100644
+index b9209a0ad8..57b071b75b 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
 @@ -15,6 +15,7 @@
@@ -418,7 +422,7 @@ index 2ebf9ed44e..c71797db6b 100644
  #include "ui_settings_appearance.h"
  #include "ui_settings_connection.h"
  #include "ui_settings_display.h"
-@@ -156,6 +157,9 @@ void SettingsPanel::init_subjects() {
+@@ -179,6 +180,9 @@ void SettingsPanel::init_subjects() {
      UI_MANAGED_SUBJECT_INT(show_ad5x_nozzle_subject_, 0, "settings_show_ad5x_nozzle", subjects_);
      // The Nozzle Size row's line (ad5x_nozzle_size_text) follows the printer's object
      helix::ad5x_nozzle::model().init_subjects();
@@ -428,7 +432,7 @@ index 2ebf9ed44e..c71797db6b 100644
  
      // Live status line under each stateful root row; refresh_status_lines()
      // fills these in, first from setup() and then on every return to the root.
-@@ -249,6 +253,11 @@ void SettingsPanel::refresh_status_lines() {
+@@ -272,6 +276,11 @@ void SettingsPanel::refresh_status_lines() {
      if (has_nozzle) {
          helix::ad5x_nozzle::model().start();
      }
@@ -440,7 +444,7 @@ index 2ebf9ed44e..c71797db6b 100644
  
      // Formatted here rather than once at init, so it is in the language of the
      // latest return to the settings root.
-@@ -435,6 +444,7 @@ void register_settings_panel_callbacks() {
+@@ -460,6 +469,7 @@ void register_settings_panel_callbacks() {
          {"on_connection_clicked", nav_row<get_connection_settings_overlay>()},
          {"on_updates_clicked", nav_row<get_updates_settings_overlay>()},
          {"on_ad5x_plugins_clicked", nav_row<get_ad5x_plugins_overlay>()},

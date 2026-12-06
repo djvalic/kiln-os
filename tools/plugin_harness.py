@@ -225,8 +225,14 @@ class Rig:
                 "ifs_mcu_dir": self.mcudir, "ifs_klipper_flag": self.flag,
                 "generic_ifs_cfg": self.generic,
                 "plugins_root_dir": self.roots, "agent_dir": self.agent,
+                # S61klipper's record of the Klipper host (plugin API 1.13)
+                "host_file": os.path.join(self.tmp, "klipper-host"),
                 "factory_cfg": getattr(self, "factory_cfg",
                                        os.path.join(self.tmp, "none.cfg"))}
+        # plugin list updates (plugin API 1.17): off unless a test sets them
+        opts["catalog_download"] = getattr(self, "catalog_download", "")
+        if hasattr(self, "catalog_key_file"):
+            opts["catalog_key_file"] = self.catalog_key_file
         all_sections = {"ad5x_plugins": opts}
         all_sections.update(self.sections)
         self.mod = ad5x_plugins.AD5XPlugins(

@@ -68,10 +68,59 @@ MOVE=1`: the per-unit Z offset tuned on the screen (0.025 on the
 developer's printer). Klipper's `Z=` is absolute, so this replaces the drift offset from
 step 5 a few seconds after it was set (both appear in the stock app's
 log in the sandbox, drift first). On stock the drift therefore has no
-effect on the print; `_CHECK_Z_APPLY` does the same unless
-`apply_drift` is set. Unlike stock, a drift above `max_rise` (0.5 mm)
-that is not applied stops the start: the bed is that much higher than
-the mesh says and the first layer would go into it.
+effect on the print.
+
+### Z before each print in Kiln: `KILN_Z_MODE`
+
+Kiln's `PRINT_START` (`macros/print_start.cfg`) does one of three things,
+a saved setting (`KILN_Z_MODE MODE=mesh|auto|stock`, kept as
+`kiln_z_mode` in `variables.cfg`; `KILN_Z_MODE` alone shows it; issue
+#111). All three run at standby (140 C) after the brush at the box:
+
+- `mesh` (the default): a new mesh of the print area
+  (`BED_MESH_CALIBRATE ADAPTIVE=1`; the whole bed with `adaptive_mesh:
+  0`), then the saved Z offset. No centre probe.
+- `auto` (zMod's AutoZOffset, its `MESH_TEST` 4): tare, probe the bed
+  centre, diff as in step 5. When |diff| is at most `auto_max` (0.30 mm,
+  `_CHECK_Z_APPLY` in `local.cfg`; zMod uses < 0.31), the saved `default`
+  mesh is loaded and diff is added to the saved Z offset for this print
+  only: `_CHECK_Z_APPLY`'s `drift` holds it, so a baby-step during the
+  print (`SET_GCODE_OFFSET Z_ADJUST=`, the only Z offset saved while
+  printing, issue #111) is saved without it, and `PRINT_END`,
+  `CANCEL_PRINT`, the screen's Z offset calibration
+  (`_ZOFFSET_CAL_PREPARE`) and the next start set it back to 0. Further off, or no saved centre or
+  `default` mesh (a fresh install): a mesh of the print area for this
+  print instead, with a console line saying why; not an error. Unlike
+  `stock`, no `max_rise` stop: an applied drift lifts the nozzle with the
+  bed, and a larger one gets the new mesh.
+- `stock`: tare, probe the centre, diff shown and not applied, as stock.
+  Unlike stock, a drift above `max_rise` (0.5 mm) stops the start: the
+  bed is that much higher than the mesh says and the first layer would go
+  into it. No saved centre stops it too.
+
+A file's `PRINT_START LEVEL=1` meshes for that print in any mode;
+`LEVEL=0` runs the centre probe (`auto` in mode auto, `stock` in modes
+mesh and stock). zMod files' `START_PRINT FORCE_KAMP=1` /
+`FORCE_LEVELING=1` (zmod-compat) mesh the print area / the whole bed,
+and zMod's `SAVE_ZMOD_DATA MESH_TEST=` / `PRINT_LEVELING=` set the mode
+(3 and 4 `auto`, 0 to 2 `stock`, `PRINT_LEVELING=1` `mesh`;
+`docs/zmod-compat.md`, "Z before each print"). Every start prints one console line saying what ran, for example:
+
+    Z before print: mesh of the print area
+    Z before print: auto, centre +0.042 mm applied
+    Z before print: auto, centre +0.410 mm is more than 0.30 mm off the saved mesh, meshing the print area instead
+    Z before print: stock (LEVEL=0 from the file), centre +0.100 mm, not applied (as stock)
+
+With no mode saved, the settings from before still count:
+`mesh_every_print` (`PRINT_START`, 1 = `mesh`, 0 = `stock`) and
+`apply_drift` (`_CHECK_Z_APPLY`, 1 = the drift added between -0.5 and
+2.0 mm, no mesh instead) as set in `local.cfg`. Once a mode is saved they
+are not used: `KILN_Z_MODE MODE=mesh` is `mesh_every_print: 1`,
+`MODE=stock` is `mesh_every_print: 0` with `apply_drift: 0`, and
+`apply_drift: 1` is closest to `MODE=auto` (smaller window, a mesh
+instead of printing with a large drift). The factory `PRINT_START`
+(`ad5x.cfg`, used when `macros/print_start.cfg` is deleted) always runs
+the stock steps 2 to 5 above, whatever the mode.
 
 ## Open stack
 
@@ -80,7 +129,10 @@ the mesh says and the first layer would go into it.
   text), `WEIGHT_READ` and `WEIGHT_SEND CMD=...`. Tests:
   `tools/test_ad5x_weight.py`.
 - `klipper/ad5x.cfg`: `BED_MESH_CALIBRATE` tares first, then probes the
-  bed centre and saves it (`ad5x_center_z`). `_CHECK_Z` does steps 2 to 5.
+  bed centre and saves it (`ad5x_center_z`). `_CHECK_Z` (the factory
+  start) does steps 2 to 5; Kiln's `macros/print_start.cfg` skips the
+  front-edge probe and scrub and tares and probes the centre only (or
+  meshes), `_PRINT_START_MESH`.
   Differences are in `docs/deviations-from-stock.md`.
 
 ## Idea: Z offset from the force reading

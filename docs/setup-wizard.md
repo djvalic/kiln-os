@@ -811,7 +811,7 @@ an update.
 
 ## HelixScreen side (`buildroot/package/helixscreen/000*.patch`)
 
-Patches on HelixScreen v1.2.0-alpha.1 (93 files, `0001` to `0103`; the missing
+Patches on HelixScreen v1.2.0-alpha.5 (93 files, `0001` to `0103`; the missing
 numbers were dropped because upstream has them or, with 1.2, no longer needs
 them), applied by Buildroot after
 extract (after the `GIT_INIT` hook has committed the pristine tree, so

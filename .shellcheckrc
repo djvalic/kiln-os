@@ -1,0 +1,18 @@
+# ShellCheck settings for Kiln OS's shell scripts (docs/code-standards.md).
+# The dialect comes from each script's first line: #!/bin/sh scripts are
+# checked as POSIX sh, #!/bin/bash and #!/usr/bin/env bash as bash.
+#
+# #!/bin/sh scripts run under BusyBox ash on the printer and under dash on
+# the builder (the tests run the printer's scripts there), so they keep to
+# POSIX sh plus `local`, which both shells have. BusyBox's bash extensions
+# ([[ ]], arrays) are not used: the tests would not run them the same way.
+
+# `a= b= c=` sets several variables empty on one line: a deliberate idiom
+# here (152 lines), which SC1007 reads as a possible `a= value` mistake
+disable=SC1007
+
+# `local` in sh functions: BusyBox ash and dash both support it (55 uses)
+disable=SC3043
+
+# A script's `. "$DIR/lib.sh"` is found next to the script
+source-path=SCRIPTDIR

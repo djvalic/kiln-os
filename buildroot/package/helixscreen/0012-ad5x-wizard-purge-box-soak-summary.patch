@@ -3,7 +3,7 @@
  include/ui_panel_settings.h            |   1 +
  include/ui_wizard_ad5x_setup.h         |  13 ++++
  include/wizard_step.h                  |   5 +-
- src/system/wizard_step.cpp             |   6 ++
+ src/settings/wizard_step.cpp           |   6 ++
  src/ui/settings/ui_panel_settings.cpp  |   9 +++
  src/ui/wizard/ui_wizard_ad5x_setup.cpp | 100 +++++++++++++++++++++++--
  tests/unit/test_wizard_step_logic.cpp  |  17 ++++-
@@ -13,12 +13,15 @@
  ui_xml/wizard_ad5x_summary.xml         |  15 ++++
  ui_xml/wizard_ad5x_trash.xml           |  15 ++++
  12 files changed, 248 insertions(+), 8 deletions(-)
+ create mode 100644 ui_xml/wizard_ad5x_soak.xml
+ create mode 100644 ui_xml/wizard_ad5x_summary.xml
+ create mode 100644 ui_xml/wizard_ad5x_trash.xml
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 2974b425e1..aa0c8a80a3 100644
+index 52490d4d1b..191974706a 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
-@@ -197,6 +197,7 @@ class SettingsPanel : public PanelBase {
+@@ -218,6 +218,7 @@ class SettingsPanel : public PanelBase {
  
      /// Confirms, then runs the AD5X setup steps again as a targeted wizard session.
      void handle_ad5x_setup_clicked();
@@ -87,10 +90,10 @@ index 66bbcbc7bf..2515c488bd 100644
  
  // Plain data needed to decide skips — no LVGL, constructible in tests.
  struct StepContext {
-diff --git a/src/system/wizard_step.cpp b/src/system/wizard_step.cpp
+diff --git a/src/settings/wizard_step.cpp b/src/settings/wizard_step.cpp
 index edf9375fff..98e72877b3 100644
---- a/src/system/wizard_step.cpp
-+++ b/src/system/wizard_step.cpp
+--- a/src/settings/wizard_step.cpp
++++ b/src/settings/wizard_step.cpp
 @@ -43,8 +43,14 @@ const char* to_string(StepId id) {
          return "Ad5xShaper";
      case StepId::Ad5xIfs:
@@ -107,10 +110,10 @@ index edf9375fff..98e72877b3 100644
          return "Ad5xFinish";
      case StepId::Preferences:
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 9b5097efc1..99d53cf331 100644
+index 9bfc1804b7..da6360642f 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -394,6 +394,13 @@ void SettingsPanel::handle_hardware_health_clicked() {
+@@ -419,6 +419,13 @@ void SettingsPanel::handle_hardware_health_clicked() {
      overlay.show(parent_screen_);
  }
  
@@ -124,7 +127,7 @@ index 9b5097efc1..99d53cf331 100644
  void SettingsPanel::handle_ad5x_setup_clicked() {
      if (is_wizard_active()) {
          return;
-@@ -469,6 +476,8 @@ void register_settings_panel_callbacks() {
+@@ -494,6 +501,8 @@ void register_settings_panel_callbacks() {
          {"on_ad5x_setup_clicked",
           [](lv_event_t*) { get_global_settings_panel().handle_ad5x_setup_clicked(); }},
          {"on_ad5x_nozzle_clicked", [](lv_event_t*) { helix::ui::Ad5xNozzleModal::show_owned(); }},

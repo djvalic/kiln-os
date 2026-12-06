@@ -68,7 +68,7 @@ one of its variables:
 
 ```
 [gcode_macro PRINT_START]
-variable_mesh_every_print: 0
+variable_soak_max: 300
 ```
 
 A section that exists only in a `macros/` file (e.g. `_PRIME_LINE`) needs
@@ -90,12 +90,12 @@ that file: a `local.cfg` with only `variable_*` lines for it and no
 | `plugins.cfg` | config dir | RW, never replaced | Enabled plugins (`ENABLE_PLUGIN`/`DISABLE_PLUGIN`) | Your choice |
 | `plugins-active.cfg` | config dir | Generated (Klipper before each config read, S61klipper) | `plugins.cfg` with the enabled plugins that can't run left out; what Klipper reads | Don't edit |
 | `ad5x-tuning.cfg` | config dir | RW, written by the wizard | PID and input shaper results | Per printer |
-| `variables.cfg` | config dir | RW, Klipper | Saved state: `zoffset`, `ad5x_center_z`, `ifs_loaded`, slot materials, tuning | Per printer |
-| `macros/print_start.cfg` | config dir | RW, refreshed by updates | `PRINT_START` (this system's: mesh of the print area every print `variable_mesh_every_print: 1`, `variable_adaptive_mesh: 1`, `variable_retract: 3`, status line per step, prime line or first tool), `_PRINT_START_TOOL` (first tool already loaded: one purge at the box instead of cut and reload) | Choices beyond stock |
+| `variables.cfg` | config dir | RW, Klipper | Saved state: `zoffset`, `ad5x_center_z`, `kiln_z_mode` (`KILN_Z_MODE`), `ifs_loaded`, slot materials, tuning | Per printer |
+| `macros/print_start.cfg` | config dir | RW, refreshed by updates | `PRINT_START` (this system's, `docs/print-start.md`: bed heating from the first line, first colour changed only when not in the nozzle, soak and mesh of the print area at 140 in the purge box `variable_mesh_every_print: 1`, `variable_adaptive_mesh: 1`, `variable_standby_temp: 140`, `variable_z_speed: 15`, status line per step, prime line), its steps `_PRINT_START_LIFT`, `_PRINT_START_TO_BOX`, `_PRINT_START_TOOL` (the first-colour swap), `_PRINT_START_MESH`, `_PRINT_START_END` | Choices beyond stock |
 | `macros/prime_line.cfg` | config dir | RW, refreshed | `_PRIME_LINE` (un-retract, prime, slow wide line in front of the objects, wipe; variables `prime_line`, `length`, `height`, `width`, `flow`, `speed`, `prime`, `prime_speed`, `gap`, `margin`, `wipe`, `retract`; `owed` is the retraction the start left, set by `PRINT_START`, not a setting) | Not stock (zMod's `LINE_PURGE`) |
 | `macros/quick_actions.cfg` | config dir | RW, refreshed | `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `CLEAR_NOZZLE`, `AUTO_FULL_BED_LEVEL` (HelixScreen's AD5X buttons, zMod names), `BED_LEVEL_SCREWS_TUNE` (zMod's bed screw levelling: heat, home, `SCREWS_TILT_CALCULATE`, park), `_HEAT_FOR_FILAMENT`, `SETUP_WIZARD` | Conveniences, not stock |
 | `macros/ifs_templates.cfg` | config dir | RW, refreshed | `[ifs] prime_gcode` (wipe after a prime-only swap: nopoop modes, `_NOPOOP`, `IFS_SWAP PURGE=0`), `prime_at_print_gcode` (flatten the bead after a prime on the prime tower: nopoop mode 0 from layer 2) | Swap behaviour beyond stock |
-| `macros/system.cfg` | config dir | RW, refreshed | Buttons for system commands in Fluidd's macro panel (category "System"): `PLUGINS_LIST`, `PLUGIN_ENABLE`, `PLUGIN_DISABLE`, `IFS_TUNE_RUN`, `IFS_TUNE_CLEAR`, `IFS_INFO`, `CONFIG_BACKUPS_SHOW`, `KILN_MEMORY_MODE`; each runs one command (`KILN_MEMORY_MODE` exists only here) | Conveniences, not stock |
+| `macros/system.cfg` | config dir | RW, refreshed | Buttons for system commands in Fluidd's macro panel (category "System"): `PLUGINS_LIST`, `PLUGIN_ENABLE`, `PLUGIN_DISABLE`, `IFS_TUNE_RUN`, `IFS_TUNE_CLEAR`, `IFS_INFO`, `CONFIG_BACKUPS_SHOW`, `KILN_MEMORY_MODE`, `KILN_WEBUI`, `KILN_HOST_ON`, `KILN_HOST_OFF`; each runs one command (the `KILN_*` ones exist only here and call Moonraker) | Conveniences, not stock |
 | `macros/*.cfg.bak-<date>` | config dir | RW | Your edited version of a file an update replaced | Not read by Klipper (doesn't match `*.cfg`) |
 | `config-updates.txt` | config dir | RW | One line per replaced edited file: which file, where the backup is | Notice; `CONFIG_BACKUPS ACK=1` deletes it |
 | `.ad5x-templates.json` | config dir | written at boot | sha256 of the template each `macros/` file was copied from | Tells an unedited file from an edited one |
@@ -176,8 +176,11 @@ including `ad5x.cfg`, `unit.cfg`, `local.cfg`; `local.cfg` with
 (`variable_mesh_every_print: 1`; zMod did the same with
 `print_leveling: 1` and KAMP) instead of the stock check (probe the
 centre, compare with the centre saved with an old full mesh, apply
-nothing). `LEVEL=0` in a file, or `mesh_every_print: 0` in `local.cfg`,
-goes back to the stock check; zMod files' `FORCE_LEVELING=1` makes a full
+nothing). `LEVEL=0` in a file, or `KILN_Z_MODE MODE=stock` (before it:
+`mesh_every_print: 0` in `local.cfg`, still used while no mode is saved),
+goes back to the stock check; `KILN_Z_MODE MODE=auto` probes the centre
+and adds the drift to the Z offset (issue #111,
+`docs/bed-weighing-board.md`); zMod files' `FORCE_LEVELING=1` makes a full
 mesh, `FORCE_KAMP=1` the print area.
 
 The Z offset: after the mesh `_APPLY_Z_OFFSET` sets the saved `zoffset`

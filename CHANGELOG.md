@@ -11,7 +11,215 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
-## v1.1.3 (2026-12-04)
+## v1.2.0 (2026-12-05)
+
+The v1.2 line, tested as v1.2.0-rc1 to rc9. Coming from v1.1.x, the main
+changes:
+
+- **Plugin updates without a Kiln OS update.** The plugin list is signed and
+  fetched from GitHub: Check for updates on the touch screen, Fluidd or
+  Mainsail shows new plugin versions and installs them in seconds. Kiln's own
+  plugins follow tested versions too.
+- **New plugins in the catalog:** Sequences (edit your print start as
+  blocks), Kiln Fire (slice and print from your phone, 3MF too), Kiln Edge
+  (filament tuning), Power relay (a mains relay on J19), Aux part fan, and the
+  community plugin Obico.
+- **One setting for Z before each print** (`KILN_Z_MODE`: mesh, auto or
+  stock), a faster print start, and during a print only baby-steps are saved
+  as your Z offset.
+- **zMod-profile prints can keep your own slot order** (zmod-compat 1.4.0).
+- **Touch screen:** HelixScreen 1.2.0-alpha.5, Kiln OS updates from the
+  screen, and the screen's Z offset calibration and Z arrows fixed.
+- **Power:** a power-off from the screen, Fluidd or Mainsail goes ahead, and a
+  power relay stays on through a Kiln OS update.
+- **Less CPU at idle**, and faster file reading in Moonraker.
+- **Test feature, off by default: kiln-host**, Klipper's host rewritten in
+  Rust (`KILN_HOST_ON`, `KILN_HOST_OFF`). Python Klipper stays the default.
+- **For plugin authors:** plugin API 1.13 to 1.17 (own print start, early
+  root hooks, pins held in the recovery OS, plugin list updates), see
+  `docs/plugin-api.md`.
+
+The test builds' own sections below have every change in detail.
+
+## v1.2.0-rc9 (2026-12-05)
+
+- **Plugin updates no longer wait for a Kiln OS update.** The printer
+  fetches the newest plugin list for your Kiln OS version from GitHub,
+  signed by Kiln OS, and only uses it when the signature checks out: with
+  **Check for updates** in Settings > Plugins, with refresh in Fluidd or
+  Mainsail, or at Moonraker's daily update check (or run
+  `UPDATE_PLUGIN_CATALOG`). A plugin with a newer tested version then
+  shows **Update available** in Settings > Plugins, gets a notice in the
+  bell (once per version, never during a print), and is listed with an
+  Update button in Fluidd's and Mainsail's update list and on the touch
+  screen's Firmware Update page. Nothing updates by itself. The list's
+  date is shown under PLUGIN LIST.
+
+- **kiln-host connects to a USB board with no `baud:` line** (issue #109).
+  Klipper uses 250000 when an `[mcu]` section gives no baud, and kiln-host
+  only knew the rates with a fixed termios code, so a board like an EBB42
+  on USB made kiln-host give way to Python klippy. kiln-host now sets any
+  rate the way Python klippy's serial library does (Linux's custom-rate
+  call). kiln-host and kiln-agent from kiln-host e29379b3 (bleeding-edge
+  44ab9cfe), which also carries plugin list updates (plugin API 1.17) and
+  the power-off marker for the power relay.
+
+- **A power relay stays on through a Kiln OS update** (issue #98). The
+  printer resets its pins when it restarts into the recovery system for
+  an update, so a relay that cuts power unless a J19 pin is held (the
+  power-relay plugin) could switch the printer off in the middle of the
+  update. The recovery system now sets the pins a plugin lists in
+  `/data/ad5x/recovery-pins` right after it starts. Plugin API 1.17. The
+  update to rc9 itself still runs in the old recovery system (it is
+  updated after the first start on rc9): keep the relay on another way
+  for that one update.
+
+- **Kiln's own plugins follow tested versions too.** Like community
+  plugins, they are now pinned to a version that was tested with your
+  Kiln OS, instead of following the newest code. A Kiln plugin you
+  installed before switches over at its next Update. Plugin API 1.17.
+
+- **Kiln Fire opens 3MF files**, including multicolour MakerWorld,
+  Bambu Studio, OrcaSlicer and PrusaSlicer projects. It shows the file's
+  plates, matches each file colour to the IFS slot with the nearest colour
+  (tap to change), and the preview shows the slot colours. Only the model
+  and its colours come from the file; Kiln Fire's own profile and each
+  slot's temperatures are used. Colours painted on with a brush print in
+  one colour for now. Plugin update (Kiln Fire 0.6.0); installed copies
+  update from Fluidd or Mainsail.
+
+- **New plugin in the catalog: Power relay** (issue #98). For a mains
+  relay such as the BTT Relay V1.2 wired to a free pin on header J19: it
+  drives the relay's input a few seconds into every start, so the relay
+  no longer cuts power during a reboot, and lets it cut mains after a
+  power-off from the touch screen, Fluidd or Mainsail. The pin (PB0 to
+  PB3) and the level are in its settings. Switch it on in HelixScreen
+  Settings > Plugins or with `INSTALL_PLUGIN NAME=power-relay` (it asks
+  for root, to drive the pin).
+
+- **A power-off from the touch screen, Fluidd or Mainsail goes ahead even
+  if the power-off marker can't be written.** If something root had left
+  at `/run/ad5x-poweroff` couldn't be written over (a folder), the update
+  agent stopped instead of powering off, and later requests got no
+  answer until a restart.
+
+## v1.2.0-rc8 (2026-12-04)
+
+- **zMod-profile prints can keep your own slot order** (zmod-compat
+  plugin). A file sliced with a zMod profile always mapped its colours to
+  the loaded IFS slots by material and colour, so a Fixed tool map or the
+  slots you picked on the screen or with `IFS_MAP_TOOL` were not used. Type
+  `SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=0` in the console (zMod's own setting
+  for this) and such prints keep the map the printer has; the console says
+  "tool map kept" at the start. It is off by default, so nothing changes
+  unless you set it, and it stays set after a restart.
+  `SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=1` turns the matching back on.
+
+- **Plugins can run a root script a few seconds after the start**
+  (issue #98, plugin API 1.16). A plugin that runs code as root may now
+  also leave boot scripts in `/data/ad5x/plugins-root/init.d-early`. They
+  run right after the data partition is mounted, about 4 seconds after the
+  kernel starts on Kiln's boot loader, instead of half a minute after the
+  screen. That is for things that can't wait, such as the GPIO a power
+  relay watches: on a reboot the pin is reset, and a relay that cuts power
+  10 seconds later now gets it back in time. They run in the background,
+  5 seconds each, with the same checks as the other boot scripts, and not
+  after a start-up that didn't finish, so a bad one can't stop the printer
+  from falling back. `/data/ad5x/plugins-root/.off` switches them off too.
+  For plugin authors: `docs/plugin-root-hooks.md`, "Early boot scripts".
+  Also new for them: `/run/ad5x-poweroff` is there while the printer
+  powers off from the touch screen, Fluidd or Mainsail, and not on a
+  reboot, so a plugin's shutdown script can tell the two apart.
+
+- **New plugin in the catalog: Kiln Edge (filament tuning).** A page in
+  Mainsail's menu walks you through short test prints for the filament in
+  one IFS slot: first layer (Z offset), pressure advance, flow,
+  temperature, retraction and max volumetric speed, as a quick Express run
+  or a Full one, with pictures of what to look for. You tap the best
+  result and it is saved for that filament and nozzle; the pressure
+  advance is then set whenever that filament loads, and HelixScreen and
+  Kiln Fire get the values too. Switch it on in HelixScreen Settings >
+  Plugins or with `INSTALL_PLUGIN NAME=edge` (it asks for root, to take its
+  menu entry out again when switched off).
+
+- **Kiln Fire 0.5.0** (plugin, catalog): Kiln Edge's "Slice a test model
+  in Kiln Fire" link opens Kiln Fire with a small test model, the slot
+  picked and the values Kiln Edge saved for that filament.
+
+- **kiln-host runs again with the nozzle guard plugin on** (test feature).
+  In v1.2.0-rc7 a comment added to the nozzle guard's Klipper module made
+  it differ from the version kiln-host's own copy was made from, so a
+  printer with kiln-host switched on ran Python klippy instead (it printed
+  as usual and said why in the warnings). The comment is gone, and the
+  builder now checks that these files match kiln-host before a release.
+
+- **The touch screen's Settings > Updates row is gone.** It was
+  HelixScreen's own updater, which Kiln OS switches off, so it only opened
+  a page saying "Managed by your firmware". The screen is updated with
+  Kiln OS.
+
+- **Update Kiln OS from the touch screen:** Settings > System > Firmware
+  Update lists Kiln OS (and Fluidd, Mainsail and plugins with updates)
+  with an Update button, now without turning on Advanced settings. For
+  Kiln OS it offers only a newer version than the one installed, says
+  the printer restarts into its recovery system to install it (3 to 6
+  minutes), and no longer shows a note about Flashforge firmware.
+
+## v1.2.0-rc7 (2026-12-04)
+
+- **NFC filament tags plugin updated to v0.8.0** (LaneTag for Klipper by
+  DIEHARDave, catalog pin moved from v0.6.0). New in the plugin:
+  `NFC_WRITE` writes a Spoolman spool or a filament to a tag, and
+  `NFC_SCREEN` lets the printer's screen take over the slot prompt.
+
+- **An update file with a space in its name is installed as one file.**
+  The recovery OS's start-up update (a `.swu` or `.zip` in the printer's
+  update folder) split the folder's list at spaces, so such a name was
+  taken as two files and neither was found. It now splits only at line
+  breaks.
+
+- **Homing backs Y off its switch again** (issue #114, thanks
+  alexshev86). When the Y endstop was already pressed at `G28`, homing was
+  meant to move Y 20 mm away first so the switch can let go. Since v1.1.1
+  it looked for the endstop under the wrong name (`y`; Klipper calls it
+  `stepper_y`), so the move never ran, also on a resumed print. It runs
+  again now.
+
+- **kiln-host (test feature): the same Y back-off fix** (issue #114), so
+  homing with the Y switch already pressed backs off first on kiln-host
+  too. kiln-host also reports plugin API 1.15 when it can't read the
+  paired klippy's version (before: 1.14).
+
+## v1.2.0-rc6 (2026-12-03)
+
+- **Aux part fan plugin, and a fan on the aux header no longer spins
+  slowly by itself.** The AD5X mainboard has the 4-pin PLA_FAN header the
+  AD5M Pro uses for its side (aux part cooling) fan. Nothing drove its pin,
+  so a fan plugged in there crept round slowly all the time. The
+  mainboard's firmware now holds it off from power-on (the mainboard and
+  toolhead boards are updated once at the first start after this update;
+  the screen shows the board update). The new community plugin **aux-fan**
+  (`INSTALL_PLUGIN NAME=aux-fan ENABLE=1`, or Settings > Plugins >
+  Community) runs the AD5M Pro side fan on that header, no board
+  modification needed: the slicer's auxiliary fan (`M106 P2`) drives it,
+  `AUX_FAN SPEED=0-100` sets it by hand, and the touch screen shows it as
+  the aux fan. It runs at 30% or more; below that it is off, as the fan
+  won't start. Wiring and Klipper config by VoronKor (zMod discussion
+  #197), zMod support by ghzserg, idea and testing from twitchingLeg,
+  mount by Joel Whitington (Printables 1495326).
+
+- **For plugin authors: plugin API 1.15**: `M106`/`M107` `P2` and `P101`
+  drive `[fan_generic chamber_fan]` when a config defines it (ignored as
+  before otherwise; `P102` always).
+
+## v1.2.0-rc5 (2026-12-03)
+
+- **`M190` no longer waits for the bed to cool down.** A slicer start
+  G-code with `M190 S40` after the start macro (zMod's start G-code has
+  one) waited until a bed still warm from an earlier print had cooled to
+  within 1 °C, so the print stopped right after the purge line and sat
+  there. `M190 S` now waits only while the bed heats up, as in Marlin and
+  Flashforge's own firmware; `M190 R` still waits either way.
 
 - **During a print only baby-steps are saved as your Z offset** (issue
   #111). Before, any `SET_GCODE_OFFSET Z=` was saved, also one in a
@@ -29,6 +237,151 @@ the issue: it is closed by hand after the release.
   adjustment afterwards starts from your saved value. A print resumed after a power cut gets
   its Z offset back without saving it.
 
+- **One setting for what happens to Z before each print** (issue #111).
+  `KILN_Z_MODE MODE=mesh` (the default, as before: a fresh mesh of the
+  print area), `MODE=auto` (new, like zMod's AutoZOffset: the bed centre
+  is probed after the nozzle is brushed, and the difference from your
+  saved bed mesh is added to your Z offset for that print; if it is more
+  than 0.30 mm off, or there is no saved mesh yet, the print area is
+  meshed instead) or `MODE=stock` (the stock centre check: the
+  difference is shown, not applied). The choice is saved and kept across
+  restarts and updates; `KILN_Z_MODE` alone shows it. Every print start
+  now prints one console line saying what it did, for example
+  "Z before print: auto, centre +0.042 mm applied". A file's
+  `PRINT_START LEVEL=1` still meshes for that print, and `LEVEL=0` runs
+  the centre probe. If you had set `mesh_every_print` or `apply_drift`
+  in `local.cfg`, nothing changes until you pick a mode. Coming from
+  zMod, `SAVE_ZMOD_DATA MESH_TEST=3` or `4` picks `auto`, `0` to `2`
+  pick `stock` and `PRINT_LEVELING=1` picks `mesh` (zmod-compat), with
+  a console line saying how it differs from zMod; any other value is
+  refused and nothing is saved.
+
+- **Fixed: an added temperature fan or controller fan could stop the
+  printer with "Timer too close" after the printer's computer was briefly
+  busy.** A `temperature_fan` (it times its speed from the temperature
+  reading) or a `controller_fan` set up in `local.cfg` or by a plugin
+  could have a speed change timed in the past right after such a pause,
+  and the boards shut down. The change now goes out a moment late instead,
+  as LED, pin and M106 fan changes have done since issue #40. The
+  printer's own fans as Kiln sets them up were not affected. Thanks to
+  ghzserg (zMod), who took Kiln's fix into Klipper and added the fan part
+  (Klipper PR #7447).
+
+- **Touch screen: HelixScreen 1.2.0-alpha.5** (from alpha.1), with every
+  Kiln change carried over. What you may notice on the screen:
+  - The screen's heater calibration (PID) no longer saves on its own: it
+    ends on a page with Save to Config, Keep for Now and Discard. The Z
+    offset paper test saves as before.
+  - Settings > Hardware Health lists every part the printer reports with
+    its state; parts you already had count as accepted, so the first start
+    after the update shows no list of "new" items. A light is never
+    announced as new hardware on Kiln OS.
+  - Clock tiles on the home screen can show analog, flip or nixie faces,
+    and a new Analog Clock screensaver (Settings > Display > Clock Face).
+    Screen dim and screensaver also offer 20 minutes, 30 minutes and 1 hour.
+  - Wi-Fi: when the connection drops, Network Settings clears the address
+    at once instead of after the next check; names with accents show and
+    join correctly; the network name stays out of error messages.
+  - IFS: a spool whose tail has left the IFS port but still sits in the
+    toolhead stays loaded, so the start check no longer blocks that print;
+    an idle Cancel sends nothing to the IFS; slot edits go to Kiln OS with
+    the spool's brand, name and Spoolman link (next entry).
+  - The screen's own log takes less than half the memory it did.
+  - HelixScreen's new Automatic Updates setting does not apply: on Kiln OS
+    the screen is updated with the system, and Settings > Updates keeps
+    saying "Managed by your firmware".
+  The language list stays English and Russian.
+
+- **Kiln OS is now the only program that writes the IFS slots for
+  OrcaSlicer** (issue #101). The four slot records OrcaSlicer reads
+  (Moonraker's `lane_data`) used to be shared: the touch screen and the
+  NFC tags plugin wrote their own details into them, and Kiln OS put its
+  part back afterwards, checking once a minute. Now the touch screen
+  (HelixScreen 1.2.0-alpha.5) and the NFC tags plugin send a spool's
+  details (spool, brand, name, filament profile id, bed temperature) to
+  Kiln OS with `IFS_SET_MATERIAL`, and only Kiln OS writes the records,
+  marked as its own (`"writer": "kiln"`). At the first start after the
+  update it rewrites all four, which removes what other programs left
+  there (the screen's own fields, the NFC plugin's tag UID). Nothing
+  changes with AFC installed: AFC still writes its own records.
+
+- **kiln-host (test feature): Kiln checks your config before it starts
+  kiln-host** (issue #109). Until now only plugins' Python files were
+  checked, so a printer whose config had something kiln-host can't run yet
+  (a chamber heater with a combined sensor, a BME280 sensor, `[z_tilt]`,
+  ...) started kiln-host, saw it stop, and fell back to Python klippy with
+  a vague warning. Now Kiln reads the config Klipper will load
+  (printer.cfg and its includes, local.cfg, every enabled plugin) and goes
+  straight to Python klippy when something isn't supported yet. The
+  warning is plainer and names the plugin, the section and its file and
+  line, for example `kiln-host is switched on, but this printer runs on
+  Python klippy: hot-chamber: [heater_generic chamber]
+  (plugins/hot-chamber/plugin.cfg:4): a heater's sensor of type
+  temperature_combined is not ported to kiln-host yet. Printing works as
+  usual.` When kiln-host itself stops on the config, the warning shows its
+  own line (which section, which file) and where the details are.
+  `ENABLE_PLUGIN` also warns when a plugin's config would send the next
+  start to Python klippy.
+
+- **kiln-host (test feature): after an emergency stop during a print, the
+  log says where the file was**, as Python klippy does (the "Virtual
+  sdcard" and "Upcoming" lines), and the print stops on the line it was
+  at. Before, kiln-host left those lines out and ran one more line of the
+  file. They are what showed why prints stopped after the purge line
+  (the `M190` fix above).
+
+- **The NFC filament tags plugin moved to v0.6.0 under its new name,
+  LaneTag for Klipper** (repo lanetag-klipper, formerly FF_NFC and
+  lanetag-nfc; the plugin name stays `ff_nfc`).
+  Printers that installed it under an old name keep updating: Update in
+  Settings > Plugins (`UPDATE_PLUGIN NAME=ff_nfc`) moves the plugin to the
+  new address and to v0.6.0 by itself.
+
+- **Sequences 0.2.2: switching it off now takes "Sequences" out of
+  Mainsail's menu.** Kiln OS stops Moonraker without running a plugin
+  component's own clean-up when a plugin is switched off, so the entry
+  stayed. Sequences now has one root script that only removes its menu
+  entry, so it asks for root once: after updating, Kiln shows a warning
+  until you switch Sequences off and on again with Turn On in Settings >
+  Plugins (or `ENABLE_PLUGIN NAME=sequences ROOT=1`). Kiln Fire does the
+  same from its first version.
+
+- **New plugin in the catalog: Kiln Fire** (`webslicer`). Slice and print
+  from your phone with no slicer installed: open
+  `http://<printer>:8484/`, pick an STL and a filled IFS slot, choose the
+  quality, and press Send and print. Slicing runs in the browser
+  (Kiri:Moto); the settings follow the nozzle size set in Kiln OS, with the
+  same values as the Kiln OrcaSlicer profiles. A Tune page and Save as
+  default keep your changes on the printer for every device, and Kiln Fire
+  Full has every Kiri:Moto setting and multicolour from the IFS. Built only
+  on what any plugin can use (Moonraker's API, `IFS_MAP_TOOL`, a root script
+  for its nginx port). Mainsail gets **Kiln Fire** in its menu; in Fluidd
+  the **WEBSLICER** macro button prints the link. Install from Settings >
+  Plugins or `INSTALL_PLUGIN NAME=webslicer ENABLE=1 ROOT=1`.
+
+- **For plugin authors: plugin API 1.14** (`docs/plugin-api.md`):
+  `KILN_Z_MODE` and its status and saved setting, `_CHECK_Z_APPLY MODE=`,
+  the new Z offset save rules, Kiln OS as the only writer of `lane_data`,
+  the catalog's `old_urls` for a moved plugin repository, and kiln-host's
+  check of a plugin's config sections.
+
+- **Known issue:** after going back to a release older than this one,
+  spool edits on the touch screen (HelixScreen) are not saved until
+  Moonraker's `lane_data` is cleared.
+
+## v1.2.0-rc4 (2026-12-02)
+
+- **Fixed: the screen's Z up arrow brought the nozzle closer** (issue #108).
+  Since v1.1.0, Print Tune's Z offset buttons were named for the AD5X's
+  bed, which is what moves in Z: the top one raised the bed, so its up
+  arrow brought the nozzle closer to the bed. On the AD5X's screen only the
+  arrows show there. The Z buttons follow the nozzle again, as in v1.0: up
+  moves the nozzle away from the bed (less squish), down brings it closer.
+  The same goes for the Z offset calibration (Raise nozzle / Lower nozzle)
+  and for resuming after a power loss, and the Motion screen's Z buttons
+  now move the print head, up being away from the bed. If you picked a
+  choice in Settings > Printing > Motion > Z Buttons Move yourself, it
+  stays; choose Bed there to have the buttons follow the bed.
 - **Fixed: the screen's Z offset calibration measured from 2 mm above the
   bed.** The paper test (Settings > Z offset calibration) lowered to Z0.1
   from the zero Kiln uses after homing, about 2 mm above the bed, so it
@@ -46,45 +399,14 @@ the issue: it is closed by hand after the release.
   The range can be changed in local.cfg (`variable_min_z` /
   `variable_max_z` under `[gcode_macro SET_GCODE_OFFSET]`). (PR #107 by
   jolting)
+- **Fixed: `S68ad5x-update-agent restart` did nothing.** The root update
+  agent's init script had no `restart`, so the command that
+  docs/kiln-agent.md gives for switching kiln-agent on or off silently
+  left the old agent running. It now stops and starts the agent. Until
+  then: `S68ad5x-update-agent stop`, then `start` (or reboot).
 
-- **Fixed: an added temperature fan or controller fan could stop the
-  printer with "Timer too close" after the printer's computer was briefly
-  busy.** A `temperature_fan` (it times its speed from the temperature
-  reading) or a `controller_fan` set up in `local.cfg` or by a plugin
-  could have a speed change timed in the past right after such a pause,
-  and the boards shut down. The change now goes out a moment late instead,
-  as LED, pin and M106 fan changes have done since issue #40. The
-  printer's own fans as Kiln sets them up were not affected. Thanks to
-  ghzserg (zMod), who took Kiln's fix into Klipper and added the fan part
-  (Klipper PR #7447).
+## v1.2.0-rc3 (2026-12-02)
 
-- **`M190` no longer waits for the bed to cool down.** A slicer start
-  G-code with `M190 S40` after the start macro (zMod's start G-code has
-  one) waited until a bed still warm from an earlier print had cooled to
-  within 1 °C, so the print stopped right after the purge line and sat
-  there. `M190 S` now waits only while the bed heats up, as in Marlin and
-  Flashforge's own firmware; `M190 R` still waits either way.
-
-- **Homing backs Y off its switch again** (issue #114, thanks
-  alexshev86). When the Y endstop was already pressed at `G28`, homing was
-  meant to move Y 20 mm away first so the switch can let go. Since v1.1.1
-  it looked for the endstop under the wrong name (`y`; Klipper calls it
-  `stepper_y`), so the move never ran, also on a resumed print. It runs
-  again now.
-
-## v1.1.2 (2026-12-02)
-
-- **Fixed: the screen's Z up arrow brought the nozzle closer** (issue #108).
-  Since v1.1.0, Print Tune's Z offset buttons were named for the AD5X's
-  bed, which is what moves in Z: the top one raised the bed, so its up
-  arrow brought the nozzle closer to the bed. On the AD5X's screen only the
-  arrows show there. The Z buttons follow the nozzle again, as in v1.0: up
-  moves the nozzle away from the bed (less squish), down brings it closer.
-  The same goes for the Z offset calibration (Raise nozzle / Lower nozzle)
-  and for resuming after a power loss, and the Motion screen's Z buttons
-  now move the print head, up being away from the bed. If you picked a
-  choice in Settings > Printing > Motion > Z Buttons Move yourself, it
-  stays; choose Bed there to have the buttons follow the bed.
 - **New community plugin in the catalog: Obico.** Remote monitoring and
   AI print failure detection from [Obico](https://www.obico.io), by
   Hunter Laux ([Kiln-Obico](https://github.com/KilnOS-Plugins/Kiln-Obico)).
@@ -92,12 +414,20 @@ the issue: it is closed by hand after the release.
   with the code from the Obico app: `OBICO_LINK CODE=123456`. It runs
   without root and sends webcam snapshots (no live video).
 
-## v1.1.1 (2026-12-02)
-
-- **Plugin check accepts `hosts`.** `tools/check_plugin.py` no longer calls
-  the `hosts` key in `plugin.json` unknown. Kiln v1.2 (plugin API 1.13)
-  reads it to know which Klipper hosts a plugin is written for; this
-  version ignores it, as its plugin manager always did.
+- **For testers: the root update agent in Rust (kiln-agent), off by
+  default.** The root helper that installs updates, restarts services and
+  reboots for Moonraker can run as a Rust program instead of the shell
+  script: `touch /data/ad5x/kiln-agent.enable` and restart the agent. It
+  answers the same requests the same way, with stricter checks of what
+  it is asked. Whenever it stops, the shell script takes over again.
+  Without the file nothing changes (docs/kiln-agent.md).
+- **Less CPU at idle: the touch screen no longer asks NetworkManager for
+  the Wi-Fi status every 5 seconds.** It started `nmcli` four times every
+  5 seconds, which kept NetworkManager and the system message bus busy
+  (about 2.5% CPU together on an idle printer). It now watches the
+  network link in the kernel and asks NetworkManager only when something
+  changes, and at least once a minute. The Wi-Fi icon, signal and address
+  on the screen show the same as before.
 - **Fixed: a folder could make the printer reboot after every start.** A
   folder named `reboot` or `shutdown` in the update agent's request folder
   (which Moonraker and plugins can write) was never removed, so the printer
@@ -109,7 +439,114 @@ the issue: it is closed by hand after the release.
   Return to Flashforge firmware or the plugins' boot scripts wait for a
   write that isn't running), the recovery OS write's lock is never
   briefly empty, and an update's checksum must be a whole sha256.
+- **For testers: switch the Rust Klipper host on and off without SSH.**
+  Run `KILN_HOST_ON` or `KILN_HOST_OFF` from Fluidd, Mainsail or the
+  console: the macro says which host Klipper runs now, switches, and
+  restarts Klipper. It is refused while a print is running or paused.
+  Switching off keeps your `bin=` and `ready_timeout=` lines for the next
+  time you switch on (docs/kiln-host.md).
+- **Rust Klipper host: the Sequences plugin can edit again.** kiln-host
+  reported plugin API 1.12 instead of 1.13, so Sequences opened
+  read-only. It now reports the same version as Kiln's plugin manager.
+- **Rust Klipper host: no more "heater's MCU is not connected" at
+  startup.** The first temperature readings after the boards connected
+  were dropped with that message (about 8 lines in `klippy.log`). They
+  are now taken, as Python klippy does; heating itself was not affected.
+- **Rust Klipper host: less CPU at idle.** kiln-host rebuilt the whole
+  config and command list for Moonraker and the screen four times a second
+  just to find nothing had changed. That work is now about ten times
+  cheaper, and what Moonraker and the screen receive is byte for byte the
+  same.
+- **Rust Klipper host: more Klipper modules.** `temperature_host`,
+  `temperature_combined`, `controller_fan`, `temperature_fan`,
+  `bed_screws` and `bed_tilt` now run on kiln-host too; before, a config
+  with one of them started Python klippy instead.
+- **Moonraker's Rust file reader hands odd 3MF files to Python.** A sliced
+  3MF whose plate list holds characters that XML forbids is now read by
+  Moonraker's own Python code, which ignores that list, as before
+  kiln-metadata; kiln-metadata read it anyway and could list fewer plates.
+- **For developers: the image builds its Rust programs from source.**
+  New packages `kiln-host`, `kiln-metadata` and `kiln-agent` build them
+  from their public source (github.com/djvalic/kiln-host and
+  kiln-metadata, pinned by commit and sha256) with a pinned Rust nightly
+  and the crates vendored at download time, byte for byte the same
+  binaries as the prebuilt package `kiln-rust-bin`, which stays as the
+  fallback. `configs/ad5x_defconfig` now picks the source packages.
 
+## v1.2.0-rc2 (2026-12-01)
+
+- **Faster file reading in Moonraker.** Moonraker now uses
+  `kiln-metadata`, a Rust copy of its own Python code, to read each G-code
+  file's slicer, times and thumbnails, and to check and unpack sliced
+  `.gcode.3mf` uploads. The results are the same, quicker and with less
+  memory. Whenever it isn't sure, fails or takes too long, Moonraker's
+  Python code does the job as before.
+- **For testers: the Rust Klipper host is in the image.** `kiln-host` is
+  installed in `/usr/bin` but stays off: Python klippy runs as before
+  until you create `/data/ad5x/kiln-host.enable` (docs/kiln-host.md).
+  Both Rust programs come prebuilt from their public source
+  (github.com/djvalic/kiln-host, github.com/djvalic/kiln-metadata; source
+  commits and checksums in `buildroot/package/kiln-rust-bin/README.md`).
+
+## v1.2.0-rc1 (2026-12-01)
+
+- **New plugin in the catalog: Sequences.** See your print start, colour
+  change and print end as blocks, with how long each step takes and which
+  IFS slot each tool loads. Edit them for one file or as the default.
+  Installing it changes nothing: Kiln's own sequences keep running until
+  you switch yours on. Editing needs plugin API 1.13; on 1.12 it shows
+  the sequences only.
+- **Plugin API 1.13: plugins can build their own print start from
+  Kiln's steps.** The steps Kiln's print start uses (heating waits that a
+  cancel stops, the cancel check, the Z offset, the first-colour load)
+  are now promised to plugins, under the names they already have, on
+  both Klipper hosts. The print start's settings (`standby_temp`,
+  `brush_temp`, `z_speed` and the others) can be read by plugins too. A
+  plugin can set the first colour's flush and still use your own
+  first-colour load from `local.cfg` (docs/plugin-api.md, "Print start
+  helpers").
+- **A faster, cleaner print start.** The bed starts heating right away,
+  while the printer homes, and the nozzle waits at 140 °C instead of
+  heating up early and oozing. If the bed is resting on the bottom
+  switch, it is lifted a few millimetres before homing. After homing, the
+  head moves to the purge box while the bed rises, in a single move. The
+  first colour is changed only when it isn't already in the nozzle, and
+  that change now happens while the bed heats rather than at the end. A
+  colour that is already loaded gets no 90 mm purge at the box. The bed
+  soak and the bed mesh both run with the nozzle at 140 °C, parked over
+  the purge box. The nozzle is no longer cooled to 180 °C for brushing
+  unless the colour was changed, and the probe-and-scrub on the bed's
+  front edge is gone. The nozzle heats to print temperature in the purge
+  box and wipes once on its edge. The prime line now runs on every start,
+  including after a colour change, and the print begins with nothing
+  pulled back (it used to start 0.5 mm short). The screen no longer says
+  "Loading first colour" when nothing is loaded. zMod and Bambufy files
+  (zmod-compat's `START_PRINT`) take the same path. New settings for
+  `[gcode_macro PRINT_START]` in `local.cfg`: `standby_temp`,
+  `brush_temp`, `z_speed` (bed speed for the long moves, 15 mm/s),
+  `z_lift`, `box_z`. If you kept an edited `macros/print_start.cfg`, the
+  update replaces it and keeps your copy as a `.bak` file, as before
+  (docs/print-start.md).
+- **Bed soak waits for the new start:** `_PRINT_START_HEAT` takes
+  `MAXIMUM=` (wait until the nozzle has cooled to that temperature, or
+  stop at once on a cancel). With `soak_mode: "probe"`, the nozzle now
+  cools to 140 °C before the soak probes the bed, also after a
+  first-colour change.
+
+- **Opt-in: the Rust Klipper host (kiln-host).** With
+  `/data/ad5x/kiln-host.enable`, Klipper starts on kiln-host instead of
+  Python klippy, but only when every plugin you have on can run there.
+  Otherwise, and whenever kiln-host stops or isn't ready in time, Python
+  klippy starts as before, and Fluidd, Mainsail and
+  `printer.ad5x_plugins.host_reason` say why. `ENABLE_PLUGIN` warns when a
+  plugin would take the printer back to Python klippy. Without the file
+  nothing changes (docs/kiln-host.md).
+- **Plugins can say which Klipper host they are written for:**
+  `"hosts": ["klippy", "kiln-host"]` in `plugin.json`, checked by
+  `tools/check_plugin.py`.
+- **Board tools now see kiln-host holding the serial ports**, as they
+  already did for Python klippy (`ad5x-mcu status` doesn't query a board
+  that is in use).
 - **The Z motor gets its stock current again** (Discord report). Kiln ran
   the Z motor at 0.6 A, a value from the AD5M; the stock AD5X uses 0.9 A.
   At 0.6 A the motor could buzz and skip about 10 mm when the setup wizard

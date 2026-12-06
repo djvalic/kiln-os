@@ -4,10 +4,10 @@
  1 file changed, 9 insertions(+)
 
 diff --git a/src/sensors/temperature_sensor_manager.cpp b/src/sensors/temperature_sensor_manager.cpp
-index 3c237b203d..2298f8c0af 100644
+index 48b6194dd0..45c443c0ab 100644
 --- a/src/sensors/temperature_sensor_manager.cpp
 +++ b/src/sensors/temperature_sensor_manager.cpp
-@@ -202,6 +202,15 @@ void TemperatureSensorManager::on_discovered(const PrinterDiscovery& hw) {
+@@ -203,6 +203,15 @@ void TemperatureSensorManager::on_discovered(const PrinterDiscovery& hw) {
      for (auto& e : entries_locked()) {
          if (e.role == 0) {
              e.role = role_for_name(e.display_name, e.klipper_name);

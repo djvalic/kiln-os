@@ -30,10 +30,10 @@ Upstream: not applicable (AD5X OS specific)
  3 files changed, 438 insertions(+)
 
 diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
-index 2ae39512ac..8cc07dcd86 100644
+index 300989d308..1532fdba29 100644
 --- a/include/ams_backend_ad5x_ifs.h
 +++ b/include/ams_backend_ad5x_ifs.h
-@@ -665,7 +665,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -699,7 +699,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      /// mode get_endless_spool_capabilities() reports switchable.
      AmsError apply_endless_spool_enabled(bool enabled) override;
  
@@ -55,7 +55,7 @@ index 2ae39512ac..8cc07dcd86 100644
      // Backend-driven step model for the right-side vertical operation tracker.
      // The AD5X synthesizes 3 firmware phases (HEATING→CUTTING→UNLOADING /
      // HEATING→LOADING→PURGING) from extruder temp + head sensor in
-@@ -1839,6 +1853,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -1976,6 +1990,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
          bool ran = false;
      };
      KilnRefill kiln_refill_;
@@ -78,7 +78,7 @@ index 2ae39512ac..8cc07dcd86 100644
      /// apply_zmod_change_macro, so only that source clears it. Guarded by mutex_.
      bool zmod_change_owns_action_ = false;
 diff --git a/src/printer/ams_backend_ad5x_ifs.cpp b/src/printer/ams_backend_ad5x_ifs.cpp
-index 5178c16e21..fd7b5aeb8f 100644
+index 2575b25f74..dcc4034483 100644
 --- a/src/printer/ams_backend_ad5x_ifs.cpp
 +++ b/src/printer/ams_backend_ad5x_ifs.cpp
 @@ -4,6 +4,8 @@
@@ -90,7 +90,7 @@ index 5178c16e21..fd7b5aeb8f 100644
  #include "ams_fault_event.h"
  #include "ams_state.h"
  #include "app_globals.h"
-@@ -4773,6 +4775,10 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5325,6 +5327,10 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
      std::optional<bool> auto_refill;
      std::optional<std::string> refill_match;
      std::optional<std::array<std::vector<int>, kNumPorts>> refill_backups;
@@ -99,9 +99,9 @@ index 5178c16e21..fd7b5aeb8f 100644
 +    std::optional<std::string> version;
 +    std::optional<KilnIfsInfo> tune;
  
-     if (auto it = status.find("ifs"); it != status.end() && it->is_object()) {
+     if (const auto* it = json_util::find_object(status, "ifs")) {
          auto obj = ad5x::parse_ifs_module_object(*it);
-@@ -4850,6 +4856,43 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5402,6 +5408,43 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
              refill_backups = std::move(lists);
              saw_module_content = true;
          }
@@ -143,9 +143,9 @@ index 5178c16e21..fd7b5aeb8f 100644
 +            saw_module_content = true;
 +        }
      }
-     if (auto it = status.find("ifs_materials"); it != status.end() && it->is_object()) {
+     if (auto* it = helix::json_util::find_object(status, "ifs_materials")) {
          if (ad5x::read_ifs_materials_object(*it, result)) {
-@@ -4975,6 +5018,37 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5527,6 +5570,37 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
          }
      }
  
@@ -183,7 +183,7 @@ index 5178c16e21..fd7b5aeb8f 100644
      if (action_changed) {
          emit_event(EVENT_STATE_CHANGED);
      }
-@@ -6638,6 +6712,220 @@ AmsError AmsBackendAd5xIfs::apply_endless_spool_enabled(bool enabled) {
+@@ -7222,6 +7296,220 @@ AmsError AmsBackendAd5xIfs::apply_endless_spool_enabled(bool enabled) {
                                               : "IFS_AUTO_REFILL ENABLE=0");
  }
  

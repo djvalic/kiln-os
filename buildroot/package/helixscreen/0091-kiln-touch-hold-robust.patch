@@ -392,7 +392,7 @@ index bc8fcf0f7b..d08b5c1478 100644
 +
  } // namespace helix
 diff --git a/include/ui_wizard.h b/include/ui_wizard.h
-index f0371d4458..5a6e5f1da6 100644
+index d86ff4b209..a2776ac282 100644
 --- a/include/ui_wizard.h
 +++ b/include/ui_wizard.h
 @@ -94,6 +94,27 @@ void ui_wizard_navigate_to_step(helix::wizard::StepId step);
@@ -424,7 +424,7 @@ index f0371d4458..5a6e5f1da6 100644
   * Set wizard title
   *
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index 6f0a7cbecd..252c324443 100644
+index 5a0187e399..ae98d251d1 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -152,7 +152,10 @@
@@ -438,7 +438,7 @@ index 6f0a7cbecd..252c324443 100644
  #include "ui_settings_touch.h"
  #include "ui_touch_calibration_overlay.h"
  #include "ui_unit_art.h"
-@@ -409,6 +412,25 @@ void close_dialogs_for_touch_calibration() {
+@@ -410,6 +413,25 @@ void close_dialogs_for_touch_calibration() {
      }
  }
  
@@ -464,7 +464,7 @@ index 6f0a7cbecd..252c324443 100644
  } // namespace
  
  // C bridge functions called from SDL event handler (lv_sdl_window.c)
-@@ -859,70 +881,96 @@ int Application::run(int argc, char** argv) {
+@@ -864,70 +886,96 @@ int Application::run(int argc, char** argv) {
          // fixable without hitting anything in particular. Any screen, wizard
          // included; not while calibration is already open.
          //
@@ -616,10 +616,10 @@ index 6f0a7cbecd..252c324443 100644
          });
  
 diff --git a/src/platform/input/touch_calibration_wrapper.cpp b/src/platform/input/touch_calibration_wrapper.cpp
-index f848ddf9fd..93865bf269 100644
+index d25228c23d..8331c0df6c 100644
 --- a/src/platform/input/touch_calibration_wrapper.cpp
 +++ b/src/platform/input/touch_calibration_wrapper.cpp
-@@ -147,7 +147,9 @@ void note_raw_sample(CalibrationContext& ctx, int raw_x, int raw_y) {
+@@ -148,7 +148,9 @@ void note_raw_sample(CalibrationContext& ctx, int raw_x, int raw_y) {
  /// The timing is TouchHoldGesture (touch_hold_gesture.h).
  struct CalibrationHold {
      std::function<bool()> handler;
@@ -630,7 +630,7 @@ index f848ddf9fd..93865bf269 100644
  };
  CalibrationHold s_hold;
  
-@@ -160,13 +162,23 @@ void track_calibration_hold(lv_indev_t* indev, const lv_indev_data_t* data,
+@@ -161,13 +163,23 @@ void track_calibration_hold(lv_indev_t* indev, const lv_indev_data_t* data,
      if (!s_hold.handler) {
          return;
      }
@@ -689,10 +689,10 @@ index 397bf20cfb..e4af190d06 100644
      nav_observer_.reset();
      breakpoint_observer_.reset();
 diff --git a/src/ui/wizard/ui_wizard.cpp b/src/ui/wizard/ui_wizard.cpp
-index ef5be78412..81182b800b 100644
+index 14287946ea..803a8f37df 100644
 --- a/src/ui/wizard/ui_wizard.cpp
 +++ b/src/ui/wizard/ui_wizard.cpp
-@@ -614,6 +614,14 @@ void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
+@@ -609,6 +609,14 @@ void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
          }
      }
  
@@ -707,16 +707,16 @@ index ef5be78412..81182b800b 100644
      const int step_idx = static_cast<int>(step);
  
      // Recompute the skip vector for progress + button state. should_skip(ctx)
-@@ -930,6 +938,8 @@ static void ui_wizard_load_screen(helix::wizard::StepId step) {
+@@ -919,6 +927,8 @@ static void ui_wizard_load_screen(helix::wizard::StepId step) {
+ // completion-mode specific and remain in ui_wizard_complete().
  static void dismiss_wizard_container() {
-     // Cleanup current wizard screen
      ui_wizard_cleanup_current_screen();
 +    // Kiln OS: the wizard is over, so no touch step stays forced
 +    force_touch_calibration_step(false);
  
      // Dismiss any on-screen keyboard left over from wizard text inputs
      // (prevents stale textarea focus from wizard_connection step)
-@@ -1297,3 +1307,31 @@ static void on_next_clicked(lv_event_t* e) {
+@@ -1300,3 +1310,31 @@ static void on_next_clicked(lv_event_t* e) {
  void ui_wizard_advance() {
      on_next_clicked(nullptr);
  }

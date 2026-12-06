@@ -45,10 +45,10 @@ index a8555f6eb2..b2013d1d8b 100644
  }
  
 diff --git a/translations/en.yml b/translations/en.yml
-index b7b97bf69d..6b8cca7387 100644
+index 7c168bfdd1..b30d406590 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6762,7 +6762,7 @@ translations:
+@@ -7097,7 +7097,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.'
    'The nozzle size can''t change during a print': 'The nozzle size can''t change during a print'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.'
@@ -58,10 +58,28 @@ index b7b97bf69d..6b8cca7387 100644
    'The results so far, before Save': 'The results so far, before Save'
    'The temperature to measure, from a cold bed': 'The temperature to measure, from a cold bed'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index d1de1be417..ccdaea4381 100644
+index 39d87f03cf..d21da3ff32 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -6652,13 +6652,13 @@ translations:
+@@ -2690,7 +2690,7 @@ translations:
+   'Purge box': 'Лоток для отходов'
+   'Remove {}?': 'Удалить {}?'
+   'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Перезапуск в систему восстановления (установка обновления с USB-флешки или через веб-страницу на порту 8080)'
+-  'Restart into the recovery OS to put Flashforge''s own firmware back': 'Перезапуск в систему восстановления, чтобы вернуть родную прошивку Flashforge'
++  'Restart into the recovery OS to put Flashforge''s own firmware back': 'Перезапуск в систему восстановления, чтобы вернуть стоковую прошивку Flashforge'
+   'Restarting into the recovery OS...': 'Перезапуск в систему восстановления...'
+   'Retracting filament': 'Втягивание филамента'
+   'Retracting {}': 'Втягивание: {}'
+@@ -4663,7 +4663,7 @@ translations:
+   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
+   'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
+   'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
+-  'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge firmware to start. Nothing is changed before that tap.': 'Принтер перезапустится в систему восстановления. Там проверьте, что она нашла, и нажмите «Вернуть прошивку Flashforge», чтобы начать. До этого нажатия ничего не меняется.'
++  'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge to start. Nothing is changed before that tap.': 'Принтер перезапустится в систему восстановления. Там проверьте, что она нашла, и нажмите «Вернуть Flashforge», чтобы начать. До этого нажатия ничего не меняется.'
+   'The results of the tuning so far. Check them, then Save.': 'Результаты настройки на данный момент. Проверьте их, затем сохраните.'
+   'The results so far, before Save': 'Результаты на данный момент, до сохранения'
+   'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'
+@@ -7174,13 +7174,13 @@ translations:
    'Can''t shut down the printer: {}': 'Не удалось выключить принтер: {}'
    # Extended memory on Settings > System and its bell notice (patch 0074)
    'Extended memory': 'Расширенная память'
@@ -78,21 +96,3 @@ index d1de1be417..ccdaea4381 100644
    'Cancel sent. The printer stops its start sequence at the next safe point.': 'Отмена отправлена. Принтер остановит стартовую последовательность в ближайшей безопасной точке.'
    # Reboot or Shutdown asked one at a time on Kiln OS (patch 0075)
    'Restart the printer?': 'Перезагрузить принтер?'
-@@ -6889,7 +6889,7 @@ translations:
-   'Purge box': 'Лоток для отходов'
-   'Remove {}?': 'Удалить {}?'
-   'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Перезапуск в систему восстановления (установка обновления с USB-флешки или через веб-страницу на порту 8080)'
--  'Restart into the recovery OS to put Flashforge''s own firmware back': 'Перезапуск в систему восстановления, чтобы вернуть родную прошивку Flashforge'
-+  'Restart into the recovery OS to put Flashforge''s own firmware back': 'Перезапуск в систему восстановления, чтобы вернуть стоковую прошивку Flashforge'
-   'Restarting into the recovery OS...': 'Перезапуск в систему восстановления...'
-   'Retracting filament': 'Втягивание филамента'
-   'Retracting {}': 'Втягивание: {}'
-@@ -6938,7 +6938,7 @@ translations:
-   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
-   'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
-   'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
--  'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge firmware to start. Nothing is changed before that tap.': 'Принтер перезапустится в систему восстановления. Там проверьте, что она нашла, и нажмите «Вернуть прошивку Flashforge», чтобы начать. До этого нажатия ничего не меняется.'
-+  'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge to start. Nothing is changed before that tap.': 'Принтер перезапустится в систему восстановления. Там проверьте, что она нашла, и нажмите «Вернуть Flashforge», чтобы начать. До этого нажатия ничего не меняется.'
-   'The results of the tuning so far. Check them, then Save.': 'Результаты настройки на данный момент. Проверьте их, затем сохраните.'
-   'The results so far, before Save': 'Результаты на данный момент, до сохранения'
-   'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'

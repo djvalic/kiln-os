@@ -19,7 +19,7 @@ Upstream: not applicable (AD5X OS specific)
  include/ui_wizard_telemetry.h            |   7 +-
  include/wizard_step.h                    |  10 +-
  src/api/moonraker_discovery_sequence.cpp |   9 +
- src/system/wizard_step.cpp               |  14 +
+ src/settings/wizard_step.cpp             |  14 +
  src/ui/wizard/ui_wizard_ad5x_setup.cpp   | 773 +++++++++++++++++++++++
  src/ui/wizard/wizard_step_registry.cpp   |   4 +
  tests/unit/test_wizard_preferences.cpp   |   3 +-
@@ -32,6 +32,16 @@ Upstream: not applicable (AD5X OS specific)
  ui_xml/wizard_ad5x_shaper.xml            |  15 +
  ui_xml/wizard_ad5x_zoffset.xml           |  15 +
  17 files changed, 1207 insertions(+), 5 deletions(-)
+ create mode 100644 include/ui_wizard_ad5x_setup.h
+ create mode 100644 src/ui/wizard/ui_wizard_ad5x_setup.cpp
+ create mode 100644 ui_xml/wizard_ad5x_finish.xml
+ create mode 100644 ui_xml/wizard_ad5x_ifs.xml
+ create mode 100644 ui_xml/wizard_ad5x_mesh.xml
+ create mode 100644 ui_xml/wizard_ad5x_pid.xml
+ create mode 100644 ui_xml/wizard_ad5x_selfcheck.xml
+ create mode 100644 ui_xml/wizard_ad5x_setup.xml
+ create mode 100644 ui_xml/wizard_ad5x_shaper.xml
+ create mode 100644 ui_xml/wizard_ad5x_zoffset.xml
 
 diff --git a/include/ui_wizard_ad5x_setup.h b/include/ui_wizard_ad5x_setup.h
 new file mode 100644
@@ -294,7 +304,7 @@ index 16e4ce7dfa..9704305729 100644
  // Plain data needed to decide skips — no LVGL, constructible in tests.
  struct StepContext {
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index c3096cadcb..6054bac0ef 100644
+index a6194d3f16..5fddbeb300 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1558,6 +1558,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
@@ -313,10 +323,10 @@ index c3096cadcb..6054bac0ef 100644
      // Print start macros — only the boolean flags PrintStartCollector reads.
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
-diff --git a/src/system/wizard_step.cpp b/src/system/wizard_step.cpp
+diff --git a/src/settings/wizard_step.cpp b/src/settings/wizard_step.cpp
 index b541150b49..33350d7ec6 100644
---- a/src/system/wizard_step.cpp
-+++ b/src/system/wizard_step.cpp
+--- a/src/settings/wizard_step.cpp
++++ b/src/settings/wizard_step.cpp
 @@ -29,6 +29,20 @@ const char* to_string(StepId id) {
          return "LedSelect";
      case StepId::FilamentSensor:
@@ -1118,7 +1128,7 @@ index 0000000000..5f642ce9c9
 +    root_ = nullptr;
 +}
 diff --git a/src/ui/wizard/wizard_step_registry.cpp b/src/ui/wizard/wizard_step_registry.cpp
-index 03bdacabd8..4727d22c10 100644
+index 9a716aad18..bd3d4bbb5e 100644
 --- a/src/ui/wizard/wizard_step_registry.cpp
 +++ b/src/ui/wizard/wizard_step_registry.cpp
 @@ -1,6 +1,7 @@

@@ -86,49 +86,6 @@ wait_ready() {
 	done
 }
 
-# scripts: the boot scripts that may run, in name order, one per line.
-# Each skipped one is logged once per call, with the reason.
-scripts() {
-	local f base rest plugin suffix
-	pr_safe "$PR_DIR" && pr_safe "$PR_INITD" && [ -d "$PR_INITD" ] || {
-		[ -e "$PR_INITD" ] && pr_log "boot scripts skipped: $PR_INITD or its folder is not root's own"
-		return 0
-	}
-	for f in "$PR_INITD"/S[0-9][0-9]*; do
-		[ -e "$f" ] || [ -L "$f" ] || continue
-		base=${f##*/}
-		rest=${base#S??}
-		plugin=${rest%%.*}
-		suffix=${rest#"$plugin"}
-		if ! pr_name "$plugin"; then
-			pr_log "$base skipped: no plugin name after S<NN>"
-		elif case $suffix in *[!A-Za-z0-9._-]*) true ;; *) false ;; esac; then
-			pr_log "$base skipped: characters a boot script's name can't have"
-		elif [ -L "$PR_DIR/$plugin" ] || [ ! -d "$PR_DIR/$plugin" ]; then
-			pr_log "$base skipped: plugin $plugin's root files are not installed"
-		elif [ -L "$f" ] || [ ! -f "$f" ] || ! pr_safe "$f"; then
-			pr_log "$base skipped: not a plain file of root's (owned by root, not writable by group or others)"
-		else
-			echo "$f"
-		fi
-	done
-}
-
-# step FILE ACTION SECS: one script, its result in the log
-step() {
-	local f=$1 base=${1##*/} plugin rc
-	plugin=${base#S??}
-	plugin=${plugin%%.*}
-	set -- "$1" "$2" "$3"
-	[ -x "$f" ] && set -- "$@" "$f" || set -- "$@" /bin/sh "$f"
-	pr_limited "$3" / "$PR_LOG" \
-		env -i PATH="$PR_PATH" HOME=/root LANG=C PLUGIN="$plugin" \
-		PLUGIN_DIR="$(pr_plugin_dir "$plugin")" KILN_ACTION="$2" \
-		"$4" ${5:+"$5"} "$2"
-	rc=$?
-	pr_log "$base $2: $(pr_result $rc)"
-}
-
 boot_start() {
 	local list f
 	[ -d "$PR_INITD" ] || return 0
@@ -140,24 +97,24 @@ boot_start() {
 	set -- "$PR_INITD"/S[0-9][0-9]*
 	[ -e "$1" ] || [ -L "$1" ] || return 0
 	wait_ready
-	list=$(scripts)
+	list=$(pr_scripts "$PR_INITD")
 	for f in $list; do
 		# switched off while the boot waited
 		if [ -e "$PR_OFF" ]; then
 			pr_log "boot: plugin boot scripts are off, no more run"
 			return 0
 		fi
-		step "$f" start $START_SECS
+		pr_step "$f" start $START_SECS
 	done
 }
 
 boot_stop() {
 	local list f rev=
 	[ -d "$PR_INITD" ] && [ ! -e "$PR_OFF" ] || return 0
-	list=$(scripts)
+	list=$(pr_scripts "$PR_INITD")
 	for f in $list; do rev="$f $rev"; done
 	for f in $rev; do
-		step "$f" stop $STOP_SECS
+		pr_step "$f" stop $STOP_SECS
 	done
 }
 

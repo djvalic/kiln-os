@@ -42,11 +42,11 @@ Upstream: not applicable (AD5X OS specific)
  include/ams_error.h                           |  11 +
  include/print_start_checks.h                  |   3 +
  src/printer/ams_subscription_backend.cpp      |  17 +-
- src/printer/hardware_validator.cpp            |   8 +-
- src/printer/print_start_checks.cpp            |  37 ++-
+ src/printer/hardware_validator.cpp            |  10 +-
+ src/printer/print_start_checks.cpp            |  37 +++-
  src/ui/print/ui_print_start_controller.cpp    |   2 +
  .../settings/ui_settings_telemetry_data.cpp   |   8 +-
- tests/unit/test_kiln_ifs_wording.cpp          | 211 ++++++++++++++++++
+ tests/unit/test_kiln_ifs_wording.cpp          | 209 ++++++++++++++++++
  translations/de.yml                           |   7 +
  translations/en.yml                           |   6 +
  translations/es.yml                           |   7 +
@@ -54,17 +54,19 @@ Upstream: not applicable (AD5X OS specific)
  translations/it.yml                           |   7 +
  translations/ja.yml                           |   7 +
  translations/ko.yml                           |   7 +
+ translations/pl.yml                           |   6 +
  translations/pt.yml                           |   7 +
  translations/ru.yml                           |  14 +-
  translations/tr.yml                           |   7 +
  translations/zh.yml                           |   7 +
- 19 files changed, 358 insertions(+), 22 deletions(-)
+ 20 files changed, 364 insertions(+), 22 deletions(-)
+ create mode 100644 tests/unit/test_kiln_ifs_wording.cpp
 
 diff --git a/include/ams_error.h b/include/ams_error.h
-index 7d65b407f9..6597efff10 100644
+index a258433a9f..5d3a95cd14 100644
 --- a/include/ams_error.h
 +++ b/include/ams_error.h
-@@ -356,6 +356,17 @@ class AmsErrorHelper {
+@@ -366,6 +366,17 @@ class AmsErrorHelper {
                          lv_tr("AMS is busy"), lv_tr("Wait for the current operation to complete"));
      }
  
@@ -97,10 +99,10 @@ index 46634fad6b..487200887e 100644
      /// (AmsState::collect_firmware_routing().chosen_at_print).
      bool lanes_picked_at_print = false;
 diff --git a/src/printer/ams_subscription_backend.cpp b/src/printer/ams_subscription_backend.cpp
-index 6e1e9dd828..6380cfec37 100644
+index 7741ca2e3f..57bdac7009 100644
 --- a/src/printer/ams_subscription_backend.cpp
 +++ b/src/printer/ams_subscription_backend.cpp
-@@ -19,6 +19,15 @@
+@@ -21,6 +21,15 @@
  
  namespace helix {
  
@@ -116,8 +118,8 @@ index 6e1e9dd828..6380cfec37 100644
  AmsSubscriptionBackend::AmsSubscriptionBackend(IMoonrakerAPI* api, helix::IMoonrakerClient* client)
      : api_(api), client_(client) {
      // Common defaults -- derived constructors set type-specific fields
-@@ -878,7 +887,7 @@ AmsError AmsSubscriptionBackend::claim_filament_op(FilamentOp op, bool check_sta
-         }
+@@ -915,7 +924,7 @@ AmsError AmsSubscriptionBackend::claim_filament_op(FilamentOp op, bool check_sta
+         return e;
      }
      if (filament_op_in_flight_) {
 -        return AmsErrorHelper::busy(ams_action_to_string(filament_op_claimed_action_));
@@ -125,7 +127,7 @@ index 6e1e9dd828..6380cfec37 100644
      }
      filament_op_in_flight_ = true;
      filament_op_claimed_action_ = pending;
-@@ -981,12 +990,12 @@ AmsError AmsSubscriptionBackend::state_preconditions_unlocked() const {
+@@ -1046,12 +1055,12 @@ AmsError AmsSubscriptionBackend::state_preconditions_unlocked() const {
                                               " backend not started");
      }
      if (system_info_.is_busy()) {
@@ -138,9 +140,9 @@ index 6e1e9dd828..6380cfec37 100644
 -        return AmsErrorHelper::busy("a device action");
 +        return busy_for(get_type(), "a device action");
      }
-     return AmsErrorHelper::success();
+     return unit_link_refusal(*this);
  }
-@@ -1147,7 +1156,7 @@ AmsError AmsSubscriptionBackend::device_action_refusal(const std::string& action
+@@ -1212,7 +1221,7 @@ AmsError AmsSubscriptionBackend::device_action_refusal(const std::string& action
      }
      if (it->moves_machine) {
          if (tracked_run_active_.load()) {
@@ -150,24 +152,33 @@ index 6e1e9dd828..6380cfec37 100644
          return it->allowed_while_paused ? refuse_if_printing() : refuse_motion_if_printing();
      }
 diff --git a/src/printer/hardware_validator.cpp b/src/printer/hardware_validator.cpp
-index eefbff442f..8f833b50d5 100644
+index 801e8f4d96..b31d316dec 100644
 --- a/src/printer/hardware_validator.cpp
 +++ b/src/printer/hardware_validator.cpp
-@@ -673,8 +673,12 @@ void HardwareValidator::validate_configured_hardware(Config* config,
-                 if (ams_type != AmsType::NONE) {
-                     if (!hardware.has_filament_system(ams_type) &&
-                         !is_hardware_optional(config, hw_name)) {
--                        result.expected_missing.push_back(HardwareIssue::warning(
--                            hw_name, HardwareType::OTHER, TR_NOOP("AMS/MMU system not detected")));
-+                        // Kiln OS: the AD5X's filament unit is named IFS.
-+                        const char* message = ams_type == AmsType::AD5X_IFS
-+                                                  ? TR_NOOP("IFS not detected")
-+                                                  : TR_NOOP("AMS/MMU system not detected");
-+                        result.expected_missing.push_back(
-+                            HardwareIssue::warning(hw_name, HardwareType::OTHER, message));
-                         spdlog::debug("[HardwareValidator] Expected AMS hardware '{}' not found",
-                                       hw_name);
-                     }
+@@ -3,6 +3,7 @@
+ 
+ #include "hardware_validator.h"
+ 
++#include "ams_types.h"
+ #include "config.h"
+ #include "hardware_inventory.h"
+ #include "hardware_role_registry.h"
+@@ -132,8 +133,13 @@ HardwareValidationResult HardwareValidator::validate(Config* config,
+     for (const auto& item : result.items) {
+         const HardwareType type = hardware_type_for(item.kind);
+         if (item.missing()) {
+-            HardwareIssue issue =
+-                HardwareIssue::warning(item.name, type, missing_message(item.kind));
++            // Kiln OS: the AD5X's filament unit is named IFS.
++            const char* message = item.kind == inv::Kind::FilamentSystem &&
++                                          ams_type_for_expected_hardware(item.name) ==
++                                              AmsType::AD5X_IFS
++                                      ? TR_NOOP("IFS not detected")
++                                      : missing_message(item.kind);
++            HardwareIssue issue = HardwareIssue::warning(item.name, type, message);
+             issue.kind = item.kind;
+             result.expected_missing.push_back(std::move(issue));
+         } else if (item.present && item.state == inv::State::New) {
 diff --git a/src/printer/print_start_checks.cpp b/src/printer/print_start_checks.cpp
 index 306dcc5494..3f409d8dcb 100644
 --- a/src/printer/print_start_checks.cpp
@@ -226,18 +237,18 @@ index 306dcc5494..3f409d8dcb 100644
      return pass_result();
  }
 diff --git a/src/ui/print/ui_print_start_controller.cpp b/src/ui/print/ui_print_start_controller.cpp
-index 49b0699ef7..a0ded50ea4 100644
+index 37148f565a..65cf3a942c 100644
 --- a/src/ui/print/ui_print_start_controller.cpp
 +++ b/src/ui/print/ui_print_start_controller.cpp
-@@ -1053,6 +1053,8 @@ helix::PrintStartContext PrintStartController::gather_print_start_context() cons
+@@ -1040,6 +1040,8 @@ helix::PrintStartContext PrintStartController::gather_print_start_context() cons
      ctx.external_spool = ams.get_external_spool_info();
      ctx.filament_diameter_mm = printer_state_.get_discovery().filament_diameter_mm();
      ctx.has_active_backend = ams.get_backend() != nullptr;
 +    ctx.ad5x_ifs_in_use =
 +        ctx.has_active_backend && ams.get_backend()->get_type() == AmsType::AD5X_IFS;
      ctx.multiple_toolheads = helix::ToolState::instance().has_multiple_toolheads();
-     for (int i = 0; i < ams.backend_count(); ++i) {
-         if (auto* backend = ams.get_backend(i)) {
+     if (auto* backend = ams.get_backend()) {
+         // One presenting no filament system feeds the external spool alone,
 diff --git a/src/ui/settings/ui_settings_telemetry_data.cpp b/src/ui/settings/ui_settings_telemetry_data.cpp
 index 2c04bd5fd3..812fce191d 100644
 --- a/src/ui/settings/ui_settings_telemetry_data.cpp
@@ -266,10 +277,10 @@ index 2c04bd5fd3..812fce191d 100644
      } else if (type_str == "error_encountered") {
 diff --git a/tests/unit/test_kiln_ifs_wording.cpp b/tests/unit/test_kiln_ifs_wording.cpp
 new file mode 100644
-index 0000000000..d0233149ee
+index 0000000000..d5e5ccc4b7
 --- /dev/null
 +++ b/tests/unit/test_kiln_ifs_wording.cpp
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,209 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +//
 +// Kiln OS: the AD5X's filament unit is the IFS. English is the identity
@@ -417,9 +428,7 @@ index 0000000000..d0233149ee
 +    setup_printer_data(config, {{"moonraker_host", "127.0.0.1"},
 +                                {"moonraker_port", 7125},
 +                                {"hardware",
-+                                 {{"optional", json::array()},
-+                                  {"expected", {"ifs", "AFC"}},
-+                                  {"last_snapshot", json::object()}}}});
++                                 {{"inventory", {{"ifs", "acknowledged"}, {"AFC", "acknowledged"}}}}}});
 +    MoonrakerClientMock client;
 +    const auto result = HardwareValidator{}.validate(&config, client.hardware());
 +
@@ -482,10 +491,10 @@ index 0000000000..d0233149ee
 +    CHECK(catalogs >= 11); // de en es fr it ja ko pt ru tr zh
 +}
 diff --git a/translations/de.yml b/translations/de.yml
-index f823328019..cbe62464fb 100644
+index afdd9ef222..4ee72cb399 100644
 --- a/translations/de.yml
 +++ b/translations/de.yml
-@@ -6531,3 +6531,10 @@ translations:
+@@ -6866,3 +6866,10 @@ translations:
    RUNNING: "LÄUFT"
    NOT AVAILABLE HERE: "HIER NICHT VERFÜGBAR"
    The plugin didn't say why.: "Das Plugin hat keinen Grund genannt."
@@ -497,10 +506,10 @@ index f823328019..cbe62464fb 100644
 +  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'Im Werkzeugkopf befindet sich Filament, aber kein IFS-Slot meldet es als geladen. Der Drucker verweigert möglicherweise das Laden eines Slots, bis er geleert ist. Trotzdem starten?'
 +  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'Im Werkzeugkopf befindet sich Filament, aber kein IFS-Slot meldet es als geladen. Ziehen Sie es vor dem Drucken manuell heraus. Trotzdem starten?'
 diff --git a/translations/en.yml b/translations/en.yml
-index e6e91384fa..6a96fae4f1 100644
+index d7f075b554..a5241ccf2c 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6472,6 +6472,12 @@ translations:
+@@ -6807,6 +6807,12 @@ translations:
    NOT AVAILABLE HERE: "NOT AVAILABLE HERE"
    The plugin didn't say why.: "The plugin didn't say why."
    # Kiln OS (AD5X) strings from the Kiln HelixScreen patches
@@ -514,10 +523,10 @@ index e6e91384fa..6a96fae4f1 100644
    'Cancel sent. The printer stops its start sequence at the next safe point.': 'Cancel sent. The printer stops its start sequence at the next safe point.'
    # Moonraker's warnings on the screen (patch 0059)
 diff --git a/translations/es.yml b/translations/es.yml
-index a7ee31b2ec..e67d9f94fb 100644
+index 184e29b4d5..678b7721be 100644
 --- a/translations/es.yml
 +++ b/translations/es.yml
-@@ -6531,3 +6531,10 @@ translations:
+@@ -6866,3 +6866,10 @@ translations:
    RUNNING: "EN MARCHA"
    NOT AVAILABLE HERE: "NO DISPONIBLE AQUÍ"
    The plugin didn't say why.: "El plugin no indicó el motivo."
@@ -529,10 +538,10 @@ index a7ee31b2ec..e67d9f94fb 100644
 +  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'El cabezal tiene filamento, pero ninguna ranura del IFS informa que esté cargado. La impresora puede negarse a cargar una ranura hasta que se vacíe. ¿Iniciar de todos modos?'
 +  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'El cabezal tiene filamento, pero ninguna ranura del IFS informa que esté cargado. Retírelo manualmente antes de imprimir. ¿Iniciar de todos modos?'
 diff --git a/translations/fr.yml b/translations/fr.yml
-index 5d377737bb..46e88a9687 100644
+index e2c6a2b940..21a7606648 100644
 --- a/translations/fr.yml
 +++ b/translations/fr.yml
-@@ -6543,3 +6543,10 @@ translations:
+@@ -6878,3 +6878,10 @@ translations:
    RUNNING: "ACTIF"
    NOT AVAILABLE HERE: "NON DISPONIBLE ICI"
    The plugin didn't say why.: "Le plugin n'a pas donné de raison."
@@ -544,10 +553,10 @@ index 5d377737bb..46e88a9687 100644
 +  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'La tête d''outil contient du filament mais aucun slot de l''IFS ne le signale comme chargé. L''imprimante peut refuser de charger un slot tant qu''il n''est pas vidé. Démarrer quand même ?'
 +  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'La tête d''outil contient du filament mais aucun slot de l''IFS ne le signale comme chargé. Retirez-le manuellement avant d''imprimer. Démarrer quand même ?'
 diff --git a/translations/it.yml b/translations/it.yml
-index 565ddb75bf..0ef512044a 100644
+index 948704ecd7..d240f1599d 100644
 --- a/translations/it.yml
 +++ b/translations/it.yml
-@@ -6531,3 +6531,10 @@ translations:
+@@ -6866,3 +6866,10 @@ translations:
    RUNNING: "IN ESECUZIONE"
    NOT AVAILABLE HERE: "NON DISPONIBILE QUI"
    The plugin didn't say why.: "Il plugin non ha indicato il motivo."
@@ -559,10 +568,10 @@ index 565ddb75bf..0ef512044a 100644
 +  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'La testina contiene filamento ma nessuno slot IFS lo riporta come caricato. La stampante potrebbe rifiutare il caricamento di uno slot finché non viene svuotata. Avviare comunque?'
 +  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'La testina contiene filamento ma nessuno slot IFS lo riporta come caricato. Estrailo manualmente prima di stampare. Avviare comunque?'
 diff --git a/translations/ja.yml b/translations/ja.yml
-index fbd25ed395..dc32f7c9f6 100644
+index a425f65bba..0779d083b9 100644
 --- a/translations/ja.yml
 +++ b/translations/ja.yml
-@@ -6531,3 +6531,10 @@ translations:
+@@ -6866,3 +6866,10 @@ translations:
    RUNNING: "動作中"
    NOT AVAILABLE HERE: "この環境では利用不可"
    The plugin didn't say why.: "プラグインは理由を示していません。"
@@ -588,11 +597,39 @@ index ce19ddb20c..8620e5ae05 100644
 +  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': '바이패스가 활성 상태지만 이 출력은 IFS 슬롯을 사용합니다. 툴헤드에 바이패스 필라멘트가 있으면 프린터가 슬롯 로드를 거부할 수 있습니다. 필라멘트를 빼고 출력 전에 바이패스를 끄세요. 그래도 시작할까요?'
 +  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': '툴헤드에 필라멘트가 있지만 어떤 IFS 슬롯도 로드되었다고 보고하지 않습니다. 비우기 전까지 프린터가 슬롯 로드를 거부할 수 있습니다. 그래도 시작할까요?'
 +  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': '툴헤드에 필라멘트가 있지만 어떤 IFS 슬롯도 로드되었다고 보고하지 않습니다. 출력 전에 수동으로 빼내세요. 그래도 시작할까요?'
+diff --git a/translations/pl.yml b/translations/pl.yml
+index 7bff991f32..35d8bb83b8 100644
+--- a/translations/pl.yml
++++ b/translations/pl.yml
+@@ -105,10 +105,14 @@ translations:
+   Auto Belt Tension: Automatyczne napięcie pasków
+   Both axes: Obie osie
+   Both belts: Oba paski
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'Obejście jest aktywne, ale ten wydruk używa slotów IFS. Drukarka może odmówić załadowania slotu, gdy w głowicy jest filament obejścia. Wyjmij filament i wyłącz obejście przed drukiem. Uruchomić mimo to?'
+   Cutter Calibration: Kalibracja obcinaka
+   Find the filament cutter's position: Znajdź pozycję obcinaka filamentu
++  'IFS Active: ': 'IFS aktywny: '
++  'IFS not detected': 'Nie wykryto IFS'
+   Let it cool, lower run_current for {1} or improve the cooling over the drivers, then restart the firmware.: Pozwól mu ostygnąć, obniż run_current dla {1} albo popraw chłodzenie sterowników, a potem uruchom ponownie firmware.
+   Let the printer's tensioners set the belts: Pozwól napinaczom drukarki ustawić paski
++  'The IFS is busy': 'IFS jest zajęty'
+   ? The printer homes X and Y if needed, then drives the toolhead into the cutter to find its position. Unload the filament and clear the bed first.
+   : Drukarka w razie potrzeby zbazuje X i Y, po czym wjedzie głowicą w obcinak, aby znaleźć jego położenie. Najpierw rozładuj filament i opróżnij stół.
+   ? The printer homes X and Y if needed, then drives the toolhead into the cutter to find its position. Unload the filament first.
+@@ -116,6 +120,8 @@ translations:
+   ? The printer homes X and Y, moves the toolhead to the middle of the bed and sets each belt with its tensioner. The motors are released when it finishes, so home before moving the printer.
+   : Drukarka bazuje X i Y, przesuwa głowicę na środek stołu i ustawia każdy pasek jego napinaczem. Na koniec silniki są zwalniane, więc przed ruchem drukarki wykonaj bazowanie.
+   The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: Drukarka nie podała jeszcze, jak pobrać tę głowicę. Spróbuj ponownie, gdy jej system filamentu zakończy łączenie.
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'Głowica ma filament, ale żaden slot IFS nie zgłasza go jako załadowanego. Wyciągnij go ręcznie przed drukiem. Rozpocząć mimo to?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'Głowica ma filament, ale żaden slot IFS nie zgłasza go jako załadowanego. Drukarka może odmówić załadowania slotu, dopóki go nie usuniesz. Rozpocząć mimo to?'
+   X belt: Pasek X
+   Y belt: Pasek Y
+   '''{}'' already exists. Replace the stored mesh?': „{}” już istnieje. Zastąpić zapisaną siatkę?
 diff --git a/translations/pt.yml b/translations/pt.yml
-index b2ef3da0bb..7586834786 100644
+index a5ae4e72a0..9b77e386c4 100644
 --- a/translations/pt.yml
 +++ b/translations/pt.yml
-@@ -6531,3 +6531,10 @@ translations:
+@@ -6866,3 +6866,10 @@ translations:
    RUNNING: "EM EXECUÇÃO"
    NOT AVAILABLE HERE: "NÃO DISPONÍVEL AQUI"
    The plugin didn't say why.: "O plugin não informou o motivo."
@@ -604,10 +641,10 @@ index b2ef3da0bb..7586834786 100644
 +  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'O cabeçote tem filamento, mas nenhum slot IFS o reporta como carregado. A impressora pode não conseguir carregar um slot até que ele seja esvaziado. Iniciar mesmo assim?'
 +  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'O cabeçote tem filamento, mas nenhum slot IFS o reporta como carregado. Retire-o manualmente antes de imprimir. Iniciar mesmo assim?'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 896f0418ff..a72ea8df0b 100644
+index 3cabe933ad..2c380953ca 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2097,7 +2097,7 @@ translations:
+@@ -2199,7 +2199,7 @@ translations:
    Filament ran out at the toolhead: 'Филамент закончился у печатающей головки'
    Filament ran out on head T{1}: Закончился филамент в головке T{1}
    Filament ran out or jammed: Филамент закончился или застрял
@@ -616,7 +653,7 @@ index 896f0418ff..a72ea8df0b 100644
    Filament ran out. The CFS knows which spools match, but those slots are empty. Load one of them, then resume.: Филамент закончился. CFS знает, какие катушки подходят, но эти слоты пусты. Загрузите одну из них, затем продолжите печать.
    Filament reload failed: Не удалось повторно подать филамент
    Filament runout: Окончание филамента
-@@ -2842,7 +2842,7 @@ translations:
+@@ -3079,7 +3079,7 @@ translations:
    Load Filament: Загрузить филамент
    Load a filament first before trying to unload: Сначала загрузите филамент, прежде чем пытаться его выгрузить
    Load a matching spool, or load any slot by hand and resume.: Загрузите подходящую катушку или вручную загрузите любой слот и продолжите.
@@ -625,7 +662,7 @@ index 896f0418ff..a72ea8df0b 100644
    Load and unload filament at the tool by hand: 'Загружайте и выгружайте филамент вручную на инструменте'
    'Load canceled: nozzle target dropped': 'Загрузка отменена: цель сопла снижена'
    'Load canceled: the active tool changed': 'Загрузка отменена: активный инструмент сменился'
-@@ -4017,7 +4017,7 @@ translations:
+@@ -4316,7 +4316,7 @@ translations:
    'RFCOMM connect failed: ': 'Не удалось подключиться по RFCOMM: '
    RFID reader malfunction (left): Неисправность RFID-считывателя (левый)
    RFID reader malfunction (right): Неисправность RFID-считывателя (правый)
@@ -634,7 +671,7 @@ index 896f0418ff..a72ea8df0b 100644
    RFID, nozzle and link care: 'RFID, уход за соплом и связью'
    RH: RH
    RSS: RSS
-@@ -5678,7 +5678,7 @@ translations:
+@@ -6113,7 +6113,7 @@ translations:
    Toggle: Переключить
    Toggle (fire-and-forget): Переключение (без отслеживания)
    Toggle AFC LED strip: 'Переключить LED-ленту AFC'
@@ -643,7 +680,7 @@ index 896f0418ff..a72ea8df0b 100644
    Toggle Quiet Mode: 'Переключить тихий режим'
    Toggle external spool bypass: Переключить байпас внешней катушки
    Toggle this tool's toolhead LED: "Переключить LED печатающей головки этого инструмента"
-@@ -6645,6 +6645,12 @@ translations:
+@@ -7163,6 +7163,12 @@ translations:
    'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Экран, звук, соединение и настройки принтера: «Запустить мастер настройки», «Размер сопла», «Автозамена филамента», «Плагины». Повторить тур: «Помощь и о программе».'
    'Printer warning': 'Предупреждение принтера'
    'Cancel sent. The printer stops its start sequence at the next safe point.': 'Отмена отправлена. Принтер остановит стартовую последовательность в ближайшей безопасной точке.'
@@ -672,10 +709,10 @@ index 2bdc8ecbed..9ce98226ba 100644
 +  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'Takım kafasında filament var ama hiçbir IFS yuvası yüklü olduğunu bildirmiyor. Temizlenene kadar yazıcı bir yuvayı yüklemeyi reddedebilir. Yine de başlatılsın mı?'
 +  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'Takım kafasında filament var ama hiçbir IFS yuvası yüklü olduğunu bildirmiyor. Baskıdan önce elle çıkarın. Yine de başlatılsın mı?'
 diff --git a/translations/zh.yml b/translations/zh.yml
-index 260b945c47..6ff42b6f72 100644
+index 1a8d05610a..ce8742d159 100644
 --- a/translations/zh.yml
 +++ b/translations/zh.yml
-@@ -6531,3 +6531,10 @@ translations:
+@@ -6866,3 +6866,10 @@ translations:
    RUNNING: "运行中"
    NOT AVAILABLE HERE: "此处不可用"
    The plugin didn't say why.: "插件未说明原因。"

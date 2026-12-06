@@ -139,12 +139,34 @@
 #   DISABLE_PLUGIN,     uninstall.sh (root's copy) runs, then the plugin is
 #   REMOVE_PLUGIN       switched off or removed, whatever it answered
 #
+# Klipper host (plugin API 1.13, docs/kiln-host.md): Kiln OS has two,
+# Python klippy (the default, always there) and the Rust kiln-host, which
+# the owner may switch on with /data/ad5x/kiln-host.enable. Before Klipper
+# starts, S61klipper asks "ad5x_plugins.py host": kiln-host only when the
+# switch is on, Klipper is the image's (not a daily package), kiln-host's
+# binary runs (kiln-host --native-ports, which also lists the plugin
+# modules it has native ports of, each with the sha256 of the file the
+# port follows), every plugin that runs can run there (choose_host,
+# kiln_host_problem: plugin.json "hosts", Kiln's list of klippy-only
+# plugins, no Python module or only modules with a current native port)
+# and no section of the config Klipper reads is one kiln-host refuses
+# (kiln-host --unported: klippy modules, sensor types; issue #109;
+# skipped with an older binary). Otherwise Python klippy, with the
+# reason, and kiln-host isn't tried. S61klipper starts Python
+# klippy too when kiln-host stops, reports an error or isn't ready in
+# time ("host-wait", "host-fallback"). Either way the choice is recorded
+# in HOST_FILE, which both hosts read here: printer.ad5x_plugins host and
+# host_reason, a warning when kiln-host is on but Python klippy runs, and
+# ENABLE_PLUGIN says when a plugin would take the next start back to
+# Python klippy. Without the switch nothing of this runs.
+#
 # Copyright (C) 2026  ad5x-open contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import configparser
 import errno
 import hashlib
+import hmac
 import importlib
 import io
 import json
@@ -161,7 +183,7 @@ import tarfile
 # The plugin API this system offers (docs/plugin-api.md): major.minor.
 # Minor: additions only. Major: something plugins may use changed or went.
 # post-build.sh copies it to /usr/lib/os-release as AD5X_PLUGIN_API.
-PLUGIN_API_VERSION = "1.12"
+PLUGIN_API_VERSION = "1.17"
 
 CONFIG_DIR = "/home/klipper/printer_data/config"
 SHIPPED_DIR = "/usr/share/ad5x/plugins"
@@ -182,6 +204,21 @@ def dir_mtime(path):
     except OSError:
         return None
 CATALOG_FILE = "/usr/share/ad5x/plugin-catalog.json"
+# Catalog updates without an OS update (plugin API 1.17,
+# docs/plugins.md "Plugin list updates"): UPDATE_PLUGIN_CATALOG fetches
+# CATALOG_URL for the image catalog's os_line, with its signature
+# (<url>.sig, RSA PKCS#1 v1.5 SHA-256 by the key in CATALOG_KEY_FILE), and
+# keeps it at CATALOG_DOWNLOAD. It is used instead of the image's while
+# its os_line is the image's and its serial is higher (effective_catalog);
+# a failed or refused download changes nothing. Checked here when it is
+# fetched, not at every read: the klipper user who could swap the file
+# can install any plugin by hand anyway.
+CATALOG_DOWNLOAD = "/home/klipper/printer_data/kiln-catalog/plugin-catalog.json"
+CATALOG_KEY_FILE = "/usr/share/ad5x/catalog-key.json"
+CATALOG_URL = "https://raw.githubusercontent.com/djvalic/kiln-catalog/main/{line}.json"
+CATALOG_MAX_BYTES = 512 * 1024
+CATALOG_FETCH_TIMEOUT = 30.
+OS_LINE_RE = re.compile(r"^\d+\.\d+$")
 # Picked up by S68ad5x-update-agent (root), which restarts Moonraker
 MOONRAKER_RESTART_FILE = "/data/ad5x/kiln-update/restart-moonraker"
 GIT_TIMEOUT = 600.
@@ -223,7 +260,7 @@ MODULE_DIRS_KEPT = ('extras', 'python', 'moonraker', 'root')
 # reported by tools/check_plugin.py
 PLUGIN_JSON_KEYS = ('name', 'description', 'version', 'author', 'url',
                     'requires_os', 'requires', 'conflicts', 'owns_ifs',
-                    'module_dirs')
+                    'module_dirs', 'hosts')
 # Name prefixes kept for Kiln OS and its official plugins (plugin API 1.6,
 # docs/plugin-api.md "Names"): Klipper modules, Moonraker components,
 # plugin.cfg sections and macros of any other plugin starting with them
@@ -287,6 +324,34 @@ MOONRAKER_HEADER = """\
 # Moonraker reads it after moonraker.conf (S62moonraker).
 """
 
+# Klipper host (plugin API 1.13): the hosts' names (plugin.json "hosts",
+# printer.ad5x_plugins host), the owner's switch for kiln-host, where its
+# binary is looked for (the switch's bin= first), the image's klippy (a
+# daily Klipper package runs on Python klippy), S61klipper's record of the
+# host it started (both hosts read it), how long S61klipper waits for
+# kiln-host to be ready and for kiln-host --native-ports
+HOSTS = ('klippy', 'kiln-host')
+KILN_HOST_ENABLE = "/data/ad5x/kiln-host.enable"
+KILN_HOST_BINS = ("/usr/bin/kiln-host", "/data/ad5x/kiln-host/kiln-host")
+IMAGE_KLIPPY_DIR = "/usr/lib/klipper/klippy"
+HOST_FILE = "/run/ad5x/klipper-host"
+# kiln-host's error output of its last start (S61klipper's watcher)
+HOST_ERR_FILE = "/run/ad5x/kiln-host.err"
+HOST_READY_TIMEOUT = 120
+HOST_READY_LIMITS = (10, 3600)
+HOST_CHECK_TIMEOUT = 30.
+HOST_REASON_MAX = 400
+HOST_BIN_RE = re.compile(r"^/[A-Za-z0-9._+/-]+$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# Catalog plugins that run on Python klippy only unless their plugin.json
+# says otherwise ("hosts"; stage 8 decision O6): they change klippy's and
+# Kiln's own objects at run time, which kiln-host doesn't have
+KLIPPY_ONLY = {
+    'afc': "AFC changes klippy's and Kiln's IFS objects at run time",
+    'happy-hare': "Happy Hare drives its own steppers through klippy's "
+                  "motion code",
+}
+
 # Most a plugin file or plugins.cfg can hold (read_regular)
 READ_LIMIT = 1 << 20
 
@@ -329,7 +394,8 @@ def read_metadata(plugin_dir, name):
     the file is unusable (the plugin can't be enabled then)."""
     meta = {'name': name, 'description': "", 'version': "", 'author': "",
             'url': "", 'requires_os': "", 'requires': [], 'conflicts': [],
-            'owns_ifs': False, 'module_dirs': [], 'error': None}
+            'owns_ifs': False, 'module_dirs': [], 'hosts': None,
+            'error': None}
     path = os.path.join(plugin_dir, 'plugin.json')
     try:
         data = json.loads(read_regular(path))
@@ -350,6 +416,7 @@ def read_metadata(plugin_dir, name):
             val = [v.strip() for v in val.split(",")]
         meta[key] = [str(v).strip().lower() for v in val if str(v).strip()]
     meta['owns_ifs'] = data.get('owns_ifs') is True
+    meta['hosts'] = parse_hosts(data.get('hosts'))
     dirs, dirs_error = parse_module_dirs(data.get('module_dirs'))
     meta['module_dirs'] = dirs
     if data.get('name') not in (None, name):
@@ -388,6 +455,20 @@ def parse_module_dirs(val):
         if rel not in out:
             out.append(rel)
     return out, None
+
+def parse_hosts(val):
+    """plugin.json hosts (1.13): the Klipper hosts the plugin is written
+    for, the known names (HOSTS) in its order, each once; None (the
+    default rules, kiln_host_problem) when absent, not a list of names or
+    without a known one. tools/check_plugin.py reports what is wrong with
+    it; here an unknown name is ignored."""
+    if not isinstance(val, list):
+        return None
+    out = []
+    for v in val:
+        if isinstance(v, str) and v in HOSTS and v not in out:
+            out.append(v)
+    return out or None
 
 def inside(path, base):
     """Whether path, with links followed, is base or inside it."""
@@ -497,14 +578,17 @@ def is_core_module(mod, core_dir):
     return False
 
 def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
-         roots_dir=PLUGINS_ROOT_DIR, catalog_file=CATALOG_FILE):
+         roots_dir=PLUGINS_ROOT_DIR, catalog_file=CATALOG_FILE,
+         catalog_download=None):
     """name -> info for every directory holding a plugin.cfg; user plugins
     replace shipped ones of the same name. 'root': the plugin has root
     scripts; 'root_installed': root has its copy of them (roots_dir).
     'official': shipped, or from Kiln's own repositories (catalog_file);
-    any other plugin with names kept for Kiln OS gets an 'error'."""
+    any other plugin with names kept for Kiln OS gets an 'error'.
+    'update' (plugin API 1.17): installed pinned and the catalog names
+    another commit (UPDATE_PLUGIN moves it there)."""
     found = {}
-    catalog = read_catalog(catalog_file)
+    catalog = read_catalog(catalog_file, catalog_download)
     for source, base in (("shipped", shipped_dir), ("user", user_dir)):
         try:
             names = sorted(os.listdir(base))
@@ -537,6 +621,13 @@ def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
                                                              name)),
                 # plugin API 1.11: installed pinned from the catalog
                 'pinned': source == 'user' and is_pinned(d)})
+            entry = catalog.get(name)
+            # plugin API 1.17: the checked-out commit of a git install
+            # ("" otherwise), and whether the catalog moved its pin
+            info['commit'] = head_commit(d) if source == 'user' else ''
+            info['update'] = bool(
+                info['pinned'] and entry and entry['commit'] and
+                info['commit'] not in ('', entry['commit']))
             found[name] = info
     return found
 
@@ -885,11 +976,176 @@ def env_text(names, found):
     return "AD5X_PLUGIN_PYTHON='%s'\nAD5X_MOONRAKER_COMPONENTS='%s'\n" % (
         ":".join(python), ":".join(components))
 
-def read_catalog(path):
+def catalog_meta(path):
+    """(os_line, serial) of a catalog file; (None, 0) when it can't be read
+    or has none (catalogs before plugin API 1.17 have neither)."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None, 0
+    if not isinstance(data, dict):
+        return None, 0
+    line, serial = data.get('os_line'), data.get('serial')
+    if not isinstance(line, str) or not OS_LINE_RE.match(line):
+        line = None
+    if not isinstance(serial, int) or isinstance(serial, bool) or serial < 0:
+        serial = 0
+    return line, serial
+
+def effective_catalog(image, download):
+    """The catalog file to use: download when it is for the image's
+    os_line, has a higher serial and offers plugins; else image."""
+    if not download:
+        return image
+    line, serial = catalog_meta(image)
+    dline, dserial = catalog_meta(download)
+    if line and dline == line and dserial > serial and \
+            read_catalog(download, ''):
+        return download
+    return image
+
+def catalog_info(image, download=None):
+    """printer.ad5x_plugins.catalog_info: which catalog is used (source
+    "image" or "download"), its os_line and serial, and the address
+    UPDATE_PLUGIN_CATALOG fetches."""
+    if download is None:
+        download = CATALOG_DOWNLOAD if image == CATALOG_FILE else ''
+    used = effective_catalog(image, download)
+    line, serial = catalog_meta(used)
+    image_line = catalog_meta(image)[0]
+    return {'source': 'download' if used != image else 'image',
+            'os_line': line or '', 'serial': serial,
+            'url': CATALOG_URL.format(line=image_line) if image_line else ''}
+
+# DER DigestInfo prefix of a SHA-256 hash (RFC 8017, 9.2 note 1)
+SHA256_DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")
+
+def rsa_verify(data, sig, key):
+    """RSA PKCS#1 v1.5 SHA-256 signature check (RFC 8017 RSASSA-PKCS1-v1_5
+    verify): the whole encoded block is built and compared, nothing in it
+    is parsed. key: {"n": modulus in hex, "e": exponent}."""
+    try:
+        n, e = int(key['n'], 16), int(key['e'])
+    except (KeyError, TypeError, ValueError):
+        return False
+    k = (n.bit_length() + 7) // 8
+    if n < (1 << 2047) or e < 3 or len(sig) != k:
+        return False
+    s = int.from_bytes(sig, 'big')
+    if s >= n:
+        return False
+    em = pow(s, e, n).to_bytes(k, 'big')
+    t = SHA256_DIGEST_INFO + hashlib.sha256(data).digest()
+    expected = b'\x00\x01' + b'\xff' * (k - len(t) - 3) + b'\x00' + t
+    return hmac.compare_digest(em, expected)
+
+def http_get(url, limit, timeout):
+    """The body of an https GET (file:// for tests), at most limit bytes."""
+    if not url.startswith(('https://', 'file://')):
+        raise ValueError("not an https address: %s" % (url,))
+    import urllib.request
+    req = urllib.request.Request(url, headers={'User-Agent': 'Kiln-OS'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        body = r.read(limit + 1)
+    if len(body) > limit:
+        raise ValueError("%s is larger than %d bytes" % (url, limit))
+    return body
+
+def fetch_catalog(image=CATALOG_FILE, download=CATALOG_DOWNLOAD,
+                  key_file=CATALOG_KEY_FILE, url=None,
+                  timeout=CATALOG_FETCH_TIMEOUT):
+    """UPDATE_PLUGIN_CATALOG's work (run as "ad5x_plugins.py
+    catalog-fetch"): fetch the catalog for the image's os_line and its
+    signature, check both, keep it at download when it is newer than the
+    one used now. Returns the message; ValueError/OSError when it is
+    refused or can't be fetched (nothing changed then)."""
+    line, _ = catalog_meta(image)
+    if not line:
+        raise ValueError("this system's catalog has no os_line: plugin "
+                         "list updates need Kiln OS with plugin API 1.17")
+    url = url or CATALOG_URL.format(line=line)
+    with open(key_file) as f:
+        key = json.load(f)
+    body = http_get(url, CATALOG_MAX_BYTES, timeout)
+    sig = http_get(url + ".sig", 4096, timeout)
+    if not rsa_verify(body, sig, key):
+        raise ValueError("the plugin list from %s isn't signed by Kiln OS's "
+                         "key: not used" % (url,))
+    try:
+        data = json.loads(body.decode('utf-8'))
+    except ValueError:
+        raise ValueError("the plugin list from %s isn't valid JSON" % (url,))
+    dline = data.get('os_line') if isinstance(data, dict) else None
+    serial = data.get('serial') if isinstance(data, dict) else None
+    if dline != line:
+        raise ValueError("the plugin list from %s is for Kiln OS %s, this "
+                         "is %s: not used" % (url, dline, line))
+    if not isinstance(serial, int) or isinstance(serial, bool):
+        raise ValueError("the plugin list from %s has no serial" % (url,))
+    current = catalog_meta(effective_catalog(image, download))[1]
+    if serial <= current:
+        return "plugin list up to date (%d)" % (current,)
+    folder = os.path.dirname(download)
+    os.makedirs(folder, exist_ok=True)
+    tmp = download + ".new"
+    with open(tmp, 'wb') as f:
+        f.write(body)
+        f.flush()
+        os.fsync(f.fileno())
+    with open(download + ".sig.new", 'wb') as f:
+        f.write(sig)
+    os.replace(download + ".sig.new", download + ".sig")
+    os.replace(tmp, download)
+    if effective_catalog(image, download) != download:
+        raise ValueError("the plugin list from %s offers no valid plugins: "
+                         "not used" % (url,))
+    return "plugin list updated: %d -> %d (%d plugins)" % (
+        current, serial, len(read_catalog(download, '')))
+
+def head_commit(plugin_dir):
+    """The commit a git install has checked out, read from .git (no git:
+    root reads it too, see is_pinned); '' when it can't be told."""
+    git = os.path.join(plugin_dir, '.git')
+    try:
+        head = read_regular(os.path.join(git, 'HEAD')).strip()
+    except (OSError, ValueError):
+        return ''
+    if COMMIT_RE.match(head):
+        return head
+    if not head.startswith('ref: refs/'):
+        return ''
+    ref = head[5:]
+    try:
+        value = read_regular(os.path.join(git, *ref.split('/'))).strip()
+        return value if COMMIT_RE.match(value) else ''
+    except (OSError, ValueError):
+        pass
+    try:
+        packed = read_regular(os.path.join(git, 'packed-refs'))
+        for line in packed.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1] == ref and \
+                    COMMIT_RE.match(parts[0]):
+                return parts[0]
+    except (OSError, ValueError):
+        pass
+    return ''
+
+def read_catalog(path, download=None):
     """name -> {title, description, url, requires_os, author, commit,
-    community} of the catalog's valid entries (https git URLs; file:// for
-    tests; commit, when given, 40 hex digits); a missing file is empty.
-    community: not from one of Kiln's own repositories."""
+    community, old_urls} of the catalog's valid entries (https git URLs;
+    file:// for tests; commit, when given, 40 hex digits); a missing file
+    is empty. community: not from one of Kiln's own repositories.
+    download: a fetched catalog used instead of path when it is newer
+    (effective_catalog); None: CATALOG_DOWNLOAD for the image's catalog,
+    none for any other path (tests), '' none.
+    old_urls: where the repository was before it moved or was renamed
+    (UPDATE_PLUGIN moves a pinned install's origin from one of them to
+    url); URLs that aren't https/file:// are left out."""
+    if download is None:
+        download = CATALOG_DOWNLOAD if path == CATALOG_FILE else ''
+    path = effective_catalog(path, download)
     try:
         with open(path) as f:
             data = json.load(f)
@@ -914,8 +1170,17 @@ def read_catalog(path):
                      'requires_os': str(p.get('requires_os') or ''),
                      'author': str(p.get('author') or ''),
                      'commit': commit,
-                     'community': not url.startswith(OFFICIAL_URL_PREFIXES)}
+                     'community': not url.startswith(OFFICIAL_URL_PREFIXES),
+                     'old_urls': old_urls(p.get('old_urls'))}
     return out
+
+def old_urls(value):
+    """A catalog entry's old_urls: the https (file:// for tests) URLs of a
+    list, anything else left out."""
+    if not isinstance(value, list):
+        return []
+    return [u for u in value if isinstance(u, str)
+            and u.startswith(('https://', 'file://')) and '\n' not in u]
 
 def is_pinned(plugin_dir):
     """Whether INSTALL_PLUGIN installed this plugin pinned to a catalog
@@ -983,7 +1248,7 @@ def config_sections(text):
             out.append((m.group(1), {None: [i]}))
             continue
         opt_indent = indent
-        parts = re.split(r"[:=]", line, 1)
+        parts = re.split(r"[:=]", line, maxsplit=1)
         key, value = parts[0], parts[1] if len(parts) > 1 else ""
         last = key.strip().lower()
         opts[last] = (value.strip(), [i])
@@ -1342,6 +1607,560 @@ def unlink_quiet(path):
     except OSError:
         pass
 
+# Klipper host (plugin API 1.13)
+def one_line(text, limit=HOST_REASON_MAX):
+    """text on one line (whitespace runs as one space), at most limit
+    characters"""
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+def read_bytes(path, limit=READ_LIMIT):
+    """read_regular's bytes (a plugin module's file for its sha256)"""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not a regular file")
+        chunks, size = [], 0
+        while size < limit:
+            chunk = os.read(fd, min(1 << 16, limit - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    finally:
+        os.close(fd)
+    return b"".join(chunks)
+
+def host_options(path=KILN_HOST_ENABLE):
+    """The owner's kiln-host switch: None when it is off (no file), else
+    (options, error). The file may be empty or hold "bin=/path/kiln-host"
+    and "ready_timeout=SECONDS" lines ('#' starts a comment)."""
+    try:
+        text = read_regular(path, 1 << 12)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        return {}, "can't be read: %s" % (e,)
+    opts = {}
+    for line in text.splitlines():
+        line = line.split('#', 1)[0].strip()
+        if not line:
+            continue
+        key, eq, val = line.partition('=')
+        key, val = key.strip(), val.strip()
+        if not eq or key not in ('bin', 'ready_timeout'):
+            return opts, "'%s' is not bin= or ready_timeout=" % (
+                one_line(line, 60),)
+        if key == 'bin' and not HOST_BIN_RE.match(val):
+            return opts, "bin= must be an absolute path"
+        if key == 'ready_timeout':
+            lo, hi = HOST_READY_LIMITS
+            if not val.isdigit() or not lo <= int(val) <= hi:
+                return opts, "ready_timeout= must be %d to %d seconds" % (
+                    lo, hi)
+            val = int(val)
+        opts[key] = val
+    return opts, None
+
+def host_bin(opts, bins=KILN_HOST_BINS):
+    """The kiln-host binary: the switch's bin=, else the first of bins
+    that is there (the image's, a copy made by hand), else the image's"""
+    if opts.get('bin'):
+        return opts['bin']
+    for b in bins:
+        if os.path.isfile(b):
+            return b
+    return bins[0]
+
+def _as_klipper():
+    """subprocess arguments that drop root to user klipper ({} when not
+    root or there is no such user)"""
+    if os.geteuid() != 0:
+        return {}
+    try:
+        import pwd
+        pw = pwd.getpwnam('klipper')
+    except (ImportError, KeyError):
+        return {}
+    return {'user': pw.pw_uid, 'group': pw.pw_gid, 'extra_groups': []}
+
+class _klipper_ids:
+    """While in it: effective user and groups klipper's when root (no
+    such user, or not root: unchanged), as Klipper would read its config"""
+    def __enter__(self):
+        self.saved = None
+        ids = _as_klipper()
+        if ids:
+            self.saved = os.getgroups()
+            os.setgroups([])
+            os.setegid(ids['group'])
+            os.seteuid(ids['user'])
+        return self
+    def __exit__(self, *exc):
+        if self.saved is not None:
+            os.seteuid(0)
+            os.setegid(0)
+            os.setgroups(self.saved)
+        return False
+
+def native_ports(binary, timeout=HOST_CHECK_TIMEOUT):
+    """(ports, None) from "kiln-host --native-ports" (run as klipper):
+    module -> {'plugin', 'sha256', 'version'}; (None, why) when the
+    binary is missing, doesn't run or answers something else."""
+    if not os.path.isfile(binary):
+        return None, "%s is missing" % (binary,)
+    if not os.access(binary, os.X_OK):
+        return None, "%s is not executable" % (binary,)
+    try:
+        p = subprocess.run([binary, '--native-ports'],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=timeout, cwd='/',
+                           env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'},
+                           **_as_klipper())
+    except subprocess.TimeoutExpired:
+        return None, "%s --native-ports gave no answer in %d s" % (
+            binary, timeout)
+    except OSError as e:
+        return None, "%s doesn't run: %s" % (binary, e)
+    if p.returncode != 0:
+        err = p.stderr.decode('utf-8', 'replace').strip().splitlines()
+        return None, "%s --native-ports failed (exit %d)%s" % (
+            binary, p.returncode, ": " + err[-1] if err else "")
+    try:
+        ports = json.loads(p.stdout.decode('utf-8'))
+    except ValueError:
+        ports = None
+    if not isinstance(ports, dict) or record_ports(ports) != ports:
+        return None, "%s --native-ports: not a table of ports" % (binary,)
+    return ports, None
+
+def record_ports(ports):
+    """The well-formed entries of a native-port table (module name ->
+    {'plugin': str, 'sha256': 64 hex digits, 'version': str})"""
+    out = {}
+    if not isinstance(ports, dict):
+        return out
+    for mod, e in ports.items():
+        if MODULE_RE.match(mod) and isinstance(e, dict) and len(e) == 3 \
+                and isinstance(e.get('sha256'), str) \
+                and SHA256_RE.match(e['sha256']) \
+                and isinstance(e.get('plugin'), str) \
+                and isinstance(e.get('version'), str):
+            out[mod] = e
+    return out
+
+def unported(binary, timeout=HOST_CHECK_TIMEOUT):
+    """(table, None) from "kiln-host --unported" (run as klipper, like
+    --native-ports): {'modules', 'sensor_types', 'heater_sensor_types'},
+    each a list of names: the klippy modules whose sections kiln-host
+    refuses at load, the sensor types it refuses anywhere and those it
+    refuses as a heater's sensor. (None, why) when the binary doesn't
+    answer that (an older kiln-host without --unported refuses the
+    option; another format; no answer in time): the config sections are
+    then not checked before kiln-host starts, kiln-host itself still
+    refuses them (exit 3)."""
+    try:
+        p = subprocess.run([binary, '--unported'],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=timeout,
+                           cwd='/', env={'PATH': '/usr/bin:/bin',
+                                         'LANG': 'C.UTF-8'},
+                           **_as_klipper())
+    except subprocess.TimeoutExpired:
+        return None, "%s --unported gave no answer in %d s" % (
+            binary, timeout)
+    except OSError as e:
+        return None, "%s doesn't run: %s" % (binary, e)
+    if p.returncode != 0:
+        return None, "%s doesn't know --unported (exit %d)" % (
+            binary, p.returncode)
+    try:
+        table = json.loads(p.stdout.decode('utf-8'))
+    except ValueError:
+        table = None
+    table = record_unported(table)
+    if table is None:
+        return None, "%s --unported: not a list of unported names" % (
+            binary,)
+    return table, None
+
+UNPORTED_KEYS = ('modules', 'sensor_types', 'heater_sensor_types')
+
+def record_unported(table):
+    """A well-formed --unported table (format 1: a list of names under
+    each of UNPORTED_KEYS), without the format key; None otherwise"""
+    if not isinstance(table, dict) or table.get('format', 1) != 1:
+        return None
+    out = {}
+    for key in UNPORTED_KEYS:
+        names = table.get(key)
+        if not isinstance(names, list) or not all(
+                isinstance(n, str) and n and len(n) <= 64 and
+                not any(c.isspace() for c in n) for n in names):
+            return None
+        out[key] = sorted(set(names))
+    return out
+
+# The config Klipper reads, as klippy's configfile.py reads it (for the
+# section check before kiln-host starts): "#" starts a comment anywhere,
+# [include PATTERN] relative to the including file, sorted glob matches,
+# a pattern without matches skipped (Klipper stops on a missing file
+# without glob characters; here it is just not read), printer.cfg's
+# SAVE_CONFIG block last. At most CONFIG_FILES_MAX files.
+CONFIG_FILES_MAX = 256
+CONFIG_HEADER_RE = re.compile(r"^\[(?P<header>.+)\]")
+CONFIG_OPTION_RE = re.compile(r"^(?P<key>[^:=\s][^:=]*?)\s*[:=]\s*"
+                              r"(?P<value>.*)$")
+AUTOSAVE_MARKER = "#*# <---------------------- SAVE_CONFIG"
+HEATER_SECTION_RE = re.compile(r"^(extruder\d*|heater_bed|heater_generic)$")
+
+def _config_lines(path, text, sections, seen, autosave=False, first=1):
+    """Read one config file's lines (text) into sections (name -> {'at':
+    [(file, line)], 'opts': {option: (value, file, line)}}, in Klipper's
+    order: a section read again adds to the first), following includes;
+    seen: the files read (real paths); first: text's first line number"""
+    import glob
+    cur = None
+    for i, raw in enumerate(text.split('\n'), first):
+        if autosave:
+            if not raw.startswith("#*#"):
+                continue
+            raw = raw[3:].strip()
+        line = raw.split('#', 1)[0]
+        if not line.strip() or line.lstrip().startswith(';'):
+            continue
+        m = CONFIG_HEADER_RE.match(line)
+        if m is not None:
+            header = m.group('header').strip()
+            if not header:
+                cur = None
+                continue
+            if header.startswith('include '):
+                cur = None
+                spec = os.path.join(os.path.dirname(path),
+                                    header[8:].strip())
+                for fn in sorted(glob.glob(spec)):
+                    _config_file(fn, sections, seen)
+                continue
+            cur = sections.setdefault(header, {'at': [], 'opts': {}})
+            cur['at'].append((path, i))
+            continue
+        if cur is None or line[:1].isspace():
+            continue
+        m = CONFIG_OPTION_RE.match(line)
+        if m is not None:
+            value = re.split(r"\s;", m.group('value'), maxsplit=1)[0].strip()
+            cur['opts'][m.group('key').strip().lower()] = (value, path, i)
+
+def _config_file(path, sections, seen):
+    real = os.path.realpath(path)
+    if real in seen or len(seen) >= CONFIG_FILES_MAX:
+        return
+    seen.add(real)
+    try:
+        text = read_regular(path)
+    except (OSError, ValueError):
+        return
+    _config_lines(path, text, sections, seen)
+
+def read_config_sections(config_file, extra_files=()):
+    """The sections Klipper would read from config_file (printer.cfg)
+    and its includes, then from each of extra_files not read already
+    (the running plugins' plugin.cfg: an older layout, or a printer.cfg
+    that doesn't reach them, still has them checked). (sections, the
+    files read)"""
+    sections, seen = {}, set()
+    _config_file(config_file, sections, seen)
+    try:
+        text = read_regular(config_file)
+    except (OSError, ValueError):
+        text = ""
+    if AUTOSAVE_MARKER in text:
+        before, after = text.split(AUTOSAVE_MARKER, 1)
+        _config_lines(config_file, after, sections, seen, autosave=True,
+                      first=before.count('\n') + 1)
+    for fn in extra_files:
+        _config_file(fn, sections, seen)
+    return sections, seen
+
+def _config_place(path, line, plugin_dirs, config_dir):
+    """(plugin name or None, the file as the reason shows it: plugins/
+    NAME/... for a plugin's file, relative to the config folder for a
+    file there, else the full path, with :line)"""
+    real = os.path.realpath(path)
+    for name, d in plugin_dirs.items():
+        d = os.path.realpath(d)
+        if inside(real, d):
+            return name, "plugins/%s/%s:%d" % (
+                name, os.path.relpath(real, d).replace(os.sep, '/'), line)
+    cdir = os.path.realpath(config_dir)
+    if inside(real, cdir):
+        return None, "%s:%d" % (os.path.relpath(real, cdir), line)
+    return None, "%s:%d" % (path, line)
+
+def section_problems(sections, table, plugin_dirs, config_dir):
+    """[(plugin name or None, why)] for each section kiln-host would
+    refuse (table: --unported): a klippy module without a port (the
+    section's first word), a sensor type it refuses (sensor_type in any
+    section), or one it refuses as a heater's sensor (in [extruder*],
+    [heater_bed], [heater_generic ...])"""
+    out = []
+    modules = set(table['modules'])
+    sensors = set(table['sensor_types'])
+    heater_sensors = set(table['heater_sensor_types'])
+    for name, sect in sections.items():
+        mod = name.split()[0]
+        if mod in modules:
+            plugin, where = _config_place(sect['at'][0][0], sect['at'][0][1],
+                                          plugin_dirs, config_dir)
+            out.append((plugin, "[%s] (%s) is not ported to kiln-host yet"
+                        % (name, where)))
+            continue
+        st = sect['opts'].get('sensor_type')
+        if st is None:
+            continue
+        value, path, line = st
+        if value in sensors:
+            what = "sensor type %s" % (value,)
+        elif value in heater_sensors and HEATER_SECTION_RE.match(mod):
+            what = "a heater's sensor of type %s" % (value,)
+        else:
+            continue
+        plugin, where = _config_place(path, line, plugin_dirs, config_dir)
+        out.append((plugin, "[%s] (%s): %s is not ported to kiln-host yet"
+                    % (name, where, what)))
+    return out
+
+def problem_text(problems, limit=3):
+    """section_problems as one reason: "PLUGIN: why" (or just why for
+    the owner's own config), the first limit, then how many more"""
+    parts = ["%s: %s" % (p, why) if p else why
+             for p, why in problems[:limit]]
+    if len(problems) > limit:
+        parts.append("and %d more" % (len(problems) - limit,))
+    return "; ".join(parts)
+
+def kiln_host_problem(name, info, ports):
+    """Why a plugin (scan's info) can't run on kiln-host, None when it can.
+    In this order: plugin.json hosts without kiln-host; for a plugin
+    without hosts, Kiln's own knowledge (KLIPPY_ONLY); module_dirs (Python
+    modules loaded on demand); an extras/ module or package without a
+    native port (ports, native_ports) or not the file version the port
+    follows (its sha256). A plugin of config, macros and Moonraker parts
+    passes here (its config sections are checked with the rest of the
+    config: section_problems); its python/ libraries are only for its own
+    Python modules and Moonraker parts, so they don't count. hosts with
+    kiln-host is the author's word, not a permission: the modules are
+    checked all the same."""
+    hosts = info.get('hosts')
+    if hosts is not None and 'kiln-host' not in hosts:
+        return "its plugin.json hosts lists %s only" % (", ".join(hosts),)
+    if hosts is None and name in KLIPPY_ONLY:
+        return KLIPPY_ONLY[name]
+    if info.get('module_dirs'):
+        return "its module_dirs (%s) run on Python klippy only" % (
+            ", ".join(os.path.relpath(d, info['dir']).replace(os.sep, '/')
+                      for d in info['module_dirs']),)
+    ext = os.path.join(info['dir'], 'extras')
+    if not os.path.isdir(ext):
+        return None
+    for mod, fn in extras_modules(ext):
+        if not MODULE_RE.match(mod):
+            continue
+        path = os.path.join(ext, fn)
+        port = ports.get(mod)
+        if port is None or os.path.isdir(path):
+            return "extras/%s%s has no port to kiln-host" % (
+                fn, "/" if os.path.isdir(path) else "")
+        try:
+            sha = hashlib.sha256(read_bytes(path)).hexdigest()
+        except OSError as e:
+            return "extras/%s: %s" % (fn, e)
+        if sha != port['sha256']:
+            return ("extras/%s is not the version kiln-host's port follows "
+                    "(%s %s)" % (fn, port['plugin'], port['version']))
+    return None
+
+def choose_host(plugins_file, klippy_dir=IMAGE_KLIPPY_DIR,
+                enable_file=KILN_HOST_ENABLE, shipped_dir=SHIPPED_DIR,
+                user_dir=USER_DIR, catalog_file=CATALOG_FILE, ifs_flag=None,
+                bins=KILN_HOST_BINS, ports_of=native_ports,
+                unported_of=unported, config_file=None):
+    """S61klipper's choice before Klipper starts, as the record it keeps
+    (HOST_FILE): {'host', 'reason', 'fallback', 'bin', 'ready_timeout',
+    'native_ports', 'unported', and 'unported_note' when the sections
+    weren't checked}; None when the kiln-host switch is off.
+    kiln-host only when the switch file is usable, Klipper is the image's
+    (klippy_dir: not a daily package), kiln-host's binary runs, every
+    plugin that runs (plan: skipped ones don't) can run there and no
+    section of the config Klipper reads (config_file, default printer.cfg
+    next to plugins_file, its includes and every running plugin's
+    plugin.cfg) is one kiln-host refuses (kiln-host --unported; not
+    checked when the binary doesn't answer that, 'unported' None); else
+    Python klippy and why (the first of those that fails; every plugin
+    that can't, each with its reason, then the refused sections)."""
+    opts = host_options(enable_file)
+    if opts is None:
+        return None
+    opts, err = opts
+    rec = {'host': 'klippy', 'reason': '', 'fallback': False, 'bin': '',
+           'ready_timeout': opts.get('ready_timeout', HOST_READY_TIMEOUT),
+           'native_ports': {}, 'unported': None}
+    if err:
+        rec['reason'] = one_line("%s: %s" % (enable_file, err))
+        return rec
+    if os.path.realpath(klippy_dir) != os.path.realpath(IMAGE_KLIPPY_DIR):
+        rec['reason'] = one_line(
+            "Klipper runs from a daily package (%s); kiln-host follows the "
+            "image's Klipper" % (klippy_dir,))
+        return rec
+    rec['bin'] = host_bin(opts, bins)
+    ports, why = ports_of(rec['bin'])
+    if why:
+        rec['reason'] = one_line("kiln-host: " + why)
+        return rec
+    rec['native_ports'] = ports
+    found = scan(shipped_dir, user_dir, catalog_file=catalog_file)
+    active = plan(read_enabled(plugins_file)[0], found,
+                  (shipped_dir, user_dir), ifs_flag)[0]
+    problems = []
+    for name in active:
+        why = kiln_host_problem(name, found[name], ports)
+        if why:
+            problems.append((name, why))
+    rec['unported'], why = unported_of(rec['bin'])
+    if why:
+        rec['unported_note'] = one_line(why)
+    else:
+        config_dir = os.path.dirname(os.path.abspath(plugins_file))
+        if config_file is None:
+            config_file = os.path.join(config_dir, 'printer.cfg')
+        dirs = {n: found[n]['dir'] for n in active}
+        # S61klipper asks as root: read only what Klipper's user can read
+        with _klipper_ids():
+            sections = read_config_sections(
+                config_file, [os.path.join(d, 'plugin.cfg')
+                              for d in dirs.values()])[0]
+        # A plugin named already: its sections add nothing
+        named = set(n for n, _ in problems)
+        problems += [(p, why) for p, why in section_problems(
+            sections, rec['unported'], dirs, config_dir)
+            if p is None or p not in named]
+    if problems:
+        rec['reason'] = one_line(problem_text(problems))
+        return rec
+    rec['host'] = 'kiln-host'
+    return rec
+
+def fallback_record(why, plugins_file, klippy_dir=IMAGE_KLIPPY_DIR,
+                    **kw):
+    """The record after kiln-host stopped (why: how): the choice made
+    again first, so a plugin enabled while kiln-host ran (ENABLE_PLUGIN,
+    then its RESTART, which kiln-host refuses) gives Python klippy and the
+    plugin's reason, not a fallback. Only when the choice is still
+    kiln-host: Python klippy with why, 'fallback' True. None when the
+    switch is off by now."""
+    rec = choose_host(plugins_file, klippy_dir, **kw)
+    if rec is not None and rec['host'] == 'kiln-host':
+        rec.update(host='klippy', fallback=True,
+                   reason=one_line(fallback_reason(why)))
+    return rec
+
+def fallback_reason(why):
+    """S61klipper's why as the reason: kiln-host's own last line (exit 3:
+    the section it refuses and its file) after "(exit N): ", without the
+    "(included from ...)" chain (kiln-host.err has it), so the reason
+    stays short enough to end with what is refused"""
+    why = " ".join(str(why).split())
+    why = re.sub(r" \(included from [^()]*\)", "", why)
+    m = re.match(r"^(.*?) \(exit (\d+): (?:kiln-host: )?(.*)\)$", why)
+    if m is not None:
+        why = "%s (exit %s): %s" % m.groups()
+    return why
+
+def host_warning_text(reason, fallback=False, err_file=HOST_ERR_FILE):
+    """Klipper's warning when the switch is on but Python klippy runs;
+    after kiln-host stopped (a fallback) it points at kiln-host's own
+    output"""
+    text = ("kiln-host is switched on, but this printer runs on Python "
+            "klippy: %s%s Printing works as usual." % (
+                reason, "" if reason.endswith(".") else "."))
+    if fallback:
+        text += " Details: %s" % (err_file,)
+    return text
+
+def write_host_record(rec, path=HOST_FILE):
+    write_new(path, (json.dumps(rec, sort_keys=True) + "\n").encode())
+
+def read_host(path=HOST_FILE):
+    """S61klipper's record of the host it started: (host, reason, record).
+    ('klippy', '', None) when there is none (the kiln-host switch is off,
+    or Klipper was started some other way) or it is unusable."""
+    try:
+        rec = json.loads(read_regular(path))
+    except (OSError, ValueError):
+        return 'klippy', '', None
+    if not isinstance(rec, dict) or rec.get('host') not in HOSTS \
+            or not isinstance(rec.get('reason', ''), str):
+        return 'klippy', '', None
+    return rec['host'], rec.get('reason', ''), rec
+
+def _alive(pid):
+    """Whether process pid runs (not gone, not a zombie)"""
+    try:
+        with open("/proc/%d/stat" % (pid,), "rb") as f:
+            st = f.read()
+    except OSError:
+        return False
+    return st[st.rfind(b")") + 2:][:1] not in (b"Z", b"X", b"")
+
+def host_wait(pid, sock_path, timeout, interval=1.):
+    """S61klipper's watch: wait until the host pid serves its API socket
+    as ready. One connection, asked "info" (as Moonraker asks it) every
+    interval seconds. (0, "") ready; (1, "") the process ended; (3, why)
+    an error or shutdown state, or not ready within timeout seconds (not
+    2: that is the CLI's "unknown mode", S61klipper's plugins_cli asks the
+    image's copy then)."""
+    import socket
+    import time
+    deadline = time.monotonic() + timeout
+    s, buf = None, b""
+    try:
+        while True:
+            if not _alive(pid):
+                return 1, ""
+            if time.monotonic() >= deadline:
+                return 3, "kiln-host not ready after %d s" % (timeout,)
+            try:
+                if s is None:
+                    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    s.settimeout(2.)
+                    s.connect(sock_path)
+                    buf = b""
+                s.sendall(b'{"id": 1, "method": "info", "params": {}}\x03')
+                while b"\x03" not in buf:
+                    chunk = s.recv(1 << 14)
+                    if not chunk or len(buf) > READ_LIMIT:
+                        raise OSError("connection closed")
+                    buf += chunk
+                msg, _, buf = buf.partition(b"\x03")
+                res = json.loads(msg.decode('utf-8')).get('result')
+                state = res.get('state') if isinstance(res, dict) else None
+            except (OSError, ValueError, AttributeError):
+                if s is not None:
+                    s.close()
+                s, state = None, None
+            if state == 'ready':
+                return 0, ""
+            if state in ('error', 'shutdown'):
+                message = res.get('state_message')
+                return 3, one_line("kiln-host at startup: %s: %s" % (
+                    state, message if isinstance(message, str) else ""))
+            time.sleep(interval)
+    finally:
+        if s is not None:
+            s.close()
+
 class AD5XPlugins:
     def __init__(self, config):
         self.printer = config.get_printer()
@@ -1355,6 +2174,10 @@ class AD5XPlugins:
         self.user_dir = config.get('user_dir', USER_DIR)
         self.staging_dir = config.get('staging_dir', STAGING_DIR)
         self.catalog_file = config.get('catalog_file', CATALOG_FILE)
+        # plugin API 1.17: a fetched catalog (UPDATE_PLUGIN_CATALOG)
+        self.catalog_download = config.get('catalog_download', None)
+        self.catalog_key_file = config.get('catalog_key_file',
+                                           CATALOG_KEY_FILE)
         self.restart_file = config.get('moonraker_restart_file',
                                        MOONRAKER_RESTART_FILE)
         self.ifs_mcu_dir = config.get('ifs_mcu_dir', IFS_MCU_DIR)
@@ -1365,9 +2188,13 @@ class AD5XPlugins:
         # Root scripts: root's copies, the root update agent's folder
         self.roots_dir = config.get('plugins_root_dir', PLUGINS_ROOT_DIR)
         self.agent_dir = config.get('agent_dir', AGENT_DIR)
+        # The Klipper host S61klipper started and why (plugin API 1.13)
+        self.host_file = config.get('host_file', HOST_FILE)
+        self.host, self.host_reason, self.host_record = read_host(
+            self.host_file)
         self.root_done = None
         self.root_updates = []
-        self.catalog = read_catalog(self.catalog_file)
+        self.catalog = read_catalog(self.catalog_file, self.catalog_download)
         # The last install/update/remove result survives the Klipper restart
         # that enabling a plugin makes (the screen shows it after)
         self.job_file = os.path.join(self.user_dir, '.last-job.json')
@@ -1410,17 +2237,19 @@ class AD5XPlugins:
                                         when_not_ready=True,
                                         desc=getattr(self, "cmd_%s_help" % cmd))
         self._start_active()
+        self._start_host()
         self._check_ifs_owner(config)
         self._load_extras(config)
         self.printer.register_event_handler("klippy:ready",
                                             self._handle_ready)
-        for cmd in ("INSTALL_PLUGIN", "UPDATE_PLUGIN", "REMOVE_PLUGIN"):
+        for cmd in ("INSTALL_PLUGIN", "UPDATE_PLUGIN", "REMOVE_PLUGIN",
+                    "UPDATE_PLUGIN_CATALOG"):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=getattr(self, "cmd_%s_help" % cmd))
     # Startup
     def _scan(self):
         return scan(self.shipped_dir, self.user_dir, self.roots_dir,
-                    self.catalog_file)
+                    self.catalog_file, self.catalog_download)
     def _warn(self, msg):
         logging.warning("ad5x_plugins: %s", msg)
         self.warnings.append(msg)
@@ -1465,6 +2294,39 @@ class AD5XPlugins:
                 effective_lines(before) != effective_lines(text):
             self._warn("Plugins changed after Klipper read %s; RESTART to "
                        "load them as plugins.cfg says" % (ACTIVE_NAME,))
+    def _start_host(self):
+        """The host S61klipper started (its record, only with the
+        kiln-host switch on): a warning with the reason when that is
+        Python klippy, else a log line"""
+        if self.host_record is None:
+            return
+        if self.host == 'klippy' and self.host_reason:
+            self._warn(host_warning_text(self.host_reason,
+                                         self.host_record.get('fallback')))
+        else:
+            logging.info("ad5x_plugins: Klipper host %s (S61klipper's "
+                         "choice)", self.host)
+    def _host_warning(self, gcmd, name, info):
+        """ENABLE_PLUGIN on kiln-host: a plugin that can't run there takes
+        Klipper's next start (its RESTART too) to Python klippy; say so.
+        Its modules, then its plugin.cfg's sections (with the --unported
+        table of this start; not when there was none)"""
+        if self.host != 'kiln-host' or self.host_record is None:
+            return
+        why = kiln_host_problem(name, info, record_ports(
+            self.host_record.get('native_ports')))
+        table = record_unported(self.host_record.get('unported'))
+        if not why and table is not None:
+            config_dir = os.path.dirname(os.path.abspath(self.plugins_file))
+            sections = read_config_sections(
+                os.path.join(info['dir'], 'plugin.cfg'))[0]
+            problems = section_problems(sections, table,
+                                        {name: info['dir']}, config_dir)
+            why = problem_text([(None, w) for _, w in problems])
+        if why:
+            gcmd.respond_info(
+                "Plugin %s can't run on kiln-host (%s): Klipper's next start "
+                "runs Python klippy" % (name, why))
     def _write_active(self):
         """plugins-active.cfg from plugins.cfg now; the plugins that run."""
         if not self.uses_active:
@@ -1730,7 +2592,7 @@ class AD5XPlugins:
     # Catalog plugins: git in the background
     def _catalog_entry(self, gcmd):
         name = gcmd.get('NAME').strip().lower()
-        self.catalog = read_catalog(self.catalog_file)
+        self.catalog = read_catalog(self.catalog_file, self.catalog_download)
         if name not in self.catalog:
             raise gcmd.error("'%s' is not in the plugin catalog. Offered: %s"
                              % (name, ", ".join(sorted(self.catalog))
@@ -2098,6 +2960,31 @@ class AD5XPlugins:
                 raise gcmd.error("Can't create %s: %s" % (d, e))
         self._start_job(gcmd, name, "install",
                         ["git", "clone", "-q", entry['url'], tmp], done)
+    cmd_UPDATE_PLUGIN_CATALOG_help = ("Fetch the newest signed plugin list "
+                                      "for this Kiln OS (plugin API 1.17)")
+    def cmd_UPDATE_PLUGIN_CATALOG(self, gcmd):
+        download = self.catalog_download
+        if download is None:
+            download = CATALOG_DOWNLOAD if self.catalog_file == CATALOG_FILE \
+                else ''
+        if not download:
+            raise gcmd.error("No catalog_download set: plugin list updates "
+                             "are off")
+        argv = [sys.executable, os.path.abspath(__file__), "catalog-fetch",
+                self.catalog_file, download, self.catalog_key_file]
+        url = gcmd.get('URL', None)
+        if url is not None:
+            # tests (file://); the address is checked like the default one
+            argv.append(url)
+        def done(rc, out):
+            out = out.strip()
+            if rc != 0:
+                raise Exception(out[-300:] or "the plugin list check failed")
+            self.catalog = read_catalog(self.catalog_file,
+                                        self.catalog_download)
+            self.found = self._scan()
+            return out
+        self._start_job(gcmd, "catalog", "check", argv, done)
     cmd_UPDATE_PLUGIN_help = ("Update an installed plugin (git pull, or the "
                               "catalog's pinned commit): NAME=")
     def cmd_UPDATE_PLUGIN(self, gcmd):
@@ -2110,13 +2997,35 @@ class AD5XPlugins:
         if on:
             self._check_idle(gcmd)
         # Installed pinned from the catalog (plugin API 1.11): fetch, then
-        # the catalog's commit. A clone made by hand isn't pinned.
-        self.catalog = read_catalog(self.catalog_file)
+        # the catalog's commit. A clone made by hand isn't pinned. Kiln's
+        # own plugins (plugin API 1.17: pinned in the catalog too) get
+        # pinned here when they come from the catalog's repository, so an
+        # install made before they were pinned follows the catalog after
+        # its next update.
+        self.catalog = read_catalog(self.catalog_file, self.catalog_download)
         entry = self.catalog.get(name)
-        commit = entry['commit'] if entry and is_pinned(d) else ''
+        pin_now = bool(entry and entry['commit'] and not is_pinned(d)
+                       and not entry['community'])
+        commit = entry['commit'] if entry and (is_pinned(d) or pin_now) \
+            else ''
         if commit:
             rc, origin = run_git(["git", "-C", d, "config", "--get",
                                   "remote.origin.url"])
+            if rc == 0 and same_repo(origin, entry['url']) is False and any(
+                    same_repo(origin, u) for u in entry['old_urls']):
+                # The repository moved or was renamed (the catalog names
+                # its old URL): the install follows it and stays pinned.
+                # Moonraker then sees the origin the plugin's own
+                # [update_manager] names, as after a fresh install.
+                rc, out = run_git(["git", "-C", d, "remote", "set-url",
+                                   "origin", entry['url']])
+                if rc != 0:
+                    raise gcmd.error("Plugin %s: can't move its origin to "
+                                     "%s: %s" % (name, entry['url'],
+                                                 out[-200:]))
+                gcmd.respond_info("Plugin %s moved: %s -> %s" % (
+                    name, origin.strip(), entry['url']))
+                origin = entry['url']
             if rc != 0 or same_repo(origin, entry['url']) is False:
                 commit = ''
         def rev(what="--short"):
@@ -2184,11 +3093,14 @@ class AD5XPlugins:
                 return self._restart_after(self.found.get(name), msg)
             return msg
         if commit:
+            def pinned():
+                if pin_now:
+                    run_git(["git", "-C", d, "config", PIN_GIT_KEY, "true"])
+                return done(0, "")
             def fetched(rc, out):
                 if rc != 0:
                     raise Exception("git fetch failed: %s" % (out[-300:],))
-                return self._pin(d, commit, lambda: done(0, ""), name,
-                                 "update")
+                return self._pin(d, commit, pinned, name, "update")
             self._start_job(gcmd, name, "update",
                             ["git", "-C", d, "fetch", "-q",
                              "--no-recurse-submodules", "origin"], fetched)
@@ -2351,6 +3263,7 @@ class AD5XPlugins:
                     "reboot)" % (name,))
         self._check_idle(gcmd)
         self._root_gate(gcmd, name, info)
+        self._host_warning(gcmd, name, info)
         if info['root']:
             # root/install.sh first; plugins.cfg only after it said ok
             restart = gcmd.get_int('RESTART', 1)
@@ -2469,20 +3382,29 @@ class AD5XPlugins:
                                            'version', 'author', 'url',
                                            'requires_os', 'compatible',
                                            'owns_ifs', 'root',
-                                           'root_installed', 'pinned')},
+                                           'root_installed', 'pinned',
+                                           'update', 'commit')},
                         # plugin API 1.11: not Kiln OS's own (installed
                         # by hand, or a community catalog entry)
                         community=not is_official(n, i['source'],
                                                   self.catalog))
                 for n, i in self.found.items()},
             'ifs_owner': self.ifs_owner,
+            # plugin API 1.17: which catalog is used and its serial
+            'catalog_info': catalog_info(self.catalog_file,
+                                         self.catalog_download),
             'catalog': {
-                n: dict(e, compatible=api_compatible(e['requires_os']),
+                n: dict({k: v for k, v in e.items() if k != 'old_urls'},
+                        compatible=api_compatible(e['requires_os']),
                         installed=n in self.found
                         and self.found[n]['source'] == 'user')
                 for n, e in self.catalog.items()},
             'job': dict(self.job),
-            'warnings': list(self.warnings)}
+            'warnings': list(self.warnings),
+            # plugin API 1.13: the Klipper host of this start and why
+            # ("" when the owner's choice was used)
+            'host': self.host,
+            'host_reason': self.host_reason}
 
 def load_config(config):
     return AD5XPlugins(config)
@@ -2492,18 +3414,82 @@ def main(argv):
     list, or print the plugins' library and component directories.
     S61klipper, before Klipper starts: write plugins-active.cfg (next to
     PLUGINS_CFG; prints the skipped plugins), link Kiln's IFS pins, or not.
+    S61klipper with the kiln-host switch on (docs/kiln-host.md): choose
+    the Klipper host (prints "kiln-host BINARY READY_TIMEOUT" or "klippy",
+    writes HOST_FILE, says why on stderr; KLIPPY_DIR is the klippy that
+    would run, default the image's), wait for kiln-host (pid PID) to be
+    ready on its API socket (exit 0; 1: it ended; 3: it isn't, why on
+    stdout), or record why kiln-host stopped before Python klippy starts
+    (the choice made again: a plugin enabled meanwhile is the reason then).
     usage: ad5x_plugins.py moonraker [PLUGINS_CFG [OUT]]
            ad5x_plugins.py env [PLUGINS_CFG]
            ad5x_plugins.py klipper [PLUGINS_CFG]
-           ad5x_plugins.py ifs-mcu [PLUGINS_CFG]"""
-    modes = ("moonraker", "env", "klipper", "ifs-mcu")
-    if len(argv) < 2 or argv[1] not in modes:
+           ad5x_plugins.py ifs-mcu [PLUGINS_CFG]
+           ad5x_plugins.py host [PLUGINS_CFG [KLIPPY_DIR]]
+           ad5x_plugins.py host-wait PID SOCKET TIMEOUT
+           ad5x_plugins.py host-fallback REASON PLUGINS_CFG [KLIPPY_DIR]"""
+    modes = ("moonraker", "env", "klipper", "ifs-mcu", "host", "host-wait",
+             "host-fallback", "catalog-fetch")
+    nargs = {"host-wait": (5, 5), "host-fallback": (4, 5), "host": (2, 4),
+             "catalog-fetch": (2, 6)}
+    lo, hi = nargs.get(argv[1] if len(argv) > 1 else "", (2, 4))
+    if len(argv) < 2 or argv[1] not in modes or not lo <= len(argv) <= hi \
+            or (argv[1] == "host-wait" and not (
+                argv[2].isdigit() and argv[4].isdigit())):
         sys.stderr.write("usage: ad5x_plugins.py moonraker [PLUGINS_CFG "
                          "[OUT]] | env [PLUGINS_CFG] | klipper "
-                         "[PLUGINS_CFG] | ifs-mcu [PLUGINS_CFG]\n")
+                         "[PLUGINS_CFG] | ifs-mcu [PLUGINS_CFG] | host "
+                         "[PLUGINS_CFG [KLIPPY_DIR]] | host-wait PID SOCKET "
+                         "TIMEOUT | host-fallback REASON PLUGINS_CFG "
+                         "[KLIPPY_DIR] | catalog-fetch [IMAGE [DOWNLOAD "
+                         "[KEY [URL]]]]\n")
         return 2
+    if argv[1] == "catalog-fetch":
+        # UPDATE_PLUGIN_CATALOG's background step (klippy and kiln-host)
+        args = dict(zip(("image", "download", "key_file", "url"),
+                        argv[2:]))
+        try:
+            sys.stdout.write(fetch_catalog(**args) + "\n")
+        except (OSError, ValueError) as e:
+            sys.stdout.write("%s\n" % (e,))
+            return 1
+        return 0
+    if argv[1] == "host-wait":
+        rc, why = host_wait(int(argv[2]), argv[3], int(argv[4]))
+        if why:
+            sys.stdout.write(why + "\n")
+        return rc
+    if argv[1] == "host-fallback":
+        rec = fallback_record(argv[2], argv[3], *argv[4:5])
+        if rec is None:
+            unlink_quiet(HOST_FILE)
+            return 0
+        write_host_record(rec)
+        sys.stderr.write("klipper: Python klippy instead of kiln-host: %s\n"
+                         % (rec['reason'],))
+        return 0
     plugins_file = argv[2] if len(argv) > 2 else os.path.join(
         CONFIG_DIR, 'plugins.cfg')
+    if argv[1] == "host":
+        rec = choose_host(plugins_file, *argv[3:4])
+        if rec is None:
+            unlink_quiet(HOST_FILE)
+            sys.stdout.write("klippy\n")
+            return 0
+        write_host_record(rec)
+        if rec.get('unported_note'):
+            sys.stderr.write("klipper: config sections not checked before "
+                             "kiln-host: %s\n" % (rec['unported_note'],))
+        if rec['host'] == 'kiln-host':
+            sys.stderr.write("klipper: kiln-host %s (switched on in %s)\n"
+                             % (rec['bin'], KILN_HOST_ENABLE))
+            sys.stdout.write("kiln-host %s %d\n" % (rec['bin'],
+                                                     rec['ready_timeout']))
+        else:
+            sys.stderr.write("klipper: Python klippy, not kiln-host: %s\n"
+                             % (rec['reason'],))
+            sys.stdout.write("klippy\n")
+        return 0
     if argv[1] == "klipper":
         skipped = write_active(plugins_file, SHIPPED_DIR, USER_DIR)[1]
         for name in read_enabled(plugins_file)[0]:

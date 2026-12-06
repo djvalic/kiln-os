@@ -21,15 +21,16 @@ follow it, except one being changed and while a change is unanswered.
 
 Upstream: not applicable (AD5X OS specific)
 ---
- include/ui_settings_sound.h                |  65 +++-
+ include/ui_settings_sound.h                |  66 +++-
  src/api/moonraker_discovery_sequence.cpp   |   9 +
- src/ui/settings/ui_settings_sound.cpp      | 388 +++++++++++++++++++++
+ src/ui/settings/ui_settings_sound.cpp      | 387 +++++++++++++++++++++
  ui_xml/components/ad5x_sound_event_row.xml |  35 ++
  ui_xml/settings_sound_overlay.xml          |  71 ++++
- 5 files changed, 567 insertions(+), 1 deletion(-)
+ 5 files changed, 566 insertions(+), 2 deletions(-)
+ create mode 100644 ui_xml/components/ad5x_sound_event_row.xml
 
 diff --git a/include/ui_settings_sound.h b/include/ui_settings_sound.h
-index 30e081cef6..a07cbde9be 100644
+index da7d34b7b2..bedea5cc96 100644
 --- a/include/ui_settings_sound.h
 +++ b/include/ui_settings_sound.h
 @@ -5,8 +5,12 @@
@@ -46,7 +47,7 @@ index 30e081cef6..a07cbde9be 100644
   *
   * @see AudioSettingsManager for persistence
   */
-@@ -14,12 +18,27 @@
+@@ -14,14 +18,27 @@
  #pragma once
  
  #include "core/static_panel_registry.h"
@@ -54,9 +55,10 @@ index 30e081cef6..a07cbde9be 100644
 +#include "subscription_guard.h"
 +#include "hv/json.hpp"
  #include "overlay_base.h"
+-
 +#include "subject_managed_panel.h"
 +#include <cstddef>
-+#include <string>
+ #include <string>
 +#include <vector>
  
  namespace helix::settings {
@@ -74,7 +76,7 @@ index 30e081cef6..a07cbde9be 100644
      const char* get_name() const override {
          return "Sound";
      }
-@@ -30,6 +49,8 @@ class SoundSettingsOverlay : public OverlayBase {
+@@ -32,6 +49,8 @@ class SoundSettingsOverlay : public OverlayBase {
          return true;
      }
  
@@ -83,10 +85,11 @@ index 30e081cef6..a07cbde9be 100644
      void register_callbacks() override;
      void on_activate() override;
  
-@@ -44,9 +65,51 @@ class SoundSettingsOverlay : public OverlayBase {
+@@ -43,6 +62,49 @@ class SoundSettingsOverlay : public OverlayBase {
+     void handle_volume_changed(int value);
      void handle_preview_sounds();
      void handle_test_tracker();
- 
++
 +    // Printer sounds (AD5X `ad5x_sound` object)
 +    void handle_printer_sounds_changed(bool enabled);
 +    void handle_printer_volume_changed(int value);
@@ -97,10 +100,7 @@ index 30e081cef6..a07cbde9be 100644
 +  protected:
 +    void on_deactivating(DeactivateReason reason) override;
 +
-   private:
-     void init_sound_theme_dropdown();
-     void init_audio_device_dropdown();
-+
++  private:
 +    /// Whether the printer publishes the `ad5x_sound` object.
 +    static bool printer_sounds_available();
 +    /// Subscribe, query the object, follow Klipper's restarts.
@@ -136,7 +136,7 @@ index 30e081cef6..a07cbde9be 100644
  
  inline SoundSettingsOverlay& get_sound_settings_overlay() {
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 5df629fcf4..d5422411cf 100644
+index 2297877e59..ab7e789155 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1576,6 +1576,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
@@ -156,10 +156,10 @@ index 5df629fcf4..d5422411cf 100644
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
 diff --git a/src/ui/settings/ui_settings_sound.cpp b/src/ui/settings/ui_settings_sound.cpp
-index f3683437de..0036e9a5a1 100644
+index 26b59f4b0e..78de7a88f5 100644
 --- a/src/ui/settings/ui_settings_sound.cpp
 +++ b/src/ui/settings/ui_settings_sound.cpp
-@@ -4,16 +4,31 @@
+@@ -4,17 +4,31 @@
  #include "ui_settings_sound.h"
  
  #include "ui_callback_helpers.h"
@@ -183,7 +183,7 @@ index f3683437de..0036e9a5a1 100644
 +#include <spdlog/fmt/fmt.h>
  #include <spdlog/spdlog.h>
  
-+#include <algorithm>
+ #include <algorithm>
 +#include <cctype>
  #include <cstdlib>
 +#include <cstring>
@@ -191,7 +191,7 @@ index f3683437de..0036e9a5a1 100644
  #include <string>
  
  namespace helix::settings {
-@@ -28,8 +43,103 @@ int event_slider_value(lv_event_t* e) {
+@@ -29,8 +43,103 @@ int event_slider_value(lv_event_t* e) {
      return lv_slider_get_value(lv_event_get_current_target_obj(e));
  }
  
@@ -295,7 +295,7 @@ index f3683437de..0036e9a5a1 100644
  void SoundSettingsOverlay::register_callbacks() {
      register_xml_callbacks({
          {"on_sounds_changed",
-@@ -61,6 +171,25 @@ void SoundSettingsOverlay::register_callbacks() {
+@@ -54,6 +163,25 @@ void SoundSettingsOverlay::register_callbacks() {
           [](lv_event_t*) { get_sound_settings_overlay().handle_preview_sounds(); }},
          {"on_test_tracker",
           [](lv_event_t*) { get_sound_settings_overlay().handle_test_tracker(); }},
@@ -321,10 +321,10 @@ index f3683437de..0036e9a5a1 100644
      });
  }
  
-@@ -70,6 +199,15 @@ void SoundSettingsOverlay::on_activate() {
+@@ -63,6 +191,15 @@ void SoundSettingsOverlay::on_activate() {
      select_volume_slider(overlay_root_);
-     init_sound_theme_dropdown();
-     init_audio_device_dropdown();
+     // Themes and output devices can change while the app runs.
+     AudioSettingsManager::instance().refresh_sound_lists();
 +
 +    activate_printer_sounds();
 +}
@@ -337,7 +337,7 @@ index f3683437de..0036e9a5a1 100644
  }
  
  // INIT METHODS
-@@ -215,3 +353,253 @@ void SoundSettingsOverlay::handle_test_tracker() {
+@@ -186,3 +323,253 @@ void SoundSettingsOverlay::handle_test_tracker() {
  }
  
  } // namespace helix::settings
@@ -633,7 +633,7 @@ index 0000000000..c34ac6af63
 +  </view>
 +</component>
 diff --git a/ui_xml/settings_sound_overlay.xml b/ui_xml/settings_sound_overlay.xml
-index 5456805388..6b3f2448ce 100644
+index 9a768bd221..972d5ebc71 100644
 --- a/ui_xml/settings_sound_overlay.xml
 +++ b/ui_xml/settings_sound_overlay.xml
 @@ -2,6 +2,7 @@
@@ -657,7 +657,7 @@ index 5456805388..6b3f2448ce 100644
    </styles>
    <view name="settings_sound_overlay" extends="overlay_panel" title="Sound" bg_color="#screen_bg">
      <!-- Content Area - no padding, rows handle their own -->
-@@ -71,6 +78,70 @@
+@@ -73,6 +80,70 @@
                                callback="on_test_tracker"/>
          </lv_obj>
        </setting_group>

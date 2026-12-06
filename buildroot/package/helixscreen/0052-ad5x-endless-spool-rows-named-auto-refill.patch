@@ -26,10 +26,10 @@ Upstream: not applicable (AD5X OS specific)
  6 files changed, 61 insertions(+), 4 deletions(-)
 
 diff --git a/src/printer/ams_backend_ad5x_ifs.cpp b/src/printer/ams_backend_ad5x_ifs.cpp
-index fd7b5aeb8f..73981f9c7e 100644
+index dcc4034483..403bfcc19f 100644
 --- a/src/printer/ams_backend_ad5x_ifs.cpp
 +++ b/src/printer/ams_backend_ad5x_ifs.cpp
-@@ -6773,8 +6773,12 @@ std::vector<helix::printer::DeviceSection> AmsBackendAd5xIfs::get_device_section
+@@ -7357,8 +7357,12 @@ std::vector<helix::printer::DeviceSection> AmsBackendAd5xIfs::get_device_section
          return sections;
      }
      if (kiln_refill_live_locked()) {
@@ -45,10 +45,10 @@ index fd7b5aeb8f..73981f9c7e 100644
      if (kiln_info_.map_mode.has_value()) {
          sections.push_back(
 diff --git a/src/ui/filament/ui_ams_device_operations_overlay.cpp b/src/ui/filament/ui_ams_device_operations_overlay.cpp
-index 02e9638295..b386fd8d76 100644
+index 4afd6417f7..b12d52dd16 100644
 --- a/src/ui/filament/ui_ams_device_operations_overlay.cpp
 +++ b/src/ui/filament/ui_ams_device_operations_overlay.cpp
-@@ -694,6 +694,19 @@ void AmsDeviceOperationsOverlay::update_from_backend() {
+@@ -730,6 +730,19 @@ void AmsDeviceOperationsOverlay::update_from_backend() {
      lv_subject_set_int(&can_reset_endless_spool_subject_,
                         backend->get_endless_spool_capabilities().editable() ? 1 : 0);
  
@@ -65,9 +65,9 @@ index 02e9638295..b386fd8d76 100644
 +        }
 +    }
 +
-     // Home sends reset() and Recover recover(); a machine with no command
-     // behind either shows the button disabled rather than toasting a refusal.
-     lv_subject_set_int(&can_home_subject_, backend->reset_available() ? 1 : 0);
+     update_recovery_available();
+ 
+     // Populate section rows
 diff --git a/tests/unit/test_ams_ad5x_kiln_ifs.cpp b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
 index 486fc84b7b..3e92cf1dde 100644
 --- a/tests/unit/test_ams_ad5x_kiln_ifs.cpp
@@ -152,10 +152,10 @@ index 348d372862..df2e3def07 100644
                   "[ams][device-ops][rows]") {
      show_with(std::make_unique<SwitchableEndlessMock>(false, false));
 diff --git a/translations/en.yml b/translations/en.yml
-index b55df21688..7a0b0c6583 100644
+index 11e2d036f9..6584866028 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6493,6 +6493,8 @@ translations:
+@@ -6828,6 +6828,8 @@ translations:
    'Asks for the time zone and the nozzle size, then runs the self-check and the tuning steps again (PID, bed mesh, vibration, IFS, Z offset). Every step can be skipped. Results are saved at the end and Klipper restarts.': 'Asks for the time zone and the nozzle size, then runs the self-check and the tuning steps again (PID, bed mesh, vibration, IFS, Z offset). Every step can be skipped. Results are saved at the end and Klipper restarts.'
    'Auto colour': 'Auto colour'
    'Auto-refill': 'Auto-refill'
@@ -165,10 +165,10 @@ index b55df21688..7a0b0c6583 100644
    'Auto-refill is on and {} is a backup, but it did not take over.': 'Auto-refill is on and {} is a backup, but it did not take over.'
    'Auto-refill is on, but no slot holds a backup for this spool.': 'Auto-refill is on, but no slot holds a backup for this spool.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 651ea042e8..1c85b441bb 100644
+index 4dcd598820..c2b8b81a1d 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -6671,6 +6671,8 @@ translations:
+@@ -7184,6 +7184,8 @@ translations:
    'Asks for the time zone and the nozzle size, then runs the self-check and the tuning steps again (PID, bed mesh, vibration, IFS, Z offset). Every step can be skipped. Results are saved at the end and Klipper restarts.': 'Запрашивает часовой пояс и размер сопла, затем снова выполняет самопроверку и шаги настройки (PID, сетка стола, вибрации, IFS, смещение по Z). Любой шаг можно пропустить. В конце результаты сохраняются, и Klipper перезапускается.'
    'Auto colour': 'Авто по цвету'
    'Auto-refill': 'Автозамена'

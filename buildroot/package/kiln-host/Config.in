@@ -1,0 +1,14 @@
+config BR2_PACKAGE_KILN_HOST
+	bool "kiln-host (the Rust Klipper host, built from source)"
+	depends on BR2_PACKAGE_HOST_KILN_RUST_ARCH_SUPPORTS
+	depends on BR2_TOOLCHAIN_HAS_THREADS # Rust std
+	depends on !BR2_PACKAGE_KILN_RUST_BIN # prebuilt instead
+	select BR2_PACKAGE_HOST_KILN_RUST
+	help
+	  /usr/bin/kiln-host, the Rust Klipper host, built from its
+	  public source (github.com/djvalic/kiln-host) with the pinned
+	  Rust nightly (host-kiln-rust). Used only with the switch file
+	  /data/ad5x/kiln-host.enable (docs/kiln-host.md).
+
+	  BR2_PACKAGE_KILN_RUST_BIN=y installs the prebuilt binary
+	  instead and turns this off.

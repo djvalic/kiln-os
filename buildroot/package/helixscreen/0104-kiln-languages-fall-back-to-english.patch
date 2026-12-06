@@ -22,12 +22,12 @@ with no write, and the settings subjects start in English.
 ---
  include/system_settings_manager.h           | 13 +++++++
  src/application/application_startup.cpp     |  5 ++-
- src/system/system_settings_manager.cpp      | 16 +++++++-
+ src/settings/system_settings_manager.cpp    | 16 +++++++-
  tests/unit/test_system_settings_manager.cpp | 41 +++++++++++++++++++++
  4 files changed, 73 insertions(+), 2 deletions(-)
 
 diff --git a/include/system_settings_manager.h b/include/system_settings_manager.h
-index 86e52952dd..f56854b4f4 100644
+index c63c3a8ac2..ea0287dcd5 100644
 --- a/include/system_settings_manager.h
 +++ b/include/system_settings_manager.h
 @@ -12,6 +12,8 @@
@@ -39,7 +39,7 @@ index 86e52952dd..f56854b4f4 100644
  /**
   * @brief Domain-specific manager for system-level settings
   *
-@@ -84,6 +86,17 @@ class SystemSettingsManager {
+@@ -85,6 +87,17 @@ class SystemSettingsManager {
      /** @brief Get dropdown index for language code */
      static int language_code_to_index(const std::string& code);
  
@@ -58,10 +58,10 @@ index 86e52952dd..f56854b4f4 100644
  
      /** @brief Get current update channel (0=Stable, 1=Beta, 2=Dev) */
 diff --git a/src/application/application_startup.cpp b/src/application/application_startup.cpp
-index 1c921d9177..9c8009ee0b 100644
+index f139b0cbbb..31004708e8 100644
 --- a/src/application/application_startup.cpp
 +++ b/src/application/application_startup.cpp
-@@ -64,6 +64,7 @@
+@@ -47,6 +47,7 @@
  #include "system/crash_history.h"
  #include "system/telemetry_manager.h"
  #include "system/update_checker.h"
@@ -69,7 +69,7 @@ index 1c921d9177..9c8009ee0b 100644
  #include "translation_loader.h"
  #include "wifi_link_monitor.h"
  #include "wifi_manager.h"
-@@ -163,7 +164,9 @@ bool Application::init_translations() {
+@@ -128,7 +129,9 @@ bool Application::init_translations() {
      // heap in lv_translation_pack_t. Loading a single locale uses ~60-80 KB,
      // and other locales load on demand when the user switches language.
      // See helix::ui::ensure_translation_loaded().
@@ -80,11 +80,11 @@ index 1c921d9177..9c8009ee0b 100644
      helix::ui::ensure_translation_loaded(lang);
  
      // Set initial language. When no pack is loaded for a language — which is
-diff --git a/src/system/system_settings_manager.cpp b/src/system/system_settings_manager.cpp
-index e14ffebe25..7bfe8ab0dc 100644
---- a/src/system/system_settings_manager.cpp
-+++ b/src/system/system_settings_manager.cpp
-@@ -89,7 +89,9 @@ void SystemSettingsManager::init_subjects() {
+diff --git a/src/settings/system_settings_manager.cpp b/src/settings/system_settings_manager.cpp
+index 02de042528..0c02d439be 100644
+--- a/src/settings/system_settings_manager.cpp
++++ b/src/settings/system_settings_manager.cpp
+@@ -93,7 +93,9 @@ void SystemSettingsManager::init_subjects() {
      Config* config = Config::get_instance();
  
      // Language (default: "en" = English, index 0)
@@ -94,8 +94,8 @@ index e14ffebe25..7bfe8ab0dc 100644
 +    std::string lang_code = language_index_to_code(language_code_to_index(config->get_language()));
      int lang_index = language_code_to_index(lang_code);
      UI_MANAGED_SUBJECT_INT(language_subject_, lang_index, "settings_language", subjects_);
-     spdlog::debug("[SystemSettingsManager] Language initialized to {} (index {})", lang_code,
-@@ -279,6 +281,18 @@ int SystemSettingsManager::language_code_to_index(const std::string& code) {
+     static_assert(sizeof(language_options_buf_) > 160, "room for every language name");
+@@ -284,6 +286,18 @@ int SystemSettingsManager::language_code_to_index(const std::string& code) {
      return 0; // Default to English (index 0)
  }
  
@@ -115,10 +115,10 @@ index e14ffebe25..7bfe8ab0dc 100644
  
  void SystemSettingsManager::set_update_channel(int channel) {
 diff --git a/tests/unit/test_system_settings_manager.cpp b/tests/unit/test_system_settings_manager.cpp
-index de6bcc40de..d40188d5b5 100644
+index eb753c7abd..3b3dba042c 100644
 --- a/tests/unit/test_system_settings_manager.cpp
 +++ b/tests/unit/test_system_settings_manager.cpp
-@@ -74,6 +74,47 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language index/code con
+@@ -75,6 +75,47 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language index/code con
      }
  }
  

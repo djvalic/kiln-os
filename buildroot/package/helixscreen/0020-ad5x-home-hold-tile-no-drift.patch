@@ -4,7 +4,7 @@
  1 file changed, 28 insertions(+)
 
 diff --git a/src/ui/components/ui_carousel.cpp b/src/ui/components/ui_carousel.cpp
-index 12615cdcae..26eb3bb5a4 100644
+index cb11c34505..b21bd94f99 100644
 --- a/src/ui/components/ui_carousel.cpp
 +++ b/src/ui/components/ui_carousel.cpp
 @@ -2,6 +2,7 @@
@@ -23,7 +23,7 @@ index 12615cdcae..26eb3bb5a4 100644
  #include "theme_manager.h"
  
  #include <spdlog/spdlog.h>
-@@ -186,6 +188,25 @@ bool swiped_by_pointer(lv_obj_t* scroll) {
+@@ -185,6 +187,25 @@ bool swiped_by_pointer(lv_obj_t* scroll) {
      return false;
  }
  
@@ -49,7 +49,7 @@ index 12615cdcae..26eb3bb5a4 100644
  /**
   * @brief SCROLL_BEGIN event handler: only a swipe or a goto moves the page
   *
-@@ -206,6 +227,13 @@ void carousel_scroll_begin_cb(lv_event_t* e) {
+@@ -205,6 +226,13 @@ void carousel_scroll_begin_cb(lv_event_t* e) {
      // an offset set outright.
      auto* anim = static_cast<lv_anim_t*>(lv_event_get_param(e));
      if (!anim) {

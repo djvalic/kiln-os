@@ -1,32 +1,34 @@
 
 ---
- include/display_settings_manager.h      |  13 +++
- include/led/led_screen_light.h          |  59 ++++++++++++++
- src/application/application_display.cpp |   8 ++
- src/application/printer_session.cpp     |   2 +
- src/led/led_screen_light.cpp            | 101 ++++++++++++++++++++++++
- src/printer/printer_discovery.cpp       |   2 +
- src/system/display_settings_manager.cpp |   3 +
- src/ui/settings/ui_settings_display.cpp |   4 +
- tests/unit/test_persisted_setting.cpp   |   4 +
- tests/unit/test_settings_page_rows.cpp  |   3 +-
- translations/de.yml                     |   2 +
- translations/en.yml                     |   2 +
- translations/es.yml                     |   2 +
- translations/fr.yml                     |   2 +
- translations/it.yml                     |   2 +
- translations/ja.yml                     |   2 +
- translations/pt.yml                     |   2 +
- translations/ru.yml                     |   2 +
- translations/zh.yml                     |   2 +
- ui_xml/settings_display_overlay.xml     |   5 ++
+ include/display_settings_manager.h        |  13 +++
+ include/led/led_screen_light.h            |  59 +++++++++++++
+ src/application/application_display.cpp   |   8 ++
+ src/application/printer_session.cpp       |   2 +
+ src/led/led_screen_light.cpp              | 101 ++++++++++++++++++++++
+ src/printer/printer_discovery.cpp         |   2 +
+ src/settings/display_settings_manager.cpp |   3 +
+ src/ui/settings/ui_settings_display.cpp   |   4 +
+ tests/unit/test_persisted_setting.cpp     |   4 +
+ tests/unit/test_settings_page_rows.cpp    |   3 +-
+ translations/de.yml                       |   2 +
+ translations/en.yml                       |   2 +
+ translations/es.yml                       |   2 +
+ translations/fr.yml                       |   2 +
+ translations/it.yml                       |   2 +
+ translations/ja.yml                       |   2 +
+ translations/pt.yml                       |   2 +
+ translations/ru.yml                       |   2 +
+ translations/zh.yml                       |   2 +
+ ui_xml/settings_display_overlay.xml       |   5 ++
  20 files changed, 221 insertions(+), 1 deletion(-)
+ create mode 100644 include/led/led_screen_light.h
+ create mode 100644 src/led/led_screen_light.cpp
 
 diff --git a/include/display_settings_manager.h b/include/display_settings_manager.h
-index 6eaebf209f..1864708242 100644
+index 9c4e7150be..e4205dd60d 100644
 --- a/include/display_settings_manager.h
 +++ b/include/display_settings_manager.h
-@@ -172,6 +172,13 @@ class DisplaySettingsManager {
+@@ -173,6 +173,13 @@ class DisplaySettingsManager {
      void set_screensaver_print_progress(bool enabled) {
          settings_.set(Key::ScreensaverPrintProgress, enabled);
      }
@@ -38,9 +40,9 @@ index 6eaebf209f..1864708242 100644
 +        settings_.set(Key::ChamberLightOffOnSleep, enabled);
 +    }
  
-     // =========================================================================
-     // UI PREFERENCES
-@@ -546,6 +553,11 @@ class DisplaySettingsManager {
+     /// The analog clock saver's face: 0 to 4 in helix::ui::AnalogStyle order, 5 a different
+     /// face each run.
+@@ -568,6 +575,11 @@ class DisplaySettingsManager {
          return settings_.subject(Key::ScreensaverPrintProgress);
      }
  
@@ -52,10 +54,10 @@ index 6eaebf209f..1864708242 100644
      /** @brief Animations enabled subject (integer: 0=off, 1=on) */
      lv_subject_t* subject_animations_enabled() {
          return &animations_enabled_subject_;
-@@ -708,6 +720,7 @@ class DisplaySettingsManager {
-         ScreensaverPrintProgress,
+@@ -731,6 +743,7 @@ class DisplaySettingsManager {
          TempUnit,
          DateFormat,
+         ScreensaverClockFace,
 +        ChamberLightOffOnSleep,
          COUNT
      };
@@ -126,10 +128,10 @@ index 0000000000..c1ec7a5260
 +
 +} // namespace helix::led
 diff --git a/src/application/application_display.cpp b/src/application/application_display.cpp
-index 65facd72f9..cad0a6b8c0 100644
+index e76dd2ab67..6bdf5d4c01 100644
 --- a/src/application/application_display.cpp
 +++ b/src/application/application_display.cpp
-@@ -23,6 +23,7 @@
+@@ -24,6 +24,7 @@
  #include "helix-xml/src/xml/lv_xml.h"
  #include "input_settings_manager.h"
  #include "layout_manager.h"
@@ -137,9 +139,9 @@ index 65facd72f9..cad0a6b8c0 100644
  #include "lvgl.h"
  #include "lvgl_log_handler.h"
  #include "memory_monitor.h"
-@@ -218,6 +219,13 @@ bool Application::init_display() {
+@@ -222,6 +223,13 @@ bool Application::init_display() {
      m_display->register_sleep_callback(
-         [](bool sleeping) { helix::ui::unit_art_set_display_asleep(sleeping); });
+         [](bool sleeping) { helix::DisplaySleepListener::notify(sleeping); });
  
 +    // Chamber light off while the screen sleeps (Display settings, default off). The
 +    // setting gates it, so this is registered once on every platform, like the sleep
@@ -152,7 +154,7 @@ index 65facd72f9..cad0a6b8c0 100644
      // Must be after lv_init() because it resets global state and clears callbacks
      helix::logging::register_lvgl_log_handler();
 diff --git a/src/application/printer_session.cpp b/src/application/printer_session.cpp
-index 49c5d7b384..ca79f72e76 100644
+index 2e2853ab40..f9de3b1d2b 100644
 --- a/src/application/printer_session.cpp
 +++ b/src/application/printer_session.cpp
 @@ -46,6 +46,7 @@
@@ -163,7 +165,7 @@ index 49c5d7b384..ca79f72e76 100644
  #include "led/led_controller.h"
  #include "light_button_config.h"
  #include "material_z_offset_state.h"
-@@ -786,6 +787,7 @@ void PrinterSession::teardown_printer_scope(TeardownScope scope, DisplayManager*
+@@ -783,6 +784,7 @@ void PrinterSession::teardown_printer_scope(TeardownScope scope, DisplayManager*
          // PrinterState subjects about to be freed. LedAutoState drives LedController, so
          // it goes first.
          helix::led::LedAutoState::instance().deinit();
@@ -298,14 +300,14 @@ index 7bad5cbe15..42489962cb 100644
      led_ctrl.discover_wled_strips();
  
      spdlog::info("[PrinterDiscovery] Subsystem initialization complete");
-diff --git a/src/system/display_settings_manager.cpp b/src/system/display_settings_manager.cpp
-index e3e9228538..8c61fabbd4 100644
---- a/src/system/display_settings_manager.cpp
-+++ b/src/system/display_settings_manager.cpp
-@@ -248,6 +248,9 @@ static constexpr settings::PersistedSetting kDisplaySettings[] = {
-     {"settings_temp_unit", "/display/temp_unit", Scope::Global, false, 0, 0, 1, "temp_unit"},
-     // 0=DMY, 1=MDY, 2=YMD; while unsaved the subject holds the language's order
-     {"settings_date_format", "/display/date_format", Scope::Global, false, 1, 0, 2, "date_format"},
+diff --git a/src/settings/display_settings_manager.cpp b/src/settings/display_settings_manager.cpp
+index 8d7e875c0a..da8d102c2c 100644
+--- a/src/settings/display_settings_manager.cpp
++++ b/src/settings/display_settings_manager.cpp
+@@ -257,6 +257,9 @@ static constexpr settings::PersistedSetting kDisplaySettings[] = {
+     // The analog clock saver's face: 0-4 the faces in AnalogStyle order, 5 Shuffle
+     {"settings_screensaver_clock_face", "/display/screensaver_clock_face", Scope::Global, false, 0,
+      0, 5, "screensaver_clock_face"},
 +    // Opt-in: the chamber light goes off with the screen (led/led_screen_light.h).
 +    {"settings_chamber_light_off_on_sleep", "/display/chamber_light_off_on_sleep", Scope::Global,
 +     true, 0, 0, 1, "chamber_light_off_on_sleep"},
@@ -313,12 +315,12 @@ index e3e9228538..8c61fabbd4 100644
  
  DisplaySettingsManager& DisplaySettingsManager::instance() {
 diff --git a/src/ui/settings/ui_settings_display.cpp b/src/ui/settings/ui_settings_display.cpp
-index 54be184234..077d24cb1f 100644
+index c0c3632e37..3a21abbd97 100644
 --- a/src/ui/settings/ui_settings_display.cpp
 +++ b/src/ui/settings/ui_settings_display.cpp
-@@ -112,6 +112,10 @@ void DisplaySettingsOverlay::register_callbacks() {
+@@ -111,6 +111,10 @@ void DisplaySettingsOverlay::register_callbacks() {
           [](lv_event_t* e) {
-              DisplaySettingsManager::instance().set_screensaver_print_progress(event_checked(e));
+              DisplaySettingsManager::instance().set_screensaver_clock_face(event_selected(e));
           }},
 +        {"on_chamber_light_off_on_sleep_changed",
 +         [](lv_event_t* e) {
@@ -328,13 +330,13 @@ index 54be184234..077d24cb1f 100644
          {"on_screensaver_changed",
           [](lv_event_t* e) {
 diff --git a/tests/unit/test_persisted_setting.cpp b/tests/unit/test_persisted_setting.cpp
-index 2bc49a718b..ad8c653eb6 100644
+index ba3d359648..4d0361953c 100644
 --- a/tests/unit/test_persisted_setting.cpp
 +++ b/tests/unit/test_persisted_setting.cpp
-@@ -225,6 +225,10 @@ const std::vector<Row>& rows() {
-          "date_format", false,
-          [](int v) { dm().set_date_format(static_cast<helix::DateFormat>(v)); },
-          GET(dm().get_date_format), SUBJ(dm().subject_date_format)},
+@@ -233,6 +233,10 @@ const std::vector<Row>& rows() {
+         {"settings_screensaver_clock_face", Mgr::Display, false, "/display/screensaver_clock_face",
+          false, 0, 0, 5, "screensaver_clock_face", true, SETI(dm().set_screensaver_clock_face),
+          GET(dm().get_screensaver_clock_face), {}},
 +        {"settings_chamber_light_off_on_sleep", Mgr::Display, false,
 +         "/display/chamber_light_off_on_sleep", true, 0, 0, 1, "chamber_light_off_on_sleep", true,
 +         SETB(dm().set_chamber_light_off_on_sleep), GET(dm().get_chamber_light_off_on_sleep),
@@ -343,10 +345,10 @@ index 2bc49a718b..ad8c653eb6 100644
          // SystemSettingsManager
          {"update_channel", Mgr::System, false, "/update/channel", false, 0, 0, 2, "update_channel",
 diff --git a/tests/unit/test_settings_page_rows.cpp b/tests/unit/test_settings_page_rows.cpp
-index 53d990987c..721ea34cf9 100644
+index c08e288f18..07042a839d 100644
 --- a/tests/unit/test_settings_page_rows.cpp
 +++ b/tests/unit/test_settings_page_rows.cpp
-@@ -81,7 +81,8 @@ TEST_CASE_METHOD(PageRowsFixture, "settings pages: every row lives on its page,
+@@ -102,7 +102,8 @@ TEST_CASE_METHOD(PageRowsFixture, "settings pages: every row lives on its page,
          {"settings_display_overlay",
           {"row_display_rotation", "row_ui_scale", "row_brightness", "row_display_dim",
            "row_display_sleep", "row_screensaver", "btn_test_screensaver",
@@ -357,10 +359,10 @@ index 53d990987c..721ea34cf9 100644
          {"settings_appearance_overlay",
           {"row_dark_mode", "row_theme_settings", "row_animations", "row_widget_labels",
 diff --git a/translations/de.yml b/translations/de.yml
-index c47faf6359..f823328019 100644
+index 35fc99bbfe..afdd9ef222 100644
 --- a/translations/de.yml
 +++ b/translations/de.yml
-@@ -70,6 +70,8 @@ translations:
+@@ -74,6 +74,8 @@ translations:
    The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: Der Drucker hat noch nicht mitgeteilt, wie dieser Druckkopf aufgenommen wird. Versuche es erneut, sobald sein Filamentsystem fertig verbunden ist.
    "X belt": "X-Riemen"
    "Y belt": "Y-Riemen"
@@ -368,12 +370,12 @@ index c47faf6359..f823328019 100644
 +  Chamber light turns off when the screen sleeps, but stays on during a print: "Das Kammerlicht geht aus, wenn der Bildschirm in den Ruhemodus geht, bleibt beim Drucken aber an"
    "'{}' already exists. Replace the stored mesh?": "'{}' existiert bereits. Gespeichertes Netz ersetzen?"
    "'{}' and '{}' already exist. Replace the stored meshes?": "'{}' und '{}' existieren bereits. Gespeicherte Netze ersetzen?"
-   (different grade): (andere Klasse)
+   '(Auto: {})': '(Automatisch: {})'
 diff --git a/translations/en.yml b/translations/en.yml
-index 22b0fbaab5..4764fdb62f 100644
+index eb1e873e1b..86678448c6 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -70,6 +70,8 @@ translations:
+@@ -74,6 +74,8 @@ translations:
    The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.
    "X belt": "X belt"
    "Y belt": "Y belt"
@@ -381,12 +383,12 @@ index 22b0fbaab5..4764fdb62f 100644
 +  Chamber light turns off when the screen sleeps, but stays on during a print: "Chamber light turns off when the screen sleeps, but stays on during a print"
    "'{}' already exists. Replace the stored mesh?": "'{}' already exists. Replace the stored mesh?"
    "'{}' and '{}' already exist. Replace the stored meshes?": "'{}' and '{}' already exist. Replace the stored meshes?"
-   (different grade): (different grade)
+   '(Auto: {})': '(Auto: {})'
 diff --git a/translations/es.yml b/translations/es.yml
-index c3888e5426..a7ee31b2ec 100644
+index 8bb4c5bc6c..184e29b4d5 100644
 --- a/translations/es.yml
 +++ b/translations/es.yml
-@@ -70,6 +70,8 @@ translations:
+@@ -74,6 +74,8 @@ translations:
    The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: La impresora aún no ha indicado cómo recoger este cabezal. Inténtalo de nuevo cuando su sistema de filamento termine de conectarse.
    "X belt": "Correa X"
    "Y belt": "Correa Y"
@@ -394,12 +396,12 @@ index c3888e5426..a7ee31b2ec 100644
 +  Chamber light turns off when the screen sleeps, but stays on during a print: "La luz de cámara se apaga cuando la pantalla se suspende, pero permanece encendida durante la impresión"
    "'{}' already exists. Replace the stored mesh?": "'{}' ya existe. ¿Reemplazar la malla guardada?"
    "'{}' and '{}' already exist. Replace the stored meshes?": "'{}' y '{}' ya existen. ¿Reemplazar las mallas guardadas?"
-   (different grade): (grado diferente)
+   '(Auto: {})': '(Automático: {})'
 diff --git a/translations/fr.yml b/translations/fr.yml
-index d189cfe49f..5d377737bb 100644
+index f4f09c6255..e2c6a2b940 100644
 --- a/translations/fr.yml
 +++ b/translations/fr.yml
-@@ -82,6 +82,8 @@ translations:
+@@ -86,6 +86,8 @@ translations:
    The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: L'imprimante n'a pas encore indiqué comment prendre cette tête. Réessayez lorsque son système de filament aura fini de se connecter.
    "X belt": "Courroie X"
    "Y belt": "Courroie Y"
@@ -407,12 +409,12 @@ index d189cfe49f..5d377737bb 100644
 +  Chamber light turns off when the screen sleeps, but stays on during a print: "La lumière de l'enceinte s'éteint quand l'écran se met en veille, mais reste allumée pendant l'impression"
    "'{}' already exists. Replace the stored mesh?": "'{}' existe déjà. Remplacer le maillage enregistré ?"
    "'{}' and '{}' already exist. Replace the stored meshes?": "'{}' et '{}' existent déjà. Remplacer les maillages enregistrés ?"
-   (different grade): (grade différent)
+   '(Auto: {})': '(Auto : {})'
 diff --git a/translations/it.yml b/translations/it.yml
-index c3582b295c..565ddb75bf 100644
+index b08b3b22e1..948704ecd7 100644
 --- a/translations/it.yml
 +++ b/translations/it.yml
-@@ -70,6 +70,8 @@ translations:
+@@ -74,6 +74,8 @@ translations:
    The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: La stampante non ha ancora indicato come prelevare questa testina. Riprova quando il suo sistema di filamento avrà finito di connettersi.
    "X belt": "Cinghia X"
    "Y belt": "Cinghia Y"
@@ -420,12 +422,12 @@ index c3582b295c..565ddb75bf 100644
 +  Chamber light turns off when the screen sleeps, but stays on during a print: "La luce della camera si spegne quando lo schermo va in standby, ma resta accesa durante la stampa"
    "'{}' already exists. Replace the stored mesh?": "'{}' esiste già. Sostituire la mesh salvata?"
    "'{}' and '{}' already exist. Replace the stored meshes?": "'{}' e '{}' esistono già. Sostituire le mesh salvate?"
-   (different grade): (grado diverso)
+   '(Auto: {})': '(Auto: {})'
 diff --git a/translations/ja.yml b/translations/ja.yml
-index e61d6704bc..fbd25ed395 100644
+index 77489499f5..a425f65bba 100644
 --- a/translations/ja.yml
 +++ b/translations/ja.yml
-@@ -70,6 +70,8 @@ translations:
+@@ -74,6 +74,8 @@ translations:
    The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: このツールヘッドを取り付ける方法がまだプリンターから送られていません。フィラメントシステムの接続が完了してから、もう一度お試しください。
    "X belt": "Xベルト"
    "Y belt": "Yベルト"
@@ -433,12 +435,12 @@ index e61d6704bc..fbd25ed395 100644
 +  Chamber light turns off when the screen sleeps, but stays on during a print: "Chamber light turns off when the screen sleeps, but stays on during a print"
    "'{}' already exists. Replace the stored mesh?": "'{}' は既に存在します。保存されたメッシュを置き換えますか？"
    "'{}' and '{}' already exist. Replace the stored meshes?": "'{}' と '{}' は既に存在します。保存されたメッシュを置き換えますか？"
-   (different grade): (グレード違い)
+   '(Auto: {})': '（自動: {}）'
 diff --git a/translations/pt.yml b/translations/pt.yml
-index b125ec3cd6..b2ef3da0bb 100644
+index 41980deb04..a5ae4e72a0 100644
 --- a/translations/pt.yml
 +++ b/translations/pt.yml
-@@ -70,6 +70,8 @@ translations:
+@@ -74,6 +74,8 @@ translations:
    The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: A impressora ainda não informou como pegar este cabeçote. Tente novamente quando o sistema de filamento terminar de se conectar.
    "X belt": "Correia X"
    "Y belt": "Correia Y"
@@ -446,12 +448,12 @@ index b125ec3cd6..b2ef3da0bb 100644
 +  Chamber light turns off when the screen sleeps, but stays on during a print: "A luz da câmara apaga quando a tela suspende, mas fica acesa durante a impressão"
    "'{}' already exists. Replace the stored mesh?": "'{}' já existe. Substituir a malha salva?"
    "'{}' and '{}' already exist. Replace the stored meshes?": "'{}' e '{}' já existem. Substituir as malhas salvas?"
-   (different grade): (grau diferente)
+   '(Auto: {})': '(Automático: {})'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index d6e5972d40..b0964ea229 100644
+index 734465e8b7..4f595ee678 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -114,6 +114,8 @@ translations:
+@@ -118,6 +118,8 @@ translations:
    The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: Принтер ещё не сообщил, как взять эту печатающую головку. Повторите попытку, когда его система подачи филамента завершит подключение.
    "X belt": "Ремень X"
    "Y belt": "Ремень Y"
@@ -459,12 +461,12 @@ index d6e5972d40..b0964ea229 100644
 +  Chamber light turns off when the screen sleeps, but stays on during a print: "Подсветка камеры выключается, когда экран засыпает, но остаётся включённой во время печати"
    "'{}' already exists. Replace the stored mesh?": "'{}' уже существует. Заменить сохранённую сетку?"
    "'{}' and '{}' already exist. Replace the stored meshes?": "'{}' и '{}' уже существуют. Заменить сохранённые сетки?"
-   (different grade): (другая марка)
+   '(Auto: {})': '(Авто: {})'
 diff --git a/translations/zh.yml b/translations/zh.yml
-index bdf2104e91..260b945c47 100644
+index cc9dbe345b..1a8d05610a 100644
 --- a/translations/zh.yml
 +++ b/translations/zh.yml
-@@ -70,6 +70,8 @@ translations:
+@@ -74,6 +74,8 @@ translations:
    The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: 打印机尚未告知如何切换到此打印头。请在其耗材系统完成连接后重试。
    "X belt": "X 皮带"
    "Y belt": "Y 皮带"
@@ -472,12 +474,12 @@ index bdf2104e91..260b945c47 100644
 +  Chamber light turns off when the screen sleeps, but stays on during a print: "Chamber light turns off when the screen sleeps, but stays on during a print"
    "'{}' already exists. Replace the stored mesh?": "'{}' 已存在。替换已保存的网格？"
    "'{}' and '{}' already exist. Replace the stored meshes?": "'{}' 和 '{}' 已存在。替换已保存的网格？"
-   (different grade): （等级不同）
+   '(Auto: {})': '（自动：{}）'
 diff --git a/ui_xml/settings_display_overlay.xml b/ui_xml/settings_display_overlay.xml
-index 0f8238e505..58ee239298 100644
+index 41106d61ab..3ada0b106f 100644
 --- a/ui_xml/settings_display_overlay.xml
 +++ b/ui_xml/settings_display_overlay.xml
-@@ -64,6 +64,11 @@
+@@ -74,6 +74,11 @@
                              label="Sleep While Printing" icon="sleep"
                              description="Allow display to sleep during active prints"
                              subject="settings_sleep_while_printing" callback="on_sleep_while_printing_changed"/>

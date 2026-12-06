@@ -14,10 +14,10 @@ copy into the uncached framebuffer every 10 s, during prints too.
  1 file changed, 8 insertions(+)
 
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index f7fe0f0f41..b5bbe06e94 100644
+index 9e037866e8..1a7926ac4e 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
-@@ -988,8 +988,16 @@ int Application::main_loop() {
+@@ -998,8 +998,16 @@ int Application::main_loop() {
      // fbdev self-heal: periodic full-screen invalidation to overwrite any kernel
      // console text that bleeds through LVGL's partial render. KDSETMODE KD_GRAPHICS
      // is the primary defense; this is belt-and-suspenders for robustness.

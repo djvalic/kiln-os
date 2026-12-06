@@ -1,0 +1,327 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 12:00:00 -0500
+Subject: [PATCH] fans: the AD5X's aux fan role and slot follow fan_generic
+ chamber_fan
+
+Patch 0018 blanks the AD5X preset's aux fan (fan_generic chamber_fan):
+the AD5X has no such fan, and a preset role naming a missing fan opened
+the Fans wizard at every start (Kiln OS issue #9). Kiln OS now has an
+aux-fan plugin that defines [fan_generic chamber_fan] on the mainboard
+header the AD5M Pro uses for its aux part fan, so the role should name
+it when it exists, and only then.
+
+On a printer with the ad5x preset, FanRoleConfig::from_config (every
+discovery, before the hardware check, and after the wizard) first syncs
+fans/aux: empty and chamber_fan reported -> set to it; naming
+chamber_fan and chamber_fan not reported (plugin switched off) -> ""
+(unconfigured: nothing Unresolved, the wizard stays closed, and the fan,
+seen only while in use, is not listed as missing). An empty fan list
+clears nothing; any other value is the user's and is kept. The preset
+keeps aux empty (0018), so a printer without the fan is as before.
+
+The fan row's aux slot picks the first commandable fan that is not the
+part or hotend fan, which on the AD5X is the board fan (fan_generic
+pcb_fan, listed first). The aux role set to fan_generic chamber_fan
+takes the slot while that fan is there; otherwise the pick is unchanged.
+
+Tests: the sync sets, keeps, clears, ignores an empty list, and leaves
+another aux fan or another preset alone; the hardware check reports the
+added fan as nothing new and the removed one as not missing; the aux
+slot shows chamber_fan over pcb_fan in either order and falls back to
+pcb_fan when it is gone.
+---
+ include/hardware_role_registry.h             | 13 ++++
+ src/printer/hardware_role_registry.cpp       | 23 ++++++
+ src/printer/printer_fan_state.cpp            | 12 ++-
+ tests/unit/test_hardware_role_registry.cpp   | 80 ++++++++++++++++++++
+ tests/unit/test_hardware_validator_roles.cpp | 34 +++++++++
+ tests/unit/test_print_status_fan_section.cpp | 54 +++++++++++++
+ 6 files changed, 215 insertions(+), 1 deletion(-)
+
+diff --git a/include/hardware_role_registry.h b/include/hardware_role_registry.h
+index b3610e08d1..ec47103afe 100644
+--- a/include/hardware_role_registry.h
++++ b/include/hardware_role_registry.h
+@@ -88,4 +88,17 @@ struct SeenHardware {
+ /// @p seen knows nothing of is left alone. Returns true if any key changed.
+ bool settle_unreported_roles(Config* config, const PrinterDiscovery& hw, const SeenHardware& seen);
+ 
++/// Kiln OS: the AD5X's aux part fan (Kiln's aux-fan plugin), on the mainboard header the
++/// AD5M Pro uses for it.
++inline constexpr const char* kKilnAd5xAuxFan = "fan_generic chamber_fan";
++
++/// Kiln OS, the AD5X preset only: the aux fan role follows the aux part fan on the
++/// mainboard header the AD5M Pro uses, `fan_generic chamber_fan` (Kiln's aux-fan plugin).
++/// An empty `fans/aux` is set to it while Klipper reports it; a `fans/aux` naming it is
++/// set back to "" while Klipper does not, so a fan that went away (plugin off) neither
++/// reopens the Fans wizard nor stays "not found"; an empty list (nothing discovered)
++/// clears nothing. Any other value is the user's and is left alone. Sets the key only
++/// (no save). Returns true if it changed.
++bool kiln_ad5x_sync_aux_fan(Config* config, const std::vector<std::string>& fans);
++
+ } // namespace helix
+diff --git a/src/printer/hardware_role_registry.cpp b/src/printer/hardware_role_registry.cpp
+index 9a94ee7697..58b816dd30 100644
+--- a/src/printer/hardware_role_registry.cpp
++++ b/src/printer/hardware_role_registry.cpp
+@@ -276,4 +276,27 @@ bool settle_unreported_roles(Config* config, const PrinterDiscovery& hw, const S
+     return changed;
+ }
+ 
++
++bool kiln_ad5x_sync_aux_fan(Config* config, const std::vector<std::string>& fans) {
++    const char* const kKilnAuxFan = kKilnAd5xAuxFan;
++    if (!config || config->get_preset() != "ad5x") {
++        return false;
++    }
++    const std::string key = config->df() + helix::wizard::kAuxFan;
++    const std::string saved = config->get<std::string>(key, "");
++    const bool present = contains(fans, kKilnAuxFan);
++    if (saved.empty() && present) {
++        spdlog::info("[HardwareRole] Kiln: aux fan role set to '{}'", kKilnAuxFan);
++        config->set<std::string>(key, std::string(kKilnAuxFan));
++        return true;
++    }
++    if (saved == kKilnAuxFan && !present && !fans.empty()) {
++        spdlog::info("[HardwareRole] Kiln: '{}' is gone, aux fan role left unconfigured",
++                     kKilnAuxFan);
++        config->set<std::string>(key, std::string(""));
++        return true;
++    }
++    return false;
++}
++
+ } // namespace helix
+diff --git a/src/printer/printer_fan_state.cpp b/src/printer/printer_fan_state.cpp
+index c2942a393e..d28361b322 100644
+--- a/src/printer/printer_fan_state.cpp
++++ b/src/printer/printer_fan_state.cpp
+@@ -81,7 +81,8 @@ FanRoleConfig FanRoleConfig::from_config(Config* config,
+     }
+     // Resolve all four fan roles without saving (persist=false), then write once if any changed.
+     // This avoids up to 4 independent disk writes on first-heal.
+-    bool any_changed = false;
++    // Kiln OS: the AD5X's aux fan role follows fan_generic chamber_fan (aux-fan plugin).
++    bool any_changed = kiln_ad5x_sync_aux_fan(config, discovered_fans);
+     auto resolve_one = [&](HardwareRoleId id, std::string& field) {
+         const auto* desc = role_descriptor(id);
+         if (!desc)
+@@ -409,6 +410,15 @@ std::string PrinterFanState::resolve_aux_fan(const std::string& part,
+         }
+         return false;
+     };
++    // Kiln OS: the AD5X's aux part fan (fan_generic chamber_fan, set as the aux role by
++    // kiln_ad5x_sync_aux_fan) takes the slot when it is there, ahead of the board fan
++    // (fan_generic pcb_fan), which Klipper lists first.
++    if (roles_.aux_fan == kKilnAd5xAuxFan && roles_.aux_fan != part &&
++        roles_.aux_fan != hotend && !tool_owns(roles_.aux_fan) &&
++        std::any_of(fans_.begin(), fans_.end(),
++                    [this](const auto& fan) { return fan.object_name == roles_.aux_fan; })) {
++        return roles_.aux_fan;
++    }
+     std::string commandable, auto_controlled;
+     for (const auto& fan : fans_) {
+         if (fan.object_name == part || fan.object_name == hotend || !is_aux_fan(fan.type) ||
+diff --git a/tests/unit/test_hardware_role_registry.cpp b/tests/unit/test_hardware_role_registry.cpp
+index 6b1a10f829..305d2864e1 100644
+--- a/tests/unit/test_hardware_role_registry.cpp
++++ b/tests/unit/test_hardware_role_registry.cpp
+@@ -367,3 +367,83 @@ TEST_CASE("settle_unreported_roles: settles only hardware this printer never rep
+     }
+     cfg->set<nlohmann::json>(hw_key, saved_hw);
+ }
++
++// ---------------------------------------------------------------------------
++// Kiln OS: the AD5X's aux fan role follows fan_generic chamber_fan (aux-fan plugin).
++// ---------------------------------------------------------------------------
++
++namespace {
++/// Saves the printer's preset and aux fan role, restores them on scope exit.
++struct KilnAuxFanKeys {
++    Config* cfg = Config::get_instance();
++    std::string preset_key = cfg->df() + "preset";
++    std::string aux_key = cfg->df() + helix::wizard::kAuxFan;
++    std::string preset_orig = cfg->get<std::string>(preset_key, "");
++    std::string aux_orig = cfg->get<std::string>(aux_key, "");
++    ~KilnAuxFanKeys() {
++        cfg->set<std::string>(preset_key, preset_orig);
++        cfg->set<std::string>(aux_key, aux_orig);
++    }
++};
++const std::vector<std::string> kAd5xFans = {"heater_fan heat_fan", "fan_generic fanM106",
++                                            "fan_generic pcb_fan"};
++} // namespace
++
++TEST_CASE("kiln_ad5x_sync_aux_fan: an empty aux role takes the fitted chamber_fan",
++          "[hwrole][config][kiln]") {
++    KilnAuxFanKeys k;
++    k.cfg->set<std::string>(k.preset_key, std::string("ad5x"));
++    k.cfg->set<std::string>(k.aux_key, std::string(""));
++    auto fans = kAd5xFans;
++    fans.push_back("fan_generic chamber_fan");
++    REQUIRE(kiln_ad5x_sync_aux_fan(k.cfg, fans));
++    REQUIRE(k.cfg->get<std::string>(k.aux_key, "") == "fan_generic chamber_fan");
++    // Settled: nothing more to change, and the role resolves to it.
++    REQUIRE_FALSE(kiln_ad5x_sync_aux_fan(k.cfg, fans));
++    REQUIRE(resolve_role_from_config(HardwareRoleId::AuxFan, k.cfg, fans, false) ==
++            "fan_generic chamber_fan");
++}
++
++TEST_CASE("kiln_ad5x_sync_aux_fan: without chamber_fan the aux role stays empty",
++          "[hwrole][config][kiln]") {
++    KilnAuxFanKeys k;
++    k.cfg->set<std::string>(k.preset_key, std::string("ad5x"));
++    k.cfg->set<std::string>(k.aux_key, std::string(""));
++    REQUIRE_FALSE(kiln_ad5x_sync_aux_fan(k.cfg, kAd5xFans));
++    REQUIRE(k.cfg->get<std::string>(k.aux_key, "x").empty());
++}
++
++TEST_CASE("kiln_ad5x_sync_aux_fan: a chamber_fan that went away leaves the role unconfigured",
++          "[hwrole][config][kiln]") {
++    KilnAuxFanKeys k;
++    k.cfg->set<std::string>(k.preset_key, std::string("ad5x"));
++    k.cfg->set<std::string>(k.aux_key, std::string("fan_generic chamber_fan"));
++    REQUIRE(kiln_ad5x_sync_aux_fan(k.cfg, kAd5xFans));
++    REQUIRE(k.cfg->get<std::string>(k.aux_key, "x").empty());
++    // Empty is unconfigured: nothing Unresolved for the Fans wizard to reopen on.
++    REQUIRE(resolve_role_from_config(HardwareRoleId::AuxFan, k.cfg, kAd5xFans, false).empty());
++}
++
++TEST_CASE("kiln_ad5x_sync_aux_fan: an empty fan list clears nothing", "[hwrole][config][kiln]") {
++    KilnAuxFanKeys k;
++    k.cfg->set<std::string>(k.preset_key, std::string("ad5x"));
++    k.cfg->set<std::string>(k.aux_key, std::string("fan_generic chamber_fan"));
++    REQUIRE_FALSE(kiln_ad5x_sync_aux_fan(k.cfg, {}));
++    REQUIRE(k.cfg->get<std::string>(k.aux_key, "") == "fan_generic chamber_fan");
++}
++
++TEST_CASE("kiln_ad5x_sync_aux_fan: another aux fan, or another preset, is left alone",
++          "[hwrole][config][kiln]") {
++    KilnAuxFanKeys k;
++    auto fans = kAd5xFans;
++    fans.push_back("fan_generic chamber_fan");
++    k.cfg->set<std::string>(k.preset_key, std::string("ad5x"));
++    k.cfg->set<std::string>(k.aux_key, std::string("fan_generic pcb_fan"));
++    REQUIRE_FALSE(kiln_ad5x_sync_aux_fan(k.cfg, fans));
++    REQUIRE(k.cfg->get<std::string>(k.aux_key, "") == "fan_generic pcb_fan");
++
++    k.cfg->set<std::string>(k.preset_key, std::string("voron_24"));
++    k.cfg->set<std::string>(k.aux_key, std::string(""));
++    REQUIRE_FALSE(kiln_ad5x_sync_aux_fan(k.cfg, fans));
++    REQUIRE(k.cfg->get<std::string>(k.aux_key, "x").empty());
++}
+diff --git a/tests/unit/test_hardware_validator_roles.cpp b/tests/unit/test_hardware_validator_roles.cpp
+index b8e18889c1..1c93739fdb 100644
+--- a/tests/unit/test_hardware_validator_roles.cpp
++++ b/tests/unit/test_hardware_validator_roles.cpp
+@@ -217,3 +217,37 @@ TEST_CASE_METHOD(helix::RoleValidatorFixture,
+     CHECK(seen.fans == fans);
+     CHECK(seen.heaters == heaters);
+ }
++
++// ---------------------------------------------------------------------------
++// Kiln OS: the AD5X's aux part fan (fan_generic chamber_fan, the aux-fan plugin)
++// ---------------------------------------------------------------------------
++
++TEST_CASE_METHOD(helix::RoleValidatorFixture,
++                 "Kiln AD5X aux fan: added is no new item, removed is not missing",
++                 "[hwvalidate][roles][kiln]") {
++    setup_minimal(
++        /*fans_node=*/{{"part", "fan_generic fanM106"},
++                       {"hotend", "heater_fan heat_fan"},
++                       {"aux", ""}},
++        /*heaters_node=*/json::object(),
++        /*ignored_list=*/{});
++    config.set<std::string>(config.df() + "preset", std::string("ad5x"));
++    client.set_heaters({"extruder", "heater_bed"});
++
++    // The plugin switched on: the discovery sequence syncs the role before validating.
++    client.set_fans({"heater_fan heat_fan", "fan_generic fanM106", "fan_generic pcb_fan",
++                     "fan_generic chamber_fan"});
++    REQUIRE(kiln_ad5x_sync_aux_fan(&config, client.hardware().fans()));
++    HardwareValidator v;
++    auto result = v.validate(&config, client.hardware());
++    for (const auto& issue : result.newly_discovered)
++        REQUIRE(issue.hardware_name != "fan_generic chamber_fan");
++
++    // The plugin switched off: the role is cleared, and the fan is not reported missing.
++    client.set_fans({"heater_fan heat_fan", "fan_generic fanM106", "fan_generic pcb_fan"});
++    REQUIRE(kiln_ad5x_sync_aux_fan(&config, client.hardware().fans()));
++    REQUIRE(config.get<std::string>(config.df() + "fans/aux", "x").empty());
++    result = v.validate(&config, client.hardware());
++    for (const auto& issue : result.expected_missing)
++        REQUIRE(issue.hardware_name != "fan_generic chamber_fan");
++}
+diff --git a/tests/unit/test_print_status_fan_section.cpp b/tests/unit/test_print_status_fan_section.cpp
+index 0accebf1ca..7d5fe5e2b8 100644
+--- a/tests/unit/test_print_status_fan_section.cpp
++++ b/tests/unit/test_print_status_fan_section.cpp
+@@ -17,6 +17,9 @@ class PrinterFanStateTestAccess {
+     static void set_fans(PrinterFanState& state, std::vector<FanInfo> fans) {
+         state.fans_ = std::move(fans);
+     }
++    static void set_roles(PrinterFanState& state, FanRoleConfig roles) {
++        state.roles_ = std::move(roles);
++    }
+     static void refresh_primary_fans(PrinterFanState& state) {
+         state.refresh_primary_fans_selection();
+     }
+@@ -220,6 +223,57 @@ TEST_CASE_METHOD(HelixTestFixture,
+     REQUIRE(picked.aux == "fan_generic pcb_fan");
+ }
+ 
++TEST_CASE_METHOD(HelixTestFixture,
++                 "classify_primary_fans: Kiln's AD5X aux fan takes the aux slot from the board fan",
++                 "[fan_state][kiln]") {
++    // The aux-fan plugin's fan_generic chamber_fan, set as the aux role, is shown
++    // in the aux slot whichever order Klipper lists the fans in.
++    for (bool chamber_first : {false, true}) {
++        PrinterFanState state;
++        std::vector<FanInfo> fans;
++        fans.push_back(
++            {"heater_fan heat_fan", "Hotend", FanType::HEATER_FAN, 100, false, std::nullopt});
++        fans.push_back(
++            {"fan_generic fanM106", "Part", FanType::PART_COOLING, 0, true, std::nullopt});
++        FanInfo pcb{"fan_generic pcb_fan", "Board", FanType::GENERIC_FAN, 100, true, std::nullopt};
++        FanInfo aux{"fan_generic chamber_fan", "Aux", FanType::GENERIC_FAN, 0, true, std::nullopt};
++        if (chamber_first) {
++            fans.push_back(aux);
++            fans.push_back(pcb);
++        } else {
++            fans.push_back(pcb);
++            fans.push_back(aux);
++        }
++        PrinterFanStateTestAccess::set_fans(state, fans);
++        FanRoleConfig roles;
++        roles.part_fan = "fan_generic fanM106";
++        roles.aux_fan = "fan_generic chamber_fan";
++        PrinterFanStateTestAccess::set_roles(state, roles);
++
++        const auto picked = state.classify_primary_fans();
++        REQUIRE(picked.part == "fan_generic fanM106");
++        REQUIRE(picked.aux == "fan_generic chamber_fan");
++    }
++}
++
++TEST_CASE_METHOD(HelixTestFixture,
++                 "classify_primary_fans: a configured aux fan that is gone falls back",
++                 "[fan_state][kiln]") {
++    PrinterFanState state;
++    std::vector<FanInfo> fans;
++    fans.push_back(
++        {"heater_fan heat_fan", "Hotend", FanType::HEATER_FAN, 100, false, std::nullopt});
++    fans.push_back({"fan_generic fanM106", "Part", FanType::PART_COOLING, 0, true, std::nullopt});
++    fans.push_back({"fan_generic pcb_fan", "Board", FanType::GENERIC_FAN, 100, true, std::nullopt});
++    PrinterFanStateTestAccess::set_fans(state, fans);
++    FanRoleConfig roles;
++    roles.part_fan = "fan_generic fanM106";
++    roles.aux_fan = "fan_generic chamber_fan";
++    PrinterFanStateTestAccess::set_roles(state, roles);
++
++    REQUIRE(state.classify_primary_fans().aux == "fan_generic pcb_fan");
++}
++
+ TEST_CASE_METHOD(HelixTestFixture,
+                  "classify_primary_fans: stale bare 'fan' yields to a RUNNING commandable fan "
+                  "(#1124)",
