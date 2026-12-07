@@ -370,7 +370,12 @@ installs or updates by itself.
   that isn't signed by it, is for another OS line, isn't valid or offers
   no plugins is refused and changes nothing. HTTPS already says it came
   from GitHub; the signature says Kiln OS made it, so a taken-over
-  account or address can't hand printers other code.
+  account or address can't hand printers other code. Right after a
+  publish GitHub's cache can serve the new list with the old signature
+  for a few minutes: a signature that doesn't match is fetched once more
+  10 s later, both files past the cache (since v1.2.2); the result line
+  says "signature matched on the second fetch" when that helped, and a
+  list that still doesn't match is refused ("fetched twice").
 - **Used while newer.** Each list has a `serial` (YYYYMMDDNN). The
   printer keeps the fetched one at
   `/home/klipper/printer_data/kiln-catalog/plugin-catalog.json` and uses
@@ -391,11 +396,17 @@ installs or updates by itself.
   (never during a print), and Moonraker's update list: Kiln OS's
   Moonraker component (`kiln_os`) adds an entry per installed catalog
   plugin (`configured_type` `kiln_plugin`, versions as short commits), so
-  Fluidd, Mainsail and HelixScreen's Firmware Update page list it next to
-  Kiln OS. Its Update runs `UPDATE_PLUGIN` and waits for the result
-  (Klipper restarts when the plugin is on; refused during a print). A Kiln
-  plugin installed before it was pinned gets that entry in place of its
-  own `[update_manager]` entry of the same name.
+  Fluidd and HelixScreen's Firmware Update page list it next to Kiln OS.
+  An update shows as one commit behind (the plugin list's serial, the
+  plugin and its new commit), which is what Fluidd reads for its Update
+  button (up to v1.2.1 Fluidd listed the entry but never offered Update).
+  Mainsail 2.19 lists only update entries of its own types, so it shows
+  neither these nor the Kiln OS entry. Its Update runs `UPDATE_PLUGIN`
+  and waits for the result (Klipper restarts when the plugin is on;
+  refused during a print). A check started while another one runs (Check
+  for updates on the screen, a macro) waits for that one and uses its
+  result. A Kiln plugin installed before it was pinned gets that entry in
+  place of its own `[update_manager]` entry of the same name.
 
 Publishing a list (the owner's step, from a computer with the private
 key, never from a printer):
@@ -432,7 +443,7 @@ with their author's name; in `printer.ad5x_plugins` they have
 
 | Plugin | Author | Repository | What |
 |---|---|---|---|
-| `happy-hare` | moggieuk (Happy Hare), Hunter Laux (AD5X IFS) | [kiln-happy-hare](https://github.com/KilnOS-Plugins/kiln-happy-hare) | Happy Hare v4 drives the IFS instead of Kiln's `[ifs]`: tool changes parked at the toolhead, the IFS feeder synced with the extruder, FlowGuard clog detection from the IFS stall sensors; needs the IFS on Klipper firmware (plugin API 1.5, `owns_ifs`); follows its release tags |
+| `happy-hare` | moggieuk (Happy Hare), Hunter Laux (AD5X IFS) | [kiln-happy-hare](https://github.com/KilnOS-Plugins/kiln-happy-hare) | Happy Hare v4 drives the IFS instead of Kiln's `[ifs]`: tool changes parked at the toolhead, the IFS feeder synced with the extruder, FlowGuard clog detection from the IFS stall sensors; needs the IFS on Klipper firmware (plugin API 1.5, `owns_ifs`); follows its release tags. Keep Kiln's `[save_variables]` file (`variables.cfg`): Happy Hare saves its calibration there too. Its messages name `mmu_vars.cfg`, but pointing `[save_variables]` at that file takes Kiln's saved Z offset, bed centre and Z mode with it (Klipper start warns about it since v1.2.1) |
 | `afc` | DIEHARDave | [afc-kiln](https://github.com/DIEHARDave/afc-kiln) | AFC-Klipper-Add-On with the AD5X IFS as an AFC unit, Kiln doing the loads, unloads and swaps; needs the AD5X IFS or an AFC unit through AFC_FF (plugin API 1.7); follows its release tags |
 | `ff_nfc` | DIEHARDave | [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) (formerly FF_NFC, lanetag-nfc) | LaneTag for Klipper, NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (PN532 or ACR122U); root part: a USB watcher; conflicts with `nfc` (plugin API 1.6); follows its release tags |
 | `diehard-pushraker` | DIEHARDave (pushraker by noon92) | [diehard-pushraker](https://github.com/DIEHARDave/diehard-pushraker) | pushraker notifications (ntfy, Pushover, Telegram, Discord, e-mail ... with snapshots), Discord status cards and update notices; root part: its settings page in nginx (port 82); conflicts with `notify` and `pushraker` (plugin API 1.6); follows its release tags |

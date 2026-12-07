@@ -6,7 +6,7 @@
 
 # The Rust Klipper host (docs/kiln-host.md), built from its public source:
 # github.com/djvalic/kiln-host, the export of Kiln OS's bleeding-edge
-# branch (this commit: bleeding-edge 44ab9cfe). The workspace is in rust/;
+# branch (this commit: bleeding-edge e9eb7b70). The workspace is in rust/;
 # Cargo.lock pins every crate, vendored at download time (Buildroot's cargo
 # post-process), so the tarball's sha256 in kiln-host.hash covers the
 # source and the crates. Built with host-kiln-rust (pkg-kiln-cargo.mk) and
@@ -16,7 +16,7 @@
 # kiln-host-source" (it warns that there is no hash file), then the
 # sha256 of dl/kiln-host/kiln-host-COMMIT-git4-cargo4.tar.gz into a new
 # kiln-host.hash; check that the binary is the one rust/build.sh makes.
-KILN_HOST_VERSION = e29379b30a65bf69dcd8c9f37e5cd502dd02f7ea
+KILN_HOST_VERSION = 2a0d53e4a3ad2092ca37ba170fccdfaf72a41c3d
 KILN_HOST_SITE = https://github.com/djvalic/kiln-host.git
 KILN_HOST_SITE_METHOD = git
 KILN_HOST_SUBDIR = rust
@@ -27,6 +27,6 @@ KILN_HOST_CARGO_BINS = kiln-host
 KILN_HOST_CARGO_TARGET_SPEC = $(KILN_HOST_SRCDIR)/targets/mipsel-kiln-linux-gnu.json
 # The binary this source gives (rust/build.sh, kiln-rust-bin's files/):
 # any other result stops the build
-KILN_HOST_CARGO_BIN_SHA256 = kiln-host:33904f187e9ec4c1e034d1abaa09a3998f20f577ac1db8c2e771df8f7ee36ca5
+KILN_HOST_CARGO_BIN_SHA256 = kiln-host:d52c2d9d6e6799145f5e6c4cf5d0e7f3c0085865fc77c20351b7b94f7164c511
 
 $(eval $(kiln-cargo-package))

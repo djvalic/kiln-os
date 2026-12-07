@@ -179,11 +179,12 @@ import stat
 import subprocess
 import sys
 import tarfile
+import time
 
 # The plugin API this system offers (docs/plugin-api.md): major.minor.
 # Minor: additions only. Major: something plugins may use changed or went.
 # post-build.sh copies it to /usr/lib/os-release as AD5X_PLUGIN_API.
-PLUGIN_API_VERSION = "1.17"
+PLUGIN_API_VERSION = "1.18"
 
 CONFIG_DIR = "/home/klipper/printer_data/config"
 SHIPPED_DIR = "/usr/share/ad5x/plugins"
@@ -218,6 +219,12 @@ CATALOG_KEY_FILE = "/usr/share/ad5x/catalog-key.json"
 CATALOG_URL = "https://raw.githubusercontent.com/djvalic/kiln-catalog/main/{line}.json"
 CATALOG_MAX_BYTES = 512 * 1024
 CATALOG_FETCH_TIMEOUT = 30.
+# GitHub raw can serve a just-published list with the old signature for a
+# while (its cache; seen 2026-12-05): a signature that doesn't match is
+# fetched once more after CATALOG_RETRY_DELAY seconds, both files with a
+# query that misses the cache (https only; the signature is over the
+# bytes, so the address doesn't matter to it). Still no match: refused.
+CATALOG_RETRY_DELAY = 10.
 OS_LINE_RE = re.compile(r"^\d+\.\d+$")
 # Picked up by S68ad5x-update-agent (root), which restarts Moonraker
 MOONRAKER_RESTART_FILE = "/data/ad5x/kiln-update/restart-moonraker"
@@ -1052,26 +1059,46 @@ def http_get(url, limit, timeout):
         raise ValueError("%s is larger than %d bytes" % (url, limit))
     return body
 
+def cache_busted(url, stamp):
+    """url with a query that misses a web cache (https only: a file://
+    address has no query)"""
+    if not url.startswith('https://'):
+        return url
+    return "%s%skiln=%d" % (url, '&' if '?' in url else '?', stamp)
+
 def fetch_catalog(image=CATALOG_FILE, download=CATALOG_DOWNLOAD,
                   key_file=CATALOG_KEY_FILE, url=None,
-                  timeout=CATALOG_FETCH_TIMEOUT):
+                  timeout=CATALOG_FETCH_TIMEOUT, retry_delay=None,
+                  sleep=time.sleep):
     """UPDATE_PLUGIN_CATALOG's work (run as "ad5x_plugins.py
     catalog-fetch"): fetch the catalog for the image's os_line and its
     signature, check both, keep it at download when it is newer than the
-    one used now. Returns the message; ValueError/OSError when it is
-    refused or can't be fetched (nothing changed then)."""
+    one used now. A signature that doesn't match is fetched once more
+    (CATALOG_RETRY_DELAY). Returns the message; ValueError/OSError when it
+    is refused or can't be fetched (nothing changed then)."""
     line, _ = catalog_meta(image)
     if not line:
         raise ValueError("this system's catalog has no os_line: plugin "
                          "list updates need Kiln OS with plugin API 1.17")
     url = url or CATALOG_URL.format(line=line)
+    if retry_delay is None:
+        retry_delay = CATALOG_RETRY_DELAY
     with open(key_file) as f:
         key = json.load(f)
     body = http_get(url, CATALOG_MAX_BYTES, timeout)
     sig = http_get(url + ".sig", 4096, timeout)
+    note = ""
     if not rsa_verify(body, sig, key):
-        raise ValueError("the plugin list from %s isn't signed by Kiln OS's "
-                         "key: not used" % (url,))
+        sleep(retry_delay)
+        again = cache_busted(url, int(time.time()))
+        body = http_get(again, CATALOG_MAX_BYTES, timeout)
+        sig = http_get(cache_busted(url + ".sig", int(time.time())), 4096,
+                       timeout)
+        if not rsa_verify(body, sig, key):
+            raise ValueError("the plugin list from %s isn't signed by Kiln "
+                             "OS's key (fetched twice, %d s apart): not used"
+                             % (url, retry_delay))
+        note = " (signature matched on the second fetch)"
     try:
         data = json.loads(body.decode('utf-8'))
     except ValueError:
@@ -1085,7 +1112,7 @@ def fetch_catalog(image=CATALOG_FILE, download=CATALOG_DOWNLOAD,
         raise ValueError("the plugin list from %s has no serial" % (url,))
     current = catalog_meta(effective_catalog(image, download))[1]
     if serial <= current:
-        return "plugin list up to date (%d)" % (current,)
+        return "plugin list up to date (%d)%s" % (current, note)
     folder = os.path.dirname(download)
     os.makedirs(folder, exist_ok=True)
     tmp = download + ".new"
@@ -1100,8 +1127,8 @@ def fetch_catalog(image=CATALOG_FILE, download=CATALOG_DOWNLOAD,
     if effective_catalog(image, download) != download:
         raise ValueError("the plugin list from %s offers no valid plugins: "
                          "not used" % (url,))
-    return "plugin list updated: %d -> %d (%d plugins)" % (
-        current, serial, len(read_catalog(download, '')))
+    return "plugin list updated: %d -> %d (%d plugins)%s" % (
+        current, serial, len(read_catalog(download, '')), note)
 
 def head_commit(plugin_dir):
     """The commit a git install has checked out, read from .git (no git:

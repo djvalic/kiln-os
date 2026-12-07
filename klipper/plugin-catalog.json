@@ -1,7 +1,7 @@
 {
   "comment": "Plugins in their own repositories that this release offers (INSTALL_PLUGIN, HelixScreen Settings > Plugins) and is tested with (tools/test_plugin_repos.sh). components: Moonraker components that must load (test only). commit: every plugin is pinned (40 hex; plugin API 1.17 for Kiln's own); community plugins (not Kiln's own repositories) also need author (tools/test_plugin_catalog.py, docs/plugins.md). os_line and serial: printers fetch a newer signed copy for their os_line without an OS update (UPDATE_PLUGIN_CATALOG, tools/catalog_publish.py, docs/plugins.md \"Plugin list updates\").",
   "os_line": "1.2",
-  "serial": 2026120500,
+  "serial": 2026120601,
   "plugins": [
     {
       "name": "notify",
@@ -42,9 +42,9 @@
     {
       "name": "macro-pack",
       "title": "Macro pack",
-      "description": "Everyday printer macros for Fluidd and Mainsail (light, preheat, park, purge, IFS, calibration, camera snapshots), grouped and coloured in their macro panels",
+      "description": "Everyday printer macros for Fluidd and Mainsail (light, preheat, park, purge, IFS, calibration, camera snapshots, restart and switch off, a plugins menu), grouped and coloured in their macro panels",
       "url": "https://github.com/djvalic/kiln-macro-pack.git",
-      "commit": "2f855fcb4bf076401ac5a374dcee7e98bf1605cf",
+      "commit": "ed5df8eb38d1d44b9baf907fd5d7e6e0cab9b1a1",
       "requires_os": "1.12",
       "components": ["kiln_macro_pack"]
     },
@@ -53,7 +53,7 @@
       "title": "Sequences",
       "description": "See and edit the print start, colour change and print end as blocks, with time estimates and the IFS slots, per file or as the default; Kiln's own sequences run until you switch yours on (editing needs plugin API 1.13)",
       "url": "https://github.com/djvalic/kiln-sequences.git",
-      "commit": "778d4d91d1442a3cf04dfdc182d0fb2b7f41915d",
+      "commit": "81da4f617a20ea88a19896106095e606ed616161",
       "requires_os": "1.12",
       "components": ["kiln_sequences"]
     },
@@ -109,7 +109,7 @@
       "title": "AFC (Armored Turtle)",
       "description": "AFC-Klipper-Add-On with the AD5X IFS as an AFC unit: Kiln does the loads, unloads and swaps (needs the AD5X IFS, or an AFC unit through AFC_FF)",
       "url": "https://github.com/DIEHARDave/afc-kiln.git",
-      "commit": "8788c142eb967cccf82595d14f10912163fce347",
+      "commit": "5232ed8e45c728f9ad6f23cec07ac863a2645500",
       "follow": "tags",
       "author": "DIEHARDave",
       "requires_os": "1.7",
@@ -121,7 +121,7 @@
       "description": "Scan a spool's NFC/RFID tag, pick the IFS slot, and its material, colour and Spoolman spool are set (needs a USB NFC reader: ACR1552U, ACR122U or another PC/SC reader, or a PN532; RC522 and PN5180 through a USB bridge). Formerly FF_NFC and LaneTag NFC",
       "url": "https://github.com/DIEHARDave/lanetag-klipper.git",
       "old_urls": ["https://github.com/DIEHARDave/FF_NFC.git", "https://github.com/DIEHARDave/lanetag-nfc.git"],
-      "commit": "d4da3f693e6b1c16b21076d2d6f573164d36aabe",
+      "commit": "d3a9e81c4bc04ca755df42551a3c9a91be7d10b7",
       "follow": "tags",
       "author": "DIEHARDave",
       "requires_os": "1.6",
@@ -132,7 +132,7 @@
       "title": "pushraker notifications",
       "description": "Push notifications (ntfy, Pushover, Telegram, Discord, e-mail ... with snapshots), Discord status cards and update notices; settings page on port 82. Replaces the notify plugin",
       "url": "https://github.com/DIEHARDave/diehard-pushraker.git",
-      "commit": "1ce04ae568fc668d48ba3435e0da475a1f5615bb",
+      "commit": "6c2e75f8544c1cbfbcb69c1543a4cdbf07b26fee",
       "follow": "tags",
       "author": "DIEHARDave (pushraker by noon92)",
       "requires_os": "1.6",

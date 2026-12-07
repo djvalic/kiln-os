@@ -109,7 +109,10 @@ Since v1.2. Temperatures for `PRINT_START BED=55 EXTRUDER=220 TOOL=0`.
    saved mesh added to the Z offset within 0.30 mm, else a mesh of the
    print area ("Bed mesh: print area"); in mode stock the stock check
    with its bed-centre guard (`max_rise`, below). One console line says
-   which ran: "Z before print: ...". No front-edge probe and scrub on any path: it
+   which ran: "Z before print: ...", and one after it the Z offset the
+   print uses (`_APPLY_Z_OFFSET`, every path, the factory start's too):
+   "Z offset for this print: 0.142 mm (saved 0.100 + centre +0.042)",
+   or "(saved 0.100)" when no drift is added. No front-edge probe and scrub on any path: it
    only set the scrub height, and the nozzle was brushed at the box. The
    first touch after a tare reads high (0.35 mm at the front edge in the
    2026-11-30 log); the probe's `samples_tolerance` retries drop it on
@@ -214,7 +217,8 @@ check, and the later mesh runs (also in mode auto, unless auto meshed
 itself because the centre was too far off). Not with KAMP's `Adaptive_Meshing.cfg`
 included: with its `BED_MESH_CALIBRATE` no full mesh saves the centre Z
 (`ad5x_center_z`), so that check compares against an old one or stops
-the start with "no saved centre Z" (`_CHECK_Z_APPLY`); remove the include
+the start with "no bed centre is saved with the default bed mesh"
+(`_CHECK_Z_APPLY`); remove the include
 instead (the skip message says so too). For the slicer's purge line
 instead of Kiln's, `[gcode_macro _PRIME_LINE]` `variable_prime_line: 0`.
 
@@ -243,7 +247,7 @@ colour change is shown as part of its Heating step (it runs while the bed
 heats); the Cleaning step leaves the list when the start meshes (no
 "Checking Z").
 
-The print file follows. Slicer end G-code: `PRINT_END` (retract 2 mm, lift 10 mm, park at X107.5 Y215, heaters, fans and X/Y/E motors off). `CANCEL_PRINT` does the same after stopping the file. Stock's swap at the first `T<n>` and the end of the
+The print file follows. Slicer end G-code: `PRINT_END` (heaters and part fan off first, so a park that fails can't leave them on; then retract 2 mm, bed 10 mm lower in G-code Z but never past the bottom switch, counting the G-code offset and the bed mesh's highest point, 0.1 mm margin, and never up; park at X107.5 Y215, X/Y/E motors off). `CANCEL_PRINT` does the same after stopping the file. Stock's swap at the first `T<n>` and the end of the
 print are not part of this macro.
 
 ## Nozzle size
@@ -377,7 +381,9 @@ saved centre or `default` mesh; the rc5 rise of 1.45 mm (auto meshes,
 stock stops); `LEVEL=1`/`LEVEL=0` against each mode and zmod-compat's
 `FORCE_KAMP`/`FORCE_LEVELING`; the old `mesh_every_print`/`apply_drift`
 with no mode saved and ignored with one; one "Z before print:" line on
-every path; the saved value read back as `save_variables` does; the
+every path, and one "Z offset for this print:" line after it (class
+`ZOffsetLine`, the factory start too); the saved value read back as
+`save_variables` does; the
 drift left out of a saved Z offset and cleared by
 `_ZOFFSET_CAL_PREPARE` and the next start. Not run on the printer yet.
 

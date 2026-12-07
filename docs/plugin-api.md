@@ -8,11 +8,11 @@ with any system update ("Public and internal names" below).
 
 ## Version
 
-Current: **1.17**.
+Current: **1.18**.
 
 - In Klipper: `printer.ad5x_plugins.api_version` (also printed by
   `LIST_PLUGINS`).
-- On the system: `AD5X_PLUGIN_API="1.17"` in `/usr/lib/os-release`
+- On the system: `AD5X_PLUGIN_API="1.18"` in `/usr/lib/os-release`
   (`/etc/os-release`), for scripts.
 - In the code: `PLUGIN_API_VERSION` in `klipper/extras/ad5x_plugins.py`
   (the build copies it to os-release). `tools/test_plugin_api_doc.py`
@@ -69,7 +69,8 @@ they are loaded".
 | 1.14 | 2026-12-02 | v1.2.0 | Z before each print (issue #111): the macro `KILN_Z_MODE [MODE=mesh\|auto\|stock]` (macros/ `print_start.cfg`), the save variable `kiln_z_mode`, `printer['gcode_macro KILN_Z_MODE']` `mode` and `source`; `_CHECK_Z_APPLY` `MODE=auto\|stock\|drift` and `FILE=1` and its variable `auto_max`; `PRINT_START`'s `LEVEL=` follows the saved mode (`mesh_every_print` only while none is saved). `SET_GCODE_OFFSET` saving during a print changed: only `Z_ADJUST=` is saved, a `Z=` is for that print only, every save prints one console line, and `PRINT_END`/`CANCEL_PRINT` put the saved offset back ("Changes"). `M190 S` waits only while the bed heats, `M190 R` either way ("Print"). kiln_lanes is the only writer of the IFS slots' `lane_data` records (issue #101, "Changes"). The catalog's `old_urls` for a moved or renamed plugin repository (docs/plugins.md). With kiln-host switched on, the config's sections (every plugin's `plugin.cfg` included) are checked before it starts: a Klipper module or sensor type kiln-host hasn't ported keeps Python klippy, and `printer.ad5x_plugins` `host_reason` names the plugin, the section, its file and line; `kiln-host --unported` lists what that is today (docs/kiln-host.md) |
 | 1.15 | 2026-12-03 | v1.2.0 | The aux part fan on the mainboard header the AD5M Pro uses (PB7, `[fan_generic chamber_fan]`, the `aux-fan` plugin): `M106`/`M107` `P2` and `P101` (also as `T`) drive `chamber_fan` when a config defines it; without it they are still ignored, and `P102` always is. The mainboard firmware holds PB7 low from power-on until Klipper configures it |
 | 1.16 | 2026-12-04 | v1.2.0 | Early boot scripts (issue #98): `install.sh` and `update.sh` may also put boot scripts into `/data/ad5x/plugins-root/init.d-early` (same names and checks as `plugins-root/init.d`). `S06ad5x-early-hooks` runs them with `start` only, 5 s each, right after `/data` is mounted (a few seconds after the kernel starts), in the background; none run while `plugins-root/.off` exists, on a tmpfs `/data`, in USB test mode, on Flashforge's 5.10 kernel or after a start-up that didn't finish (docs/plugin-root-hooks.md, "Early boot scripts"). For what can't wait half a minute, for example a GPIO a power relay watches. And `/run/ad5x-poweroff`: written right before a power-off Kiln OS runs (the touch screen's Shutdown, Moonraker's `/machine/shutdown`), so a boot script's `stop` can tell it from a reboot; not written for a reboot or a `poweroff` typed over SSH |
-| 1.17 | 2026-12-05 | v1.2.0 | Plugin list updates without an OS update (docs/plugins.md "Plugin list updates"): `UPDATE_PLUGIN_CATALOG` fetches the signed catalog for this OS line, `printer.ad5x_plugins` `catalog_info` (`source` image/download, `os_line`, `serial`, `url`) and `available.<name>` `update` (a pinned install not at the catalog's commit) and `commit` (the installed git commit). Moonraker lists each installed catalog plugin in its update manager (Fluidd, Mainsail, HelixScreen's Firmware Update): refresh checks the plugin list, Update runs `UPDATE_PLUGIN`. The recovery OS holds the J19 pins a plugin's root scripts name in `/data/ad5x/recovery-pins` (issue #98, docs/plugin-root-hooks.md "Pins held in the recovery OS"). Every catalog plugin is pinned, Kiln's own too: `UPDATE_PLUGIN` pins an install of one of Kiln's own plugins made from the catalog's repository before it was pinned, so its own `[update_manager]` is left out of Moonraker from then on (1.11) |
+| 1.17 | 2026-12-05 | v1.2.0 | Plugin list updates without an OS update (docs/plugins.md "Plugin list updates"): `UPDATE_PLUGIN_CATALOG` fetches the signed catalog for this OS line, `printer.ad5x_plugins` `catalog_info` (`source` image/download, `os_line`, `serial`, `url`) and `available.<name>` `update` (a pinned install not at the catalog's commit) and `commit` (the installed git commit). Moonraker lists each installed catalog plugin in its update manager (Fluidd and HelixScreen's Firmware Update; Mainsail 2.19 lists only its own entry types, 1.17\* below): refresh checks the plugin list, Update runs `UPDATE_PLUGIN`. The recovery OS holds the J19 pins a plugin's root scripts name in `/data/ad5x/recovery-pins` (issue #98, docs/plugin-root-hooks.md "Pins held in the recovery OS"). Every catalog plugin is pinned, Kiln's own too: `UPDATE_PLUGIN` pins an install of one of Kiln's own plugins made from the catalog's repository before it was pinned, so its own `[update_manager]` is left out of Moonraker from then on (1.11) |
+| 1.18 | 2026-12-06 | v1.2.2 | The manual-move safe area (Discord report #6, "Manual moves: the safe area" below): a G0-G3 or `TESTZ` line sent by itself through Moonraker's `printer.gcode.script` must stay in X 0-220, Y 0-220 and above a Z floor; the command `SAFE_AREA [ENABLE=0\|1]`, the status object `printer.ad5x_envelope` (`enabled`, `x_min`, `x_max`, `y_min`, `y_max`, `z_floor`, `z_floor_source`, `machine_minimum`, `machine_maximum`) and the config section `[ad5x_envelope]`. Klipper's `printer.toolhead` `axis_minimum`/`axis_maximum` report the safe area from 1.18 (Z maximum unchanged); the machine range is in `machine_minimum`/`machine_maximum` and `printer.configfile.settings.stepper_*` ("Changes"). Speed after a print (Discord report): `_KILN_MOTION_RESET`, run by `PRINT_START`, `PRINT_END` and `CANCEL_PRINT`; `_PURGE_WIPE` and `_NOZZLE_BRUSH` move at the config's limits; `_NOZZLE_BRUSH` `PASSES=`, `variable_passes`, `variable_material_passes` |
 
 **1.5\*** marks the few items that came with a later 1.5 release:
 `LOG_MODE` and `printer.ad5x_log` (v0.0.53), `printer.ad5x_soak.cancel`
@@ -83,6 +84,16 @@ first (`'ad5x_log' in printer`, `'cancel' in printer.ad5x_soak`,
 `homing_printer` came with v1.0.0-rc6, after 1.9 first shipped in rc5. A
 plugin that uses them and must also run on rc5 checks first that the
 printer knows the phase (v1.0.0 and later all do).
+
+**1.17\***: up to v1.2.1 Fluidd never offered Update on a catalog
+plugin's update entry: it reads the entry's hashes and commits behind,
+not `has_update`. From v1.2.2 the entries also carry `current_hash`,
+`remote_hash`, `commits_behind_count` and `commits_behind` (`docs/api.md`,
+"Catalog plugins"). These are Moonraker update-manager fields for web
+interfaces, not part of what a plugin relies on, so the API stays 1.17.
+From v1.2.2 a check that finds another one running waits for its result,
+and a plugin list whose signature doesn't match is fetched once more
+before it is refused (docs/plugins.md "Plugin list updates").
 
 ### Changes
 
@@ -117,6 +128,16 @@ printer knows the phase (v1.0.0 and later all do).
   parameter or status field changed, and the plugins that wrote
   `lane_data` stop doing so at 1.12 already; it is listed with 1.14, the
   version of the release that brings it.
+- 1.18 (v1.2.2, Discord report #6): Klipper's `printer.toolhead`
+  `axis_minimum` and `axis_maximum` report the manual-move safe area
+  (X 0-220, Y 0-220, Z from `printer.ad5x_envelope.z_floor`; the Z maximum
+  is unchanged) instead of the config limits (X -20 to 225, Y -20 to 232,
+  Z -10). These are Klipper's fields, not listed here before; a macro that
+  parks at `axis_maximum.y` now goes to 220 instead of 232. For the
+  machine range read `printer.ad5x_envelope.machine_minimum` and
+  `machine_maximum` or `printer.configfile.settings.stepper_x`
+  `position_min`/`position_max`. Kiln's `_PRIME_LINE` and `IFS_PURGE_TEST`
+  read the config range, so their moves are the same as before.
 
 ## Plugin layout
 
@@ -363,6 +384,33 @@ screen show them) and `printer.ad5x_plugins.warnings`.
 - Call only public commands and macros ("Public and internal names");
   read only the status fields listed here.
 
+### Manual moves: the safe area (1.18)
+
+From 1.18, a G0, G1, G2, G3 or `TESTZ` line sent by itself through
+Moonraker's `printer.gcode.script` (a web page, a Moonraker component,
+the console, the touch screen) must stay inside the safe area in
+`printer.ad5x_envelope`: X 0-220, Y 0-220, and not go down below
+`z_floor` (the lowest Z where the probe has fired on this printer, minus
+0.5 mm; `[stepper_z] position_min` until a probe result is known; the
+default mesh's points don't count when `[bed_mesh]` sets
+`zero_reference_position`). A move that starts outside it may only come
+closer. Below the floor a line may go up but not end lower than where it
+started (`TESTZ`'s way up, 0.5 mm past the target and back, is allowed). Otherwise Klipper refuses it
+with "Move out of range (safe area ...; SAFE_AREA)". Moves inside any
+`[gcode_macro]`, a Python extra or a print file are not limited, nor are
+homing and probing. To reach the purge box or the cutter, put the moves in
+a macro of your plugin or call `_PURGE_BOX` (zmod-compat: `_GOTO_TRASH`). Klipper's
+`printer.toolhead` `axis_minimum`/`axis_maximum` report the safe area
+("Changes", 1.18); for the machine range read
+`printer.ad5x_envelope.machine_minimum`/`machine_maximum` or
+`printer.configfile.settings.stepper_*`. The owner can turn it off
+until the next restart with `SAFE_AREA ENABLE=0`, or for good with
+`[ad5x_envelope] enable: False` in `local.cfg`; a plugin doesn't.
+Fluidd's and Mainsail's own client macros (`_CLIENT_LINEAR_MOVE` in
+their `mainsail.cfg`/`fluidd.cfg`) are not limited either: their moves
+run inside a macro. Kiln OS doesn't ship them; an owner who includes one
+gets jogs through it with the config range.
+
 ### A plugin that drives the IFS (1.5)
 
 For a multi-material engine of its own (Happy Hare, ...) on an IFS
@@ -469,8 +517,9 @@ printer` before calling one.
 | `PAUSE`, `RESUME`, `CLEAR_PAUSE` | Klipper's | | 1.0 |
 | `_PRIME_LINE` | `FORCE=1` | Prime line in front of the print area (`variable_prime_line`); macros/ `prime_line.cfg` | 1.0 |
 | `_PURGE_BOX` | | Into the purge box (no offsets applied) | 1.0 |
-| `_PURGE_WIPE` | | Wipe on the box edge, ending outside | 1.0 |
-| `_NOZZLE_BRUSH` | | Brush the nozzle across the box | 1.0 |
+| `_PURGE_WIPE` | | Wipe on the box edge, ending outside; 1.18: at the config's velocity limits and 100 % speed, the caller's put back after | 1.0 |
+| `_NOZZLE_BRUSH` | 1.18: `PASSES=` (1-5) | Brush the nozzle across the box; 1.18: as `_PURGE_WIPE`, and `PASSES=` times stock's strokes, else the macro's `variable_material_passes` for the loaded IFS slot's type (`{'PETG': 2}`), else `variable_passes` (1) | 1.0 |
+| `_KILN_MOTION_RESET` | | Speed and flow factor 100 % (`M220 S100`, `M221 S100`), velocity limits from the config (`printer.configfile.settings.printer`); `PRINT_START`, `PRINT_END` and `CANCEL_PRINT` run it. A plugin's own print start or end can call it | 1.18 |
 | `TRASH_OFFSET` | `X=` `Y=` (mm from the factory spot, -10..10 / -14..2), `DX=` `DY=` (added), `[MOVE=1]`, or `RESET=1` (back to unit.cfg's) | Move the purge box spot, saved; shows it without parameters | 1.5 |
 | `M106` / `M107` | `S` 0-255, `P`/`T` index (2, 101, 102 ignored; 1.15: 2 and 101 drive `fan_generic chamber_fan` when it is defined, 102 still ignored) | Part fan (`fan_generic fanM106`); 1.15: the aux part fan (`chamber_fan`, the `aux-fan` plugin) | 1.0 |
 | `M900` | `K=` `[E=]` | Pressure advance, Marlin style | 1.0 |
@@ -482,13 +531,14 @@ printer` before calling one.
 | `WEIGHT_TARE`, `LOAD_CELL_TARE` | | Zero the bed strain gauges | 1.0 |
 | `WEIGHT_MONITOR` | `[START=1\|0]` `[RATE=hz]` (0.5-10, default `monitor_rate` 5) `[RESET_PEAK=1]` `[REBASE=1]` | Background reading of the bed force: the raw count a few times a second, the force in grams above a baseline that follows slow drift (bed heat, the print's weight) but not a push (`baseline_band` 100 g, `baseline_tc` 30 s). A reading is skipped while a tare or another weighing command has the board. Reports the state | 1.10 |
 | `Z_OFFSET_ESTIMATE` | `[X=]` `[Y=]` `[MAX_FORCE=]` `[STEP=]` `[CLEAN=0]` `[SAVE=1]` | Estimate the print Z offset from the bed load cells (homed first); result in `printer.ad5x_zestimate`; `SAVE=1` sets it when the fit is good | 1.5 |
+| `SAFE_AREA` | `[ENABLE=0\|1]` | The safe area for moves sent by hand ("Manual moves: the safe area"): shows it, its Z floor and where the floor comes from; `ENABLE=0` lets jogs and console moves use the whole machine range until Klipper restarts, `ENABLE=1` limits them again (refused when `[ad5x_envelope] enable: False` or the module could not start) | 1.18 |
 | `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `CLEAR_NOZZLE`, `AUTO_FULL_BED_LEVEL` | as in macros/ `quick_actions.cfg` | Screen quick actions | 1.0 |
 | `SCREWS_TILT_CALCULATE` | Klipper's (`DIRECTION=`, `MAX_DEVIATION=`, ...) | Probe at the four bed screws (`[screws_tilt_adjust]` in `ad5x.cfg`) and show the turns; tares the strain gauges over screw1 and makes one uncounted `PROBE` there first, refuses when not homed; results in Klipper's `printer.screws_tilt_adjust` | 1.8 |
 | `BED_LEVEL_SCREWS_TUNE` | `BED_TEMP=` (80), `EXTRUDER_TEMP=` (130; 0 leaves a heater off), `DIRECTION=CW\|CCW` | zMod's bed screw levelling (macros/ `quick_actions.cfg`): heat, home if needed, `SCREWS_TILT_CALCULATE`, nozzle to the bed centre 50 mm up; heaters stay on; refused during a print | 1.8 |
 | `_PRINT_STATUS` | `MSG=` (none: clear) | Status line on the screen (`M117`) and the console | 1.0 |
 | `GET_FILAMENT_VALUE`, `GET_CUT_VALUE` | | Raw ADC of the toolhead filament sensor / the cutter sensor (stock names) | 1.0 |
 | `HEATER_IDLE_TIMEOUT` | `[MINUTES=]` (at least 5) | Minutes with no print and no heater change before the heaters go off; saved; shows it without parameters | 1.5 |
-| `KILN_Z_MODE` | `[MODE=mesh\|auto\|stock]` | What `PRINT_START` (macros/ `print_start.cfg`) does about Z before each print, saved as `kiln_z_mode` (issue #111): `mesh` (the default) a new mesh of the print area (`adaptive_mesh: 0`: the whole bed); `auto` tare and probe the bed centre, its drift from the centre saved with the full mesh added to the saved Z offset for that print when at most `_CHECK_Z_APPLY`'s `auto_max` (0.30 mm) either way, else (or no saved centre or `default` mesh) a mesh of the print area for that print; `stock` the stock centre check (drift shown, not applied). A file's `LEVEL=1` meshes, `LEVEL=0` probes the centre (auto, else stock). No mode saved: `mesh_every_print` and `apply_drift` as before. Every start prints one `Z before print: ...` line. No `MODE`: shows the mode. The factory `PRINT_START` ignores it | 1.14 |
+| `KILN_Z_MODE` | `[MODE=mesh\|auto\|stock]` | What `PRINT_START` (macros/ `print_start.cfg`) does about Z before each print, saved as `kiln_z_mode` (issue #111): `mesh` (the default) a new mesh of the print area (`adaptive_mesh: 0`: the whole bed); `auto` tare and probe the bed centre, its drift from the centre saved with the full mesh added to the saved Z offset for that print when at most `_CHECK_Z_APPLY`'s `auto_max` (0.30 mm) either way, else (or no saved centre or `default` mesh) a mesh of the print area for that print; `stock` the stock centre check (drift shown, not applied). A file's `LEVEL=1` meshes, `LEVEL=0` probes the centre (auto, else stock). No mode saved: `mesh_every_print` and `apply_drift` as before. Every start prints one `Z before print: ...` line (and, since v1.2.1, one `Z offset for this print: ...` line after it). No `MODE`: shows the mode. The factory `PRINT_START` ignores it | 1.14 |
 | `M300` | `[S=Hz]` `[P=ms]` | A beep on the speaker | 1.4 |
 | `PLAY_MIDI` | `FILE=` | A MIDI file from the config folder's `midi/` or the image's sounds | 1.4 |
 | `PLAY_SOUND`, `SOUND_STOP` | `EVENT=` startup\|start\|complete\|error\|cancelled\|paused\|refill | An event's sound / stop | 1.4 |
@@ -526,7 +576,7 @@ they keep them. The other steps of the start stay internal.
 | `_KILN_START_DONE` | `RESET=1`, or `STEP=mesh\|line` | `RESET=1`: nothing of this start done yet (both marks -1); call it first in a start sequence and in an end sequence (`PRINT_END` and `CANCEL_PRINT` do). `STEP=mesh` after the start's bed mesh, `STEP=line` after its prime line (`_PRIME_LINE` notes it itself): while a print runs, a later `BED_MESH_CALIBRATE`, `LINE_PURGE` or `VORON_PURGE` in the same print is skipped with a console line (1.7, issue #73). Outside a print `STEP=` notes nothing. Variables (read only): `mesh`, `line`, the print time of that step, -1 not in this print | 1.13 |
 | `_SET_GCODE_OFFSET` | Klipper's `SET_GCODE_OFFSET` parameters (`Z=`, `Z_ADJUST=`, `MOVE=`, ...) | Klipper's own `SET_GCODE_OFFSET`, under the name Kiln's `SET_GCODE_OFFSET` renames it to: sets the offset without saving it as `zoffset`. For a temporary offset, `Z=0` at the start of a start sequence; the print's offset then comes from `_APPLY_Z_OFFSET` or `_CHECK_Z_APPLY` | 1.13 |
 | `_CHECK_Z_APPLY` | 1.14: `[MODE=auto\|stock\|drift]` (none: `drift` with `apply_drift: 1`, else `stock`; pass `printer['gcode_macro KILN_Z_MODE'].mode` when it is `auto` or `stock` to follow the owner's setting), `[FILE=1]` (the line says the file's `LEVEL=0` chose it); without them, as in 1.13. Variables: `drift` (mm it added to the offset; set it to 0 at the start of a start sequence, `SET_GCODE_VARIABLE MACRO=_CHECK_Z_APPLY VARIABLE=drift VALUE=0`, before any `SET_GCODE_OFFSET`); `apply_drift`, `max_rise`, 1.14: `auto_max` (read only, the owner's `local.cfg` settings) | The centre Z check's end, after a `WEIGHT_TARE` and `PROBE` at the bed centre (X107.5 Y107.5): compares the centre with the one saved with the full mesh (`ad5x_center_z`). `stock`/`drift`: loads the saved `default` mesh, sets the saved Z offset (`_APPLY_Z_OFFSET`; plus the drift in `drift` mode between -0.5 and 2.0 mm); stops the start when no centre is saved, or the centre is more than `max_rise` (0.5 mm) above it with the drift not applied. `auto`: within `auto_max` (0.3 mm) either way the `default` mesh and the saved offset plus the drift; further off, or no saved centre or `default` mesh, `BED_MESH_CALIBRATE ADAPTIVE=1`, `_KILN_START_DONE STEP=mesh` and the saved offset instead (no error). Then `G1 Z5 F800`. One `Z before print: ...` console line. `drift` holds what it added, so a later `SET_GCODE_OFFSET` saves the offset without it | 1.13 |
-| `_APPLY_Z_OFFSET` | `[DRIFT=<mm>]` (added, not saved; 0) | Sets the print Z offset (`MOVE=1`): the saved `zoffset.z`, else unit.cfg's `z_offset`, on top of whichever mesh is loaded. Call it after a new mesh. A saved offset outside `SET_GCODE_OFFSET`'s `min_z`..`max_z` is an error (the start stops) | 1.13 |
+| `_APPLY_Z_OFFSET` | `[DRIFT=<mm>]` (added, not saved; 0) | Sets the print Z offset (`MOVE=1`): the saved `zoffset.z`, else unit.cfg's `z_offset`, on top of whichever mesh is loaded. Call it after a new mesh. A saved offset outside `SET_GCODE_OFFSET`'s `min_z`..`max_z` is an error (the start stops). Since v1.2.1 it prints one console line, `Z offset for this print: <z> mm (saved <z>)`, with ` + centre <drift>` when `DRIFT=` is not 0 (`unit.cfg z_offset <z>` instead of `saved <z>` when none is saved): call it once per print start | 1.13 |
 | `_PRINT_START_TOOL` | `CHANNEL=<slot 1-4>`; `[FLUSH=<mm>]` | The start's first-colour load: `IFS_SWAP CHANNEL=`, which as the print's first swap purges in full at the box, or only primes when the slicer purges (nopoop modes 0 and 2). `FLUSH=` is passed on to `IFS_SWAP` (mm per purge round, 0 or more; absent or empty: the swap's own, as before 1.13; text stops the start before the swap). The owner may replace it in `local.cfg`: call it rather than `IFS_SWAP`, so that version runs (it gets `FLUSH=` too and may ignore it) | 1.13 |
 
 `PRINT_START`'s settings (`[gcode_macro PRINT_START]`, set in
@@ -683,6 +733,7 @@ step.
 | `printer.ad5x_zestimate` | Empty until the first `Z_OFFSET_ESTIMATE`, then: `estimate` (mm, the print Z offset it suggests), `press_in` (mm, first contact relative to where the probe fires), `stiffness` (g/mm), `r2` (fit quality, below 0.95 poor), `points`, `trigger_force` (g, null), `saved` (the saved Z offset then, null), `drift` (g), `first_touch` (mm above the trigger, null) | 1.5 |
 | `printer.ad5x_log` | `mode` (`short`/`extended`), `until` (Unix time back to short, null) | 1.5\* |
 | `printer.ad5x_mlock` | `locked` (Klipper's memory is locked in RAM), `flags` (`current,future,onfault`), `limit` (bytes, null: unlimited), `error` (why not, null; `off (...)` with `/data/ad5x/klipper-mlock.disable`) | 1.8 |
+| `printer.ad5x_envelope` | `enabled` (moves sent by hand are limited now), `x_min`, `x_max`, `y_min`, `y_max` (the safe area, mm: `[ad5x_envelope]` intersected with the config range), `z_floor` (mm, toolhead Z: a hand move may not go down below it), `z_floor_source` (`saved_center` the bed centre saved with the default mesh, `bed_mesh` the default mesh's points, `probe` the last `PROBE` since Klipper started, `position_min` nothing known yet), `machine_minimum`, `machine_maximum` (`[x, y, z]`, the config limits); the area fields are null when the module could not start | 1.18 |
 | `printer.ad5x_plugins` | `api_version`, `enabled`, `available` (per plugin: `source`, `description`, `version`, `author`, `url`, `requires_os`, `compatible`; 1.5: `owns_ifs`; 1.6: `root` (it has root scripts), `root_installed` (its `install.sh` ran); 1.11: `community` (not Kiln OS's own: a community catalog plugin, or installed by hand), `pinned` (installed pinned from the catalog); 1.17: `update` (pinned and the catalog names another commit: `UPDATE_PLUGIN` moves it), `commit` (the checked-out commit of a git install, "" otherwise)), `warnings`; 1.4: `catalog` (per plugin: `title`, `description`, `url`, `requires_os`, `compatible`, `installed`; 1.11: `author`, `commit` ("" when not pinned), `community`), `job` (`name`, `action`, `state` idle/running/done/failed, `message`; 1.6: `action` `root install`/`root update`/`root uninstall` for the root scripts); 1.5: `ifs_owner` (the plugin driving the IFS at this start, "" Kiln's `[ifs]`); 1.13: `host` (the Klipper host of this start, `klippy` or `kiln-host`, docs/kiln-host.md) and `host_reason` ("" normally; with the kiln-host switch on but Python klippy running, why: the plugin and its reason, or why kiln-host stopped); 1.17: `catalog_info` (`source`: `image` (the OS's catalog) or `download` (a newer one `UPDATE_PLUGIN_CATALOG` fetched), its `os_line` and `serial`, the `url` it is fetched from) | 1.0 |
 | `printer['gcode_macro _AD5X_UNIT']` | `z_offset`, `cut_x_offset`, `cut_y_offset`, `x_offset`, `y_offset` (purge box at X 52.5 + `x_offset`, Y 229 + `y_offset`; cut at X `cut_x_offset` - 2.5, Y `cut_y_offset` - 7.5) | 1.0 |
 | `printer['gcode_macro _PURGE_BOX_POS']` | `x`, `y` (the purge box spot, with the saved `TRASH_OFFSET`), `dx`, `dy` (its offset from X 52.5 / Y 229: `TRASH_OFFSET`, else unit.cfg's `x_offset`/`y_offset`); what every Kiln box move uses | 1.5\* |
@@ -703,7 +754,9 @@ Save variables (`printer.save_variables.variables`, 1.0): `ifs_loaded`,
 1.14: `kiln_z_mode` (`'mesh'`, `'auto'` or `'stock'`, absent when none is
 saved; change it with `KILN_Z_MODE`, not `SAVE_VARIABLE`, so its status
 follows). Read them; write only your own (prefixed) variables, except
-`use_trash_on_print`.
+`use_trash_on_print`. Don't change `[save_variables]` `filename`: one
+file holds Kiln's values and every plugin's, and another file takes Kiln's
+saved values with it (Klipper start warns about it since v1.2.1).
 
 ## Python extras
 

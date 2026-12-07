@@ -27,7 +27,7 @@ exists and does what is described below.
 | `START_PRINT SKIP_LEVELING= MESH= INTERNAL= EXTERNAL=` | | accepted, not needed | zmod-compat |
 | `START_PRINT MESH_TEST= PRINT_LEVELING=` | | not `START_PRINT` parameters on zMod either (its `START_PRINT` doesn't read them): a line each, the saved `KILN_Z_MODE` runs, nothing saved | zmod-compat |
 | `START_PRINT Z_OFFSET=` | | ignored, saved Z offset used (zMod with `load_zoffset: 1`, the developer's setting) | zmod-compat |
-| `END_PRINT` | 140 | `PRINT_END`; `unload_filament: 1` unloads the IFS lane first (zMod `remove_filament`) | zmod-compat |
+| `END_PRINT` | 140 | `PRINT_END`; `unload_filament: 1` unloads the IFS lane first (zMod `remove_filament`), with the bed already off (zMod keeps it on until its end); a failed unload stops `END_PRINT` before `PRINT_END`, and a guard then switches the heaters and the part fan off ("END_PRINT: the IFS unload failed" in the console; the head stays where it is) | zmod-compat |
 | `T0`-`T3` | 5,665 | `IFS_SWAP` through the tool map (`ifs.cfg`); purge decided by the mode below | core / nopoop |
 | `SAVE_VARIABLE VARIABLE=use_trash_on_print VALUE=0|2` | 50 | purge mode for the print's tool changes | nopoop |
 | `SAVE_ZMOD_DATA USE_TRASH_ON_PRINT=0|1|2` | | the same save variable (zMod's documented way); another value is refused, not saved. `REMOVE_FILAMENT`, `DISABLE_PRIMING`, `USE_KAMP`: not saved, a line names the `local.cfg` setting here (table below). `ZCONTROL_Z`: not saved, a line ("Nozzle control" below). Other keys: one line, ignored | zmod-compat |
@@ -283,7 +283,7 @@ Differences from zMod:
 | plugins recommend, nopoop, quickswap | `recommend`, `nopoop` plugins (migration enables them); QuickSwap: `IFS_TUNE` |
 | `use_trash_on_print = 0` (global) | set by each Nopoop file; Home files leave the last value |
 | `clear = 'LINE_PURGE'`, `disable_priming = 0` | `START_PRINT` `variable_line_purge: 1`; the line itself: `macros/prime_line.cfg` (`_PRIME_LINE`) |
-| `remove_filament = 1` | `END_PRINT` `variable_unload_filament` (0 by default; set 1 in `local.cfg` to unload at the end) |
+| `remove_filament = 1` | `END_PRINT` `variable_unload_filament` (0 by default; set 1 in `local.cfg` to unload at the end; the bed goes off before the unload, and a failed unload still ends with the heaters and part fan off) |
 | `load_zoffset = 1` | always: the saved Z offset (`zoffset`) |
 | `use_kamp = 1`, `print_leveling = 1` | the default: `PRINT_START` meshes the print area every print (`KILN_Z_MODE` mesh, `variable_adaptive_mesh: 1` in `macros/print_start.cfg`; `KILN_Z_MODE MODE=stock` for the stock Z check, `MODE=auto` for zMod's AutoZOffset); no KAMP include needed ("KAMP" below) |
 | `auto_assign_colors` | the same save variable (`SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=`; "Tool map at the print start" above) |
@@ -361,7 +361,8 @@ With upstream KAMP's `BED_MESH_CALIBRATE` in place, don't turn Kiln's mesh
 off (`KILN_Z_MODE MODE=stock`, or `mesh_every_print: 0` with no mode
 saved): the stock Z check then needs a saved bed centre, which only Kiln's
 full mesh writes, so without one each print stops at the start with "no
-saved centre Z" (mode auto meshes the print area instead each time).
+bed centre is saved with the default bed mesh" (mode auto meshes the print
+area instead each time).
 Remove the KAMP include instead.
 
 `docs/print-start.md`, "One mesh and one prime line per print", has the

@@ -1035,10 +1035,11 @@ a `[update_manager mainsail]` of your own in `moonraker.conf` (or a
 plugin's) is used instead. Since v1.0.1.
 
 Mainsail (v2.19.0) lists only entries of the types it knows (`git_repo`,
-`zip`, `web`, `python`, `executable`): the `Kiln OS`, `klipper` and
-`moonraker` entries below (`kiln_os`, `kiln_app`) don't show in its
-update panel. Update Kiln OS from the touch screen or Fluidd then, or
-with the endpoints below.
+`zip`, `web`, `python`, `executable`): the `Kiln OS`, `klipper`,
+`moonraker` and catalog plugin entries below (`kiln_os`, `kiln_app`,
+`kiln_plugin`) don't show in its update panel. Update Kiln OS and the
+plugins from the touch screen or Fluidd then, or with the endpoints
+below.
 
 ### "Kiln OS"
 
@@ -1121,6 +1122,10 @@ another plugin job running) is the error.
 | `version` | The installed commit, short (`4e78dd4`); `?` when unknown |
 | `remote_version` | The commit the plugin list names, short; the same as `version` when there is nothing to update |
 | `has_update` | Whether Upgrade moves it |
+| `current_hash` | The installed commit (40 hex); "" when unknown. Since v1.2.2 |
+| `remote_hash` | The plugin list's commit when Upgrade moves it, else the same as `current_hash`. Since v1.2.2 |
+| `commits_behind_count` | 1 when Upgrade moves it, else 0 (Fluidd's Update button reads it and the hashes). Since v1.2.2 |
+| `commits_behind` | One entry in the git entries' shape when Upgrade moves it, else empty: `sha` (the list's commit), `subject` (`Plugin list 2026120505: Kiln Fire 1a2b3c4`), `author` (the community plugin's author, else `Kiln OS plugin list`), `date` (the serial's day, Unix time as a string), `message` "", `tag` null. Since v1.2.2 |
 | `title` | The plugin list's title (`Kiln Fire`) |
 | `pinned` | false for one of Kiln's plugins installed before it was pinned (Upgrade pins it) |
 | `remote_url` | Its repository |
@@ -1374,6 +1379,7 @@ Plugins. Since v0.0.1.
 | Object | Fields | Since |
 |---|---|---|
 | `ad5x_config` | `notices` (list of strings: macro files an update replaced), `backups` (list of strings: `macros/*.bak-*` files) | v0.0.1 |
+| `ad5x_envelope` | `enabled` (bool: jogs and console moves are limited now), `x_min`, `x_max`, `y_min`, `y_max` (numbers, mm: the safe area), `z_floor` (number, toolhead Z a hand move may not go below), `z_floor_source` (`saved_center`, `bed_mesh`, `probe` or `position_min`), `machine_minimum`, `machine_maximum` (`[x, y, z]`, the config limits); null area fields when the module could not start. From the same release `toolhead.axis_minimum`/`axis_maximum` report the safe area (Z maximum unchanged; `docs/plugin-api.md`, "Manual moves: the safe area") | v1.2.2 |
 | `ad5x_log` | `mode` (`short` or `extended`), `until` (Unix time the extended mode ends, or null) | v0.0.53 |
 | `ad5x_nozzle` | `size` (number, running nozzle mm), `saved` (number or null, `nozzle.cfg`), `local` (bool, `local.cfg` sets it), `sizes` (list of allowed sizes) | v0.0.10 |
 | `ad5x_resume` | `available` (bool: a print a power cut ended can continue), `file` (string), `z` (number, mm), `time` (number, Unix time) | v0.0.5 |
@@ -1415,6 +1421,7 @@ are not API and may change in any release. Commands from plugins
 | `BED_LEVEL_SCREWS_TUNE`, `SCREWS_TILT_CALCULATE` | `BED_TEMP=` `EXTRUDER_TEMP=` `DIRECTION=CW\|CCW` / upstream's | Bed screw levelling (zMod's name): heat, home, probe at each screw, show the turns; `SCREWS_TILT_CALCULATE` alone tares over the first screw, makes one uncounted touch there, and doesn't heat (issue #69) | (v1.0.0) |
 | `WEIGHT_TARE`, `LOAD_CELL_TARE` | | Zero the bed strain gauges | v0.0.1 |
 | `Z_OFFSET_ESTIMATE` | `[X= Y=] [SAVE=1]` | Z offset from the load cells (`printer.ad5x_zestimate`) | v0.0.17 |
+| `SAFE_AREA` | `[ENABLE=0\|1]` | Show the safe area for moves sent by hand (a G0-G3 or `TESTZ` line sent by itself through this endpoint must stay in X 0-220, Y 0-220 and above the Z floor, else "Move out of range (safe area ...; SAFE_AREA)"); `ENABLE=0` off until Klipper restarts, `ENABLE=1` on (Discord report #6) | v1.2.2 |
 | `SET_NOZZLE_SIZE` | `SIZE=` `[RESTART=0]` | Nozzle size; Klipper restarts | v0.0.10 |
 | `GET_FILAMENT_VALUE`, `GET_CUT_VALUE` | | Raw toolhead/cutter sensor values (stock names) | v0.0.1 |
 

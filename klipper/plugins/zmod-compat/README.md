@@ -6,7 +6,7 @@ macro names and parameters, mapped onto this system's own macros:
 | zMod | Here |
 |---|---|
 | `START_PRINT EXTRUDER_TEMP= BED_TEMP=` (`FORCE_LEVELING`, `FORCE_KAMP`, `TOOL=`) | `PRINT_START` (which draws the prime line; Z as `KILN_Z_MODE` says, `MESH_TEST=` / `PRINT_LEVELING=` here only get a line, as zMod's `START_PRINT` ignores them); `LINE_PURGE` after it only when that line is off (`variable_prime_line: 0`); a missing temperature: the one the file already set, else 245 / 80; one that is not a number (an unexpanded placeholder), a nozzle outside 170-350 C or a bed above 130 C stops the start with an error (bed 0 = off is accepted) |
-| `END_PRINT` | `PRINT_END` (optional IFS unload first) |
+| `END_PRINT` | `PRINT_END` (optional IFS unload first, `unload_filament: 1`: the bed goes off before it; a failed unload still switches the heaters and part fan off) |
 | `SAVE_ZMOD_DATA USE_TRASH_ON_PRINT=0|1|2` | the purge mode (`use_trash_on_print`, read by the `nopoop` plugin); other zMod settings: a line says where they are here, nothing saved |
 | `SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=0|1` | the tool map at `START_PRINT` (saved as `auto_assign_colors`): 1 or not set (default) matches the file's tools to the loaded slots for the print, as zMod; 0 keeps the printer's map mode and tool map (fixed, or `IFS_MAP_TOOL` / the screen's choice) |
 | `SAVE_ZMOD_DATA MESH_TEST=0-4`, `PRINT_LEVELING=0|1` | Z before each print, `KILN_Z_MODE`: `MESH_TEST` 3, 4 `auto` (further off than 0.30 mm it meshes the print area, zMod's 3 stops), 0, 1, 2 `stock` (the stock centre check, not zMod's min/max test; 0 has no counterpart without a probe); `PRINT_LEVELING=1` `mesh`, `=0` `stock` from mode mesh. A line says how it differs; another value is refused, nothing saved |

@@ -11,6 +11,148 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.2.2-rc1 (2026-12-07)
+
+- **The nozzle brush no longer gets slow after some prints** (Discord
+  report). A print cancelled on its first layer, or a speed set on the
+  screen, left Klipper's speed and acceleration low until a restart. The
+  print start, the end and a cancel now put speed and flow back to 100%
+  and the acceleration back to the printer's own (`_KILN_MOTION_RESET`);
+  the brush and the box wipe always run at full speed. A speed, flow or
+  `SET_VELOCITY_LIMIT` placed before `PRINT_START` in a slicer's start
+  G-code no longer lasts into the print: put it after `PRINT_START`.
+- **More brushing for oozy filaments** (Discord idea). `_NOZZLE_BRUSH` can
+  brush several times, for all filaments or per filament type (for
+  example `variable_material_passes: {'PETG': 2}` in local.cfg), and
+  `PASSES=` sets it for one call. One pass, as before, by default.
+- **A cancel at the purge box no longer hits the waste chute lever**
+  (Discord report #7). Cancelling during the print start, with the head in
+  the purge box, sent it diagonally to the park spot, sideways through the
+  box and into the lever. It now leaves the box straight along Y first, as
+  `KILN_PARK` does.
+- **The bed lowers at 20 mm/s at the end of a print** (Discord idea #8),
+  the speed Z homing uses, instead of 10 mm/s.
+- **Jogs and console moves stay in a safe area** (Discord report #6).
+  Moving the head by hand (the touch screen's jog pad, Fluidd, Mainsail, a
+  `G1` typed in the console) could run it into the frame or drive the bed
+  into the nozzle, because the jog used the printer's full range. Such
+  moves now stay within X 0-220 and Y 0-220, and the bed can't be raised
+  past just below where the probe last touched it. The screen's jog stops
+  at the edge; a move past it gets "Move out of range (safe area ...)".
+  Moves the printer makes itself (print files, the cutter, the purge box,
+  homing, probing, the setup wizard) are unchanged. `SAFE_AREA` shows the
+  area, and `SAFE_AREA ENABLE=0` turns it off until the next restart. For
+  plugin and macro authors: Klipper's `toolhead.axis_minimum/maximum` now
+  report this area (plugin API 1.18).
+- **kiln-host (test feature): the same safe area.** With kiln-host
+  switched on, jogs and console moves stay in the same safe area, with the
+  same messages and `SAFE_AREA` command, and plugin API 1.18. kiln-host
+  also gives v1.2.1's warning when `[save_variables]` points at another
+  file. kiln-host and kiln-agent from kiln-host 2a0d53e4 (bleeding-edge
+  e9eb7b70).
+- **Plugin updates now show an Update button in Fluidd.** Fluidd listed
+  each catalog plugin but never offered Update, because it looks at commits
+  behind rather than the "has update" flag. An update now shows as one
+  commit behind ("Plugin list <serial>: <plugin> <commit>"), and Update runs
+  `UPDATE_PLUGIN` as before. Mainsail 2.19 doesn't list Kiln's update
+  entries, so update plugins from the touch screen or Fluidd there. Two more
+  fixes: a plugin list check that starts while another one runs now waits
+  for its result instead of showing "Busy: check catalog", and a
+  just-published list that GitHub serves with its old signature for a few
+  minutes is fetched once more 10 s later instead of being refused.
+- **`UNLOAD_FILAMENT` finds an unknown slot instead of retracting into the
+  tube** (Discord report). When Kiln has no slot recorded but the toolhead
+  sensor sees filament, it cuts, finds the slot and unloads it
+  (`IFS_FIND_HEAD_SLOT HOME=1`). Before, it retracted 50 mm and left the
+  strand in the tube above the sensor. `UNLOAD_FILAMENT SLOT=n` names the
+  slot, also during a pause. During a print or a pause with the slot
+  unknown it stops with a message asking for `SLOT=`. The 50 mm retract
+  stays for printers without Kiln's IFS and for an empty toolhead sensor.
+- **`CLEAR_NOZZLE` never raises the bed** (Discord report). It lifts to
+  Z 5 only when the nozzle is closer to the bed than that, before moving to
+  the purge box. After homing, or with the bed already lower, Z doesn't
+  move. Before, it always went to Z 5, bringing the bed up from the bottom.
+
+## v1.2.1 (2026-12-06)
+
+- **Fluidd 1.38.1** (from 1.38.0): Fluidd's sandboxed code now runs in
+  an isolated frame (a security fix), Klipper can be restarted from Fluidd
+  when it isn't ready, and the G-code preview can colour by temperature.
+- **Moonraker v0.11.0-11** (from v0.11.0-4): Spoolman tracks the filament
+  position correctly, PrusaSlicer files show the right object height and
+  filament weights, and file metadata values are checked before use.
+  Kiln's 13 Moonraker patches apply unchanged.
+
+- **A print ending near the top of the Z travel could leave the heaters
+  on.** With a positive Z offset (or a bed mesh that is higher there), a
+  print that ended at Z 210 or higher asked the end park for a move past
+  the bottom switch. Klipper refused it ("Move out of range") and
+  `PRINT_END` stopped before it switched the nozzle and bed heaters off. The park now counts the Z offset and the bed mesh, never
+  moves the bed up, and `PRINT_END` switches the heaters and the part fan
+  off before it parks. A cancel was not affected.
+- **zMod's `END_PRINT` with the IFS unload could leave the nozzle hot**
+  (zmod-compat 1.4.1). With `unload_filament: 1` the lane is unloaded
+  before `PRINT_END`, and an unload that failed stopped `END_PRINT` there,
+  so `PRINT_END` never switched the heaters off. In a print file Klipper's
+  error handler still turned the heaters off, but not the part fan, and
+  `END_PRINT` sent from the console or a macro left the nozzle and bed
+  hot. The bed now goes off before the unload (only the nozzle needs heat
+  for it), and a failed unload switches the heaters and the part fan off
+  with the console line "END_PRINT: the IFS unload failed, PRINT_END did
+  not run". The head stays where the unload stopped.
+- **A warning when Kiln's saved settings are read from another file**
+  (Discord report). Kiln keeps its saved values (Z offset, the bed centre
+  the auto and stock Z checks compare with, Z mode, IFS state and more) in
+  `variables.cfg`. A config that points `[save_variables]` at another file,
+  such as Happy Hare's `mmu_vars.cfg`, moves all of them there, and Kiln
+  then seems to forget them: auto said there was no full bed mesh although
+  there was one. Klipper start now warns about it (Fluidd's and Mainsail's
+  Klipper warnings and the console), names the file and the config that set
+  it, and says what to do: run a full `BED_MESH_CALIBRATE` once and check
+  the Z offset and `KILN_Z_MODE`, or point `[save_variables]` back to
+  `variables.cfg`. Klipper still starts.
+- **Clearer message when no bed centre is saved** (Discord report). When
+  the default bed mesh exists but no bed centre was saved with it, `auto`
+  now says exactly that ("no bed centre is saved with the default bed mesh,
+  meshing the print area instead. A full BED_MESH_CALIBRATE (the whole bed)
+  saves one") instead of "no full bed mesh yet". Without a default mesh it
+  says no full bed mesh is saved yet. `stock`'s error says the same.
+- **Every print start says which Z offset it uses** (Discord report). After
+  the "Z before print:" line, one console line gives the offset: "Z offset
+  for this print: 0.120 mm (saved 0.100 + centre +0.020)", or "(saved
+  0.100)" when no centre drift is added. In every Z mode and in the factory
+  print start.
+
+## v1.2.0 (2026-12-05)
+
+The v1.2 line, tested as v1.2.0-rc1 to rc9. Coming from v1.1.x, the main
+changes:
+
+- **Plugin updates without a Kiln OS update.** The plugin list is signed and
+  fetched from GitHub: Check for updates on the touch screen, Fluidd or
+  Mainsail shows new plugin versions and installs them in seconds. Kiln's own
+  plugins follow tested versions too.
+- **New plugins in the catalog:** Sequences (edit your print start as
+  blocks), Kiln Fire (slice and print from your phone, 3MF too), Kiln Edge
+  (filament tuning), Power relay (a mains relay on J19), Aux part fan, and the
+  community plugin Obico.
+- **One setting for Z before each print** (`KILN_Z_MODE`: mesh, auto or
+  stock), a faster print start, and during a print only baby-steps are saved
+  as your Z offset.
+- **zMod-profile prints can keep your own slot order** (zmod-compat 1.4.0).
+- **Touch screen:** HelixScreen 1.2.0-alpha.5, Kiln OS updates from the
+  screen, and the screen's Z offset calibration and Z arrows fixed.
+- **Power:** a power-off from the screen, Fluidd or Mainsail goes ahead, and a
+  power relay stays on through a Kiln OS update.
+- **Less CPU at idle**, and faster file reading in Moonraker.
+- **Test feature, off by default: kiln-host**, Klipper's host rewritten in
+  Rust (`KILN_HOST_ON`, `KILN_HOST_OFF`). Python Klipper stays the default.
+- **For plugin authors:** plugin API 1.13 to 1.17 (own print start, early
+  root hooks, pins held in the recovery OS, plugin list updates), see
+  `docs/plugin-api.md`.
+
+The test builds' own sections below have every change in detail.
+
 ## v1.2.0-rc9 (2026-12-05)
 
 - **Plugin updates no longer wait for a Kiln OS update.** The printer

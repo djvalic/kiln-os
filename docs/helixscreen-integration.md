@@ -468,6 +468,28 @@ nozzle into the bed at the next print (PR #107 by jolting). So:
   mm, without the drift), whatever sends it: such an accept fails with
   "Failed to set Z-offset" and nothing is saved. `_APPLY_Z_OFFSET` stops a
   print start whose saved offset is outside (one saved before the range).
+- The jog itself stays above the Z floor of `[ad5x_envelope]` (v1.2.2,
+  below): the lowest Z where the probe fired minus 0.5 mm. That still
+  lets the nozzle press about 0.75 mm past first contact where the bed is
+  lowest (more where it is higher, by the mesh's range), so it stops a
+  runaway jog, not a firm press. A paper test never comes near it.
+
+**Jog limits (v1.2.2, Discord report #6).** The jog pad clamps each step
+to `toolhead.axis_minimum`/`axis_maximum` (`H
+src/printer/printer_motion_state.cpp:105-125`, `H
+include/jog_coalescer.h:148-167`). Those were the config limits (X/Y -20,
+X 225, Y 232, Z -10), so a jog ran the head into the frame and the bed
+into the nozzle. `klipper/extras/ad5x_envelope.py` makes them report the
+safe area (X 0-220, Y 0-220, Z from `printer.ad5x_envelope.z_floor`; the
+Z maximum stays 220), and Klipper refuses a G0-G3 or `TESTZ` line sent by
+itself through `printer.gcode.script` that leaves it ("Move out of range
+(safe area ...; SAFE_AREA)"). The pad stops 0.02 mm inside and says "X
+is at its limit"; from the purge box it can still jog back in. With a
+bed mesh loaded the pad's Z clamp is in G-code Z, without the mesh, so a
+step it sends may be refused instead of clamped (still safe). Macros,
+print files, homing and probing are not limited. `SAFE_AREA ENABLE=0`
+turns it off until Klipper restarts (docs/plugin-api.md, "Manual moves:
+the safe area").
 
 Before this (kept for the record): no provider matched, every offset
 HelixScreen set was live only and lost at the next print while the UI

@@ -109,7 +109,34 @@ and zMod's `SAVE_ZMOD_DATA MESH_TEST=` / `PRINT_LEVELING=` set the mode
     Z before print: mesh of the print area
     Z before print: auto, centre +0.042 mm applied
     Z before print: auto, centre +0.410 mm is more than 0.30 mm off the saved mesh, meshing the print area instead
+    Z before print: auto, no bed centre is saved with the default bed mesh, meshing the print area instead. A full BED_MESH_CALIBRATE (the whole bed) saves one
     Z before print: stock (LEVEL=0 from the file), centre +0.100 mm, not applied (as stock)
+
+and, after it, the Z offset the print uses: the saved one, plus the
+centre drift when one is added (`_APPLY_Z_OFFSET`; also in the factory
+start):
+
+    Z offset for this print: 0.100 mm (saved 0.100)
+    Z offset for this print: 0.142 mm (saved 0.100 + centre +0.042)
+
+"No bed centre is saved with the default bed mesh" means a default mesh
+exists but no centre was saved with it: a mesh made by another
+`BED_MESH_CALIBRATE` (KAMP's), or `[save_variables]` pointed at another
+file than `variables.cfg` (an add-on's, such as Happy Hare's
+`mmu_vars.cfg`: Klipper start warns then, below). Without a default
+mesh the line says no full bed mesh is saved yet. Mode `stock` stops
+the start with the same two cases worded as errors.
+
+Kiln's saved values (the Z offset, this bed centre, the Z mode, the IFS
+state and the rest) live in the `[save_variables]` file, Kiln's
+`variables.cfg` (`ifs.cfg`). A config that sets another `filename:`
+there moves all of them to that file: at each Klipper start
+`ad5x_config.py` warns (Fluidd's and Mainsail's Klipper warnings and the
+console), names the file and the config that set it, and says what to
+do: a full `BED_MESH_CALIBRATE` once and a check of the Z offset and
+`KILN_Z_MODE`, or the filename set back (or the section removed).
+`/home/klipper/printer_data` and `/data/ad5x/printer_data` are the same
+folder (a link), so either name of `variables.cfg` is Kiln's.
 
 With no mode saved, the settings from before still count:
 `mesh_every_print` (`PRINT_START`, 1 = `mesh`, 0 = `stock`) and

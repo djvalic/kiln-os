@@ -147,6 +147,7 @@
 
 from __future__ import annotations
 import asyncio
+import datetime
 import hashlib
 import json
 import logging
@@ -1428,15 +1429,33 @@ class AppUpdates:
 # lines (an Update tapped on the touch screen).
 PLUGIN_TYPE = "kiln_plugin"
 PLUGIN_CHECK_MIN_AGE = 60.
-PLUGIN_CHECK_TIMEOUT = 90.
+# the check fetches twice (two GETs of up to 30 s each) when the list's
+# signature doesn't match at first (ad5x_plugins.fetch_catalog)
+PLUGIN_CHECK_TIMEOUT = 180.
 PLUGIN_UPDATE_TIMEOUT = 1200.
 PLUGIN_POLL = 1.
 # "// check catalog: ...", "// update webslicer: ...", "// root update x: "
 PLUGIN_JOB_LINE = re.compile(
     r"^(?://\s*)?(?:check catalog|(?:root )?(?:install|update|remove|"
     r"uninstall) [a-z0-9_-]+): ")
+# Klipper's refusal while a plugin list check runs (ad5x_plugins
+# _start_job)
+PLUGIN_CHECK_BUSY = "Busy: check catalog"
 # Entries that are never a plugin's
 RESERVED_ENTRIES = ("klipper", "moonraker", "system", KILN_OS) + WEBUIS
+
+
+def serial_date(serial: Any) -> int:
+    """The plugin list serial's day (YYYYMMDDNN, catalog_publish.py) as
+    Unix time at 00:00 UTC; 0 when it isn't one"""
+    text = str(serial)
+    if not re.fullmatch(r"\d{10}", text):
+        return 0
+    try:
+        day = datetime.datetime.strptime(text[:8], "%Y%m%d")
+    except ValueError:
+        return 0
+    return int(day.replace(tzinfo=datetime.timezone.utc).timestamp())
 
 
 def same_url(a: Any, b: Any) -> bool:
@@ -1473,6 +1492,7 @@ def plugin_rows(st: Any) -> Dict[str, Dict[str, Any]]:
         head = str(info.get("commit") or "")
         rows[name] = {
             "title": str(entry.get("title") or name),
+            "author": str(entry.get("author") or ""),
             "url": str(entry.get("url") or ""),
             "commit": head,
             "catalog_commit": want,
@@ -1640,11 +1660,16 @@ class PluginUpdates:
         if kapis is None:
             self.check_error = "Plugin list check: Klipper isn't connected"
             return
+        started = True
         try:
             await kapis.run_gcode("UPDATE_PLUGIN_CATALOG")
         except Exception as e:
-            self.check_error = f"Plugin list check: {e}"
-        else:
+            # a check already running (UPDATE_PLUGIN_CATALOG from a macro
+            # or the touch screen): its result is this one's
+            started = PLUGIN_CHECK_BUSY in str(e)
+            if not started:
+                self.check_error = f"Plugin list check: {e}"
+        if started:
             job = await self.wait_job("catalog", ("check",),
                                       PLUGIN_CHECK_TIMEOUT)
             if job is None:
@@ -1698,11 +1723,33 @@ class PluginDeploy(BaseDeploy):
         self.notify(f"{title}: {job.get('message', '')}", is_complete=True)
         return True
 
+    def commits_behind(self) -> List[Dict[str, Any]]:
+        """The update as one "commit" in the git entries' shape: Fluidd
+        offers Update by commits_behind_count and the hashes, not
+        has_update (Mainsail 2.19 doesn't list kiln_plugin entries)"""
+        row = self.row()
+        if not row.get("has_update"):
+            return []
+        info = self.owner.catalog_info
+        serial = info.get("serial", 0)
+        want = str(row.get("catalog_commit", ""))
+        title = row.get("title", self.name)
+        return [{
+            "sha": want,
+            "author": row.get("author") or "Kiln OS plugin list",
+            "date": str(serial_date(serial) or int(self.owner.last_check)),
+            "subject": f"Plugin list {serial}: {title} {want[:7]}",
+            "message": "",
+            "tag": None,
+        }]
+
     def get_update_status(self) -> Dict[str, Any]:
         row = self.row()
-        head = str(row.get("commit", ""))[:7] or "?"
+        commit = str(row.get("commit", ""))
+        head = commit[:7] or "?"
         want = str(row.get("catalog_commit", ""))[:7]
         has = bool(row.get("has_update"))
+        behind = self.commits_behind()
         return {
             "name": self.name,
             "configured_type": PLUGIN_TYPE,
@@ -1710,6 +1757,13 @@ class PluginDeploy(BaseDeploy):
             # the same as version when there is nothing to update to
             "remote_version": want if has else head,
             "has_update": has,
+            # what Fluidd reads for Update (commits_behind_count and the
+            # hashes); HelixScreen: commits_behind_count, the same answer
+            "current_hash": commit,
+            "remote_hash": str(row.get("catalog_commit", "")) if has
+            else commit,
+            "commits_behind_count": len(behind),
+            "commits_behind": behind,
             "full_version_string": head,
             "title": row.get("title", self.name),
             "pinned": bool(row.get("pinned")),

@@ -28,7 +28,10 @@
 # marks. Also at start: a warning (Fluidd's and Mainsail's
 # Klipper warnings, and the console) when another config replaced Kiln's
 # BED_MESH_CALIBRATE, or brings a LINE_PURGE while Kiln's prime line is
-# on, naming the file that set its gcode.
+# on, naming the file that set its gcode; and when [save_variables] reads
+# another file than Kiln's variables.cfg (Happy Hare's mmu_vars.cfg, for
+# example): Kiln's saved values (Z offset, bed centre, Z mode, IFS state,
+# ...) are read from and saved to that file then.
 #
 # Copyright (C) 2026  ad5x-open contributors
 #
@@ -39,6 +42,12 @@ import os
 import re
 
 CONFIG_DIR = "/home/klipper/printer_data/config"
+# Kiln's [save_variables] file (ifs.cfg), in the config directory
+VARIABLES_FILE = "variables.cfg"
+# The printer's data folder under its two names: /home/klipper/printer_data
+# is a link to it (rootfs-overlay), so a path may name either
+DATA_DIR = "/data/ad5x/printer_data"
+DATA_LINK = "/home/klipper/printer_data"
 NOTICE_FILE = "config-updates.txt"
 BACKUP_RE = re.compile(r"^(?P<name>.+\.cfg)\.bak-(?P<stamp>[0-9-]+)$")
 # Config file lines as Klipper's reader sees them (configparser)
@@ -66,17 +75,18 @@ def skipped_message(cmd, mesh_owner=None):
                 "This BED_MESH_CALIBRATE comes from %s: remove that include"
                 " (Kiln's PRINT_START meshes the print area itself) rather"
                 " than KILN_Z_MODE MODE=stock or MODE=auto, as with it no"
-                " full mesh saves the centre Z, so the centre check"
-                " compares against an old one, stops with \"no saved"
-                " centre Z\" or (auto) meshes every print. " % (mesh_owner,))
+                " full mesh saves the bed centre, so the centre check"
+                " compares against an old one, stops the start (no bed"
+                " centre saved) or (auto) meshes every print. "
+                % (mesh_owner,))
         else:
             msg += ("To have the slicer's mesh instead, run"
                     " KILN_Z_MODE MODE=stock (or MODE=auto) once, or remove"
                     " BED_MESH_CALIBRATE from the slicer's start G-code."
                     " With KAMP's Adaptive_Meshing.cfg included, remove that"
                     " include instead: with its BED_MESH_CALIBRATE no full"
-                    " mesh saves the centre Z, and the stock Z check stops"
-                    " with \"no saved centre Z\" (or uses an old one). ")
+                    " mesh saves the bed centre, and the stock Z check stops"
+                    " the start (no bed centre saved) or uses an old one. ")
         return msg + "BED_MESH_CALIBRATE FORCE=1 meshes anyway."
     return ("%s skipped: this print already has its purge line (PRINT_START's"
             " prime line, or a purge line run earlier in the print; Kiln OS,"
@@ -86,11 +96,11 @@ def skipped_message(cmd, mesh_owner=None):
             " %s FORCE=1 draws it anyway." % (cmd, cmd, cmd))
 
 
-def config_origins(path, section, visited=None):
+def config_origins(path, section, visited=None, option='gcode'):
     """The files, in the order Klipper reads them from path (includes
     followed as Klipper does: relative to the including file, patterns
-    sorted), whose [section] sets a gcode option. The last one is the
-    gcode Klipper uses."""
+    sorted), whose [section] sets option (gcode). The last one is the
+    value Klipper uses."""
     if visited is None:
         visited = set()
     path = os.path.abspath(path)
@@ -113,16 +123,50 @@ def config_origins(path, section, visited=None):
                 spec = os.path.join(os.path.dirname(path),
                                     header[8:].strip())
                 for name in sorted(glob.glob(spec)):
-                    found += config_origins(name, section, visited)
+                    found += config_origins(name, section, visited, option)
                 cur = None
             else:
                 cur = ' '.join(header.split()).lower()
             continue
         mo = OPTION_RE.match(line)
-        if cur == want and mo and mo.group('key').strip().lower() == 'gcode':
+        if cur == want and mo and mo.group('key').strip().lower() == option:
             found.append(path)
     visited.discard(path)
     return found
+
+
+def data_path(path):
+    """path as one name for comparing: user folder expanded, the links
+    resolved, and the printer's data folder named DATA_LINK either way."""
+    path = os.path.realpath(os.path.expanduser(path))
+    for name in (DATA_DIR, os.path.realpath(DATA_LINK)):
+        if path == name or path.startswith(name + os.sep):
+            return DATA_LINK + path[len(name):]
+    return path
+
+
+def save_variables_message(filename, kiln_file, where=None):
+    """The start warning for a [save_variables] filename that isn't
+    Kiln's variables.cfg (kiln_file); where: the config file that set it."""
+    return (
+        "[save_variables] reads and writes %s%s, not Kiln's %s. Kiln OS"
+        " keeps its saved values with [save_variables], so they are read"
+        " from that file now, and the ones in %s are not used: the Z offset"
+        " (zoffset), the bed centre saved with the full bed mesh that the"
+        " auto and stock Z checks before a print compare with"
+        " (ad5x_center_z), the Z mode (kiln_z_mode), the IFS state (loaded"
+        " slot, slot materials and tuning), the purge position"
+        " (trash_offset), the setup wizard's progress, and the sound, bed"
+        " soak, heater idle and log settings. Until they are saved again"
+        " there, the Z offset is the factory one from unit.cfg and the Z"
+        " mode is the default. To go on with that file: run a full"
+        " BED_MESH_CALIBRATE once (it saves the bed centre), then check"
+        " the Z offset and KILN_Z_MODE. Or set"
+        " [save_variables] filename back to %s, or remove that section"
+        " (one file can hold every add-on's values; copy the other file's"
+        " lines into it first to keep them)."
+        % (filename, (" (set in %s)" % (where,)) if where else "",
+           VARIABLES_FILE, VARIABLES_FILE, kiln_file))
 
 
 class AD5XConfig:
@@ -188,7 +232,11 @@ class AD5XConfig:
             warnings = self.override_warnings()
         except Exception:
             logging.exception("ad5x_config: config override check")
-            return
+            warnings = []
+        try:
+            warnings += self.save_variables_warnings()
+        except Exception:
+            logging.exception("ad5x_config: save_variables check")
         if not warnings:
             return
         pconfig = self.printer.lookup_object('configfile', None)
@@ -329,16 +377,30 @@ class AD5XConfig:
                 " variable_prime_line: 0 under [gcode_macro _PRIME_LINE] in"
                 " local.cfg." % (where, then))
         return out
-    def _origin(self, section, kamp_file):
-        """The file whose gcode Klipper uses for section, as the config
-        directory shows it; else a general description."""
+    def save_variables_warnings(self):
+        """A warning when [save_variables] reads another file than Kiln's
+        variables.cfg in the config directory (the same file under the
+        data folder's other name is Kiln's)."""
+        sv = self.printer.lookup_object('save_variables', None)
+        filename = getattr(sv, 'filename', None)
+        if not filename:
+            return []
+        kiln_file = os.path.join(self.config_dir, VARIABLES_FILE)
+        if data_path(filename) == data_path(kiln_file):
+            return []
+        where = self._origin('save_variables', None, 'filename')
+        return [save_variables_message(filename, kiln_file, where)]
+    def _origin(self, section, kamp_file, option='gcode'):
+        """The file whose option (gcode) Klipper uses for section, as the
+        config directory shows it; else a general description (kamp_file
+        None: None)."""
         try:
             main = self.printer.get_start_args().get('config_file')
         except Exception:
             main = None
-        files = config_origins(main, section) if main else []
+        files = config_origins(main, section, option=option) if main else []
         if not files:
-            return SOMEWHERE % (kamp_file,)
+            return SOMEWHERE % (kamp_file,) if kamp_file else None
         # Relative to the config directory (a link: /home/klipper/... is
         # /data/ad5x/... on the printer)
         path = os.path.realpath(files[-1])
