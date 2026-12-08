@@ -1,0 +1,278 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ad5xrecon <ad5xrecon@localhost>
+Date: Thu, 12 Nov 2026 15:15:00 -0500
+Subject: [PATCH] ams: the AD5X's English texts name its unit IFS; Russian
+ Auto-Refill reads Автозамена
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+English is the identity locale: the screen shows a source string as
+written, and no pack is loaded for it. Patch 0028's edits to
+ui_xml/translations/en.xml therefore never reached the screen, and the
+English screen still said "AMS is busy", "uses AMS slots" and so on.
+
+Where the AD5X IFS is the backend in use, these texts are now their own
+strings that say IFS: the busy refusal of a load, unload or device action
+("The IFS is busy", Kiln's wording for the IFS settings rows,
+AmsSubscriptionBackend), the warning for an expected IFS that is missing
+("IFS not detected", HardwareValidator), the two print start warnings for
+bypass and toolhead filament (PrintStartContext::ad5x_ifs_in_use) and
+the telemetry event line "IFS Active". Every other backend keeps
+upstream's AMS text. The keys are in every translations/*.yml, with the
+translation their AMS twins already had (patch 0030 worded those as IFS),
+so no language falls back to English. "The IFS is busy" was only in
+en.yml and ru.yml; the other languages now have it too, which also
+translates the Tune IFS and Pre-feed rows' reason there.
+
+"No AMS Detected" (an error without a message; the AD5X backend makes
+none) and the "AMS" key (no source uses it) cannot show on the AD5X and
+stay as they are.
+
+Russian: four Auto-Refill texts still read «автопополнение»; they now use
+«Автозамена», the word the AD5X's Auto-Refill switch (patch 0052),
+Settings > Filament Auto-Refill and the wizard's auto-refill rows use.
+
+Tests: the AD5X IFS busy refusal, both print start warnings and the
+missing-IFS warning say IFS, other backends still say AMS, and every
+catalog has the IFS keys, translated and without AMS.
+
+Upstream: not applicable (AD5X OS specific)
+
+Kiln per-printer split: 0066-ad5x-ifs-named-in-english-ru-auto-refill.patch's strings, in the shared string catalog (the code is in ad5x/0066-ad5x-ifs-named-in-english-ru-auto-refill.patch).
+
+---
+
+diff --git a/translations/de.yml b/translations/de.yml
+index afdd9ef2..4ee72cb3 100644
+--- a/translations/de.yml
++++ b/translations/de.yml
+@@ -6866,3 +6866,10 @@ translations:
+   RUNNING: "LÄUFT"
+   NOT AVAILABLE HERE: "HIER NICHT VERFÜGBAR"
+   The plugin didn't say why.: "Das Plugin hat keinen Grund genannt."
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'The IFS is busy': 'IFS ist beschäftigt'
++  'IFS not detected': 'Kein IFS erkannt'
++  'IFS Active: ': 'IFS aktiv: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'Bypass ist aktiv, aber dieser Druck verwendet IFS-Slots. Der Drucker verweigert möglicherweise das Laden eines Slots, solange Bypass-Filament im Werkzeugkopf ist. Entfernen Sie das Filament und deaktivieren Sie Bypass, bevor Sie drucken. Trotzdem starten?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'Im Werkzeugkopf befindet sich Filament, aber kein IFS-Slot meldet es als geladen. Der Drucker verweigert möglicherweise das Laden eines Slots, bis er geleert ist. Trotzdem starten?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'Im Werkzeugkopf befindet sich Filament, aber kein IFS-Slot meldet es als geladen. Ziehen Sie es vor dem Drucken manuell heraus. Trotzdem starten?'
+diff --git a/translations/en.yml b/translations/en.yml
+index d7f075b5..a5241ccf 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -6807,6 +6807,12 @@ translations:
+   NOT AVAILABLE HERE: "NOT AVAILABLE HERE"
+   The plugin didn't say why.: "The plugin didn't say why."
+   # Kiln OS (AD5X) strings from the Kiln HelixScreen patches
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'IFS not detected': 'IFS not detected'
++  'IFS Active: ': 'IFS Active: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?'
+   # Cancel during the print start (patch 0063)
+   'Cancel sent. The printer stops its start sequence at the next safe point.': 'Cancel sent. The printer stops its start sequence at the next safe point.'
+   # Moonraker's warnings on the screen (patch 0059)
+diff --git a/translations/es.yml b/translations/es.yml
+index 184e29b4..678b7721 100644
+--- a/translations/es.yml
++++ b/translations/es.yml
+@@ -6866,3 +6866,10 @@ translations:
+   RUNNING: "EN MARCHA"
+   NOT AVAILABLE HERE: "NO DISPONIBLE AQUÍ"
+   The plugin didn't say why.: "El plugin no indicó el motivo."
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'The IFS is busy': 'El IFS está ocupado'
++  'IFS not detected': 'No se detectó IFS'
++  'IFS Active: ': 'IFS activo: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'El bypass está activo, pero esta impresión usa ranuras IFS. La impresora puede negarse a cargar una ranura mientras haya filamento de bypass en el cabezal. Retire el filamento y desactive el bypass antes de imprimir. ¿Iniciar de todos modos?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'El cabezal tiene filamento, pero ninguna ranura del IFS informa que esté cargado. La impresora puede negarse a cargar una ranura hasta que se vacíe. ¿Iniciar de todos modos?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'El cabezal tiene filamento, pero ninguna ranura del IFS informa que esté cargado. Retírelo manualmente antes de imprimir. ¿Iniciar de todos modos?'
+diff --git a/translations/fr.yml b/translations/fr.yml
+index e2c6a2b9..21a76066 100644
+--- a/translations/fr.yml
++++ b/translations/fr.yml
+@@ -6878,3 +6878,10 @@ translations:
+   RUNNING: "ACTIF"
+   NOT AVAILABLE HERE: "NON DISPONIBLE ICI"
+   The plugin didn't say why.: "Le plugin n'a pas donné de raison."
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'The IFS is busy': 'L''IFS est occupé'
++  'IFS not detected': 'Aucun IFS détecté'
++  'IFS Active: ': 'IFS actif : '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'Le bypass est actif, mais cette impression utilise les slots de l''IFS. L''imprimante peut refuser de charger un slot tant que du filament bypass se trouve dans la tête d''outil. Retirez le filament et désactivez le bypass avant d''imprimer. Démarrer quand même ?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'La tête d''outil contient du filament mais aucun slot de l''IFS ne le signale comme chargé. L''imprimante peut refuser de charger un slot tant qu''il n''est pas vidé. Démarrer quand même ?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'La tête d''outil contient du filament mais aucun slot de l''IFS ne le signale comme chargé. Retirez-le manuellement avant d''imprimer. Démarrer quand même ?'
+diff --git a/translations/it.yml b/translations/it.yml
+index 948704ec..d240f159 100644
+--- a/translations/it.yml
++++ b/translations/it.yml
+@@ -6866,3 +6866,10 @@ translations:
+   RUNNING: "IN ESECUZIONE"
+   NOT AVAILABLE HERE: "NON DISPONIBILE QUI"
+   The plugin didn't say why.: "Il plugin non ha indicato il motivo."
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'The IFS is busy': 'IFS occupato'
++  'IFS not detected': 'Nessun IFS rilevato'
++  'IFS Active: ': 'IFS attivo: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'Il bypass è attivo, ma questa stampa usa gli slot IFS. La stampante potrebbe rifiutare il caricamento di uno slot mentre il filamento del bypass è nella testina. Rimuovi il filamento e disattiva il bypass prima di stampare. Avviare comunque?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'La testina contiene filamento ma nessuno slot IFS lo riporta come caricato. La stampante potrebbe rifiutare il caricamento di uno slot finché non viene svuotata. Avviare comunque?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'La testina contiene filamento ma nessuno slot IFS lo riporta come caricato. Estrailo manualmente prima di stampare. Avviare comunque?'
+diff --git a/translations/ja.yml b/translations/ja.yml
+index a425f65b..0779d083 100644
+--- a/translations/ja.yml
++++ b/translations/ja.yml
+@@ -6866,3 +6866,10 @@ translations:
+   RUNNING: "動作中"
+   NOT AVAILABLE HERE: "この環境では利用不可"
+   The plugin didn't say why.: "プラグインは理由を示していません。"
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'The IFS is busy': 'IFS はビジー状態です'
++  'IFS not detected': 'IFS が検出されません'
++  'IFS Active: ': 'IFS 有効: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'バイパスが有効ですが、この印刷はIFSスロットを使用します。バイパスのフィラメントがツールヘッドにある間は、プリンターがスロットの装填を拒否する場合があります。印刷前にフィラメントを取り除き、バイパスをオフにしてください。それでも印刷を開始しますか？'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'ツールヘッドにフィラメントがありますが、装填済みと報告しているIFSスロットはありません。取り除くまで、プリンターがスロットの装填を拒否する場合があります。それでも印刷を開始しますか？'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'ツールヘッドにフィラメントがありますが、装填済みと報告しているIFSスロットはありません。印刷前に手動で引き抜いてください。それでも印刷を開始しますか？'
+diff --git a/translations/ko.yml b/translations/ko.yml
+index ce19ddb2..8620e5ae 100644
+--- a/translations/ko.yml
++++ b/translations/ko.yml
+@@ -4664,3 +4664,10 @@ translations:
+   Basic: 기본
+   Recycled: 재활용
+   ~{:.1f} Hz / turn: ~{:.1f} Hz / 회전
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'The IFS is busy': 'IFS가 사용 중입니다'
++  'IFS not detected': 'IFS가 감지되지 않음'
++  'IFS Active: ': 'IFS 활성: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': '바이패스가 활성 상태지만 이 출력은 IFS 슬롯을 사용합니다. 툴헤드에 바이패스 필라멘트가 있으면 프린터가 슬롯 로드를 거부할 수 있습니다. 필라멘트를 빼고 출력 전에 바이패스를 끄세요. 그래도 시작할까요?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': '툴헤드에 필라멘트가 있지만 어떤 IFS 슬롯도 로드되었다고 보고하지 않습니다. 비우기 전까지 프린터가 슬롯 로드를 거부할 수 있습니다. 그래도 시작할까요?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': '툴헤드에 필라멘트가 있지만 어떤 IFS 슬롯도 로드되었다고 보고하지 않습니다. 출력 전에 수동으로 빼내세요. 그래도 시작할까요?'
+diff --git a/translations/pl.yml b/translations/pl.yml
+index 7bff991f..35d8bb83 100644
+--- a/translations/pl.yml
++++ b/translations/pl.yml
+@@ -105,10 +105,14 @@ translations:
+   Auto Belt Tension: Automatyczne napięcie pasków
+   Both axes: Obie osie
+   Both belts: Oba paski
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'Obejście jest aktywne, ale ten wydruk używa slotów IFS. Drukarka może odmówić załadowania slotu, gdy w głowicy jest filament obejścia. Wyjmij filament i wyłącz obejście przed drukiem. Uruchomić mimo to?'
+   Cutter Calibration: Kalibracja obcinaka
+   Find the filament cutter's position: Znajdź pozycję obcinaka filamentu
++  'IFS Active: ': 'IFS aktywny: '
++  'IFS not detected': 'Nie wykryto IFS'
+   Let it cool, lower run_current for {1} or improve the cooling over the drivers, then restart the firmware.: Pozwól mu ostygnąć, obniż run_current dla {1} albo popraw chłodzenie sterowników, a potem uruchom ponownie firmware.
+   Let the printer's tensioners set the belts: Pozwól napinaczom drukarki ustawić paski
++  'The IFS is busy': 'IFS jest zajęty'
+   ? The printer homes X and Y if needed, then drives the toolhead into the cutter to find its position. Unload the filament and clear the bed first.
+   : Drukarka w razie potrzeby zbazuje X i Y, po czym wjedzie głowicą w obcinak, aby znaleźć jego położenie. Najpierw rozładuj filament i opróżnij stół.
+   ? The printer homes X and Y if needed, then drives the toolhead into the cutter to find its position. Unload the filament first.
+@@ -116,6 +120,8 @@ translations:
+   ? The printer homes X and Y, moves the toolhead to the middle of the bed and sets each belt with its tensioner. The motors are released when it finishes, so home before moving the printer.
+   : Drukarka bazuje X i Y, przesuwa głowicę na środek stołu i ustawia każdy pasek jego napinaczem. Na koniec silniki są zwalniane, więc przed ruchem drukarki wykonaj bazowanie.
+   The printer did not say how to pick up this toolhead yet. Try again once its filament system has finished connecting.: Drukarka nie podała jeszcze, jak pobrać tę głowicę. Spróbuj ponownie, gdy jej system filamentu zakończy łączenie.
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'Głowica ma filament, ale żaden slot IFS nie zgłasza go jako załadowanego. Wyciągnij go ręcznie przed drukiem. Rozpocząć mimo to?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'Głowica ma filament, ale żaden slot IFS nie zgłasza go jako załadowanego. Drukarka może odmówić załadowania slotu, dopóki go nie usuniesz. Rozpocząć mimo to?'
+   X belt: Pasek X
+   Y belt: Pasek Y
+   '''{}'' already exists. Replace the stored mesh?': „{}” już istnieje. Zastąpić zapisaną siatkę?
+diff --git a/translations/pt.yml b/translations/pt.yml
+index a5ae4e72..9b77e386 100644
+--- a/translations/pt.yml
++++ b/translations/pt.yml
+@@ -6866,3 +6866,10 @@ translations:
+   RUNNING: "EM EXECUÇÃO"
+   NOT AVAILABLE HERE: "NÃO DISPONÍVEL AQUI"
+   The plugin didn't say why.: "O plugin não informou o motivo."
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'The IFS is busy': 'O IFS está ocupado'
++  'IFS not detected': 'Nenhum IFS detectado'
++  'IFS Active: ': 'IFS Ativo: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'O bypass está ativo, mas esta impressão usa slots IFS. A impressora pode não conseguir carregar um slot enquanto houver filamento de bypass no cabeçote. Remova o filamento e desative o bypass antes de imprimir. Iniciar mesmo assim?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'O cabeçote tem filamento, mas nenhum slot IFS o reporta como carregado. A impressora pode não conseguir carregar um slot até que ele seja esvaziado. Iniciar mesmo assim?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'O cabeçote tem filamento, mas nenhum slot IFS o reporta como carregado. Retire-o manualmente antes de imprimir. Iniciar mesmo assim?'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 3cabe933..2c380953 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2199,7 +2199,7 @@ translations:
+   Filament ran out at the toolhead: 'Филамент закончился у печатающей головки'
+   Filament ran out on head T{1}: Закончился филамент в головке T{1}
+   Filament ran out or jammed: Филамент закончился или застрял
+-  Filament ran out. Auto-Refill is off, so the CFS will not switch spools on its own. Load filament, then resume.: 'Филамент закончился. Автопополнение выключено, поэтому CFS не сменит катушку сам. Загрузите филамент и продолжите печать.'
++  Filament ran out. Auto-Refill is off, so the CFS will not switch spools on its own. Load filament, then resume.: 'Филамент закончился. Автозамена выключена, поэтому CFS не сменит катушку сам. Загрузите филамент и продолжите печать.'
+   Filament ran out. The CFS knows which spools match, but those slots are empty. Load one of them, then resume.: Филамент закончился. CFS знает, какие катушки подходят, но эти слоты пусты. Загрузите одну из них, затем продолжите печать.
+   Filament reload failed: Не удалось повторно подать филамент
+   Filament runout: Окончание филамента
+@@ -3079,7 +3079,7 @@ translations:
+   Load Filament: Загрузить филамент
+   Load a filament first before trying to unload: Сначала загрузите филамент, прежде чем пытаться его выгрузить
+   Load a matching spool, or load any slot by hand and resume.: Загрузите подходящую катушку или вручную загрузите любой слот и продолжите.
+-  Load a new spool in this slot, or turn on Auto-Refill to switch to a matching one: Установите новую катушку в этот слот или включите автопополнение для переключения на подходящую
++  Load a new spool in this slot, or turn on Auto-Refill to switch to a matching one: Установите новую катушку в этот слот или включите автозамену для переключения на подходящую
+   Load and unload filament at the tool by hand: 'Загружайте и выгружайте филамент вручную на инструменте'
+   'Load canceled: nozzle target dropped': 'Загрузка отменена: цель сопла снижена'
+   'Load canceled: the active tool changed': 'Загрузка отменена: активный инструмент сменился'
+@@ -4316,7 +4316,7 @@ translations:
+   'RFCOMM connect failed: ': 'Не удалось подключиться по RFCOMM: '
+   RFID reader malfunction (left): Неисправность RFID-считывателя (левый)
+   RFID reader malfunction (right): Неисправность RFID-считывателя (правый)
+-  RFID, Auto-Refill, nozzle and link care: RFID, автопополнение, уход за соплом и связью
++  RFID, Auto-Refill, nozzle and link care: RFID, автозамена, уход за соплом и связью
+   RFID, nozzle and link care: 'RFID, уход за соплом и связью'
+   RH: RH
+   RSS: RSS
+@@ -6113,7 +6113,7 @@ translations:
+   Toggle: Переключить
+   Toggle (fire-and-forget): Переключение (без отслеживания)
+   Toggle AFC LED strip: 'Переключить LED-ленту AFC'
+-  Toggle Auto-Refill: 'Переключить автопополнение'
++  Toggle Auto-Refill: 'Переключить автозамену'
+   Toggle Quiet Mode: 'Переключить тихий режим'
+   Toggle external spool bypass: Переключить байпас внешней катушки
+   Toggle this tool's toolhead LED: "Переключить LED печатающей головки этого инструмента"
+@@ -7163,6 +7163,12 @@ translations:
+   'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Экран, звук, соединение и настройки принтера: «Запустить мастер настройки», «Размер сопла», «Автозамена филамента», «Плагины». Повторить тур: «Помощь и о программе».'
+   'Printer warning': 'Предупреждение принтера'
+   'Cancel sent. The printer stops its start sequence at the next safe point.': 'Отмена отправлена. Принтер остановит стартовую последовательность в ближайшей безопасной точке.'
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'IFS not detected': 'IFS не обнаружен'
++  'IFS Active: ': 'IFS активен: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'Активен байпас, но эта печать использует слоты IFS. Принтер может отказаться загружать слот, пока филамент байпаса находится в печатающей головке. Извлеките филамент и выключите байпас перед печатью. Всё равно начать?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'В печатающей головке есть филамент, но ни один слот IFS не сообщает о его загрузке. Принтер может отказаться загружать слот, пока она не будет очищена. Всё равно начать?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'В печатающей головке есть филамент, но ни один слот IFS не сообщает о его загрузке. Извлеките его вручную перед печатью. Всё равно начать?'
+   'More': 'Ещё'
+   Price per kWh: "Цена за кВт·ч"
+   'Price, location, lot, notes': 'Цена, место, партия, заметки'
+diff --git a/translations/tr.yml b/translations/tr.yml
+index 2bdc8ecb..9ce98226 100644
+--- a/translations/tr.yml
++++ b/translations/tr.yml
+@@ -4664,3 +4664,10 @@ translations:
+   Basic: Temel
+   Recycled: Geri dönüştürülmüş
+   ~{:.1f} Hz / turn: ~{:.1f} Hz / tur
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'The IFS is busy': 'IFS meşgul'
++  'IFS not detected': 'IFS algılanmadı'
++  'IFS Active: ': 'IFS Etkin: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'Bypass etkin, ancak bu baskı IFS yuvalarını kullanıyor. Takım kafasında bypass filamenti varken yazıcı bir yuvayı yüklemeyi reddedebilir. Filamenti çıkarın ve baskıdan önce bypass''ı kapatın. Yine de başlatılsın mı?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'Takım kafasında filament var ama hiçbir IFS yuvası yüklü olduğunu bildirmiyor. Temizlenene kadar yazıcı bir yuvayı yüklemeyi reddedebilir. Yine de başlatılsın mı?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'Takım kafasında filament var ama hiçbir IFS yuvası yüklü olduğunu bildirmiyor. Baskıdan önce elle çıkarın. Yine de başlatılsın mı?'
+diff --git a/translations/zh.yml b/translations/zh.yml
+index 1a8d0561..ce8742d1 100644
+--- a/translations/zh.yml
++++ b/translations/zh.yml
+@@ -6866,3 +6866,10 @@ translations:
+   RUNNING: "运行中"
+   NOT AVAILABLE HERE: "此处不可用"
+   The plugin didn't say why.: "插件未说明原因。"
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'The IFS is busy': 'IFS 正忙'
++  'IFS not detected': '未检测到 IFS'
++  'IFS Active: ': 'IFS 已激活: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': '旁路已启用，但此打印使用 IFS 槽位。当旁路耗材仍在工具头中时，打印机可能拒绝装载槽位。请在打印前取出耗材并关闭旁路。仍要开始打印吗？'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': '工具头内有耗材，但没有 IFS 槽位报告已装载。在清空之前，打印机可能拒绝装载槽位。仍要开始打印吗？'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': '工具头内有耗材，但没有 IFS 槽位报告已装载。请在打印前手动取出耗材。仍要开始打印吗？'

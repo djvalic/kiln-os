@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ad5xrecon <ad5xrecon@localhost>
+Date: Thu, 12 Nov 2026 06:00:00 -0500
+Subject: [PATCH] home: Kiln locks the home screen layout by default
+
+A long press on the home screen opened edit mode, and a swipe past the
+last page reached the + Add page tile, whose tap added a page, both easy
+to do by accident on a printer's screen. Upstream's Settings > Touch &
+Input > Allow Home Screen Editing stops only the long press.
+
+On the AD5X build (HELIX_KILN_AD5X) the setting is off by default (unless
+it was already set), and while it is off the + Add page tile is out of
+reach too: no swipe onto it, a tap can't add a page, and with one page
+the home screen doesn't swipe. The setting applies when Home is shown
+again. The Kiln tour says where to turn editing on.
+
+Kiln per-printer split: the ad5x part of shared/0064-ad5x-home-layout-lock.patch (what needs the ad5x code).
+
+---
+
+diff --git a/src/ui/tour/tour_steps_kiln.cpp b/src/ui/tour/tour_steps_kiln.cpp
+index b8ef5af3..cc96631d 100644
+--- a/src/ui/tour/tour_steps_kiln.cpp
++++ b/src/ui/tour/tour_steps_kiln.cpp
+@@ -62,7 +62,8 @@ std::vector<TourStep> build_kiln_tour_steps(bool has_ams, int seen_version) {
+ 
+     TourStep customize{"fan_stack",
+                        "Customize your home screen",
+-                       "Long-press any tile to move, resize, remove or add tiles.",
++                       "To move, resize, remove or add tiles, turn on Allow Home Screen Editing "
++                       "in Settings > Touch & Input, then long-press a tile.",
+                        TooltipAnchor::PreferBelow,
+                        {}};
+     customize.fallback_target_name = "print_status";

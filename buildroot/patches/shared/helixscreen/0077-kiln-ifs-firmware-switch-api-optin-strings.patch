@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Tue, 17 Nov 2026 14:15:51 -0500
+Subject: [PATCH] settings: IFS firmware switch on Kiln's API, with the owner's
+ opt-in
+
+The previous patch's Settings > Devices > IFS firmware moves onto Kiln
+OS's API: Moonraker's kiln_os component answers
+machine.kiln_os.get_ifs_firmware (GET /machine/kiln_os/ifs_firmware:
+available, enabled, firmware, state idle/running/done/failed, target,
+phase, reason, message, version) also while Klipper is stopped, and
+machine.kiln_os.post_ifs_firmware (POST with target stock or klipper)
+hands the switch to Kiln's update agent, which answers at once and
+switches in the background. Klipper's ifs_firmware object and
+/server/kiln/ifs_firmware are gone.
+
+The row shows only where Kiln says the switch is available (the owner
+turned it on; subject ad5x_ifs_firmware_available). Without that,
+"Switch to Klipper" never shows; the way back to stock does. Kiln's
+object is fetched in the discovery sequence (every connect and Klipper
+restart), when Settings opens and when the overlay opens.
+
+The model, not the overlay, follows a switch: while one runs (also one
+started elsewhere) or Klipper is not back after one this screen asked
+for, it asks Kiln once a second and holds off the recovery dialog
+("Printer shutdown", "Klipper disconnected"), also with the overlay
+closed. The hold-off ends at once when Klipper reports an error after
+the switch, and after 180 s without Klipper. A refusal shows Kiln's
+reason without its "[reason]" prefix (refusal_text). One request at a
+time.
+
+After a request the hardware check no longer skips its whole notice
+for 10 minutes: only IFS objects (mcu ifs, ifs_*, Happy Hare's mmu*,
+is_ifs_hardware) are left out of it; other changes are still notified.
+
+The confirm and result texts say what happens now: Klipper stops for 1
+to 4 minutes, and on stock firmware a plugin that needs Klipper firmware
+on the IFS is skipped until the switch back (Kiln no longer turns it
+off). Strings in translations/en.yml and ru.yml.
+
+HELIX_KILN_AD5X builds only; elsewhere nothing is asked and the row
+stays hidden.
+
+Tests: the view (each phase, the replug hint, done and failed texts, a
+refusal also while Klipper is away, the choice with and without the
+opt-in, during a print, a switch started elsewhere, the wait limits),
+is_ifs_hardware, Kiln's object read field by field; the model: the row
+only where Kiln offers the switch, nothing asked off Kiln or without a
+connection, an older Kiln without the method, a whole switch (the POST,
+a second tap ignored, polls with the overlay closed, the hold-off, the
+result once Klipper is back, OK), a refusal, Klipper's error after the
+switch ending the hold-off, a switch started elsewhere. The new overlay
+goes in the toolhead-safety census (test_job_holds_machine.cpp) as one
+that commands no motion.
+
+Upstream: not applicable (AD5X OS specific)
+
+Kiln per-printer split: 0077-kiln-ifs-firmware-switch-api-optin.patch's strings, in the shared string catalog (the code is in ad5x/0077-kiln-ifs-firmware-switch-api-optin.patch).
+
+---
+
+diff --git a/translations/en.yml b/translations/en.yml
+index 4042f4f5..9d27cba1 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -6834,6 +6834,42 @@ translations:
+   'Shut down the printer?': 'Shut down the printer?'
+   'The printer can''t be used until it has started again.': 'The printer can''t be used until it has started again.'
+   'The printer stays off until you switch it on again.': 'The printer stays off until you switch it on again.'
++  # IFS firmware switch on Settings > Devices (patches 0076, 0077)
++  'IFS firmware': 'IFS firmware'
++  'Stock': 'Stock'
++  'Switch to Stock': 'Switch to Stock'
++  'Switch to Klipper': 'Switch to Klipper'
++  'Switch': 'Switch'
++  'Switch the IFS to stock firmware?': 'Switch the IFS to stock firmware?'
++  'Switch the IFS to Klipper firmware?': 'Switch the IFS to Klipper firmware?'
++  'Writes Flashforge''s firmware from this printer''s own backup. Klipper stops for 1 to 4 minutes. Plugins that need Klipper firmware on the IFS (Happy Hare) are skipped until you switch back.': 'Writes Flashforge''s firmware from this printer''s own backup. Klipper stops for 1 to 4 minutes. Plugins that need Klipper firmware on the IFS (Happy Hare) are skipped until you switch back.'
++  'Writes the Klipper firmware that comes with Kiln OS. Klipper stops for 1 to 4 minutes.': 'Writes the Klipper firmware that comes with Kiln OS. Klipper stops for 1 to 4 minutes.'
++  'Switching IFS firmware…': 'Switching IFS firmware…'
++  'Don''t switch the printer off.': 'Don''t switch the printer off.'
++  'Stopping Klipper…': 'Stopping Klipper…'
++  'Writing…': 'Writing…'
++  'Unplug the IFS cable and plug it back in': 'Unplug the IFS cable and plug it back in'
++  'Checking the IFS…': 'Checking the IFS…'
++  'Starting Klipper…': 'Starting Klipper…'
++  'IFS firmware switched': 'IFS firmware switched'
++  'IFS firmware switch refused': 'IFS firmware switch refused'
++  'IFS firmware switch failed': 'IFS firmware switch failed'
++  'IFS firmware switch': 'IFS firmware switch'
++  'IFS on stock firmware.': 'IFS on stock firmware.'
++  'IFS on Klipper firmware.': 'IFS on Klipper firmware.'
++  'IFS on stock firmware: {} answers.': 'IFS on stock firmware: {} answers.'
++  'IFS on Klipper firmware: {} answers.': 'IFS on Klipper firmware: {} answers.'
++  'Kiln''s IFS driver runs it. Plugins that need Klipper firmware on the IFS are skipped until you switch back.': 'Kiln''s IFS driver runs it. Plugins that need Klipper firmware on the IFS are skipped until you switch back.'
++  'Plugins that need it run again.': 'Plugins that need it run again.'
++  'No result. See /data/ad5x/kiln-log/agent.log.': 'No result. See /data/ad5x/kiln-log/agent.log.'
++  'Waiting for Klipper…': 'Waiting for Klipper…'
++  'The IFS runs Klipper firmware.': 'The IFS runs Klipper firmware.'
++  'The IFS runs Flashforge''s firmware.': 'The IFS runs Flashforge''s firmware.'
++  'The IFS doesn''t answer as either firmware. Switch it to one of them.': 'The IFS doesn''t answer as either firmware. Switch it to one of them.'
++  'Last switch: {}': 'Last switch: {}'
++  'Can''t switch during a print.': 'Can''t switch during a print.'
++  'Klipper did not start again. See klippy.log and ad5x-mcu status.': 'Klipper did not start again. See klippy.log and ad5x-mcu status.'
++  'The switch did not finish. See /data/ad5x/kiln-log/agent.log.': 'The switch did not finish. See /data/ad5x/kiln-log/agent.log.'
+   # Kiln's tour (patch 0058, tour_steps_kiln.cpp)
+   'Welcome to Kiln OS': 'Welcome to Kiln OS'
+   'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 9d73b84d..efd34e4f 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -7184,6 +7184,42 @@ translations:
+   'Shut down the printer?': 'Выключить принтер?'
+   'The printer can''t be used until it has started again.': 'Принтером нельзя пользоваться, пока он не запустится снова.'
+   'The printer stays off until you switch it on again.': 'Принтер останется выключенным, пока вы снова его не включите.'
++  # IFS firmware switch on Settings > Devices (patches 0076, 0077)
++  'IFS firmware': 'Прошивка IFS'
++  'Stock': 'Стоковая'
++  'Switch to Stock': 'Перейти на стоковую'
++  'Switch to Klipper': 'Перейти на Klipper'
++  'Switch': 'Сменить'
++  'Switch the IFS to stock firmware?': 'Перевести IFS на стоковую прошивку?'
++  'Switch the IFS to Klipper firmware?': 'Перевести IFS на прошивку Klipper?'
++  'Writes Flashforge''s firmware from this printer''s own backup. Klipper stops for 1 to 4 minutes. Plugins that need Klipper firmware on the IFS (Happy Hare) are skipped until you switch back.': 'Будет записана прошивка Flashforge из резервной копии этого принтера. Klipper остановится на 1–4 минуты. Плагины, которым нужна прошивка Klipper на IFS (Happy Hare), не будут запускаться, пока вы не переключите IFS обратно.'
++  'Writes the Klipper firmware that comes with Kiln OS. Klipper stops for 1 to 4 minutes.': 'Будет записана прошивка Klipper, которая входит в Kiln OS. Klipper остановится на 1–4 минуты.'
++  'Switching IFS firmware…': 'Смена прошивки IFS…'
++  'Don''t switch the printer off.': 'Не выключайте принтер.'
++  'Stopping Klipper…': 'Остановка Klipper…'
++  'Writing…': 'Запись…'
++  'Unplug the IFS cable and plug it back in': 'Отключите кабель IFS и подключите его снова'
++  'Checking the IFS…': 'Проверка IFS…'
++  'Starting Klipper…': 'Запуск Klipper…'
++  'IFS firmware switched': 'Прошивка IFS сменена'
++  'IFS firmware switch refused': 'Смена прошивки IFS отклонена'
++  'IFS firmware switch failed': 'Не удалось сменить прошивку IFS'
++  'IFS firmware switch': 'Смена прошивки IFS'
++  'IFS on stock firmware.': 'IFS работает на стоковой прошивке.'
++  'IFS on Klipper firmware.': 'IFS работает на прошивке Klipper.'
++  'IFS on stock firmware: {} answers.': 'IFS работает на стоковой прошивке: отвечает версия {}.'
++  'IFS on Klipper firmware: {} answers.': 'IFS работает на прошивке Klipper: отвечает версия {}.'
++  'Kiln''s IFS driver runs it. Plugins that need Klipper firmware on the IFS are skipped until you switch back.': 'Им управляет драйвер IFS в Kiln. Плагины, которым нужна прошивка Klipper на IFS, не запускаются, пока вы не переключите IFS обратно.'
++  'Plugins that need it run again.': 'Плагины, которым она нужна, снова запускаются.'
++  'No result. See /data/ad5x/kiln-log/agent.log.': 'Нет результата. См. /data/ad5x/kiln-log/agent.log.'
++  'Waiting for Klipper…': 'Ожидание Klipper…'
++  'The IFS runs Klipper firmware.': 'IFS работает на прошивке Klipper.'
++  'The IFS runs Flashforge''s firmware.': 'IFS работает на прошивке Flashforge.'
++  'The IFS doesn''t answer as either firmware. Switch it to one of them.': 'IFS не отвечает ни на одной из прошивок. Переведите его на одну из них.'
++  'Last switch: {}': 'Последняя смена прошивки: {}'
++  'Can''t switch during a print.': 'Во время печати прошивку сменить нельзя.'
++  'Klipper did not start again. See klippy.log and ad5x-mcu status.': 'Klipper не запустился снова. См. klippy.log и ad5x-mcu status.'
++  'The switch did not finish. See /data/ad5x/kiln-log/agent.log.': 'Смена прошивки не завершилась. См. /data/ad5x/kiln-log/agent.log.'
+   # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
+   'IFS not detected': 'IFS не обнаружен'
+   'IFS Active: ': 'IFS активен: '

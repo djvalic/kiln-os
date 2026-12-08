@@ -16,8 +16,9 @@ BR2_TOOLCHAIN_BUILDROOT_CXX=y
 BR2_KERNEL_HEADERS_5_10=y
 
 BR2_DL_DIR="$(BR2_EXTERNAL_AD5X_PATH)/dl"
-# Fixes to Buildroot's own packages: board/ad5x/patches/<package>/
-BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/patches"
+# Patches to the packages (Buildroot's and Kiln's own), patches/<folder>/<package>/:
+# shared (every printer), then the AD5X's (buildroot/patches/README.md)
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared $(BR2_EXTERNAL_AD5X_PATH)/patches/ad5x"
 
 # System. The stock kernel has no cgroups, so no systemd: BusyBox init, as
 # stock.

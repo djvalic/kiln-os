@@ -33,7 +33,7 @@ git -C "$KLIPPER" checkout -q --detach "$KLIPPER_REV"
 if [ "$SOURCE" = mainline ]; then
     # Applied as commits with fixed author/committer data, so the version
     # string (and the build) is the same on every machine.
-    for p in "$REPO"/klipper/mcu-patches/*.patch; do
+    for p in "$REPO"/klipper/mcu-patches/shared/*.patch "$REPO"/klipper/mcu-patches/ad5x/*.patch; do
         GIT_COMMITTER_NAME=ad5x GIT_COMMITTER_EMAIL=ad5x@localhost \
         GIT_COMMITTER_DATE="2026-10-15T00:00:00Z" \
             git -C "$KLIPPER" am -q --committer-date-is-author-date "$p"

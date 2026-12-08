@@ -12,7 +12,7 @@
 # touched only by (idempotently):
 #   - copying ad5x.dts + ad5x-display.dtsi into module_drivers/dts/x2600/
 #   - copying panel-kx070.c into module_drivers/.../ingenic/displays/
-#   - applying patches/*.patch (the panel hook, display, serial, Wi-Fi fixes)
+#   - applying patches/shared/*.patch, then patches/$BOARD (the panel hook, display, serial, Wi-Fi fixes)
 #   SDK=DIR                   Ingenic SDK checkout (default ~/workspace/ingenic-sdk-6.6,
 #                             github.com/Llixuma/ingenic-linux-kernel6.6-x2000-v1.0-20250221)
 # Output: $SDK/out-ad5x/xImage-ad5x-6.6 (legacy uImage, load=entry=0x80f00000)
@@ -62,7 +62,8 @@ install -m 0644 "$HERE/ad5x.dts" "$HERE/ad5x-display.dtsi" \
 	"$KSRC/module_drivers/dts/x2600/"
 install -m 0644 "$HERE/panel-kx070.c" \
 	"$KSRC/module_drivers/drivers/video/fbdev/ingenic/displays/"
-for p in "$HERE"/patches/*.patch; do
+# patches/shared (every printer), then patches/<board> (BOARD, default ad5x)
+for p in "$HERE"/patches/shared/*.patch "$HERE/patches/${BOARD:-ad5x}"/*.patch; do
 	[ -e "$p" ] || continue
 	if patch -d "$KSRC" -p1 -R --dry-run -s -f <"$p" >/dev/null 2>&1; then
 		echo "already applied: $(basename "$p")"
