@@ -1,0 +1,54 @@
+{
+  "active_printer_id": "default",
+  "advanced_settings": false,
+  "config_version": 28,
+  "dark_mode": true,
+  "display": {
+    "animations_enabled": false,
+    "backlight_enable_ioctl": false,
+    "bed_mesh_render_mode": 0,
+    "dim_brightness": 30,
+    "dim_sec": 600,
+    "drm_device": "",
+    "gcode_render_mode": 0,
+    "gpu_3d_blocked": false,
+    "gpu_blur_blocked": false,
+    "hardware_blank": 1,
+    "page_scroll_buttons": true,
+    "rotate": 90,
+    "rotation_probed": true,
+    "sleep_backlight_off": true,
+    "sleep_sec": 1200
+  },
+  "gcode_viewer": {
+    "tube_sides": 4
+  },
+  "input": {
+    "long_press_time": 500,
+    "scroll_limit": 10,
+    "scroll_throw": 25,
+    "touch_device": ""
+  },
+  "language": "en",
+  "log_path": "/tmp/helixscreen.log",
+  "motion": {
+    "jog_mode": 2
+  },
+  "printers": {
+    "default": {
+      "moonraker_api_key": false,
+      "moonraker_host": "127.0.0.1",
+      "moonraker_port": 7125,
+      "preset": "creator5",
+      "preset_provisional": false,
+      "type": "FlashForge Creator 5",
+      "wizard_completed": false
+    },
+    "show_printer_switcher": false
+  },
+  "telemetry_enabled": false,
+  "theme": {
+    "preset": 0
+  },
+  "wizard_completed": false
+}
