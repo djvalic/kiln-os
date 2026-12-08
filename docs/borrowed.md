@@ -31,14 +31,22 @@ Kiln OS is GPLv3. What may go where:
 | GPLv3, GPLv3+ | Yes | No |
 | GPLv2+ | Yes, as GPLv3 | Yes |
 | GPLv2 only | No | Yes |
-| Apache-2.0 (zMod's own code) | Yes, keeping the Apache notice | **No**: Apache-2.0 and GPLv2 don't mix |
-| MIT, BSD | Yes, keeping the notice | Yes, keeping the notice |
+| Apache-2.0 (zMod's own code) | Yes, but not mixed into a GPLv3 file (below) | **No**: Apache-2.0 and GPLv2 don't mix |
+| MIT, BSD | Yes, but not mixed into a GPLv3 file (below) | Yes, keeping the notice |
 | No license | No (facts and ideas only) | No |
 
-Apache-2.0 code taken into a GPLv3 file keeps its copyright line and a note of the Apache-2.0
-license at the top of the file, and says that the file was changed (Apache-2.0 section 4). The
-whole file is then distributed under GPLv3. zMod has no NOTICE file to carry along; if a later
-version adds one, its text goes with the code.
+What we bring in under another license (Apache-2.0, MIT, BSD) is never merged into a file of
+our own: Kiln's own files are GPLv3 only. It comes in one of two ways, with all its license
+details covered:
+
+- **As a dependency**, fetched at a pinned commit and built as it is; what we change in it is a
+  patch under its own license, in a patch folder of its own, offered upstream where it fits
+  (SimpleFOC for the Creator 5's motor control: [creator5/mainboard-firmware.md](creator5/mainboard-firmware.md)).
+- **As a file of its own**, under its own license, with its copyright line, the license text or
+  a pointer to it, a note that we changed it and how (Apache-2.0 section 4), and any NOTICE text
+  (zMod has no NOTICE file today; if a later version adds one, its text goes along).
+
+Either way the piece gets a row here and a line in the published sources' third-party notices.
 - When a borrowed fact has been checked on our own unit, say so in its row. When borrowed code
   has been rewritten until nothing of it is left, move its row to "No longer used".
 
