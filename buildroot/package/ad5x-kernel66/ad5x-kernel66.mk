@@ -16,7 +16,7 @@ AD5X_KERNEL66_OUT = $(@D)/out
 # build.sh's BOARD for the printer (BR2_KILN_PRINTER): its device tree,
 # config fragment and patches/<printer> folder
 ifeq ($(call qstrip,$(BR2_KILN_PRINTER)),creator5)
-AD5X_KERNEL66_BOARD = creator5pro
+AD5X_KERNEL66_BOARD = creator5
 else
 AD5X_KERNEL66_BOARD = ad5x
 endif

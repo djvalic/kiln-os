@@ -1,10 +1,14 @@
-# Kiln OS on the Flashforge Creator 5 Pro
+# Kiln OS on the Flashforge Creator 5 / 5 Pro
+
+One printer for Kiln OS: the Creator 5 Pro is a Creator 5 with extras (enclosure, chamber heater
+and fans), which the image is to find at run time and switch off when they aren't fitted. One
+image, one name (`creator5`) for folders, board and kernel. The unit tested here is a Creator 5 Pro.
 
 **State: not usable yet.** The port has started: the hardware is being documented and the stock
-system backed up. Nothing of Kiln OS runs on a Creator 5 Pro yet. Don't install anything from
+system backed up. Nothing of Kiln OS runs on a Creator 5 yet. Don't install anything from
 this folder on a printer you rely on.
 
-The Creator 5 Pro is built on the same Ingenic X2600 as the AD5X, so most of Kiln OS (kernel,
+The Creator 5 is built on the same Ingenic X2600 as the AD5X, so most of Kiln OS (kernel,
 Buildroot image, Moonraker, HelixScreen, the plugin system, the update and recovery design)
 carries over. The motion side doesn't: the printer is a four-tool changer, and its main board
 MCU drives the motors with Flashforge's own motor control.
@@ -19,7 +23,7 @@ MCU drives the motors with Flashforge's own motor control.
 
 ## What differs from the AD5X
 
-| | AD5X | Creator 5 Pro |
+| | AD5X | Creator 5 |
 |---|---|---|
 | Main MCU | N32G455 (mainline Klipper) | GD32H7 (no mainline target), runs the motor control itself |
 | Motor drivers | TMC2209 | None for X/Y/Z: field-oriented control in the GD32 |
@@ -60,4 +64,4 @@ Order:
    about 55 lines. The motors don't move under Kiln OS until this is done.
 5. **Probe and calibration** on mainline: the eddy probe, bed mesh, input shaper, tool offsets.
 
-Until step 4 is done, a Creator 5 Pro can't print under Kiln OS.
+Until step 4 is done, a Creator 5 can't print under Kiln OS.

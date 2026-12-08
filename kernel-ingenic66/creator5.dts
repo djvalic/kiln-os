@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Flashforge Creator 5 Pro main board, Ingenic X2600 - for the Ingenic X2600
+ * Flashforge Creator 5 main board, Ingenic X2600 - for the Ingenic X2600
  * SDK Linux 6.6 kernel (module_drivers/ vendor drivers). Bring-up tree.
  *
- * Based on ad5x.dts: the Creator 5 Pro's main board uses the same X2600 pins
+ * Based on ad5x.dts: the Creator 5's main board uses the same X2600 pins
  * for its serial ports, backlight (PC14), power key (PB11), Wi-Fi power (PB7),
  * eMMC and USB, and stock loads the same lcd_kx070 panel driver. Source of
- * truth for the differences: the device tree built into the Creator 5 Pro's
+ * truth for the differences: the device tree built into the Creator 5's
  * stock 5.10 kernel (/sys/firmware/fdt) and the stock module parameters
- * (app_startup.sh, /usr/prog/module/lcd.sh), see docs/creator5pro/hardware.md.
+ * (app_startup.sh, /usr/prog/module/lcd.sh), see docs/creator5/hardware.md.
  * Every deviation from that stock tree is marked "DEVIATION".
  *
  * BRING-UP SAFETY: the serial ports of the four MCUs (UART2 main board, UART4
@@ -28,8 +28,8 @@
 #include "x2600.dtsi"		/* also pulls in x2600-pinctrl.dtsi */
 
 / {
-	compatible = "flashforge,creator5pro", "ingenic,x2600";
-	model = "Flashforge Creator 5 Pro";
+	compatible = "flashforge,creator5", "ingenic,x2600";
+	model = "Flashforge Creator 5";
 
 	/* As ad5x.dts: keep the RISC-V RTOS's 4 MiB out of Linux' hands, and a
 	 * crash log at the end of mem=252M. */
@@ -223,9 +223,9 @@
 	status = "disabled";
 };
 
-/* Display: the AD5X's KX070 panel driver with the Creator 5 Pro's 480x800
+/* Display: the AD5X's KX070 panel driver with the Creator 5's 480x800
  * variant (stock: lcd_kx070_u1.ko). */
-#include "creator5pro-display.dtsi"
+#include "creator5-display.dtsi"
 
 /* ---- Sound: the X2600's internal codec to the speaker ---- */
 
@@ -239,7 +239,7 @@
 / {
 	sound {
 		compatible = "ingenic,x2660-halley-sound";
-		ingenic,model = "creator5pro";
+		ingenic,model = "creator5";
 		ingenic,dai-link = "i2s-icodec";
 		ingenic,stream = "i2s-icodec";
 		ingenic,cpu-dai = <&i2s>;

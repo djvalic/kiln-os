@@ -1,5 +1,5 @@
 #!/bin/sh
-# Boot the Creator 5 Pro bring-up kernel from RAM, from the running stock 5.10
+# Boot the Creator 5 bring-up kernel from RAM, from the running stock 5.10
 # kernel, without writing the eMMC or the boot flag. Run on the printer as root.
 #
 #   chainload-c5.sh stage     load chainload.ko and stage $DIR/xImage (harmless)
@@ -11,8 +11,8 @@
 # build with the MCU boards' serial ports, MCU=1).
 #
 # Files on the USB stick, $DIR (default /media/kiln-c5): chainload.ko (the
-# AD5X's module: same stock kernel ABI, see docs/creator5pro/bring-up.md),
-# xImage (BOARD=creator5pro build.sh), root.squashfs (mkroot.sh).
+# AD5X's module: same stock kernel ABI, see docs/creator5/bring-up.md),
+# xImage (BOARD=creator5 build.sh), root.squashfs (mkroot.sh).
 #
 # The bring-up kernel's device tree has the MCU serial ports off: no motor or
 # heater can be reached from it. Its root is root.squashfs on the stick,

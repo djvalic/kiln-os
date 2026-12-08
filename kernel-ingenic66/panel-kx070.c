@@ -2,7 +2,7 @@
 /*
  * Flashforge AD5X 7" 800x480 "KX070" panel on the X2600 LVDS output,
  * for the Ingenic SDK 6.6 fb_stage_wip framebuffer (ingenicfb). Also the
- * Creator 5 Pro's 480x800 variant ("ingenic,kx070-u1", stock
+ * Creator 5's 480x800 variant ("ingenic,kx070-u1", stock
  * lcd_kx070_u1.ko): same LVDS mode and words, its own timings.
  *
  * Modelled on displays/panel-hc101i35.c (LVDS VESA). Parameters recovered
@@ -88,7 +88,7 @@ static struct fb_videomode kx070_modes[] = {
 };
 
 /*
- * Creator 5 Pro: stock lcd_kx070_u1 lcdc_data.fb_mode, verbatim except
+ * Creator 5: stock lcd_kx070_u1 lcdc_data.fb_mode, verbatim except
  * pixclock (580 * 895 * 60 = 31.15 MHz; the same 31.0 MHz LVDS entry).
  * The panel is portrait: the screen is landscape, stock's app draws rotated.
  */

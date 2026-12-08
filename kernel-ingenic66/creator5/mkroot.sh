@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Creator 5 Pro bring-up: build the two pieces the bring-up kernel boots with.
+# Creator 5 bring-up: build the two pieces the bring-up kernel boots with.
 #
-#   kernel-ingenic66/creator5pro/mkroot.sh OUTDIR
+#   kernel-ingenic66/creator5/mkroot.sh OUTDIR
 #
 #   OUTDIR/initramfs.list   gen_init_cpio list for the kernel's built-in
 #                           initramfs (/init = c5-init.c, static); pass it to
@@ -102,5 +102,5 @@ echo "== root.squashfs"
 rm -f "$OUTDIR/root.squashfs"
 "$MKSQUASHFS" "$R" "$OUTDIR/root.squashfs" -all-root -comp xz -noappend -quiet
 ls -l "$OUTDIR/c5-init" "$OUTDIR/root.squashfs"
-echo "kernel: BOARD=creator5pro INITRAMFS=$OUTDIR/initramfs.list kernel-ingenic66/build.sh"
+echo "kernel: BOARD=creator5 INITRAMFS=$OUTDIR/initramfs.list kernel-ingenic66/build.sh"
 echo "stick:  kiln-c5/root.squashfs, plus the kernel and chainload (chainload-c5.sh)"

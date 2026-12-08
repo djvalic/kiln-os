@@ -1,6 +1,6 @@
-# Creator 5 Pro bring-up
+# Creator 5 bring-up
 
-How the Kiln OS kernel is tested on a Creator 5 Pro before anything is installed. It follows the
+How the Kiln OS kernel is tested on a Creator 5 before anything is installed. It follows the
 AD5X's first boots ([../../kernel-ingenic66/chainload/README.md](../../kernel-ingenic66/chainload/README.md)):
 the stock system starts Kiln's 6.6 kernel from RAM with chainload, nothing is written to the eMMC,
 and a power cycle brings stock back.
@@ -8,7 +8,7 @@ and a power cycle brings stock back.
 ## Safety
 
 - **No motors, no heaters.** The bring-up kernel's device tree
-  ([../../kernel-ingenic66/creator5pro.dts](../../kernel-ingenic66/creator5pro.dts)) has the serial
+  ([../../kernel-ingenic66/creator5.dts](../../kernel-ingenic66/creator5.dts)) has the serial
   ports of the four MCUs and the RS-485 port switched off. Every motor and heater is behind one of
   those boards, so nothing running on the bring-up kernel can move or heat anything. Stock's
   Klipper is stopped before the jump; the boards switch their outputs off when the host goes away.
@@ -27,14 +27,14 @@ All under [../../kernel-ingenic66/](../../kernel-ingenic66/):
 
 | File | What |
 |---|---|
-| `creator5pro.dts` | Device tree: the AD5X's, with the Creator 5 Pro's differences (Goodix touch, no Ethernet, eMMC at stock's 25 MHz) and the MCU ports off |
-| `creator5pro.config` | Kernel options on top of `ad5x.config`: the device tree, Goodix touch, a built-in initramfs, loop devices |
-| `build.sh` | `BOARD=creator5pro` builds it (`out-creator5pro/xImage-creator5pro-6.6`) |
-| `creator5pro/c5-init.c` | `/init` of the built-in initramfs: arms the watchdog, mounts the USB stick read-only, loop-mounts `kiln-c5/root.squashfs`, switches to it |
-| `creator5pro/mkroot.sh` | Builds the initramfs list and `root.squashfs` (busybox, Dropbear, wpa_supplicant from the Buildroot target, and `creator5pro/root/`) |
-| `creator5pro/root/etc/` | The bring-up root's start: `inittab`, `c5-rc` (tmpfs, stock partitions read-only, Wi-Fi with stock's settings, SSH) |
-| `creator5pro/chainload-c5.sh` | On the printer: stage the kernel, then stop stock and jump |
-| `chainload/chainload.ko` | The AD5X's chainload module, unchanged: the Creator 5 Pro's stock kernel has the same version, vermagic (`5.10.186+ SMP preempt mod_unload MIPS32_R5 32BIT`) and module layout (`init` at 0xe0, `exit` at 0x16c) |
+| `creator5.dts` | Device tree: the AD5X's, with the Creator 5's differences (Goodix touch, no Ethernet, eMMC at stock's 25 MHz) and the MCU ports off |
+| `creator5.config` | Kernel options on top of `ad5x.config`: the device tree, Goodix touch, a built-in initramfs, loop devices |
+| `build.sh` | `BOARD=creator5` builds it (`out-creator5/xImage-creator5-6.6`) |
+| `creator5/c5-init.c` | `/init` of the built-in initramfs: arms the watchdog, mounts the USB stick read-only, loop-mounts `kiln-c5/root.squashfs`, switches to it |
+| `creator5/mkroot.sh` | Builds the initramfs list and `root.squashfs` (busybox, Dropbear, wpa_supplicant from the Buildroot target, and `creator5/root/`) |
+| `creator5/root/etc/` | The bring-up root's start: `inittab`, `c5-rc` (tmpfs, stock partitions read-only, Wi-Fi with stock's settings, SSH) |
+| `creator5/chainload-c5.sh` | On the printer: stage the kernel, then stop stock and jump |
+| `chainload/chainload.ko` | The AD5X's chainload module, unchanged: the Creator 5's stock kernel has the same version, vermagic (`5.10.186+ SMP preempt mod_unload MIPS32_R5 32BIT`) and module layout (`init` at 0xe0, `exit` at 0x16c) |
 
 Why the root is on the stick: chainload stages an image of at most 8 MiB at 0x80f00000, and the
 kernel unpacks itself below it, from 0x80010000. Kiln's 6.6 kernel already takes 13.8 MiB of the
@@ -46,12 +46,12 @@ userland.
 Build (PC):
 
 ```
-kernel-ingenic66/creator5pro/mkroot.sh OUT
-BOARD=creator5pro INITRAMFS=OUT/initramfs.list kernel-ingenic66/build.sh
+kernel-ingenic66/creator5/mkroot.sh OUT
+BOARD=creator5 INITRAMFS=OUT/initramfs.list kernel-ingenic66/build.sh
 ```
 
 Copy to the USB stick in the printer, folder `kiln-c5/`: `xImage` (the built
-`xImage-creator5pro-6.6`), `root.squashfs`, `chainload.ko`, `chainload-c5.sh`. Then over SSH
+`xImage-creator5-6.6`), `root.squashfs`, `chainload.ko`, `chainload-c5.sh`. Then over SSH
 (zMod's root login):
 
 ```
@@ -137,11 +137,11 @@ first (the first 218 MiB, GPT to `ota`, identical to the printer).
   firmware (main `gd32h757zg` 600 MHz; heater, toolhead `stm32f103xe` 144 MHz; level board 128 MHz),
   all four unconfigured after stock stops. Stock's `reset` sets the Flashforge boot loader's skip
   flag (BKP_DR1 = 0x1234) on the heater and toolhead boards, not on the level board. A sensors-only
-  mainline Klipper (`creator5pro/c5-sensors.cfg`, no outputs) read the bed, chamber and four hotend
+  mainline Klipper (`creator5/c5-sensors.cfg`, no outputs) read the bed, chamber and four hotend
   thermistors (25-28 C), doors, docks, X/Y stops and filament switches; the PTC input is open on
   this unit (no chamber heater). The main board's stock firmware then stopped answering about 5 s
   after its configuration (a `GDMainboard` report, then silence) until a power cycle.
-- The main board hang, bisected (`creator5pro/c5-step1*.cfg`, no outputs anywhere): the main
+- The main board hang, bisected (`creator5/c5-step1*.cfg`, no outputs anywhere): the main
   board configured with nothing, with its two switches (PE0, PA15), or with the bed and chamber
   thermistors (PC3, PC1) stays up (40-60 s). With the PTC input (PC0) added it hangs as before:
   that input is open on this unit, so its reading is out of range, and **the stock GD32 firmware

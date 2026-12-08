@@ -1,10 +1,10 @@
 #!/bin/sh
-# Creator 5 Pro bring-up: start Kiln OS's own root (from the USB stick) safely.
+# Creator 5 bring-up: start Kiln OS's own root (from the USB stick) safely.
 #
 # Run by the bring-up initramfs (c5-init.c) as PID 1 inside Kiln OS's root:
 #   c5.root=kiln-root.squashfs c5.stick=/media c5.init=/media/kiln-c5/kiln-pre-init.sh
 # The root is Kiln OS's AD5X image, unchanged and read-only. Before its init
-# runs, this makes it safe on a Creator 5 Pro whose eMMC still holds stock:
+# runs, this makes it safe on a Creator 5 whose eMMC still holds stock:
 #
 #  - /data is kiln-c5/data.img on the stick (ext4, loop), not stock's userdata;
 #  - the scripts that write the eMMC or drive the AD5X's MCU pins are replaced

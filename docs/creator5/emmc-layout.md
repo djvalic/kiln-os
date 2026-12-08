@@ -1,4 +1,4 @@
-# Creator 5 Pro eMMC layout and boot chain
+# Creator 5 eMMC layout and boot chain
 
 The stock partitions, how stock boots, and how it takes updates. The AD5X's equivalent is
 [../boot-slots.md](../boot-slots.md); the two are built the same way.

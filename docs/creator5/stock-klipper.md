@@ -1,4 +1,4 @@
-# Creator 5 Pro stock Klipper
+# Creator 5 stock Klipper
 
 The stock Klipper configuration, the modules Flashforge adds to Klipper, and what each needs on
 mainline Klipper. Pins are in [hardware.md](hardware.md). The AD5X's version of this page is

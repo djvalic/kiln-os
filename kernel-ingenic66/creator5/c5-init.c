@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
- * /init of the Creator 5 Pro bring-up kernel's built-in initramfs.
+ * /init of the Creator 5 bring-up kernel's built-in initramfs.
  *
  * The bring-up kernel is started from RAM by chainload (no eMMC write) and
  * has to stay small (chainload: 8 MiB image at 0x80f00000, unpacked below
@@ -23,7 +23,7 @@
  * Any failure: print why, wait 10 s, reboot (back to stock). Nothing here
  * writes to the eMMC or the stick.
  *
- * Built static with the Buildroot toolchain (creator5pro/mkinitramfs.sh).
+ * Built static with the Buildroot toolchain (creator5/mkinitramfs.sh).
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -172,7 +172,7 @@ int main(void)
 	mount("devtmpfs", "/dev", "devtmpfs", 0, NULL);
 	mount("proc", "/proc", "proc", 0, NULL);
 	mount("sysfs", "/sys", "sysfs", 0, NULL);
-	say("c5-init: Creator 5 Pro bring-up initramfs");
+	say("c5-init: Creator 5 bring-up initramfs");
 
 	arm_watchdog();
 

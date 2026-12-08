@@ -1,5 +1,5 @@
 #!/bin/sh
-# Creator 5 Pro bring-up root: system start. Nothing here writes to the eMMC:
+# Creator 5 bring-up root: system start. Nothing here writes to the eMMC:
 # stock's partitions are mounted read-only without journal replay (noload).
 # The only writes go to the USB stick: a boot log in kiln-c5/log/.
 mount -t tmpfs -o mode=1777 tmpfs /tmp

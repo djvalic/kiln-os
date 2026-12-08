@@ -1,4 +1,4 @@
-# Creator 5 Pro hardware
+# Creator 5 hardware
 
 What the boards are, how they connect, and which pins the stock firmware uses. Everything here
 was read from a running printer (stock firmware with zMod), not measured on the board: the

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ask the Creator 5 Pro's MCU boards who they are, read-only.
+"""Ask the Creator 5's MCU boards who they are, read-only.
 
 usage: mcu-identify.py [NAME ...]     (default: all four)
 

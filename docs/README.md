@@ -77,15 +77,15 @@ Each printer's hardware and stock behaviour has its own folder.
 - [ad5x/serial-console.md](ad5x/serial-console.md): the mainboard's DEBUG header (UART0, 3.3 V): our kernel's console and a root login without a network, and why everything before our kernel is silent there.
 - [ad5x/emmc-backup.md](ad5x/emmc-backup.md): how the first unit's eMMC was backed up (lab notes).
 
-### Flashforge Creator 5 Pro (`creator5pro/`)
+### Flashforge Creator 5 / 5 Pro (`creator5/`)
 
-Kiln OS doesn't run on the Creator 5 Pro yet: the port is in progress.
+Kiln OS doesn't run on the Creator 5 yet: the port is in progress.
 
-- [creator5pro/README.md](creator5pro/README.md): what the port covers, its state, and the plan.
-- [creator5pro/hardware.md](creator5pro/hardware.md): the boards, MCUs, buses and pins, as the stock firmware shows them.
-- [creator5pro/emmc-layout.md](creator5pro/emmc-layout.md): the stock eMMC partitions and boot chain.
-- [creator5pro/stock-klipper.md](creator5pro/stock-klipper.md): the stock Klipper configuration, and what each part needs on mainline.
-- [creator5pro/bring-up.md](creator5pro/bring-up.md): testing Kiln's kernel from RAM, safely: how it works and the log of each run.
+- [creator5/README.md](creator5/README.md): what the port covers, its state, and the plan.
+- [creator5/hardware.md](creator5/hardware.md): the boards, MCUs, buses and pins, as the stock firmware shows them.
+- [creator5/emmc-layout.md](creator5/emmc-layout.md): the stock eMMC partitions and boot chain.
+- [creator5/stock-klipper.md](creator5/stock-klipper.md): the stock Klipper configuration, and what each part needs on mainline.
+- [creator5/bring-up.md](creator5/bring-up.md): testing Kiln's kernel from RAM, safely: how it works and the log of each run.
 
 ## Internal notes
 

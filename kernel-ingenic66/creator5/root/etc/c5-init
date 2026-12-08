@@ -1,4 +1,4 @@
 #!/bin/sh
-# Creator 5 Pro bring-up root: started by the initramfs's /init (c5-init.c)
+# Creator 5 bring-up root: started by the initramfs's /init (c5-init.c)
 # after it switched to this image. Hands over to busybox init (/etc/inittab).
 exec /sbin/init

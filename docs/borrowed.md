@@ -65,11 +65,11 @@ own units.
 
 | Fact | Printer | Used in | From | Checked on our unit |
 |---|---|---|---|---|
-| Main MCU is a GD32H737VGT6 (stock firmware calls itself `gd32h757zg`) | Creator 5 Pro | [hardware.md](creator5pro/hardware.md) §1, §7 | [OpenCreator hardware page](https://opencreatorcfw.github.io/reference/architecture/hardware/), read 2026-12-08 | No |
-| Toolhead and heater boards are N32G455, the level board an N32G430 | Creator 5 Pro | [hardware.md](creator5pro/hardware.md) §1, [stock-klipper.md](creator5pro/stock-klipper.md) | same | No |
-| The three small boards keep Flashforge's boot stage after every reset until released | Creator 5 Pro | [stock-klipper.md](creator5pro/stock-klipper.md) | same | No |
-| The main board's bootloader is the chip's ROM, entered with BOOT0 on SoC GPIO 50 and reset on GPIO 49 | Creator 5 Pro | (not yet used) | same | No |
-| The main board drives the X/Y/Z windings directly from timer channels, 20 kHz loop, PI current control | Creator 5 Pro | [hardware.md](creator5pro/hardware.md) §7 | [OpenCreator motor control page](https://opencreatorcfw.github.io/reference/architecture/motor-control/), read 2026-12-08 | No |
+| Main MCU is a GD32H737VGT6 (stock firmware calls itself `gd32h757zg`) | Creator 5 | [hardware.md](creator5/hardware.md) §1, §7 | [OpenCreator hardware page](https://opencreatorcfw.github.io/reference/architecture/hardware/), read 2026-12-08 | No |
+| Toolhead and heater boards are N32G455, the level board an N32G430 | Creator 5 | [hardware.md](creator5/hardware.md) §1, [stock-klipper.md](creator5/stock-klipper.md) | same | No |
+| The three small boards keep Flashforge's boot stage after every reset until released | Creator 5 | [stock-klipper.md](creator5/stock-klipper.md) | same | No |
+| The main board's bootloader is the chip's ROM, entered with BOOT0 on SoC GPIO 50 and reset on GPIO 49 | Creator 5 | (not yet used) | same | No |
+| The main board drives the X/Y/Z windings directly from timer channels, 20 kHz loop, PI current control | Creator 5 | [hardware.md](creator5/hardware.md) §7 | [OpenCreator motor control page](https://opencreatorcfw.github.io/reference/architecture/motor-control/), read 2026-12-08 | No |
 
 ## No longer used
 

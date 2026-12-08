@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restart one Creator 5 Pro MCU board with Klipper's own `reset` command
+"""Restart one Creator 5 MCU board with Klipper's own `reset` command
 and check that its firmware comes back, as a FIRMWARE_RESTART would.
 
 usage: mcu-reset-test.py NAME      (mcu, eheaterboard, eboard, levelboard)
