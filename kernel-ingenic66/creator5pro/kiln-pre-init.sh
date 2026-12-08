@@ -10,11 +10,12 @@
 #  - the scripts that write the eMMC or drive the AD5X's MCU pins are replaced
 #    by "exit 0" (a bind mount over each): the boot slot and flag, the recovery
 #    installers, the update agent, the MCU start and flashing;
-#  - S05ad5x-data and S42ad5x-wifi mount stock's usershare read-only with
-#    noload (no journal replay can write);
+#  - every start-up script that mounts stock's partitions read-only gets
+#    noload there (no journal replay can write): patched copies, bound over;
 #  - Wi-Fi: stock's networks into /data/ad5x/wpa_supplicant.conf, with the
 #    disabled=1 that stock clears at run time removed;
-#  - the hardware watchdog the initramfs armed is petted (busybox watchdog).
+#  - the hardware watchdog the initramfs armed is petted: by Kiln's own
+#    S05ad5x-watchdog (Kiln OS 1.x), else by a busybox watchdog started here.
 #
 # The MCU serial ports are off in the bring-up device tree in any case.
 STICK=/media
@@ -27,22 +28,28 @@ LOG=$DIR/log/kiln-pre-$(date +%s).txt
 exec >>$LOG 2>&1
 echo "kiln-pre-init: $(cat /etc/ad5x-release 2>/dev/null), kernel $(uname -r)"
 
-watchdog -T 60 -t 10 /dev/watchdog && echo "watchdog petted"
+# Kiln OS 1.x feeds the watchdog itself (S05ad5x-watchdog, a few seconds
+# into rcS, well within the initramfs's 60 s); older images don't
+if [ ! -e /etc/init.d/S05ad5x-watchdog ]; then
+	watchdog -T 60 -t 10 /dev/watchdog && echo "watchdog petted"
+fi
 
 mount -t tmpfs -o mode=0755 tmpfs $W
 printf '#!/bin/sh\nexit 0\n' > $W/stub
 chmod 755 $W/stub
 
 for s in S00ad5x-kernel S01ad5x-tryboot S60ad5x-eboard S68ad5x-update-agent \
-	 S99ad5x-booted S99ad5x-install-recovery S99ad5x-update-recovery; do
+	 S99ad5x-booted S99ad5x-install-recovery S99ad5x-update-recovery \
+	 S99ad5x-stock-copy; do
 	[ -e /etc/init.d/$s ] && mount --bind $W/stub /etc/init.d/$s && echo "stubbed $s"
 done
 
-for s in S05ad5x-data S42ad5x-wifi; do
-	[ -e /etc/init.d/$s ] || continue
-	sed 's/mount -t ext4 -o ro "/mount -t ext4 -o ro,noload "/g' /etc/init.d/$s > $W/$s
+for f in /etc/init.d/S*; do
+	grep -q 'mount -t ext4 -o ro ' $f || continue
+	s=${f##*/}
+	sed 's/mount -t ext4 -o ro /mount -t ext4 -o ro,noload /g' $f > $W/$s
 	chmod 755 $W/$s
-	mount --bind $W/$s /etc/init.d/$s && echo "noload: $s"
+	mount --bind $W/$s $f && echo "noload: $s"
 done
 
 # /data from the stick
