@@ -70,6 +70,7 @@ own units.
 | The three small boards keep Flashforge's boot stage after every reset until released | Creator 5 | [stock-klipper.md](creator5/stock-klipper.md) | same | No |
 | The main board's bootloader is the chip's ROM, entered with BOOT0 on SoC GPIO 50 and reset on GPIO 49 | Creator 5 | (not yet used) | same | No |
 | The main board drives the X/Y/Z windings directly from timer channels, 20 kHz loop, PI current control | Creator 5 | [hardware.md](creator5/hardware.md) §7 | [OpenCreator motor control page](https://opencreatorcfw.github.io/reference/architecture/motor-control/), read 2026-12-08 | No |
+| The main board firmware's stall flags are the virtual pins PJ3, PJ7 and PJ11 (stock's pin aliases name them the X, Y and Z endstops) | Creator 5 | [klipper.md](creator5/klipper.md), `klipper/creator5/extras/creator5_mclib.py` (refuses them as endstops) | OpenCreator Kalico, `src/stm32/c5_mainboardgd_gpio.c` at efc2583b | No |
 
 ## No longer used
 
