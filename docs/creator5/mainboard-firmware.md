@@ -341,6 +341,50 @@ round.
 Each stage ends with its exit criteria met on the bench (section 6.4) before the printer, and on
 the printer before the next stage starts.
 
+### Stage S: a host-side reset watchdog for the stock firmware (now, before any of the stages below)
+
+The printer runs Flashforge's main-board firmware until stage B is done, possibly for months, and
+that firmware has no watchdog: a hang keeps enabled motors energized and the bed and chamber
+heater outputs at their last level (section 2.3). The X2600 is wired to the GD32's reset and boot
+pins, so Kiln can bound that hang from the Linux side: reset the main board when it stops
+answering. Our own code throughout; no borrowed code.
+
+**The pins.** GPIO 50 is BOOT0 and GPIO 49 is NRST on the AD5X (Kiln's `tools/flash_n32.py` and
+`ad5x-mcu` already drive them through sysfs); OpenCreator reports the same numbers on the
+Creator 5 (docs/borrowed.md, not checked on our unit). BOOT0 stays low at all times, so a reset
+always starts the application, never the ROM boot loader.
+
+**Design.**
+- **Trigger: Klipper loses the main board.** A small Klipper extra of ours
+  (`creator5_mainboard_guard`) watches for "Lost communication with MCU 'mcu'" (no reply for
+  about 5 s) and then holds NRST low for 200 ms with BOOT0 low. A normal shutdown is not a
+  trigger: the firmware reports it and its own shutdown path turns the motor enables off.
+- **At every start.** A start script pulses NRST once before Klipper starts, so a main board left
+  hung by an earlier crash or a reboot of the X2600 alone starts fresh. (Whether a reboot of the
+  X2600 resets the boards by itself is not known; this makes it not matter.)
+- **By hand.** A `MAINBOARD_RESET` G-code command and a `kiln-mainboard-reset` shell command for
+  the same pulse.
+- **Guards.** Never drives BOOT0 high; at most one automatic reset per 30 s, then it stops and
+  says why (no reset loop against a board that keeps dying); takes the same lock as the flashing
+  tools, so it never fires during a flash; logs every reset with its reason.
+- **After the reset** Klipper is in shutdown, the board comes back unconfigured, and
+  `FIRMWARE_RESTART` (by the owner, or Klipper's own restart when configured) brings it back.
+
+**Before it is trusted** (each step with the user present, motors disabled, no heater configured):
+1. Read-only: GPIO 49/50's current direction and value under stock, and that sysfs can claim them
+   without changing the level.
+2. One pulse with the board idle: Klipper `identify` stops answering, then answers again with the
+   stock application (not the ROM boot loader), within a measured time.
+3. The known hang (the open PC0 input, docs/creator5/bring-up.md): the guard detects it and the
+   board answers again after its pulse.
+4. On a scope: the motor phases and the bed and chamber heater gates while NRST is low, to confirm
+   the outputs are off during the reset (unknown 3 in section 2.4: what the power stage does with
+   the GD32's pins floating).
+
+**Exit criteria.** Steps 1-4 pass; 20 forced hangs in a row recovered; no false trigger in 24 h of
+normal running. Until then, and until step 4 shows the heater gates off during a reset, the rule
+stands: no heater configured on the stock main-board firmware.
+
 ### Stage A: mainline Klipper on the GD32H7, motors held off
 
 Chip layer (4.2), the board's pins, the analog inputs, heaters and fans, the flasher, the way back.
@@ -568,3 +612,30 @@ Main risks across stages:
 
 The licenses marked "to confirm" are from memory and get checked on the repository itself before
 anything is taken, as [../borrowed.md](../borrowed.md) requires.
+
+## 11. Code reuse and licensing
+
+The firmware is GPLv3, like the Klipper it is built on, and the binary Kiln ships is one GPLv3
+work: its complete source is published with it, as for everything else Kiln builds
+(`tools/publish_sources.sh`). Code from other projects comes in under these rules:
+
+| Source | May we take code? | How |
+|---|---|---|
+| Klipper | Yes | GPL-3.0, the base |
+| VESC (GPL-3.0-or-later per file) | Yes | Files that adapt it keep Benjamin Vedder's copyright lines next to ours and say `GPL-3.0-or-later` |
+| SimpleFOC (MIT), ODrive, Ben Katz's controller (MIT) | Yes | Files that adapt them keep the original copyright and MIT permission text. A file that adapts only SimpleFOC stays MIT-licensed (`SPDX-License-Identifier: MIT`, our changes under MIT too), so it can go back to SimpleFOC. Never mixed with VESC code in one file. |
+| CMSIS-DSP, moteus (Apache-2.0) | Yes, into GPLv3 files only | Keep the license and any NOTICE text; preferably CMSIS-DSP as an unmodified library with its own license file. Apache-2.0 is compatible with GPLv3, not with GPLv2-only, so never into the kernel or U-Boot. |
+| GigaDevice's GD32H7 firmware library | Only once its license is read | Vendor libraries often say "for use with our parts only". That is a further restriction GPLv3 doesn't allow. If the downloaded package says so, we write our own register headers from the user manual. |
+| Prusa's firmware (GPL-3.0 code, CC BY-NC-SA graphics) | Code yes, graphics no | GPL notices kept |
+| MESC (BSD-3 with added conditions for copyleft use) | No | Ideas only: likely GPL-incompatible |
+| Repositories with no license (Smart Stepper, uStepper) | No | Nothing |
+| Code reconstructed from Flashforge's binaries (OpenCreator's `c5_mclib.c`, Klipper4FlashForge's `recovered/`) | No | Facts only, cited |
+| ST's MCSDK | No | Its license is for ST parts only |
+| Published papers | Ideas | Implemented in our own code. Some sensorless methods (variants of high-frequency injection in particular) have been patented. Before any stage ships, the methods used get a patent check. |
+| Forum and Q&A snippets | Only with a known compatible license | Stack Overflow's CC BY-SA 4.0 is one-way compatible with GPLv3; its older CC BY-SA 3.0 posts are not, and unlicensed snippets aren't at all |
+
+Every file that takes code carries an `Origin:` header naming the source repository, commit, path
+and license. Every such file gets a row in [../borrowed.md](../borrowed.md), and the firmware
+source has a third-party notices file listing them. A review checks the notices before a stage is
+done. The GD32H7 chip layer is written to go upstream to mainline Klipper under its GPLv3; the
+motor control stays in Kiln.
