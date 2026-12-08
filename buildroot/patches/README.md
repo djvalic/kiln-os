@@ -34,6 +34,9 @@ the flat folder gave). U-Boot isn't split yet (below).
 - **Numbers keep their order across folders.** A new patch takes the next
   free number of its series whatever its folder, so a series read in
   number order is the order it was written in.
+  `tools/check_patch_order.py` checks the numbering of every series;
+  `--apply SERIES SOURCE` applies one in folder order and in number order
+  to its source and compares the trees.
 
 ## Not split yet
 
