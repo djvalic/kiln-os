@@ -140,5 +140,15 @@ first (the first 218 MiB, GPT to `ota`, identical to the printer).
   mainline Klipper (`creator5pro/c5-sensors.cfg`, no outputs) read the bed, chamber and four hotend
   thermistors (25-28 C), doors, docks, X/Y stops and filament switches; the PTC input is open on
   this unit (no chamber heater). The main board's stock firmware then stopped answering about 5 s
-  after its configuration (a `GDMainboard` report, then silence) until a power cycle: open.
+  after its configuration (a `GDMainboard` report, then silence) until a power cycle.
+- The main board hang, bisected (`creator5pro/c5-step1*.cfg`, no outputs anywhere): the main
+  board configured with nothing, with its two switches (PE0, PA15), or with the bed and chamber
+  thermistors (PC3, PC1) stays up (40-60 s). With the PTC input (PC0) added it hangs as before:
+  that input is open on this unit, so its reading is out of range, and **the stock GD32 firmware
+  hangs on Klipper's ADC range check instead of reporting a shutdown**. A shutdown by `M112`
+  (emergency_stop) is reported normally and `FIRMWARE_RESTART` (Klipper's `reset` command)
+  brings the main board back. So on the stock main-board firmware an open or shorted bed or
+  chamber thermistor would hang the board instead of shutting it down; what its heater outputs
+  do then is not known. No heater may be configured on the stock main-board firmware until
+  that is understood.
 
