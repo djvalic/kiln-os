@@ -1,0 +1,54 @@
+# What Kiln OS takes from other projects
+
+Kiln OS runs mainline Klipper and builds its own version from the best of three projects: zMod,
+Kalico and OpenCreator (OpenCreator's Klipper fork is built on Kalico). We don't switch to any of
+them; we cherry-pick what we need on top of mainline, adapt it, and record it here. Kiln OS's
+general debt to zMod is described in [zmod-and-kiln-os.md](zmod-and-kiln-os.md).
+
+This page lists every piece taken: code, configuration, and facts we rely on without having
+checked them ourselves. Each entry says where it came from (repository, path and commit, or
+page), its license, where it went in Kiln OS, and what we changed.
+
+Rules:
+
+- Add the entry in the same change that brings something in.
+- A Klipper patch taken from another project keeps its origin in its header
+  (`Origin: <repository> <commit>`), in `buildroot/package/klipper/patches/` like Kiln's own
+  patches, and gets a row here.
+- Code only from a repository with a license that allows it (table below). A repository
+  without a license gives us facts and ideas, never code.
+- When a borrowed fact has been checked on our own unit, say so in its row. When borrowed code
+  has been rewritten until nothing of it is left, move its row to "No longer used".
+
+## Sources
+
+| Short name | What | License |
+|---|---|---|
+| zMod | Mod for the Adventurer 5M, AD5X and Creator 5 Pro: [github.com/ghzserg/zmod](https://github.com/ghzserg/zmod) | Apache-2.0 |
+| Kalico | Klipper fork: [github.com/KalicoCrew/kalico](https://github.com/KalicoCrew/kalico) | GPL-3.0 |
+| OpenCreator Kalico | OpenCreator's Kalico, with the GD32H7 port, the Creator 5 board layers and its motor control: [github.com/FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico) | GPL-3.0 |
+| OpenCreator | Creator 5 / 5 Pro custom firmware: [github.com/FlashForge-C5-Modding-Group/OpenCreator](https://github.com/FlashForge-C5-Modding-Group/OpenCreator), docs at [opencreatorcfw.github.io](https://opencreatorcfw.github.io/) | No license: facts only |
+
+## Code and configuration
+
+Nothing yet.
+
+| Kiln OS file | Printer | From (repository, path, commit) | License | Changes |
+|---|---|---|---|---|
+
+## Facts
+
+Hardware facts in the docs that come from another project and are not yet checked on our
+own units.
+
+| Fact | Printer | Used in | From | Checked on our unit |
+|---|---|---|---|---|
+| Main MCU is a GD32H737VGT6 (stock firmware calls itself `gd32h757zg`) | Creator 5 Pro | [hardware.md](creator5pro/hardware.md) §1, §7 | [OpenCreator hardware page](https://opencreatorcfw.github.io/reference/architecture/hardware/), read 2026-12-08 | No |
+| Toolhead and heater boards are N32G455, the level board an N32G430 | Creator 5 Pro | [hardware.md](creator5pro/hardware.md) §1, [stock-klipper.md](creator5pro/stock-klipper.md) | same | No |
+| The three small boards keep Flashforge's boot stage after every reset until released | Creator 5 Pro | [stock-klipper.md](creator5pro/stock-klipper.md) | same | No |
+| The main board's bootloader is the chip's ROM, entered with BOOT0 on SoC GPIO 50 and reset on GPIO 49 | Creator 5 Pro | (not yet used) | same | No |
+| The main board drives the X/Y/Z windings directly from timer channels, 20 kHz loop, PI current control | Creator 5 Pro | [hardware.md](creator5pro/hardware.md) §7 | [OpenCreator motor control page](https://opencreatorcfw.github.io/reference/architecture/motor-control/), read 2026-12-08 | No |
+
+## No longer used
+
+Nothing yet.

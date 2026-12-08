@@ -14,7 +14,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [hardware.md](hardware.md) | Boards, MCUs, serial ports, pins, USB, display, touch |
 | [emmc-layout.md](emmc-layout.md) | Stock eMMC partitions, boot chain and update mechanism, the backup |
 | [stock-klipper.md](stock-klipper.md) | Stock Klipper configuration and Flashforge's modules, and what each needs on mainline |
-| [borrowed.md](borrowed.md) | Everything the port takes from other projects (OpenCreator above all): code, configuration, facts |
+| [../borrowed.md](../borrowed.md) | Everything Kiln OS takes from other projects (zMod, Kalico, OpenCreator): code, configuration, facts |
 
 ## What differs from the AD5X
 
@@ -52,9 +52,11 @@ Order:
    ([FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico),
    GPL-3.0) already has a GD32H7 port, the main board's hardware layer and a clean-room
    replacement for Flashforge's motor library (`src/stm32/gd32h7*`, `src/stm32/c5_mainboardgd.c`,
-   `src/c5_mclib.c`). Kiln builds on that instead of starting over: carried onto mainline
-   Klipper, or Kalico's MCU firmware used with mainline's host where the protocol matches. The
-   motors don't move under Kiln OS until this is done.
+   `src/c5_mclib.c`). Kiln builds on that instead of starting over, as patches on mainline
+   Klipper: Kiln OS doesn't switch to Kalico, it cherry-picks from zMod, Kalico and OpenCreator
+   and records each piece in [../borrowed.md](../borrowed.md). A trial apply of OpenCreator's
+   firmware changes to Kiln's mainline commit took 46 of 52 files cleanly; the rest conflict in
+   about 55 lines. The motors don't move under Kiln OS until this is done.
 5. **Probe and calibration** on mainline: the eddy probe, bed mesh, input shaper, tool offsets.
 
 Until step 4 is done, a Creator 5 Pro can't print under Kiln OS.

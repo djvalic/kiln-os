@@ -21,6 +21,7 @@ not yet in the public copy on GitHub.
 - [plugins.md](plugins.md): switching plugins on and off, installing them.
 - [zmod-compat.md](zmod-compat.md): printing G-code made for zMod and Bambufy.
 - [zmod-and-kiln-os.md](zmod-and-kiln-os.md): how Kiln OS differs from zMod, and what it owes to it.
+- [borrowed.md](borrowed.md): every piece Kiln OS takes from zMod, Kalico and OpenCreator, with source, license and changes.
 - [orcaslicer.md](orcaslicer.md): OrcaSlicer with Kiln OS.
 - [sound.md](sound.md): the speaker, chimes, `M300` and MIDI files.
 - [logs.md](logs.md): where the logs are and how to get more detail.
@@ -84,7 +85,6 @@ Kiln OS doesn't run on the Creator 5 Pro yet: the port is in progress.
 - [creator5pro/hardware.md](creator5pro/hardware.md): the boards, MCUs, buses and pins, as the stock firmware shows them.
 - [creator5pro/emmc-layout.md](creator5pro/emmc-layout.md): the stock eMMC partitions and boot chain.
 - [creator5pro/stock-klipper.md](creator5pro/stock-klipper.md): the stock Klipper configuration, and what each part needs on mainline.
-- [creator5pro/borrowed.md](creator5pro/borrowed.md): what the port takes from other projects (OpenCreator above all), with source, license and changes.
 
 ## Internal notes
 
