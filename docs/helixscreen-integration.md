@@ -1090,3 +1090,20 @@ within 60 s at the latest (at once when it takes the link down). Test:
 `tests/unit/test_wifi_backend_networkmanager.cpp` ("the status thread
 asks nmcli only when due": the read rule, the percent, the agreement
 between a read and the kernel's view).
+
+## No Moonraker connection step in the setup wizard (implemented: HelixScreen patch 0119)
+
+Kiln OS's Moonraker is always the printer's own (127.0.0.1:7125;
+S70helixscreen passes `--moonraker`), so on every Kiln build
+(`HELIX_KILN`) the wizard never shows "Printer Setup: Connection" (the
+host and port form). Upstream skipped it only when the client was already
+connected as Next was tapped; a printer whose Moonraker starts slowly (a
+Creator 5 running from a USB stick, over 10 s) showed the form after a
+quick tap. Now the step is always skipped (Next, Back and the step count
+never reach it), and a move from before it to a step after it waits while
+the client isn't connected: the screen stays, its subtitle reads "Waiting
+for the printer", Back and Next are held, and the wizard goes on by itself
+once the client connects. If the client gives up (its 60 s reconnect
+limit) or after 90 s it goes on without the printer. Tests:
+`tests/unit/test_wizard_step_logic.cpp` ("Kiln: ...", and the registry's
+Connection step skipped with `HELIX_KILN`).
