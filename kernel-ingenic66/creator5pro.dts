@@ -219,6 +219,68 @@
 	status = "disabled";
 };
 
-/* Display: the same KX070 panel driver as the AD5X (stock: lcd_kx070_u1.ko,
- * with gpio_lcd_rst=PC10, which stock leaves high). */
-#include "ad5x-display.dtsi"
+/* Display: the AD5X's KX070 panel driver with the Creator 5 Pro's 480x800
+ * variant (stock: lcd_kx070_u1.ko). */
+#include "creator5pro-display.dtsi"
+
+/* ---- Sound: the X2600's internal codec to the speaker ---- */
+
+/*
+ * DEVIATION: stock drives the codec with out-of-tree modules
+ * (x2600_510_icodec_sound_card, soc_icodec, soc_aic) and the speaker
+ * amplifier with a GPIO (kernel GPIO table: spk_gpio, PE17). Here: the SDK's
+ * X2600 machine driver (as its halley7 board, which has the amplifier enable
+ * on the same PE17), the I2S-to-codec link only.
+ */
+/ {
+	sound {
+		compatible = "ingenic,x2660-halley-sound";
+		ingenic,model = "creator5pro";
+		ingenic,dai-link = "i2s-icodec";
+		ingenic,stream = "i2s-icodec";
+		ingenic,cpu-dai = <&i2s>;
+		ingenic,platform = <&aic>;
+		ingenic,codec = <&icodec>;
+		ingenic,codec-dai = "icodec";
+		ingenic,audio-routing = "Speaker", "HPOUTL";
+		ingenic,spken-gpio = <&gpe 17 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		status = "okay";
+	};
+};
+
+&aic {
+	status = "okay";
+};
+
+&i2s {
+	status = "okay";
+};
+
+&icodec {
+	status = "okay";
+};
+
+/* ---- SoC blocks stock uses through out-of-tree modules ---- */
+
+/* Hardware random number generator (stock: soc_dtrng.ko) */
+&dtrng {
+	status = "okay";
+};
+
+/*
+ * SAR ADC (stock: "soc_adc.ko adc_vref=1800", no channel list). The driver
+ * needs one (seq1), so all 16 as the SDK's halley7, but WITHOUT its pin mux:
+ * aux_all_pe is PE5-PE20, which takes the console UART (PE9-PE12) and the
+ * speaker amplifier enable (PE17). Which inputs the board wires is unknown.
+ */
+&sadc {
+	status = "okay";
+	seq1 = <0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15>;
+	seq1-cont-interval = <10>;
+	ingenic,has_dma_support = <0>;
+};
+
+/* eFuse: the chip's ID and fuses, read only (no write option is built) */
+&efuse {
+	status = "okay";
+};

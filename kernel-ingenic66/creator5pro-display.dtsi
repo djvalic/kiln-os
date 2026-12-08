@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Creator 5 Pro display: X2600 DPU -> LVDS -> 480x800 "KX070" (u1), portrait.
+ *
+ * As ad5x-display.dtsi (same LVDS mode 7 and LVDS words {0,1,1,1,1} in stock's
+ * lcd_kx070_u1.ko lcdc_data), with the Creator 5 Pro panel: 480x800@60, HBP 40
+ * HFP 40 HSW 20, VBP 17 VFP 70 VSW 8 (panel-kx070.c, "ingenic,kx070-u1").
+ * Stock drives it portrait (its framebuffer is 480x800, its app draws the
+ * landscape screen rotated); so does this tree: no hardware rotation (on the
+ * AD5X, touching the rotator on a cold X2600 hung the chip). Stock resets the
+ * panel with PC10 (lcd_kx070_u1 gpio_lcd_rst=PC10) and leaves it high; the panel
+ * starts without it here, so no reset GPIO is described yet.
+ */
+
+&dpu {
+	status = "okay";
+	/* stock soc_fb: srdma_enable=1 srdma_frames=2, mixer/rot off */
+	ingenic,disable-rdma-fb = <0>;
+	ingenic,rot_angle = <0>;
+	/* composer fb export state (layout as SDK x2660 KD050 RGB example) */
+	ingenic,layer-exported = <1 0 0 0>;
+	ingenic,layer-frames   = <2 2 2 2>;
+	ingenic,layer-framesize = <480 800>, <480 800>, <480 800>, <480 800>;
+	layer,color_mode        = <0 0 0 0>;
+	layer,src-size          = <480 800>, <480 800>, <480 800>, <480 800>;
+	layer,target-size       = <480 800>, <480 800>, <480 800>, <480 800>;
+	layer,target-pos        = <0 0>, <0 0>, <0 0>, <0 0>;
+	layer,enable            = <1 0 0 0>;
+	ingenic,logo-pan-layer  = <0>;
+
+	port {
+		dpu_out_ep: endpoint {
+			remote-endpoint = <&panel_kx070_ep>;
+		};
+	};
+};
+
+/ {
+	display-dpi {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		panel_kx070: panel-kx070 {
+			compatible = "ingenic,kx070-u1";
+			status = "okay";
+			/* no ingenic,rst-gpio / vdd-en-gpio / lcd-pwm-gpio: stock has none */
+
+			port {
+				panel_kx070_ep: endpoint {
+					remote-endpoint = <&dpu_out_ep>;
+				};
+			};
+		};
+	};
+};

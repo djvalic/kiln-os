@@ -70,7 +70,8 @@ fi
 log "sync board files into $KSRC"
 install -m 0644 "$HERE/ad5x.dts" "$HERE/ad5x-display.dtsi" \
 	"$KSRC/module_drivers/dts/x2600/"
-[ "$BOARD" = ad5x ] || install -m 0644 "$HERE/$BOARD.dts" "$KSRC/module_drivers/dts/x2600/"
+[ "$BOARD" = ad5x ] || install -m 0644 "$HERE/$BOARD.dts" "$HERE/$BOARD-display.dtsi" \
+	"$KSRC/module_drivers/dts/x2600/"
 install -m 0644 "$HERE/panel-kx070.c" \
 	"$KSRC/module_drivers/drivers/video/fbdev/ingenic/displays/"
 # patches/shared (every printer), then patches/<board> (BOARD, default ad5x)

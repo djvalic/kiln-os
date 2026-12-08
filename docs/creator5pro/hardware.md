@@ -73,10 +73,12 @@ connector is not known yet. There is no Ethernet: the device tree has no MAC ena
 
 ## 5. Display, touch, sound
 
-- **Display:** 7-inch, 800 x 480, driven by stock's `lcd_kx070_u1.ko` (Linux framebuffer, 32 bits
-  per pixel, double buffered: the virtual size is 480 x 1600). Stock also carries a driver for
-  an ST7701S panel (`lcd_st7701s.ko`), so another panel may be fitted on some units. The panel's
-  interface (RGB, LVDS or MIPI) is not known yet.
+- **Display:** 7-inch, a **480 x 800 portrait** panel in a landscape screen, driven by stock's
+  `lcd_kx070_u1.ko`: LVDS, the same mode and LVDS settings as the AD5X's KX070, with its own
+  timings (480x800@60, HBP 40 HFP 40 HSW 20, VBP 17 VFP 70 VSW 8). Stock's framebuffer is 480 x 800
+  (32 bits per pixel, double buffered) and its app draws the landscape screen rotated. Stock also
+  carries an ST7701S panel driver (480x800, its own timings), so another panel may be fitted on
+  some units; `lcd.sh` picks the KX070 on this one.
 - **Touch:** Goodix GT9xx at I2C0 address 0x14, 800 x 480, two touch points, interrupt PC7, reset
   PC8. Stock also carries a `cst8xx_touch.ko` (Hynitron), the likely partner of the ST7701S panel.
   The AD5X uses a TSC2007 at 0x48 instead.
@@ -176,4 +178,7 @@ one too) and PD0, a switch stock uses to check the X, Y and Z positions (`e_stop
 - The GD32's motor power stage: which timer and pins drive each motor's bridge, and where the
   currents are sensed. OpenCreator's `src/stm32/c5_mainboardgd.c` has it; to be read and
   checked against this unit.
-- What the X2600's RISC-V core runs in stock (the device tree starts it).
+- What the X2600's RISC-V core runs in stock: `soc_mcu.ko` loads `/usr/prog/libmcu-bare.bin`
+  (225 KB) into it and offers a "virtual UART"; no stock configuration names that port.
+- What the SoC's ADC inputs (AUX0-15, PE5-PE20) are wired to; stock loads its ADC driver with
+  only `adc_vref=1800`.
