@@ -178,7 +178,10 @@ one too) and PD0, a switch stock uses to check the X, Y and Z positions (`e_stop
 - The GD32's motor power stage: which timer and pins drive each motor's bridge, and where the
   currents are sensed. OpenCreator's `src/stm32/c5_mainboardgd.c` has it; to be read and
   checked against this unit.
-- What the X2600's RISC-V core runs in stock: `soc_mcu.ko` loads `/usr/prog/libmcu-bare.bin`
-  (225 KB) into it and offers a "virtual UART"; no stock configuration names that port.
+- The X2600's RISC-V core: stock's Klipper `start.sh` loads `/usr/prog/libmcu-bare.bin` (225 KB,
+  a Klipper MCU firmware on Ingenic's HAL: GPIO, ADC, PWM, SPI, I2C) with `cmd_mcu write_firmware`
+  and boots it before Klipper starts. Nothing connects to it: the Klipper config has only the four
+  boards, and `soc_mcu.ko`'s virtual UART never appears in `/dev`. It looks like an unused leftover
+  (stock's `klippy.py` has its reload commented out). Kiln leaves the core off, its 4 MiB reserved.
 - What the SoC's ADC inputs (AUX0-15, PE5-PE20) are wired to; stock loads its ADC driver with
   only `adc_vref=1800`.
