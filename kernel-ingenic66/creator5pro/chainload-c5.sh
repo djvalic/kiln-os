@@ -20,7 +20,7 @@ DIR=${DIR:-/media/kiln-c5}
 # This unit: 256 MiB. Stock gives Linux 236 MiB and keeps 16 MiB at
 # 0x0ec00000 for its media drivers; the bring-up kernel takes them (252 MiB),
 # as Kiln's AD5X kernels do. rtos_size stays for the RISC-V core's 4 MiB.
-CMDLINE_BASE="console=ttyS0,115200n8 console=tty0 fbcon=rotate:1 loglevel=8 mem=252M@0x0 rtos_size=4M@0xfc00000 lpj=11476992 rdinit=/init"
+CMDLINE_BASE="console=ttyS0,115200n8 console=tty0 fbcon=rotate:3 loglevel=8 mem=252M@0x0 rtos_size=4M@0xfc00000 lpj=11476992 rdinit=/init"
 
 die() { echo "chainload-c5: $*" >&2; exit 1; }
 

@@ -79,6 +79,10 @@ connector is not known yet. There is no Ethernet: the device tree has no MAC ena
   (32 bits per pixel, double buffered) and its app draws the landscape screen rotated. Stock also
   carries an ST7701S panel driver (480x800, its own timings), so another panel may be fitted on
   some units; `lcd.sh` picks the KX070 on this one.
+  **Mounting:** the panel is turned 90 degrees clockwise in the screen: the framebuffer's top edge
+  is the screen's right edge, its left edge the screen's top (checked with a test pattern). Upright
+  landscape output is therefore rotated 270 degrees (counter-clockwise) into the 480x800
+  framebuffer: `fbcon=rotate:3` for the console, the same for HelixScreen.
 - **Touch:** Goodix GT9xx at I2C0 address 0x14, 800 x 480, two touch points, interrupt PC7, reset
   PC8. Stock also carries a `cst8xx_touch.ko` (Hynitron), the likely partner of the ST7701S panel.
   The AD5X uses a TSC2007 at 0x48 instead.

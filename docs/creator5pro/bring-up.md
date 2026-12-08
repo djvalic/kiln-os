@@ -83,7 +83,7 @@ first (the first 218 MiB, GPT to `ota`, identical to the printer).
 - Run 5-6, every device stock uses checked against the kernel (stock's DT, its module list and
   parameters): the panel is a 480x800 portrait KX070 variant (stock `lcd_kx070_u1`), now
   `ingenic,kx070-u1` in panel-kx070.c, driven native like stock, the console turned in software
-  (`fbcon=rotate:1`); a sound card for the internal codec (SDK X2600 machine driver, speaker enable
+  (`fbcon=rotate:3`: a test pattern photographed on the screen showed the panel turned 90 degrees clockwise; `rotate:1` was upside down); a sound card for the internal codec (SDK X2600 machine driver, speaker enable
   PE17): `pcmC0D0p/c`; hardware RNG (`/dev/hwrng`), eFuse read-only (`/dev/ingenic-efuse`), SAR
   ADC (16 channels, no pin mux: AUX is PE5-PE20, which includes the console and PE17),
   `usb_serial_simple` as stock.
