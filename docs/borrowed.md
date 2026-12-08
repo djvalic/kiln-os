@@ -60,15 +60,15 @@ Either way the piece gets a row here and a line in the published sources' third-
 | OpenCreator | Creator 5 / 5 Pro custom firmware: [github.com/FlashForge-C5-Modding-Group/OpenCreator](https://github.com/FlashForge-C5-Modding-Group/OpenCreator), docs at [opencreatorcfw.github.io](https://opencreatorcfw.github.io/) | No license: facts only |
 | MF | Klipper4FlashForge/mcu-firmware: a recovery of Flashforge's MCU images with notes on their behavior, read at `0b1a4f554ce5eeef549e5e278f6594f501a926ac` | GPL-3.0. Facts only: its sources are reconstructed from Flashforge's binaries, so no code is taken |
 | SC | destinal/scribbler: an emulator of the Creator 5 boards, read at `763d0d118fcd5e54d339880d7c8141702a2d3174` | GPL-2.0. Facts only |
+| SimpleFOC | Field-oriented motor control library, a pinned dependency of the Creator 5 main board firmware: [simplefoc/Arduino-FOC](https://github.com/simplefoc/Arduino-FOC) v2.4.0 `4f072b365f6e0185adca544071e595834405babc`, [simplefoc/Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers) v1.0.9 `ed05aa1644de36cbd19f43e8ea5c3edb643cefa9` | MIT (the MXLEMMING observer also carries David Molony's attribution note, kept in SimpleFOC's file) |
 | KF | Klipper4FlashForge/firmware ("Reforge" mod), notes with decompiled stock routines and measurements on a Creator 5 Pro, read at `eda86c1fa19fd47c9efa77c8ee1d9638dc124450` | Not checked. Facts only |
 | GD32H7 library | GigaDevice's GD32H7xx firmware library V1.2.0 (headers and drivers), read as mirrored in RT-Thread-packages: [gd32-arm-cmsis](https://github.com/RT-Thread-packages/gd32-arm-cmsis) at `62766d01`, [gd32-arm-series](https://github.com/RT-Thread-packages/gd32-arm-series) at `f465b9ab` | BSD-3-Clause. Facts only (register addresses and bit positions); no code taken |
 
 ## Code and configuration
 
-Nothing yet.
-
 | Kiln OS file | Printer | From (repository, path, commit) | License | Changes |
 |---|---|---|---|---|
+| None: fetched at the pins in `klipper/mcu-deps/simplefoc/simplefoc.pins`, built as it is ([creator5/simplefoc.md](creator5/simplefoc.md)) | Creator 5 | SimpleFOC (above) | MIT | MIT patches in `klipper/mcu-deps/simplefoc/patches/` (0001: `_atan2` NaN at 0/0), offered upstream |
 
 ## Facts
 

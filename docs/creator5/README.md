@@ -27,6 +27,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [board-firmware.md](board-firmware.md) | Kiln's mainline Klipper firmware for the heater and toolhead boards: configs, the build, what Klipper gains and loses, the flashing plan and order, recovery; what the level board needs |
 | [mainboard-firmware.md](mainboard-firmware.md) | Plan for Kiln's own GD32H7 firmware and open motor control: what is known and unknown about the main board, safe ways to find the rest, stages with exit criteria, safety design, effort |
 | [mainboard-dump.md](mainboard-dump.md) | `mainboard-dump.py`: the read-only register dump of the main board's GD32H7 through stock's `debug_read` (method M2): what it reads, what it never reads and why, how to run it, how the results answer the plan's unknowns |
+| [simplefoc.md](simplefoc.md) | SimpleFOC as the motor control dependency: pinned versions, the shim that builds it without Arduino, the host simulation of a hybrid stepper, the observer gap, the MIT patches |
 | [../borrowed.md](../borrowed.md) | Everything Kiln OS takes from other projects (zMod, Kalico, OpenCreator): code, configuration, facts |
 
 ## What differs from the AD5X
