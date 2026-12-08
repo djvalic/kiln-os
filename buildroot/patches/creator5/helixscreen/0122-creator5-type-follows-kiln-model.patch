@@ -12,24 +12,72 @@ only used for the panel, touch and cache defaults. A 5 Pro showed the
 Creator 5's name and picture and got the creator5 preset, without its
 chamber fans.
 
-On HELIX_KILN_CREATOR5 builds, auto_detect_and_save() first sets the
-saved type to board::current()'s display name when the saved type is
-one of the two Creator 5 names and differs, and the preset marker to
-that type's preset. The existing saved-type path then applies the
-preset: a full merge before the setup wizard is done, the absent-keys
-migration after it (a Creator 5 that becomes a Pro gets the chamber fan
-roles). A type the owner picked that is neither Creator 5 is left
-alone; the owner sets the model with kiln-model
+On HELIX_KILN_CREATOR5 builds, PrinterDetector::
+kiln_creator5_type_follows_model() sets the saved type to
+board::current()'s display name when the saved type is one of the two
+Creator 5 names and differs, and the preset marker to that type's
+preset. It runs at every start from MoonrakerManager::init(), whether or
+not Klipper runs (Kiln's Klipper is off on a Creator 5 until it is set
+up), and again at the top of auto_detect_and_save(), whose saved-type
+path then applies the preset: a full merge before the setup wizard is
+done, the absent-keys migration after it (a Creator 5 that becomes a Pro
+gets the chamber fan roles). A type the owner picked that is neither
+Creator 5 is left alone; the owner sets the model with kiln-model
 (docs/creator5/model-detection.md).
 
 Kiln per-printer split: Creator 5 only (creator5/); the code is under
 HELIX_KILN_CREATOR5 and the AD5X build never applies the patch.
 ---
- src/printer/printer_detector.cpp | 39 ++++++++++++++++++++++++++++++++
- 1 file changed, 39 insertions(+)
+ include/printer_detector.h            | 15 ++++++++++++++
+ src/application/moonraker_manager.cpp |  6 ++++++
+ src/printer/printer_detector.cpp      | 39 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 60 insertions(+)
 
+diff --git a/include/printer_detector.h b/include/printer_detector.h
+index 33af7b3..15fc1d7 100644
+--- a/include/printer_detector.h
++++ b/include/printer_detector.h
+@@ -277,6 +277,21 @@ class PrinterDetector {
+      */
+     static std::string get_preset_for_name(const std::string& printer_name);
+ 
++#if defined(HELIX_KILN_CREATOR5)
++    /**
++     * @brief Kiln OS's Creator 5 image: the saved type follows kiln-model
++     *
++     * One image serves the Creator 5 and the 5 Pro, and its settings seed names
++     * the Creator 5. While the saved type is one of the two, set it (and the
++     * preset marker) to board::current()'s model, so a Pro shows its own name and
++     * picture. Called at start-up, whether or not Klipper runs, and again before
++     * detection applies the saved type's preset.
++     *
++     * @return true when the saved type was changed
++     */
++    static bool kiln_creator5_type_follows_model(helix::Config* config);
++#endif
++
+     /// True when @p candidate is @p base or a firmware variant of it that
+     /// apply_preset_with_variants() can pick (`<base>_zmod`, `<base>_opencreator`).
+     static bool is_preset_or_variant(const std::string& candidate, const std::string& base);
+diff --git a/src/application/moonraker_manager.cpp b/src/application/moonraker_manager.cpp
+index d169d79..d34c571 100644
+--- a/src/application/moonraker_manager.cpp
++++ b/src/application/moonraker_manager.cpp
+@@ -120,6 +120,12 @@ bool MoonrakerManager::init(const RuntimeConfig& runtime_config, Config* config)
+     }
+ #endif
+ 
++#if defined(HELIX_KILN_CREATOR5)
++    // Kiln OS's Creator 5 image: the type follows kiln-model at every start, not
++    // only when Klipper's discovery runs (Kiln's Klipper may be off).
++    PrinterDetector::kiln_creator5_type_follows_model(config);
++#endif
++
+     if (config) {
+         configure_timeouts(config);
+     }
 diff --git a/src/printer/printer_detector.cpp b/src/printer/printer_detector.cpp
-index 38ff1c24..aec11109 100644
+index 38ff1c2..7448b51 100644
 --- a/src/printer/printer_detector.cpp
 +++ b/src/printer/printer_detector.cpp
 @@ -4,6 +4,9 @@
@@ -42,24 +90,22 @@ index 38ff1c24..aec11109 100644
  #include "config.h"
  #include "core/data_root_resolver.h"
  #include "core/error_reporting.h"
-@@ -2068,6 +2071,38 @@ std::string boot_migration_preset(const std::string& base_preset,
-     }
-     return base_preset;
+@@ -2070,6 +2073,38 @@ std::string boot_migration_preset(const std::string& base_preset,
  }
-+
+ } // namespace
+ 
 +#if defined(HELIX_KILN_CREATOR5)
-+/// Kiln OS builds one image for the Creator 5 and the 5 Pro, and its settings
-+/// seed names the Creator 5. kiln-model finds the model at every start and puts
-+/// it in os-release's VERSION_CODENAME, which board::current() reads
-+/// (docs/creator5/model-detection.md in Kiln OS). While the saved type is one of
-+/// the two, it follows the model, and the preset with it, so the Pro gets its
-+/// own name, picture and preset (its chamber fans); a type the owner picked
-+/// that is neither is left alone. Runs before the saved type's preset is
-+/// applied below.
-+void kiln_creator5_type_follows_model(Config* config) {
++// Kiln OS builds one image for the Creator 5 and the 5 Pro. kiln-model finds the
++// model at every start and puts it in os-release's VERSION_CODENAME, which
++// board::current() reads (docs/creator5/model-detection.md in Kiln OS). A type
++// the owner picked that is neither Creator 5 is left alone.
++bool PrinterDetector::kiln_creator5_type_follows_model(Config* config) {
++    if (!config) {
++        return false;
++    }
 +    const board::Board model = board::current();
 +    if (model != board::Board::Creator5 && model != board::Board::Creator5Pro) {
-+        return;
++        return false;
 +    }
 +    const std::string want = board::info(model).display_name;
 +    const std::string key = config->df() + helix::wizard::PRINTER_TYPE;
@@ -67,20 +113,22 @@ index 38ff1c24..aec11109 100644
 +    if (saved == want ||
 +        (saved != board::info(board::Board::Creator5).display_name &&
 +         saved != board::info(board::Board::Creator5Pro).display_name)) {
-+        return;
++        return false;
 +    }
 +    config->set<std::string>(key, want);
-+    const std::string preset = PrinterDetector::get_preset_for_name(want);
++    const std::string preset = get_preset_for_name(want);
 +    if (!preset.empty()) {
 +        config->set_preset(preset);
 +    }
 +    config->save();
 +    spdlog::info("[PrinterDetector] Kiln OS: printer type '{}' -> '{}' (kiln-model)", saved, want);
++    return true;
 +}
 +#endif
- } // namespace
- 
++
  bool PrinterDetector::auto_detect_and_save(const helix::PrinterDiscovery& discovery,
+                                            Config* config) {
+     if (!config) {
 @@ -2077,6 +2112,10 @@ bool PrinterDetector::auto_detect_and_save(const helix::PrinterDiscovery& discov
          return false;
      }
