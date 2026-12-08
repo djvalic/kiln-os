@@ -87,6 +87,7 @@ Flashforge's or OpenCreator's printer configs). Paths are in the source reposito
 | The extruder driver is a TMC2209 (step PB14, dir PB15, enable PB12, UART PB11/PB10, address 0); the grip motor an A4988 (step PC14, dir PA2, enable PA3, current by PWM on PB0, endstop !PC15) | Creator 5 | [hardware.md](creator5/hardware.md) §8, `creator5.cfg`, `toolchanger.cfg` | SC `host/core/parts/boards/flashforge/creator5-eboard.json`; KF `docs/notes/10-hardware.md` (config) | Pins: yes, the stock config; driver chips: no |
 | Heater board PA3 is the hotends' 24 V supply switch, held high | Creator 5 | `creator5.cfg` | SC `host/core/parts/boards/flashforge/creator5-heaterboard.json`; KF `docs/notes/10-hardware.md` (config) | No |
 | The RS-485 port (X2600 UART3, ttyS3) carries the filament drying box, with its own protocol | Creator 5 | [hardware.md](creator5/hardware.md) §2 | KF `docs/notes/10-hardware.md`, `docs/notes/00-overview.md` (binary-derived, from stock's app) | No |
+| Main board motor PWM: TIMER3 on PB6-PB9, TIMER7 on PC6-PC9, TIMER1 on PA0-PA3, four channels per motor, 20 kHz; current sense on PB1/PB0, PC5/PC4, PA7/PA6 (ADC0, ADC1); 25 MHz crystal | Creator 5 | [mainboard-firmware.md](creator5/mainboard-firmware.md) §2 | OpenCreator Kalico, `src/stm32/c5_mainboardgd.c`, `src/stm32/gd32h7.c` at a369eaad | No |
 
 ## No longer used
 

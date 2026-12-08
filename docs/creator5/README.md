@@ -22,6 +22,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [bring-up.md](bring-up.md) | Testing Kiln's kernel from RAM: the safety design (no motors, no heaters, no eMMC writes, watchdog back to stock), the pieces, how to run it, the log |
 | [model-detection.md](model-detection.md) | How the image tells the Creator 5 from the 5 Pro and finds the extras at every start (`kiln-model`): the signals, their order, the files, who reads them |
 | [klipper.md](klipper.md) | The draft Klipper config (`klipper/creator5/`) and `creator5_mclib`, the main board's motor setup: what came from stock, what is left out, open questions, test order |
+| [mainboard-firmware.md](mainboard-firmware.md) | Plan for Kiln's own GD32H7 firmware and open motor control: what is known and unknown about the main board, safe ways to find the rest, stages with exit criteria, safety design, effort |
 | [../borrowed.md](../borrowed.md) | Everything Kiln OS takes from other projects (zMod, Kalico, OpenCreator): code, configuration, facts |
 
 ## What differs from the AD5X
@@ -65,6 +66,9 @@ Order:
    and records each piece in [../borrowed.md](../borrowed.md). A trial apply of OpenCreator's
    firmware changes to Kiln's mainline commit took 46 of 52 files cleanly; the rest conflict in
    about 55 lines. The motors don't move under Kiln OS until this is done.
+   Since the review of OpenCreator's code, the plan is narrower: its motor control looks derived
+   from Flashforge's binary and is not used, and the chip layer is our own too, with OpenCreator's
+   board facts checked on our unit ([mainboard-firmware.md](mainboard-firmware.md)).
 5. **Probe and calibration** on mainline: the eddy probe, bed mesh, input shaper, tool offsets.
 
 Until step 4 is done, a Creator 5 can't print under Kiln OS.
