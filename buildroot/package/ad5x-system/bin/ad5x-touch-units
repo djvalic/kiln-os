@@ -77,12 +77,35 @@ recovery_cal below). The affine part is left out. Written only when it
 changes; without a calibration the file is left as it is.
 
 Run by S70helixscreen before HelixScreen starts (it must not be running).
+
+The AD5X's only: on another printer's image (os-release VERSION_CODENAME
+other than AD5X, such as Creator5, whose Goodix panel reports in the
+panel's own range) it changes nothing, not even the recovery file, and
+says so. Without the name (none was made for another printer) it runs.
+AD5X_OS_RELEASE overrides /usr/lib/os-release (tests).
 """
 import json
 import os
 import sys
 
 W, H, RAW = 800, 480, 4096
+
+
+OS_RELEASE = "/usr/lib/os-release"
+
+
+def codename():
+    """os-release's VERSION_CODENAME (post-build.sh: AD5X, Creator5), ""
+    when missing"""
+    try:
+        with open(os.environ.get("AD5X_OS_RELEASE", OS_RELEASE)) as f:
+            for line in f:
+                key, sep, val = line.partition("=")
+                if sep and key.strip() == "VERSION_CODENAME":
+                    return val.strip().strip("\"'")
+    except OSError:
+        pass
+    return ""
 
 
 def kernel_now():
@@ -295,6 +318,10 @@ def main(argv):
     if want not in ("stock", "own"):
         print("ad5x-touch-units: --kernel stock|own", file=sys.stderr)
         return 2
+    name = codename()
+    if name not in ("", "AD5X"):
+        print(f"ad5x-touch-units: not an AD5X ({name}), nothing to do")
+        return 0
     try:
         with open(path) as f:
             s = json.load(f)
