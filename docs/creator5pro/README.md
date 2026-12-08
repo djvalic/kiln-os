@@ -19,23 +19,21 @@ MCU drives the motors with Flashforge's own motor control.
 
 | | AD5X | Creator 5 Pro |
 |---|---|---|
-| Main MCU | N32G455 (mainline Klipper) | GD32H757ZG (no mainline target), runs the motor control itself |
+| Main MCU | N32G455 (mainline Klipper) | GD32H7 (no mainline target), runs the motor control itself |
 | Motor drivers | TMC2209 | None for X/Y/Z: field-oriented control in the GD32 |
 | Toolhead | One nozzle; the IFS feeds four filaments into it | Four tools in docks, picked up by the carriage; one extruder motor on the carriage |
-| Other MCUs | Toolhead board, IFS, weighing board | Toolhead board, heater board (four hotends), level board (all STM32F103) |
+| Other MCUs | Toolhead board, IFS, weighing board | Toolhead board, heater board (four hotends), level board (N32G455, N32G455, N32G430) |
 | Chamber | Not heated | Heater, four fans, light, doors |
 | Probe | Bed weighing (load cells) | Eddy current (toolhead and level board) |
 | Network | Wi-Fi and Ethernet | Wi-Fi only (RTL8821CU) |
 | Display | LVDS panel, TSC2007 touch | 7-inch 800 x 480, Goodix GT9xx touch |
-| eMMC layout | | A/B kernel and root partitions in stock (see [emmc-layout.md](emmc-layout.md)) |
 
 ## The plan
 
 Decided with the maintainer on 2026-12-08:
 
-- **Fully open motion.** Mainline Klipper on every board, including a new Klipper port to the
-  GD32H757 with our own motor control in place of Flashforge's. No closed firmware stays on
-  the printer.
+- **Fully open motion.** Klipper firmware built from open source on every board, with open
+  motor control in place of Flashforge's. No closed firmware stays on the printer.
 - **Careful.** Every step is tested from RAM, a USB stick or the spare boot slot before anything
   permanent is written; the eMMC is backed up first; every MCU flash is a separate, confirmed
   step.
@@ -46,13 +44,16 @@ Order:
 2. **Kiln OS boots.** A device tree for Kiln's 6.6 kernel (serial ports, eMMC, USB, Wi-Fi,
    display, touch, sound), booted without writing to the eMMC first, then installed in the same
    A/B scheme as the AD5X's.
-3. **The three STM32F103 boards on mainline Klipper.** Heaters, fans, sensors, docks, probe,
+3. **The three small boards on open Klipper firmware.** Heaters, fans, sensors, docks, probe,
    accelerometer; a mainline configuration for the tool changer (one extruder motor, four
    heaters, tool pick-up and drop-off macros).
-4. **The GD32H757 port.** Klipper's STM32H7 code adapted to the GD32H7, then our own motor
-   control: current sensing, a current loop and microstepping for the X, Y and Z motors. The
-   power stage has to be worked out from the board first (hardware.md, "Still open"). This is
-   the long part, and the motors don't move under Kiln OS until it is done.
+4. **The GD32H7.** OpenCreator's Kalico fork
+   ([FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico),
+   GPL-3.0) already has a GD32H7 port, the main board's hardware layer and a clean-room
+   replacement for Flashforge's motor library (`src/stm32/gd32h7*`, `src/stm32/c5_mainboardgd.c`,
+   `src/c5_mclib.c`). Kiln builds on that instead of starting over: carried onto mainline
+   Klipper, or Kalico's MCU firmware used with mainline's host where the protocol matches. The
+   motors don't move under Kiln OS until this is done.
 5. **Probe and calibration** on mainline: the eddy probe, bed mesh, input shaper, tool offsets.
 
 Until step 4 is done, a Creator 5 Pro can't print under Kiln OS.

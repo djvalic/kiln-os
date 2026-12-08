@@ -64,13 +64,13 @@ sensors, `lis2dw`, `input_shaper`, `bed_mesh`, `safe_z_home`, `exclude_object`.
 
 | Board | Chip | Stock firmware | On mainline |
 |---|---|---|---|
-| `mcu` | GD32H757ZG | Flashforge build with the motor library, 69 commands | New port needed: mainline has no GD32H7 target and no motor control of this kind |
-| `eboard` | STM32F103 | Klipper, 109 commands, built 2026-06-26 | Mainline STM32F103 target; the eddy probe and the 460800 baud link to check |
-| `eheaterboard` | STM32F103 | Klipper, 110 commands, built 2026-06-02 | Mainline STM32F103 target |
-| `levelboard` | STM32F103 | Klipper, 80 commands, built 2026-06-09, 128 MHz clock | Mainline STM32F103 target; the eddy probe to check |
+| `mcu` | GD32H7 | Klipper with Flashforge's motor library compiled in, 69 commands | Mainline has no GD32H7 target and no motor control of this kind; OpenCreator's Kalico has both (GPL-3.0) |
+| `eboard` | N32G455 | Klipper, 109 commands, built 2026-06-26 | Mainline's STM32F103 target (as on the AD5X's N32G455); the eddy probe and the 460800 baud link to check |
+| `eheaterboard` | N32G455 | Klipper, 110 commands, built 2026-06-02 | Mainline's STM32F103 target (as on the AD5X's N32G455) |
+| `levelboard` | N32G430 | Klipper, 80 commands, built 2026-06-09, 128 MHz clock | No mainline target for the N32G430 (OpenCreator's Kalico has one); the eddy probe to check |
 
 Stock flashes the boards from the X2600 over their serial links. The update logs show the GD32
 reset into its ROM bootloader ("Reboot board to isp", then erase and write from 0x08000000)
-and a serial bootloader answering on the three STM32F103 boards; whether that is the chip's ROM
-bootloader or a Flashforge one isn't known yet. How Kiln OS flashes them will follow the AD5X's
+and a serial bootloader answering on the three small boards. OpenCreator describes it as
+Flashforge's boot stage, which the boards sit in after every reset until released. How Kiln OS flashes them will follow the AD5X's
 [../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md) once each board's bootloader is known.

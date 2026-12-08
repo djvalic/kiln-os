@@ -18,14 +18,16 @@ local copy; they are not in this repository.
 | Board | Chip | Link to the SoC | Klipper name | Role |
 |---|---|---|---|---|
 | Main board | Ingenic **X2600** (2x XBurst2 MIPS, a RISC-V core) | | | Runs Linux, Klipper's host, the screen |
-| Main board | **GD32H757ZG** (Cortex-M7, 600 MHz) | UART2, 230400 baud | `mcu` | X, Y and Z motors, bed and chamber heaters, chamber fans |
-| Toolhead | STM32F103 (xE), 144 MHz | UART5, 460800 baud | `eboard` | Extruder motor, tool grip motor, part fan, probe, accelerometer, Y endstop |
-| Heater board | STM32F103 (xE), 144 MHz | UART4, 230400 baud | `eheaterboard` | The four hotends' heaters, thermistors and fans, tool docks, filament sensors, doors |
-| Level board | STM32F103 (xE), 128 MHz | UART7, 230400 baud | `levelboard` | Bed probe (eddy current), the switch used for X/Y/Z stop checks |
+| Main board | **GD32H7** (Cortex-M7, 600 MHz): GD32H737VGT6 per OpenCreator; the stock firmware calls itself `gd32h757zg` | UART2, 230400 baud | `mcu` | X, Y and Z motors, bed and chamber heaters, chamber fans |
+| Toolhead | N32G455 (per OpenCreator), 144 MHz | UART5, 460800 baud | `eboard` | Extruder motor, tool grip motor, part fan, probe, accelerometer, Y endstop |
+| Heater board | N32G455 (per OpenCreator), 144 MHz | UART4, 230400 baud | `eheaterboard` | The four hotends' heaters, thermistors and fans, tool docks, filament sensors, doors |
+| Level board | N32G430 (per OpenCreator), 128 MHz | UART7, 230400 baud | `levelboard` | Bed probe (eddy current), the switch used for X/Y/Z stop checks |
 
-The MCU names and clocks are the ones each board reports to Klipper at start. The main MCU's
-firmware is built with Flashforge's motor library (`mclib`, section 7); the three STM32F103
-boards run Klipper firmware of mid-2026.
+The clocks are the ones each board reports to Klipper at start. The three small boards' stock
+Klipper firmware is built for the `stm32f103xe` target, as on the AD5X's N32G455, so the target
+name is not the chip: the chip names are from OpenCreator's hardware page (not yet checked on
+this unit's boards). The main MCU's firmware is Klipper too, built with Flashforge's motor
+library (`mclib`, section 7).
 
 ## 2. Ingenic X2600 serial ports
 
@@ -34,7 +36,7 @@ The pin groups are the same as on the AD5X; only what sits on the other end diff
 | Port | Pins (function) | Device | Use |
 |---|---|---|---|
 | UART0 | PE9–PE12 (f1) | ttyS0 | Linux console, 115200 baud |
-| UART2 | PD12, PD13 (f0) | ttyS2 | Main MCU (GD32H757) |
+| UART2 | PD12, PD13 (f0) | ttyS2 | Main MCU (GD32H7) |
 | UART3 | PB22, PB23 (f1) | ttyS3 | RS-485, driver enable on **PC3**. What is on the bus is not known yet (no stock config names ttyS3) |
 | UART4 | PB24, PB25 (f1) | ttyS4 | Heater board |
 | UART5 | PB26, PB27 (f1) | ttyS5 | Toolhead board |
@@ -86,7 +88,7 @@ connector is not known yet. There is no Ethernet: the device tree has no MAC ena
 58.2 GiB eMMC (`A31M8C`), HS200, with two 4 MiB boot partitions and an RPMB partition. The
 partitions and the boot chain are in [emmc-layout.md](emmc-layout.md).
 
-## 7. Main MCU (GD32H757ZG)
+## 7. Main MCU (GD32H7)
 
 The main board MCU drives the X, Y and Z motors itself: there are no stepper driver chips that
 Klipper configures. Klipper sends ordinary step and direction commands, and Flashforge's
@@ -101,7 +103,8 @@ start with:
   factory calibration macro.
 
 That is a field-oriented current controller in the MCU. Mainline Klipper has no such driver and
-no GD32H7 support, so this board needs a new Klipper port with our own motor control
+no GD32H7 support. OpenCreator's Kalico fork has both, as open source (GPL-3.0): a GD32H7 port,
+the main board's hardware layer, and a clean-room replacement for the motor library
 ([README.md](README.md), plan).
 
 Pins on the GD32 (GD32 port names), from the stock configuration:
@@ -127,7 +130,7 @@ Pins on the GD32 (GD32 port names), from the stock configuration:
 
 The serial link to the X2600 uses PA9 and PA10.
 
-## 8. Toolhead board (`eboard`, STM32F103)
+## 8. Toolhead board (`eboard`)
 
 | Pin | Use |
 |---|---|
@@ -140,9 +143,9 @@ The serial link to the X2600 uses PA9 and PA10.
 | PA15 | Y endstop |
 | PA4 | LIS2DW accelerometer chip select (SPI1) |
 | PA0 | An ADC read as `extruder_servo_value` |
-| PG0 | Named as the probe pin; the STM32F103 has no port G, so this is a pin the firmware provides (the eddy probe) |
+| PG0 | Named as the probe pin; the chip has no port G, so this is a pin the firmware provides (the eddy probe) |
 
-## 9. Heater board (`eheaterboard`, STM32F103)
+## 9. Heater board (`eheaterboard`)
 
 | Pin | Tool 1 | Tool 2 | Tool 3 | Tool 4 |
 |---|---|---|---|---|
@@ -157,7 +160,7 @@ The serial link to the X2600 uses PA9 and PA10.
 Also: PA3 switches the 24 V supply to the hotends (`DC24V_CTL`, on at start), PC1 reads a
 current (ADC), PC2 is the top door switch.
 
-## 10. Level board (`levelboard`, STM32F103)
+## 10. Level board (`levelboard`)
 
 An eddy-current probe for bed levelling (Flashforge's `ff_eddy` module; the toolhead board has
 one too) and PD0, a switch stock uses to check the X, Y and Z positions (`e_stop`).
@@ -169,7 +172,8 @@ one too) and PD0, a switch stock uses to check the X, Y and Z positions (`e_stop
 - The display's interface and whether units ship with the ST7701S panel.
 - Where USB0 (OTG) reaches a connector, and whether there is a recovery path over it like the
   AD5X's J28.
-- The SWD (or other debug) headers of the GD32 and the three STM32F103 boards.
+- The SWD (or other debug) headers of the GD32 and the three small boards; the chip markings.
 - The GD32's motor power stage: which timer and pins drive each motor's bridge, and where the
-  currents are sensed. Needed for our own motor control.
+  currents are sensed. OpenCreator's `src/stm32/c5_mainboardgd.c` has it; to be read and
+  checked against this unit.
 - What the X2600's RISC-V core runs in stock (the device tree starts it).
