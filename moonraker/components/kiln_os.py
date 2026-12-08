@@ -42,7 +42,10 @@
 #                                       (ad5x-boot-recovery --return-stock);
 #                                       nothing is written before a tap there
 # Both are the AD5X's only (AD5X_ONLY_FEATURES): elsewhere /info doesn't
-# list them and they answer 409 not_available.
+# list them and they answer 409 not_available. So are kernel_retry (and
+# its Moonraker warning), the update channel, the IFS firmware switch and
+# the Kiln OS, Klipper and Moonraker update entries: another printer's
+# image has none of them (GET /machine/kiln_os/kernel still answers).
 # Service restarts: the kiln_agent provider of Moonraker's machine
 # component (service_provider below, Moonraker patch 0006) starts, stops
 # and restarts klipper, moonraker, nginx, helixscreen and ad5x-camera
@@ -198,12 +201,27 @@ FEATURES = ("ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
             "ifs_firmware", "webui", "kiln_host")
 # The printer this image is for: post-build.sh writes os-release's
 # VERSION_CODENAME ("AD5X", or "Creator5" for the Creator 5 / 5 Pro
-# image). Features only the AD5X has so far (its recovery OS in slot A,
-# its stock firmware, its boot loader's memory mode) are reported on the
-# AD5X only, so a client hides them elsewhere. An os-release without the
-# name (none was made for another printer) counts as the AD5X.
+# image). Features only the AD5X has so far are reported on the AD5X
+# only, so a client hides them elsewhere, and their endpoints that change
+# something answer 409 not_available there:
+#   ifs, ifs_firmware, lane_data  its IFS (Klipper's ifs.py, the IFS
+#                                 board's firmware, the IFS slots)
+#   soak, setup_wizard            Klipper's ad5x_soak and ad5x_setup, in
+#                                 the AD5X's Klipper config only
+#   kernel_retry                  the fallback to its stock kernel in the
+#                                 boot slots (S00ad5x-kernel)
+#   boot_recovery, return_stock   its recovery OS in slot A, its stock
+#                                 firmware
+#   updates                       Kiln OS releases and the daily Klipper
+#                                 and Moonraker packages: made for the
+#                                 AD5X and installed into its slots
+#   memory_mode                   its boot paths' memory mode
+# An os-release without the name (none was made for another printer)
+# counts as the AD5X.
 AD5X_CODENAME = "AD5X"
-AD5X_ONLY_FEATURES = ("boot_recovery", "return_stock")
+AD5X_ONLY_FEATURES = ("ifs", "soak", "setup_wizard", "kernel_retry",
+                      "boot_recovery", "return_stock", "ifs_firmware",
+                      "updates", "lane_data", "memory_mode")
 # The update channel (docs/updates.md, "Test channel"): in Moonraker's
 # database, so it survives Kiln OS updates; only POST /machine/kiln_os/channel
 # writes it (a protected namespace)
@@ -834,7 +852,7 @@ def ifs_firmware_status(ifs_version: Optional[str] = None
         firmware = "unknown"
     image_version = read_record(IFS_IMAGE_VERSION).strip()
     return {
-        "available": enabled and IFS_IMAGE.is_file(),
+        "available": enabled and IFS_IMAGE.is_file() and is_ad5x(),
         "enabled": enabled,
         "firmware": firmware,
         "state": state,
@@ -1855,7 +1873,8 @@ class KilnOS:
             except Exception:
                 logging.exception("kiln_os: plugin folder unlisted")
         st = safe_kernel_status()
-        notice = kernel_notice(st)
+        # Its fix, kernel_retry, is the AD5X's only
+        notice = kernel_notice(st) if is_ad5x() else ""
         if notice:
             self.server.add_warning(notice, KERNEL_WARNING)
         logging.info(f"kiln_os: kernel {st.get('running', '?')}, ours "
@@ -1877,16 +1896,24 @@ class KilnOS:
             self._webui_swap()
         except Exception:
             logging.exception("kiln_os: web interface update entries")
-        src = Source(self.server, server_url, repo, token_file)
         cfg = um.app_config.read_supplemental_dict({"kiln_os": {}})
-        self.deploy = KilnDeploy(cfg, src, self.get_channel)
-        um.updaters[KILN_OS] = self.deploy
         self.plugin_updates = PluginUpdates(self.server, um, cfg)
-        self.deploy.after_refresh = self.plugin_updates.check
         self.server.register_event_handler(
             "server:klippy_ready", self.plugin_updates.on_klippy_ready)
         self.server.register_event_handler(
             "server:gcode_response", self.plugin_updates.on_gcode_response)
+        if not is_ad5x():
+            # Kiln OS releases and the daily packages are the AD5X's, and
+            # so is what installs them (its slots): no "Kiln OS" entry,
+            # and Klipper's and Moonraker's stay upstream's plain ones
+            # (nothing to update). Plugins and web interfaces as above.
+            logging.info("kiln_os: no Kiln OS updates on this printer "
+                         f"({read_codename()})")
+            return
+        src = Source(self.server, server_url, repo, token_file)
+        self.deploy = KilnDeploy(cfg, src, self.get_channel)
+        um.updaters[KILN_OS] = self.deploy
+        self.deploy.after_refresh = self.plugin_updates.check
         self.updates = True
         self.apps = []
         for name in ("klipper", "moonraker"):
@@ -1909,6 +1936,8 @@ class KilnOS:
 
     async def _handle_channel(self, web_request: WebRequest
                               ) -> Dict[str, Any]:
+        # Kiln OS updates are the AD5X's only
+        not_on_this_printer("updates")
         ch = web_request.get_str("channel", None)
         if ch is None:
             raise bad_parameter("No channel given (stable or test)")
@@ -1931,14 +1960,15 @@ class KilnOS:
     async def _handle_info(self, web_request: WebRequest) -> Dict[str, Any]:
         # The reply is the object itself (Moonraker adds one "result")
         ad5x = is_ad5x()
-        features = [f for f in FEATURES
-                    if ad5x or f not in AD5X_ONLY_FEATURES]
+        features = list(FEATURES)
         if self.updates:
             features.append("updates")
         if self.server.lookup_component("kiln_lanes", None) is not None:
             features.append("lane_data")
-        if ad5x and read_memory_conf().get("HW_MEM_MIB") == "512":
+        if read_memory_conf().get("HW_MEM_MIB") == "512":
             features.append("memory_mode")
+        if not ad5x:
+            features = [f for f in features if f not in AD5X_ONLY_FEATURES]
         return {
             "os_version": read_kiln_version()["VERSION"],
             "api_version": read_api_version(),
@@ -1962,6 +1992,8 @@ class KilnOS:
 
     async def _handle_kernel_retry(self, web_request: WebRequest
                                    ) -> Dict[str, Any]:
+        # The AD5X's only: the fallback is to its stock kernel
+        not_on_this_printer("kernel_retry")
         st = self._kernel_status()
         if not st["ours"]:
             raise KilnError("no_own_kernel",
@@ -2101,7 +2133,8 @@ class KilnOS:
         """Ask the agent to switch the IFS to TARGET. It checks again
         (print state, idle_timeout, opt-in, a running switch), answers at
         once and switches in the background; the reply is the GET object
-        with state running."""
+        with state running. The AD5X's only."""
+        not_on_this_printer("ifs_firmware")
         if target not in IFS_TARGETS:
             raise bad_parameter(
                 "No target given (stock or klipper)" if not target

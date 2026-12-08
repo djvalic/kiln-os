@@ -119,7 +119,7 @@ inside Moonraker's `result`; their replies keep that inner `result`
 | `refused` | 409 | Another refusal of the agent (the message says why) | `boot_recovery` |
 | `nothing_to_retry` | 409 | Kiln's kernel runs and nothing is recorded as failed | `kernel_retry` |
 | `no_own_kernel` | 409 | This image has no kernel of its own | `kernel_retry` |
-| `not_available` | 409 | Extended memory needs a printer with 512 MiB (this one has 256 MiB, or its size is unknown); the image has no Klipper firmware for the IFS; the printer has no copy of that web interface; the feature is the AD5X's only (another printer's image) | `memory` (POST), `ifs_firmware` (POST), `webui` (POST), `boot_recovery`, `return_stock` |
+| `not_available` | 409 | Extended memory needs a printer with 512 MiB (this one has 256 MiB, or its size is unknown); the image has no Klipper firmware for the IFS; the printer has no copy of that web interface; the feature is the AD5X's only (another printer's image) | `memory` (POST), `ifs_firmware` (POST), `webui` (POST), `boot_recovery`, `return_stock`, `kernel_retry`, `channel` |
 | `plugin_manages_webui` | 409 | The mainsail-kiln plugin serves both web interfaces (ports 80 and 81) and picks port 80 itself (its `WEB` macro); disable it to switch with Kiln | `webui` (POST) |
 | `not_enabled` | 409 | The owner hasn't turned the IFS firmware switch on (`/data/ad5x/ifs-switch.enable`) | `ifs_firmware` (POST, `klipper`) |
 | `ifs_switching` | 409 | The IFS firmware is being switched (Klipper is stopped); try again in a few minutes | `ifs_firmware` (POST), `kiln_host` (POST), `kernel_retry`, `boot_recovery`, `return_stock`, service actions, reboot and shutdown, Kiln OS and package updates |
@@ -167,27 +167,34 @@ manager's `Kiln OS` entry (`version`) there.
 
 | Name | What it means |
 |---|---|
-| `ifs` | Kiln's IFS support: `printer.ifs`, `printer.ifs_materials`, the `IFS_*` commands. Whether a unit is connected is `printer.ifs.connected`; with a plugin that drives the IFS itself, `printer.ad5x_plugins.ifs_owner` names it and the `ifs` object is absent |
-| `soak` | Bed heat soak: `printer.ad5x_soak`, `/printer/ad5x_soak/abort` |
-| `setup_wizard` | `printer.ad5x_setup`, `/printer/ad5x_setup/control`, `SETUP_WIZARD_STEP` |
+| `ifs` | Kiln's IFS support: `printer.ifs`, `printer.ifs_materials`, the `IFS_*` commands. Whether a unit is connected is `printer.ifs.connected`; with a plugin that drives the IFS itself, `printer.ad5x_plugins.ifs_owner` names it and the `ifs` object is absent. The AD5X's only |
+| `soak` | Bed heat soak: `printer.ad5x_soak`, `/printer/ad5x_soak/abort`. The AD5X's only (its Klipper config) |
+| `setup_wizard` | `printer.ad5x_setup`, `/printer/ad5x_setup/control`, `SETUP_WIZARD_STEP`. The AD5X's only (its Klipper config) |
 | `plugins` | Plugins: `printer.ad5x_plugins`, `ENABLE_PLUGIN` and friends |
-| `kernel_retry` | `GET /machine/kiln_os/kernel`, `POST /machine/kiln_os/kernel_retry` |
+| `kernel_retry` | `GET /machine/kiln_os/kernel`, `POST /machine/kiln_os/kernel_retry`. The AD5X's only (the fallback to its stock kernel) |
 | `boot_recovery` | `POST /machine/kiln_os/boot_recovery`. The AD5X's only (its recovery OS in slot A) |
 | `return_stock` | `POST /machine/kiln_os/return_stock`. The AD5X's only (Flashforge's AD5X firmware) |
 | `3mf_upload` | Uploads of sliced `.gcode.3mf` are unpacked to G-code; form field `plate` |
 | `print_error` | Upload replies carry `print_error` when a requested print didn't start |
-| `updates` | The update manager has the `Kiln OS` entry (present unless `[kiln_os]` lost its `[update_manager]`) |
-| `lane_data` | The `lane_data` database namespace is kept up to date (`[kiln_lanes]` loaded); with AFC in Klipper by AFC, not Kiln ([lane_data](#database-namespace-lane_data)) |
+| `updates` | The update manager has the `Kiln OS` entry (present unless `[kiln_os]` lost its `[update_manager]`), and `POST /machine/kiln_os/channel`. The AD5X's only (releases are made for it and installed into its slots) |
+| `lane_data` | The `lane_data` database namespace is kept up to date (`[kiln_lanes]` loaded); with AFC in Klipper by AFC, not Kiln ([lane_data](#database-namespace-lane_data)). The AD5X's only (its IFS) |
 | `memory_mode` | This printer has 512 MiB and can use Extended memory mode: `/machine/kiln_os/memory`, `KILN_MEMORY_MODE`. Absent on 256 MiB printers, and on another printer than the AD5X |
-| `ifs_firmware` | `GET`/`POST /machine/kiln_os/ifs_firmware`, the IFS firmware switch. Whether it can be offered on this printer is its `available` |
+| `ifs_firmware` | `GET`/`POST /machine/kiln_os/ifs_firmware`, the IFS firmware switch. Whether it can be offered on this printer is its `available`. The AD5X's only |
 | `webui` | `GET`/`POST /machine/kiln_os/webui`, `KILN_WEBUI`: the web interface on port 80, Fluidd or Mainsail. Which ones this printer has is its `available` |
 | `kiln_host` | `GET`/`POST /machine/kiln_os/kiln_host`, `KILN_HOST_ON`, `KILN_HOST_OFF`: the switch for the Rust Klipper host (a test feature, `docs/kiln-host.md`) |
 
 A feature is listed when Moonraker's side of it is there. Which printer
 the image is for is os-release's `VERSION_CODENAME` (`AD5X`, `Creator5`;
-none counts as `AD5X`): `boot_recovery`, `return_stock` and `memory_mode`
-are listed on the AD5X only, and their endpoints answer 409
-`not_available` elsewhere. The Klipper
+none counts as `AD5X`): `ifs`, `soak`, `setup_wizard`, `kernel_retry`,
+`boot_recovery`, `return_stock`, `ifs_firmware`, `updates`, `lane_data`
+and `memory_mode` are listed on the AD5X only. Elsewhere `POST
+kernel_retry`, `boot_recovery`, `return_stock`, `channel`, `memory` and
+`ifs_firmware` answer 409 `not_available` (all but `memory` before
+checking their parameters), `GET memory` and `GET ifs_firmware` say
+`available` false, there is no `Kiln OS` update entry, the `klipper` and
+`moonraker` entries are upstream's plain ones (nothing to update) and the
+kernel warning isn't raised; `GET kernel` and the other features answer
+as on the AD5X. The Klipper
 objects behind `ifs`, `soak`, `setup_wizard` and `plugins` exist once
 Klipper has started (`printer.objects.list`).
 
@@ -272,6 +279,7 @@ Errors:
 | Status | Reason | When |
 |---|---|---|
 | 400 | `bad_parameter` | No `channel`, or one other than `stable` or `test` (case and spaces don't matter) |
+| 409 | `not_available` | Another printer than the AD5X (no Kiln OS updates there): `Not available on this printer (updates)` |
 | 503 | `database_unavailable` | Moonraker's database is not loaded |
 
 Since v0.1.0-rc1.
@@ -335,7 +343,7 @@ Since v0.0.50 (the `mainline*` fields v0.0.60).
 Clears the failure records and reboots, so the next start tries Kiln's
 kernel again (6.6, and 7.3 if it is turned on). The printer's root update
 agent does it; it refuses while a print may run. No parameters. Waits up
-to 30 s for the agent.
+to 30 s for the agent. The AD5X's only: elsewhere 409 `not_available`.
 
 ```sh
 curl -X POST http://PRINTER/machine/kiln_os/kernel_retry
@@ -362,6 +370,7 @@ Errors (the message after the reason, as an example):
 | 409 | `printing` | `A print is running` | Printing or paused |
 | 409 | `print_state_unknown` | `The print state is unknown, try again`, `No answer from Moonraker` | The agent couldn't tell |
 | 409 | `starting_up` | `Start-up has not finished yet, try again in a minute` | Right after boot |
+| 409 | `not_available` | `Not available on this printer (kernel_retry)` | Another printer than the AD5X |
 | 500 | `kernel_records_unreadable` | `Can't read the kernel records: ...` | The records are unreadable |
 | 500 | `agent_failed` | `The update agent failed: ...` | `ad5x-kernel retry` failed |
 | 503 | `agent_timeout` | `The update agent didn't answer in 30 s (is S68ad5x-update-agent running?)` | No answer in 30 s |
@@ -557,7 +566,7 @@ curl http://PRINTER/machine/kiln_os/ifs_firmware
 
 | Field | Type | |
 |---|---|---|
-| `available` | boolean | Offer the switch: `enabled`, and this image has Klipper firmware for the IFS (`/usr/share/ad5x/mcu/ifs.hex`). The touch screen shows Settings > Devices > IFS firmware only then |
+| `available` | boolean | Offer the switch: `enabled`, and this image has Klipper firmware for the IFS (`/usr/share/ad5x/mcu/ifs.hex`). The touch screen shows Settings > Devices > IFS firmware only then. False on another printer than the AD5X |
 | `enabled` | boolean | The owner turned the switch on: `/data/ad5x/ifs-switch.enable` or `/data/ad5x/ifs-klipper.enable` exists (root's folder: no client can create it) |
 | `firmware` | string | What the IFS runs: `klipper` (it answered as Klipper at Klipper's last start, or `printer.ifs.version` says Klipper), `stock` (`printer.ifs.version` is Flashforge's, such as `3.0.7`), else what the last finished switch put on; `unknown` while a switch runs or when nothing says |
 | `state` | string | The last switch: `idle` (none on record), `running`, `done` or `failed` |
@@ -592,7 +601,7 @@ Errors:
 |---|---|---|
 | 400 | `bad_parameter` | No `target`, or not `stock` or `klipper` |
 | 409 | `not_enabled` | `klipper` without the owner's opt-in |
-| 409 | `not_available` | `klipper`, and the image has no Klipper firmware for the IFS |
+| 409 | `not_available` | `klipper`, and the image has no Klipper firmware for the IFS. Another printer than the AD5X (any `target`): `Not available on this printer (ifs_firmware)` |
 | 409 | `ifs_switching` | A switch runs |
 | 409 | `printing`, `print_state_unknown` | A print is running or paused, or the agent couldn't tell |
 | 409 | `printer_busy` | Klipper is running a command (`idle_timeout` `Printing`) |
@@ -1046,7 +1055,9 @@ with the endpoints below.
 
 ### "Kiln OS"
 
-The OS itself. `name` and key are both `Kiln OS` (with the space).
+The OS itself. `name` and key are both `Kiln OS` (with the space). On
+the AD5X only: another printer's image has no `Kiln OS` entry, and its
+`klipper` and `moonraker` entries are upstream's plain ones (below).
 
 ```sh
 curl http://PRINTER/machine/update/status
@@ -1096,7 +1107,8 @@ offer Kiln's tested daily packages of Klipper and Moonraker (GitHub
 pre-releases `klipper-vX.Y.Z-N-gHASH`), the newest one this OS version
 accepts. Upgrade installs it into `/data/ad5x/apps/<name>` and restarts
 that service; a Kiln OS update brings newer ones with the image. Errors as
-the `Kiln OS` entry's (without `starting_up`).
+the `Kiln OS` entry's (without `starting_up`). On the AD5X only:
+elsewhere upstream leaves them as they are, with nothing to update.
 
 | Field | |
 |---|---|
@@ -1219,8 +1231,8 @@ only while Mainsail has none (since v1.0.1).
 
 | Warning ID | Text starts with | When | Since |
 |---|---|---|---|
-| `kiln_os_kernel` | `Running the stock kernel: Kiln's kernel failed to start ...` | The printer fell back to the stock kernel | v0.0.50 |
-| `kiln_os_kernel` | `Running the 6.6 kernel: the mainline <release> kernel you turned on failed to start ...` | The opt-in 7.3 kernel fell back to 6.6 | v0.0.60 |
+| `kiln_os_kernel` | `Running the stock kernel: Kiln's kernel failed to start ...` | The printer fell back to the stock kernel (on the AD5X only) | v0.0.50 |
+| `kiln_os_kernel` | `Running the 6.6 kernel: the mainline <release> kernel you turned on failed to start ...` | The opt-in 7.3 kernel fell back to 6.6 (on the AD5X only) | v0.0.60 |
 | (none) | `[kiln_os]: needs [update_manager]; Kiln OS updates off` | Configuration error | v0.0.1 |
 
 Clients see the text in `/server/info` → `warnings` (a list of strings;
