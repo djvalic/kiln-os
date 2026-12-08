@@ -28,19 +28,23 @@ those binaries are cited as facts (section 10).
 - **A fact-based reimplementation on an open framework.** The motor control is built on
   SimpleFOC (MIT, [simplefoc/Arduino-FOC](https://github.com/simplefoc/Arduino-FOC) and
   [Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers)), a widely used open
-  library that already handles two-phase steppers: its structure (driver, current sense, motor,
-  PID and filters, modulation) and its algorithms, ported to C inside Klipper's firmware with
-  SimpleFOC's MIT notice kept in each file that takes from it, and a row in
-  [../borrowed.md](../borrowed.md). What is specific to this board (pins, timers, sense scale,
+  library that already handles two-phase steppers (driver, current sense, motor, PID and
+  filters, modulation). It is an upstream dependency, as Klipper and HelixScreen are: fetched at
+  a pinned commit, built as it is, and changed only by patches against it under its own MIT
+  license, offered upstream. What is specific to this board (pins, timers, sense scale,
   limits, how stock behaves) comes only from cited facts. Where SimpleFOC has no answer (a
   sensorless observer for a 50-pole-pair stepper), published work and other open projects fill
   in, in our own code. Not OpenCreator's `c5_mclib.c` or any reconstruction of `mclib`.
 - **SimpleFOC's community is the one we build with.** It is the active open community for
   portable FOC that includes steppers; VESC's large community works on three-phase motors on its
   own hardware, ODrive's and moteus' on their companies' boards, MESC's is small. So the motor
-  code stays SimpleFOC-based and MIT-licensed, never mixed with GPL code, so that our stepper
-  work (above all sensorless operation of a 50-pole-pair stepper) can go back to SimpleFOC and
-  get its review. VESC, ODrive and moteus are references for ideas, not code sources.
+  control is SimpleFOC's, and our stepper work on it (above all sensorless operation of a
+  50-pole-pair stepper) goes into SimpleFOC as MIT patches, back to SimpleFOC for its review.
+  VESC, ODrive and moteus are references for ideas, not code sources.
+- **No mixed licenses in Kiln's tree.** Everything Kiln writes is GPLv3. Other-licensed code
+  never gets copied into Kiln's files: it stays in its own project, used as a pinned dependency,
+  and Kiln's changes to it are patches under that project's license (for SimpleFOC: MIT, in a
+  patch folder of their own, as Kiln's other upstreams have).
 - **Better than stock, measurably.** Stock has no watchdog, no shutdown handler for the motors,
   no firmware current ceiling and no guard against bad parameters (section 2.3). Each of those
   is an exit criterion below, not a later improvement.
@@ -290,12 +294,16 @@ not cached.
    the loops it checks.
 5. **Klipper glue**: virtual step/dir/enable pins, our commands, status and capture.
 
-Layers 2 and 3 follow SimpleFOC's design: its motor class with its `foc_current` torque mode, its
+Layers 2 and 3 are SimpleFOC itself: its motor class with its `foc_current` torque mode, its
 current sense and its PID and low-pass filter classes, and its stepper support with four PWM
-outputs per motor (`StepperMotor`, `StepperDriver4PWM`). They're ported from SimpleFOC's C++ to C
-(Klipper's firmware is C; the Arduino core isn't used), keeping SimpleFOC's names where that helps
-a reader compare. Layer 1 is our own, for the GD32H7's timers and ADCs; layer 4 is our own too
-(SimpleFOC leaves protection to the application).
+outputs per motor (`StepperMotor`, `StepperDriver4PWM`). SimpleFOC is C++ written against a small
+platform layer (time, PWM, ADC; normally the Arduino core); here it is built as a static library
+inside the Klipper firmware build (C++ without exceptions or RTTI), and the Arduino core is not
+used: a thin bridge of ours provides SimpleFOC's platform functions on the GD32H7 and connects it
+to Klipper's C (step input, commands, status). The bridge and layers 1 and 4 are Kiln's own,
+GPLv3 (SimpleFOC leaves protection to the application). Where SimpleFOC needs a change (two-phase
+handling in the observer, a GD32H7 driver), it is a patch to SimpleFOC under MIT, offered
+upstream.
 
 A hybrid stepper is a two-phase synchronous motor with 50 pole pairs, so the two phase currents
 are the α/β currents directly (no Clarke transform); the textbook PMSM equations apply with
@@ -603,8 +611,8 @@ Main risks across stages:
 | SC: [destinal/scribbler](https://github.com/destinal/scribbler) at 763d0d11 | Cross-checks (BOOT0/NRST, sense scale) | GPL-2.0 | Facts |
 | KF: [Klipper4FlashForge/firmware](https://github.com/Klipper4FlashForge/firmware) at eda86c1f | Observations on a Creator 5 Pro | Not established | Facts only |
 | Stock firmware on our unit: `mainBoardGD.dict.json`, stock config | Commands, constants, pins, motor values | Flashforge's (Klipper GPL-3.0 parts; `mclib` closed) | Facts; the image only for its structure (vector table, size) |
-| SimpleFOC's MXLEMMING observer ([Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers) `src/encoders/MXLEMMING_observer/`, ported from MESC) | **Stage C's first observer:** the flux observer VESC also uses by default, already a SimpleFOC sensor; adapted to two phases (the currents are α/β directly, so its Clarke transform goes) | MIT repository, but the observer code carries David Molony's note: BSD-3 use provided the note stays and he is credited as author. An attribution term like this is one GPLv3 section 7(b) allows; read once more before use (checked 2026-12-08) | Code, with the note and credit kept; if its terms are a problem, an Ortega observer of our own from the 2010 paper, MIT, offered to SimpleFOC |
-| SimpleFOC ([simplefoc/Arduino-FOC](https://github.com/simplefoc/Arduino-FOC), [Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers)) | **The framework for layers 2-3:** two-phase stepper support with four PWM outputs (`StepperMotor`, `StepperDriver4PWM`), current-mode FOC (`foc_current`), current sense, PID and low-pass filters, modulation | MIT (checked on both repositories, 2026-12-08) | Code, ported to C with its MIT notice; a row in borrowed.md per file |
+| SimpleFOC's MXLEMMING observer ([Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers) `src/encoders/MXLEMMING_observer/`, ported from MESC) | **Stage C's first observer:** the flux observer VESC also uses by default, already a SimpleFOC sensor; adapted to two phases (the currents are α/β directly, so its Clarke transform goes), by a patch to SimpleFOC | MIT repository, but the observer code carries David Molony's note: BSD-3 use provided the note stays and he is credited as author. An attribution term like this is one GPLv3 section 7(b) allows; read once more before use (checked 2026-12-08) | Used from SimpleFOC as it is (the note stays in SimpleFOC's file); our two-phase change is a patch to it. If its terms are a problem, an Ortega observer from the 2010 paper as an MIT contribution to SimpleFOC |
+| SimpleFOC ([simplefoc/Arduino-FOC](https://github.com/simplefoc/Arduino-FOC), [Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers)) | **The framework for layers 2-3:** two-phase stepper support with four PWM outputs (`StepperMotor`, `StepperDriver4PWM`), current-mode FOC (`foc_current`), current sense, PID and low-pass filters, modulation | MIT (checked on both repositories, 2026-12-08) | A pinned dependency, built as it is; Kiln's changes are MIT patches against it in their own patch folder, offered upstream; a row in borrowed.md |
 | VESC firmware ([vedderb/bldc](https://github.com/vedderb/bldc)) | Sensorless observers (Ortega-style flux observer and its variants, PLL), fault handling of a mature motor controller | GPL-3.0-or-later in each source file's header (no license file at the repository root; checked on `motor/foc_math.c`, 2026-12-08): compatible with Kiln Reference for the observer and the fault handling (ideas, not code: the motor code stays MIT, see section 1) |
 | MESC ([davidmolony/MESC_Firmware](https://github.com/davidmolony/MESC_Firmware)) | Sensorless FOC with a flux observer and high-frequency injection for low speed, and a stepper build (`MESC_F405RG_Stepper`): the closest open design to this board's problem | BSD-3-Clause **with added conditions** in each file (code taken into copyleft projects must stay permissively licensed, with a license-back): further restrictions that GPLv3 doesn't allow, so likely GPL-incompatible (checked 2026-12-08) | **Ideas only, no code:** its methods are textbook (the papers below); implemented from the papers and VESC |
 | Prusa phase stepping ([prusa3d/Prusa-Firmware-Buddy](https://github.com/prusa3d/Prusa-Firmware-Buddy), `lib/Marlin/Marlin/src/feature/phase_stepping/`) | Stepper current-waveform correction calibrated with the accelerometer, against motor ripple: the open counterpart to stock's resonance damping, for stage D | GPL-3.0 for the code (graphics CC BY-NC-SA, not used), checked 2026-12-08 | Ideas; code possible with notice |
@@ -630,8 +638,10 @@ work: its complete source is published with it, as for everything else Kiln buil
 |---|---|---|
 | Klipper | Yes | GPL-3.0, the base |
 | VESC (GPL-3.0-or-later per file) | Not for the motor code (it stays MIT for SimpleFOC); possible elsewhere | If ever taken, in separate GPL files with Benjamin Vedder's copyright lines |
-| SimpleFOC (MIT), ODrive, Ben Katz's controller (MIT) | Yes | Files that adapt them keep the original copyright and MIT permission text. A file that adapts only SimpleFOC stays MIT-licensed (`SPDX-License-Identifier: MIT`, our changes under MIT too), so it can go back to SimpleFOC. Never mixed with GPL code in one file. |
-| CMSIS-DSP, moteus (Apache-2.0) | Yes, into GPLv3 files only | Keep the license and any NOTICE text; preferably CMSIS-DSP as an unmodified library with its own license file. Apache-2.0 is compatible with GPLv3, not with GPLv2-only, so never into the kernel or U-Boot. |
+| SimpleFOC (MIT) | As a dependency, not copied | Fetched at a pinned commit and built as it is; Kiln's changes to it are patches under MIT in a patch folder of their own, offered upstream. No SimpleFOC code is copied into Kiln's GPLv3 files, and no MIT file lives in Kiln's tree. |
+| ODrive, Ben Katz's controller (MIT) | Ideas | Not copied (no mixed licenses in Kiln's tree) |
+| CMSIS-DSP (Apache-2.0) | As a dependency, if needed | An unmodified pinned library with its own license, like SimpleFOC; never copied into Kiln's files. Apache-2.0 combines with GPLv3, not with GPLv2-only (never in the kernel or U-Boot). |
+| moteus (Apache-2.0) | Ideas | Not copied |
 | GigaDevice's GD32H7 firmware library | Only once its license is read | Vendor libraries often say "for use with our parts only". That is a further restriction GPLv3 doesn't allow. If the downloaded package says so, we write our own register headers from the user manual. |
 | Prusa's firmware (GPL-3.0 code, CC BY-NC-SA graphics) | Code yes, graphics no | GPL notices kept |
 | MESC (BSD-3 with added conditions for copyleft use) | No | Ideas only: likely GPL-incompatible |
@@ -641,8 +651,9 @@ work: its complete source is published with it, as for everything else Kiln buil
 | Published papers | Ideas | Implemented in our own code. Some sensorless methods (variants of high-frequency injection in particular) have been patented. Before any stage ships, the methods used get a patent check. |
 | Forum and Q&A snippets | Only with a known compatible license | Stack Overflow's CC BY-SA 4.0 is one-way compatible with GPLv3; its older CC BY-SA 3.0 posts are not, and unlicensed snippets aren't at all |
 
-Every file that takes code carries an `Origin:` header naming the source repository, commit, path
-and license. Every such file gets a row in [../borrowed.md](../borrowed.md), and the firmware
-source has a third-party notices file listing them. A review checks the notices before a stage is
+Kiln's tree holds only GPLv3 files plus patch folders for its dependencies (each patch under
+the dependency's license, with an `Origin:`/`Upstream:` header as Kiln's patches have). Each
+dependency gets a row in [../borrowed.md](../borrowed.md), and the firmware's published source
+has a third-party notices file listing them and their licenses. A review checks the notices before a stage is
 done. The GD32H7 chip layer is written to go upstream to mainline Klipper under its GPLv3; the
 motor control stays in Kiln.
