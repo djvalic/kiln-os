@@ -1,0 +1,26 @@
+# Kiln OS for the Flashforge Creator 5 and Creator 5 Pro: WORK IN PROGRESS.
+#
+# The AD5X's image (ad5x_defconfig) with the Creator 5's printer choice,
+# patches (patches/shared, then patches/creator5) and 6.6 kernel
+# (kernel-ingenic66 BOARD=creator5). Not yet its own: the root overlay,
+# start scripts and Klipper config are still the AD5X's
+# (board/creator5/README.md); no mainline 7.3 kernel (only the AD5X's
+# device tree exists there). Not for installing on a printer: the
+# bring-up runs from a USB stick (docs/creator5/bring-up.md).
+# Build: make -C buildroot/src O=$PWD/buildroot/output-creator5 \
+#   BR2_EXTERNAL=$PWD/buildroot creator5_defconfig all
+# base: ad5x_defconfig
+
+# Only what differs from ad5x_defconfig (tools/make_defconfig.py).
+
+# BR2_KILN_PRINTER_AD5X is not set
+BR2_KILN_PRINTER_CREATOR5=y
+
+# Patches to the packages (Buildroot's and Kiln's own), patches/<folder>/<package>/:
+# shared (every printer), then the Creator 5's (buildroot/patches/README.md)
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared $(BR2_EXTERNAL_AD5X_PATH)/patches/creator5"
+
+BR2_TARGET_GENERIC_HOSTNAME="creator5"
+
+# No mainline 7.3 kernel: only the AD5X's device tree exists there
+# BR2_PACKAGE_AD5X_KERNEL_MAINLINE is not set

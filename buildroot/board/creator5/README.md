@@ -1,10 +1,11 @@
 # Creator 5 / 5 Pro image: work in progress
 
 `configs/creator5_defconfig` builds Kiln OS for the Flashforge Creator 5
-and Creator 5. What is the Creator 5's own so far:
+and Creator 5 Pro. What is the Creator 5's own so far:
 
 | Part | Where |
 |---|---|
+| Defconfig | `defconfig.fragment`: only what differs from `ad5x_defconfig`. `tools/make_defconfig.py` writes `configs/creator5_defconfig` from the two (see below) |
 | Printer choice | `BR2_KILN_PRINTER_CREATOR5`: HelixScreen with `HELIX_KILN_CREATOR5`, the Creator 5's pictures |
 | Patches | `patches/shared`, then `patches/creator5` (empty: the port starts from the shared patches) |
 | 6.6 kernel | `kernel-ingenic66` `BOARD=creator5`: `creator5.dts`, `creator5.config`, the 480x800 KX070 panel |
@@ -24,3 +25,21 @@ Creator 5:
 - the boot loader: the Creator 5 starts Kiln's kernel from its stock one
   with chainload, as the AD5X first did; Kiln's U-Boot is the AD5X's only
   (`u-boot/patches`).
+
+## The defconfig
+
+`configs/creator5_defconfig` is generated: `configs/ad5x_defconfig` with
+`defconfig.fragment` on top, as plain text (the AD5X's order and comments
+stay, so a diff of the two defconfigs shows exactly the fragment). A change
+to `ad5x_defconfig` reaches the Creator 5 when the file is generated again:
+
+```
+tools/make_defconfig.py            # writes configs/creator5_defconfig
+tools/make_defconfig.py --check    # exit 1 when it is stale
+```
+
+Buildroot needs the file itself in `configs/` for
+`make creator5_defconfig`; merging at build time (`merge_config.sh` after
+`make ad5x_defconfig`) would work too, but every build command, the
+builder and the docs would need the extra step.
+
