@@ -455,7 +455,7 @@ if [ -n "$EMMC" ]; then
 	for n in $parts; do [ $n = boot ] || total=$((total + $(part_bytes $n))); done
 	efree=$(free_kb "$EMMC")
 	if [ -z "$efree" ] || [ $((total / 1024 + 65536)) -gt "$efree" ]; then
-		log "eMMC backup skipped: $EMMC has $(( ${efree:-0} / 1024 )) MiB free, needs $((total / 1048576 + 64)) MiB (optional; docs/emmc-backup.md)"
+		log "eMMC backup skipped: $EMMC has $(( ${efree:-0} / 1024 )) MiB free, needs $((total / 1048576 + 64)) MiB (optional; docs/ad5x/emmc-backup.md)"
 	else
 		i=1; while [ -e "$EMMC/ad5x-backup-install-$i" ]; do i=$((i + 1)); done
 		O=$EMMC/ad5x-backup-install-$i; mkdir -p "$O"

@@ -63,7 +63,7 @@ Klipper's host and the boards' firmware must agree on the commands. Each
 image carries the board firmware it was tested with
 (`klipper/mcu-firmware/<FLASHED>/`) and writes it to the boards at its
 first start when they run anything else (`ad5x-mcu`,
-`docs/mcu-flashing.md`, "Automatic updates"). A newer host that needs
+`docs/ad5x/mcu-flashing.md`, "Automatic updates"). A newer host that needs
 commands this firmware doesn't have fails `test_image.sh` and isn't
 released. To move on: build new firmware (`tools/build_mcu.sh`), add it to
 `klipper/mcu-firmware/`, its dictionaries to `klipper/mcu-dicts/`, and

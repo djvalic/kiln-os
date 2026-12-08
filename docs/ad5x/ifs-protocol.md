@@ -76,7 +76,7 @@ Implemented but silent: F46–F49. Everything else in F10–F39 not listed above
 ## Hardware hints from the firmware
 
 - Two Trinamic drivers on single-wire UART. The register set (PWMCONF 0x70, DRV_STATUS 0x6F) points to TMC2209/2208. One drives the shared feed motor, the other the channel-switch motor.
-- MCU: a Nations N32G455 (Cortex-M4; `docs/mcu-flashing.md`), app at 0x08010000 (bootloader below that, not in the update), STM32F1-style RCC/GPIO addresses.
+- MCU: a Nations N32G455 (Cortex-M4; `docs/ad5x/mcu-flashing.md`), app at 0x08010000 (bootloader below that, not in the update), STM32F1-style RCC/GPIO addresses.
 
 ## Answered and open questions
 

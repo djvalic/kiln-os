@@ -3,7 +3,7 @@
 How the AD5X boot loader picks between the two kernel/rootfs slots, how
 stock's updater switches them, and how to put our OS in the spare slot
 and get back. Worked out on the laptop (2026-10-16) from the developer's eMMC
-backup (see `docs/emmc-backup.md`)
+backup (see `docs/ad5x/emmc-backup.md`)
 and the stock 3.1.0 updater scripts; since then run on the printer (the
 install log below).
 
@@ -211,7 +211,7 @@ Consequences for us:
 | Option | Status |
 |---|---|
 | SPL fallback to the other slot | **None.** No counter, no CRC, no retry. |
-| Boot loader console on ttyS0 | SPL output only, no input handling. U-Boot proper (`bootdelay=1`) is never started. Silent as shipped: the SPL sets PE9-PE12 (the DEBUG header) to UART0, then reads GPIO 70 (PC6) with its pull-up off and prints nothing when it's low. Production boards hold PC6 low with a divider (R233 to 3.3 V, R232 to GND, about 0.63 V). Held at 1.8 V at power-on, the SPL and the stock kernel print on the header ([serial-console.md](serial-console.md)). |
+| Boot loader console on ttyS0 | SPL output only, no input handling. U-Boot proper (`bootdelay=1`) is never started. Silent as shipped: the SPL sets PE9-PE12 (the DEBUG header) to UART0, then reads GPIO 70 (PC6) with its pull-up off and prints nothing when it's low. Production boards hold PC6 low with a divider (R233 to 3.3 V, R232 to GND, about 0.63 V). Held at 1.8 V at power-on, the SPL and the stock kernel print on the header ([serial-console.md](ad5x/serial-console.md)). |
 | SD/USB boot from the loader | None in the SPL (eMMC only). |
 | Raw U-Boot in a kernel slot | Possible in principle: a kernel partition without uImage magic is loaded as U-Boot at 0x80100000 (512 KiB), the address the shipped U-Boot proper is linked at. Writing bytes 0xA400–0x35240 of the first MiB into `kernel2` might give a U-Boot prompt (bootdelay 1) on ttyS0 when slot B is selected. Not tried from a slot; the chainload test above stops after relocation. `saveenv` writes at 0x8A400. Needs a serial line. |
 | Ingenic USB boot ROM ("cloner"/usbboot) | **Works, through J28.** Every Ingenic SoC has one in mask ROM; the ROM falls back to it when it finds no valid boot loader. On the AD5X it is on the OTG controller (`13500000`), whose port is **J28**, a 5-pin connector on the mainboard (`GND GND P N 5V`, labelled `USB`). Through it, alexshev86 reprogrammed a printer's eMMC with Ingenic's USBCloner after its boot path was gone (2026-11-14, PR #66). The outside USB-C port is a different controller (downstream port 2 of the internal hub on `13540000`, a host port) and can't be used. A zeroed SPL header (sector 34) is enough for that: the ROM then goes to USB mode by itself, no K4 (alexshev86's test, 2026-11-16, #68; restore steps in `docs/own-boot-loader.md`, "If nothing starts"). With a valid SPL on the eMMC, USB boot is forced by closing **K4** at power-on, or from a running Linux by writing `0x42575302` to CPM_SLPC (`0x100000cc`) and rebooting (both alexshev86, #68; `u-boot/USB-BOOT.md`). |
@@ -222,7 +222,7 @@ and early-boot logic, described next.
 
 ## Recommended install + rollback procedure
 
-Prerequisites: whole-eMMC backup on the laptop (done, `docs/emmc-backup.md`);
+Prerequisites: whole-eMMC backup on the laptop (done, `docs/ad5x/emmc-backup.md`);
 our rootfs has already booted from the USB test stick (same kernel, same
 userspace); root SSH from stock.
 
@@ -284,7 +284,7 @@ it is the X2600's OTG controller (`13500000`). Next to it is an empty USB-C
 footprint labelled `USB2`, with test pads `B5`, `RX`, `TX`, `B8` below it;
 what that one connects to isn't known.
 
-The connector pinout of the FFP0303 board is in [pinout-ad5x.md](pinout-ad5x.md).
+The connector pinout of the FFP0303 board is in [ad5x/pinout.md](ad5x/pinout.md).
 
 J28 serves two purposes:
 

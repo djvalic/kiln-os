@@ -365,7 +365,7 @@ licence (GPLv3), already measured on hardware (speeds, sensor timing), but it
 is "portions derived from zmod" while ours is written from our own protocol
 notes, and its choreography differs from the stock-recorded swap
 (`docs/ifs-swap-capture.md`). Comparing the two is a separate task; its
-`docs/AD5X_IFS_PROTOCOL.md` is worth reading against `docs/ifs-protocol.md`
+`docs/AD5X_IFS_PROTOCOL.md` is worth reading against `docs/ad5x/ifs-protocol.md`
 either way.
 
 ### (b) New HelixScreen backend for our `ifs`

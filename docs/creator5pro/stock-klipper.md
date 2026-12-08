@@ -1,0 +1,76 @@
+# Creator 5 Pro stock Klipper
+
+The stock Klipper configuration, the modules Flashforge adds to Klipper, and what each needs on
+mainline Klipper. Pins are in [hardware.md](hardware.md). The AD5X's version of this page is
+[../ad5x/klipper-fork-diff.md](../ad5x/klipper-fork-diff.md).
+
+Clean-room note: this describes behaviour in our own words. The stock files were read on a
+local copy; they are not in this repository.
+
+## Where it runs
+
+Flashforge's Klipper fork is in `/usr/prog/klipper` (Python 3.8.2), its configuration in
+`/usr/data/config`:
+
+| File | Holds |
+|---|---|
+| `printer.cfg` | The four extruders (`extruder` … `extruder3`), the bed, input shaper, saved values |
+| `printer.base.cfg` | MCUs, X/Y/Z, motor library settings, chamber, fans, doors, docks, homing checks |
+| `printer.motor.cfg` | The tool grip motor and its macros |
+| `printer.probe.cfg`, `printer.mesh.cfg` | Probe and bed mesh (10 x 10 over 0–250 mm) |
+| `printer.vibration.cfg` | LIS2DW accelerometer, input shaper and motor resonance calibration |
+| `printer.filament.cfg` | Each tool's filament present and filament motion sensors |
+| `printer.macro.cfg` | Macros |
+| `printer.override.cfg` | Pins that two sections may share |
+
+The printer is CoreXY, 310 x 260 x 270 mm (X from -5, Y from -5, Z from -10), 600 mm/s and
+30 000 mm/s² at most.
+
+## The tool changer
+
+Four tools share one extruder motor on the carriage. Each tool's hotend heater, thermistor and
+fan are on the heater board, so a tool stays wired while it sits in its dock. The carriage
+picks a tool up with a small grip motor of its own (`manual_stepper gear_stepper`, with
+macros to grip, release and lock it). Each dock has two switches: tool present and tool
+gripped. Each tool has a filament present and a filament motion sensor.
+
+All four `[extruderN]` sections name the same step, direction and enable pins: stock defines
+four extruders on one motor and switches between them.
+
+## Modules Flashforge adds
+
+Classification as in the AD5X page:
+- **drop**: not needed on the open stack.
+- **re-implement**: needed, as a mainline extra, macro or config value, not a fork patch.
+- **rebuild**: a printer feature to build on mainline.
+
+| Module | What it does | Class |
+|---|---|---|
+| `mclib` | Configures the main MCU's motor control per motor: motor constants, bus voltage, run and hold current, interpolation, stall threshold, resonance damping. Sends its own MCU commands. | **rebuild**, together with the GD32 firmware: our own motor control, configured by our own module |
+| `stepper_resonance_tester` | Measures each motor's resonance and sets `mclib`'s damping (a factory calibration). | **rebuild** with the motor control, or drop if our control doesn't need damping |
+| `ff_eddy` | Eddy-current probe on the toolhead board and on the level board, with a trigger threshold. | **rebuild** on mainline's `probe_eddy_current` if the sensor is one mainline supports (to be checked), else a new module |
+| `hd_home` | Homes X and Y against a switch with an offset and a slow speed. | **re-implement** with mainline homing (endstop, `homing_speed`, `position_endstop`) |
+| `e_stop` | Moves to a switch on the level board along X, Y and Z and checks the position against a tolerance. | **rebuild** (a position check), or drop |
+| `tmc_home`, `tmc_home_cy` | Homing for a board with TMC drivers. The printer's config doesn't use them. | **drop** unless a TMC variant of the board turns up |
+| `pa_adjust` | Pressure advance adjustment. | **re-implement** with mainline `pressure_advance` (per tool) |
+| `temp_ctrl` | Temperature control helper (chamber). | **re-implement** with mainline heaters and macros |
+| `ens160` | ENS160 air quality sensor. | **re-implement** as a plugin if the sensor is fitted |
+
+Mainline already covers the rest of the configuration: CoreXY, heaters, `heater_fan`,
+`controller_fan`, `fan_generic`, `gcode_button` (doors, docks), filament switch and motion
+sensors, `lis2dw`, `input_shaper`, `bed_mesh`, `safe_z_home`, `exclude_object`.
+
+## MCU firmware
+
+| Board | Chip | Stock firmware | On mainline |
+|---|---|---|---|
+| `mcu` | GD32H757ZG | Flashforge build with the motor library, 69 commands | New port needed: mainline has no GD32H7 target and no motor control of this kind |
+| `eboard` | STM32F103 | Klipper, 109 commands, built 2026-06-26 | Mainline STM32F103 target; the eddy probe and the 460800 baud link to check |
+| `eheaterboard` | STM32F103 | Klipper, 110 commands, built 2026-06-02 | Mainline STM32F103 target |
+| `levelboard` | STM32F103 | Klipper, 80 commands, built 2026-06-09, 128 MHz clock | Mainline STM32F103 target; the eddy probe to check |
+
+Stock flashes the boards from the X2600 over their serial links. The update logs show the GD32
+reset into its ROM bootloader ("Reboot board to isp", then erase and write from 0x08000000)
+and a serial bootloader answering on the three STM32F103 boards; whether that is the chip's ROM
+bootloader or a Flashforge one isn't known yet. How Kiln OS flashes them will follow the AD5X's
+[../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md) once each board's bootloader is known.

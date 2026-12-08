@@ -42,7 +42,7 @@ For a printer that already runs the main OS from slot A, see
 > "Switch off and on", do that: the toolhead board takes new firmware only
 > right after power-on. Going back to stock puts Flashforge's board firmware
 > back by itself at stock's first start (switch off and on). Details:
-> `docs/mcu-flashing.md`, "Automatic updates".
+> `docs/ad5x/mcu-flashing.md`, "Automatic updates".
 
 ## What you need
 
@@ -345,7 +345,7 @@ Private builds can still put the stock kernel in an update (`make_swu.sh -k`).
   `ad5x-restore` can write them back. `usershare` is copied while stock has it
   mounted. The data partition (p7, 5.8 GB, mounted) is not copied. Copy the
   folder to a computer.
-- Recommended in addition: the full eMMC image of `docs/emmc-backup.md`, or
+- Recommended in addition: the full eMMC image of `docs/ad5x/emmc-backup.md`, or
   `ad5x-backup --all` from the recovery OS once it is installed.
 
 ## Going back to stock
@@ -507,7 +507,7 @@ A Flashforge firmware update (`AD5X-*.tgz`) does nothing while Kiln OS
 runs: only stock's own start-up reads the stick. While stock runs from
 slot A with Kiln OS in slot B (before an install finished), stock's updater
 would write slot B and overwrite Kiln OS. A whole-eMMC backup
-(`docs/emmc-backup.md`) restores everything, including the boot loader
+(`docs/ad5x/emmc-backup.md`) restores everything, including the boot loader
 area.
 
 ## Updating a printer that already runs Kiln OS

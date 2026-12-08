@@ -369,7 +369,7 @@ For a multi-material engine of its own (Happy Hare, ...) on an IFS
 running Klipper firmware (`/data/ad5x/ifs-klipper.enable`, set by the
 owner as root; `docs/deviations-from-stock.md`). From 1.8 the owner can
 also turn on the IFS firmware switch instead (`/data/ad5x/ifs-switch.enable`;
-Settings > Devices > IFS firmware, `docs/mcu-flashing.md`), which writes
+Settings > Devices > IFS firmware, `docs/ad5x/mcu-flashing.md`), which writes
 Klipper's firmware and the enable file itself. A plugin's
 `root/install.sh` may create `ifs-switch.enable` (the owner allows root
 scripts with `ROOT=1`); it must not flash the IFS itself. With

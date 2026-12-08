@@ -49,7 +49,7 @@ for if it goes wrong, and how to go back.
   toolhead "eboard") run mainline Klipper v0.13 instead of Flashforge's
   2024 fork. Kiln OS writes the tested board firmware itself and puts
   Flashforge's back when you return to stock
-  ([docs/mcu-flashing.md](docs/mcu-flashing.md)). Mainline's
+  ([docs/ad5x/mcu-flashing.md](docs/ad5x/mcu-flashing.md)). Mainline's
   safety checks stay on: TMC driver fault checks (off in stock's fork) and
   the default hotend heating check.
 - **Open web and touch interfaces.** Fluidd on port 80 with Moonraker, and
@@ -61,7 +61,7 @@ for if it goes wrong, and how to go back.
   Recovery installs updates, makes and restores backups, and can boot from
   USB ([docs/boot-slots.md](docs/boot-slots.md),
   [docs/recovery-os.md](docs/recovery-os.md),
-  [docs/emmc-backup.md](docs/emmc-backup.md)).
+  [docs/ad5x/emmc-backup.md](docs/ad5x/emmc-backup.md)).
 - **Updates from Fluidd.** A **Kiln OS** entry in Fluidd's update manager
   installs new releases through the recovery OS (3-6 minutes). Between
   releases, Klipper and Moonraker can be updated on their own entries as
@@ -135,7 +135,7 @@ start-up, next to Flashforge's system. Kiln OS replaces that system:
 ## The kernel
 
 Kiln OS runs **its own Linux 6.6**, built from Ingenic's X2600 SDK kernel
-with AD5X patches ([kernel-ingenic66/](kernel-ingenic66/)). Its drivers are
+with AD5X patches ([kernel-ingenic66/](kernel-ingenic66)). Its drivers are
 built in from source instead of Flashforge's out-of-tree modules:
 
 - the display: an LVDS panel driver for the KX070 and fixes to Ingenic's
@@ -149,7 +149,7 @@ The image also carries an **opt-in mainline Linux 7.3** kernel: Hunter
 Laux's AD5X port of mainline Linux, written to mainline's standards (both
 CPU cores, the display through DRM, eMMC, USB, Ethernet, Wi-Fi, the IFS
 over RS-485, the speaker, the watchdog), plus a few Kiln patches
-([kernel-mainline/](kernel-mainline/)). 6.6 stays the default.
+([kernel-mainline/](kernel-mainline)). 6.6 stays the default.
 `ad5x-kernel mainline on` (over SSH, as root) starts 7.3 from the next
 boot, `ad5x-kernel mainline off` goes back to 6.6. A start of 7.3 that
 fails falls back to 6.6 in the same boot, and 6.6 is used until
@@ -190,11 +190,11 @@ The IFS (the AD5X's 4-colour filament system) is driven by a Klipper module,
 `klipper/extras/ifs.py`. It handles tool changes, cut, unload and load,
 purge modes, swap tuning and new-spool pre-feed. HelixScreen shows an IFS
 panel. The serial protocol, as far as it is known, is documented in
-[docs/ifs-protocol.md](docs/ifs-protocol.md). Each IFS behaviour that
+[docs/ad5x/ifs-protocol.md](docs/ad5x/ifs-protocol.md). Each IFS behaviour that
 differs from stock is listed in
 [docs/deviations-from-stock.md](docs/deviations-from-stock.md).
 If the IFS drops off, it retries every 10 seconds on its own; if it does not
-come back in line, see [docs/ifs-troubleshooting.md](docs/ifs-troubleshooting.md).
+come back in line, see [docs/ad5x/ifs-troubleshooting.md](docs/ad5x/ifs-troubleshooting.md).
 
 ## Install, update, recover, go back
 
@@ -203,7 +203,7 @@ come back in line, see [docs/ifs-troubleshooting.md](docs/ifs-troubleshooting.md
 > zMod's plugin choices carry over, and saved Wi-Fi networks). Back up your `config` folder and your
 > calibration first. At its first start Kiln OS writes mainline Klipper
 > firmware to both boards by itself; going back to stock writes Flashforge's
-> back ([docs/mcu-flashing.md](docs/mcu-flashing.md)). Details:
+> back ([docs/ad5x/mcu-flashing.md](docs/ad5x/mcu-flashing.md)). Details:
 > [docs/install.md](docs/install.md).
 
 - **Install** from the stock firmware (zMod optional) with a FAT32 USB
@@ -220,7 +220,7 @@ come back in line, see [docs/ifs-troubleshooting.md](docs/ifs-troubleshooting.md
 - **Serial console**: the mainboard's DEBUG header gives a root shell
   without a network, once Kiln's kernel runs (measure the pins' voltage
   first)
-  ([docs/serial-console.md](docs/serial-console.md)).
+  ([docs/ad5x/serial-console.md](docs/ad5x/serial-console.md)).
 - **Back to stock**: Settings > System > Return to Flashforge firmware on
   the touch screen (turn on Settings > Advanced settings first; or the
   recovery screen's Restore stock tile, a stick

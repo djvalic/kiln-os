@@ -527,7 +527,7 @@ Since v1.0.0.
 
 ### GET /machine/kiln_os/ifs_firmware
 
-The IFS firmware switch (`docs/mcu-flashing.md`, "IFS firmware switch";
+The IFS firmware switch (`docs/ad5x/mcu-flashing.md`, "IFS firmware switch";
 from PR #41 by Hunter Laux): which firmware the IFS runs, whether the
 switch can be offered, and the last switch. No parameters. Never fails
 while Moonraker runs, also while Klipper is stopped for a switch.
@@ -1437,7 +1437,7 @@ are not API and may change in any release. Commands from plugins
 | `IFS_MAP_TOOL` | `TOOL=` `SLOT=` or `RESET=1` | Tool map for this print | v0.0.1 |
 | `IFS_MAP_MODE` | `[MODE=fixed\|loaded]` `[ZMOD=1]` | Tool map mode | v0.0.23 |
 | `IFS_AUTO_REFILL` | `[ENABLE=0\|1] [MATCH=exact\|similar\|any]` | Auto-refill | v0.0.5 |
-| `IFS_LED` | `[ENABLE=0\|1] [SLEEP=0\|1]` | The IFS's status light on Klipper firmware: `ENABLE` (kept), `SLEEP` (the screen sleeps: off while idle and no print runs; not kept); shows both without parameters (`docs/mcu-flashing.md`, "Status light") | v1.0.2 |
+| `IFS_LED` | `[ENABLE=0\|1] [SLEEP=0\|1]` | The IFS's status light on Klipper firmware: `ENABLE` (kept), `SLEEP` (the screen sleeps: off while idle and no print runs; not kept); shows both without parameters (`docs/ad5x/mcu-flashing.md`, "Status light") | v1.0.2 |
 | `IFS_RESET_DRIVER` | | Recover after a fault | v0.0.1 |
 | `IFS_TUNE`, `IFS_TUNE_SPEED`, `IFS_TUNE_LOAD`, `IFS_TUNE_UNLOAD`, `IFS_TUNE_RESET` | `[CHANNEL=]` ... | Swap tuning | v0.0.1 |
 | `IFS_PURGE_TEST`, `IFS_PURGE_RESULT`, `IFS_SET_FLUSH` | | Purge tuning | v0.0.1 |

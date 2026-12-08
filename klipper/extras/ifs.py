@@ -1,6 +1,6 @@
 # Support for the Flashforge AD5X IFS (4-channel filament switcher)
 #
-# Written from docs/ifs-protocol.md and docs/ifs-swap-sequence.md, which
+# Written from docs/ad5x/ifs-protocol.md and docs/ifs-swap-sequence.md, which
 # describe the IFS controller's behavior. No vendor code is used.
 # Status fields, the ifs_materials object, save variable ifs_loaded and the
 # IFS_LOAD/IFS_UNLOAD/IFS_EJECT/IFS_MAP_TOOL/IFS_SET_MATERIAL/IFS_STOP/
@@ -42,7 +42,7 @@ BAUDS = {9600: termios.B9600, 57600: termios.B57600,
 # HelixScreen author's standalone IFS module saw on the wire (FX:
 # github.com/prestonbrown/ff5m, branch feat/ad5x-support,
 # .py/klipper/plugins/ifs_status.py, GPLv3); 1, 10, 14 and 0x7e are the
-# values F24/F10/F11 and a failed home set (docs/ifs-protocol.md).
+# values F24/F10/F11 and a failed home set (docs/ad5x/ifs-protocol.md).
 ACTIVITY_STRIDE = 11
 WHOLE_BOARD_ACTIVITY = {1: "selecting", 3: "polling", STATE_READY: "ready",
                         STATE_HOMING: "homing", STATE_FAULT: "driver_error"}
@@ -371,7 +371,7 @@ class IFS:
         self.poll_interval = config.getfloat('poll_interval', .5, above=0.)
         self.status_interval = config.getfloat('status_interval', 5.,
                                                minval=0.)
-        # Moves (lengths and speeds in IFS units, see docs/ifs-protocol.md)
+        # Moves (lengths and speeds in IFS units, see docs/ad5x/ifs-protocol.md)
         self.load_length = config.getfloat('load_length', 1000., above=0.)
         self.load_speed = config.getfloat('load_speed', 1200., above=0.)
         self.unload_length = config.getfloat('unload_length', 60., above=0.)

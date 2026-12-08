@@ -42,7 +42,7 @@ The factory `PRINT_START` in `ad5x.cfg`:
 4. Nozzle to 180 and wait until it is there (Kiln: stock brushes while it
    is still cooling from the print temperature), brush twice across the
    box (X65 to X78 at Y229).
-5. `_CHECK_Z` (see `docs/bed-weighing-board.md`): tare and probe the front
+5. `_CHECK_Z` (see `docs/ad5x/bed-weighing-board.md`): tare and probe the front
    edge, scrub the nozzle there while it cools to 140 (screen: "Cleaning
    nozzle on the bed edge"; it runs just above the edge, it isn't
    printing), up to Z5 and wait there with the part fan on until the
@@ -101,7 +101,7 @@ Since v1.2. Temperatures for `PRINT_START BED=55 EXTRUDER=220 TOOL=0`.
    change), since that soak probes the bed.
 6. The nozzle settled at 140 (after a colour change with the fan on until
    then), brushed tip: `_PRINT_START_MESH`, as `KILN_Z_MODE` says
-   (`docs/bed-weighing-board.md`, issue #111). `LEVEL=1` (mode mesh, the
+   (`docs/ad5x/bed-weighing-board.md`, issue #111). `LEVEL=1` (mode mesh, the
    default): `BED_MESH_CALIBRATE ADAPTIVE=1` ("Bed mesh: print area";
    `ADAPTIVE=0`: "Bed mesh: whole bed"), the saved Z offset on top.
    `LEVEL=0` (modes auto and stock): one tare and probe at the bed centre

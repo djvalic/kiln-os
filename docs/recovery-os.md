@@ -259,7 +259,7 @@ A printer on stock firmware is installed with the installer instead
 (`docs/install.md`: USB stick or SSH; it writes both slots and saves stock).
 The steps below are the manual way used on the first unit.
 
-Prerequisites: a full eMMC backup on the laptop (done, `docs/emmc-backup.md`),
+Prerequisites: a full eMMC backup on the laptop (done, `docs/ad5x/emmc-backup.md`),
 and the main OS running in slot B. Slot A currently holds stock.
 
 1. **Save stock first** (from the main OS in slot B, slot A idle):
@@ -304,7 +304,7 @@ means a manual write, so do that only with the backup from step 2 in hand.
 
 Nothing is written blind. The steps below read first, make a backup, and
 only then (if at all) write. Nothing here is tested on hardware, and the
-restore from a backup in `docs/emmc-backup.md` is untested too.
+restore from a backup in `docs/ad5x/emmc-backup.md` is untested too.
 
 **1. Triage (read only).** Run these on the printer and note the output:
 
@@ -316,7 +316,7 @@ ls -l /data/ad5x/stock                     # saved stock system (rootfs.squashfs
 ```
 
 **2. Back up the eMMC first.** Copy the whole eMMC to a stick or the laptop
-as described in `docs/emmc-backup.md`. Check the copy before going on. The
+as described in `docs/ad5x/emmc-backup.md`. Check the copy before going on. The
 installer's stick backup covers only the first MiB and partitions p1 to p6,
 so take the full image when you can.
 

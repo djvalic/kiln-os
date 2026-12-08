@@ -2,7 +2,7 @@
 
 All measurements were taken on the **FFP0303_Main_Board_V3.0.1** main board,
 dated 2025-05-16. Other board revisions may differ. The J28 notes in
-[boot-slots.md](boot-slots.md) came from a different board,
+[boot-slots.md](../boot-slots.md) came from a different board,
 **FFP0302_Main_Board_V3.0.1**; both boards have J28 with the same pin order
 (see section 1).
 
@@ -27,7 +27,7 @@ the main core's JTAG pins (TDO, TDI, TCK, TMS).
 A block diagram of how the parts connect, by jolting (PR #93; redraw it with
 `tools/make_board_diagram.py`):
 
-![AD5X main board block diagram](img/ad5x-board-diagram.png)
+![AD5X main board block diagram](img/board-diagram.png)
 
 ## 1. J28 USB
 
@@ -39,7 +39,7 @@ The two main board generations differ here: J28 is **fitted** on
 first-generation boards and **not fitted** on second-generation ones. On the
 FFP0303_Main_Board_V3.0.1 used for these measurements it is not fitted.
 
-Pin order, from the FFP0302 board (see [boot-slots.md](boot-slots.md),
+Pin order, from the FFP0302 board (see [boot-slots.md](../boot-slots.md),
 "J28: the OTG port"): a white 5-pin connector labelled `USB`, pins
 `GND`, `GND`, `P`, `N`, `5V` (P and N are D+ and D-). The order on the
 FFP0303 board was not checked against this.
@@ -367,5 +367,5 @@ Both belong to the AD5M Pro, and neither is used on the AD5X.
   unknown. On alexshev86's display board it goes only to C9, which is not
   fitted and would tie it to GND.
 * Whether any display board revision uses pins 13 and 19.
-* Where the outside USB-C port that [boot-slots.md](boot-slots.md) mentions
+* Where the outside USB-C port that [boot-slots.md](../boot-slots.md) mentions
   is wired. It is not on alexshev86's display board.

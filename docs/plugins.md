@@ -158,7 +158,7 @@ fix the cause or `DISABLE_PLUGIN`.
 
 The file is generated next to `plugins.cfg` (don't edit it). Klipper
 writes it just before it reads its config, at every start, `RESTART`
-and `FIRMWARE_RESTART` (host Klipper patch 0009, `docs/klipper-fork-diff.md`),
+and `FIRMWARE_RESTART` (host Klipper patch 0009, `docs/ad5x/klipper-fork-diff.md`),
 so hand edits of `plugins.cfg` apply at the next restart as before, also
 after a start that stopped with a config error. It is also written when
 plugins are switched, installed or updated, and by `S61klipper` before

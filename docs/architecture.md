@@ -167,8 +167,8 @@ start, and again when an update carries newer board firmware
 `klipper/mcu-dicts/FLASHED` and `FLASHED_IFS` name the firmware version
 an image carries; `klipper/mcu-dicts/` holds the data dictionaries that
 `tools/test_image.sh` checks the host against. Details:
-[mcu-flashing.md](mcu-flashing.md), [ifs-protocol.md](ifs-protocol.md),
-[bed-weighing-board.md](bed-weighing-board.md).
+[mcu-flashing.md](ad5x/mcu-flashing.md), [ifs-protocol.md](ad5x/ifs-protocol.md),
+[bed-weighing-board.md](ad5x/bed-weighing-board.md).
 
 ## Repository map
 

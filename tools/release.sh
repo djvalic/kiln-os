@@ -215,7 +215,7 @@ tools/make_install_stick.sh -r "$REC" -m "$DIST/$NAME-update.zip" -V "$VERSION" 
 	> "$DIST/install-stick.log" 2>&1 || die "make_install_stick.sh failed, see $DIST/install-stick.log"
 rm -rf "$DIST/install"
 # The rescue kit: the PC tools and the files that start Kiln's U-Boot over
-# USB, from the recovery OS's boot loader build (docs/emmc-repair.md)
+# USB, from the recovery OS's boot loader build (docs/ad5x/emmc-repair.md)
 tools/make_rescue_kit.sh -b "$BLDIST" \
 	-V "$VERSION" -o "$DIST/$NAME-rescue.zip" >/dev/null ||
 	die "make_rescue_kit.sh failed"
@@ -252,7 +252,7 @@ else
 		echo
 		echo "A printer that doesn't start at all: \`$NAME-rescue.zip\` has the"
 		echo "PC tools to check, back up and repair its eMMC over USB, or with"
-		echo "USBCloner and the network (docs/emmc-repair.md)."
+		echo "USBCloner and the network (docs/ad5x/emmc-repair.md)."
 		echo
 		# What's new: the release's CHANGELOG.md section
 		new=$(tools/changelog_section.sh "$VERSION")

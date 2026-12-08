@@ -180,7 +180,7 @@ nothing). `LEVEL=0` in a file, or `KILN_Z_MODE MODE=stock` (before it:
 `mesh_every_print: 0` in `local.cfg`, still used while no mode is saved),
 goes back to the stock check; `KILN_Z_MODE MODE=auto` probes the centre
 and adds the drift to the Z offset (issue #111,
-`docs/bed-weighing-board.md`); zMod files' `FORCE_LEVELING=1` makes a full
+`docs/ad5x/bed-weighing-board.md`); zMod files' `FORCE_LEVELING=1` makes a full
 mesh, `FORCE_KAMP=1` the print area.
 
 The Z offset: after the mesh `_APPLY_Z_OFFSET` sets the saved `zoffset`

@@ -240,7 +240,7 @@ IFS_NOT_KLIPPER = ("drives the IFS, which needs the IFS on Klipper "
                    "firmware, and the IFS didn't answer as Klipper at this "
                    "boot: Kiln's IFS module runs it instead. To use the "
                    "plugin: /data/ad5x/ifs-klipper.enable, then reboot "
-                   "(docs/mcu-flashing.md)")
+                   "(docs/ad5x/mcu-flashing.md)")
 GENERIC_IFS_CFG = "/usr/share/ad5x/config/generic-flashforge-ifs.cfg"
 # The image's ad5x.cfg: whether it includes plugins-active.cfg (older
 # ones include plugins.cfg itself)

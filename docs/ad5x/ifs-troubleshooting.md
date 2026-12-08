@@ -27,4 +27,4 @@ problem. Red stays until the next load or unload works, or until
 `IFS_RESET`. Off means Klipper is still starting, the touch screen is
 asleep and no print runs, or the light was switched off with
 `IFS_LED ENABLE=0` (`IFS_LED ENABLE=1` turns it on again). See
-`docs/mcu-flashing.md`, "Status light".
+`docs/ad5x/mcu-flashing.md`, "Status light".

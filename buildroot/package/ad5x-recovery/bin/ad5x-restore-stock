@@ -18,7 +18,7 @@
 # stays (it has no try-once). It also arms stock's own board update (Update
 # and UpdateM in stock's control directory on the usershare partition), so
 # stock writes Flashforge's board firmware back over Kiln OS's Klipper at its
-# first start (docs/mcu-flashing.md). Switch the printer off and on for
+# first start (docs/ad5x/mcu-flashing.md). Switch the printer off and on for
 # that, rather than rebooting: the toolhead board takes new firmware only
 # right after power-on. Note: a stock firmware update run from slot B
 # would write slot A, this recovery system.
@@ -82,7 +82,7 @@ if [ -z "$dry" ]; then
 			"(not just reboot) and stock writes its own board firmware back"
 	else
 		echo "restore-stock: couldn't arm stock's board update (usershare): if the boards" \
-			"run Kiln OS's Klipper, restore them by hand (docs/mcu-flashing.md)"
+			"run Kiln OS's Klipper, restore them by hand (docs/ad5x/mcu-flashing.md)"
 	fi
 fi
 set -- $dry $rb

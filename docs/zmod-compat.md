@@ -126,7 +126,7 @@ print ends, as for every print); this setting only decides whether
 zMod decides with two settings what happens to Z before each print:
 `print_leveling` (1: a mesh before every print) and, when that is 0,
 `mesh_test` (0 to 4, its default 1). Kiln has one saved setting,
-`KILN_Z_MODE MODE=mesh|auto|stock` (`docs/bed-weighing-board.md`,
+`KILN_Z_MODE MODE=mesh|auto|stock` (`docs/ad5x/bed-weighing-board.md`,
 issue #111). zmod-compat's `SAVE_ZMOD_DATA` sets it by calling
 `KILN_Z_MODE`, so `printer['gcode_macro KILN_Z_MODE']` (what screens
 read) follows:

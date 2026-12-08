@@ -82,7 +82,7 @@
 # Mainsail; dismissing it there counts as seen (snoozing doesn't). Klipper's
 # macro KILN_MEMORY_MODE [ENABLE=0|1] (macros/system.cfg) calls the remote
 # method kiln_memory_mode, answered in the G-code console.
-# The IFS firmware switch (docs/mcu-flashing.md, "IFS firmware switch"):
+# The IFS firmware switch (docs/ad5x/mcu-flashing.md, "IFS firmware switch"):
 #   GET  /machine/kiln_os/ifs_firmware  available (the owner turned it on
 #                                       and the image has Klipper's IFS
 #                                       firmware), the running firmware,
@@ -2028,7 +2028,7 @@ class KilnOS:
         for line in lines:
             self.server.send_event("server:gcode_response", line)
 
-    # The IFS firmware switch (docs/mcu-flashing.md)
+    # The IFS firmware switch (docs/ad5x/mcu-flashing.md)
 
     async def _ifs_version(self) -> Optional[str]:
         """Klipper's printer.ifs.version; None when Klipper doesn't answer
