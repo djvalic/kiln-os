@@ -51,5 +51,8 @@ builder and the docs would need the extra step.
 AD5X build keeps, unchanged). Until an image can be installed on a
 Creator 5 it makes no file a printer takes: no `usb-test.img` (the AD5X's
 stock firmware runs its `flashforge_init.sh`), no stock kernel (the
-AD5X's). The bring-up uses `rootfs.squashfs` from a USB stick
+AD5X's). `tools/make_swu.sh` refuses a root whose `os-release` names
+another printer than the AD5X (`VERSION_CODENAME`, set by `post-build.sh`
+from `BR2_KILN_PRINTER`), so no update is made from it either. The
+bring-up uses `rootfs.squashfs` from a USB stick
 (`docs/creator5/bring-up.md`).
