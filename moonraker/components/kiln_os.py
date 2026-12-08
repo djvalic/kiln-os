@@ -41,6 +41,8 @@
 #                                       Return to Flashforge firmware
 #                                       (ad5x-boot-recovery --return-stock);
 #                                       nothing is written before a tap there
+# Both are the AD5X's only (AD5X_ONLY_FEATURES): elsewhere /info doesn't
+# list them and they answer 409 not_available.
 # Service restarts: the kiln_agent provider of Moonraker's machine
 # component (service_provider below, Moonraker patch 0006) starts, stops
 # and restarts klipper, moonraker, nginx, helixscreen and ad5x-camera
@@ -74,6 +76,7 @@
 #                                       the switch in /data/ad5x/kernel; the
 #                                       next start uses it), also while
 #                                       printing; 409 not_available on 256 MiB
+#                                       and on another printer than the AD5X
 #   POST /machine/kiln_os/memory_notice_seen
 #                                       the one-time notice "Extended memory
 #                                       available" is seen (database
@@ -193,6 +196,14 @@ OS_RELEASE = pathlib.Path("/usr/lib/os-release")
 FEATURES = ("ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
             "boot_recovery", "3mf_upload", "print_error", "return_stock",
             "ifs_firmware", "webui", "kiln_host")
+# The printer this image is for: post-build.sh writes os-release's
+# VERSION_CODENAME ("AD5X", or "Creator5" for the Creator 5 / 5 Pro
+# image). Features only the AD5X has so far (its recovery OS in slot A,
+# its stock firmware, its boot loader's memory mode) are reported on the
+# AD5X only, so a client hides them elsewhere. An os-release without the
+# name (none was made for another printer) counts as the AD5X.
+AD5X_CODENAME = "AD5X"
+AD5X_ONLY_FEATURES = ("boot_recovery", "return_stock")
 # The update channel (docs/updates.md, "Test channel"): in Moonraker's
 # database, so it survives Kiln OS updates; only POST /machine/kiln_os/channel
 # writes it (a protected namespace)
@@ -351,6 +362,14 @@ def agent_error(status: str) -> KilnError:
     return KilnError("agent_failed", f"The update agent failed: {text}", 500)
 
 
+def not_on_this_printer(feature: str) -> None:
+    """409 not_available for an AD5X_ONLY_FEATURES name on another
+    printer"""
+    if feature in AD5X_ONLY_FEATURES and not is_ad5x():
+        raise KilnError("not_available",
+                        f"Not available on this printer ({feature})", 409)
+
+
 def read_kiln_version() -> Dict[str, str]:
     info = {"VERSION": "v0.0.0", "COMMIT": "", "DATE": ""}
     try:
@@ -374,6 +393,25 @@ def read_api_version() -> Optional[str]:
     except (OSError, ValueError):
         pass
     return None
+
+
+def read_codename() -> str:
+    """VERSION_CODENAME from os-release ("AD5X", "Creator5"), "" when
+    missing"""
+    try:
+        for line in OS_RELEASE.read_text().splitlines():
+            key, sep, val = line.partition("=")
+            if sep and key.strip() == "VERSION_CODENAME":
+                return val.strip().strip('"\'')
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def is_ad5x() -> bool:
+    """This image is the AD5X's (AD5X_ONLY_FEATURES and Extended memory
+    are there)"""
+    return read_codename() in ("", AD5X_CODENAME)
 
 
 def version_key(ver: str) -> tuple:
@@ -579,7 +617,9 @@ def memory_status(seen: bool) -> Dict[str, Any]:
     is false then and the failure is in "failed". MEM_MODE_FIXED=1 (an
     older Kiln U-Boot started this): only a boot loader update changes the
     mode, so bootloader_update_needed is true, and restart_needed and
-    notice_pending are false (a restart wouldn't do it)."""
+    notice_pending are false (a restart wouldn't do it). Not available on
+    another printer than the AD5X (is_ad5x): the mode is chosen by the
+    AD5X's boot paths, whatever the board's RAM."""
     conf = read_memory_conf()
     try:
         hw: Optional[int] = int(conf.get("HW_MEM_MIB", ""))
@@ -598,7 +638,7 @@ def memory_status(seen: bool) -> Dict[str, Any]:
     failed = lines[0].strip() if lines else ""
     switch = KERNEL_DIR / MEMORY_SWITCH
     enabled = (switch.exists() or switch.is_symlink()) and not failed
-    available = hw == 512
+    available = hw == 512 and is_ad5x()
     update = available and conf.get("MEM_MODE_FIXED") == "1"
     return {
         "available": available,
@@ -632,6 +672,8 @@ def memory_report(st: Dict[str, Any]) -> List[str]:
     """KILN_MEMORY_MODE's answer in the G-code console"""
     if not st["available"]:
         hw = st["hw_mem_mib"]
+        if hw == 512:
+            return ["Extended memory: not available on this printer"]
         has = f"this printer has {hw} MiB" if hw else \
             "this printer's memory size is unknown"
         return [f"Extended memory: not available ({has}; it needs 512 MiB)"]
@@ -1888,12 +1930,14 @@ class KilnOS:
 
     async def _handle_info(self, web_request: WebRequest) -> Dict[str, Any]:
         # The reply is the object itself (Moonraker adds one "result")
-        features = list(FEATURES)
+        ad5x = is_ad5x()
+        features = [f for f in FEATURES
+                    if ad5x or f not in AD5X_ONLY_FEATURES]
         if self.updates:
             features.append("updates")
         if self.server.lookup_component("kiln_lanes", None) is not None:
             features.append("lane_data")
-        if read_memory_conf().get("HW_MEM_MIB") == "512":
+        if ad5x and read_memory_conf().get("HW_MEM_MIB") == "512":
             features.append("memory_mode")
         return {
             "os_version": read_kiln_version()["VERSION"],
@@ -1937,7 +1981,8 @@ class KilnOS:
                                     ) -> Dict[str, Any]:
         # The agent refuses while printing or starting up, or without the
         # recovery OS in slot A; otherwise points the boot flag at it and
-        # reboots
+        # reboots. The AD5X's only (AD5X_ONLY_FEATURES)
+        not_on_this_printer("boot_recovery")
         await ask_agent(self.server, AGENT_BOOT_RECOVERY, "boot-recovery\n",
                         ("rebooting",), timeout=30)
         return dict(REBOOTING)
@@ -1945,7 +1990,8 @@ class KilnOS:
     async def _handle_return_stock(self, web_request: WebRequest
                                    ) -> Dict[str, Any]:
         # As boot_recovery, and the recovery OS opens Return to Flashforge
-        # firmware (it writes nothing before a tap there)
+        # firmware (it writes nothing before a tap there). The AD5X's only
+        not_on_this_printer("return_stock")
         await ask_agent(self.server, AGENT_RETURN_STOCK, "return-stock\n",
                         ("rebooting",), timeout=30)
         return dict(REBOOTING)
@@ -1983,6 +2029,9 @@ class KilnOS:
         st = await self.memory_status()
         if not st["available"]:
             hw = st["hw_mem_mib"]
+            if hw == 512:
+                raise KilnError("not_available", "Extended memory is not "
+                                "available on this printer", 409)
             raise KilnError(
                 "not_available", "Extended memory needs 512 MiB of memory; "
                 + (f"this printer has {hw} MiB" if hw

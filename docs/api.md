@@ -119,7 +119,7 @@ inside Moonraker's `result`; their replies keep that inner `result`
 | `refused` | 409 | Another refusal of the agent (the message says why) | `boot_recovery` |
 | `nothing_to_retry` | 409 | Kiln's kernel runs and nothing is recorded as failed | `kernel_retry` |
 | `no_own_kernel` | 409 | This image has no kernel of its own | `kernel_retry` |
-| `not_available` | 409 | Extended memory needs a printer with 512 MiB (this one has 256 MiB, or its size is unknown); the image has no Klipper firmware for the IFS; the printer has no copy of that web interface | `memory` (POST), `ifs_firmware` (POST), `webui` (POST) |
+| `not_available` | 409 | Extended memory needs a printer with 512 MiB (this one has 256 MiB, or its size is unknown); the image has no Klipper firmware for the IFS; the printer has no copy of that web interface; the feature is the AD5X's only (another printer's image) | `memory` (POST), `ifs_firmware` (POST), `webui` (POST), `boot_recovery`, `return_stock` |
 | `plugin_manages_webui` | 409 | The mainsail-kiln plugin serves both web interfaces (ports 80 and 81) and picks port 80 itself (its `WEB` macro); disable it to switch with Kiln | `webui` (POST) |
 | `not_enabled` | 409 | The owner hasn't turned the IFS firmware switch on (`/data/ad5x/ifs-switch.enable`) | `ifs_firmware` (POST, `klipper`) |
 | `ifs_switching` | 409 | The IFS firmware is being switched (Klipper is stopped); try again in a few minutes | `ifs_firmware` (POST), `kiln_host` (POST), `kernel_retry`, `boot_recovery`, `return_stock`, service actions, reboot and shutdown, Kiln OS and package updates |
@@ -172,18 +172,22 @@ manager's `Kiln OS` entry (`version`) there.
 | `setup_wizard` | `printer.ad5x_setup`, `/printer/ad5x_setup/control`, `SETUP_WIZARD_STEP` |
 | `plugins` | Plugins: `printer.ad5x_plugins`, `ENABLE_PLUGIN` and friends |
 | `kernel_retry` | `GET /machine/kiln_os/kernel`, `POST /machine/kiln_os/kernel_retry` |
-| `boot_recovery` | `POST /machine/kiln_os/boot_recovery` |
-| `return_stock` | `POST /machine/kiln_os/return_stock` |
+| `boot_recovery` | `POST /machine/kiln_os/boot_recovery`. The AD5X's only (its recovery OS in slot A) |
+| `return_stock` | `POST /machine/kiln_os/return_stock`. The AD5X's only (Flashforge's AD5X firmware) |
 | `3mf_upload` | Uploads of sliced `.gcode.3mf` are unpacked to G-code; form field `plate` |
 | `print_error` | Upload replies carry `print_error` when a requested print didn't start |
 | `updates` | The update manager has the `Kiln OS` entry (present unless `[kiln_os]` lost its `[update_manager]`) |
 | `lane_data` | The `lane_data` database namespace is kept up to date (`[kiln_lanes]` loaded); with AFC in Klipper by AFC, not Kiln ([lane_data](#database-namespace-lane_data)) |
-| `memory_mode` | This printer has 512 MiB and can use Extended memory mode: `/machine/kiln_os/memory`, `KILN_MEMORY_MODE`. Absent on 256 MiB printers |
+| `memory_mode` | This printer has 512 MiB and can use Extended memory mode: `/machine/kiln_os/memory`, `KILN_MEMORY_MODE`. Absent on 256 MiB printers, and on another printer than the AD5X |
 | `ifs_firmware` | `GET`/`POST /machine/kiln_os/ifs_firmware`, the IFS firmware switch. Whether it can be offered on this printer is its `available` |
 | `webui` | `GET`/`POST /machine/kiln_os/webui`, `KILN_WEBUI`: the web interface on port 80, Fluidd or Mainsail. Which ones this printer has is its `available` |
 | `kiln_host` | `GET`/`POST /machine/kiln_os/kiln_host`, `KILN_HOST_ON`, `KILN_HOST_OFF`: the switch for the Rust Klipper host (a test feature, `docs/kiln-host.md`) |
 
-A feature is listed when Moonraker's side of it is there. The Klipper
+A feature is listed when Moonraker's side of it is there. Which printer
+the image is for is os-release's `VERSION_CODENAME` (`AD5X`, `Creator5`;
+none counts as `AD5X`): `boot_recovery`, `return_stock` and `memory_mode`
+are listed on the AD5X only, and their endpoints answer 409
+`not_available` elsewhere. The Klipper
 objects behind `ifs`, `soak`, `setup_wizard` and `plugins` exist once
 Klipper has started (`printer.objects.list`).
 
@@ -454,7 +458,7 @@ curl http://PRINTER/machine/kiln_os/memory
 
 | Field | Type | |
 |---|---|---|
-| `available` | boolean | The printer has 512 MiB, so Extended memory can be switched on. False on 256 MiB, and when the size is unknown (an OS whose `/run/ad5x-memory.conf` has no `HW_MEM_MIB`) |
+| `available` | boolean | The printer has 512 MiB, so Extended memory can be switched on. False on 256 MiB, when the size is unknown (an OS whose `/run/ad5x-memory.conf` has no `HW_MEM_MIB`), and on another printer than the AD5X |
 | `enabled` | boolean | The switch is on and no failed start turned it off: the next start uses Extended memory |
 | `active` | string | What this start got: `standard` or `extended` |
 | `restart_needed` | boolean | `available` and `enabled` differ from `active`: the change takes effect at the next start. False when `bootloader_update_needed` (a restart wouldn't change it) |
@@ -499,7 +503,7 @@ Errors:
 | Status | Reason | When |
 |---|---|---|
 | 400 | `bad_parameter` | No `enable`, or not true or false |
-| 409 | `not_available` | The printer has 256 MiB (or its size is unknown): `Extended memory needs 512 MiB of memory; this printer has 256 MiB` |
+| 409 | `not_available` | The printer has 256 MiB (or its size is unknown): `Extended memory needs 512 MiB of memory; this printer has 256 MiB`. Another printer than the AD5X: `Extended memory is not available on this printer` |
 | 500 | `agent_failed` | `ad5x-memory` failed (the message has its output) |
 | 503 | `agent_timeout`, `agent_unavailable` | As `kernel_retry` |
 
