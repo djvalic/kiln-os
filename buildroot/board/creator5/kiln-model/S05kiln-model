@@ -1,0 +1,40 @@
+#!/bin/sh
+# Creator 5 image only (board/creator5/post-build.sh installs it): which
+# model this is, the Creator 5 or the 5 Pro, and which of the Pro's extras
+# it has, from files alone (kiln-model; docs/creator5/model-detection.md).
+# After S05ad5x-data (/data mounted: the owner's model.conf, stock's
+# Klipper config), before Klipper (S61: printer.cfg includes
+# /run/kiln/klipper/*.cfg), Moonraker (S62: kiln_os reads
+# /run/kiln/model.json) and HelixScreen (S70: VERSION_CODENAME).
+#
+# On a model other than the image's codename (the 5 Pro) kiln-model writes
+# /run/kiln/os-release, the image's with VERSION_CODENAME="Creator5Pro",
+# and this binds it over /usr/lib/os-release (/etc/os-release links
+# there): HelixScreen then picks the 5 Pro's picture, name and preset, with
+# no change to HelixScreen.
+
+umask 022
+
+OSR=/usr/lib/os-release
+
+unbind() {
+	while grep -q " $OSR " /proc/mounts; do
+		umount "$OSR" || break
+	done
+}
+
+case "$1" in
+start | restart)
+	# The image's own os-release is read again on a restart
+	unbind
+	kiln-model detect
+	if [ -f /run/kiln/os-release ]; then
+		mount --bind /run/kiln/os-release "$OSR" ||
+			echo "kiln-model: can't bind /run/kiln/os-release over $OSR"
+	fi
+	;;
+stop)
+	unbind
+	;;
+esac
+exit 0

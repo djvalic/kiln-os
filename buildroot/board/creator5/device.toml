@@ -303,7 +303,7 @@ power_key = "X2600 PB11 (KEY_POWER2)"
 chamber_heater = "optional (Pro), found at run time: main board PE13 heater, PC1 chamber thermistor; its PTC thermistor input PC0 reads open when no heater is fitted (so on the tested Pro). Careful: the stock main-board firmware hangs on Klipper's ADC range check for an open input, so PC0 must not be configured as a Klipper thermistor there (docs/creator5/bring-up.md)"
 chamber_fans = "optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (circulation, heater, loop, cooling)"
 enclosure = "optional (Pro), found at run time: front door switch PE0 (main board), top door switch PC2 (heater board); TODO(port): how a missing enclosure reads"
-notes = "Detection of the Pro extras is not written yet; the profile records which hardware is optional so the image never assumes it"
+notes = "The model and the Pro extras are found at every start from files (kiln-model, docs/creator5/model-detection.md): the owner's /data/ad5x/model.conf, stock's machine name, stock's Klipper config; nothing found means no extras"
 
 [updates]
 # The stock layout is the AD5X's (docs/creator5/emmc-layout.md), so the
