@@ -9,7 +9,12 @@
 #  - /data is kiln-c5/data.img on the stick (ext4, loop), not stock's userdata;
 #  - the scripts that write the eMMC or drive the AD5X's MCU pins are replaced
 #    by "exit 0" (a bind mount over each): the boot slot and flag, the recovery
-#    installers, the update agent, the MCU start and flashing;
+#    installers, the update agent, the MCU start and flashing. A Creator 5
+#    image with lib/printer.sh (VERSION_CODENAME Creator5) skips all eight
+#    itself (docs/creator5/start-scripts.md), and also S07ad5x-board's PC11
+#    heartbeat and S35ad5x-sound: there the stubs are belt and braces. They
+#    stay for older images and the AD5X's image (VERSION_CODENAME AD5X),
+#    which run everything;
 #  - every start-up script that mounts stock's partitions read-only gets
 #    noload there (no journal replay can write): patched copies, bound over;
 #  - Wi-Fi: stock's networks into /data/ad5x/wpa_supplicant.conf, with the
@@ -38,6 +43,8 @@ mount -t tmpfs -o mode=0755 tmpfs $W
 printf '#!/bin/sh\nexit 0\n' > $W/stub
 chmod 755 $W/stub
 
+# The same eight as the gated ones (ad5x_only, lib/printer.sh) in images that
+# have it; kept for those that don't
 for s in S00ad5x-kernel S01ad5x-tryboot S60ad5x-eboard S68ad5x-update-agent \
 	 S99ad5x-booted S99ad5x-install-recovery S99ad5x-update-recovery \
 	 S99ad5x-stock-copy; do
