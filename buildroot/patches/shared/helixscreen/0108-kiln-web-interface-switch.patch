@@ -34,7 +34,7 @@ setting_dropdown_row takes bind_options for the list. English, English
 
 diff --git a/include/ui_settings_kiln_webui.h b/include/ui_settings_kiln_webui.h
 new file mode 100644
-index 00000000..74c07add
+index 00000000..9221d68c
 --- /dev/null
 +++ b/include/ui_settings_kiln_webui.h
 @@ -0,0 +1,179 @@
@@ -71,7 +71,7 @@ index 00000000..74c07add
 + * other error: the error in a toast and the choice back as it was. The row
 + * is behind Settings > Advanced settings (patch 0107's binding).
 + *
-+ * HELIX_KILN_AD5X builds only: elsewhere nothing is asked and the row stays
++ * HELIX_KILN builds only: elsewhere nothing is asked and the row stays
 + * hidden.
 + *
 + * @threading Main thread; Moonraker's answers hop over through lifetime tokens
@@ -116,7 +116,7 @@ index 00000000..74c07add
 +/// What the row shows: kiln_webui_state's values
 +enum class RowState : int { Hidden = 0, Switch = 1, Plugin = 2 };
 +
-+/// True on HELIX_KILN_AD5X builds; tests override it.
++/// True on HELIX_KILN builds; tests override it.
 +bool built_in();
 +void set_built_in_for_test(std::optional<bool> value);
 +
@@ -231,7 +231,7 @@ index 2d105c7d..91efbbcb 100644
      /// The Performance row's action: open the Performance overlay.
      void open_performance();
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index d181cc36..a05c5e64 100644
+index 0a6721ca..e63361e1 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -6,6 +6,7 @@
@@ -343,7 +343,7 @@ index c3104c6f..222a06de 100644
          {"on_restore_stock_screen_clicked",
 diff --git a/src/ui/ui_settings_kiln_webui.cpp b/src/ui/ui_settings_kiln_webui.cpp
 new file mode 100644
-index 00000000..6bf64a3a
+index 00000000..5fae4741
 --- /dev/null
 +++ b/src/ui/ui_settings_kiln_webui.cpp
 @@ -0,0 +1,340 @@
@@ -371,10 +371,10 @@ index 00000000..6bf64a3a
 +
 +namespace {
 +
-+// The touch screen is the AD5X's own (HELIX_KILN_AD5X, set in
++// The touch screen is Kiln OS's own (HELIX_KILN, set in
 +// buildroot/package/helixscreen/helixscreen.mk); other builds have no
 +// kiln_os component to ask.
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +constexpr bool kBuiltIn = true;
 +#else
 +constexpr bool kBuiltIn = false;

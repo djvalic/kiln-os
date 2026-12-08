@@ -104,7 +104,7 @@ index 6274da66..b998b4a8 100644
      char warnings_buf_[512] = "";
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index a05c5e64..126b0ea9 100644
+index e63361e1..e7605e4e 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -5,6 +5,7 @@

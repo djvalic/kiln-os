@@ -277,7 +277,7 @@ index 16e4ce7d..97043057 100644
  // Plain data needed to decide skips — no LVGL, constructible in tests.
  struct StepContext {
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 126b0ea9..9d04e71d 100644
+index e7605e4e..c532cf77 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1599,6 +1599,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove

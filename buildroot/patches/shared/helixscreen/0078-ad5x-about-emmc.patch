@@ -15,32 +15,12 @@ works on every kernel. It is hidden when mmcblk0 is not an eMMC.
 Kiln builds only (HELIX_KILN_AD5X); elsewhere the row stays hidden.
 
 Signed-off-by: Hunter Laux <hunterlaux@gmail.com>
+
 ---
- include/system/kiln_hardware.h        | 24 +++++++++++
- include/ui_settings_about.h           |  3 ++
- src/platform/kiln_hardware.cpp        | 56 ++++++++++++++++++++++++
- src/ui/settings/ui_settings_about.cpp | 13 ++++++
- tests/unit/test_kiln_hardware.cpp     | 61 +++++++++++++++++++++++++++
- translations/de.yml                   |  1 +
- translations/en.yml                   |  1 +
- translations/es.yml                   |  1 +
- translations/fr.yml                   |  1 +
- translations/it.yml                   |  1 +
- translations/ja.yml                   |  1 +
- translations/ko.yml                   |  1 +
- translations/pt.yml                   |  1 +
- translations/ru.yml                   |  1 +
- translations/tr.yml                   |  1 +
- translations/zh.yml                   |  1 +
- ui_xml/about_settings_overlay.xml     |  5 +++
- 17 files changed, 173 insertions(+)
- create mode 100644 include/system/kiln_hardware.h
- create mode 100644 src/platform/kiln_hardware.cpp
- create mode 100644 tests/unit/test_kiln_hardware.cpp
 
 diff --git a/include/system/kiln_hardware.h b/include/system/kiln_hardware.h
 new file mode 100644
-index 0000000000..8f2a254bf2
+index 00000000..8f2a254b
 --- /dev/null
 +++ b/include/system/kiln_hardware.h
 @@ -0,0 +1,24 @@
@@ -69,7 +49,7 @@ index 0000000000..8f2a254bf2
 +
 +} // namespace helix::kiln_hardware
 diff --git a/include/ui_settings_about.h b/include/ui_settings_about.h
-index 9a250d19e3..bcee833622 100644
+index 9a250d19..bcee8336 100644
 --- a/include/ui_settings_about.h
 +++ b/include/ui_settings_about.h
 @@ -124,6 +124,8 @@ class AboutSettingsOverlay : public OverlayBase {
@@ -91,7 +71,7 @@ index 9a250d19e3..bcee833622 100644
      std::chrono::steady_clock::time_point last_deactivate_{};
 diff --git a/src/platform/kiln_hardware.cpp b/src/platform/kiln_hardware.cpp
 new file mode 100644
-index 0000000000..567b3c86c8
+index 00000000..567b3c86
 --- /dev/null
 +++ b/src/platform/kiln_hardware.cpp
 @@ -0,0 +1,56 @@
@@ -152,7 +132,7 @@ index 0000000000..567b3c86c8
 +
 +} // namespace helix::kiln_hardware
 diff --git a/src/ui/settings/ui_settings_about.cpp b/src/ui/settings/ui_settings_about.cpp
-index a0c9dbd376..26bc25069c 100644
+index a0c9dbd3..1e452681 100644
 --- a/src/ui/settings/ui_settings_about.cpp
 +++ b/src/ui/settings/ui_settings_about.cpp
 @@ -38,6 +38,7 @@ inline constexpr int kContributorCount = sizeof(kContributors) / sizeof(kContrib
@@ -170,7 +150,7 @@ index a0c9dbd376..26bc25069c 100644
 +
 +        // Kiln OS on the AD5X: the eMMC (a part that differs between
 +        // boards). The hardware doesn't change while running.
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +        const std::string emmc = helix::kiln_hardware::emmc_summary();
 +#else
 +        const std::string emmc;
@@ -184,7 +164,7 @@ index a0c9dbd376..26bc25069c 100644
  
 diff --git a/tests/unit/test_kiln_hardware.cpp b/tests/unit/test_kiln_hardware.cpp
 new file mode 100644
-index 0000000000..2ca5243647
+index 00000000..2ca52436
 --- /dev/null
 +++ b/tests/unit/test_kiln_hardware.cpp
 @@ -0,0 +1,61 @@
@@ -250,7 +230,7 @@ index 0000000000..2ca5243647
 +    }
 +}
 diff --git a/translations/de.yml b/translations/de.yml
-index 4ee72cb399..a6880e2c8b 100644
+index 4ee72cb3..a6880e2c 100644
 --- a/translations/de.yml
 +++ b/translations/de.yml
 @@ -6475,6 +6475,7 @@ translations:
@@ -262,7 +242,7 @@ index 4ee72cb399..a6880e2c8b 100644
    eSpooler, clog detection, and sensor settings: 'eSpooler-, Verstopfungserkennungs- und Sensoreinstellungen'
    elapsed: vergangen
 diff --git a/translations/en.yml b/translations/en.yml
-index 9d27cba1cd..872aecd6ca 100644
+index 9d27cba1..872aecd6 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -6441,6 +6441,7 @@ translations:
@@ -274,7 +254,7 @@ index 9d27cba1cd..872aecd6ca 100644
    eSpooler, clog detection, and sensor settings: eSpooler, clog detection, and sensor settings
    elapsed: elapsed
 diff --git a/translations/es.yml b/translations/es.yml
-index 678b7721be..d7fd373dc0 100644
+index 678b7721..d7fd373d 100644
 --- a/translations/es.yml
 +++ b/translations/es.yml
 @@ -6475,6 +6475,7 @@ translations:
@@ -286,7 +266,7 @@ index 678b7721be..d7fd373dc0 100644
    eSpooler, clog detection, and sensor settings: 'Ajustes de eSpooler, detección de atascos y sensores'
    elapsed: transcurrido
 diff --git a/translations/fr.yml b/translations/fr.yml
-index 21a7606648..396b829c86 100644
+index 21a76066..396b829c 100644
 --- a/translations/fr.yml
 +++ b/translations/fr.yml
 @@ -6487,6 +6487,7 @@ translations:
@@ -298,7 +278,7 @@ index 21a7606648..396b829c86 100644
    eSpooler, clog detection, and sensor settings: 'Paramètres eSpooler, détection de bourrage et capteurs'
    elapsed: écoulé
 diff --git a/translations/it.yml b/translations/it.yml
-index d240f1599d..85a5d85777 100644
+index d240f159..85a5d857 100644
 --- a/translations/it.yml
 +++ b/translations/it.yml
 @@ -6475,6 +6475,7 @@ translations:
@@ -310,7 +290,7 @@ index d240f1599d..85a5d85777 100644
    eSpooler, clog detection, and sensor settings: 'Impostazioni eSpooler, rilevamento intasamenti e sensori'
    elapsed: trascorso
 diff --git a/translations/ja.yml b/translations/ja.yml
-index 0779d083b9..e592e6c53f 100644
+index 0779d083..e592e6c5 100644
 --- a/translations/ja.yml
 +++ b/translations/ja.yml
 @@ -6475,6 +6475,7 @@ translations:
@@ -322,7 +302,7 @@ index 0779d083b9..e592e6c53f 100644
    eSpooler, clog detection, and sensor settings: 'eSpooler、詰まり検出、センサーの設定'
    elapsed: 経過
 diff --git a/translations/ko.yml b/translations/ko.yml
-index 8620e5ae05..8b89cc303e 100644
+index 8620e5ae..8b89cc30 100644
 --- a/translations/ko.yml
 +++ b/translations/ko.yml
 @@ -4486,6 +4486,7 @@ translations:
@@ -334,7 +314,7 @@ index 8620e5ae05..8b89cc303e 100644
    eSpooler, clog detection, and sensor settings: eSpooler, 막힘 감지 및 센서 설정
    elapsed: 경과
 diff --git a/translations/pt.yml b/translations/pt.yml
-index 9b77e386c4..82048cab7e 100644
+index 9b77e386..82048cab 100644
 --- a/translations/pt.yml
 +++ b/translations/pt.yml
 @@ -6475,6 +6475,7 @@ translations:
@@ -346,7 +326,7 @@ index 9b77e386c4..82048cab7e 100644
    eSpooler, clog detection, and sensor settings: 'Configurações de eSpooler, detecção de entupimento e sensores'
    elapsed: decorrido
 diff --git a/translations/ru.yml b/translations/ru.yml
-index efd34e4f65..736eeccd77 100644
+index efd34e4f..736eeccd 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -6745,6 +6745,7 @@ translations:
@@ -358,7 +338,7 @@ index efd34e4f65..736eeccd77 100644
    eSpooler, clog detection, and sensor settings: 'Настройки eSpooler, обнаружения засора и датчиков'
    elapsed: прошло
 diff --git a/translations/tr.yml b/translations/tr.yml
-index 9ce98226ba..bd4f37efad 100644
+index 9ce98226..bd4f37ef 100644
 --- a/translations/tr.yml
 +++ b/translations/tr.yml
 @@ -4486,6 +4486,7 @@ translations:
@@ -370,7 +350,7 @@ index 9ce98226ba..bd4f37efad 100644
    eSpooler, clog detection, and sensor settings: eSpooler, tıkanma algılama ve sensör ayarları
    elapsed: geçen
 diff --git a/translations/zh.yml b/translations/zh.yml
-index ce8742d159..19d7336643 100644
+index ce8742d1..19d73366 100644
 --- a/translations/zh.yml
 +++ b/translations/zh.yml
 @@ -6475,6 +6475,7 @@ translations:
@@ -382,7 +362,7 @@ index ce8742d159..19d7336643 100644
    eSpooler, clog detection, and sensor settings: 'eSpooler、堵塞检测与传感器设置'
    elapsed: 已用时
 diff --git a/ui_xml/about_settings_overlay.xml b/ui_xml/about_settings_overlay.xml
-index 11dac20448..cceac09e7a 100644
+index 11dac204..cceac09e 100644
 --- a/ui_xml/about_settings_overlay.xml
 +++ b/ui_xml/about_settings_overlay.xml
 @@ -69,6 +69,11 @@

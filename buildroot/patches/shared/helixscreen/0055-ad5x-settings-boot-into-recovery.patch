@@ -15,24 +15,12 @@ The row is greyed while a print is active and shows only on Kiln OS
 builds (HELIX_KILN_AD5X). Strings in en and ru.
 
 Upstream: not applicable (AD5X OS specific)
+
 ---
- include/ui_settings_kiln_recovery.h           |  81 ++++++++++
- include/ui_settings_system.h                  |   2 +-
- src/ui/settings/ui_settings_system.cpp        |   6 +
- src/ui/ui_settings_kiln_recovery.cpp          | 141 ++++++++++++++++++
- tests/unit/test_settings_kiln_recovery.cpp    | 114 ++++++++++++++
- tests/unit/test_settings_system_callbacks.cpp |  34 +++++
- translations/en.yml                           |   6 +
- translations/ru.yml                           |   6 +
- ui_xml/settings_system_overlay.xml            |   9 +-
- 9 files changed, 397 insertions(+), 2 deletions(-)
- create mode 100644 include/ui_settings_kiln_recovery.h
- create mode 100644 src/ui/ui_settings_kiln_recovery.cpp
- create mode 100644 tests/unit/test_settings_kiln_recovery.cpp
 
 diff --git a/include/ui_settings_kiln_recovery.h b/include/ui_settings_kiln_recovery.h
 new file mode 100644
-index 0000000000..06ef004d9f
+index 00000000..18348156
 --- /dev/null
 +++ b/include/ui_settings_kiln_recovery.h
 @@ -0,0 +1,81 @@
@@ -49,7 +37,7 @@ index 0000000000..06ef004d9f
 + * has finished, or without the recovery OS in slot A; Moonraker then answers
 + * an error "Update agent: refused: <why>".
 + *
-+ * The row shows on HELIX_KILN_AD5X builds only (`kiln_boot_recovery_available`)
++ * The row shows on HELIX_KILN builds only (`kiln_boot_recovery_available`)
 + * and is greyed while a print is active (print_active). It goes through the
 + * screen's own Moonraker connection (127.0.0.1), so it works with the network
 + * down.
@@ -79,7 +67,7 @@ index 0000000000..06ef004d9f
 +/// Moonraker waits up to 30 s for the update agent; a little more here
 +inline constexpr uint32_t kTimeoutMs = 45000;
 +
-+/// True on HELIX_KILN_AD5X builds; tests override it.
++/// True on HELIX_KILN builds; tests override it.
 +bool available();
 +void set_available_for_test(std::optional<bool> value);
 +
@@ -118,7 +106,7 @@ index 0000000000..06ef004d9f
 +
 +} // namespace helix::kiln_recovery
 diff --git a/include/ui_settings_system.h b/include/ui_settings_system.h
-index 9c5b542990..d8bf41ed67 100644
+index 9c5b5429..d8bf41ed 100644
 --- a/include/ui_settings_system.h
 +++ b/include/ui_settings_system.h
 @@ -49,7 +49,7 @@ class SystemSettingsOverlay : public OverlayBase {
@@ -131,7 +119,7 @@ index 9c5b542990..d8bf41ed67 100644
      void register_callbacks() override;
  
 diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
-index b0c418c280..5a7d0a288c 100644
+index b0c418c2..5a7d0a28 100644
 --- a/src/ui/settings/ui_settings_system.cpp
 +++ b/src/ui/settings/ui_settings_system.cpp
 @@ -9,6 +9,7 @@
@@ -163,7 +151,7 @@ index b0c418c280..5a7d0a288c 100644
          {"on_restore_stock_screen_clicked",
 diff --git a/src/ui/ui_settings_kiln_recovery.cpp b/src/ui/ui_settings_kiln_recovery.cpp
 new file mode 100644
-index 0000000000..73c3c3c536
+index 00000000..8adf38e8
 --- /dev/null
 +++ b/src/ui/ui_settings_kiln_recovery.cpp
 @@ -0,0 +1,141 @@
@@ -192,10 +180,10 @@ index 0000000000..73c3c3c536
 +
 +namespace {
 +
-+// The touch screen is the AD5X's own (HELIX_KILN_AD5X, set in
++// The touch screen is Kiln OS's own (HELIX_KILN, set in
 +// buildroot/package/helixscreen/helixscreen.mk); other builds have no
 +// kiln_os component behind the method.
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +constexpr bool kBuiltIn = true;
 +#else
 +constexpr bool kBuiltIn = false;
@@ -310,7 +298,7 @@ index 0000000000..73c3c3c536
 +} // namespace helix::kiln_recovery
 diff --git a/tests/unit/test_settings_kiln_recovery.cpp b/tests/unit/test_settings_kiln_recovery.cpp
 new file mode 100644
-index 0000000000..12cb831e59
+index 00000000..0d53bd1a
 --- /dev/null
 +++ b/tests/unit/test_settings_kiln_recovery.cpp
 @@ -0,0 +1,114 @@
@@ -419,7 +407,7 @@ index 0000000000..12cb831e59
 +}
 +
 +TEST_CASE("Kiln recovery: only the Kiln OS build has the row", "[kiln][kiln_recovery]") {
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +    CHECK(recovery::available());
 +#else
 +    CHECK_FALSE(recovery::available());
@@ -429,7 +417,7 @@ index 0000000000..12cb831e59
 +    recovery::set_available_for_test(std::nullopt);
 +}
 diff --git a/tests/unit/test_settings_system_callbacks.cpp b/tests/unit/test_settings_system_callbacks.cpp
-index 4ab9b18b9a..02db5e2878 100644
+index 4ab9b18b..372cab10 100644
 --- a/tests/unit/test_settings_system_callbacks.cpp
 +++ b/tests/unit/test_settings_system_callbacks.cpp
 @@ -7,6 +7,7 @@
@@ -466,7 +454,7 @@ index 4ab9b18b9a..02db5e2878 100644
 +    lv_obj_t* row = lv_obj_find_by_name(root_, "row_kiln_boot_recovery");
 +    REQUIRE(row != nullptr);
 +
-+    // The test build is not HELIX_KILN_AD5X: hidden there
++    // The test build is not HELIX_KILN: hidden there
 +    CHECK(available_before == (helix::kiln_recovery::available() ? 1 : 0));
 +    CHECK(lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN) == !helix::kiln_recovery::available());
 +
@@ -485,7 +473,7 @@ index 4ab9b18b9a..02db5e2878 100644
 +    process_lvgl(5);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index a35592f919..86ff310c86 100644
+index a35592f9..86ff310c 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -6845,6 +6845,8 @@ translations:
@@ -523,7 +511,7 @@ index a35592f919..86ff310c86 100644
    'The results so far, before Save': 'The results so far, before Save'
    'The temperature to measure, from a cold bed': 'The temperature to measure, from a cold bed'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index c2805a6f1b..45fd19e31c 100644
+index c2805a6f..45fd19e3 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -2687,6 +2687,8 @@ translations:
@@ -561,7 +549,7 @@ index c2805a6f1b..45fd19e31c 100644
    'Change the nozzle size to {}?': 'Изменить размер сопла на {}?'
    'Changing the nozzle size... Klipper will restart.': 'Смена размера сопла... Klipper перезапустится.'
 diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
-index 17b0e86362..c9fb2c20a5 100644
+index 17b0e863..c9fb2c20 100644
 --- a/ui_xml/settings_system_overlay.xml
 +++ b/ui_xml/settings_system_overlay.xml
 @@ -2,7 +2,7 @@

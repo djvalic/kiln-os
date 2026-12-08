@@ -394,7 +394,7 @@ index 43a510c5..66bbcbc7 100644
  
  const char* to_string(StepId); // for logs/debug
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 9d04e71d..90b505fe 100644
+index c532cf77..9aba56cc 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1626,6 +1626,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove

@@ -453,7 +453,7 @@ index d965febc..ac71e894 100644
  };
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 9d9d2f5b..4b50dd0e 100644
+index d1deeb24..24fb3ff3 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -5,6 +5,7 @@

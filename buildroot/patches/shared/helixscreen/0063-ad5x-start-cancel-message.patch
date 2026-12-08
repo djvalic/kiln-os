@@ -8,21 +8,18 @@ and then stops. On Kiln OS the start now ends at its next safe point
 (ad5x_soak notes the cancel when it arrives: heating and the bed heat
 soak end within a second, a probe, the mesh or a colour load first
 finishes), so the AD5X build says that.
+
 ---
- src/ui/print/print_control_buttons.cpp | 8 ++++++++
- translations/en.yml                    | 2 ++
- translations/ru.yml                    | 1 +
- 3 files changed, 11 insertions(+)
 
 diff --git a/src/ui/print/print_control_buttons.cpp b/src/ui/print/print_control_buttons.cpp
-index 39a1f86e1e..e832fe9ac6 100644
+index 39a1f86e..8df5660c 100644
 --- a/src/ui/print/print_control_buttons.cpp
 +++ b/src/ui/print/print_control_buttons.cpp
 @@ -325,8 +325,16 @@ void PrintControlButtons::request_sent_start_cancel() {
      auto& ps = get_printer_state().print_state();
      cancel_epoch_ = lv_subject_get_int(ps.get_preparing_epoch_subject());
      ps.note_preparing_cancel_requested();
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +    // Kiln OS (AD5X): ad5x_soak notes the cancel when it arrives; the
 +    // print start ends at its next safe point (heating and the soak within
 +    // a second, a probe or the mesh after it finishes)
@@ -36,7 +33,7 @@ index 39a1f86e1e..e832fe9ac6 100644
      // A start the printer announced itself is on the printer with no job of ours
      // to wait for.
 diff --git a/translations/en.yml b/translations/en.yml
-index f2da1cbc86..3e282bc969 100644
+index f2da1cbc..3e282bc9 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -6807,6 +6807,8 @@ translations:
@@ -49,7 +46,7 @@ index f2da1cbc86..3e282bc969 100644
    'Printer warning': 'Printer warning'
    # Kiln's tour (patch 0058, tour_steps_kiln.cpp)
 diff --git a/translations/ru.yml b/translations/ru.yml
-index db4d9914c7..af3db322df 100644
+index db4d9914..af3db322 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -7162,6 +7162,7 @@ translations:

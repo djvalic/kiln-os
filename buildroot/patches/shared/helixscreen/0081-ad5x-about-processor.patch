@@ -21,28 +21,11 @@ number, and About screenshots get posted.
 Kiln builds only (HELIX_KILN_AD5X); elsewhere the row stays hidden.
 
 Signed-off-by: Hunter Laux <hunterlaux@gmail.com>
+
 ---
- include/system/kiln_hardware.h        |  55 ++++++++++-
- include/ui_settings_about.h           |   3 +
- src/platform/kiln_hardware.cpp        | 136 ++++++++++++++++++++++++++
- src/ui/settings/ui_settings_about.cpp |  13 ++-
- tests/unit/test_kiln_hardware.cpp     | 117 +++++++++++++++++++++-
- translations/de.yml                   |   1 +
- translations/en.yml                   |   1 +
- translations/es.yml                   |   1 +
- translations/fr.yml                   |   1 +
- translations/it.yml                   |   1 +
- translations/ja.yml                   |   1 +
- translations/ko.yml                   |   1 +
- translations/pt.yml                   |   1 +
- translations/ru.yml                   |   1 +
- translations/tr.yml                   |   1 +
- translations/zh.yml                   |   1 +
- ui_xml/about_settings_overlay.xml     |   7 +-
- 17 files changed, 333 insertions(+), 9 deletions(-)
 
 diff --git a/include/system/kiln_hardware.h b/include/system/kiln_hardware.h
-index 5e7d369308..bd2bf24209 100644
+index 5e7d3693..bd2bf242 100644
 --- a/include/system/kiln_hardware.h
 +++ b/include/system/kiln_hardware.h
 @@ -3,17 +3,66 @@
@@ -116,7 +99,7 @@ index 5e7d369308..bd2bf24209 100644
  struct EmmcInfo {
      std::string name;               ///< the CID's product name ("A31M8C")
 diff --git a/include/ui_settings_about.h b/include/ui_settings_about.h
-index 739476410b..1767b04f68 100644
+index 73947641..1767b04f 100644
 --- a/include/ui_settings_about.h
 +++ b/include/ui_settings_about.h
 @@ -126,7 +126,9 @@ class AboutSettingsOverlay : public OverlayBase {
@@ -138,7 +121,7 @@ index 739476410b..1767b04f68 100644
  
      // Debounce tracker restart on inadvertent re-open
 diff --git a/src/platform/kiln_hardware.cpp b/src/platform/kiln_hardware.cpp
-index a685523197..c1d2da83e8 100644
+index a6855231..c1d2da83 100644
 --- a/src/platform/kiln_hardware.cpp
 +++ b/src/platform/kiln_hardware.cpp
 @@ -6,12 +6,19 @@
@@ -300,7 +283,7 @@ index a685523197..c1d2da83e8 100644
      if (sectors == 0) {
          return std::nullopt;
 diff --git a/src/ui/settings/ui_settings_about.cpp b/src/ui/settings/ui_settings_about.cpp
-index 18665756e2..c70a6ad190 100644
+index 71259ac4..2a2d6365 100644
 --- a/src/ui/settings/ui_settings_about.cpp
 +++ b/src/ui/settings/ui_settings_about.cpp
 @@ -105,14 +105,21 @@ void AboutSettingsOverlay::init_subjects() {
@@ -313,7 +296,7 @@ index 18665756e2..c70a6ad190 100644
 +        // Kiln OS on the AD5X: the X2600 variant and the eMMC (the parts that
 +        // differ between boards). The hardware doesn't change while running, so
 +        // it is read once; populate_info_rows() writes the eMMC's translated text.
- #if defined(HELIX_KILN_AD5X)
+ #if defined(HELIX_KILN)
 +        const std::string processor = helix::kiln_hardware::processor_summary();
          kiln_emmc_ = helix::kiln_hardware::read_emmc();
 +#else
@@ -329,7 +312,7 @@ index 18665756e2..c70a6ad190 100644
                                 subjects_);
      });
 diff --git a/tests/unit/test_kiln_hardware.cpp b/tests/unit/test_kiln_hardware.cpp
-index 94fc531456..0d45b22774 100644
+index 94fc5314..0d45b227 100644
 --- a/tests/unit/test_kiln_hardware.cpp
 +++ b/tests/unit/test_kiln_hardware.cpp
 @@ -1,8 +1,11 @@
@@ -473,7 +456,7 @@ index 94fc531456..0d45b22774 100644
      Root r;
      SECTION("no eMMC: no row") {
 diff --git a/translations/de.yml b/translations/de.yml
-index a6880e2c8b..0921e0baf2 100644
+index a6880e2c..0921e0ba 100644
 --- a/translations/de.yml
 +++ b/translations/de.yml
 @@ -4057,6 +4057,7 @@ translations:
@@ -485,7 +468,7 @@ index a6880e2c8b..0921e0baf2 100644
    Profile name (e.g., default): Profilname (z.B. Standard)
    Profile names cannot contain ';': "Profilnamen dürfen kein ';' enthalten"
 diff --git a/translations/en.yml b/translations/en.yml
-index b30d406590..c9cf661c9b 100644
+index b30d4065..c9cf661c 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -4032,6 +4032,7 @@ translations:
@@ -497,7 +480,7 @@ index b30d406590..c9cf661c9b 100644
    Profile '{}': Profile '{}'
    Profile deleted: Profile deleted
 diff --git a/translations/es.yml b/translations/es.yml
-index d7fd373dc0..ec29680a97 100644
+index d7fd373d..ec29680a 100644
 --- a/translations/es.yml
 +++ b/translations/es.yml
 @@ -4057,6 +4057,7 @@ translations:
@@ -509,7 +492,7 @@ index d7fd373dc0..ec29680a97 100644
    Profile name (e.g., default): Nombre del perfil (ej., default)
    Profile names cannot contain ';': "Los nombres de perfil no pueden contener ';'"
 diff --git a/translations/fr.yml b/translations/fr.yml
-index 396b829c86..55f8d8f181 100644
+index 396b829c..55f8d8f1 100644
 --- a/translations/fr.yml
 +++ b/translations/fr.yml
 @@ -4069,6 +4069,7 @@ translations:
@@ -521,7 +504,7 @@ index 396b829c86..55f8d8f181 100644
    Profile name (e.g., default): 'Nom du profil (ex : default)'
    Profile names cannot contain ';': "Les noms de profil ne peuvent pas contenir ';'"
 diff --git a/translations/it.yml b/translations/it.yml
-index 85a5d85777..97052faf4f 100644
+index 85a5d857..97052faf 100644
 --- a/translations/it.yml
 +++ b/translations/it.yml
 @@ -4057,6 +4057,7 @@ translations:
@@ -533,7 +516,7 @@ index 85a5d85777..97052faf4f 100644
    Profile name (e.g., default): Nome profilo (es. default)
    Profile names cannot contain ';': "I nomi dei profili non possono contenere ';'"
 diff --git a/translations/ja.yml b/translations/ja.yml
-index e592e6c53f..22c3650714 100644
+index e592e6c5..22c36507 100644
 --- a/translations/ja.yml
 +++ b/translations/ja.yml
 @@ -4057,6 +4057,7 @@ translations:
@@ -545,7 +528,7 @@ index e592e6c53f..22c3650714 100644
    Profile name (e.g., default): 'プロファイル名（例: default）'
    Profile names cannot contain ';': "プロファイル名に ';' は使用できません"
 diff --git a/translations/ko.yml b/translations/ko.yml
-index 8b89cc303e..32fbd95ae6 100644
+index 8b89cc30..32fbd95a 100644
 --- a/translations/ko.yml
 +++ b/translations/ko.yml
 @@ -2931,6 +2931,7 @@ translations:
@@ -557,7 +540,7 @@ index 8b89cc303e..32fbd95ae6 100644
    Profile deleted: 프로필 삭제됨
    Profile name (e.g., default): '프로필 이름 (예: default)'
 diff --git a/translations/pt.yml b/translations/pt.yml
-index 82048cab7e..0af68c7417 100644
+index 82048cab..0af68c74 100644
 --- a/translations/pt.yml
 +++ b/translations/pt.yml
 @@ -4057,6 +4057,7 @@ translations:
@@ -569,7 +552,7 @@ index 82048cab7e..0af68c7417 100644
    Profile name (e.g., default): 'Nome do perfil (ex.: padrão)'
    Profile names cannot contain ';': "Os nomes de perfil não podem conter ';'"
 diff --git a/translations/ru.yml b/translations/ru.yml
-index d21da3ff32..de04e6ab7a 100644
+index d21da3ff..de04e6ab 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -4243,6 +4243,7 @@ translations:
@@ -581,7 +564,7 @@ index d21da3ff32..de04e6ab7a 100644
    Profile name (e.g., default): Имя профиля (например, default)
    Profile names cannot contain ';': "Имена профилей не могут содержать ';'"
 diff --git a/translations/tr.yml b/translations/tr.yml
-index bd4f37efad..54c741fbcb 100644
+index bd4f37ef..54c741fb 100644
 --- a/translations/tr.yml
 +++ b/translations/tr.yml
 @@ -2931,6 +2931,7 @@ translations:
@@ -593,7 +576,7 @@ index bd4f37efad..54c741fbcb 100644
    Profile deleted: Profil silindi
    Profile name (e.g., default): Profil adı (ör. default)
 diff --git a/translations/zh.yml b/translations/zh.yml
-index 19d7336643..4e940a81c5 100644
+index 19d73366..4e940a81 100644
 --- a/translations/zh.yml
 +++ b/translations/zh.yml
 @@ -4057,6 +4057,7 @@ translations:
@@ -605,7 +588,7 @@ index 19d7336643..4e940a81c5 100644
    Profile name (e.g., default): 配置名称（例如：default）
    Profile names cannot contain ';': "配置名称不能包含 ';'"
 diff --git a/ui_xml/about_settings_overlay.xml b/ui_xml/about_settings_overlay.xml
-index cceac09e7a..49f09b435a 100644
+index cceac09e..49f09b43 100644
 --- a/ui_xml/about_settings_overlay.xml
 +++ b/ui_xml/about_settings_overlay.xml
 @@ -69,7 +69,12 @@

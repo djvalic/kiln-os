@@ -19,7 +19,7 @@ Kiln per-printer split: the shared part; the ad5x part is ad5x/0064-ad5x-home-la
 ---
 
 diff --git a/src/settings/input_settings_manager.cpp b/src/settings/input_settings_manager.cpp
-index 5a4d5868..ffd70300 100644
+index 5a4d5868..8e989b27 100644
 --- a/src/settings/input_settings_manager.cpp
 +++ b/src/settings/input_settings_manager.cpp
 @@ -13,6 +13,16 @@
@@ -27,10 +27,10 @@ index 5a4d5868..ffd70300 100644
  using namespace helix;
  
 +// Home screen editing (the long press and the + Add page tile): off by
-+// default on the Kiln OS AD5X build (HELIX_KILN_AD5X, set in
++// default on the Kiln OS build (HELIX_KILN, set in
 +// buildroot/package/helixscreen/helixscreen.mk), so a stray hold or swipe
 +// can't change the layout; Settings > Touch & Input turns it on.
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +static constexpr int kHomeEditDefault = 0;
 +#else
 +static constexpr int kHomeEditDefault = 1;
@@ -51,14 +51,14 @@ index 5a4d5868..ffd70300 100644
       static_cast<int>(KeypadLayout::PHONE), 0, 1, "keypad_layout"},
  };
 diff --git a/src/ui/home/ui_panel_home.cpp b/src/ui/home/ui_panel_home.cpp
-index 8f53b1c2..e485bb45 100644
+index 8f53b1c2..c200d78f 100644
 --- a/src/ui/home/ui_panel_home.cpp
 +++ b/src/ui/home/ui_panel_home.cpp
 @@ -309,7 +309,16 @@ void HomePanel::apply_edit_swipe_policy() {
      // target, so its tile is within reach whenever the slot exists. A drop that
      // creates a page leaves the session scoped to it, and the carousel resting
      // on it, until the page-set rebuild on the next tick.
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +    // Kiln: with home screen editing off (Settings > Touch & Input) the +
 +    // Add page tile is out of reach too, not only the long press.
 +    helix::ui::carousel_set_trailing_tiles_reachable(
@@ -75,7 +75,7 @@ index 8f53b1c2..e485bb45 100644
  }
  
  void HomePanel::add_page_from_slot() {
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +    if (!grid_edit_mode_.is_active() &&
 +        !helix::InputSettingsManager::instance().get_home_edit_mode_enabled()) {
 +        return;
@@ -88,7 +88,7 @@ index 8f53b1c2..e485bb45 100644
  void HomePanel::on_activate() {
      panel_active_ = true;
  
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +    // The editing setting changes in Settings, while Home is hidden: apply it
 +    // here, off the + tile first if the carousel rests on it (the carousel
 +    // doesn't move itself, ui_carousel.h).

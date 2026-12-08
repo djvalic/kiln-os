@@ -80,7 +80,7 @@ index 9b1b1230..8492368e 100644
      lv_subject_t* subject_advanced_settings() {
          return settings_.subject(Key::AdvancedSettings);
 diff --git a/include/ui_settings_kiln_memory.h b/include/ui_settings_kiln_memory.h
-index 31a16e3f..02576ede 100644
+index 4fbc394b..9b6b37cf 100644
 --- a/include/ui_settings_kiln_memory.h
 +++ b/include/ui_settings_kiln_memory.h
 @@ -144,6 +144,10 @@ class MemoryModel {
@@ -107,7 +107,7 @@ index 48197870..7acaddc9 100644
  
      std::string last_rendered_version_;
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index 9d278f9f..1d9fbef6 100644
+index c76e3579..5d1bbdac 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -1408,9 +1408,10 @@ int Application::main_loop() {
@@ -279,7 +279,7 @@ index f1dd43e4..815728e3 100644
  #include "ui_settings_printing.h"
  #include "ui_settings_safety.h"
 diff --git a/src/ui/ui_settings_kiln_memory.cpp b/src/ui/ui_settings_kiln_memory.cpp
-index 0aec2249..71ef9811 100644
+index 84523efe..4bb81ab3 100644
 --- a/src/ui/ui_settings_kiln_memory.cpp
 +++ b/src/ui/ui_settings_kiln_memory.cpp
 @@ -17,6 +17,7 @@

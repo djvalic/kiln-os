@@ -55,28 +55,12 @@ notice); the System page row's visibility, greying, switch, pending and
 failure lines and the boot loader subtitle row.
 
 Upstream: not applicable (AD5X OS specific)
+
 ---
- include/ui_settings_kiln_memory.h             | 200 ++++++++
- include/ui_settings_system.h                  |   3 +-
- src/api/moonraker_discovery_sequence.cpp      |   5 +
- .../notify/ui_panel_notification_history.cpp  |  13 +
- src/ui/panel_widgets/shutdown_widget.cpp      |  25 +
- src/ui/panel_widgets/shutdown_widget.h        |   7 +
- src/ui/settings/ui_settings_system.cpp        |   8 +
- src/ui/ui_settings_kiln_memory.cpp            | 329 +++++++++++++
- tests/unit/test_settings_kiln_memory.cpp      | 457 ++++++++++++++++++
- tests/unit/test_settings_system_callbacks.cpp | 132 +++++
- translations/en.yml                           |   9 +
- translations/ru.yml                           |   9 +
- ui_xml/settings_system_overlay.xml            |  39 +-
- 13 files changed, 1234 insertions(+), 2 deletions(-)
- create mode 100644 include/ui_settings_kiln_memory.h
- create mode 100644 src/ui/ui_settings_kiln_memory.cpp
- create mode 100644 tests/unit/test_settings_kiln_memory.cpp
 
 diff --git a/include/ui_settings_kiln_memory.h b/include/ui_settings_kiln_memory.h
 new file mode 100644
-index 0000000000..31a16e3fcf
+index 00000000..4fbc394b
 --- /dev/null
 +++ b/include/ui_settings_kiln_memory.h
 @@ -0,0 +1,200 @@
@@ -122,7 +106,7 @@ index 0000000000..31a16e3fcf
 + * bell (or clearing it) with the entry in it marks the notice seen. A failure
 + * is a warning once per failure (the failed text, kept in the config).
 + *
-+ * HELIX_KILN_AD5X builds only: elsewhere nothing is fetched and the row stays
++ * HELIX_KILN builds only: elsewhere nothing is fetched and the row stays
 + * hidden.
 + *
 + * @threading Main thread; Moonraker's answers hop over through lifetime tokens
@@ -161,7 +145,7 @@ index 0000000000..31a16e3fcf
 +/// The POST waits for Kiln's update agent (up to 30 s); a little more here
 +inline constexpr uint32_t kTimeoutMs = 45000;
 +
-+/// True on HELIX_KILN_AD5X builds; tests override it.
++/// True on HELIX_KILN builds; tests override it.
 +bool built_in();
 +void set_built_in_for_test(std::optional<bool> value);
 +
@@ -281,7 +265,7 @@ index 0000000000..31a16e3fcf
 +
 +} // namespace helix::kiln_memory
 diff --git a/include/ui_settings_system.h b/include/ui_settings_system.h
-index d8bf41ed67..3b539b2f29 100644
+index d8bf41ed..3b539b2f 100644
 --- a/include/ui_settings_system.h
 +++ b/include/ui_settings_system.h
 @@ -49,7 +49,8 @@ class SystemSettingsOverlay : public OverlayBase {
@@ -295,7 +279,7 @@ index d8bf41ed67..3b539b2f29 100644
      void register_callbacks() override;
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index c797e369f4..6f47268ed1 100644
+index 878646fe..de2708f2 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -5,6 +5,7 @@
@@ -318,7 +302,7 @@ index c797e369f4..6f47268ed1 100644
      }
  
 diff --git a/src/ui/notify/ui_panel_notification_history.cpp b/src/ui/notify/ui_panel_notification_history.cpp
-index 3859fd4887..5cce3ac3aa 100644
+index 3859fd48..5cce3ac3 100644
 --- a/src/ui/notify/ui_panel_notification_history.cpp
 +++ b/src/ui/notify/ui_panel_notification_history.cpp
 @@ -7,6 +7,7 @@
@@ -363,7 +347,7 @@ index 3859fd4887..5cce3ac3aa 100644
      // clear() bumps the store revision; the manager publishes it on its next
      // badge refresh. Record it now so that publish does not rebuild the list
 diff --git a/src/ui/panel_widgets/shutdown_widget.cpp b/src/ui/panel_widgets/shutdown_widget.cpp
-index 60e69b27fa..f038a3127d 100644
+index 60e69b27..f038a312 100644
 --- a/src/ui/panel_widgets/shutdown_widget.cpp
 +++ b/src/ui/panel_widgets/shutdown_widget.cpp
 @@ -513,6 +513,31 @@ std::string kiln_power_failure_message(const std::string& err_message, bool is_r
@@ -399,7 +383,7 @@ index 60e69b27fa..f038a3127d 100644
      return kiln_host_power && job_holds_machine;
  }
 diff --git a/src/ui/panel_widgets/shutdown_widget.h b/src/ui/panel_widgets/shutdown_widget.h
-index 71cefdfa15..bf9f38ade0 100644
+index 71cefdfa..bf9f38ad 100644
 --- a/src/ui/panel_widgets/shutdown_widget.h
 +++ b/src/ui/panel_widgets/shutdown_widget.h
 @@ -108,6 +108,13 @@ ShutdownDialogPlan plan_power_dialog(bool kiln_host_power, bool api_connected,
@@ -417,7 +401,7 @@ index 71cefdfa15..bf9f38ade0 100644
  /// (@p kiln_host_power) while a job holds the machine (@p job_holds_machine:
  /// printing, paused or preparing), when Kiln's update agent refuses anyway. Pure.
 diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
-index a16c43b5a7..e774a75d15 100644
+index a16c43b5..e774a75d 100644
 --- a/src/ui/settings/ui_settings_system.cpp
 +++ b/src/ui/settings/ui_settings_system.cpp
 @@ -9,6 +9,7 @@
@@ -451,7 +435,7 @@ index a16c43b5a7..e774a75d15 100644
          {"on_restore_stock_screen_clicked",
 diff --git a/src/ui/ui_settings_kiln_memory.cpp b/src/ui/ui_settings_kiln_memory.cpp
 new file mode 100644
-index 0000000000..0aec224949
+index 00000000..84523efe
 --- /dev/null
 +++ b/src/ui/ui_settings_kiln_memory.cpp
 @@ -0,0 +1,329 @@
@@ -482,10 +466,10 @@ index 0000000000..0aec224949
 +
 +namespace {
 +
-+// The touch screen is the AD5X's own (HELIX_KILN_AD5X, set in
++// The touch screen is Kiln OS's own (HELIX_KILN, set in
 +// buildroot/package/helixscreen/helixscreen.mk); other builds have no
 +// kiln_os component to ask.
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +constexpr bool kBuiltIn = true;
 +#else
 +constexpr bool kBuiltIn = false;
@@ -786,7 +770,7 @@ index 0000000000..0aec224949
 +} // namespace helix::kiln_memory
 diff --git a/tests/unit/test_settings_kiln_memory.cpp b/tests/unit/test_settings_kiln_memory.cpp
 new file mode 100644
-index 0000000000..25e8009856
+index 00000000..25e80098
 --- /dev/null
 +++ b/tests/unit/test_settings_kiln_memory.cpp
 @@ -0,0 +1,457 @@
@@ -1248,7 +1232,7 @@ index 0000000000..25e8009856
 +    drain();
 +}
 diff --git a/tests/unit/test_settings_system_callbacks.cpp b/tests/unit/test_settings_system_callbacks.cpp
-index fd58c5f261..c50ed955b2 100644
+index 4276a62d..f6e2b520 100644
 --- a/tests/unit/test_settings_system_callbacks.cpp
 +++ b/tests/unit/test_settings_system_callbacks.cpp
 @@ -7,13 +7,17 @@
@@ -1416,7 +1400,7 @@ index fd58c5f261..c50ed955b2 100644
 +    helix::ui::UpdateQueue::instance().drain();
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index b1223d92e2..8b0753a851 100644
+index b1223d92..8b0753a8 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -6820,6 +6820,15 @@ translations:
@@ -1436,7 +1420,7 @@ index b1223d92e2..8b0753a851 100644
    'Welcome to Kiln OS': 'Welcome to Kiln OS'
    'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 0f992ff0a3..d4359f292c 100644
+index 0f992ff0..d4359f29 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -7169,6 +7169,15 @@ translations:
@@ -1456,7 +1440,7 @@ index 0f992ff0a3..d4359f292c 100644
    # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
    'IFS not detected': 'IFS не обнаружен'
 diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
-index 975bbd05d1..319e8c3c58 100644
+index 975bbd05..319e8c3c 100644
 --- a/ui_xml/settings_system_overlay.xml
 +++ b/ui_xml/settings_system_overlay.xml
 @@ -2,7 +2,7 @@

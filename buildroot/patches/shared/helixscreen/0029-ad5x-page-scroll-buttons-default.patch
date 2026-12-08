@@ -1,10 +1,8 @@
 
 ---
- src/settings/display_settings_manager.cpp | 6 ++++--
- 1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/src/settings/display_settings_manager.cpp b/src/settings/display_settings_manager.cpp
-index 6c81ac7e98..8d7e875c0a 100644
+index 6c81ac7e..97fb2adf 100644
 --- a/src/settings/display_settings_manager.cpp
 +++ b/src/settings/display_settings_manager.cpp
 @@ -206,8 +206,10 @@ static int validate_timeout_option(int value, const int (&options)[N], int defau
@@ -14,9 +12,9 @@ index 6c81ac7e98..8d7e875c0a 100644
 -// where finger-drag scrolling is too slow on that panel.
 -#if defined(ESP_PLATFORM)
 +// where finger-drag scrolling is too slow on that panel, and on the Kiln OS
-+// AD5X build (HELIX_KILN_AD5X, set in buildroot/package/helixscreen/helixscreen.mk).
++// build (HELIX_KILN, set in buildroot/package/helixscreen/helixscreen.mk).
 +// Not HELIX_PLATFORM_MIPS alone: upstream's K1 target uses that too.
-+#if defined(ESP_PLATFORM) || defined(HELIX_KILN_AD5X)
++#if defined(ESP_PLATFORM) || defined(HELIX_KILN)
  static constexpr int kPageScrollDefault = 1;
  #else
  static constexpr int kPageScrollDefault = 0;

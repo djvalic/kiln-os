@@ -17,15 +17,11 @@ S42ad5x-wifi still starts wpa_supplicant whatever the switch says, so
 switching it back on works.
 
 Upstream: not applicable (AD5X OS specific)
+
 ---
- include/wifi_manager.h                        |  6 ++
- src/network/wifi_manager.cpp                  | 19 ++++-
- tests/test_helpers/wifi_manager_test_access.h |  8 +++
- tests/unit/test_wifi_manager.cpp              | 72 +++++++++++++++++++
- 4 files changed, 103 insertions(+), 2 deletions(-)
 
 diff --git a/include/wifi_manager.h b/include/wifi_manager.h
-index e35240ae43..7036f4dbff 100644
+index e35240ae..a32ac2bf 100644
 --- a/include/wifi_manager.h
 +++ b/include/wifi_manager.h
 @@ -902,6 +902,12 @@ class WiFiManager {
@@ -36,13 +32,13 @@ index e35240ae43..7036f4dbff 100644
 +    // Kiln OS (AD5X): the printer's own touch screen is a way back to a radio
 +    // switched off, so the stored-radio-state reassert applies a stored "off"
 +    // without a non-WiFi network path too (djvalic/kiln-os#44). True on
-+    // HELIX_KILN_AD5X builds; tests set it via WiFiManagerTestAccess.
++    // HELIX_KILN builds; tests set it via WiFiManagerTestAccess.
 +    static bool local_screen_fallback_;
  };
  
  /**
 diff --git a/src/network/wifi_manager.cpp b/src/network/wifi_manager.cpp
-index 35cd531808..dd33662048 100644
+index 35cd5318..7553ac87 100644
 --- a/src/network/wifi_manager.cpp
 +++ b/src/network/wifi_manager.cpp
 @@ -69,6 +69,14 @@ bool WiFiManager::in_association_grace() const {
@@ -50,8 +46,8 @@ index 35cd531808..dd33662048 100644
  std::string WiFiManager::sys_root_ = "/sys";
  
 +// Kiln OS: the AD5X always has its touch screen, where Wi-Fi can be switched
-+// back on (HELIX_KILN_AD5X, set in buildroot/package/helixscreen/helixscreen.mk).
-+#if defined(HELIX_KILN_AD5X)
++// back on (HELIX_KILN, set in buildroot/package/helixscreen/helixscreen.mk).
++#if defined(HELIX_KILN)
 +bool WiFiManager::local_screen_fallback_ = true;
 +#else
 +bool WiFiManager::local_screen_fallback_ = false;
@@ -90,7 +86,7 @@ index 35cd531808..dd33662048 100644
                  } else if (!wifi_configured && !backend_->is_radio_enabled()) {
                      // No HelixScreen WiFi configuration and the radio is
 diff --git a/tests/test_helpers/wifi_manager_test_access.h b/tests/test_helpers/wifi_manager_test_access.h
-index bc54b2c78e..cf7bc1cc7a 100644
+index bc54b2c7..7572da5f 100644
 --- a/tests/test_helpers/wifi_manager_test_access.h
 +++ b/tests/test_helpers/wifi_manager_test_access.h
 @@ -114,6 +114,14 @@ class WiFiManagerTestAccess {
@@ -98,7 +94,7 @@ index bc54b2c78e..cf7bc1cc7a 100644
      }
  
 +    /// Kiln OS: whether the touch screen counts as the way back to a radio
-+    /// switched off (true on HELIX_KILN_AD5X builds). Returns the old value.
++    /// switched off (true on HELIX_KILN builds). Returns the old value.
 +    static bool set_local_screen_fallback(bool on) {
 +        const bool old = WiFiManager::local_screen_fallback_;
 +        WiFiManager::local_screen_fallback_ = on;
@@ -109,7 +105,7 @@ index bc54b2c78e..cf7bc1cc7a 100644
          WiFiManager::os_link_probe_ = std::move(probe);
      }
 diff --git a/tests/unit/test_wifi_manager.cpp b/tests/unit/test_wifi_manager.cpp
-index a75b281713..38c21e8d2f 100644
+index a75b2817..096009a9 100644
 --- a/tests/unit/test_wifi_manager.cpp
 +++ b/tests/unit/test_wifi_manager.cpp
 @@ -1088,6 +1088,78 @@ TEST_CASE("READY refuses to disable the radio when interface resolution is incon
@@ -118,7 +114,7 @@ index a75b281713..38c21e8d2f 100644
  
 +// Kiln OS (djvalic/kiln-os#44): the AD5X always has its touch screen, where
 +// the user can switch WiFi back on, so a stored "off" is applied at startup
-+// without a wired path too. The local-screen fallback is on in HELIX_KILN_AD5X
++// without a wired path too. The local-screen fallback is on in HELIX_KILN
 +// builds; here it is switched on by hand.
 +TEST_CASE("Kiln OS: READY reasserts a stored WiFi-off with no wired path when the screen is "
 +          "the way back",

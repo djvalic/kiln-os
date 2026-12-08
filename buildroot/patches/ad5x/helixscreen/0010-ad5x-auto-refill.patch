@@ -296,7 +296,7 @@ index 00000000..a8e8ec1d
 +
 +} // namespace helix::settings
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 29d7f4f3..8b873f0c 100644
+index 3a7513cb..b2faf08a 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1645,6 +1645,20 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove

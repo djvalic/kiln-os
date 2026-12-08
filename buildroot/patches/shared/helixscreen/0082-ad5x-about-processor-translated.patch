@@ -34,18 +34,11 @@ Also:
 The tests check the fields: unknown variant codes, a cell on the second
 nvmem device, a cell that can't be read (falls back to ad5x.ram=) and
 no cpuinfo.
+
 ---
- include/system/kiln_hardware.h        | 41 +++++++++---
- include/ui_settings_about.h           |  4 +-
- src/platform/kiln_hardware.cpp        | 42 ++++++-------
- src/ui/settings/ui_settings_about.cpp | 41 +++++++++---
- tests/unit/test_kiln_hardware.cpp     | 90 +++++++++++++++++++++++----
- translations/en.yml                   |  6 ++
- translations/ru.yml                   |  6 ++
- 7 files changed, 179 insertions(+), 51 deletions(-)
 
 diff --git a/include/system/kiln_hardware.h b/include/system/kiln_hardware.h
-index bd2bf24209..1bd1af9b5c 100644
+index bd2bf242..1bd1af9b 100644
 --- a/include/system/kiln_hardware.h
 +++ b/include/system/kiln_hardware.h
 @@ -14,6 +14,14 @@
@@ -120,7 +113,7 @@ index bd2bf24209..1bd1af9b5c 100644
  /// What the eMMC row shows
  struct EmmcInfo {
 diff --git a/include/ui_settings_about.h b/include/ui_settings_about.h
-index 1767b04f68..7a5d929188 100644
+index 1767b04f..7a5d9291 100644
 --- a/include/ui_settings_about.h
 +++ b/include/ui_settings_about.h
 @@ -142,7 +142,8 @@ class AboutSettingsOverlay : public OverlayBase {
@@ -142,7 +135,7 @@ index 1767b04f68..7a5d929188 100644
  };
  
 diff --git a/src/platform/kiln_hardware.cpp b/src/platform/kiln_hardware.cpp
-index c1d2da83e8..69cb02d1c0 100644
+index c1d2da83..69cb02d1 100644
 --- a/src/platform/kiln_hardware.cpp
 +++ b/src/platform/kiln_hardware.cpp
 @@ -4,8 +4,6 @@
@@ -219,7 +212,7 @@ index c1d2da83e8..69cb02d1c0 100644
  
  std::optional<double> EmmcInfo::size_gib() const {
 diff --git a/src/ui/settings/ui_settings_about.cpp b/src/ui/settings/ui_settings_about.cpp
-index c70a6ad190..e178ace226 100644
+index 2a2d6365..eea60aae 100644
 --- a/src/ui/settings/ui_settings_about.cpp
 +++ b/src/ui/settings/ui_settings_about.cpp
 @@ -107,18 +107,16 @@ void AboutSettingsOverlay::init_subjects() {
@@ -228,7 +221,7 @@ index c70a6ad190..e178ace226 100644
          // differ between boards). The hardware doesn't change while running, so
 -        // it is read once; populate_info_rows() writes the eMMC's translated text.
 +        // it is read once; populate_info_rows() writes the translated text.
- #if defined(HELIX_KILN_AD5X)
+ #if defined(HELIX_KILN)
 -        const std::string processor = helix::kiln_hardware::processor_summary();
 +        kiln_processor_ = helix::kiln_hardware::read_processor();
          kiln_emmc_ = helix::kiln_hardware::read_emmc();
@@ -290,7 +283,7 @@ index c70a6ad190..e178ace226 100644
          lv_subject_set_string(&emmc_value_subject_, kiln_emmc_text(*kiln_emmc_).c_str());
      }
 diff --git a/tests/unit/test_kiln_hardware.cpp b/tests/unit/test_kiln_hardware.cpp
-index 0d45b22774..18ed641d4a 100644
+index 0d45b227..18ed641d 100644
 --- a/tests/unit/test_kiln_hardware.cpp
 +++ b/tests/unit/test_kiln_hardware.cpp
 @@ -6,6 +6,7 @@
@@ -429,7 +422,7 @@ index 0d45b22774..18ed641d4a 100644
  }
  
 diff --git a/translations/en.yml b/translations/en.yml
-index c9cf661c9b..5a0995810a 100644
+index c9cf661c..5a099581 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -97,7 +97,9 @@ translations:
@@ -468,7 +461,7 @@ index c9cf661c9b..5a0995810a 100644
    '{}/{} · needs you': '{}/{} · needs you'
    "{}: the tag names Spoolman spool #{}, which doesn't exist": "{}: the tag names Spoolman spool #{}, which doesn't exist"
 diff --git a/translations/ru.yml b/translations/ru.yml
-index de04e6ab7a..9b8d66af61 100644
+index de04e6ab..9b8d66af 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -146,7 +146,9 @@ translations:

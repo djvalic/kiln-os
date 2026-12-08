@@ -243,7 +243,7 @@ index b7f3bb04..ecd99ae5 100644
  };
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 8e92b4cb..d181cc36 100644
+index de2708f2..0a6721ca 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1617,6 +1617,17 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove

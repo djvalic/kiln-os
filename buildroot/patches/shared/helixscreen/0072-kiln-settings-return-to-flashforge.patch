@@ -26,19 +26,11 @@ alone), a refusal with and without the reason as data, an unexpected or
 empty answer; the row's callback, its visibility and greying.
 
 Upstream: not applicable (AD5X OS specific)
+
 ---
- include/ui_settings_kiln_recovery.h           | 33 +++++--
- src/ui/settings/ui_settings_system.cpp        |  7 +-
- src/ui/ui_settings_kiln_recovery.cpp          | 97 ++++++++++++++-----
- tests/unit/test_settings_kiln_recovery.cpp    | 94 ++++++++++++++++--
- tests/unit/test_settings_system_callbacks.cpp | 37 +++++++
- translations/en.yml                           |  5 +
- translations/ru.yml                           |  5 +
- ui_xml/settings_system_overlay.xml            | 10 +-
- 8 files changed, 247 insertions(+), 41 deletions(-)
 
 diff --git a/include/ui_settings_kiln_recovery.h b/include/ui_settings_kiln_recovery.h
-index f7d7587008..ada83fa2a7 100644
+index 88252b6b..c22374f9 100644
 --- a/include/ui_settings_kiln_recovery.h
 +++ b/include/ui_settings_kiln_recovery.h
 @@ -2,7 +2,8 @@
@@ -55,7 +47,7 @@ index f7d7587008..ada83fa2a7 100644
   * "Errors"). MoonrakerError::from_json_rpc leaves "[<reason>] " out of the
   * message and keeps the reason in kiln_reason().
   *
-- * The row shows on HELIX_KILN_AD5X builds only (`kiln_boot_recovery_available`)
+- * The row shows on HELIX_KILN builds only (`kiln_boot_recovery_available`)
 - * and is greyed while a print is active (print_active). It goes through the
 - * screen's own Moonraker connection (127.0.0.1), so it works with the network
 + * `machine.kiln_os.return_stock` (POST /machine/kiln_os/return_stock) does
@@ -63,7 +55,7 @@ index f7d7587008..ada83fa2a7 100644
 + * firmware back; nothing is written before that is tapped there. It answers
 + * {"state": "rebooting", "result": "rebooting"} and refuses the same way.
 + *
-+ * Both rows show on HELIX_KILN_AD5X builds only (`kiln_boot_recovery_available`)
++ * Both rows show on HELIX_KILN builds only (`kiln_boot_recovery_available`)
 + * and are greyed while a print is active (print_active). They go through the
 + * screen's own Moonraker connection (127.0.0.1), so they work with the network
   * down.
@@ -113,7 +105,7 @@ index f7d7587008..ada83fa2a7 100644
    public:
      RecoveryRow() = default;
 diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
-index 5a7d0a288c..a16c43b5a7 100644
+index 5a7d0a28..a16c43b5 100644
 --- a/src/ui/settings/ui_settings_system.cpp
 +++ b/src/ui/settings/ui_settings_system.cpp
 @@ -43,7 +43,8 @@ namespace helix::settings {
@@ -138,7 +130,7 @@ index 5a7d0a288c..a16c43b5a7 100644
           [](lv_event_t*) { get_system_settings_overlay().handle_factory_reset_clicked(); }},
          {"on_restore_stock_screen_clicked",
 diff --git a/src/ui/ui_settings_kiln_recovery.cpp b/src/ui/ui_settings_kiln_recovery.cpp
-index 56e08a72f0..a8555f6eb2 100644
+index bbe46e17..eb759078 100644
 --- a/src/ui/ui_settings_kiln_recovery.cpp
 +++ b/src/ui/ui_settings_kiln_recovery.cpp
 @@ -34,21 +34,20 @@ constexpr bool kBuiltIn = false;
@@ -295,7 +287,7 @@ index 56e08a72f0..a8555f6eb2 100644
                             subjects_);
      subjects_initialized_ = true;
 diff --git a/tests/unit/test_settings_kiln_recovery.cpp b/tests/unit/test_settings_kiln_recovery.cpp
-index 3fa475a1d1..01e833469b 100644
+index a0854527..552f5ed4 100644
 --- a/tests/unit/test_settings_kiln_recovery.cpp
 +++ b/tests/unit/test_settings_kiln_recovery.cpp
 @@ -5,6 +5,9 @@
@@ -437,10 +429,10 @@ index 3fa475a1d1..01e833469b 100644
 +}
 +
  TEST_CASE("Kiln recovery: only the Kiln OS build has the row", "[kiln][kiln_recovery]") {
- #if defined(HELIX_KILN_AD5X)
+ #if defined(HELIX_KILN)
      CHECK(recovery::available());
 diff --git a/tests/unit/test_settings_system_callbacks.cpp b/tests/unit/test_settings_system_callbacks.cpp
-index 02db5e2878..fd58c5f261 100644
+index 372cab10..4276a62d 100644
 --- a/tests/unit/test_settings_system_callbacks.cpp
 +++ b/tests/unit/test_settings_system_callbacks.cpp
 @@ -114,6 +114,7 @@ TEST_CASE_METHOD(SystemCallbacksFixture, "System page: every action row runs its
@@ -470,7 +462,7 @@ index 02db5e2878..fd58c5f261 100644
 +    lv_obj_t* row = lv_obj_find_by_name(root_, "row_kiln_return_stock");
 +    REQUIRE(row != nullptr);
 +
-+    // The test build is not HELIX_KILN_AD5X: hidden there
++    // The test build is not HELIX_KILN: hidden there
 +    CHECK(lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN) == !helix::kiln_recovery::available());
 +
 +    lv_subject_set_int(available, 1);
@@ -492,7 +484,7 @@ index 02db5e2878..fd58c5f261 100644
 +    process_lvgl(5);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 7b6bd77e3e..b1223d92e2 100644
+index 7b6bd77e..b1223d92 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -6885,6 +6885,7 @@ translations:
@@ -525,7 +517,7 @@ index 7b6bd77e3e..b1223d92e2 100644
    'The results so far, before Save': 'The results so far, before Save'
    'The temperature to measure, from a cold bed': 'The temperature to measure, from a cold bed'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index cc6077b587..0f992ff0a3 100644
+index cc6077b5..0f992ff0 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -2688,9 +2688,12 @@ translations:
@@ -558,7 +550,7 @@ index cc6077b587..0f992ff0a3 100644
    'Changing the nozzle size... Klipper will restart.': 'Смена размера сопла... Klipper перезапустится.'
    'Check that every part of the printer answers': 'Проверка, что все узлы принтера отвечают'
 diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
-index c9fb2c20a5..975bbd05d1 100644
+index c9fb2c20..975bbd05 100644
 --- a/ui_xml/settings_system_overlay.xml
 +++ b/ui_xml/settings_system_overlay.xml
 @@ -2,7 +2,7 @@

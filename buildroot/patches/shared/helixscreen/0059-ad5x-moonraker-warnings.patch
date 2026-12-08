@@ -14,14 +14,11 @@ stays until it is closed ("Printer warning" over the text) and a row
 under the home screen's bell. Discovery runs again on every
 klippy_ready and reconnect, so each text is shown once per run of the
 app; after a restart it shows again while Moonraker still has it.
+
 ---
- src/api/moonraker_discovery_sequence.cpp | 27 ++++++++++++++++++++++++
- translations/en.yml                      |  2 ++
- translations/ru.yml                      |  1 +
- 3 files changed, 30 insertions(+)
 
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index c1818fc24a..c797e369f4 100644
+index 2b3d5fe0..878646fe 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -3,6 +3,8 @@
@@ -46,7 +43,7 @@ index c1818fc24a..c797e369f4 100644
      if (is_stale() || !is_current_sequence(seq))
          return;
      if (const json* result = helix::json_util::find_member(info_response, "result")) {
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +        // Kiln OS: Moonraker's warnings (server.info "warnings", the ones Fluidd
 +        // shows, e.g. kiln_os's "the printer fell back to another kernel") as a
 +        // warning toast that stays until it is closed, and a row under the bell.
@@ -73,7 +70,7 @@ index c1818fc24a..c797e369f4 100644
      }
  
 diff --git a/translations/en.yml b/translations/en.yml
-index f5d0256aa7..f2da1cbc86 100644
+index f5d0256a..f2da1cbc 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -6807,6 +6807,8 @@ translations:
@@ -86,7 +83,7 @@ index f5d0256aa7..f2da1cbc86 100644
    'Welcome to Kiln OS': 'Welcome to Kiln OS'
    'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 4afb9e90df..db4d9914c7 100644
+index 4afb9e90..db4d9914 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -7161,6 +7161,7 @@ translations:

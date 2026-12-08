@@ -36,33 +36,18 @@ front), the lock following job_holds_machine only on Kiln, the units by
 kernel release and the tag written on Kiln saves only.
 
 Upstream: not applicable (AD5X OS specific)
+
 ---
- include/platform_info.h                       |  11 ++
- include/touch_calibration_wrapper.h           |  15 ++
- src/application/subject_initializer.cpp       |  10 +
- .../input/touch_calibration_wrapper.cpp       |  35 ++++
- src/platform/platform_info.cpp                |  18 ++
- src/ui/panel_widgets/shutdown_widget.cpp      | 155 ++++++++++++++-
- src/ui/panel_widgets/shutdown_widget.h        |  37 ++++
- tests/unit/test_kiln_host_power.cpp           | 185 ++++++++++++++++++
- tests/unit/test_kiln_touch_units.cpp          |  96 +++++++++
- translations/en.yml                           |   3 +
- translations/ru.yml                           |   3 +
- ui_xml/advanced_panel.xml                     |   7 +-
- ui_xml/components/panel_widget_shutdown.xml   |   3 +-
- 13 files changed, 572 insertions(+), 6 deletions(-)
- create mode 100644 tests/unit/test_kiln_host_power.cpp
- create mode 100644 tests/unit/test_kiln_touch_units.cpp
 
 diff --git a/include/platform_info.h b/include/platform_info.h
-index 84589e46a8..3ce8491041 100644
+index 84589e46..a3ffd1af 100644
 --- a/include/platform_info.h
 +++ b/include/platform_info.h
 @@ -37,6 +37,17 @@ bool firmware_supervised();
  inline constexpr const char* kFirmwareSupervisedConfigRefusal =
      "The printer's firmware manages its configuration";
  
-+/// Kiln OS (HELIX_KILN_AD5X builds): Reboot and Shutdown go through Moonraker
++/// Kiln OS (HELIX_KILN builds): Reboot and Shutdown go through Moonraker
 +/// only. Kiln's Moonraker hands them to its root update agent, which refuses
 +/// while a print may run, while the recovery OS is being written and before
 +/// start-up has finished; the screen shows that answer and never runs
@@ -77,7 +62,7 @@ index 84589e46a8..3ce8491041 100644
  /// by DEFAULT, so the in-app updater must stay quiet unless explicitly turned on.
  ///
 diff --git a/include/touch_calibration_wrapper.h b/include/touch_calibration_wrapper.h
-index 207da237c9..55687ea50e 100644
+index 207da237..55687ea5 100644
 --- a/include/touch_calibration_wrapper.h
 +++ b/include/touch_calibration_wrapper.h
 @@ -6,6 +6,8 @@
@@ -110,7 +95,7 @@ index 207da237c9..55687ea50e 100644
  /// Sets up ctx with the calibration data, chains to the existing read callback,
  /// and records ctx as the process-wide active calibration context (see the .cpp
 diff --git a/src/application/subject_initializer.cpp b/src/application/subject_initializer.cpp
-index 8a824327db..9b39c94120 100644
+index 8a824327..9b39c941 100644
 --- a/src/application/subject_initializer.cpp
 +++ b/src/application/subject_initializer.cpp
 @@ -109,6 +109,12 @@
@@ -138,7 +123,7 @@ index 8a824327db..9b39c94120 100644
      // exist from here, so neither depends on the panel having been opened.
      helix::BedMeshState::instance().init_subjects();
 diff --git a/src/platform/input/touch_calibration_wrapper.cpp b/src/platform/input/touch_calibration_wrapper.cpp
-index 01c1cc1e97..a6f7dd3b6f 100644
+index 01c1cc1e..a6f7dd3b 100644
 --- a/src/platform/input/touch_calibration_wrapper.cpp
 +++ b/src/platform/input/touch_calibration_wrapper.cpp
 @@ -11,7 +11,9 @@
@@ -195,21 +180,21 @@ index 01c1cc1e97..a6f7dd3b6f 100644
      if (!range.valid) {
          // Leave the numbers alone but make sure nothing reads them. A calibration
 diff --git a/src/platform/platform_info.cpp b/src/platform/platform_info.cpp
-index b69182a1f4..f676afcf1b 100644
+index b69182a1..a60e4fba 100644
 --- a/src/platform/platform_info.cpp
 +++ b/src/platform/platform_info.cpp
 @@ -70,6 +70,24 @@ bool platform_host_terminal_supported() {
      return HELIX_HAS_HOST_TERMINAL && !is_android_platform();
  }
  
-+// -1 = the build's answer (HELIX_KILN_AD5X, set by Kiln OS's helixscreen.mk)
++// -1 = the build's answer (HELIX_KILN, set by Kiln OS's helixscreen.mk)
 +static int s_kiln_host_power_override = -1;
 +
 +bool kiln_host_power() {
 +    if (s_kiln_host_power_override >= 0) {
 +        return s_kiln_host_power_override != 0;
 +    }
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +    return true;
 +#else
 +    return false;
@@ -224,7 +209,7 @@ index b69182a1f4..f676afcf1b 100644
  static int s_printer_embedded_override = -1;
  
 diff --git a/src/ui/panel_widgets/shutdown_widget.cpp b/src/ui/panel_widgets/shutdown_widget.cpp
-index 30d45f3c5b..60e69b27fa 100644
+index 30d45f3c..60e69b27 100644
 --- a/src/ui/panel_widgets/shutdown_widget.cpp
 +++ b/src/ui/panel_widgets/shutdown_widget.cpp
 @@ -5,6 +5,7 @@
@@ -435,7 +420,7 @@ index 30d45f3c5b..60e69b27fa 100644
          // Moonraker's machine.shutdown brings the whole device down. Moonraker
          // with `provider: none` answers it by shelling out to sudo, which a
 diff --git a/src/ui/panel_widgets/shutdown_widget.h b/src/ui/panel_widgets/shutdown_widget.h
-index 608b843dfe..71cefdfa15 100644
+index 608b843d..71cefdfa 100644
 --- a/src/ui/panel_widgets/shutdown_widget.h
 +++ b/src/ui/panel_widgets/shutdown_widget.h
 @@ -15,6 +15,7 @@
@@ -498,7 +483,7 @@ index 608b843dfe..71cefdfa15 100644
  /// a clear made before a slow or failing request leaves a frozen black screen.
 diff --git a/tests/unit/test_kiln_host_power.cpp b/tests/unit/test_kiln_host_power.cpp
 new file mode 100644
-index 0000000000..1f610953b9
+index 00000000..3b0227aa
 --- /dev/null
 +++ b/tests/unit/test_kiln_host_power.cpp
 @@ -0,0 +1,185 @@
@@ -534,7 +519,7 @@ index 0000000000..1f610953b9
 +
 +TEST_CASE("Kiln power: the build decides, tests override", "[shutdown][power][kiln]") {
 +    set_kiln_host_power_override(-1);
-+#if defined(HELIX_KILN_AD5X)
++#if defined(HELIX_KILN)
 +    CHECK(kiln_host_power());
 +#else
 +    CHECK_FALSE(kiln_host_power());
@@ -689,7 +674,7 @@ index 0000000000..1f610953b9
 +}
 diff --git a/tests/unit/test_kiln_touch_units.cpp b/tests/unit/test_kiln_touch_units.cpp
 new file mode 100644
-index 0000000000..0c3437c840
+index 00000000..0c3437c8
 --- /dev/null
 +++ b/tests/unit/test_kiln_touch_units.cpp
 @@ -0,0 +1,96 @@
@@ -790,7 +775,7 @@ index 0000000000..0c3437c840
 +    forget_touch_keys(cfg);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index a5241ccf2c..7b6bd77e3e 100644
+index a5241ccf..7b6bd77e 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -6817,6 +6817,9 @@ translations:
@@ -804,7 +789,7 @@ index a5241ccf2c..7b6bd77e3e 100644
    'Welcome to Kiln OS': 'Welcome to Kiln OS'
    'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 2c380953ca..cc6077b587 100644
+index 2c380953..cc6077b5 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -7162,6 +7162,9 @@ translations:
@@ -818,7 +803,7 @@ index 2c380953ca..cc6077b587 100644
    # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
    'IFS not detected': 'IFS не обнаружен'
 diff --git a/ui_xml/advanced_panel.xml b/ui_xml/advanced_panel.xml
-index f3daf4ee6f..1077920c83 100644
+index f3daf4ee..1077920c 100644
 --- a/ui_xml/advanced_panel.xml
 +++ b/ui_xml/advanced_panel.xml
 @@ -292,11 +292,14 @@
@@ -839,7 +824,7 @@ index f3daf4ee6f..1077920c83 100644
          </setting_action_row>
        </setting_group>
 diff --git a/ui_xml/components/panel_widget_shutdown.xml b/ui_xml/components/panel_widget_shutdown.xml
-index 8ef545ec9c..fc4d4ce454 100644
+index 8ef545ec..fc4d4ce4 100644
 --- a/ui_xml/components/panel_widget_shutdown.xml
 +++ b/ui_xml/components/panel_widget_shutdown.xml
 @@ -12,10 +12,11 @@

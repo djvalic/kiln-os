@@ -415,7 +415,7 @@ index 4e78d883..f8d1f9b8 100644
   * Set wizard title
   *
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index c274904c..9d278f9f 100644
+index 9ba15b83..c76e3579 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -152,7 +152,10 @@

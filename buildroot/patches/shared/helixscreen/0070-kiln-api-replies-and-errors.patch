@@ -79,7 +79,7 @@ index d9569620..55b2a905 100644
      /// `!!` / `Error:` prefixes (`!! Error: foo`), with them and the
      /// whitespace after each removed.
 diff --git a/include/ui_settings_kiln_recovery.h b/include/ui_settings_kiln_recovery.h
-index 06ef004d..f7d75870 100644
+index 18348156..88252b6b 100644
 --- a/include/ui_settings_kiln_recovery.h
 +++ b/include/ui_settings_kiln_recovery.h
 @@ -7,9 +7,12 @@
@@ -96,7 +96,7 @@ index 06ef004d..f7d75870 100644
 + * "Errors"). MoonrakerError::from_json_rpc leaves "[<reason>] " out of the
 + * message and keeps the reason in kiln_reason().
   *
-  * The row shows on HELIX_KILN_AD5X builds only (`kiln_boot_recovery_available`)
+  * The row shows on HELIX_KILN builds only (`kiln_boot_recovery_available`)
   * and is greyed while a print is active (print_active). It goes through the
 @@ -45,9 +48,8 @@ inline constexpr uint32_t kTimeoutMs = 45000;
  bool available();
@@ -136,7 +136,7 @@ index 7846d794..5804b857 100644
          err.type = MoonrakerErrorType::VALIDATION_ERROR;
      } else if (err.message.find("not ready") != std::string::npos) {
 diff --git a/src/ui/ui_settings_kiln_recovery.cpp b/src/ui/ui_settings_kiln_recovery.cpp
-index 73c3c3c5..56e08a72 100644
+index 8adf38e8..bbe46e17 100644
 --- a/src/ui/ui_settings_kiln_recovery.cpp
 +++ b/src/ui/ui_settings_kiln_recovery.cpp
 @@ -34,13 +34,6 @@ constexpr bool kBuiltIn = false;
@@ -193,7 +193,7 @@ index 73c3c3c5..56e08a72 100644
              finish(false, text.empty() ? std::string(lv_tr("Failed")) : text);
          },
 diff --git a/tests/unit/test_settings_kiln_recovery.cpp b/tests/unit/test_settings_kiln_recovery.cpp
-index 12cb831e..3fa475a1 100644
+index 0d53bd1a..a0854527 100644
 --- a/tests/unit/test_settings_kiln_recovery.cpp
 +++ b/tests/unit/test_settings_kiln_recovery.cpp
 @@ -2,7 +2,9 @@

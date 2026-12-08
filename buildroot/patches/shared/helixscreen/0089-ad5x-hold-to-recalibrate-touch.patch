@@ -58,7 +58,7 @@ index 55687ea5..084be559 100644
  /// Chains to original_read_cb first, then transforms coordinates.
  void calibrated_read_cb(lv_indev_t* indev, lv_indev_data_t* data);
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index 1a7926ac..21c2234a 100644
+index a327a039..9967684f 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -151,6 +151,7 @@

@@ -374,7 +374,7 @@ index 09a2e251..cf6906a6 100644
  /// `// action:ad5x_setup_wizard`, and drop the start-up flag file it wrote
  /// (HELIX_WIZARD_FLAG_FILE), which this run then answers. Idempotent per client.
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 90b505fe..29d7f4f3 100644
+index 9aba56cc..3a7513cb 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -1635,6 +1635,16 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
