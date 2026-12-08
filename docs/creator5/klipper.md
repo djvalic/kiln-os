@@ -18,7 +18,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/creator5.cfg`](../../klipper/creator5/creator5.cfg) | Hardware every Creator 5 has: MCUs, CoreXY X/Y, Z, the motor control setup, the extruder and four hotends, fans, docks, filament sensors, accelerometer. Bed heater present but commented out |
 | [`klipper/creator5/creator5-pro.cfg`](../../klipper/creator5/creator5-pro.cfg) | Creator 5 Pro only: doors, chamber light and fans, chamber thermistor. Chamber heater present but commented out |
 | [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | The tool grip motor; not included anywhere (see open questions) |
-| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | Includes the two above, for a test by hand |
+| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | Includes `creator5.cfg`, and `creator5-pro.cfg` through `/run/kiln/klipper/*.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)); by hand for a test without it |
 | [`klipper/creator5/extras/creator5_mclib.py`](../../klipper/creator5/extras/creator5_mclib.py) | Our module for the main board's motor setup |
 | [`tools/test_creator5_mclib.py`](../../tools/test_creator5_mclib.py) | Its test (Python 3 only, stand-in printer) |
 
