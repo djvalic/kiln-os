@@ -4,7 +4,8 @@
 #   kernel-ingenic66/build.sh   defconfig + fragment, zImage + modules, uImage
 #   JOBS=8 kernel-ingenic66/build.sh     parallelism (default: nproc)
 #   NO_CONFIG=1 kernel-ingenic66/build.sh  keep the existing out-ad5x/.config
-#   BOARD=creator5pro kernel-ingenic66/build.sh   the Creator 5 Pro (bring-up):
+#   BOARD=creator5pro kernel-ingenic66/build.sh   the Creator 5 Pro (bring-up;
+#                                  MCU=1: with the MCU boards' serial ports):
 #                             creator5pro.dts, ad5x.config + creator5pro.config,
 #                             out-creator5pro/xImage-creator5pro-6.6;
 #                             INITRAMFS=FILE sets CONFIG_INITRAMFS_SOURCE
@@ -72,6 +73,13 @@ install -m 0644 "$HERE/ad5x.dts" "$HERE/ad5x-display.dtsi" \
 	"$KSRC/module_drivers/dts/x2600/"
 [ "$BOARD" = ad5x ] || install -m 0644 "$HERE/$BOARD.dts" "$HERE/$BOARD-display.dtsi" \
 	"$KSRC/module_drivers/dts/x2600/"
+# MCU=1 (Creator 5 Pro): the MCU boards' serial ports on (creator5pro-mcu.dtsi);
+# without it they are off, as for the bring-up
+if [ "$BOARD" = creator5pro ]; then
+	install -m 0644 "$HERE/creator5pro-mcu.dtsi" "$KSRC/module_drivers/dts/x2600/"
+	[ "${MCU:-0}" = 1 ] && echo '#include "creator5pro-mcu.dtsi"' \
+		>> "$KSRC/module_drivers/dts/x2600/creator5pro.dts"
+fi
 install -m 0644 "$HERE/panel-kx070.c" \
 	"$KSRC/module_drivers/drivers/video/fbdev/ingenic/displays/"
 # patches/shared (every printer), then the printer's (ad5x, creator5)

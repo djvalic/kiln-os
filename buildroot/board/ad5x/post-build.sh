@@ -161,9 +161,16 @@ fi
 
 # Marks our root filesystem (USB test mode looks for it)
 echo "Kiln OS $KVER ($KDATE)" > "$TARGET/etc/ad5x-release"
-# HelixScreen tells the AD5X from a K1 by this (or by stock's /usr/prog,
-# which our root doesn't have), and then uses its factory touch fit.
-echo 'VERSION_CODENAME="AD5X"' >> "$TARGET/usr/lib/os-release"
+# HelixScreen tells the printer by this (or by stock's /usr/prog, which our
+# root doesn't have): the AD5X gets its factory touch fit, the Creator 5
+# none (its digitizer spans the panel). One image serves the Creator 5 and
+# the 5 Pro: "Creator5" here, which one is fitted is found at run time.
+KILN_PRINTER=$(sed -n 's/^BR2_KILN_PRINTER="\(.*\)"$/\1/p' "${BR2_CONFIG:?}")
+case "$KILN_PRINTER" in
+creator5) CODENAME=Creator5 ;;
+*) CODENAME=AD5X ;;
+esac
+echo "VERSION_CODENAME=\"$CODENAME\"" >> "$TARGET/usr/lib/os-release"
 # The OS name Fluidd/Moonraker show (ID stays buildroot)
 sed -i -e 's/^NAME=.*/NAME="Kiln OS"/' \
 	-e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Kiln OS $KVER ($KDATE)\"/" \

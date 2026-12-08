@@ -127,3 +127,18 @@ first (the first 218 MiB, GPT to `ota`, identical to the printer).
   `S05ad5x-watchdog` feeds the watchdog (120 s), NetworkManager runs the Wi-Fi from stock's
   networks, HelixScreen shows `main`'s setup wizard upright (`display.rotate` 90 kept in the data
   image). Klipper off.
+- Run 9: the **Creator 5 image** (`creator5_defconfig`, PR branch), with the touch declared as the
+  panel's 480x800. Up on the stick like run 8, hostname `creator5`, nothing of the eMMC mounted.
+  Touch first landed off target: the image's `/etc/os-release` said `VERSION_CODENAME="AD5X"`, so
+  HelixScreen applied the AD5X's factory touch fit (X x1.17, Y x1.48). With `Creator5` it applies
+  none, and taps land right with no calibration (checked on the screen); a calibration made anyway
+  comes out near identity (scale 1.03). The build now writes the codename from `BR2_KILN_PRINTER`.
+- MCU ports on (`MCU=1` kernel): all four boards answer Klipper `identify` with their stock
+  firmware (main `gd32h757zg` 600 MHz; heater, toolhead `stm32f103xe` 144 MHz; level board 128 MHz),
+  all four unconfigured after stock stops. Stock's `reset` sets the Flashforge boot loader's skip
+  flag (BKP_DR1 = 0x1234) on the heater and toolhead boards, not on the level board. A sensors-only
+  mainline Klipper (`creator5pro/c5-sensors.cfg`, no outputs) read the bed, chamber and four hotend
+  thermistors (25-28 C), doors, docks, X/Y stops and filament switches; the PTC input is open on
+  this unit (no chamber heater). The main board's stock firmware then stopped answering about 5 s
+  after its configuration (a `GDMainboard` report, then silence) until a power cycle: open.
+

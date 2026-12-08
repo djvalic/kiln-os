@@ -184,7 +184,8 @@ From the stock kernel image and root filesystem (3.1.0 updater):
   `printer_data/logs/helixscreen.log`. `S70helixscreen` runs `helix-screen`
   on `/dev/fb0` against Moonraker at 127.0.0.1:7125; it is on by default,
   and `/data/ad5x/helixscreen.disable` turns it off. `/etc/os-release` carries
-  `VERSION_CODENAME="AD5X"` so it picks its AD5X touch calibration.
+  `VERSION_CODENAME` (`AD5X`, or `Creator5` for the Creator 5 / 5 Pro image)
+  so it picks the printer's touch calibration.
 - Dropbear SSH, root key from `/data/ad5x/ssh/authorized_keys`. Serial
   login on the debug console, ttyS0 (the other UARTs belong to boards).
 

@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Creator 5 Pro: the serial ports of the four MCU boards, for a build meant
+ * to talk to them (build.sh BOARD=creator5pro MCU=1). Stock's pin groups
+ * (its device tree). The RS-485 port (UART3, driver enable PC3) stays off:
+ * what is on that bus is not known.
+ *
+ * The boards run Klipper; they do nothing until a host configures them.
+ */
+
+&uart2 {	/* ttyS2 main board (GD32H7: X, Y, Z, bed, chamber), PD12/PD13 f0 */
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2_pd>;
+};
+
+&uart4 {	/* ttyS4 heater board (hotends, docks, doors), PB24/PB25 f1 */
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart4_pb>;
+};
+
+&uart5 {	/* ttyS5 toolhead board (extruder, grip, probe), PB26/PB27 f1 */
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart5_pb>;
+};
+
+&uart7 {	/* ttyS7 level board (bed probe), PC4/PC5 f1 */
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart7_pc>;
+};

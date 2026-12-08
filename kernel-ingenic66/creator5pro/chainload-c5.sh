@@ -7,6 +7,9 @@
 #   chainload-c5.sh unstage   rmmod chainload
 #   chainload-c5.sh cmdline   print the command line it passes
 #
+# IMAGE=FILE stages another kernel (default $DIR/xImage; xImage-mcu: the
+# build with the MCU boards' serial ports, MCU=1).
+#
 # Files on the USB stick, $DIR (default /media/kiln-c5): chainload.ko (the
 # AD5X's module: same stock kernel ABI, see docs/creator5pro/bring-up.md),
 # xImage (BOARD=creator5pro build.sh), root.squashfs (mkroot.sh).
@@ -25,7 +28,7 @@ CMDLINE_BASE="console=ttyS0,115200n8 console=tty0 fbcon=rotate:3 loglevel=8 mem=
 die() { echo "chainload-c5: $*" >&2; exit 1; }
 
 stage() {
-	img=$DIR/xImage
+	img=${IMAGE:-$DIR/xImage}
 	[ "$(uname -r)" = "5.10.186+" ] || die "expects the stock 5.10.186+ kernel, not $(uname -r)"
 	[ -f "$DIR/chainload.ko" ] || die "no $DIR/chainload.ko"
 	[ -f "$img" ] || die "no image $img"
