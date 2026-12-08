@@ -21,6 +21,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | Includes `creator5.cfg`, and `creator5-pro.cfg` through `/run/kiln/klipper/*.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)); by hand for a test without it |
 | [`klipper/creator5/extras/creator5_mclib.py`](../../klipper/creator5/extras/creator5_mclib.py) | Our module for the main board's motor setup |
 | [`tools/test_creator5_mclib.py`](../../tools/test_creator5_mclib.py) | Its test (Python 3 only, stand-in printer) |
+| [`klipper/creator5/extras/creator5_mainboard_guard.py`](../../klipper/creator5/extras/creator5_mainboard_guard.py) | Resets the main board (NRST, BOOT0 low) when Klipper loses it, and `MAINBOARD_RESET` ([mainboard-firmware.md](mainboard-firmware.md), "Stage S") |
+| [`tools/test_creator5_mainboard_guard.py`](../../tools/test_creator5_mainboard_guard.py) | Its test (Python 3 only, stand-in printer and reset command) |
 
 ### Layout
 
@@ -42,12 +44,25 @@ folder of `BR2_KILN_PRINTER`. Installed paths (`/usr/share/ad5x/...`) stay as th
 > - the bed (PD2) and chamber (PE13) heater outputs, software PWM driven by timer interrupts,
 >   stay at their last level;
 > - until NRST (X2600 GPIO 49) or a power cycle. Nothing Klipper or this module sends can
->   recover it; the host can only cut the power.
+>   recover it; the host can only pulse NRST or cut the power.
 >
 > A motor gets current only while Klipper holds its enable pin at 0, and then at run current
 > (at a fixed 45 degree electrical angle: expect a small snap at enable); writing 1 zeroes its
 > current and turns its PWM off. A normal Klipper shutdown does that, because Klipper sets the
 > enable pins' shutdown value to 1.
+
+**The guard (stage S, implemented, not yet verified on hardware).** `[creator5_mainboard_guard]`
+in `creator5.cfg` (on by default; `auto_reset: False` turns the automatic reset off) runs
+`kiln-mainboard-reset --auto` when Klipper shuts down with "Lost communication with MCU 'mcu'",
+its own timeout after about 5 s without an answer: NRST low for 200 ms with BOOT0 low, so the
+board restarts its application. The board's own shutdown, the other boards and M112 are no
+trigger; at most one automatic reset per 30 s; none while the main board's flashing lock is held.
+`MAINBOARD_RESET` does the same by hand (refused while a print runs or is paused), and the Creator
+5 image pulses once at every start, before Klipper (`S59kiln-mainboard-reset`). Klipper stays in
+shutdown afterwards: `FIRMWARE_RESTART`. It bounds a hang to about 5 s plus the reset, which is
+still 5 s of energized motors and heater outputs at their last level: the limits below stay.
+Design, pin handling and the hardware checklist: [mainboard-firmware.md](mainboard-firmware.md),
+"Stage S". The guard needs `kiln-mainboard-reset`, which only the Creator 5 image has.
 
 The bring-up found that the stock firmware stops answering (until a power cycle) after an
 analog input reads out of range ([bring-up.md](bring-up.md), 2026-12-08, with the open
@@ -299,6 +314,11 @@ It configures all three MCUs; `G28 X Y` runs, `G28` and `G28 Z` stop with the ho
 `MCLIB_SET_CURRENT CURRENT=1.0 HOLDCURRENT=0.8` sends 1000/800, `CURRENT=3` is refused, and
 an `endstop_pin: ^PJ3` stops the config. The main board's setup ends
 `mclib_config_stalldetect … stallthrs=0` for all three motors. `toolchanger.cfg` included on top also loads.
+
+`creator5_mainboard_guard`: `tools/test_creator5_mainboard_guard.py`, and in batch mode
+(a minimal config, `command:` a stand-in script) `MAINBOARD_RESET REASON=batch` shuts Klipper
+down ("Main board reset by MAINBOARD_RESET") and runs the command with `--reason batch`. Batch
+mode never times out an MCU, so the automatic trigger is covered by the test only.
 
 On the printer, in this order (lowest risk first), from the bring-up system with Klipper run
 by hand:

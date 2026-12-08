@@ -387,13 +387,65 @@ always starts the application, never the ROM boot loader.
 - **After the reset** Klipper is in shutdown, the board comes back unconfigured, and
   `FIRMWARE_RESTART` (by the owner, or Klipper's own restart when configured) brings it back.
 
-**Before it is trusted** (each step with the user present, motors disabled, no heater configured):
-1. Read-only: GPIO 49/50's current direction and value under stock, and that sysfs can claim them
-   without changing the level.
-2. One pulse with the board idle: Klipper `identify` stops answering, then answers again with the
-   stock application (not the ROM boot loader), within a measured time.
-3. The known hang (the open PC0 input, docs/creator5/bring-up.md): the guard detects it and the
-   board answers again after its pulse.
+**Implemented, not yet verified on hardware.** What is in the tree:
+
+| Part | Where |
+|---|---|
+| The pulse, the one place that drives the pins | `kiln-mainboard-reset` (`buildroot/board/creator5/mainboard-reset/`, installed as `/usr/bin/kiln-mainboard-reset` by `board/creator5/post-build.sh`; the AD5X build never runs that script) |
+| At every start | `S59kiln-mainboard-reset`: claims the pins, gives group `klipper` NRST's `value` (BOOT0 stays root's), one pulse; nothing with `/data/ad5x/mainboard-reset.disable`; no pulse while the lock is held |
+| Klipper's trigger and `MAINBOARD_RESET` | `klipper/creator5/extras/creator5_mainboard_guard.py`, on by default in the draft `creator5.cfg` (`[creator5_mainboard_guard]`, `auto_reset`) |
+| Tests | `tools/test_mainboard_reset.sh` (a fake sysfs tree, every pin write traced), `tools/test_creator5_mainboard_guard.py` (a stand-in printer) |
+
+How it works:
+- **Claiming without a glitch.** Exporting a sysfs GPIO doesn't change the pin. Writing `out` to
+  `direction` drives it low at once (on NRST, a reset), and `value` can't be written while the pin
+  is an input. So an input is made an output with `high` or `low`, which set the direction and
+  the first level together: NRST at the level it reads (its pull-up's 1), BOOT0 always `low`. An
+  output keeps its direction and level. Any write that would drive BOOT0 high is refused in the
+  script itself.
+- **The pulse.** Under the lock: BOOT0 low (driven by root; user `klipper`, which can't write it,
+  checks that it reads as a low output and refuses otherwise), NRST 0, 200 ms, NRST 1, BOOT0 low
+  again. A signal during the pulse releases NRST before the script ends.
+- **The Klipper hook.** `mcu.py`'s `check_timeout` calls
+  `printer.invoke_shutdown("Lost communication with MCU 'mcu'")` when the main board misses its
+  clock queries for about 5 s, and every `klippy:analyze_shutdown` handler receives that message.
+  The guard matches it exactly (the MCU's own "MCU shutdown", a spontaneous restart, M112 and the
+  other boards don't match) and starts `kiln-mainboard-reset --auto` from a reactor callback, as
+  shutdown handlers may not pause. Klipper shuts down once: when it is already in shutdown for
+  another reason, a later loss of the main board raises no event (`MAINBOARD_RESET` by hand then).
+- **`MAINBOARD_RESET [REASON=...]`.** Works in shutdown. Refused while a print runs or is paused;
+  when Klipper is ready it shuts Klipper down first (the board's emergency stop; Klipper doesn't
+  then count the reset as a lost board). Status: `printer.creator5_mainboard_guard` with
+  `auto_reset`, `last_reset`, `last_reason`, `last_result` (`running`, `done`, `rate_limited`,
+  `lock_held`, `failed`) and `resets`.
+- **Rate limit.** An automatic pulse is refused when the last pulse of any kind (in
+  `/run/kiln/mainboard/last`, seconds since boot) was under 30 s ago; by hand there is no limit.
+- **Lock.** `/run/kiln/mainboard/lock`, taken with `flock`. No Kiln tool flashes the Creator 5's
+  main board yet; the GD32 flasher of stage A must hold this lock for as long as it drives BOOT0
+  or NRST.
+- **Logs.** Each pulse and each refusal with its reason: `/data/ad5x/kiln-log/mainboard-reset.log`
+  (trimmed to 64 KiB at start), `/run/kiln/mainboard/log`, syslog, the boot trace (root on an
+  installed slot), and `klippy.log` plus the console for the guard's.
+- **Only on a Creator 5.** Both scripts refuse on any image whose os-release codename isn't
+  `Creator5` or `Creator5Pro` (`lib/printer.sh`).
+
+**Before it is trusted: the checklist** (each step with the user present, motors disabled, no
+heater configured). The image pulses at every start, so the first boot of a stick with it is made
+with `/data/ad5x/mainboard-reset.disable` in place (the bring-up stick's `data.img`); with it the
+pins are left alone.
+1. Read-only, pins left alone (the disable file in place): `cat /sys/kernel/debug/gpio` (debugfs
+   mounted) and `kiln-mainboard-reset --status` give GPIO 49/50's state under stock, before any
+   export. Then `kiln-mainboard-reset --setup` as root and the same two again: both outputs, NRST
+   still high, BOOT0 low, Klipper `identify` on `/dev/ttyS2` still answering (no reset). If 49/50
+   don't look like NRST and BOOT0 (not claimed by another driver, NRST reading 1), stop.
+2. One pulse with the board idle: `kiln-mainboard-reset --reason "check 2"`. Klipper `identify`
+   stops answering, then answers again with the stock application (its dictionary, not the ROM
+   boot loader), in a measured time; then the start script's pulse (remove the disable file and
+   reboot, or `/etc/init.d/S59kiln-mainboard-reset start`) and `MAINBOARD_RESET` from Klipper the
+   same way.
+3. The known hang (the open PC0 input, docs/creator5/bring-up.md), with Klipper and the guard
+   running: the guard logs "Lost communication with MCU 'mcu'", pulses, and the board answers
+   again after `FIRMWARE_RESTART`. A second hang within 30 s: refused, and said so.
 4. On a scope: the motor phases and the bed and chamber heater gates while NRST is low, to confirm
    the outputs are off during the reset (unknown 3 in section 2.4: what the power stage does with
    the GD32's pins floating).
