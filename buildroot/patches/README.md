@@ -31,12 +31,18 @@ the flat folder gave). U-Boot isn't split yet (below).
   every printer (as upstream's): a printer patch's strings are
   `NNNN-name-strings.patch` in `shared/`, at the patch's own number. A string
   another printer doesn't use costs nothing.
-- **Numbers keep their order across folders.** A new patch takes the next
-  free number of its series whatever its folder, so a series read in
-  number order is the order it was written in.
+- **Numbers record when a patch was written; folders decide how it is
+  applied.** A new patch takes the next free number of its series whatever
+  its folder, so a series read in number order is the order it was written
+  in. Builds apply `shared/` first, then the printer's folder. For most
+  series both orders give the same tree; HelixScreen's AD5X patches were
+  rebased onto the whole shared series when it was split, so they apply in
+  folder order only. `klipper/mcu-patches` is applied in number order on
+  purpose (`tools/build_mcu.sh`): the commit chain gives the firmware its
+  version, which must stay what the flat folder gave.
   `tools/check_patch_order.py` checks the numbering of every series;
-  `--apply SERIES SOURCE` applies one in folder order and in number order
-  to its source and compares the trees.
+  `--apply SERIES SOURCE` applies one in both orders (folder order only for
+  HelixScreen) and compares the trees.
 
 ## Not split yet
 

@@ -142,7 +142,7 @@ notes = "11 935 744 sectors; stock's /usr/data (configs, G-code, logs, zMod). No
 # docs/creator5/emmc-layout.md, "How stock boots"
 bootloader = "vendor-u-boot"
 bootloader_version = "Ingenic U-Boot SPL 2013.07, built 2025-11-11, DDR detection for X2600 E/M/H/N; the SPL boots the kernel itself"
-# Kiln's SPL and U-Boot are the AD5X's only (u-boot/patches/ad5x)
+# Kiln's SPL and U-Boot are the AD5X's only (u-boot/patches)
 kiln_bootloader = "none"
 # docs/creator5/bring-up.md: chainload.ko from the stock 5.10 kernel,
 # unchanged from the AD5X (same version, vermagic and module layout)

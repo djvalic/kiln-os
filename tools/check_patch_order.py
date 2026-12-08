@@ -8,7 +8,10 @@ Every patch series is split into shared/ and a folder per printer
 (buildroot/patches/README.md). A build applies shared/ first, then the
 printer's folder; read in number order the series is the order it was
 written in. Both orders give the same tree only while the numbers stay
-consistent across the folders. Without sources this checks, for every
+consistent across the folders, except in the series of FOLDER_ORDER_ONLY:
+there a printer's patches were regenerated on top of every shared patch
+when the series was split, so they apply in folder order only (the order
+Buildroot uses) and --apply checks that one. Without sources this checks, for every
 series (buildroot/patches/<folder>/<package>, kernel-ingenic66/patches,
 kernel-mainline/patches, klipper/mcu-patches):
 
@@ -35,6 +38,11 @@ patch that doesn't apply in one of the orders, or trees that differ),
 2 usage.
 """
 import argparse
+
+# Series whose printer patches apply after ALL of shared/ only: split by
+# rebasing the printer patches onto the whole shared series (helixscreen:
+# ad5x/0001 has context from shared/0005)
+FOLDER_ORDER_ONLY = {"helixscreen"}
 import collections
 import filecmp
 import os
@@ -189,6 +197,12 @@ def main():
         folder_order = [p for _, own, p in sorted(ps, key=lambda x: x[1])]
         number_order = [p for _, _, p in ps]
         with tempfile.TemporaryDirectory() as tmp:
+            if name in FOLDER_ORDER_ONLY:
+                e = apply(folder_order, source, os.path.join(tmp, "folders"))
+                print(f"{name} ({args.printer}): {len(ps)} patches, "
+                      + (f"folder order: {e}" if e else "apply in folder order (number order "
+                         "not expected for this series)"))
+                return 1 if e else 0
             failed = [f"{name} in {o} order: {e}" for o, e in (
                 ("folder", apply(folder_order, source, os.path.join(tmp, "folders"))),
                 ("number", apply(number_order, source, os.path.join(tmp, "numbers")))) if e]
