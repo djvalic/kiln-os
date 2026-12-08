@@ -43,9 +43,14 @@ mount -t tmpfs -o mode=0755 tmpfs $W
 printf '#!/bin/sh\nexit 0\n' > $W/stub
 chmod 755 $W/stub
 
-# The same eight as the gated ones (ad5x_only, lib/printer.sh) in images that
-# have it; kept for those that don't
-for s in S00ad5x-kernel S01ad5x-tryboot S60ad5x-eboard S68ad5x-update-agent \
+# The scripts lib/printer.sh's ad5x_only skips (or, for S07, partly skips)
+# off the AD5X, in images that have it; stubbed here for those that don't.
+# S07ad5x-board toggles PC11 every second (the AD5X's heartbeat): on the
+# Creator 5 PC11 is a GPIO regulator stock holds low. S35ad5x-sound drives
+# the AD5X's speaker PWM channel. Both are skipped by lib/printer.sh on a
+# Creator5 image; stubbed here for images without that check.
+for s in S00ad5x-kernel S01ad5x-tryboot S07ad5x-board S35ad5x-sound \
+	 S60ad5x-eboard S68ad5x-update-agent \
 	 S99ad5x-booted S99ad5x-install-recovery S99ad5x-update-recovery \
 	 S99ad5x-stock-copy; do
 	[ -e /etc/init.d/$s ] && mount --bind $W/stub /etc/init.d/$s && echo "stubbed $s"
