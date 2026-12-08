@@ -17,6 +17,28 @@ Rules:
   patches, and gets a row here.
 - Code only from a repository with a license that allows it (table below). A repository
   without a license gives us facts and ideas, never code.
+- Check each piece's own origin, not just the repository's license: zMod is Apache-2.0, but
+  parts of it come from GPL projects (its `THIRD_PARTY_LICENSES.txt` lists Klipper, Moonraker,
+  GuppyScreen, Fluidd, Mainsail and the AD5M Klipper mod under GPLv3, BusyBox and Buildroot
+  under GPLv2). The row names the license of the piece itself.
+
+## Licenses
+
+Kiln OS is GPLv3. What may go where:
+
+| Piece's license | Into Kiln OS's GPLv3 code (Klipper, Moonraker, tools, scripts) | Into the kernel (GPLv2 only) and U-Boot patches |
+|---|---|---|
+| GPLv3, GPLv3+ | Yes | No |
+| GPLv2+ | Yes, as GPLv3 | Yes |
+| GPLv2 only | No | Yes |
+| Apache-2.0 (zMod's own code) | Yes, keeping the Apache notice | **No**: Apache-2.0 and GPLv2 don't mix |
+| MIT, BSD | Yes, keeping the notice | Yes, keeping the notice |
+| No license | No (facts and ideas only) | No |
+
+Apache-2.0 code taken into a GPLv3 file keeps its copyright line and a note of the Apache-2.0
+license at the top of the file, and says that the file was changed (Apache-2.0 section 4). The
+whole file is then distributed under GPLv3. zMod has no NOTICE file to carry along; if a later
+version adds one, its text goes with the code.
 - When a borrowed fact has been checked on our own unit, say so in its row. When borrowed code
   has been rewritten until nothing of it is left, move its row to "No longer used".
 
@@ -24,7 +46,7 @@ Rules:
 
 | Short name | What | License |
 |---|---|---|
-| zMod | Mod for the Adventurer 5M, AD5X and Creator 5 Pro: [github.com/ghzserg/zmod](https://github.com/ghzserg/zmod) | Apache-2.0 |
+| zMod | Mod for the Adventurer 5M, AD5X and Creator 5 Pro: [github.com/ghzserg/zmod](https://github.com/ghzserg/zmod) | Apache-2.0 for its own code; parts from other projects keep theirs |
 | Kalico | Klipper fork: [github.com/KalicoCrew/kalico](https://github.com/KalicoCrew/kalico) | GPL-3.0 |
 | OpenCreator Kalico | OpenCreator's Kalico, with the GD32H7 port, the Creator 5 board layers and its motor control: [github.com/FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico) | GPL-3.0 |
 | OpenCreator | Creator 5 / 5 Pro custom firmware: [github.com/FlashForge-C5-Modding-Group/OpenCreator](https://github.com/FlashForge-C5-Modding-Group/OpenCreator), docs at [opencreatorcfw.github.io](https://opencreatorcfw.github.io/) | No license: facts only |
