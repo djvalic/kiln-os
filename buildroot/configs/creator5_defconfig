@@ -1,0 +1,153 @@
+# Kiln OS for the Flashforge Creator 5 and Creator 5 Pro: WORK IN PROGRESS.
+#
+# The AD5X's image (ad5x_defconfig) with the Creator 5's printer choice,
+# patches (patches/shared, then patches/creator5) and 6.6 kernel
+# (kernel-ingenic66 BOARD=creator5pro). Not yet its own: the root overlay,
+# start scripts and Klipper config are still the AD5X's
+# (board/creator5/README.md); no mainline 7.3 kernel (only the AD5X's
+# device tree exists there). Not for installing on a printer: the
+# bring-up runs from a USB stick (docs/creator5pro/bring-up.md).
+# Build: make -C buildroot/src O=$PWD/buildroot/output-creator5 \
+#   BR2_EXTERNAL=$PWD/buildroot creator5_defconfig all
+
+# Ingenic X2600 (XBurst2, MIPS32r5), hard float with a 64-bit FPU, NaN2008:
+# the ABI the stock kernel and its modules were built for.
+BR2_mipsel=y
+BR2_mips_32r5=y
+# BR2_MIPS_SOFT_FLOAT is not set
+BR2_MIPS_FP32_MODE_64=y
+BR2_MIPS_ENABLE_NAN_2008=y
+
+# Toolchain: glibc, headers for the stock 5.10 kernel
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_TOOLCHAIN_BUILDROOT_CXX=y
+BR2_KERNEL_HEADERS_5_10=y
+
+BR2_KILN_PRINTER_CREATOR5=y
+BR2_DL_DIR="$(BR2_EXTERNAL_AD5X_PATH)/dl"
+# Patches to the packages (Buildroot's and Kiln's own), patches/<folder>/<package>/:
+# shared (every printer), then the Creator 5's (buildroot/patches/README.md)
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared $(BR2_EXTERNAL_AD5X_PATH)/patches/creator5"
+
+# System. The stock kernel has no cgroups, so no systemd: BusyBox init, as
+# stock.
+BR2_TARGET_GENERIC_HOSTNAME="creator5"
+BR2_TARGET_GENERIC_ISSUE="Kiln OS"
+BR2_INIT_BUSYBOX=y
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/busybox.fragment"
+# eudev: /etc/init.d/S10udevd, no hardware database (vendor names, nothing
+# here reads them)
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
+# BR2_PACKAGE_EUDEV_ENABLE_HWDB is not set
+# squashfs root: read-only
+# BR2_TARGET_GENERIC_REMOUNT_ROOTFS_RW is not set
+# Serial login on the debug console, ttyS0 (stock: console=ttyS0,115200n8).
+# The other UARTs belong to boards: ttyS2 mainboard MCU, ttyS4 IFS, ttyS5
+# eboard, ttyS7 weighing board.
+BR2_TARGET_GENERIC_GETTY_PORT="ttyS0"
+BR2_TARGET_GENERIC_GETTY_BAUDRATE_115200=y
+# eth0 and wlan0: NetworkManager, or the old path S41ad5x-eth (stock MAC,
+# DHCP) and S42ad5x-wifi (S40ad5x-network chooses, docs/network.md)
+BR2_TARGET_TZ_INFO=y
+BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/users.table"
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/rootfs-overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-build.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-image.sh"
+
+# No kernel or bootloader built yet: the stock ones are used
+# (post-image.sh copies the stock kernel from the local firmware download).
+
+# Python for Klipper
+BR2_PACKAGE_PYTHON3=y
+# Bytecode only (room in the 100 MiB slot; board/ad5x/post-build.sh)
+BR2_PACKAGE_PYTHON3_PYC_ONLY=y
+BR2_PACKAGE_PYTHON3_SSL=y
+BR2_PACKAGE_PYTHON_CFFI=y
+BR2_PACKAGE_PYTHON_GREENLET=y
+BR2_PACKAGE_PYTHON_JINJA2=y
+BR2_PACKAGE_PYTHON_MARKUPSAFE=y
+BR2_PACKAGE_PYTHON_SERIAL=y
+BR2_PACKAGE_PYTHON_CAN=y
+
+# Network and access
+BR2_PACKAGE_DROPBEAR=y
+BR2_PACKAGE_WPA_SUPPLICANT=y
+BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
+BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
+BR2_PACKAGE_WPA_SUPPLICANT_PASSPHRASE=y
+# NetworkManager runs the network (docs/network.md): Ethernet and Wi-Fi,
+# DHCP with its internal client, nmcli for HelixScreen's NetworkManager
+# backend. wpa_supplicant stays: NetworkManager drives it over D-Bus, and
+# the old path (S42ad5x-wifi) runs it as before. Nothing else: no
+# ModemManager, PPP, OVS, nmtui, polkit or TLS library (no gnutls/NSS:
+# crypto=null, only 802.1X certificates would need one); unused parts
+# dropped in board/ad5x/post-build.sh. The recovery OS has none of it.
+BR2_PACKAGE_WPA_SUPPLICANT_DBUS=y
+BR2_PACKAGE_DBUS=y
+BR2_PACKAGE_NETWORK_MANAGER=y
+BR2_PACKAGE_NETWORK_MANAGER_CLI=y
+BR2_PACKAGE_IW=y
+BR2_PACKAGE_WIRELESS_REGDB=y
+BR2_PACKAGE_CHRONY=y
+BR2_PACKAGE_E2FSPROGS=y
+# HTTPS (Moonraker announcements, HelixScreen)
+BR2_PACKAGE_CA_CERTIFICATES=y
+# ip -json, for Moonraker's network status
+BR2_PACKAGE_IPROUTE2=y
+# sudo: /etc/sudoers (rootfs overlay) grants klipper nothing; Moonraker's
+# reboot and shutdown go through Kiln's root update agent
+BR2_PACKAGE_SUDO=y
+# git over https: plugins from their own repositories (docs/plugins.md),
+# cloned and kept up to date by Moonraker's update manager. Trimmed in
+# post-build.sh.
+BR2_PACKAGE_GIT=y
+BR2_PACKAGE_LIBCURL=y
+
+# This project
+BR2_PACKAGE_KLIPPER=y
+BR2_PACKAGE_MOONRAKER=y
+# Fluidd on port 80 through nginx (S63nginx, board/ad5x/rootfs-overlay/etc/nginx)
+BR2_PACKAGE_FLUIDD=y
+# Mainsail beside it, served instead of Fluidd once the owner picks it
+# (ad5x-webui, docs/web-interface.md)
+BR2_PACKAGE_MAINSAIL=y
+# Web files gzipped only in the image (board/ad5x/web-trim.py): unpacked
+# for a client without gzip (nginx.conf, /assets/)
+BR2_PACKAGE_NGINX_HTTP_GUNZIP_MODULE=y
+# Only static files and the proxy: no PCRE, FastCGI, uWSGI, SCGI
+# BR2_PACKAGE_NGINX_HTTP_REWRITE_MODULE is not set
+# BR2_PACKAGE_NGINX_HTTP_FASTCGI_MODULE is not set
+# BR2_PACKAGE_NGINX_HTTP_UWSGI_MODULE is not set
+# BR2_PACKAGE_NGINX_HTTP_SCGI_MODULE is not set
+# BR2_PACKAGE_NGINX_HTTP_MEMCACHED_MODULE is not set
+# Touch screen UI on the panel (S70helixscreen, on by default;
+# /data/ad5x/helixscreen.disable keeps it off)
+BR2_PACKAGE_HELIXSCREEN=y
+BR2_PACKAGE_AD5X_SYSTEM=y
+# Extended memory mode: the high bank tested once on its first start
+# (S05ad5x-memtest; main OS only)
+BR2_PACKAGE_AD5X_MEMTEST=y
+# Kiln's Rust programs kiln-host, kiln-metadata and kiln-agent, built from
+# their public source with the pinned Rust nightly (host-kiln-rust,
+# pkg-kiln-cargo.mk). Fallback: BR2_PACKAGE_KILN_RUST_BIN=y in place of
+# the three lines below installs the prebuilt files
+# (package/kiln-rust-bin/README.md) and turns the source packages off.
+BR2_PACKAGE_KILN_HOST=y
+BR2_PACKAGE_KILN_METADATA=y
+BR2_PACKAGE_KILN_AGENT=y
+
+# Images: squashfs with LZO (what the stock kernel reads), plus a tarball
+BR2_TARGET_ROOTFS_SQUASHFS=y
+BR2_TARGET_ROOTFS_SQUASHFS4_LZO=y
+BR2_TARGET_ROOTFS_TAR=y
+# ext4 copy for the USB test stick (usb-test.img, see post-image.sh)
+BR2_TARGET_ROOTFS_EXT2=y
+BR2_TARGET_ROOTFS_EXT2_4=y
+BR2_TARGET_ROOTFS_EXT2_LABEL="AD5XROOT"
+BR2_TARGET_ROOTFS_EXT2_SIZE="768M"
+BR2_PACKAGE_HOST_GENIMAGE=y
+BR2_PACKAGE_HOST_DOSFSTOOLS=y
+BR2_PACKAGE_HOST_MTOOLS=y
+BR2_PACKAGE_PYTHON_NUMPY=y
+BR2_PACKAGE_USTREAMER=y
+BR2_PACKAGE_AD5X_KERNEL66=y

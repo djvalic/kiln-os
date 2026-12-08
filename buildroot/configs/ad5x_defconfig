@@ -15,6 +15,7 @@ BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
 BR2_TOOLCHAIN_BUILDROOT_CXX=y
 BR2_KERNEL_HEADERS_5_10=y
 
+BR2_KILN_PRINTER_AD5X=y
 BR2_DL_DIR="$(BR2_EXTERNAL_AD5X_PATH)/dl"
 # Patches to the packages (Buildroot's and Kiln's own), patches/<folder>/<package>/:
 # shared (every printer), then the AD5X's (buildroot/patches/README.md)
