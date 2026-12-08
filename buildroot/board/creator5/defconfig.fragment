@@ -5,7 +5,8 @@
 # (kernel-ingenic66 BOARD=creator5). Not yet its own: the root overlay,
 # start scripts and Klipper config are still the AD5X's
 # (board/creator5/README.md); no mainline 7.3 kernel (only the AD5X's
-# device tree exists there). Not for installing on a printer: the
+# device tree exists there). Not for installing on a printer: the build
+# makes no update or install files (board/creator5/post-image.sh), the
 # bring-up runs from a USB stick (docs/creator5/bring-up.md).
 # Build: make -C buildroot/src O=$PWD/buildroot/output-creator5 \
 #   BR2_EXTERNAL=$PWD/buildroot creator5_defconfig all
@@ -21,6 +22,14 @@ BR2_KILN_PRINTER_CREATOR5=y
 BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared $(BR2_EXTERNAL_AD5X_PATH)/patches/creator5"
 
 BR2_TARGET_GENERIC_HOSTNAME="creator5"
+
+# The root images only: no USB test stick, stock kernel or update files
+# until an image can be installed on a Creator 5
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/creator5/post-image.sh"
+
+# ext4 copy of the root (the AD5X's goes on its USB test stick)
+BR2_TARGET_ROOTFS_EXT2=y
+BR2_TARGET_ROOTFS_EXT2_LABEL="CREATOR5ROOT"
 
 # No mainline 7.3 kernel: only the AD5X's device tree exists there
 # BR2_PACKAGE_AD5X_KERNEL_MAINLINE is not set

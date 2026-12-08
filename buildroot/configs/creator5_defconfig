@@ -5,7 +5,8 @@
 # (kernel-ingenic66 BOARD=creator5). Not yet its own: the root overlay,
 # start scripts and Klipper config are still the AD5X's
 # (board/creator5/README.md); no mainline 7.3 kernel (only the AD5X's
-# device tree exists there). Not for installing on a printer: the
+# device tree exists there). Not for installing on a printer: the build
+# makes no update or install files (board/creator5/post-image.sh), the
 # bring-up runs from a USB stick (docs/creator5/bring-up.md).
 # Build: make -C buildroot/src O=$PWD/buildroot/output-creator5 \
 #   BR2_EXTERNAL=$PWD/buildroot creator5_defconfig all
@@ -57,7 +58,9 @@ BR2_TARGET_TZ_INFO=y
 BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/users.table"
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/rootfs-overlay"
 BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-build.sh"
-BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-image.sh"
+# The root images only: no USB test stick, stock kernel or update files
+# until an image can be installed on a Creator 5
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/creator5/post-image.sh"
 
 # No kernel or bootloader built yet: the stock ones are used
 # (post-image.sh copies the stock kernel from the local firmware download).
@@ -145,10 +148,10 @@ BR2_PACKAGE_KILN_AGENT=y
 BR2_TARGET_ROOTFS_SQUASHFS=y
 BR2_TARGET_ROOTFS_SQUASHFS4_LZO=y
 BR2_TARGET_ROOTFS_TAR=y
-# ext4 copy for the USB test stick (usb-test.img, see post-image.sh)
+# ext4 copy of the root (the AD5X's goes on its USB test stick)
 BR2_TARGET_ROOTFS_EXT2=y
 BR2_TARGET_ROOTFS_EXT2_4=y
-BR2_TARGET_ROOTFS_EXT2_LABEL="AD5XROOT"
+BR2_TARGET_ROOTFS_EXT2_LABEL="CREATOR5ROOT"
 BR2_TARGET_ROOTFS_EXT2_SIZE="768M"
 BR2_PACKAGE_HOST_GENIMAGE=y
 BR2_PACKAGE_HOST_DOSFSTOOLS=y

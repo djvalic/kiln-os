@@ -6,6 +6,7 @@ and Creator 5 Pro. What is the Creator 5's own so far:
 | Part | Where |
 |---|---|
 | Defconfig | `defconfig.fragment`: only what differs from `ad5x_defconfig`. `tools/make_defconfig.py` writes `configs/creator5_defconfig` from the two (see below) |
+| Images | `post-image.sh`: the root images only (`rootfs.squashfs`, `.ext4`, `.tar`), no update, install or USB test stick files |
 | Printer choice | `BR2_KILN_PRINTER_CREATOR5`: HelixScreen with `HELIX_KILN_CREATOR5`, the Creator 5's pictures |
 | Patches | `patches/shared`, then `patches/creator5` (empty: the port starts from the shared patches) |
 | 6.6 kernel | `kernel-ingenic66` `BOARD=creator5`: `creator5.dts`, `creator5.config`, the 480x800 KX070 panel |
@@ -38,8 +39,17 @@ tools/make_defconfig.py            # writes configs/creator5_defconfig
 tools/make_defconfig.py --check    # exit 1 when it is stale
 ```
 
-Buildroot needs the file itself in `configs/` for
+`post-image.sh` runs the check, so a Creator 5 build from a stale
+defconfig fails. Buildroot needs the file itself in `configs/` for
 `make creator5_defconfig`; merging at build time (`merge_config.sh` after
 `make ad5x_defconfig`) would work too, but every build command, the
 builder and the docs would need the extra step.
 
+## Images
+
+`post-image.sh` replaces the AD5X's (`board/ad5x/post-image.sh`, which the
+AD5X build keeps, unchanged). Until an image can be installed on a
+Creator 5 it makes no file a printer takes: no `usb-test.img` (the AD5X's
+stock firmware runs its `flashforge_init.sh`), no stock kernel (the
+AD5X's). The bring-up uses `rootfs.squashfs` from a USB stick
+(`docs/creator5/bring-up.md`).

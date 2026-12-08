@@ -9,7 +9,8 @@ does differently; its header names the defconfig it starts from
 the base with the fragment on top, so `make PRINTER_defconfig` works as for
 any defconfig and the two can't drift apart. Without PRINTER, every board
 that has a fragment. --check writes nothing and exits 1 when a committed
-defconfig differs from what it would write (for a test run).
+defconfig differs from what it would write (board/creator5/post-image.sh
+runs it, and a test run should).
 
 The fragment, line by line:
   - the first comment block (up to the first blank line) is the new file's
