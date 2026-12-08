@@ -4,6 +4,10 @@
 #   kernel-ingenic66/build.sh   defconfig + fragment, zImage + modules, uImage
 #   JOBS=8 kernel-ingenic66/build.sh     parallelism (default: nproc)
 #   NO_CONFIG=1 kernel-ingenic66/build.sh  keep the existing out-ad5x/.config
+#   BOARD=creator5pro kernel-ingenic66/build.sh   the Creator 5 Pro (bring-up):
+#                             creator5pro.dts, ad5x.config + creator5pro.config,
+#                             out-creator5pro/xImage-creator5pro-6.6;
+#                             INITRAMFS=FILE sets CONFIG_INITRAMFS_SOURCE
 #   SDK_NO_RESET=1 kernel-ingenic66/build.sh  don't check the SDK commit or
 #                             restore its files (an SDK you change by hand)
 #
@@ -22,10 +26,16 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=${REPO:-$(cd "$HERE/.." && pwd)}
 SDK=${SDK:-$HOME/workspace/ingenic-sdk-6.6}
 KSRC=${KSRC:-$SDK/kernel/kernel-6.6}
-OUT=${OUT:-$SDK/out-ad5x}
+BOARD=${BOARD:-ad5x}
+case $BOARD in
+ad5x)		FRAGMENTS=("$HERE/ad5x.config"); TAG=ad5x ;;
+creator5pro)	FRAGMENTS=("$HERE/ad5x.config" "$HERE/creator5pro.config"); TAG=c5p ;;
+*)		echo "unknown BOARD=$BOARD (ad5x, creator5pro)"; exit 1 ;;
+esac
+OUT=${OUT:-$SDK/out-$BOARD}
 TOOLBIN=${TOOLBIN:-$REPO/buildroot/output/host/bin}
 JOBS=${JOBS:-$(nproc)}
-IMAGE=$OUT/xImage-ad5x-6.6
+IMAGE=$OUT/xImage-$BOARD-6.6
 MAX_SIZE=$((8 * 1024 * 1024))	# SPL limit for a kernel slot
 
 export PATH=$TOOLBIN:$PATH
@@ -57,9 +67,10 @@ else
 	echo "WARNING: $KSRC is not a git checkout: not checked against $SDK_PIN"
 fi
 
-log "sync AD5X files into $KSRC"
+log "sync board files into $KSRC"
 install -m 0644 "$HERE/ad5x.dts" "$HERE/ad5x-display.dtsi" \
 	"$KSRC/module_drivers/dts/x2600/"
+[ "$BOARD" = ad5x ] || install -m 0644 "$HERE/$BOARD.dts" "$KSRC/module_drivers/dts/x2600/"
 install -m 0644 "$HERE/panel-kx070.c" \
 	"$KSRC/module_drivers/drivers/video/fbdev/ingenic/displays/"
 # patches/shared (every printer), then patches/<board> (BOARD, default ad5x)
@@ -116,12 +127,15 @@ install -m 0644 "$REGDB_DIR/regulatory.db" "$REGDB_DIR/regulatory.db.p7s" "$FW/"
 
 mkdir -p "$OUT"
 if [ -z "${NO_CONFIG:-}" ]; then
-	log "config: x2600_halley7_linux_defconfig + ad5x.config"
+	log "config: x2600_halley7_linux_defconfig + ${FRAGMENTS[*]##*/}"
 	"${MAKE[@]}" x2600_halley7_linux_defconfig
 	# merge_config.sh -m: merge only; then olddefconfig resolves deps
 	(cd "$OUT" && "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$OUT" \
-		"$OUT/.config" "$HERE/ad5x.config" ${DIAG:+"$HERE/diag/diag.config"})
+		"$OUT/.config" "${FRAGMENTS[@]}" ${DIAG:+"$HERE/diag/diag.config"})
 	"$KSRC/scripts/config" --file "$OUT/.config" --set-str EXTRA_FIRMWARE_DIR "$FW"
+	if [ -n "${INITRAMFS:-}" ]; then
+		"$KSRC/scripts/config" --file "$OUT/.config" --set-str INITRAMFS_SOURCE "$INITRAMFS"
+	fi
 	"${MAKE[@]}" olddefconfig
 	# Report fragment options that did not survive (missing/unmet deps)
 	log "fragment check"
@@ -139,23 +153,27 @@ if [ -z "${NO_CONFIG:-}" ]; then
 			echo "  $sym: wanted $want, got $have"
 			missing=1
 		fi
-	done <"$HERE/ad5x.config"
+	done < <(cat "${FRAGMENTS[@]}" | awk '
+		/^CONFIG_[A-Za-z0-9_]+=/ { k = $0; sub(/=.*/, "", k) }
+		/^# CONFIG_[A-Za-z0-9_]+ is not set/ { k = $2 }
+		k != "" { last[k] = $0; if (!(k in seen)) { seen[k] = 1; order[++n] = k } k = "" }
+		END { for (i = 1; i <= n; i++) print last[order[i]] }')
 	[ $missing = 0 ] && echo "  all fragment options applied"
 fi
 
 log "build zImage + modules (-j$JOBS)"
-"${MAKE[@]}" -j"$JOBS" zImage modules 2>&1 | tee "$OUT/build-ad5x.log"
+"${MAKE[@]}" -j"$JOBS" zImage modules 2>&1 | tee "$OUT/build-$BOARD.log"
 rc=${PIPESTATUS[0]}
-[ "$rc" = 0 ] || { echo "build failed ($rc), see $OUT/build-ad5x.log"; exit "$rc"; }
+[ "$rc" = 0 ] || { echo "build failed ($rc), see $OUT/build-$BOARD.log"; exit "$rc"; }
 
-log "DTC warnings for ad5x"
-grep -E "ad5x.*[Ww]arning" "$OUT/build-ad5x.log" || echo "  none"
+log "DTC warnings for $BOARD"
+grep -E "$BOARD.*[Ww]arning" "$OUT/build-$BOARD.log" || echo "  none"
 
 # The release string is what S00 records and compares (failed/last-ok), so a
 # quick and a full build must agree on it. It comes from the SDK tree's
 # localversion-rt plus CONFIG_LOCALVERSION; pin it here so a changed SDK checkout
 # fails the build instead of silently changing the string.
-EXPECT_RELEASE=${EXPECT_RELEASE:-6.6.18-rt23-ad5x}
+EXPECT_RELEASE=${EXPECT_RELEASE:-6.6.18-rt23-$TAG}
 got_release=$(cat "$OUT/include/config/kernel.release")
 if [ "$got_release" != "$EXPECT_RELEASE" ]; then
 	echo "ERROR: kernel release is '$got_release', expected '$EXPECT_RELEASE'"
@@ -167,7 +185,7 @@ echo "kernel release: $got_release"
 ZIMAGE=$OUT/arch/mips/boot/compressed/zImage
 log "uImage"
 python3 "$REPO/kernel-mainline/tools/mkuimage.py" --load 0x80f00000 --entry 0x80f00000 \
-	--name "Linux-6.6-ad5x" "$ZIMAGE" "$IMAGE"
+	--name "Linux-6.6-$BOARD" "$ZIMAGE" "$IMAGE"
 
 size=$(stat -c %s "$IMAGE")
 printf '%s: %d bytes (%.2f MiB), limit %d\n' "$IMAGE" "$size" \
