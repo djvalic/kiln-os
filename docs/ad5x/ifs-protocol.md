@@ -7,7 +7,7 @@ Clean-room note: this file describes behavior only. Decompiled output stays in s
 
 ## Transport
 
-- Host side (used by Kiln OS): `/dev/ttyS4` on the printer, **RS-485 half-duplex**. The host drives the transceiver's driver enable on PC3 while it sends (`kernel-ingenic66/ad5x.dts`, `patches/0002-*`); without it the IFS gets nothing and does not answer.
+- Host side (used by Kiln OS): `/dev/ttyS4` on the printer, **RS-485 half-duplex**. The host drives the transceiver's driver enable on PC3 while it sends (`kernel-ingenic66/ad5x.dts`, `kernel-ingenic66/patches/shared/0002-*`); without it the IFS gets nothing and does not answer.
 - **115200 baud, 8N1, no flow control** (used by Kiln OS). On the IFS MCU this is USART1 (TX PA9, RX PA10), from the `USART_Init` call (BaudRate 0x1C200, word length/stop/parity 0, mode TX|RX). PA11 is driven high at the same time, probably the IFS side's RS-485 driver enable (unconfirmed).
 - Receive uses DMA plus the idle-line interrupt into a 200-byte buffer, so **a command is one burst of bytes followed by a pause**. The firmware needs no line terminator; Kiln OS sends `\r\n` after each command.
 - The other two USARTs run at **9600** (USART2 and the port at 0x40015400). They are almost certainly the single-wire UARTs to the two TMC drivers, not the host link (unconfirmed).

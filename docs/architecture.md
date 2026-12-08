@@ -108,7 +108,7 @@ the files it reads and writes: [boot-order.md](boot-order.md).
 
 | Service | What it does | Code in the repo | Start script |
 |---|---|---|---|
-| Klipper host | Motion, heaters, macros, the IFS driver, Kiln's extras | upstream Klipper pinned in `buildroot/package/klipper/klipper.mk`, host patches `buildroot/package/klipper/0*.patch`, Kiln's extras `klipper/extras/`, config `klipper/*.cfg`, `klipper/macros/`, plugins `klipper/plugins/` | `S61klipper` |
+| Klipper host | Motion, heaters, macros, the IFS driver, Kiln's extras | upstream Klipper pinned in `buildroot/package/klipper/klipper.mk`, host patches `buildroot/patches/shared/klipper/`, Kiln's extras `klipper/extras/`, config `klipper/*.cfg`, `klipper/macros/`, plugins `klipper/plugins/` | `S61klipper` |
 | Moonraker | API on port 7125 for Fluidd, HelixScreen and slicers; update manager | upstream pinned in `buildroot/package/moonraker/` (with patches), Kiln components `moonraker/components/` (`kiln_os.py`: updates, kernel, recovery; `kiln_lanes.py`: IFS slots), default config `moonraker/*.conf` | `S62moonraker` |
 | nginx + Fluidd | Web UI on port 80; proxies Moonraker, cameras, the screen stream | `buildroot/board/ad5x/rootfs-overlay/etc/nginx/`, `buildroot/package/fluidd/` | `S61ad5x-web`, `S63nginx` |
 | HelixScreen | Touch UI on the panel (fbdev; DRM opt-in on 7.3), talks to Moonraker's websocket | upstream pinned in `buildroot/package/helixscreen/helixscreen.mk`, Kiln patches `buildroot/patches/shared/helixscreen/`, `buildroot/patches/ad5x/helixscreen/` | `S70helixscreen` |
