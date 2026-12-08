@@ -79,7 +79,8 @@ sh /media/kiln-c5/chainload-c5.sh go
 scripts that write the eMMC or drive the AD5X's MCU pins (boot slot and flag, recovery
 installers, update agent, MCU start and flashing), `noload` on every read-only mount of stock's
 `usershare`, stock's Wi-Fi networks (all enabled) into `/data/ad5x/wpa_supplicant.conf`, the
-watchdog petted. Then Kiln's own init. Klipper stays off, as Kiln does until
+watchdog fed until Kiln's own `S05ad5x-watchdog` takes over (Kiln OS 1.x). Then Kiln's own
+init. Use a root image of Kiln OS `main` built from a clean output directory. Klipper stays off, as Kiln does until
 `/data/ad5x/klipper.enable` exists.
 
 ## Log
@@ -118,3 +119,11 @@ first (the first 218 MiB, GPT to `ota`, identical to the printer).
   carry the AD5X's `display.rotate` 0): upright with `display.rotate` 90 (LVGL counts the other
   way from fbcon: 270 was upside down), checked through a camera on the screen. Touch with the
   rotation not checked yet.
+- Run 8: **Kiln OS `main` (v1.2.1, 6616d04)**, a clean Buildroot build (an incremental build over
+  the older tree kept the old branch's start-up scripts: Kiln's own packages build in place and
+  their stamps stood). Up 47 s after the jump, nothing of the eMMC mounted; `kiln-pre-init.sh`
+  also stubs `S99ad5x-stock-copy` (it writes to `usershare`) and gives every start-up script's
+  read-only ext4 mount `noload` (`main` mounts `usershare` from five). Kiln's own
+  `S05ad5x-watchdog` feeds the watchdog (120 s), NetworkManager runs the Wi-Fi from stock's
+  networks, HelixScreen shows `main`'s setup wizard upright (`display.rotate` 90 kept in the data
+  image). Klipper off.
