@@ -15,8 +15,9 @@ folder, and Buildroot applies each folder's `<package>/` patches in name order.
 The other series use the same folders: `kernel-ingenic66/patches/`,
 `kernel-mainline/patches/` (their build scripts take `BOARD=`, default
 `ad5x`) and `klipper/mcu-patches/` (`tools/build_mcu.sh` applies `shared/`
-and `ad5x/` together in number order, so the firmware version is the one
-the flat folder gave). U-Boot isn't split yet (below).
+and the printer's folder together in number order, so the AD5X's firmware
+version is the one the flat folder gave; `--printer creator5` builds the
+Creator 5's boards). U-Boot isn't split yet (below).
 
 ## Rules
 

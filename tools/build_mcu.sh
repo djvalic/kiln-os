@@ -1,18 +1,34 @@
 #!/bin/bash
-# Build Klipper MCU firmware for the AD5X mainboard and eboard (Nations N32G455).
+# Build Klipper MCU firmware for the boards around the SoC (Nations N32G455).
 #
-# usage: tools/build_mcu.sh [mainline|xblax] [klipper checkout]
+# usage: tools/build_mcu.sh [--printer ad5x|creator5] [mainline|xblax] [klipper checkout]
+#   --printer ad5x (default): the AD5X's mainboard, eboard and IFS
+#   --printer creator5: the Creator 5's heater board and toolhead (eboard),
+#                       mainline only (docs/creator5/board-firmware.md)
 #   mainline (default): upstream Klipper plus klipper/mcu-patches (eboard
 #                       restart and bootloader request, from xblax/klipper),
-#                       klipper/mcu-configs/ad5x-<board>.mainline.config
+#                       klipper/mcu-configs/<printer>-<board>.mainline.config
 #   xblax:              xblax/klipper (AD5M mod fork), klipper/mcu-configs/ad5x-<board>.config
 #   The checkout defaults to firmware/builds/klipper-<source>.
-# Output: firmware/builds/<version>/{mainboard.bin,eboard.hex,*.dict}
+# Output: firmware/builds/<version>/{mainboard.bin,eboard.hex,*.dict} (AD5X),
+#         firmware/builds/creator5/<version>/{heaterboard.hex,eboard.hex,*.dict}
 # Needs arm-none-eabi-gcc and arm-none-eabi-newlib.
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+PRINTER=ad5x
+if [ "${1:-}" = --printer ]; then
+    PRINTER=${2:?--printer needs a name}
+    shift 2
+fi
+case "$PRINTER" in
+    ad5x|creator5) ;;
+    *) echo "unknown printer: $PRINTER" >&2; exit 1 ;;
+esac
 SOURCE=${1:-mainline}
+if [ "$PRINTER" != ad5x ] && [ "$SOURCE" != mainline ]; then
+    echo "$PRINTER: mainline only" >&2; exit 1
+fi
 case "$SOURCE" in
     mainline)
         KLIPPER_URL=https://github.com/Klipper3d/klipper
@@ -32,12 +48,14 @@ fi
 git -C "$KLIPPER" checkout -q --detach "$KLIPPER_REV"
 if [ "$SOURCE" = mainline ]; then
     # Applied as commits with fixed author/committer data, so the version
-    # string (and the build) is the same on every machine. shared/ and ad5x/
-    # are applied together in patch-number order (not folder by folder), so
-    # the commit chain, and with it the version, is the one the flat folder
-    # gave.
+    # string (and the build) is the same on every machine. shared/ and the
+    # printer's folder are applied together in patch-number order (not
+    # folder by folder), so the AD5X's commit chain, and with it the
+    # version, is the one the flat folder gave. A printer folder with no
+    # patches yet (creator5/) adds nothing.
     mapfile -t PATCHES < <(
-        for p in "$REPO"/klipper/mcu-patches/{shared,ad5x}/*.patch; do
+        shopt -s nullglob
+        for p in "$REPO"/klipper/mcu-patches/{shared,"$PRINTER"}/*.patch; do
             printf '%s\t%s\n' "${p##*/}" "$p"
         done | LC_ALL=C sort | cut -f2-)
     for p in "${PATCHES[@]}"; do
@@ -50,11 +68,16 @@ fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 VERSION=""
-BOARDS="mainboard eboard"
-# The IFS (filament unit) firmware is built for the mainline source only.
-[ "$SOURCE" = mainline ] && BOARDS="$BOARDS ifs"
+if [ "$PRINTER" = creator5 ]; then
+    # The level board (N32G430) has no mainline target yet.
+    BOARDS="heaterboard eboard"
+else
+    BOARDS="mainboard eboard"
+    # The IFS (filament unit) firmware is built for the mainline source only.
+    [ "$SOURCE" = mainline ] && BOARDS="$BOARDS ifs"
+fi
 for board in $BOARDS; do
-    cp "$REPO/klipper/mcu-configs/ad5x-$board$SUFFIX.config" "$WORK/$board.config"
+    cp "$REPO/klipper/mcu-configs/$PRINTER-$board$SUFFIX.config" "$WORK/$board.config"
     make -s -C "$KLIPPER" KCONFIG_CONFIG="$WORK/$board.config" OUT="$WORK/out-$board/" olddefconfig
     make -s -C "$KLIPPER" -j"${KILN_JOBS:-$(nproc)}" KCONFIG_CONFIG="$WORK/$board.config" OUT="$WORK/out-$board/"
     # IAPCommand wants Intel hex. Make it ourselves (mainline writes only
@@ -67,6 +90,57 @@ for board in $BOARDS; do
     VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' \
         "$WORK/out-$board/klipper.dict")
 done
+
+if [ "$PRINTER" = creator5 ]; then
+    # Both boards' Flashforge boot stage takes an application at 0x08010000
+    # in 1 KiB blocks placed one after the other (the hex carries no
+    # addresses it uses), and stock's images start with the stack at
+    # 0x20020000. Refuse an image that differs from stock in any of these:
+    # what the boot stage checks before it starts an application is not
+    # known (the AD5X's IFS boot loader refused a stack it didn't expect).
+    for board in $BOARDS; do
+        python3 - "$WORK/out-$board/klipper.hex" "$board" <<'PY'
+import sys
+path, board = sys.argv[1:]
+data, base, start = {}, 0, None
+for line in open(path):
+    rec = bytes.fromhex(line.strip()[1:])
+    n, addr, kind, body = rec[0], int.from_bytes(rec[1:3], "big"), rec[3], rec[4:4 + rec[0]]
+    if kind == 0:
+        for i, b in enumerate(body):
+            data[base + addr + i] = b
+    elif kind == 4:
+        base = int.from_bytes(body, "big") << 16
+    elif kind == 5:
+        start = int.from_bytes(body, "big")
+lo, hi = min(data), max(data) + 1
+def word(a):
+    return int.from_bytes(bytes(data[a + i] for i in range(4)), "little")
+problems = []
+if lo != 0x08010000:
+    problems.append(f"image starts at {lo:#x}, not 0x8010000")
+if len(data) != hi - lo:
+    problems.append(f"{hi - lo - len(data)} byte(s) of gaps")
+elif word(lo) != 0x20020000:
+    problems.append(f"stack pointer {word(lo):#x}, stock's is 0x20020000")
+elif not (lo < (word(lo + 4) & ~1) < hi and word(lo + 4) & 1):
+    problems.append(f"reset vector {word(lo + 4):#x} outside the image")
+elif start != word(lo + 4):
+    problems.append("start record is not the reset vector")
+if problems:
+    sys.exit(f"{board}: " + "; ".join(problems) + "; not writing it")
+PY
+    done
+    DEST="$REPO/firmware/builds/creator5/$VERSION"
+    mkdir -p "$DEST"
+    for board in $BOARDS; do
+        cp "$WORK/out-$board/klipper.hex"  "$DEST/$board.hex"
+        cp "$WORK/out-$board/klipper.dict" "$DEST/$board.dict"
+    done
+    (cd "$DEST" && sha256sum heaterboard.hex eboard.hex > SHA256SUMS)
+    echo "Built $VERSION in $DEST"
+    exit 0
+fi
 
 DEST="$REPO/firmware/builds/$VERSION"
 mkdir -p "$DEST"
