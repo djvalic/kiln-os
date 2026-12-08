@@ -337,6 +337,35 @@ probing: the calibrated time (the default) is the better choice.
 Before it probes, the nozzle settles at `standby_temp` (140), as for the
 mesh: after a first-colour change it is still cooling from `brush_temp`.
 
+## Pieces for a start or end of your own (plugin API 1.19)
+
+For a print start or end you write yourself (the Kiln Sequences plugin's
+blocks, a `PRINT_START` or `PRINT_END` in `local.cfg`); the macros and
+their checks are in `docs/plugin-api.md`.
+
+- **Bed-edge scrub** (stock's checkZ, step 5 of the factory start, on its
+  own): `KILN_EDGE_PROBE` tares and probes the front edge (X60 Y-3), then
+  `KILN_EDGE_SCRUB` drags the nozzle along it just above that height with
+  the part fan on, cools it to 140 and waits at Z5. Run the probe right
+  before the scrub in the same print: the scrub stops the start with a
+  message otherwise (no edge probe in this print, or a centre probe or
+  mesh in between, which would give it the wrong height). With the
+  nozzle-hit guard armed, it is off during the scrub and armed again
+  after. Heat to the print temperature afterwards. The factory start's
+  `_CHECK_Z` runs the same moves as before.
+- **Power off when cool**: `KILN_POWER_OFF_WHEN_COOL [TEMP=50]
+  [TIMEOUT=3600]` after `PRINT_END` (the slicer's end G-code, or the end
+  sequence). Once the print has completed and the nozzle heater is off and
+  below `TEMP`, Moonraker shuts the system down. Never while paused; a
+  cancel (`CANCEL_PRINT` cancels it at once), an error or a new print forgets it (a Moonraker job queue that
+  starts the next print counts as a new print); `CANCEL=1` forgets it by
+  hand. `TEMP` can't be below the hotend fan's switch-on temperature
+  (50 °C), so the fan keeps cooling the hotend until then. Not cool within
+  `TIMEOUT` seconds of the end: the printer stays on, with a console
+  error. Without the power-relay plugin (a mains relay that opens after
+  Kiln OS powers off) only the system halts: the power supply and its
+  fans stay on until the switch.
+
 ## Not in the macro
 
 - Stock reads the temperatures from the print file's own `M104`/`M109`
@@ -386,6 +415,16 @@ every path, and one "Z offset for this print:" line after it (class
 `save_variables` does; the
 drift left out of a saved Z offset and cleared by
 `_ZOFFSET_CAL_PREPARE` and the next start. Not run on the printer yet.
+
+Plugin API 1.19 (`tools/test_print_blocks.py`): `_CHECK_Z`'s lines
+compared with v1.2.2-rc1's on the stock and both mesh paths (the same,
+plus the scrub's macro call and the probe mark's reset);
+`KILN_EDGE_SCRUB`'s refusals (not printing, paused, no edge probe, an
+earlier print's mark, the last probe elsewhere), its height from the
+probe and the guard off around it; `KILN_POWER_OFF_WHEN_COOL` through a
+completed, paused, cancelled, errored, cleared and replaced print, a hot
+nozzle, a heater on, Klipper busy, the timeout and the bad values. Not run
+on the printer yet.
 
 Issue #73 (one mesh and one prime line per print): `tools/test_print_start.py`
 runs `PRINT_START`, zmod-compat's `START_PRINT` and the slicer's

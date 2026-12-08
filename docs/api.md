@@ -1306,6 +1306,7 @@ The IFS (4-slot filament unit). Absent when a plugin drives the IFS
 | `refill_match` | string | `exact`, `similar`, `any`. Since v0.0.11 |
 | `refill_backups` | object | `"1"`-`"4"` → list of slots that would take over, nearest colour first. Since v0.0.11 |
 | `refill_notice` | string | A print loaded a slot with no backup; "" otherwise. Since v0.0.11 |
+| `refill_pending` | object or null | An armed auto-refill: `slot` (ran out at the IFS) and `backup` (takes over when the filament end reaches the toolhead sensor); null none. Since v1.2.2 |
 | `map_mode` | string | `fixed` (T0-T3 → slots 1-4) or `loaded` (tools use the slots with filament). Since v0.0.23 |
 | `tool_map` | object | `"0"`-`"3"` → slot for each slicer tool |
 | `find_result` | string | The last `IFS_FIND_HEAD_SLOT`: `found`, `pick` (the extruder alone clears the sensor: name the slot), `tube` (a strand stayed in the tube above the sensor: `tube_blocked`), `none` (no slot cleared the sensor), `error`; "" none yet, or refused before anything moved. Each find starts it again. Since v1.0.0 |
@@ -1444,6 +1445,7 @@ are not API and may change in any release. Commands from plugins
 | `IFS_MAP_TOOL` | `TOOL=` `SLOT=` or `RESET=1` | Tool map for this print | v0.0.1 |
 | `IFS_MAP_MODE` | `[MODE=fixed\|loaded]` `[ZMOD=1]` | Tool map mode | v0.0.23 |
 | `IFS_AUTO_REFILL` | `[ENABLE=0\|1] [MATCH=exact\|similar\|any]` | Auto-refill | v0.0.5 |
+| `IFS_RUNOUT` | | The toolhead sensor's runout (its `runout_gcode`, after the pause): an armed auto-refill loads the backup slot and resumes; nothing armed: the print stays paused | v1.2.2 |
 | `IFS_LED` | `[ENABLE=0\|1] [SLEEP=0\|1]` | The IFS's status light on Klipper firmware: `ENABLE` (kept), `SLEEP` (the screen sleeps: off while idle and no print runs; not kept); shows both without parameters (`docs/mcu-flashing.md`, "Status light") | v1.0.2 |
 | `IFS_RESET_DRIVER` | | Recover after a fault | v0.0.1 |
 | `IFS_TUNE`, `IFS_TUNE_SPEED`, `IFS_TUNE_LOAD`, `IFS_TUNE_UNLOAD`, `IFS_TUNE_RESET` | `[CHANNEL=]` ... | Swap tuning | v0.0.1 |

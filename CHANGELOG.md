@@ -11,6 +11,99 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.2.2-rc2 (2026-12-07)
+
+- **Switch the printer off once a print is done and the nozzle has
+  cooled.** Put `KILN_POWER_OFF_WHEN_COOL` in your slicer's end G-code
+  after `PRINT_END` (or type it during a print): when the print has
+  completed and the nozzle is below 50 °C, the printer shuts down. It
+  never does while the print is paused, and cancelling the print or
+  starting a new one forgets it; `KILN_POWER_OFF_WHEN_COOL CANCEL=1` keeps the printer on.
+  `TEMP=` sets another temperature (50-100 °C) and `TIMEOUT=` how long it
+  waits for the nozzle (one hour by default) before giving up. Without the
+  power-relay plugin this only shuts Kiln OS down: the power supply stays
+  on until you switch it off.
+- **The bed-edge scrub as its own step** (for print starts of your own,
+  such as the Kiln Sequences plugin's). `KILN_EDGE_PROBE` probes the
+  bed's front edge and `KILN_EDGE_SCRUB` then wipes the nozzle along it
+  and lets it cool to 140 °C, as the stock print start does. The scrub
+  stops the start with a message if the edge wasn't probed first in the
+  same print, and pauses the nozzle-hit guard while it rubs the bed. The
+  factory print start does the same moves as before.
+- **More wiping after a colour change, per filament** (Discord idea #12).
+  The wipe on the purge box edge after each colour change can be longer
+  for oozy filaments, for example four strokes for PETG instead of two,
+  and can end with the nozzle brush: in local.cfg,
+  `[gcode_macro _KILN_IFS_SWAP_WIPE]` with
+  `variable_material_swap_wipes: {'PETG': 4}` and
+  `variable_material_swap_brush: {'PETG': 1}`. Nothing changes unless you
+  set them.
+- **Nozzle-hit guard: a limit for one print.** `NOZZLE_GUARD
+  PRINT_THRESHOLD=800` during a print (for example in the slicer's start
+  G-code after `PRINT_START`) uses 800 g for that print only; it isn't
+  saved, and the next print uses your saved limit again. `NOZZLE_GUARD`
+  shows both. (nozzle-guard plugin 1.1.0.)
+- **Nozzle-hit guard: armed when it should be.** Turned on during a pause
+  (for example by zMod's `ZCONTROL_ON`), it now starts watching when you
+  resume; before, it stayed off for the rest of the print without a word.
+  It is also on again after resuming a print interrupted by a power cut.
+  `NOZZLE_GUARD ARM=1` with no print running now says "not armed: no
+  print running". The largest push `NOZZLE_GUARD` reports is now always
+  the current print's: it starts at 0 when a print starts, and is no
+  longer cleared by a bed-edge scrub. (nozzle-guard plugin 1.1.0.)
+- **Auto-refill now switches spools when the old one is really used up**
+  (Discord report #13, issue #117). With a backup spool in another slot, the swap
+  started as soon as the IFS saw the slot go empty. By then the end of the
+  old filament was already past the IFS drive, so it couldn't be pulled
+  back: the swap stopped with "filament still in the toolhead" and the
+  print stayed paused, with a long piece of filament left in the tube.
+  Now the printer keeps printing that last piece (the console says which
+  slot takes over), and when its end passes the toolhead sensor the print
+  pauses, the backup slot loads into the empty toolhead, and the print
+  resumes, the way zMod does it. Nothing has to be pulled out by hand.
+  Without a backup spool the print pauses at the toolhead sensor, as
+  before.
+- **A colour change right after a spool ran out no longer stops the
+  print** (Discord report #13, issue #117). When a slot ran empty at the
+  IFS and the print changed to another colour before the end of that
+  filament reached the toolhead, the change tried to pull the old
+  filament back, which the IFS no longer holds, and failed with "filament
+  still in the toolhead". Now the rest of the old filament is pushed out
+  at the purge box, with the usual wipes, until the toolhead sensor is
+  clear, and then the new colour loads. This works with or without
+  auto-refill; with it, that colour's tools also move to the backup
+  slot. If more comes out than the tube can hold, the change stops with a
+  message saying so.
+- **A paused print no longer oozes onto the part** (Discord report #9).
+  Pause now pulls the filament back a little, lowers the bed 5 mm and
+  parks the head over the purge box, so whatever drips falls into the
+  box. Resume heats the nozzle back up if it cooled, pushes a little
+  filament out at the box, brushes the nozzle (as many passes as the
+  brush is set to for that filament, e.g. two for PETG with
+  `variable_material_passes: {'PETG': 2}` on `_NOZZLE_BRUSH`), then goes
+  back over the print with the bed still lowered and only then lowers it
+  onto the print. This is the same for a pause from the screen, Fluidd
+  or Mainsail, a filament runout, the IFS auto-refill, the nozzle-hit
+  guard, a pause at a layer and zMod's `M600`. The nozzle stays at print
+  temperature by default; to let it cool while you're away, set a
+  standby temperature and wait in local.cfg:
+  `[gcode_macro _KILN_PAUSE_PARK]` with `variable_standby_temp: 180` and
+  `variable_standby_wait: 5` (minutes). `variable_retract`,
+  `variable_lift`, `variable_prime` and `variable_wipe: False` change the
+  rest, and `variable_enable: False` brings back the old pause that
+  stays over the print. Without homing (a pause before the print has
+  homed) the head stays where it is, as before. (zmod-compat 1.5.0.)
+- For plugin and macro authors: plugin API 1.19 (the macros above,
+  `_KILN_START_DONE STEP=probe`, `printer.ad5x_nozzle_guard`
+  `print_threshold`, `IFS_RUNOUT`, `printer.ifs` `refill_pending`, the
+  pause park's settings on `_KILN_PAUSE_PARK`; `PAUSE` now moves the
+  head, see docs/plugin-api.md "Changes").
+- **kiln-host (test feature): all of the above.** With kiln-host switched
+  on, auto-refill, the colour change after a spool ran out, the nozzle-hit
+  guard changes, the new macros and plugin API 1.19 work the same as on
+  Python klippy. kiln-host and kiln-agent from kiln-host fd9aa2ba
+  (bleeding-edge 80dccce9).
+
 ## v1.2.2-rc1 (2026-12-07)
 
 - **The nozzle brush no longer gets slow after some prints** (Discord

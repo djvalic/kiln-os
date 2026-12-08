@@ -6,8 +6,13 @@
 # print pauses (as a filament runout does) and the reason is shown. Armed
 # by PRINT_START once its homing, Z check, mesh and purge are done
 # (NOZZLE_GUARD ARM=1); not watching during homing or probing, an IFS
-# colour change, or a pause. Idea from zMod's NOZZLE_CONTROL; written from
-# its behaviour, no zMod code.
+# colour change, or a pause. Armed while the print is paused (zMod's
+# ZCONTROL_ON in a pause, a pause sent during PRINT_START), it starts
+# watching when the print resumes. NOZZLE_GUARD PRINT_THRESHOLD=<g> (plugin
+# API 1.19) sets a limit for the print running now only, not saved:
+# forgotten when the print ends or the next file is loaded. The largest
+# push is per print: from the file load, kept over ARM=0 and ARM=1. Idea
+# from zMod's NOZZLE_CONTROL; written from its behaviour, no zMod code.
 #
 # Copyright (C) 2026  ad5x-open contributors
 #
@@ -33,9 +38,11 @@ class NozzleGuard:
         self.settle_time = config.getfloat('settle_time', 2., minval=0.)
         self.default_enabled = config.getboolean('enabled', True)
         self.weight = self.pause_resume = self.print_stats = None
-        self.ifs = self.save_vars = None
+        self.ifs = self.save_vars = self.vsd = None
         self.enabled = self.default_enabled
         self.threshold = self.default_threshold
+        # This print's own limit (PRINT_THRESHOLD=), None: the saved one
+        self.print_threshold = None
         self.armed = False
         self.homing = 0
         self.suspended = None
@@ -54,6 +61,10 @@ class NozzleGuard:
             self.printer.register_event_handler(ev, self._homing_begin)
         for ev in ("homing:homing_move_end", "homing:home_rails_end"):
             self.printer.register_event_handler(ev, self._homing_end)
+        # A file loaded for printing: the last print's own limit and its
+        # largest push go
+        self.printer.register_event_handler("virtual_sdcard:reset_file",
+                                            self._new_print)
         self.gcode.register_command("NOZZLE_GUARD", self.cmd_NOZZLE_GUARD,
                                     desc=self.cmd_NOZZLE_GUARD_help)
     def _handle_connect(self):
@@ -65,6 +76,7 @@ class NozzleGuard:
         self.pause_resume = self.printer.lookup_object('pause_resume', None)
         self.print_stats = self.printer.lookup_object('print_stats', None)
         self.ifs = self.printer.lookup_object('ifs', None)
+        self.vsd = self.printer.lookup_object('virtual_sdcard', None)
         self.save_vars = self.printer.lookup_object('save_variables', None)
         if self.save_vars is not None:
             v = self.save_vars.allVariables
@@ -80,16 +92,37 @@ class NozzleGuard:
     def _homing_end(self, *args):
         self.homing = max(0, self.homing - 1)
         self.settle_until = self.reactor.monotonic() + self.settle_time
+    def _forget_print_threshold(self, *args):
+        if self.print_threshold is not None:
+            logging.info("nozzle-guard: this print's limit %.0f g forgotten",
+                         self.print_threshold)
+        self.print_threshold = None
+    def _new_print(self, *args):
+        self._forget_print_threshold()
+        self.print_peak = 0.
+    def _limit(self):
+        if self.print_threshold is not None:
+            return self.print_threshold
+        return self.threshold
     # State
     def _print_state(self):
         if self.print_stats is None:
             return "standby"
         return self.print_stats.get_status(
             self.reactor.monotonic())['state']
-    def _suspend_reason(self, now):
+    def _running(self, state):
+        # Or the SD reader started: print_stats says "printing" once the
+        # reader takes the file's first line, after the command that
+        # started it (the power-loss resume's M24, then NOZZLE_GUARD ARM=1)
+        return state in ("printing", "paused") or (
+            self.vsd is not None and self.vsd.is_active())
+    def _paused(self, state):
+        return state == "paused" or (self.pause_resume is not None
+                                     and self.pause_resume.is_paused)
+    def _suspend_reason(self, now, state):
         if self.homing:
             return "homing"
-        if self.pause_resume is not None and self.pause_resume.is_paused:
+        if self._paused(state):
             return "paused"
         if self.pausing:
             # The trip's PAUSE waits for the G-code lock behind the print's
@@ -101,17 +134,19 @@ class NozzleGuard:
         if now < self.settle_until:
             return "settling"
         return None
-    def _arm(self):
+    def _arm(self, state):
         self.armed = True
         self.pausing = False
         self.count = 0
-        self.print_peak = 0.
-        self.suspended = None
+        # Paused: watching starts once the print resumes (the baseline is
+        # taken again then)
+        self.suspended = "paused" if self._paused(state) else None
         self.settle_until = self.reactor.monotonic() + self.settle_time
         self.weight.monitor_start(self.rate)
         self.weight.monitor_rebase()
-        logging.info("nozzle-guard: armed, limit %.0f g, %d readings",
-                     self.threshold, self.samples)
+        logging.info("nozzle-guard: armed, limit %.0f g, %d readings%s",
+                     self._limit(), self.samples,
+                     ", watching after the resume" if self.suspended else "")
     def _disarm(self, why):
         if self.armed:
             logging.info("nozzle-guard: off (%s), largest push this print "
@@ -126,11 +161,12 @@ class NozzleGuard:
         if not self.armed:
             return
         state = self._print_state()
-        if state not in ("printing", "paused"):
+        if not self._running(state):
             self._disarm("print " + state)
+            self._forget_print_threshold()
             return
         now = self.reactor.monotonic()
-        reason = self._suspend_reason(now)
+        reason = self._suspend_reason(now, state)
         if reason is not None:
             if reason != "settling" and self.suspended != reason:
                 # The bed may have been touched or the plate changed: start
@@ -152,7 +188,7 @@ class NozzleGuard:
             return
         self.history.append((round(now, 2), raw, round(force, 1)))
         self.print_peak = max(self.print_peak, abs(force))
-        if abs(force) < self.threshold:
+        if abs(force) < self._limit():
             self.count = 0
             return
         self.count += 1
@@ -162,21 +198,23 @@ class NozzleGuard:
         self.count = 0
         self.trips += 1
         z = None
+        limit = self._limit()
         try:
             z = self.printer.lookup_object('toolhead').get_position()[2]
         except Exception:
+            # Z is only for the message: the pause matters, not the Z
             pass
         self.last_trip = {'time': now, 'force': round(force, 1),
-                          'threshold': self.threshold,
+                          'threshold': limit,
                           'z': None if z is None else round(z, 2)}
         logging.warning("nozzle-guard: push of %.0f g (limit %.0f g) at Z=%s;"
                         " last readings (time, raw, g): %s", force,
-                        self.threshold, self.last_trip['z'],
+                        limit, self.last_trip['z'],
                         list(self.history))
         self.pausing = True
         msg = ("Nozzle hit detected: the bed felt %.0f g (limit %.0f g)%s. "
                "Print paused: check the print and the nozzle, then resume "
-               "or cancel." % (abs(force), self.threshold,
+               "or cancel." % (abs(force), limit,
                                "" if z is None else " at Z %.2f" % z))
         self.reactor.register_callback(lambda e: self._pause(msg))
     def _pause(self, msg):
@@ -196,6 +234,7 @@ class NozzleGuard:
                 'watching': self.armed and self.suspended is None,
                 'suspended': self.suspended or "",
                 'threshold': self.threshold, 'samples': self.samples,
+                'print_threshold': self.print_threshold,
                 'sensitivity': next((k for k, v in SENSITIVITY.items()
                                      if v == self.threshold), "custom"),
                 'print_peak': round(self.print_peak, 1),
@@ -208,6 +247,7 @@ class NozzleGuard:
             "SAVE_VARIABLE VARIABLE=%s VALUE=%r" % (name, value))
     cmd_NOZZLE_GUARD_help = ("Nozzle-hit guard: ENABLE=0|1, SENSITIVITY="
                              "low|medium|high or THRESHOLD=g (saved), "
+                             "PRINT_THRESHOLD=g (this print, 0 clears), "
                              "ARM=1|0 (PRINT_START), no option: report")
     def cmd_NOZZLE_GUARD(self, gcmd):
         enable = gcmd.get_int('ENABLE', None, minval=0, maxval=1)
@@ -224,22 +264,43 @@ class NozzleGuard:
         if thr is not None:
             self.threshold = thr
             self._save(VAR_THRESHOLD, thr)
+        pthr = gcmd.get_float('PRINT_THRESHOLD', None, minval=0.)
+        if pthr is not None:
+            if not pthr:
+                self.print_threshold = None
+            elif pthr < 20.:
+                raise gcmd.error("NOZZLE_GUARD: PRINT_THRESHOLD is 20 g or "
+                                 "more, or 0 for the saved limit")
+            elif not self._running(self._print_state()):
+                raise gcmd.error("NOZZLE_GUARD: PRINT_THRESHOLD is for the "
+                                 "print running now (none is); THRESHOLD= "
+                                 "saves a limit for every print")
+            else:
+                self.print_threshold = pthr
         arm = gcmd.get_int('ARM', None, minval=0, maxval=1)
         if arm:
-            if self.enabled and self._print_state() == "printing":
-                self._arm()
-            elif not self.enabled:
+            state = self._print_state()
+            if not self.enabled:
                 gcmd.respond_info("Nozzle-hit guard is off "
                                   "(NOZZLE_GUARD ENABLE=1)")
                 return
+            if not self._running(state):
+                gcmd.respond_info("NOZZLE_GUARD: not armed: no print running")
+                return
+            self._arm(state)
         elif arm is not None:
             self._disarm("ARM=0")
         st = self.get_status(self.reactor.monotonic())
+        if st['print_threshold'] is not None:
+            limit = "limit %.0f g for this print (saved %.0f g, %s)" % (
+                st['print_threshold'], st['threshold'], st['sensitivity'])
+        else:
+            limit = "limit %.0f g (%s)" % (st['threshold'],
+                                           st['sensitivity'])
         gcmd.respond_info(
-            "Nozzle-hit guard %s, limit %.0f g (%s), %d readings in a row; "
+            "Nozzle-hit guard %s, %s, %d readings in a row; "
             "%s; largest push this print %.0f g, %d hits" % (
-                "on" if st['enabled'] else "off", st['threshold'],
-                st['sensitivity'], st['samples'],
+                "on" if st['enabled'] else "off", limit, st['samples'],
                 ("watching" if st['watching'] else "armed, not watching: "
                  + st['suspended']) if st['armed'] else "not armed",
                 st['print_peak'], st['trips']))

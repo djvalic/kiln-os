@@ -95,6 +95,10 @@ RECONNECT_INTERVAL = 10.
 MCU_FEED_STEP_TIME = .5
 # Toolhead runout sensor stays off this long after a pre-feed (seconds)
 RUNOUT_SETTLE_TIME = 2.
+# Purge-out of a strand whose slot ran empty at the IFS (_purge_out): how
+# much more than the slot's tube (its tuned load distance, else
+# load_length) the extruder may push out before the swap gives up
+PURGE_OUT_MARGIN = 100.
 # MCU mode: the IFS's status light, two output pins of
 # generic-flashforge-ifs.cfg (a leading "_" keeps them out of Fluidd's and
 # Mainsail's outputs). Green while ready, blinking while an operation runs,
@@ -495,15 +499,28 @@ class IFS:
         self.prime_at_print = config.getboolean('prime_at_print', False)
         # Auto-refill (not stock, off by default; Bambu's AMS "auto refill",
         # zMod's infinite spool): when the slot in use runs empty during a
-        # print, the IFS still holds the old strand's tail, so the print
-        # pauses, swaps to another slot with filament of the same material
-        # and colour (refill_color_tolerance: RGB distance, 0-441) and
-        # resumes. Slot types must be set (IFS_SET_MATERIAL or the screen).
-        # The status poll runs every refill_poll s while printing, so the
-        # tail is caught while the IFS still grips it. IFS_AUTO_REFILL
-        # ENABLE=0|1 switches it (saved: ifs_auto_refill); MATCH= picks how
-        # close the colour must be: exact (the same colour code), similar
-        # (within refill_color_tolerance) or any (the material decides).
+        # print, another slot with filament of the same material and colour
+        # (refill_color_tolerance: RGB distance, 0-441) takes over. Slot
+        # types must be set (IFS_SET_MATERIAL or the screen). zMod's
+        # timing: the status poll (every refill_poll s while printing) sees
+        # the slot's IFS sensor go empty and only arms the refill
+        # (printer.ifs.refill_pending); the print goes on and uses up the
+        # strand still in the tube. By then its tail is past the IFS
+        # feeder, so it can't be pulled back: a swap there cut the strand
+        # and its unload stopped with "filament still in the toolhead"
+        # (Discord report #13). When the tail passes the toolhead sensor,
+        # its runout pauses the print and runs IFS_RUNOUT
+        # ([adc_filament_sensor toolhead] runout_gcode): the toolhead is
+        # empty now, so the swap only loads the new slot (no cut, no
+        # unload), points the tools at it and resumes. Without a backup
+        # nothing is armed and that runout pause is the old pause. A print
+        # tool change away from such a slot before the runout (armed or
+        # not) purges the rest of the strand out at the box first
+        # (_purge_out, issue #117) and then loads with no cut.
+        # IFS_AUTO_REFILL ENABLE=0|1 switches it (saved: ifs_auto_refill);
+        # MATCH= picks how close the colour must be: exact (the same colour
+        # code), similar (within refill_color_tolerance) or any (the
+        # material decides).
         self.auto_refill = config.getboolean('auto_refill', False)
         self.refill_color_tolerance = config.getfloat(
             'refill_color_tolerance', 40., minval=0.)
@@ -511,6 +528,12 @@ class IFS:
             'refill_match', {m: m for m in REFILL_MATCHES}, 'similar')
         self.refill_poll = config.getfloat('refill_poll', 1., above=0.)
         self.refill_busy = False
+        # (old slot, backup slot) between the slot's IFS sensor going empty
+        # and the toolhead runout (IFS_RUNOUT), else None
+        self.refill_pending = None
+        # A tool change (IFS_SWAP, IFS_LOAD, T0-T3) from its start, queued
+        # moves waited for included, to its end: no refill arms meanwhile
+        self.changing = False
         self.refill_note = ""
         self.refill_warned = 0        # slot already reported as unmatched
         # Slots this print loaded without a backup, told once each
@@ -671,8 +694,8 @@ class IFS:
                     "IFS_SET_MATERIAL", "IFS_MATERIALS", "IFS_PREFEED",
                     "IFS_TUNE", "IFS_TUNE_SPEED", "IFS_TUNE_LOAD",
                     "IFS_TUNE_UNLOAD", "IFS_TUNE_RESET", "IFS_SET_FLUSH",
-                    "IFS_AUTO_REFILL", "IFS_MAP_MODE", "IFS_FIND_HEAD_SLOT",
-                    "IFS_LED"):
+                    "IFS_AUTO_REFILL", "IFS_RUNOUT", "IFS_MAP_MODE",
+                    "IFS_FIND_HEAD_SLOT", "IFS_LED"):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=getattr(self, "cmd_%s_help" % cmd))
     # Serial link
@@ -1103,6 +1126,7 @@ class IFS:
                                                             "paused"):
             # A new print (not a resume): its first tool load purges
             self.first_swap_pending = True
+            self.refill_pending = None
             self.refill_noticed = set()
             self.refill_notice = ""
             self.file_filaments_cache = self.file_filaments_warned = None
@@ -1112,6 +1136,7 @@ class IFS:
         self.print_state = state
         if ended:
             self.file_filaments_cache = self.file_filaments_warned = None
+            self._refill_disarm("the print ended")
         if ended and self.tool_map != list(CHANNELS):
             self.tool_map = list(CHANNELS)
             self.gcode.respond_info("IFS: print ended, tool map reset")
@@ -1352,6 +1377,11 @@ class IFS:
             'refill_match': self.refill_match,
             'refill_backups': self._refill_backups(),
             'refill_notice': self.refill_notice,
+            # An armed auto-refill: the slot that ran out at the IFS and
+            # the one that takes over at the toolhead runout; null none
+            'refill_pending': ({'slot': self.refill_pending[0],
+                                'backup': self.refill_pending[1]}
+                               if self.refill_pending else None),
             'tool_map': {str(t): self.tool_map[t] for t in TOOLS},
             # IFS_FIND_HEAD_SLOT (not part of FX's contract): the last
             # outcome (FIND_RESULTS, "" none), its slot, a blocked tube
@@ -2060,6 +2090,11 @@ class IFS:
             self._save_variable('ifs_loaded_source', keep)
         self.channel = chan
         self.channel_source = source
+        if self.refill_pending and chan != self.refill_pending[0]:
+            # The slot that ran out left the nozzle (a swap, unload, load,
+            # IFS_SET_CHANNEL): nothing left to take over from
+            self._refill_disarm("slot %d is no longer loaded"
+                                % (self.refill_pending[0],))
         self._save_variable('ifs_loaded', chan)
         if chan and keep != self.saved_source:
             self.saved_source = keep
@@ -2623,14 +2658,22 @@ class IFS:
                 chan, " (%s)" % (what,) if what else ""))
         self.gcode.respond_info("IFS: " + self.refill_notice)
     def _check_refill(self, eventtime):
-        """From the status poll: the loaded slot ran empty in a print."""
+        """From the status poll: the loaded slot ran empty at the IFS in a
+        print. Only arms the refill (_refill_arm): the strand still in the
+        tube is printed, and IFS_RUNOUT swaps once its end has passed the
+        toolhead sensor."""
         chan = self.channel
         if (not self.auto_refill or not chan or self.refill_busy
-                or self.busy or 'silk_state' not in self.last_status):
+                or self.busy or self.changing
+                or 'silk_state' not in self.last_status):
             return
         present = mask_channels(self.last_status['silk_state'])
         if chan in present:
             self.refill_warned = 0
+            # A spool put back into the slot: it feeds on, nothing to do
+            self._refill_disarm("slot %d has filament again" % (chan,))
+            return
+        if self.refill_pending is not None:
             return
         ps = self.printer.lookup_object('print_stats', None)
         if ps is None or ps.get_status(eventtime).get('state') != "printing":
@@ -2646,20 +2689,39 @@ class IFS:
                     "material and colour: the print pauses when the "
                     "filament end reaches the toolhead" % (chan,))
             return
+        self._refill_arm(chan, new)
+    def _refill_arm(self, old, new):
+        """Slot old ran out at the IFS: new takes over at the toolhead
+        runout (printer.ifs.refill_pending). The print goes on."""
+        self.refill_pending = (old, new)
+        logging.info("ifs: auto-refill armed: slot %d ran out, slot %d "
+                     "takes over at the toolhead runout", old, new)
+        self.gcode.respond_info(
+            "IFS: slot %d ran out: slot %d takes over when the filament end "
+            "reaches the toolhead" % (old, new))
+    def _refill_disarm(self, why):
+        if self.refill_pending is None:
+            return
+        logging.info("ifs: auto-refill %d -> %d no longer armed: %s",
+                     self.refill_pending[0], self.refill_pending[1], why)
+        self.refill_pending = None
+    def _refill_map_tools(self, old, new):
+        """The tools on slot old (the print's tool map) to slot new."""
+        moved = [t for t in TOOLS if self.tool_map[t] == old]
+        for t in moved:
+            self.tool_map[t] = new
+        return moved
+    def _refill_swap(self, old, new):
+        """Swap old -> new in a paused print, point the tools at new and
+        resume. The toolhead is empty (the runout found it so): the swap
+        only loads new, no cut, no unload. A failure leaves the print
+        paused with the reason in printer.ifs.refill."""
         self.refill_busy = True
-        self.reactor.register_callback(
-            lambda e, old=chan, new=new: self._do_refill(e, old, new))
-    def _do_refill(self, eventtime, old, new):
-        """Pause, swap old -> new, point the tools at the new slot, resume
-        (as Klipper's runout handling: pause the file first)."""
         try:
             self.refill_note = "slot %d ran out: refilling from slot %d" % (
                 old, new)
             self.gcode.respond_info("IFS: " + self.refill_note)
-            pause_resume = self.printer.lookup_object('pause_resume', None)
-            if pause_resume is not None:
-                pause_resume.send_pause_command()
-            script = ["PAUSE"]
+            script = []
             # A spool put in during the print wasn't pre-fed (never while
             # printing): pre-feed it now, paused, before loading it
             if self.last_status.get('ffs_channels_insert', 0) \
@@ -2671,7 +2733,7 @@ class IFS:
                     script.append("IFS_MAP_TOOL TOOL=%d SLOT=%d" % (t, new))
             script.append("RESUME")
             try:
-                self.gcode.run_script("\n".join(script))
+                self.gcode.run_script_from_command("\n".join(script))
                 self.refill_note = "slot %d ran out: continued with slot %d" % (
                     old, new)
             except Exception as e:
@@ -2682,6 +2744,50 @@ class IFS:
                                         % (self.refill_note,))
         finally:
             self.refill_busy = False
+    cmd_IFS_RUNOUT_help = ("Toolhead filament runout (runout_gcode of "
+                           "[adc_filament_sensor toolhead], after its pause):"
+                           " an armed auto-refill swaps to its backup slot "
+                           "and resumes; else the print stays paused")
+    def cmd_IFS_RUNOUT(self, gcmd):
+        pending, self.refill_pending = self.refill_pending, None
+        if pending is None:
+            return
+        old, new = pending
+        present = mask_channels(self.last_status.get('silk_state'))
+        why = None
+        if not self.auto_refill:
+            why = "auto-refill is off"
+        elif self.channel != old:
+            why = "slot %d is no longer loaded" % (old,)
+        elif old in present:
+            why = "slot %d has filament again" % (old,)
+        elif self.busy or self.refill_busy:
+            why = "the IFS is busy"
+        if why is None:
+            # The backup chosen at the IFS runout, or the nearest one now
+            # if it was taken out or changed since
+            found = self._refill_candidates(old, present)
+            if new not in found:
+                new = found[0] if found else None
+            if new is None:
+                why = "no other slot has the same filament now"
+        if why is None and self._head_has_filament():
+            # The runout came from this sensor; filament there again is
+            # not what it ran out on: no swap that would have to cut
+            why = "the toolhead sensor sees filament"
+        if why is not None:
+            self.refill_note = ("slot %d ran out: no refill (%s)"
+                                % (old, why))
+            gcmd.respond_info("IFS: %s, the print stays paused"
+                              % (self.refill_note,))
+            return
+        pause_resume = self.printer.lookup_object('pause_resume', None)
+        if pause_resume is not None and not pause_resume.get_status(
+                self.reactor.monotonic()).get('is_paused'):
+            # Typed by hand while printing: pause the file first
+            pause_resume.send_pause_command()
+            self.gcode.run_script_from_command("PAUSE")
+        self._refill_swap(old, new)
     cmd_IFS_AUTO_REFILL_help = ("Auto-refill: a slot that runs out in a print "
                                 "continues from a slot with the same filament:"
                                 " [ENABLE=0|1] [MATCH=exact|similar|any]")
@@ -2698,6 +2804,8 @@ class IFS:
         if enable is not None:
             self.auto_refill = bool(enable)
             self._save_variable('ifs_auto_refill', self.auto_refill)
+            if not self.auto_refill:
+                self._refill_disarm("auto-refill switched off")
         backups = self._refill_backups()
         pairs = ["%s->%s" % (c, ",".join(str(b) for b in backups[c]))
                  for c in sorted(backups) if backups[c]]
@@ -3084,13 +3192,23 @@ class IFS:
         # Stock cuts only when the toolhead sensor shows filament. With
         # no sensor configured, trust the recorded channel.
         head = self._head_has_filament()
+        # The old slot ran empty at the IFS and its strand is still in the
+        # toolhead: the IFS no longer grips its end, so a cut and unload
+        # can't pull it back (Discord report #13, issue #117)
+        purge_out = bool(old) and head is True and self._strand_left_free(old)
         # Priming at the print needs the cut: cut_gcode takes the head back
         # there. Without a cut the head is still lifted: the box then.
-        at_print = at_print and not purge and bool(old) and head is not False
+        at_print = (at_print and not purge and bool(old) and head is not False
+                    and not purge_out)
         compensation = 0.
         if old and head is False:
             logging.info("ifs: toolhead empty, skipping cut of channel %d",
                          old)
+            self._set_channel(0)
+        elif purge_out:
+            # Push the rest out at the purge box instead: then the toolhead
+            # is empty and the new slot loads as after a runout (no cut)
+            self._purge_out(old, new)
             self._set_channel(0)
         elif old:
             # Cut at the toolhead (cut_gcode also moves to the purge
@@ -3158,6 +3276,67 @@ class IFS:
             self._clear_inserted(new)
         self._run_template(self.after_template, OLD=old, NEW=new)
         self.swap_open = None
+    def _strand_left_free(self, old):
+        """A print's swap away from OLD while its slot reads empty at the
+        IFS (the toolhead sensor sees filament: the caller checks): the
+        strand's end is past the IFS feeder. In a print only: there the
+        print uses the strand up to the toolhead runout anyway; outside one
+        the swap does as before."""
+        st = self.last_status
+        return (self._in_print() and 'silk_state' in st
+                and old not in mask_channels(st['silk_state']))
+    def _purge_out(self, old, new):
+        """The rest of OLD's strand out through the nozzle at the purge
+        box, in purge_gcode rounds of flush_length (the box wipe after each),
+        until the toolhead sensor clears. At most the slot's tube (tuned
+        load distance, else load_length) plus PURGE_OUT_MARGIN: past that
+        the strand is not coming out (stuck, or the slot sensor is wrong)
+        and the swap stops. The toolhead runout is off (before_gcode). The
+        new slot then loads into the empty toolhead and pushes what is left
+        below the sensor out with its purge."""
+        toolhead = self.printer.lookup_object('toolhead')
+        what = "purge out channel %d" % (old,)
+        limit = (self.tuned['load_dist'][old - 1] or self.load_length) \
+            + PURGE_OUT_MARGIN
+        chunk = self.flush_length or 90.
+        logging.info("ifs: slot %d ran empty at the IFS with its strand in "
+                     "the toolhead: purging it out at the box (at most %s "
+                     "mm)", old, self._fmt(limit))
+        self.gcode.respond_info(
+            "IFS: slot %d ran out at the IFS: purging the rest of its "
+            "filament at the purge box before loading slot %d" % (old, new))
+        self._track("purging", "unloading", old)
+        self._run_template(self.purge_start_template, OLD=old, NEW=new,
+                           ROUND=1, ROUNDS=2)
+        toolhead.wait_moves()
+        self._ensure_hot()
+        done, rnd = 0., 0
+        while True:
+            self._check_stop(what)
+            if done >= limit - 1e-6:
+                # The old slot stays loaded: no refill left armed on it
+                self._refill_disarm("purge-out of slot %d failed" % (old,))
+                raise IfsError(
+                    "%s: %s mm pushed out at the purge box and the toolhead "
+                    "sensor still sees filament (the tube holds less): the "
+                    "strand is stuck or slot %d is not empty. The swap to "
+                    "slot %d is not done; pull the filament out at the "
+                    "toolhead" % (what, self._fmt(done), old, new),
+                    fault=False)
+            step = min(chunk, limit - done)
+            rnd += 1
+            self._track("purging", "unloading", old)
+            # NEW=old: the wipe follows the old filament; ROUNDS past this
+            # round: no brush (the swap's own purge ends with it)
+            self._run_template(self.purge_template, OLD=old, NEW=old,
+                               ROUND=rnd, ROUNDS=rnd + 1,
+                               FLUSH=round(step, 3),
+                               FLUSH_SPEED=self.flush_speed)
+            done += step
+            if self._head_settled() is False:
+                logging.info("ifs: %s: toolhead clear after %s mm", what,
+                             self._fmt(done))
+                return done
     def _prime(self, old, new, at_print=False, compensation=0.):
         """Second half of a swap without purge (the slicer purges: prime
         tower or its own flush): at the purge box, feed the new strand
@@ -3334,6 +3513,15 @@ class IFS:
         self._wait_ready(self.eject_timeout, "eject channel %d" % (chan,))
         self._release(chan)
     def _tool_change(self, gcmd, new):
+        # busy is set only once _run has waited for the queued moves: a
+        # status poll in that wait armed the refill a tool change away from
+        # the slot had just disarmed (the Rust port of klippy)
+        self.changing = True
+        try:
+            self._tool_change_run(gcmd, new)
+        finally:
+            self.changing = False
+    def _tool_change_run(self, gcmd, new):
         old = self.channel
         self._refuse_blocked(gcmd)
         self._refuse_no_head_mcu(gcmd)
@@ -3353,6 +3541,20 @@ class IFS:
                 mask_channels(self.last_status['silk_state'])):
             raise gcmd.error("IFS: slot %d has no filament, the swap is not "
                              "done (nothing was cut)" % (new,))
+        if self.refill_pending and self.refill_pending[0] == old:
+            # A tool change away from a slot that ran out at the IFS
+            # before its end reached the toolhead: the tools on it go to
+            # the backup now (a later change back to them loads the
+            # backup, not the empty slot), and the refill is off. The
+            # swap purges the rest of the strand out first (_purge_out)
+            backup = self.refill_pending[1]
+            self._refill_disarm("tool change to slot %d" % (new,))
+            moved = self._refill_map_tools(old, backup)
+            if moved:
+                gcmd.respond_info(
+                    "IFS: slot %d ran out: %s now on slot %d" % (
+                        old, ", ".join("T%d" % (t,) for t in moved),
+                        backup))
         flush = gcmd.get_float('FLUSH', None, minval=0.)
         rounds = gcmd.get_int('ROUNDS', None, minval=1, maxval=5)
         # The pre-cut retract only for the print's own tool changes (not
