@@ -27,6 +27,32 @@ Paths below are under `/data/ad5x/` unless they start with `/`. "Main" and
 "recovery" say which OS reads or writes a file. Who runs each script, and
 when, is in [boot-order.md](boot-order.md).
 
+### On the Creator 5
+
+The Creator 5 image's `S05ad5x-data` follows the printer (`lib/printer.sh`,
+[creator5/start-scripts.md](creator5/start-scripts.md)); the AD5X's steps are as
+before (`tools/test_data_setup.py`). On a Creator 5:
+
+- `usershare` is mounted read-only with `noload` (no journal replay), as
+  `kiln-model` does. It has no `Adventurer5M.json`: no `unit.cfg` is made
+  (the Creator 5's stock keeps its calibration in its own `printer.cfg` on
+  `userdata`, `/data/config`, which Kiln OS only reads, through
+  `kiln-model`).
+- The first-boot files come from `/usr/share/kiln/defaults/creator5`:
+  `printer.cfg` (`klipper/creator5/printer.cfg`, which includes
+  `/usr/share/kiln/klipper/creator5/creator5.cfg` and `kiln-model`'s
+  `/run/kiln/klipper/*.cfg`) and the image's `moonraker.conf`. None of the
+  AD5X's: no `unit.cfg`, `local.cfg`, `plugins.cfg` or `macros/`, and no
+  zMod plugin counterparts.
+- A `printer.cfg` that doesn't include `creator5.cfg` (from the image, or
+  next to it in a hand copy) is moved into `backup-full-config-N` and
+  replaced by the default, without its `SAVE_CONFIG` block: it is another
+  printer's (the AD5X's default on a bring-up `data.img`).
+- Kiln's Klipper stays off: nothing writes `klipper.enable` on the Creator 5
+  (on the AD5X `ad5x-mcu` does, `S60ad5x-eboard`).
+- Another printer's image (a codename the script doesn't know) gets the
+  shared steps only and no Klipper config.
+
 ## Switches
 
 A switch is a file whose presence (or content) turns something on or off.
@@ -216,7 +242,7 @@ Recovery OS:
 | `ota` partition (p5), first 11 bytes | The boot flag: `ota:kernel2` = slot B (main OS), anything else = slot A (recovery). Written by `S01ad5x-tryboot`, `S99ad5x-booted`, `ad5x-update`, `ad5x-boot-recovery` and the recovery OS. |
 | `ota` partition at 64 KiB | The boot trace copy, readable after a hang: `dd if=/dev/mmcblk0p5 bs=1024 skip=64 count=8` |
 | `/sys/fs/pstore` | Kiln's kernel's crash log (ramoops), mounted by `S05ad5x-data` |
-| `/data/config/mod_data/` | zMod's files, read once by `S05ad5x-data` to carry plugin choices over. Kiln OS never changes them. |
+| `/data/config/mod_data/` | zMod's files, read once by `S05ad5x-data` to carry plugin choices over (the AD5X only). Kiln OS never changes them. |
 | `/data/config/printer.cfg` | Stock's Klipper config. Kiln OS doesn't use it. Return to Flashforge firmware turns `[include]` lines stock's Klipper can't load (zMod leftovers) into comments (`#kiln-off ...`); the old file stays as `printer.cfg.before-kiln-return`. If it can't be written, it is left as it was and the return goes on (`cfg=failed` in `/data/ad5x/return-stock/state`). |
 | usershare `kiln-stock-backup/` | The second copy of `/data/ad5x/stock` (`kernel.img`, `rootfs.squashfs`, `SHA256SUMS`, `MANIFEST.txt`, `boot.img` + `.sha256` + `.info`). `S99ad5x-stock-copy` (main OS), `ad5x-bootloader-install` step 0, and Return to Flashforge firmware (`boot.img` only; a failed copy is recorded as `usboot=failed` and tried again by a later run). A `boot.img` there stays when a newer copy has none. A new copy is made next to the old one; when there is no room for both, the old one's big files go first, unless it holds the only `boot.img` that checks. |
 | `/etc/kiln-version`, `/etc/ad5x-release`, `/etc/ad5x-recovery`, `/etc/ad5x-recovery-id`, `/usr/lib/os-release` | Read-only release marks in the image (version, which OS, recovery content ID, `AD5X_PLUGIN_API`) |
