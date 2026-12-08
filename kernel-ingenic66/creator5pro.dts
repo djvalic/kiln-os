@@ -124,8 +124,9 @@
 /*
  * DEVIATION: stock drives i2c0 (PC0/PC1) from soc_i2c.ko and the touch
  * controller from the out-of-tree gt9xx_touch.ko (gtp_i2c_bus_num=0, address
- * 0x14, 800x480, irq PC07, reset PC08, two touch points). Here: the in-tree
- * ingenic I2C driver and the mainline Goodix driver.
+ * 0x14, 800x480, irq PC07, reset PC08, two touch points; its 800x480 is the
+ * mounted screen's, the controller reports the panel's 480x800). Here: the
+ * in-tree ingenic I2C driver and the mainline Goodix driver.
  */
 &i2c0 {
 	status = "okay";
@@ -140,8 +141,11 @@
 		interrupts = <7 IRQ_TYPE_EDGE_FALLING INGENIC_GPIO_NOBIAS>;
 		irq-gpios = <&gpc 7 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		reset-gpios = <&gpc 8 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
-		touchscreen-size-x = <800>;
-		touchscreen-size-y = <480>;
+		/* The panel's own orientation, portrait like the panel (480x800):
+		 * measured, taps reach x 0-479, y 0-799. Stock's "800x480" is the
+		 * screen as it is mounted. The UI turns touch with the display. */
+		touchscreen-size-x = <480>;
+		touchscreen-size-y = <800>;
 	};
 };
 

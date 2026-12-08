@@ -28,8 +28,8 @@ SDK=${SDK:-$HOME/workspace/ingenic-sdk-6.6}
 KSRC=${KSRC:-$SDK/kernel/kernel-6.6}
 BOARD=${BOARD:-ad5x}
 case $BOARD in
-ad5x)		FRAGMENTS=("$HERE/ad5x.config"); TAG=ad5x ;;
-creator5pro)	FRAGMENTS=("$HERE/ad5x.config" "$HERE/creator5pro.config"); TAG=c5p ;;
+ad5x)		FRAGMENTS=("$HERE/ad5x.config"); TAG=ad5x; PATCHES=ad5x ;;
+creator5pro)	FRAGMENTS=("$HERE/ad5x.config" "$HERE/creator5pro.config"); TAG=c5p; PATCHES=creator5 ;;
 *)		echo "unknown BOARD=$BOARD (ad5x, creator5pro)"; exit 1 ;;
 esac
 OUT=${OUT:-$SDK/out-$BOARD}
@@ -74,8 +74,8 @@ install -m 0644 "$HERE/ad5x.dts" "$HERE/ad5x-display.dtsi" \
 	"$KSRC/module_drivers/dts/x2600/"
 install -m 0644 "$HERE/panel-kx070.c" \
 	"$KSRC/module_drivers/drivers/video/fbdev/ingenic/displays/"
-# patches/shared (every printer), then patches/<board> (BOARD, default ad5x)
-for p in "$HERE"/patches/shared/*.patch "$HERE/patches/${BOARD:-ad5x}"/*.patch; do
+# patches/shared (every printer), then the printer's (ad5x, creator5)
+for p in "$HERE"/patches/shared/*.patch "$HERE/patches/$PATCHES"/*.patch; do
 	[ -e "$p" ] || continue
 	if patch -d "$KSRC" -p1 -R --dry-run -s -f <"$p" >/dev/null 2>&1; then
 		echo "already applied: $(basename "$p")"
