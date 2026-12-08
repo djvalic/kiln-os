@@ -62,6 +62,26 @@ sh /media/kiln-c5/chainload-c5.sh go        # stops stock, jumps; SSH drops
 The bring-up system takes the address stock's Wi-Fi settings give it (DHCP, host name `kiln-c5`)
 and answers on SSH with key login as root.
 
+### Kiln OS's own root
+
+The same kernel can start Kiln OS's AD5X root image, unchanged and read-only, from the stick. Put
+on the stick, in `kiln-c5/`: `kiln-root.squashfs` (Buildroot `images/rootfs.squashfs`),
+`kiln-pre-init.sh`, and `data.img` (an ext4 image used as `/data`; root's SSH key in
+`ad5x/ssh/authorized_keys`). Then:
+
+```
+sh /media/kiln-c5/chainload-c5.sh stage c5.root=kiln-root.squashfs c5.stick=/media \
+    c5.init=/media/kiln-c5/kiln-pre-init.sh ad5x.noslot
+sh /media/kiln-c5/chainload-c5.sh go
+```
+
+`kiln-pre-init.sh` runs first, inside Kiln's root: `/data` from `data.img`, "exit 0" bound over the
+scripts that write the eMMC or drive the AD5X's MCU pins (boot slot and flag, recovery
+installers, update agent, MCU start and flashing), `noload` on every read-only mount of stock's
+`usershare`, stock's Wi-Fi networks (all enabled) into `/data/ad5x/wpa_supplicant.conf`, the
+watchdog petted. Then Kiln's own init. Klipper stays off, as Kiln does until
+`/data/ad5x/klipper.enable` exists.
+
 ## Log
 
 **2026-12-08, first unit (stock 1.2.9 control firmware, zMod).** eMMC backed up and checked
@@ -91,3 +111,10 @@ first (the first 218 MiB, GPT to `ota`, identical to the printer).
   unknown); the V4L2 rotator and Felix (H.264), off as on the AD5X; the JPEG blocks find no reserved
   memory and log "failed to init reserved mem" (as on the AD5X; Kiln doesn't use them). Goodix runs
   on the controller's own configuration (no `goodix_911_cfg.bin`), as stock.
+- Run 7: **Kiln OS's own root** (v0.0.62, the AD5X image, unchanged) on SSH 49 s after the jump,
+  nothing of the eMMC mounted at all (stock's `usershare` only briefly, read-only, `noload`).
+  Running: Moonraker, HelixScreen, nginx, the camera stream (ustreamer, MJPEG), Wi-Fi with stock's
+  networks, SSH, the watchdog; Klipper off by design. HelixScreen drew portrait (its settings
+  carry the AD5X's `display.rotate` 0): upright with `display.rotate` 90 (LVGL counts the other
+  way from fbcon: 270 was upside down), checked through a camera on the screen. Touch with the
+  rotation not checked yet.
