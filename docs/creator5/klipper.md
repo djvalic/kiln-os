@@ -1,8 +1,9 @@
 # Creator 5 Klipper config (draft)
 
-A first mainline Klipper configuration for the Creator 5 / 5 Pro, and the one module it needs
-for the main board's motor control. **Draft, untested on a printer.** Nothing here is
-installed by the image: Kiln's Klipper stays off on a Creator 5, and `klipper.mk` doesn't
+A first mainline Klipper configuration for the Creator 5 / 5 Pro, the module it needs for the
+main board's motor control, and how the small boards are woken from their boot stage.
+**Draft, untested on a printer.** Nothing of the Klipper part is installed by the image (the
+boards' waker is, [below](#how-kiln-wakes-them-kiln-boards-wake)): Kiln's Klipper stays off on a Creator 5, and `klipper.mk` doesn't
 copy `klipper/creator5/`.
 
 Clean-room note: pins and values come from the stock configuration of the tested unit
@@ -23,6 +24,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`tools/test_creator5_mclib.py`](../../tools/test_creator5_mclib.py) | Its test (Python 3 only, stand-in printer) |
 | [`klipper/creator5/extras/creator5_mainboard_guard.py`](../../klipper/creator5/extras/creator5_mainboard_guard.py) | Resets the main board (NRST, BOOT0 low) when Klipper loses it, and `MAINBOARD_RESET` ([mainboard-firmware.md](mainboard-firmware.md), "Stage S") |
 | [`tools/test_creator5_mainboard_guard.py`](../../tools/test_creator5_mainboard_guard.py) | Its test (Python 3 only, stand-in printer and reset command) |
+| [`klipper/creator5/extras/creator5_boot_stage.py`](../../klipper/creator5/extras/creator5_boot_stage.py) | Our module that wakes the level board after a firmware restart ([below](#the-small-boards-boot-stage)) |
+| [`tools/test_creator5_boot_stage.py`](../../tools/test_creator5_boot_stage.py) | Its test (Python 3 only, stand-in printer and waker) |
 
 ### Layout
 
@@ -104,7 +107,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | Stock | Kiln draft | Change |
 |---|---|---|
 | `[mcu]`, `[mcu eboard]` (460800 baud), `[mcu eheaterboard]` | Same | None |
-| `[mcu levelboard]` | Commented out | Its reset leaves it waiting in its boot stage (below); nothing in the draft needs it |
+| `[mcu levelboard]` | Commented out, with `[creator5_boot_stage]` | Its reset leaves it waiting in its boot stage; `creator5_boot_stage` wakes it after a firmware restart (below), untested; nothing in the draft needs the board |
 | `[board_pins mc_board]` | Left out | Pins written out instead |
 | `[printer]` corexy, 600 mm/s, 30000 mm/s² | 300 mm/s, 5000 mm/s² | Low until the motion tests pass |
 | `[stepper_x]` PJ4-6, `[stepper_y]` PJ0-2, endstops PA15 and `!eboard:PA15` | Same pins, same switches | `homing_speed` 40 (stock 80) |
@@ -135,7 +138,9 @@ firmware with this config (stock dictionaries, no hardware).
 
 ## New code vs config
 
-Only one module is new: `creator5_mclib`. Everything else is mainline Klipper config.
+Two modules are new: `creator5_mclib`, below, and `creator5_boot_stage`, which runs the
+boards' waker after a firmware restart ([The small boards' boot stage](#the-small-boards-boot-stage)).
+Everything else is mainline Klipper config.
 
 ### `creator5_mclib`
 
@@ -244,16 +249,75 @@ DTR, which is reported to reset the board, so a waker clears HUPCL.
   `FIRMWARE_RESTART`, or Kiln's own automatic reset of an MCU found in shutdown at start, it
   waits in its boot stage and Klipper can't reconnect. Mainline Klipper has no
   `restart_method` that leaves an MCU alone: `command` sends `reset`, `arduino` and `cheetah`
-  toggle DTR and RTS (which may reset it as well). The draft therefore leaves
-  `[mcu levelboard]` commented out. Including it needs a waker that runs before every Klipper
-  connect (a Kiln start step plus a hook on `FIRMWARE_RESTART`), or a small host patch that
-  skips the reset for one MCU.
+  toggle DTR and RTS (which may reset it as well). `creator5_boot_stage` (below) wakes it
+  again after each firmware restart; until that is tested on the printer the draft leaves
+  `[mcu levelboard]` commented out.
 
-Kiln's AD5X waker, `tools/boot_eboard.py`, does the handshake for the AD5X toolhead board but
-not for these boards as it stands: it listens for 2 s (`--tries 20` × 0.1 s), accepts only
-0x06, and leaves HUPCL set. A Creator 5 version needs to listen for at least 24 s, accept 0x01
-(or any byte) as the ack, clear HUPCL, and wake ttyS4, ttyS5 and ttyS7 with all three ports
-opened first. Not written yet.
+### How Kiln wakes them: `kiln-boards-wake`
+
+`buildroot/board/creator5/kiln-boards-wake/kiln-boards-wake` (Python 3, installed as
+`/usr/bin/kiln-boards-wake` by `board/creator5/post-build.sh`, the Creator 5 image only). Our
+own code, from Kiln's AD5X waker `tools/boot_eboard.py` and the facts above. For each board,
+all three at once:
+
+1. Opens its port (all three first: a port nobody has open loses the banners) at 115200 8N1,
+   raw, **HUPCL cleared** (Linux's serial core keeps a port's settings after the last close,
+   so Klipper's later close doesn't drop DTR either; pyserial doesn't touch HUPCL), and takes the same
+   `flock` as pyserial's exclusive open: a port Klipper holds is reported `busy` and left alone.
+2. Listens up to 24 s (`--listen`) for `Ready`.
+3. Only after a banner, once the line has been quiet 50 ms, sends `A`, and takes any single byte
+   as the ack, logging its value (0x06, 0x01). An answer of more than one byte is not an ack:
+   it waits for the next banner. Without an ack after a banner, `A` is sent again after the
+   next banner, at most three times.
+4. Checks that the application answers Klipper's identify at its own speed (230400, the
+   toolhead board 460800), with klippy's `serialhdl` as
+   `kernel-ingenic66/creator5/mcu-identify.py` does. A board that sent no banner is checked
+   the same way (it may already run its application; Klipper would send identify to it
+   anyway). A board whose last word was a banner is not: identify bytes at the wrong speed
+   never go to a waiting boot stage.
+
+Nothing else is ever written. One line per board on stdout (`NAME PORT STATUS (details)`), the
+status one of `started`, `running` (no banner, the application answers), `no-ack`, `no-app`
+(acked, no identify), `silent`, `busy`, `error`. The exit status is 0 when every board asked for
+is started or running, else the sum of the failed boards' bits: 1 heater, 2 toolhead, 4 level
+board (8: usage error). `--board NAME` (`eheaterboard`/`heater`, `eboard`/`toolhead`,
+`levelboard`/`level`, repeatable) or `--port PATH` wakes one; `-v` logs every byte heard.
+
+Where it runs:
+
+- **At start**: `S60kiln-boards-wake` (Creator 5 image only, before `S61klipper`), when
+  `/data/ad5x/klipper.enable` exists, as for Klipper itself. It takes up to 24 s plus the
+  identify checks, also when the boards already run their application (a restart of the host
+  without a power cycle: no banner comes). Log: `/run/kiln/boards-wake.log`. It always exits 0;
+  Klipper then reports a board it can't reach.
+- **After `FIRMWARE_RESTART`**: `klipper/creator5/extras/creator5_boot_stage.py`, a module of
+  ours for mainline Klipper:
+
+  ```
+  [creator5_boot_stage]
+  mcus: levelboard
+  ```
+
+  Klipper sends `klippy:firmware_restart` (each MCU resets) and then `klippy:disconnect`
+  (each MCU's port closes) after its reactor has stopped, before the new klippy starts
+  (`klippy.py` `Printer.run`). The [mcu] objects are made before any other section
+  (`_read_config`), so their handlers run first. The module notes the first event and runs
+  `kiln-boards-wake --board levelboard` in the second, when no port is held; a plain
+  `RESTART` or an exit runs nothing. It blocks for up to 24 s plus identify (a 120 s limit),
+  logs the result in `klippy.log` and never raises. The heater and toolhead boards don't need
+  it (their reset sets the skip flag); naming them would only cost the 24 s.
+
+Until both are tested on the printer, `[mcu levelboard]` and `[creator5_boot_stage]` stay
+commented out in `creator5.cfg`, and nothing installs `klipper/creator5/` (above).
+
+The AD5X is unaffected: the waker and its start script are installed only by
+`board/creator5/post-build.sh`, which only `creator5_defconfig` runs (`ad5x_defconfig` names
+`board/ad5x/post-build.sh` alone), and `klipper.mk` installs `klipper/extras/`, not
+`klipper/creator5/`.
+
+Tests: `tools/test_kiln_boards_wake.py` (fake boards on ptys; with a `klippy/` as the argument
+also the real identify against a fake Klipper application) and
+`tools/test_creator5_boot_stage.py`.
 
 ## Deliberately not copied
 
@@ -281,10 +345,10 @@ opened first. Not written yet.
   firmware turns the eddy reading into PG0, what its threshold means, whether mainline's
   `probe_eddy_current` can drive the sensor once the board runs our firmware. Until then Z
   can't home.
-- **Level board.** A waker for its boot stage and a way to keep Klipper from resetting it
-  (above). Its probe is reported to be a timer-counted LC oscillator read as the virtual
+- **Level board.** `kiln-boards-wake` and `creator5_boot_stage` on the printer (above). Its probe is reported to be a timer-counted LC oscillator read as the virtual
   endstop PD0, the same pin stock's `e_stop` uses to check X/Y/Z positions.
-- **The small boards' waker** on the Creator 5 image (above).
+- **The small boards' waker** on the printer: the ack values, how long the banner's period
+  really is, and whether closing a port with HUPCL set does reset a board.
 - **Main board: hang or shutdown?** The open question in [bring-up.md](bring-up.md), and
   whether a host-configured analog input can disturb the motor control's own current sampling
   (a hypothesis in the published analysis, not established).

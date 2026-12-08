@@ -1,0 +1,31 @@
+#!/bin/sh
+# Creator 5 image only (board/creator5/post-build.sh installs it): wakes
+# the small boards (heater, toolhead, level) from Flashforge's boot stage
+# with kiln-boards-wake, before Klipper starts (S61klipper). After a
+# power-on they wait there until the host answers their "Ready" banner
+# (docs/creator5/klipper.md, "The small boards' boot stage").
+#
+# Only when Klipper is on (klipper.enable, as S61klipper): otherwise
+# nothing talks to the boards and they stay in the boot stage. The waker
+# listens up to 24 s per board (all three at once), sends "A" only after a
+# banner and otherwise only Klipper's identify; boards that already run
+# their application (a restart without a power cycle) are found running,
+# after the full 24 s. Always exits 0: Klipper reports a board it can't
+# reach. Its log: /run/kiln/boards-wake.log.
+
+umask 022
+
+LOG=/run/kiln/boards-wake.log
+
+case "$1" in
+start | restart)
+	[ -f /data/ad5x/klipper.enable ] || exit 0
+	mkdir -p /run/kiln
+	echo "kiln-boards-wake: waking the heater, toolhead and level boards"
+	kiln-boards-wake -v > "$LOG" 2>&1
+	rc=$?
+	grep -v '^kiln-boards-wake:' "$LOG"
+	[ "$rc" -eq 0 ] || echo "kiln-boards-wake: exit $rc, see $LOG"
+	;;
+esac
+exit 0

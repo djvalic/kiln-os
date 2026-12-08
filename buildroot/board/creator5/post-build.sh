@@ -17,6 +17,9 @@
 #   GD32's NRST with BOOT0 low; S59kiln-mainboard-reset does it once at
 #   every start, before Klipper. The stock main-board firmware has no
 #   watchdog.
+# - The small boards' waker (kiln-boards-wake/, docs/creator5/klipper.md):
+#   S60kiln-boards-wake starts the heater, toolhead and level boards from
+#   Flashforge's boot stage before S61klipper, when Klipper is on.
 # The Creator 5 build's alone: the AD5X build never runs this script.
 set -e
 install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/device.toml" \
@@ -31,3 +34,7 @@ install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/mainboard-reset/kiln-
 	"$1/usr/bin/kiln-mainboard-reset"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/mainboard-reset/S59kiln-mainboard-reset" \
 	"$1/etc/init.d/S59kiln-mainboard-reset"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-boards-wake/kiln-boards-wake" \
+	"$1/usr/bin/kiln-boards-wake"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-boards-wake/S60kiln-boards-wake" \
+	"$1/etc/init.d/S60kiln-boards-wake"
