@@ -172,4 +172,12 @@ first (the first 218 MiB, GPT to `ota`, identical to the printer).
   power cycle. That suggests more than a shutdown, but the host log was not decoded for a
   `shutdown` message. Not explained yet; to check on the next run with Klipper's log at
   debug level.
+- **PC11 toggled during runs 7-9 and the image test (found 2026-12-08).** Kiln's
+  `S07ad5x-board` toggles PC11 once a second as the AD5X's heartbeat. On the Creator 5, PC11 is
+  a GPIO regulator (`reg_gpio0`) that stock holds low, and the bring-up didn't stub `S07`. So
+  Kiln's root (runs 7-9 and the Creator 5 image test) most likely switched that regulator on and
+  off every second. What it feeds is not known; nothing visible misbehaved. Stopped by hand on
+  the test unit (PC11 held low); Creator5 images skip the script (`lib/printer.sh`), and
+  `kiln-pre-init.sh` now stubs `S07` and `S35` for older images. What `reg_gpio0` powers is an
+  open question for the main-board survey.
 
