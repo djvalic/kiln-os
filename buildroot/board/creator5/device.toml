@@ -1,0 +1,344 @@
+# Kiln OS device profile: Flashforge Creator 5 / Creator 5 Pro.
+#
+# The format is djvalic's kiln-port-kit (profile/, profile_version 1:
+# https://github.com/djvalic/kiln-port-kit, profile/devices/template.toml
+# has every field). Check it with the kit:
+#   kiln-port-kit/profile/kiln-profile validate buildroot/board/creator5/device.toml
+# Every value comes from this repository; the comments name the file.
+# docs/creator5/port-kit.md says what of the kit is used here and why the
+# file sits in board/creator5/.
+#
+# One printer for Kiln OS: the Creator 5 Pro is a Creator 5 with extras
+# (enclosure with door switches, chamber heater and fans). One image for
+# both: the extras are "optional, found at run time" below, never assumed.
+# Port status: in progress (docs/creator5/README.md, "The plan").
+
+profile_version = 1
+
+[device]
+name = "Flashforge Creator 5 / Creator 5 Pro"
+vendor = "Flashforge"
+model = "Creator 5"
+id = "creator5"
+# kernel-ingenic66/creator5.dts (model, compatible)
+dt_model = "Flashforge Creator 5"
+dt_compatible = ["flashforge,creator5", "ingenic,x2600"]
+notes = "The Pro is a Creator 5 with an enclosure, a chamber heater and chamber fans; one profile, one image, the extras found at run time (docs/creator5/README.md). The unit tested is a Pro."
+
+[soc]
+# docs/creator5/hardware.md section 1: the same Ingenic X2600 as the AD5X
+name = "Ingenic X2600"
+arch = "mips"
+endianness = "little"
+cores = 2
+# docs/creator5/emmc-layout.md: the SPL gives Linux mem=236M, rmem=16M and
+# rtos_size=4M (RISC-V core): 256 MiB in all. 6.6 sees 237 MiB
+# (docs/creator5/bring-up.md, run 4). No other RAM size seen yet.
+ram_mb = 256
+ram_variants_mb = [256]
+compatible = ["ingenic,x2600"]
+# The AD5X's ABI: creator5_defconfig is ad5x_defconfig with
+# board/creator5/defconfig.fragment on top; the toolchain lines are the same
+cpu_flags = ["mips32r5", "hard-float", "fp64", "nan2008"]
+cflags = "-march=mips32r5 -mhard-float -mfp64 -mnan=2008"
+notes = "Main core XBurst2 (MIPS32r5); the RISC-V core runs nothing Kiln uses (stock loads an unused Klipper MCU build into it), its 4 MiB stay reserved (docs/creator5/hardware.md section 11)"
+
+[soc.toolchain]
+libc = "glibc"
+# The stock 5.10.186 kernel starts Kiln's 6.6 with chainload.ko
+kernel_headers = "5.10"
+br2 = [
+    "BR2_mipsel=y",
+    "BR2_mips_32r5=y",
+    "# BR2_MIPS_SOFT_FLOAT is not set",
+    "BR2_MIPS_FP32_MODE_64=y",
+    "BR2_MIPS_ENABLE_NAN_2008=y",
+    "BR2_TOOLCHAIN_BUILDROOT_GLIBC=y",
+    "BR2_TOOLCHAIN_BUILDROOT_CXX=y",
+    "BR2_KERNEL_HEADERS_5_10=y",
+]
+
+[storage]
+# docs/creator5/emmc-layout.md: GPT on the eMMC user area, the AD5X's
+# partition scheme at the same start sectors
+type = "emmc"
+device = "/dev/mmcblk0"
+table = "gpt"
+# First MiB: GPT and the U-Boot SPL
+reserved_head = "1MiB"
+# 58.2 GiB (A31M8C, 122 142 720 sectors)
+size_bytes = 62537072640
+notes = "HS200; the boot partitions mmcblk0boot0/1 (4 MiB each) are empty. The partitions end at 7070 MiB: the remaining 51 GiB are not partitioned. Backed up 2026-12-08 (docs/creator5/emmc-layout.md, 'The backup')."
+
+[[storage.partitions]]
+number = 1
+name = "kernel"
+label = "kernel"
+size = "8MiB"
+start_lba = 2048
+role = "kernel_a"
+notes = "Slot A kernel: stock 5.10.186. Kiln (planned, as the AD5X): the recovery OS's slot"
+
+[[storage.partitions]]
+number = 2
+name = "rootfs"
+label = "rootfs"
+size = "100MiB"
+start_lba = 18432
+role = "rootfs_a"
+fs = "squashfs"
+notes = "Slot A root: stock's. Kiln (planned, as the AD5X): the recovery OS"
+
+[[storage.partitions]]
+number = 3
+name = "kernel2"
+label = "kernel2"
+size = "8MiB"
+start_lba = 223232
+role = "kernel_b"
+notes = "Slot B kernel: stock's update slot. Kiln (planned): stock 5.10 that chainloads Kiln's 6.6, as on the AD5X"
+
+[[storage.partitions]]
+number = 4
+name = "rootfs2"
+label = "rootfs2"
+size = "100MiB"
+start_lba = 239616
+role = "rootfs_b"
+fs = "squashfs"
+notes = "Slot B root. Kiln (planned): Kiln OS main system"
+
+[[storage.partitions]]
+number = 5
+name = "ota"
+label = "ota"
+size = "1MiB"
+start_lba = 444416
+role = "boot_flag"
+notes = "Text flag read by the SPL: 'ota:kernel' (this unit) or 'ota:kernel2'"
+
+[[storage.partitions]]
+number = 6
+name = "usershare"
+label = "usershare"
+size = "1GiB"
+start_lba = 446464
+role = "vendor"
+mount = "/usr/prog (stock); read-only, noload in the bring-up"
+notes = "ext4: stock's Klipper, Moonraker, app and libraries, and /etc (Wi-Fi networks)"
+
+[[storage.partitions]]
+number = 7
+name = "userdata"
+label = "userdata"
+size = "5828MiB"
+start_lba = 2543616
+role = "data"
+fs = "ext4"
+mount = "/data"
+notes = "11 935 744 sectors; stock's /usr/data (configs, G-code, logs, zMod). Not 'rest': the disk has 51 GiB unpartitioned after it"
+
+[boot]
+# docs/creator5/emmc-layout.md, "How stock boots"
+bootloader = "vendor-u-boot"
+bootloader_version = "Ingenic U-Boot SPL 2013.07, built 2025-11-11, DDR detection for X2600 E/M/H/N; the SPL boots the kernel itself"
+# Kiln's SPL and U-Boot are the AD5X's only (u-boot/patches/ad5x)
+kiln_bootloader = "none"
+# docs/creator5/bring-up.md: chainload.ko from the stock 5.10 kernel,
+# unchanged from the AD5X (same version, vermagic and module layout)
+kernel_start = "chainload"
+slot_select = "SPL reads the ota partition (p5): 'ota:kernel2' boots kernel2 + root=/dev/mmcblk0p4, 'ota:kernel' kernel + root=/dev/mmcblk0p2 (as the AD5X's)"
+fallback = "TODO(port): stock SPL fallback not checked (the AD5X's has none). Kiln: the AD5X's try-once once installed. Bring-up: /init arms the X2600 watchdog (60 s), a failed start resets into stock"
+console = "ttyS0,115200n8"
+notes = "No recovery path without the eMMC known yet: where USB0 (OTG) reaches a connector, and whether the boot ROM's USB mode is reachable like the AD5X's J28, is open (docs/creator5/hardware.md section 11)"
+
+[boot.vendor_kernel]
+release = "5.10.186"
+image_format = "TODO(port): uimage like the AD5X's? not checked"
+cmdline = "console=ttyS0,115200n8 loglevel=8 mem=236M@0x0 rmem=16M@0xec00000 rtos_size=4M@0xfc00000 init=/linuxrc root=/dev/mmcblk0p2 rootwait rootfstype=squashfs ro lpj=11476992"
+notes = "Ingenic's 5.10.186 with out-of-tree modules (MCU helper, 8821cu Wi-Fi, gt9xx touch, lcd_kx070_u1 display)"
+
+[boot.kernel]
+# kernel-ingenic66/build.sh BOARD=creator5: ad5x.config + creator5.config
+# (CONFIG_LOCALVERSION="-c5"), creator5.dts; the release is pinned there
+release = "6.6.18-rt23-c5"
+source = "https://github.com/Llixuma/ingenic-linux-kernel6.6-x2000-v1.0-20250221.git"
+source_ref = "a98c2e1f22e4263ddd4153a4eca4db4dcfd2777b"
+defconfig = "x2600_halley7_linux_defconfig"
+config_fragment = "kernel-ingenic66/ad5x.config + kernel-ingenic66/creator5.config"
+dts = "kernel-ingenic66/creator5.dts"
+image_format = "uimage"
+load_addr = "0x80f00000"
+default = true
+# In every line kernel-ingenic66/creator5/chainload-c5.sh passes (bring-up);
+# an installed image adds the AD5X's ad5x.kernel=own (S00ad5x-kernel)
+cmdline_expect = ["fbcon=rotate:3"]
+notes = "Bring-up kernel: MCU and RS-485 ports off unless built with MCU=1 (creator5-mcu.dtsi); no 7.3 mainline kernel for this printer yet"
+
+# The boards: docs/creator5/hardware.md sections 1-2, 7-10;
+# docs/creator5/stock-klipper.md "MCU firmware". All four run Flashforge's
+# Klipper builds today; the plan is open Klipper firmware on every board
+# (docs/creator5/README.md, "The plan").
+[[mcus]]
+name = "mainboard"
+klipper_name = "mcu"
+chip = "GigaDevice GD32H7 (GD32H737VGT6 per OpenCreator)"
+klipper_mcu = "gd32h757zg"
+connection = "serial"
+bus = "uart"
+path = "/dev/ttyS2"
+baud = 230400
+firmware = "vendor"
+firmware_options = ["vendor", "klipper"]
+flash_method = "rom-bootloader"
+flash_tool = "TODO(port): not written (stock resets it into its ROM bootloader and writes from 0x08000000)"
+required = true
+notes = "600 MHz. Drives the X, Y and Z motors itself (field-oriented control, Flashforge's mclib); bed and chamber heaters, chamber fans and light, front door switch. No mainline target: Kiln builds on OpenCreator's Kalico GD32H7 port (docs/borrowed.md)"
+
+[[mcus]]
+name = "eboard"
+klipper_name = "mcu eboard"
+chip = "Nations N32G455"
+klipper_mcu = "stm32f103xe"
+connection = "serial"
+bus = "uart"
+path = "/dev/ttyS5"
+baud = 460800
+firmware = "vendor"
+firmware_options = ["vendor", "klipper"]
+flash_method = "vendor-bootloader"
+flash_tool = "TODO(port): not written (Flashforge's serial boot stage, as the AD5X's eboard)"
+required = true
+notes = "Toolhead, 144 MHz: extruder motor (one for all four tools), tool grip motor, part fan, LIS2DW accelerometer, eddy probe, Y endstop"
+
+[[mcus]]
+name = "eheaterboard"
+klipper_name = "mcu eheaterboard"
+chip = "Nations N32G455"
+klipper_mcu = "stm32f103xe"
+connection = "serial"
+bus = "uart"
+path = "/dev/ttyS4"
+baud = 230400
+firmware = "vendor"
+firmware_options = ["vendor", "klipper"]
+flash_method = "vendor-bootloader"
+flash_tool = "TODO(port): not written"
+required = true
+notes = "Heater board, 144 MHz: the four hotends' heaters, thermistors and fans, tool docks, filament present and motion sensors, top door switch, hotend 24 V switch"
+
+[[mcus]]
+name = "levelboard"
+klipper_name = "mcu levelboard"
+chip = "Nations N32G430"
+klipper_mcu = "TODO(port): not recorded (128 MHz)"
+connection = "serial"
+bus = "uart"
+path = "/dev/ttyS7"
+baud = 230400
+firmware = "vendor"
+firmware_options = ["vendor", "klipper"]
+flash_method = "vendor-bootloader"
+flash_tool = "TODO(port): not written"
+required = true
+notes = "Bed eddy-current probe and the switch stock's e_stop checks X, Y and Z against. No mainline N32G430 target (OpenCreator's Kalico has one)"
+
+[[mcus]]
+name = "rs485"
+chip = "TODO(port): unknown, nothing found on the bus yet"
+connection = "serial"
+bus = "rs485"
+path = "/dev/ttyS3"
+firmware = "vendor"
+flash_method = "none"
+required = false
+notes = "UART3 PB22/PB23 with the driver enable on PC3 (the AD5X's IFS port settings). No stock config names ttyS3; off in creator5.dts"
+
+[display]
+# docs/creator5/hardware.md section 5; kernel-ingenic66/creator5.dts;
+# docs/creator5/bring-up.md runs 5-9
+present = true
+resolution = "480x800"
+bpp = 32
+interface = "lvds"
+panel = "KX070 variant, 480x800 portrait (stock lcd_kx070_u1; ingenic,kx070-u1 in Kiln's panel-kx070.c), in a landscape 7-inch screen"
+api = "fbdev"
+fb_device = "/dev/fb0"
+touch_controller = "Goodix GT9xx (ID 911) at i2c0 0x14, interrupt PC7, reset PC8; reports 0-479 x 0-799, the panel's own frame"
+touch_name = "Goodix Capacitive TouchScreen"
+# The panel is mounted turned 90 degrees clockwise: HelixScreen
+# display.rotate 90 (LVGL's count), the console fbcon=rotate:3
+rotation = 90
+ui_process = "helix-screen"
+notes = "Rotation counts as HelixScreen's display.rotate; fbcon counts the other way (rotate:3). Touch needs no fit (VERSION_CODENAME=Creator5 turns the AD5X's off). Stock also carries an ST7701S panel and a Hynitron cst8xx touch driver: other units may have those"
+
+[klipper]
+# docs/creator5/stock-klipper.md
+stock_config = "/usr/data/config/printer.cfg"
+stock_config_dir = "/usr/data/config"
+stock_host = "Flashforge Klipper fork under Python 3.8.2 (/usr/prog/klipper)"
+config_dir = "/home/klipper/printer_data/config"
+kiln_config = "TODO(port): klipper/creator5.cfg, not written (bring-up configs only: kernel-ingenic66/creator5/c5-*.cfg)"
+kinematics = "corexy"
+host = "klippy"
+notes = "310 x 260 x 270 mm. Four tools in docks, picked up by the carriage; one extruder motor drives whichever tool is held. Flashforge modules to rebuild on mainline: mclib, ff_eddy, e_stop, hd_home, pa_adjust, temp_ctrl (docs/creator5/stock-klipper.md)"
+
+[features]
+mmu = "none"
+camera = "USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer)"
+nfc = false
+power_relay = false
+sound = "X2600 internal codec, amplifier enable PE17"
+load_cell = false
+filament_sensor = "per tool: filament present and filament motion (heater board)"
+wifi = "RTL8821CU on USB (rtw88), power PB7"
+ethernet = false
+chamber_light = "main board PB5"
+# Not in the kit's list (kept as extra keys)
+toolchanger = "4 tools in docks: dock switches 'present' and 'gripped' per tool, a grip motor on the carriage"
+probe = "eddy current on the toolhead board and on the level board"
+accelerometer = "LIS2DW on the toolhead board (SPI1)"
+power_key = "X2600 PB11 (KEY_POWER2)"
+# Creator 5 Pro extras: optional, found at run time, never assumed
+chamber_heater = "optional (Pro), found at run time: main board PE13 heater, PC1 chamber thermistor; its PTC thermistor input PC0 reads open when no heater is fitted (so on the tested Pro). Careful: the stock main-board firmware hangs on Klipper's ADC range check for an open input, so PC0 must not be configured as a Klipper thermistor there (docs/creator5/bring-up.md)"
+chamber_fans = "optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (circulation, heater, loop, cooling)"
+enclosure = "optional (Pro), found at run time: front door switch PE0 (main board), top door switch PC2 (heater board); TODO(port): how a missing enclosure reads"
+notes = "Detection of the Pro extras is not written yet; the profile records which hardware is optional so the image never assumes it"
+
+[updates]
+# The stock layout is the AD5X's (docs/creator5/emmc-layout.md), so the
+# AD5X's A/B scheme is the plan. Nothing installs on a Creator 5 yet.
+ab_slots = true
+main_slot = "b"
+recovery_location = "slot_a"
+boot_flag = "ota partition (p5): 'ota:kernel2' = slot B, 'ota:kernel' slot A"
+rootfs_format = "squashfs (LZO)"
+rootfs_max = "100MiB"
+update_agent = ["S68ad5x-update-agent", "kiln-agent"]
+update_format = "none yet: the Creator 5 build makes no update or install files (buildroot/board/creator5/post-image.sh), tools/make_swu.sh refuses its root"
+notes = "Stock installs Creator5Pro-*.tgz from a USB stick (runFirmwareExe.sh, machine Creator5Pro, product ID 0029): the AD5X's first-install route is open here too"
+
+[kiln]
+helixscreen = true
+recovery = true
+ab_updates = true
+kiln_host = false
+plugins = true
+plugin_object = "ad5x_plugins"
+plugin_api_min = "1.0"
+web_ui = ["fluidd", "mainsail"]
+notes = "HelixScreen built with HELIX_KILN_CREATOR5 (BR2_KILN_PRINTER); the AD5X-only screens are to be switched off from kiln_os on this printer"
+
+# docs/creator5/README.md "The plan", docs/creator5/bring-up.md "Log"
+[kiln.status]
+# Documented and backed up; some hardware still open (hardware.md section 11)
+survey = "in-progress"
+# 6.6 boots from RAM (chainload), every device checked; not installed
+kernel = "in-progress"
+# Sensors-only mainline Klipper read the boards; no motion before the
+# GD32H7 firmware
+klipper = "in-progress"
+# HelixScreen upright, touch right (bring-up runs 7-9)
+screen = "in-progress"
+updates = "todo"
+plugins = "todo"

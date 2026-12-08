@@ -6,6 +6,7 @@ and Creator 5 Pro. What is the Creator 5's own so far:
 | Part | Where |
 |---|---|
 | Defconfig | `defconfig.fragment`: only what differs from `ad5x_defconfig`. `tools/make_defconfig.py` writes `configs/creator5_defconfig` from the two (see below) |
+| Device profile | `device.toml`, in kiln-port-kit's format (`docs/creator5/port-kit.md`); `post-build.sh` installs it as `/usr/share/kiln/device.toml` |
 | Images | `post-image.sh`: the root images only (`rootfs.squashfs`, `.ext4`, `.tar`), no update, install or USB test stick files |
 | Printer choice | `BR2_KILN_PRINTER_CREATOR5`: HelixScreen with `HELIX_KILN_CREATOR5`, the Creator 5's pictures |
 | Patches | `patches/shared`, then `patches/creator5` (empty: the port starts from the shared patches) |
