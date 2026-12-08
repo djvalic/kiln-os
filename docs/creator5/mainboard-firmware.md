@@ -25,6 +25,16 @@ those binaries are cited as facts (section 10).
   Klipper4FlashForge/mcu-firmware, not STMicroelectronics' motor control SDK (its license allows
   ST parts only). Facts these projects found are fine, with a citation and a row in
   [../borrowed.md](../borrowed.md).
+- **A fact-based reimplementation on an open framework.** The motor control is built on
+  SimpleFOC (MIT, [simplefoc/Arduino-FOC](https://github.com/simplefoc/Arduino-FOC) and
+  [Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers)), a widely used open
+  library that already handles two-phase steppers: its structure (driver, current sense, motor,
+  PID and filters, modulation) and its algorithms, ported to C inside Klipper's firmware with
+  SimpleFOC's MIT notice kept in each file that takes from it, and a row in
+  [../borrowed.md](../borrowed.md). What is specific to this board (pins, timers, sense scale,
+  limits, how stock behaves) comes only from cited facts. Where SimpleFOC has no answer (a
+  sensorless observer for a 50-pole-pair stepper), published work and other open projects fill
+  in, in our own code. Not OpenCreator's `c5_mclib.c` or any reconstruction of `mclib`.
 - **Better than stock, measurably.** Stock has no watchdog, no shutdown handler for the motors,
   no firmware current ceiling and no guard against bad parameters (section 2.3). Each of those
   is an exit criterion below, not a later improvement.
@@ -273,6 +283,13 @@ not cached.
 4. **Supervisor**: current, voltage, sense and timing limits (section 6), always on, separate from
    the loops it checks.
 5. **Klipper glue**: virtual step/dir/enable pins, our commands, status and capture.
+
+Layers 2 and 3 follow SimpleFOC's design: its motor class with its `foc_current` torque mode, its
+current sense and its PID and low-pass filter classes, and its stepper support with four PWM
+outputs per motor (`StepperMotor`, `StepperDriver4PWM`). They're ported from SimpleFOC's C++ to C
+(Klipper's firmware is C; the Arduino core isn't used), keeping SimpleFOC's names where that helps
+a reader compare. Layer 1 is our own, for the GD32H7's timers and ADCs; layer 4 is our own too
+(SimpleFOC leaves protection to the application).
 
 A hybrid stepper is a two-phase synchronous motor with 50 pole pairs, so the two phase currents
 are the α/β currents directly (no Clarke transform); the textbook PMSM equations apply with
@@ -536,9 +553,9 @@ Main risks across stages:
 | SC: [destinal/scribbler](https://github.com/destinal/scribbler) at 763d0d11 | Cross-checks (BOOT0/NRST, sense scale) | GPL-2.0 | Facts |
 | KF: [Klipper4FlashForge/firmware](https://github.com/Klipper4FlashForge/firmware) at eda86c1f | Observations on a Creator 5 Pro | Not established | Facts only |
 | Stock firmware on our unit: `mainBoardGD.dict.json`, stock config | Commands, constants, pins, motor values | Flashforge's (Klipper GPL-3.0 parts; `mclib` closed) | Facts; the image only for its structure (vector table, size) |
-| SimpleFOC ([simplefoc/Arduino-FOC](https://github.com/simplefoc/Arduino-FOC)) | Two-phase stepper support with four PWM outputs (`StepperDriver4PWM`), current-mode FOC, SVPWM: reference designs to compare | MIT (to confirm) | Ideas; code with notice if taken |
-| VESC firmware ([vedderb/bldc](https://github.com/vedderb/bldc)) | Sensorless observers (Ortega-style flux observer and its variants, PLL), fault handling of a mature motor controller | GPL-3.0 (to confirm) | Ideas; code possible |
-| ODrive firmware 0.5.x | Sensorless PLL estimator, motor parameter measurement at start | MIT (to confirm, older releases) | Ideas |
+| SimpleFOC ([simplefoc/Arduino-FOC](https://github.com/simplefoc/Arduino-FOC), [Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers)) | **The framework for layers 2-3:** two-phase stepper support with four PWM outputs (`StepperMotor`, `StepperDriver4PWM`), current-mode FOC (`foc_current`), current sense, PID and low-pass filters, modulation | MIT (checked on both repositories, 2026-12-08) | Code, ported to C with its MIT notice; a row in borrowed.md per file |
+| VESC firmware ([vedderb/bldc](https://github.com/vedderb/bldc)) | Sensorless observers (Ortega-style flux observer and its variants, PLL), fault handling of a mature motor controller | Believed GPL-3.0, but GitHub detects no license file (checked 2026-12-08): read its license file before reading code | Ideas; code only once the license is confirmed |
+| ODrive firmware 0.5.x ([odriverobotics/ODrive](https://github.com/odriverobotics/ODrive)) | Sensorless PLL estimator, motor parameter measurement at start | MIT (repository, checked 2026-12-08) | Ideas; code with notice if taken |
 | Published work: Lee, Hong, Nam, Ortega, Praly, Astolfi, "Sensorless control of surface-mount permanent-magnet synchronous motors based on a nonlinear observer", IEEE Trans. Power Electronics, 2010; Bendjedia et al., sensorless position control of hybrid steppers with an extended Kalman filter, IEEE TPEL, 2012 | Observer theory for stage C | Papers | Ideas |
 | STMicroelectronics MCSDK, GigaDevice motor control demos | Nothing | ST: licensed for ST parts only; GigaDevice's: not established | Not used |
 
