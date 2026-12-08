@@ -112,7 +112,7 @@ mount_data() {
 # 4 MiB at 0x0fc00000 stay reserved in their device trees, which keep their
 # crash log (ramoops) at 0x0fbc0000. Everything else stays as it is, byte
 # for byte; the stock kernel keeps its own command line. Kiln's U-Boot and
-# SPL do the same (u-boot/patches/ad5x/0031, x2600_args_kiln_low).
+# SPL do the same (u-boot/patches/0031, x2600_args_kiln_low).
 kiln_mem() {
 	sed 's/^/ /; s/$/ /; s/ rmem=[^ ]*//g; s/ mem=236M@0x0 / mem=252M@0x0 /g; s/^ //; s/ $//'
 }

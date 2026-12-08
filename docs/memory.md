@@ -229,7 +229,7 @@ Whoever starts them changes the stock command line the same way:
 - Kiln's U-Boot: for every kernel it starts (only Kiln's);
 - Kiln's SPL alone (U-Boot proper missing or failed): when the slot's
   uImage is Kiln's 6.6 (`Linux-6.6-ad5x`), not for Flashforge's 5.10
-  (`u-boot/patches/ad5x/0031`, `x2600_args_kiln_low`).
+  (`u-boot/patches/0031`, `x2600_args_kiln_low`).
 
 U-Boot itself stays in the 236 MiB at 0 (`dram_init`), below 0x0EB00000
 (`board_get_usable_ram_top`, the SPL's uImage window): it needs no more,

@@ -13,8 +13,10 @@ Here (`buildroot/patches/<folder>/<package>/`) for the Buildroot packages:
 the defconfig's `BR2_GLOBAL_PATCH_DIR` lists `shared` and the printer's
 folder, and Buildroot applies each folder's `<package>/` patches in name order.
 The other series use the same folders: `kernel-ingenic66/patches/`,
-`kernel-mainline/patches/`, `u-boot/patches/` and `klipper/mcu-patches/`;
-their build scripts take `BOARD=` (default `ad5x`).
+`kernel-mainline/patches/` (their build scripts take `BOARD=`, default
+`ad5x`) and `klipper/mcu-patches/` (`tools/build_mcu.sh` applies `shared/`
+and `ad5x/` together in number order, so the firmware version is the one
+the flat folder gave). U-Boot isn't split yet (below).
 
 ## Rules
 
@@ -35,9 +37,12 @@ their build scripts take `BOARD=` (default `ad5x`).
 
 ## Not split yet
 
-- `u-boot/patches/`: everything is in `ad5x/`. The X2600 SPL carries the
-  AD5X's start-up and slot logic (`x2600/spl.c`), so its shared part needs a
-  code change first (board hooks), not a move. The Creator 5 boots its stock
-  boot loader until then.
+- `u-boot/patches/` stays flat, not in folders, until it is split: the
+  boot loader's build date comes from the last commit that touched
+  `u-boot/`, so moving its files would offer every AD5X a boot loader
+  update with nothing changed. The X2600 SPL carries the AD5X's start-up
+  and slot logic (`x2600/spl.c`), so its shared part needs a code change
+  first (board hooks), not a move. The Creator 5 boots its stock boot
+  loader until then.
 - The recovery image (`ad5x_recovery_defconfig`) keeps its own
   `board/ad5x-recovery/patches/`.

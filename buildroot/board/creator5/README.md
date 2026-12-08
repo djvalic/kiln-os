@@ -23,4 +23,4 @@ Creator 5:
   (`kernel-ingenic66/creator5.dts`);
 - the boot loader: the Creator 5 starts Kiln's kernel from its stock one
   with chainload, as the AD5X first did; Kiln's U-Boot is the AD5X's only
-  (`u-boot/patches/ad5x`).
+  (`u-boot/patches`).
