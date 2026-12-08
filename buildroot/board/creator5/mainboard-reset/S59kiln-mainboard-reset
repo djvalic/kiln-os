@@ -1,0 +1,47 @@
+#!/bin/sh
+# Creator 5 image only (board/creator5/post-build.sh installs it): resets
+# the main board (GD32H7) once before Klipper starts, NRST held low 200 ms
+# with BOOT0 low (kiln-mainboard-reset; docs/creator5/mainboard-firmware.md,
+# "Stage S"). The stock main-board firmware has no watchdog, so a board left
+# hung by an earlier crash, or by a reboot of the X2600 alone, would stay
+# hung with its motors and heater outputs as they were; after this pulse it
+# starts fresh. Whether an X2600 reboot resets the board by itself is not
+# known; this makes it not matter.
+# First it claims both pins without a level change and lets group klipper
+# write NRST (Klipper's creator5_mainboard_guard pulses it as user
+# klipper); BOOT0 stays root's and low.
+# After S05ad5x-data (/data: the switch and the log), S05kiln-model (the
+# 5 Pro's codename), before S61klipper.
+# /data/ad5x/mainboard-reset.disable: nothing at all (pins left alone).
+# The flashing lock held (a flash running): no pulse, the pins are left
+# as they are.
+#
+# Tests (tools/test_mainboard_reset.sh): AD5X_DATA (/data), AD5X_LIB.
+
+umask 022
+
+. ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
+case $KILN_PRINTER in
+creator5 | Creator5*) ;;
+*) exit 0 ;;
+esac
+
+D=${AD5X_DATA:-/data}/ad5x
+
+case "$1" in
+start)
+	if [ -f "$D/mainboard-reset.disable" ]; then
+		echo "S59kiln-mainboard-reset: off ($D/mainboard-reset.disable), main board pins left alone"
+		exit 0
+	fi
+	. ${AD5X_LIB:-/usr/lib/ad5x}/logs.sh
+	trim_log "$D/kiln-log/mainboard-reset.log"
+	kiln-mainboard-reset --setup
+	case $? in
+	0) kiln-mainboard-reset --reason "start (S59kiln-mainboard-reset)" ;;
+	3) echo "S59kiln-mainboard-reset: the main board is being flashed, pins left alone, no reset" ;;
+	*) echo "S59kiln-mainboard-reset: the main board's pins couldn't be set up, no reset" ;;
+	esac
+	;;
+esac
+exit 0

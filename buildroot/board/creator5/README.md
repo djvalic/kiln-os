@@ -13,6 +13,7 @@ and Creator 5 Pro. What is the Creator 5's own so far:
 | HelixScreen's first settings | `helixscreen-settings.json` here, put in place of the AD5X's `/usr/share/ad5x/helixscreen-settings.json` by `board/ad5x/post-build.sh`: HelixScreen's `creator5` preset, the type FlashForge Creator 5 (its picture and name), the panel turned 90 degrees, no touch range. The 5 Pro is chosen in the Printer Manager (its picture, name and preset follow) |
 | 6.6 kernel | `kernel-ingenic66` `BOARD=creator5`: `creator5.dts`, `creator5.config`, the 480x800 KX070 panel |
 | Model detection | `kiln-model/`: `kiln-model` and `S05kiln-model`, installed by `post-build.sh`; the Creator 5 or the 5 Pro and its extras at every start (`docs/creator5/model-detection.md`) |
+| Main board reset | `mainboard-reset/`: `kiln-mainboard-reset` and `S59kiln-mainboard-reset`, installed by `post-build.sh`; NRST pulsed with BOOT0 low at every start, by Klipper's guard and by hand (`docs/creator5/mainboard-firmware.md`, "Stage S"; not yet verified on hardware) |
 | Bring-up | `kernel-ingenic66/creator5/`, `docs/creator5/bring-up.md` |
 
 Still the AD5X's, to be replaced before an image is installed on a
