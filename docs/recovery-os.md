@@ -762,7 +762,7 @@ anything but `uname -r` 5.10.*), as the main OS does:
 | Wi-Fi (`S42ad5x-wifi`, shared) | `8821cu` (`power_on=PB07`) | rtw88 with its firmware and `regulatory.db` built in; same script, same `wlan0`. Power saving is turned off with `iw`, now in the recovery image too (issue #37) |
 
 The framebuffer is 32 bpp on 6.6 (`panel-kx070.c`: `.bpp = 32`; stride
-3200 since `patches/0003`), the depth the UI is built for (`LV_COLOR_DEPTH
+3200 since `kernel-ingenic66/patches/shared/0003`), the depth the UI is built for (`LV_COLOR_DEPTH
 32` in `recovery-ui/lv_conf.h`). Mainline 7.3 (16 bpp, RGB565) is not a
 target for the recovery OS: `S07ad5x-board` draws no logo there (backlight
 on only) and the UI would not match the framebuffer.

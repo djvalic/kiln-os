@@ -10,7 +10,7 @@
  * ad5x/ad5x-display.dtsi for the derivation). Shows HelixScreen on the AD5X.
  *
  * Copied to module_drivers/drivers/video/fbdev/ingenic/displays/ by
- * ad5x/build.sh; Kconfig/Makefile hooks: ad5x/patches/0001-*.patch.
+ * kernel-ingenic66/build.sh; Kconfig/Makefile hooks: patches/shared/0001-*.patch.
  */
 
 #include <linux/init.h>

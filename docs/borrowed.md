@@ -13,8 +13,8 @@ Rules:
 
 - Add the entry in the same change that brings something in.
 - A Klipper patch taken from another project keeps its origin in its header
-  (`Origin: <repository> <commit>`), in `buildroot/package/klipper/patches/` like Kiln's own
-  patches, and gets a row here.
+  (`Origin: <repository> <commit>`), in `buildroot/patches/<folder>/klipper/` (`shared/` or
+  the printer's folder) like Kiln's own patches, and gets a row here.
 - Code only from a repository with a license that allows it (table below). A repository
   without a license gives us facts and ideas, never code.
 - Check each piece's own origin, not just the repository's license: zMod is Apache-2.0, but
