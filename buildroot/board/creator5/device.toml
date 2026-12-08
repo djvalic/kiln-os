@@ -148,13 +148,15 @@ kiln_bootloader = "none"
 # unchanged from the AD5X (same version, vermagic and module layout)
 kernel_start = "chainload"
 slot_select = "SPL reads the ota partition (p5): 'ota:kernel2' boots kernel2 + root=/dev/mmcblk0p4, 'ota:kernel' kernel + root=/dev/mmcblk0p2 (as the AD5X's)"
-fallback = "TODO(port): stock SPL fallback not checked (the AD5X's has none). Kiln: the AD5X's try-once once installed. Bring-up: /init arms the X2600 watchdog (60 s), a failed start resets into stock"
+fallback = "None: the stock SPL tries no other slot, counts nothing and checks only the uImage magic (its disassembly from the backup, docs/creator5/install.md). Kiln (planned): try-once before the chainload. Bring-up: /init arms the X2600 watchdog (60 s), a failed start resets into stock"
 console = "ttyS0,115200n8"
 notes = "No recovery path without the eMMC known yet: where USB0 (OTG) reaches a connector, and whether the boot ROM's USB mode is reachable like the AD5X's J28, is open (docs/creator5/hardware.md section 11)"
 
 [boot.vendor_kernel]
 release = "5.10.186"
-image_format = "TODO(port): uimage like the AD5X's? not checked"
+# docs/creator5/install.md: p1 and p3 hold uncompressed uImages
+# (Linux-5.10.186+), load = entry = 0x80f00000
+image_format = "uimage"
 cmdline = "console=ttyS0,115200n8 loglevel=8 mem=236M@0x0 rmem=16M@0xec00000 rtos_size=4M@0xfc00000 init=/linuxrc root=/dev/mmcblk0p2 rootwait rootfstype=squashfs ro lpj=11476992"
 notes = "Ingenic's 5.10.186 with out-of-tree modules (MCU helper, 8821cu Wi-Fi, gt9xx touch, lcd_kx070_u1 display)"
 

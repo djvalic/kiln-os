@@ -22,6 +22,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [bring-up.md](bring-up.md) | Testing Kiln's kernel from RAM: the safety design (no motors, no heaters, no eMMC writes, watchdog back to stock), the pieces, how to run it, the log |
 | [screen.md](screen.md) | HelixScreen on the Creator 5: what upstream already knows, what the draft config showed, Kiln's patches (presets, model, home layout), the tool changer UI still to do, test steps |
 | [model-detection.md](model-detection.md) | How the image tells the Creator 5 from the 5 Pro and finds the extras at every start (`kiln-model`): the signals, their order, the files, who reads them |
+| [install.md](install.md) | Design for installing Kiln OS on the eMMC: the slot layout, the install path from stock and every eMMC write, the way back, updates, a half-finished install, what becomes per-printer, the open questions and experiments; the read-only eMMC inspector |
 | [start-scripts.md](start-scripts.md) | Kiln OS's start-up scripts: which are the AD5X's alone (skipped on the Creator 5 by `lib/printer.sh`), which run on both, what an installed Creator 5 still needs |
 | [klipper.md](klipper.md) | The draft Klipper config (`klipper/creator5/`) and `creator5_mclib`, the main board's motor setup: what came from stock, what is left out, open questions, test order |
 | [board-firmware.md](board-firmware.md) | Kiln's mainline Klipper firmware for the heater and toolhead boards: configs, the build, what Klipper gains and loses, the flashing plan and order, recovery; what the level board needs |
