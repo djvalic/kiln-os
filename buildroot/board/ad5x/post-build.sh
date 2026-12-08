@@ -171,14 +171,6 @@ creator5) CODENAME=Creator5 ;;
 *) CODENAME=AD5X ;;
 esac
 echo "VERSION_CODENAME=\"$CODENAME\"" >> "$TARGET/usr/lib/os-release"
-# HelixScreen's first settings (S70helixscreen copies them on a fresh
-# install): the overlay has the AD5X's; the Creator 5 gets its own
-# (board/creator5/helixscreen-settings.json: creator5 preset and picture,
-# the panel turned 90 degrees, no AD5X touch range)
-if [ "$KILN_PRINTER" = creator5 ]; then
-	install -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/helixscreen-settings.json" \
-		"$TARGET/usr/share/ad5x/helixscreen-settings.json"
-fi
 # The OS name Fluidd/Moonraker show (ID stays buildroot)
 sed -i -e 's/^NAME=.*/NAME="Kiln OS"/' \
 	-e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Kiln OS $KVER ($KDATE)\"/" \
