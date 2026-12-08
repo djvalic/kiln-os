@@ -33,8 +33,11 @@ stage() {
 	grep -q '^chainload ' /proc/modules && die "already staged (unstage first)"
 	krp=$(sed -n 's/^\([0-9a-f]*\) T kernel_restart_prepare$/\1/p' /proc/kallsyms)
 	[ -n "$krp" ] || die "kernel_restart_prepare not in /proc/kallsyms"
+	# One argument, no quotes of our own: stock's busybox 1.31 insmod quotes a
+	# value with spaces itself, and mangles quotes passed to it (the AD5X's
+	# chainload.sh passes them for Kiln's busybox)
 	insmod "$DIR/chainload.ko" image="$img" krp=0x$krp \
-		cmdline="\"$CMDLINE_BASE $*\"" || die "insmod failed (dmesg | tail)"
+		"cmdline=$CMDLINE_BASE $*" || die "insmod failed (dmesg | tail)"
 	dmesg | grep 'chainload:' | tail -40
 	echo "staged. Next: chainload-c5.sh go"
 }

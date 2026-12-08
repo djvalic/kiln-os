@@ -1,29 +1,64 @@
 #!/bin/sh
 # Creator 5 Pro bring-up root: system start. Nothing here writes to the eMMC:
 # stock's partitions are mounted read-only without journal replay (noload).
+# The only writes go to the USB stick: a boot log in kiln-c5/log/.
 mount -t tmpfs -o mode=1777 tmpfs /tmp
 mount -t tmpfs -o mode=0755 tmpfs /run
 mount -t tmpfs -o mode=0755 tmpfs /var
 mkdir -p /var/log /var/run /tmp/dropbear
 mkdir -p /dev/pts && mount -t devpts devpts /dev/pts
 hostname kiln-c5
-ip link set lo up
+ifconfig lo up
+
+# Boot log on the stick (the initramfs mounted it read-only)
+mount -o remount,rw /mnt/stick && mkdir -p /mnt/stick/kiln-c5/log
+LOG=/mnt/stick/kiln-c5/log/boot-$(date +%s)-$$.txt
+log() { echo "c5-rc: $*" >/dev/kmsg; echo "$(cut -d' ' -f1 /proc/uptime) $*" >>$LOG 2>/dev/null; }
+log "start ($(uname -r))"
 
 # Stock's partitions, read-only (prog = /usr/prog, data = /usr/data)
 for p in prog:usershare data:userdata; do
 	m=/mnt/${p%%:*}; label=${p#*:}
 	dev=$(for b in /sys/class/block/mmcblk0p*; do
 		grep -q "PARTNAME=$label\$" $b/uevent && echo /dev/${b##*/}; done)
-	[ -n "$dev" ] && mount -t ext4 -o ro,noload "$dev" $m
+	if [ -n "$dev" ] && mount -t ext4 -o ro,noload "$dev" $m; then
+		log "$label ($dev) on $m, read-only"
+	else
+		log "$label: not mounted (dev '$dev')"
+	fi
 done
 
 # Wi-Fi with stock's own configuration (rtw88, firmware built into the kernel)
-conf=/mnt/prog/wifi/wpa_supplicant.conf
+stockconf=/mnt/prog/wifi/wpa_supplicant.conf
+# Stock enables the network it uses at run time (wpa_cli); its file has it as
+# disabled=1. A copy in /tmp with every network enabled; the stock file stays.
+conf=/tmp/wpa_supplicant.conf
+[ -r $stockconf ] && sed '/^[[:space:]]*disabled=1/d' $stockconf >$conf
 for i in $(seq 30); do [ -e /sys/class/net/wlan0 ] && break; sleep 1; done
+log "interfaces: $(ls /sys/class/net | tr '\n' ' ')"
 if [ -e /sys/class/net/wlan0 ] && [ -r $conf ]; then
-	wpa_supplicant -B -i wlan0 -D nl80211 -c $conf -P /run/wpa_supplicant.pid
+	wpa_supplicant -B -i wlan0 -D nl80211 -c $conf -P /run/wpa_supplicant.pid \
+		-f /tmp/wpa.log
 	udhcpc -b -i wlan0 -x hostname:kiln-c5 -p /run/udhcpc.pid
 else
-	echo "c5-rc: no wlan0 or no $conf: network down" >/dev/kmsg
+	log "no wlan0 or no $conf"
 fi
-echo "c5-rc: up ($(uname -r))" >/dev/kmsg
+
+# Watch the network for 2 minutes, logging; no address by then: back to stock
+(
+	for i in $(seq 24); do
+		sleep 5
+		a=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+		if [ -n "$a" ]; then
+			log "wlan0 $a"
+			{ dmesg; ifconfig -a; route -n; wpa_cli -i wlan0 status; } >>$LOG 2>&1
+			sync
+			exit 0
+		fi
+	done
+	log "no address after 2 min: logging and rebooting into stock"
+	{ dmesg; ifconfig -a; wpa_cli -i wlan0 status; wpa_cli -i wlan0 scan_results; cat /tmp/wpa.log; } >>$LOG 2>&1
+	sync
+	reboot
+) &
+log "started"

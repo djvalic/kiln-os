@@ -64,4 +64,23 @@ and answers on SSH with key login as root.
 
 ## Log
 
-Results of each run go here.
+**2026-12-08, first unit (stock 1.2.9 control firmware, zMod).** eMMC backed up and checked
+first (the first 218 MiB, GPT to `ota`, identical to the printer).
+
+- Runs 1-2: the kernel booted (boot messages on the panel, read from a photo), but the system had
+  no network and nothing logged it. Stock's busybox 1.31 `insmod` mangles quotes, so the first
+  staging passed only the first word of the command line (`chainload-c5.sh` now passes it as one
+  argument without quotes of its own). Run 1 was cut by a power cycle; the HA plug of printer 2 now
+  powers the unit, for recovery.
+- Run 3: the boot log on the stick showed why: busybox here has no `ip`, and stock's
+  `wpa_supplicant.conf` marks the network it uses `disabled=1` (stock enables it at run time). The
+  2-minute fallback rebooted into stock as designed.
+- **Run 4: up on SSH 47 s after the jump.** On 6.6: both CPUs, 237 MiB RAM; eMMC (all seven
+  partitions; stock's two mounted read-only, `norecovery`); USB (hub, stick, camera as
+  `/dev/video0/1`, RTL8821CU); Wi-Fi (rtw88, firmware 24.11.0, WPA2, DHCP); Goodix touch (ID 911,
+  firmware 1060, `event0`); framebuffer 800x480 (3 frames, DPU at 31.1 MHz) with backlight;
+  hardware watchdog petted by busybox's `watchdog`. Only `ttyS0` exists: the MCU ports are off.
+- Open: sound (the codec isn't in the device tree yet: no sound card); the console draws twice on
+  the panel (orientation or stride, as on the AD5X before its patch 0003); "failed to init reserved
+  mem" twice from the media drivers (as on the AD5X); Goodix has no `goodix_911_cfg.bin` (it keeps
+  the controller's own configuration, which is what stock does).
