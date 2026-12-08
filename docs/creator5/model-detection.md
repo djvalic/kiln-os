@@ -104,10 +104,13 @@ chamber_fans yes`.
 (`machine_from_name`: `AD5X`, `Creator5`, `Creator5Pro`), or by stock's `/usr/prog/app_startup.sh`,
 which Kiln's root doesn't have. The image's `os-release` is in the read-only root and says
 `Creator5`. On a Pro, `S05kiln-model` binds `/run/kiln/os-release` over `/usr/lib/os-release`
-(`/etc/os-release` is a link to it), so HelixScreen shows the 5 Pro's name and picture. Chosen
-over a HelixScreen patch that reads `/run/kiln/model` because it needs no change to HelixScreen
-(no patch to carry over every HelixScreen update) and works for any other program that reads
-`os-release` the same way; on a Creator 5 nothing is bound at all. The cost: `VERSION_CODENAME`
+(`/etc/os-release` is a link to it). HelixScreen's board identity takes the panel and touch
+defaults from it, but not the printer type, which its first settings name (the Creator 5); a
+small Creator 5 patch (0122, [screen.md](screen.md)) makes a saved Creator 5 type follow the
+board identity, so a Pro shows the 5 Pro's name and picture and gets its preset. Chosen over a
+HelixScreen patch that reads `/run/kiln/model` because the board identity is upstream's and
+works for any other program that reads `os-release` the same way; on a Creator 5 nothing is
+bound at all. The cost: `VERSION_CODENAME`
 then names the model, not the image. Today's readers only compare it with `AD5X` (Moonraker's
 `kiln_os`, `ad5x-touch-units`) or read the image file itself (`tools/make_swu.sh`), so none
 changes behavior. A reader that wants the image's printer takes `KILN_IMAGE_CODENAME` when

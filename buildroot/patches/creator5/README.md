@@ -1,5 +1,9 @@
 # Creator 5 / 5 Pro patches
 
 Patches only the Flashforge Creator 5 and Creator 5 Pro get, after
-`../shared/` (see `../README.md`). Empty for now: the Creator 5 port starts
-from the shared patches.
+`../shared/` (see `../README.md`).
+
+`helixscreen/`: the screen on Kiln's Creator 5 config
+([../../../docs/creator5/screen.md](../../../docs/creator5/screen.md)): the
+presets name Kiln's Klipper objects (0121), the printer type follows
+`kiln-model` (0122), a home layout with all four hotends (0123).

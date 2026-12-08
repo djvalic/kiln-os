@@ -20,6 +20,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [stock-klipper.md](stock-klipper.md) | Stock Klipper configuration and Flashforge's modules, and what each needs on mainline |
 | [port-kit.md](port-kit.md) | The device profile (`buildroot/board/creator5/device.toml`) in djvalic's kiln-port-kit format; what of the kit fits this tree |
 | [bring-up.md](bring-up.md) | Testing Kiln's kernel from RAM: the safety design (no motors, no heaters, no eMMC writes, watchdog back to stock), the pieces, how to run it, the log |
+| [screen.md](screen.md) | HelixScreen on the Creator 5: what upstream already knows, what the draft config showed, Kiln's patches (presets, model, home layout), the tool changer UI still to do, test steps |
 | [model-detection.md](model-detection.md) | How the image tells the Creator 5 from the 5 Pro and finds the extras at every start (`kiln-model`): the signals, their order, the files, who reads them |
 | [start-scripts.md](start-scripts.md) | Kiln OS's start-up scripts: which are the AD5X's alone (skipped on the Creator 5 by `lib/printer.sh`), which run on both, what an installed Creator 5 still needs |
 | [klipper.md](klipper.md) | The draft Klipper config (`klipper/creator5/`) and `creator5_mclib`, the main board's motor setup: what came from stock, what is left out, open questions, test order |
