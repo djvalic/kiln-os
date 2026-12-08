@@ -20,6 +20,14 @@ and a power cycle brings stock back.
   doesn't come up, the board resets and the stock SPL boots stock as always. `reboot` over SSH does
   the same on purpose.
 - The eMMC was backed up first ([emmc-layout.md](emmc-layout.md), "The backup").
+- **The main board doesn't recover by itself.** Published analysis of the stock GD32 firmware
+  ([../borrowed.md](../borrowed.md), "Facts") says it never starts its watchdog, its fault
+  handlers loop forever, and it has no shutdown handler for the motor control. A hung main board
+  keeps any enabled motor energized and its heater outputs (bed PD2, chamber PE13) at their last
+  level until NRST or a power cycle; nothing the host sends can recover it. A motor gets current
+  only while Klipper holds its enable pin at 0, at run current. So the bring-up configures no
+  heater on the main board, enables no motor without a hand on the power switch (the HA plug),
+  and keeps main board analog inputs to ones that read in range.
 
 ## The pieces
 
@@ -151,4 +159,17 @@ first (the first 218 MiB, GPT to `ota`, identical to the printer).
   chamber thermistor would hang the board instead of shutting it down; what its heater outputs
   do then is not known. No heater may be configured on the stock main-board firmware until
   that is understood.
+
+  **Open question: hang or shutdown?** Published analysis of the stock firmware
+  ([../borrowed.md](../borrowed.md), "Facts") finds the documented out-of-range path to be
+  upstream Klipper's: a normal `ADC out of range` shutdown. The `GDMainboard close=…
+  Close_num=… Temp_waketime=…` message is a late-timer diagnostic (the caller, the time and the
+  attempted wake time of the last "Timer too close") that the main board sends before every
+  `shutdown` and `is_shutdown`, so it says nothing about temperatures. A shut-down MCU still
+  answers emergency stop, reset and clock requests and gets `is_shutdown` for the rest, and the
+  firmware's only built-in 5 s period is its `stats` report. What we saw: about 5 s after the
+  configuration, a `GDMainboard` report and then no answer, not even to `identify`, until a
+  power cycle. That suggests more than a shutdown, but the host log was not decoded for a
+  `shutdown` message. Not explained yet; to check on the next run with Klipper's log at
+  debug level.
 

@@ -37,7 +37,7 @@ The pin groups are the same as on the AD5X; only what sits on the other end diff
 |---|---|---|---|
 | UART0 | PE9–PE12 (f1) | ttyS0 | Linux console, 115200 baud |
 | UART2 | PD12, PD13 (f0) | ttyS2 | Main MCU (GD32H7) |
-| UART3 | PB22, PB23 (f1) | ttyS3 | RS-485, driver enable on **PC3**. What is on the bus is not known yet (no stock config names ttyS3) |
+| UART3 | PB22, PB23 (f1) | ttyS3 | RS-485, driver enable on **PC3** (the enable is the AD5X's; not confirmed here). The filament drying box, with its own protocol (stock's firmwareExe, not Klipper), per [../borrowed.md](../borrowed.md) "Facts" |
 | UART4 | PB24, PB25 (f1) | ttyS4 | Heater board |
 | UART5 | PB26, PB27 (f1) | ttyS5 | Toolhead board |
 | UART7 | PC4, PC5 (f1) | ttyS7 | Level board |
@@ -120,9 +120,10 @@ Pins on the GD32 (GD32 port names), from the stock configuration:
 | PJ0, PJ1, PJ2 | Step, direction, enable of the motor configured as `stepper_y` |
 | PJ4, PJ5, PJ6 | Step, direction, enable of the motor configured as `stepper_x` |
 | PJ8, PJ9, PJ10 | Step, direction, enable of Z (2.4:1 gear) |
-| PJ3, PJ7, PJ11 | Named as the X, Y and Z endstops in the board's pin aliases; PJ11 is used by stock's Z homing |
+| PJ3, PJ7, PJ11 | The motor control's stall flags (of the PJ0, PJ4 and PJ8 motors), read as endstops; the board's pin aliases name them the X, Y and Z endstops; PJ11 is used by stock's Z homing |
+| PJ12, PJ13, PJ14 | Step, direction, enable of the firmware's `extruder` motor, unused on the Creator 5 (no stall flag) |
 | PA15 | X endstop |
-| PH2, PH3 | Outputs named `enable_pin_tmc_x` and `enable_pin_tmc_y`, held low (a board variant with TMC drivers?) |
+| PH2, PH3 | Named `enable_pin_tmc_x` and `enable_pin_tmc_y`, held low; writing them sets the motor control's two step-inhibit flags (steps pass only while both are 0) |
 | PD2 | Bed heater |
 | PC3 | Bed thermistor (4.7 kΩ pull-up) |
 | PE13 | Chamber heater (80 % max power) |
@@ -140,10 +141,11 @@ The serial link to the X2600 uses PA9 and PA10.
 
 | Pin | Use |
 |---|---|
-| PB14, PB15, PB12 | Extruder step, direction, enable (one motor for all four tools, 6.5:1 gear) |
+| PB14, PB15, PB12 | Extruder step, direction, enable (one motor for all four tools, 6.5:1 gear); a TMC2209 |
+| PB11, PB10 | The extruder TMC2209's UART (rx, tx; address 0). Stock's config doesn't use it |
 | PC14, PA2, PA3 | Tool grip motor step, direction, enable |
 | PC15 | Tool grip motor endstop |
-| PB0 | Grip motor driver current reference (PWM, an A4988-type driver) |
+| PB0 | Grip motor driver current reference (PWM, an A4988) |
 | PA1 | Grip motor current (ADC) |
 | PB5 | Part cooling fan |
 | PA15 | Y endstop |
@@ -174,7 +176,7 @@ one too) and PD0, a switch stock uses to check the X, Y and Z positions (`e_stop
 ## 11. Still open
 
 - Connector names, positions and pin orders on every board; voltage levels of each X2600 bank.
-- What is on the RS-485 bus (UART3).
+- The drying box's protocol on the RS-485 bus (UART3), and whether PC3 is its driver enable.
 - The display's interface and whether units ship with the ST7701S panel.
 - Where USB0 (OTG) reaches a connector, and whether there is a recovery path over it like the
   AD5X's J28.
