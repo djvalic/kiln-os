@@ -1,0 +1,264 @@
+#!/bin/sh
+# kiln-mainboard-reset: reset the Creator 5's main board (GD32H7) from the
+# X2600 by holding its NRST low for 200 ms, with BOOT0 low, so it always
+# starts its application, never the ROM boot loader
+# (docs/creator5/mainboard-firmware.md, "Stage S"). The stock main-board
+# firmware has no watchdog: a hang keeps enabled motors energized and the
+# bed and chamber heater outputs at their last level until NRST or a power
+# cycle. This is the one place that pulses NRST; S59kiln-mainboard-reset
+# (at every start) and Klipper's creator5_mainboard_guard run it.
+#
+#   kiln-mainboard-reset [--reason TEXT]   one pulse (by hand, at start)
+#   kiln-mainboard-reset --auto [--reason TEXT]
+#                          one pulse from the guard: refused when the last
+#                          pulse of any kind was under 30 s ago
+#   kiln-mainboard-reset --setup
+#                          root, at start: claims both pins without a
+#                          level change, BOOT0 driven low, and lets group
+#                          klipper write NRST's value (Klipper's guard runs
+#                          this as user klipper); the folder in /run
+#   kiln-mainboard-reset --status
+#                          the pins and the last pulse; writes nothing
+#
+# Exit status: 0 pulsed (--setup, --status: done), 1 failed (the pins), 2
+# usage or not a Creator 5, 3 the flashing lock is held (nothing
+# written to the pins), 4 an automatic
+# pulse refused by the rate limit.
+#
+# The pins (sysfs numbers, as on the AD5X: tools/flash_n32.py, ad5x-mcu;
+# OpenCreator reports the same on the Creator 5, docs/borrowed.md):
+# GPIO 49 is NRST (low = reset), GPIO 50 is BOOT0 (high at reset = the ROM
+# boot loader). How they are claimed without a glitch:
+# - "export" only makes the files; the kernel doesn't change the pin's
+#   direction or level.
+# - Writing "out" to direction drives the pin LOW at once: on NRST that is
+#   a reset. "high" and "low" set the direction and the first level in one
+#   step. So an input is made an output with the level it reads now
+#   (NRST: its pull-up's 1, normally), BOOT0 always with "low". A pin
+#   that is already an output keeps its direction and level.
+# - "value" can't be written while the pin is an input, so value-then-
+#   direction is not a way to do it.
+# - BOOT0 is never written high (any such write is refused below). Before
+#   and after every pulse BOOT0 is driven low; a user that can't write it
+#   (klipper: --setup gives it NRST's value only) checks it reads low as
+#   an output instead, and refuses the pulse otherwise.
+#
+# Lock: /run/kiln/mainboard/lock (flock). A pulse holds it; when another
+# holds it (a flasher of the main board, which must take it for as long
+# as it drives BOOT0 or NRST) nothing is pulsed. Kiln has no Creator 5
+# main-board flasher yet; the GD32 flasher of stage A takes this lock.
+#
+# Logs: each pulse and each refusal, with its reason, to stdout,
+# /data/ad5x/kiln-log/mainboard-reset.log, /run/kiln/mainboard/log, syslog
+# (logger) and the boot trace (ad5x-bootlog, root on an installed slot).
+# State: /run/kiln/mainboard/last, "UPTIME KIND REASON" of the last pulse.
+#
+# Only on a Creator 5 (os-release VERSION_CODENAME Creator5, or the
+# Creator5Pro S05kiln-model binds on a 5 Pro; lib/printer.sh). The AD5X
+# image doesn't have this file: board/creator5/post-build.sh installs it.
+#
+# Tests (tools/test_mainboard_reset.sh): KILN_SYS (/sys), KILN_RUN
+# (/run/kiln), AD5X_DATA (/data), KILN_UPTIME (/proc/uptime), KILN_MB_GROUP
+# (klipper), KILN_GPIO_TRACE (a file: each pin write appended as "PIN FILE
+# VALUE"), AD5X_LIB and KILN_OS_RELEASE (lib/printer.sh).
+
+umask 022
+ME=kiln-mainboard-reset
+NRST=49
+BOOT0=50
+HOLD=0.2	# seconds NRST is held low
+AUTO_GAP=30	# seconds: at most one automatic pulse in this time
+
+GPIO=${KILN_SYS:-/sys}/class/gpio
+RUN=${KILN_RUN:-/run/kiln}/mainboard
+LOCK=$RUN/lock
+LAST=$RUN/last
+RUNLOG=$RUN/log
+LOG=${AD5X_DATA:-/data}/ad5x/kiln-log/mainboard-reset.log
+UPTIME=${KILN_UPTIME:-/proc/uptime}
+GROUP=${KILN_MB_GROUP:-klipper}
+
+usage() {
+	echo "usage: $ME [--auto] [--reason TEXT] | --setup | --status" >&2
+	exit 2
+}
+
+mode=pulse kind=manual reason=
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--auto) kind=auto ;;
+	--reason) [ $# -ge 2 ] || usage; reason=$2; shift ;;
+	--reason=*) reason=${1#--reason=} ;;
+	--setup) mode=setup ;;
+	--status) mode=status ;;
+	*) usage ;;
+	esac
+	shift
+done
+# One line of printable text for the logs
+reason=$(printf '%s' "${reason:-by hand}" | tr -c '[:print:]' ' ' | cut -c1-200)
+
+# The Creator 5's only
+. ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
+case $KILN_PRINTER in
+creator5 | Creator5*) ;;
+*)
+	echo "$ME: the Creator 5's only, nothing to do on this printer ($KILN_PRINTER)" >&2
+	exit 2 ;;
+esac
+
+say() {
+	echo "$ME: $*"
+	line="$(date '+%F %T') $*"
+	echo "$line" 2>/dev/null >> "$RUNLOG"
+	echo "$line" 2>/dev/null >> "$LOG"
+	command -v logger >/dev/null 2>&1 && logger -t "$ME" "$*" 2>/dev/null
+	true
+}
+blog() { command -v ad5x-bootlog >/dev/null 2>&1 && ad5x-bootlog "  mainboard: $*" >/dev/null 2>&1; true; }
+
+secs() {	# seconds since boot: no RTC, so the clock jumps when NTP sets it
+	s=$(cut -d. -f1 "$UPTIME" 2>/dev/null)
+	echo "${s:-$(date +%s)}"
+}
+
+# PIN FILE VALUE: one write to a pin's sysfs file. BOOT0 is never driven high.
+gw() {
+	case "$1 $2 $3" in
+	"$BOOT0 value 1" | "$BOOT0 direction high")
+		say "refused: a write that drives BOOT0 high"
+		exit 1 ;;
+	esac
+	echo "$3" 2>/dev/null > "$GPIO/gpio$1/$2" || return 1
+	[ -z "$KILN_GPIO_TRACE" ] || echo "$1 $2 $3" >> "$KILN_GPIO_TRACE"
+}
+gr() { cat "$GPIO/gpio$1/$2" 2>/dev/null; }	# PIN FILE
+
+# PIN LEVEL|keep: export the pin (no level change) and make it an output at
+# LEVEL, or at the level it reads now ("keep"). An output stays as it is.
+claim() {
+	d=$GPIO/gpio$1
+	if [ ! -d "$d" ]; then
+		echo "$1" 2>/dev/null > "$GPIO/export"
+		n=0
+		while [ ! -f "$d/direction" ] && [ $n -lt 10 ]; do
+			sleep 0.1; n=$((n + 1))
+		done
+		[ -f "$d/direction" ] || { say "can't export GPIO $1"; return 1; }
+	fi
+	case $(gr "$1" direction) in
+	out | high | low) return 0 ;;	# sysfs reads "out"; a test's tree keeps the word written
+	in)
+		lvl=$2
+		[ "$lvl" = keep ] && lvl=$(gr "$1" value)
+		if [ "$lvl" = 1 ]; then gw "$1" direction high; else gw "$1" direction low; fi ||
+			{ say "can't make GPIO $1 an output"; return 1; } ;;
+	*) say "GPIO $1: unknown direction"; return 1 ;;
+	esac
+}
+
+# BOOT0 low: driven when this user can write it, else checked
+boot0_low() {
+	if [ -w "$GPIO/gpio$BOOT0/value" ] || [ -w "$GPIO/gpio$BOOT0/direction" ] ||
+		[ ! -d "$GPIO/gpio$BOOT0" ]; then
+		claim $BOOT0 0 && gw $BOOT0 value 0 && return 0
+		say "can't drive BOOT0 (GPIO $BOOT0) low"
+		return 1
+	fi
+	[ "$(gr $BOOT0 direction)" = out ] && [ "$(gr $BOOT0 value)" = 0 ] && return 0
+	say "BOOT0 (GPIO $BOOT0) is not held low, and this user can't drive it ($ME --setup as root first)"
+	return 1
+}
+
+# The folder in /run: group klipper may take the lock and write the state
+run_dir() {
+	mkdir -p "$RUN" || return 1
+	[ -w "$RUN" ] || { say "can't write $RUN"; return 1; }
+	for f in "$LOCK" "$LAST" "$RUNLOG"; do
+		[ -e "$f" ] || : > "$f"
+	done
+	# Root's (S59); for another user these fail on root's files, harmlessly
+	chgrp "$GROUP" "$RUN" "$LOCK" "$LAST" "$RUNLOG" 2>/dev/null
+	chmod 0770 "$RUN" 2>/dev/null
+	chmod 0660 "$LOCK" "$LAST" "$RUNLOG" 2>/dev/null
+	true
+}
+
+status() {
+	for p in $NRST $BOOT0; do
+		[ $p = $NRST ] && n=NRST || n=BOOT0
+		if [ -d "$GPIO/gpio$p" ]; then
+			echo "GPIO $p ($n): exported, direction $(gr $p direction), value $(gr $p value)"
+		else
+			echo "GPIO $p ($n): not exported"
+		fi
+	done
+	dbg=${KILN_SYS:-/sys}/kernel/debug/gpio
+	if [ -r "$dbg" ]; then
+		echo "debugfs:"
+		grep -E "gpio-($NRST|$BOOT0)[ (]" "$dbg" 2>/dev/null
+	fi
+	if [ -s "$LAST" ]; then
+		read -r t k r < "$LAST"
+		echo "last pulse: $k, $(( $(secs) - t )) s ago ($r)"
+	else
+		echo "last pulse: none since this start"
+	fi
+	true
+}
+
+[ $mode = status ] && { status; exit 0; }
+
+# Setup and pulse both write the pins: only with the lock
+run_dir || exit 1
+exec 9>> "$LOCK" || { say "can't open $LOCK"; exit 1; }
+if ! flock -n 9; then
+	if [ $mode = setup ]; then
+		say "pins not set up: the main board's lock is held (a flash?)"
+	else
+		say "no reset ($kind: $reason): the main board's lock is held (a flash?)"
+		blog "no reset, lock held ($reason)"
+	fi
+	exit 3
+fi
+
+if [ $mode = setup ]; then
+	# The log on /data, appendable by group klipper (/data/ad5x there)
+	if [ -d "${LOG%/*/*}" ] && mkdir -p "${LOG%/*}"; then
+		[ -e "$LOG" ] || : > "$LOG"
+		chgrp "$GROUP" "$LOG" 2>/dev/null && chmod 0660 "$LOG"
+	fi
+	boot0_low || exit 1
+	claim $NRST keep || exit 1
+	# Klipper (user klipper) pulses NRST; BOOT0 stays root's
+	chgrp "$GROUP" "$GPIO/gpio$NRST/value" && chmod 0664 "$GPIO/gpio$NRST/value" ||
+		{ say "can't give group $GROUP NRST's value"; exit 1; }
+	exit 0
+fi
+
+now=$(secs)
+if [ $kind = auto ] && [ -s "$LAST" ]; then
+	read -r t k r < "$LAST"
+	if [ "$t" -ge 0 ] 2>/dev/null && [ $((now - t)) -lt $AUTO_GAP ]; then
+		say "no automatic reset ($reason): the last reset was $((now - t)) s ago ($k: $r); at most one every $AUTO_GAP s, so a board that keeps failing isn't reset in a loop. Power-cycle the printer"
+		blog "no automatic reset, rate limit ($reason)"
+		exit 4
+	fi
+fi
+
+boot0_low || exit 1
+claim $NRST keep || exit 1
+# From here on NRST must come back high whatever happens
+trap 'gw $NRST value 1; exit 1' INT TERM HUP
+gw $NRST value 0 || { say "can't drive NRST (GPIO $NRST) low: no reset"; exit 1; }
+sleep $HOLD
+if ! gw $NRST value 1; then
+	sleep 0.1
+	gw $NRST value 1 || { say "NRST (GPIO $NRST) STAYS LOW: the main board is held in reset"; exit 1; }
+fi
+trap - INT TERM HUP
+echo "$now $kind $reason" > "$LAST"
+boot0_low || { say "reset done ($kind: $reason), but BOOT0 is not low afterwards"; exit 1; }
+say "main board reset ($kind: $reason): NRST low ${HOLD} s, BOOT0 low"
+blog "reset ($kind: $reason)"
+exit 0

@@ -13,8 +13,13 @@
 #   S05kiln-model finds at every start whether this is the Creator 5 or
 #   the 5 Pro and which extras it has, from files only; probe-features
 #   turns the extras into the device's "runtime" features for kiln_os
-#   (/run/kiln/device-features.json, docs/devices.md). The Creator 5
-#   build's alone: the AD5X build never runs this script.
+#   (/run/kiln/device-features.json, docs/devices.md).
+# - The main board's reset (mainboard-reset/, docs/creator5/
+#   mainboard-firmware.md "Stage S"): kiln-mainboard-reset pulses the
+#   GD32's NRST with BOOT0 low; S59kiln-mainboard-reset does it once at
+#   every start, before Klipper. The stock main-board firmware has no
+#   watchdog.
+# The Creator 5 build's alone: the AD5X build never runs this script.
 set -e
 install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/device.toml" \
 	"$1/usr/share/kiln/device.toml"
@@ -26,3 +31,7 @@ install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-model/S05kiln-mo
 	"$1/etc/init.d/S05kiln-model"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/probe-features/probe-features" \
 	"$1/usr/lib/kiln/device/probe-features"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/mainboard-reset/kiln-mainboard-reset" \
+	"$1/usr/bin/kiln-mainboard-reset"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/mainboard-reset/S59kiln-mainboard-reset" \
+	"$1/etc/init.d/S59kiln-mainboard-reset"
