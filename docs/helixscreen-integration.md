@@ -23,8 +23,9 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 
 ## Our patches
 
-`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.5: 105
-files, `0001` to `0115` (the missing numbers were dropped because upstream
+`buildroot/patches/shared/helixscreen/` and `buildroot/patches/ad5x/helixscreen/` on
+HelixScreen v1.2.0-alpha.5 (the shared folder first; `buildroot/patches/README.md`): 105
+patches, `0001` to `0115` (the missing numbers were dropped because upstream
 has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
 1.2 names for what moves (0114 makes them follow the nozzle by default
 again, issue #108), and 0073, a test fix 1.2 has). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
@@ -532,7 +533,7 @@ routing in `klipper/ad5x.cfg` is for sliced G-code.
 ## Setup wizard (HelixScreen patches, 2026-10-16)
 
 First HelixScreen source changes: three Buildroot patches in
-`buildroot/package/helixscreen/` (design and screens in
+`buildroot/patches/*/helixscreen/` (design and screens in
 `docs/setup-wizard.md`, section "HelixScreen side"). Until now the
 integration was Klipper-side only.
 

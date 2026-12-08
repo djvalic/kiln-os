@@ -67,7 +67,7 @@ anything else.
 Moonraker. Its copy in `/data/ad5x/web/fluidd` can update itself.
 
 **HelixScreen** — The touch screen interface (upstream project, with Kiln
-patches in `buildroot/package/helixscreen/`). It talks to Moonraker. See
+patches in `buildroot/patches/*/helixscreen/`). It talks to Moonraker. See
 [helixscreen-integration.md](helixscreen-integration.md).
 
 **IFS** — Flashforge's Intelligent Filament System: the AD5X's 4-slot

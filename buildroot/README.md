@@ -173,7 +173,7 @@ From the stock kernel image and root filesystem (3.1.0 updater):
   `ADDRESS=a.b.c.d/nn`, `GATEWAY=`, `DNS="..."`; shared with the recovery OS,
   helper `/usr/lib/ad5x/network.sh`; an invalid static setup falls back to
   DHCP).
-- HelixScreen v1.1.0-rc.1 with Kiln's patches (`package/helixscreen`), the touch screen UI,
+- HelixScreen v1.1.0-rc.1 with Kiln's patches (`patches/shared/helixscreen`, `patches/ad5x/helixscreen`), the touch screen UI,
   built from source (git tag with its vendored submodules: LVGL, libhv,
   spdlog, libnl, wpa client, Lua) with our toolchain: upstream's MIPS
   target (fbdev, evdev, RGB565) but glibc and dynamic, `-march=mips32r5

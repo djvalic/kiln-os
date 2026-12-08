@@ -270,7 +270,7 @@ This builds on the work of many projects:
   [Moonraker](https://github.com/Arksine/moonraker) (GPL-3.0)
 - [Fluidd](https://github.com/fluidd-core/fluidd) (GPL-3.0)
 - [HelixScreen](https://github.com/prestonbrown/helixscreen) (GPL-3.0); Kiln's
-  patches are in `buildroot/package/helixscreen/`
+  patches are in `buildroot/patches/*/helixscreen/`
 - [zMod](https://github.com/ghzserg/zmod) by ghzserg (Apache-2.0; its Klipper
   fork zmod_klipper is GPL-3.0): macro names
   and behaviour, for compatibility

@@ -300,14 +300,15 @@ Open points:
 ## Build
 
 ```
-kernel-mainline/build.sh                     # tarball + patches/ -> uImage
+kernel-mainline/build.sh                     # tarball + patches/shared, patches/ad5x -> uImage
 KSRC=~/workspace/linux-7.3.4 kernel-mainline/build.sh   # development tree
 ```
 
 Development happens in a git tree on tag `v7.3.4` (`~/workspace/linux-7.3.4`,
 branch `ad5x`); the series is exported with
-`git format-patch v7.3.4..ad5x -o kernel-mainline/patches/` (empty the
-directory first).
+`git format-patch` into `kernel-mainline/patches/shared/` and `patches/ad5x/`, by
+what each patch touches (empty both
+directories first).
 
 ## Test on the printer
 

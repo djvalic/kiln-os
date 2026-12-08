@@ -809,7 +809,7 @@ and carries `wizard_completed: false` so the wizard runs once. Printers that
 already have settings keep theirs and see no wizard after
 an update.
 
-## HelixScreen side (`buildroot/package/helixscreen/000*.patch`)
+## HelixScreen side (`buildroot/patches/ad5x/helixscreen/000*.patch`)
 
 Patches on HelixScreen v1.2.0-alpha.5 (93 files, `0001` to `0103`; the missing
 numbers were dropped because upstream has them or, with 1.2, no longer needs

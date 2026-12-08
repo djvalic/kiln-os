@@ -104,7 +104,7 @@ building.
 ## Kiln OS patches on mainline Klipper
 
 The host Klipper is mainline at the pin in `buildroot/package/klipper/klipper.mk`. Buildroot applies
-every `buildroot/package/klipper/NNNN-*.patch` in order, without fuzz, before the build. A patch that
+every `buildroot/patches/shared/klipper/NNNN-*.patch` in order, without fuzz, before the build. A patch that
 no longer applies after a Klipper bump fails the build, so the builder holds that bump back.
 
 | Patch | What and why | Risk | Test |

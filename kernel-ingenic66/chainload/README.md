@@ -124,5 +124,5 @@ starts the display itself. Until 2026-10-17 a cold start of our display
 driver left the LVDS panel in its no-signal self-test, and S00 first
 brought the display up with stock's driver. The cause was in Ingenic's
 6.6 driver (fbcon panned before probe had configured the DPU and started
-the read DMA into it); fixed by kernel-ingenic66/patches/0004-0007, see
+the read DMA into it); fixed by kernel-ingenic66/patches/shared/0004-0007, see
 patches-experimental/README.md.
