@@ -6,3 +6,8 @@ waits for the printer instead of showing the Connection step) and 0120
 (Boot into recovery and Return to Flashforge only where kiln_os lists
 them), the Creator 5's only so the AD5X's screen stays as it was (owner,
 2026-12-08).
+
+`helixscreen/` also has the screen on Kiln's Creator 5 config
+([../../../docs/creator5/screen.md](../../../docs/creator5/screen.md)): the
+presets name Kiln's Klipper objects (0121), the printer type follows
+`kiln-model` (0122), a home layout with all four hotends (0123).
