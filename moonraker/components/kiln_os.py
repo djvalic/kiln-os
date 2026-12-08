@@ -201,7 +201,8 @@ FEATURES = ("ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
             "ifs_firmware", "webui", "kiln_host")
 # The printer this image is for: post-build.sh writes os-release's
 # VERSION_CODENAME ("AD5X", or "Creator5" for the Creator 5 / 5 Pro
-# image). Features only the AD5X has so far are reported on the AD5X
+# image; "Creator5Pro" where the Creator 5 image's kiln-model found a Pro
+# and bound a generated os-release over it). Features only the AD5X has so far are reported on the AD5X
 # only, so a client hides them elsewhere, and their endpoints that change
 # something answer 409 not_available there:
 #   ifs, ifs_firmware, lane_data  its IFS (Klipper's ifs.py, the IFS
@@ -414,8 +415,8 @@ def read_api_version() -> Optional[str]:
 
 
 def read_codename() -> str:
-    """VERSION_CODENAME from os-release ("AD5X", "Creator5"), "" when
-    missing"""
+    """VERSION_CODENAME from os-release ("AD5X", "Creator5",
+    "Creator5Pro"), "" when missing"""
     try:
         for line in OS_RELEASE.read_text().splitlines():
             key, sep, val = line.partition("=")
@@ -424,6 +425,20 @@ def read_codename() -> str:
     except (OSError, ValueError):
         pass
     return ""
+
+
+# What the Creator 5 image's kiln-model found at this start (the model
+# and the Pro's extras, board/creator5/kiln-model); never on the AD5X
+MODEL_JSON = pathlib.Path("/run/kiln/model.json")
+
+
+def read_model() -> Optional[Dict[str, Any]]:
+    """kiln-model's answer, None when there is none or it can't be read"""
+    try:
+        data = json.loads(MODEL_JSON.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def is_ad5x() -> bool:
@@ -1969,13 +1984,20 @@ class KilnOS:
             features.append("memory_mode")
         if not ad5x:
             features = [f for f in features if f not in AD5X_ONLY_FEATURES]
-        return {
+        info = {
             "os_version": read_kiln_version()["VERSION"],
             "api_version": read_api_version(),
             "kernel": os.uname().release,
             "features": features,
             "update_channel": await self.get_channel(),
         }
+        if not ad5x:
+            # The Creator 5's model and extras (kiln-model); the AD5X's
+            # answer stays as it was
+            model = read_model()
+            if model is not None:
+                info["model"] = model
+        return info
 
     def _kernel_status(self) -> Dict[str, Any]:
         """The kernel status, or a 500 when the records can't be read (the

@@ -249,6 +249,7 @@ curl http://PRINTER/machine/kiln_os/info
 | `kernel` | string | The running kernel's release (`uname -r`): `5.10.*` stock, `6.6.*` Kiln's default, `7.3.*` the opt-in mainline kernel |
 | `features` | list of strings | See [Feature names](#feature-names) |
 | `update_channel` | string | `stable` (default) or `test`: which Kiln OS releases the update manager offers (see [POST /machine/kiln_os/channel](#post-machinekiln_oschannel)) |
+| `model` | object | Creator 5 image only, when `kiln-model` ran at this start: `printer`, `model` (`Creator5` or `Creator5Pro`), `source` (how it was found: override, stock, stock config, cache, default) and `extras` (`enclosure`, `chamber_heater`, `chamber_fans`, each `{present, source}`), as in `/run/kiln/model.json` ([creator5/model-detection.md](creator5/model-detection.md)). Never on the AD5X. |
 
 Since v0.1.0-rc1.
 
