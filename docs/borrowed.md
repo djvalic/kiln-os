@@ -50,6 +50,9 @@ version adds one, its text goes with the code.
 | Kalico | Klipper fork: [github.com/KalicoCrew/kalico](https://github.com/KalicoCrew/kalico) | GPL-3.0 |
 | OpenCreator Kalico | OpenCreator's Kalico, with the GD32H7 port, the Creator 5 board layers and its motor control: [github.com/FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico) | GPL-3.0 |
 | OpenCreator | Creator 5 / 5 Pro custom firmware: [github.com/FlashForge-C5-Modding-Group/OpenCreator](https://github.com/FlashForge-C5-Modding-Group/OpenCreator), docs at [opencreatorcfw.github.io](https://opencreatorcfw.github.io/) | No license: facts only |
+| MF | Klipper4FlashForge/mcu-firmware: a recovery of Flashforge's MCU images with notes on their behavior, read at `0b1a4f554ce5eeef549e5e278f6594f501a926ac` | GPL-3.0. Facts only: its sources are reconstructed from Flashforge's binaries, so no code is taken |
+| SC | destinal/scribbler: an emulator of the Creator 5 boards, read at `763d0d118fcd5e54d339880d7c8141702a2d3174` | GPL-2.0. Facts only |
+| KF | Klipper4FlashForge/firmware ("Reforge" mod), notes with decompiled stock routines and measurements on a Creator 5 Pro, read at `eda86c1fa19fd47c9efa77c8ee1d9638dc124450` | Not checked. Facts only |
 
 ## Code and configuration
 
@@ -61,7 +64,9 @@ Nothing yet.
 ## Facts
 
 Hardware facts in the docs that come from another project and are not yet checked on our
-own units.
+own units. "Kind" in the From column: *measured* (seen on a printer), *binary-derived* (from
+Flashforge's stock images, by disassembly or by reading their tables), *config* (from
+Flashforge's or OpenCreator's printer configs). Paths are in the source repository.
 
 | Fact | Printer | Used in | From | Checked on our unit |
 |---|---|---|---|---|
@@ -70,7 +75,18 @@ own units.
 | The three small boards keep Flashforge's boot stage after every reset until released | Creator 5 | [stock-klipper.md](creator5/stock-klipper.md) | same | No |
 | The main board's bootloader is the chip's ROM, entered with BOOT0 on SoC GPIO 50 and reset on GPIO 49 | Creator 5 | (not yet used) | same | No |
 | The main board drives the X/Y/Z windings directly from timer channels, 20 kHz loop, PI current control | Creator 5 | [hardware.md](creator5/hardware.md) §7 | [OpenCreator motor control page](https://opencreatorcfw.github.io/reference/architecture/motor-control/), read 2026-12-08 | No |
-| The main board firmware's stall flags are the virtual pins PJ3, PJ7 and PJ11 (stock's pin aliases name them the X, Y and Z endstops) | Creator 5 | [klipper.md](creator5/klipper.md), `klipper/creator5/extras/creator5_mclib.py` (refuses them as endstops) | OpenCreator Kalico, `src/stm32/c5_mainboardgd_gpio.c` at efc2583b | No |
+| The main board firmware's stall flags are the virtual pins PJ3, PJ7 and PJ11 (stock's pin aliases name them the X, Y and Z endstops) | Creator 5 | [klipper.md](creator5/klipper.md), `klipper/creator5/extras/creator5_mclib.py` (refuses them as endstops) | OpenCreator Kalico, `src/stm32/c5_mainboardgd_gpio.c` at efc2583b; MF `mcu/mainBoardGD/notes/gpio-trsync-recovery.md` (binary-derived) | No |
+| Main board port J: PJ0-3 step/dir/enable/stall of the firmware's `stepper_y`, PJ4-7 `stepper_x`, PJ8-11 `stepper_z`, PJ12-14 step/dir/enable of `extruder` (no stall); writing PH2/PH3 sets two step-inhibit flags | Creator 5 | [klipper.md](creator5/klipper.md), [hardware.md](creator5/hardware.md) §7, `creator5_mclib.py` (motor from the pins), `creator5.cfg` | MF `mcu/mainBoardGD/notes/gpio-trsync-recovery.md`, `notes/motor-control.md` (binary-derived) | No |
+| A main board motor gets current only while its enable pin is written 0, at run current and a fixed 45 degree electrical angle; a nonzero write zeroes the current and turns its PWM off | Creator 5 | [klipper.md](creator5/klipper.md), [bring-up.md](creator5/bring-up.md), `creator5.cfg` | MF `mcu/mainBoardGD/notes/gpio-trsync-recovery.md`, `notes/motor-publication-recovery.md` (binary-derived) | No |
+| mclib units: rs mΩ, ls µH, km /10⁶ then /50 inside; microsteps as an exponent (16 = 4), not range-checked; currents mA, hold clamped to run, run not clamped; stall flagged while a filtered current is below stallthrs/1000 (0 = never); damping `tdx >> 1` selects the 1st/2nd/4th harmonic, amplitude and phases /1000 (radians), X and Y only; `mclib_identify_motor` a stub | Creator 5 | [klipper.md](creator5/klipper.md), `creator5_mclib.py` | MF `mcu/mainBoardGD/notes/motor-control.md` (binary-derived; "0 = off" derived there) | No |
+| The main board firmware never starts its watchdog, its fault handlers loop forever, and it has no motor control shutdown handler: a hung board keeps enabled motors energized and its heater outputs (PD2, PE13) at their last level until NRST or power-off | Creator 5 | [klipper.md](creator5/klipper.md), [bring-up.md](creator5/bring-up.md), `creator5.cfg`, `creator5-pro.cfg`, `creator5_mclib.py` | MF `mcu/mainBoardGD/PLAN.md`, `notes/scheduler-recovery.md`, `notes/interrupt-hardware-recovery.md` (binary-derived; the consequence inferred there) | No |
+| The main board's `queue_digital_out` moves a late request to now + 5 ms instead of failing | Creator 5 | [klipper.md](creator5/klipper.md), `creator5.cfg` | MF `mcu/mainBoardGD/notes/adc-output-runtime-recovery.md` (binary-derived) | No |
+| `GDMainboard close/Close_num/Temp_waketime` is a late-timer diagnostic sent before every `shutdown` and `is_shutdown`; the main board's out-of-range path is upstream's "ADC out of range" shutdown | Creator 5 | [bring-up.md](creator5/bring-up.md) (open question) | MF `mcu/mainBoardGD/notes/scheduler-recovery.md`, `mcu/levelBoard/notes/eddy-sensor.md` §8 (binary-derived) | No: our run saw silence instead |
+| The small boards' boot stage: 115200 8N1, banner `Ready` repeated at intervals over 5 s, host sends `A`, ack 0x01 on the level board and 0x06 on the heater board; closing a port with HUPCL set resets the board | Creator 5 | [klipper.md](creator5/klipper.md) | KF `docs/notes/10-hardware.md`, `pkgs/anvil-core/payload/bin/ff_mcu_bringup.py` docstring (binary-derived and measured) | No |
+| The toolhead and heater boards' `reset` sets the boot stage's skip flag (BKP 0x1234); the level board's writes none, so it waits in its boot stage after a reset | Creator 5 | [klipper.md](creator5/klipper.md), `creator5.cfg` | SC `docs/creator5-provenance.md`; MF `klipper/src/generic/armcm_reset.c` (behavior only) (binary-derived) | Yes, the bring-up's MCU reset test (2026-12-08) |
+| The extruder driver is a TMC2209 (step PB14, dir PB15, enable PB12, UART PB11/PB10, address 0); the grip motor an A4988 (step PC14, dir PA2, enable PA3, current by PWM on PB0, endstop !PC15) | Creator 5 | [hardware.md](creator5/hardware.md) §8, `creator5.cfg`, `toolchanger.cfg` | SC `host/core/parts/boards/flashforge/creator5-eboard.json`; KF `docs/notes/10-hardware.md` (config) | Pins: yes, the stock config; driver chips: no |
+| Heater board PA3 is the hotends' 24 V supply switch, held high | Creator 5 | `creator5.cfg` | SC `host/core/parts/boards/flashforge/creator5-heaterboard.json`; KF `docs/notes/10-hardware.md` (config) | No |
+| The RS-485 port (X2600 UART3, ttyS3) carries the filament drying box, with its own protocol | Creator 5 | [hardware.md](creator5/hardware.md) §2 | KF `docs/notes/10-hardware.md`, `docs/notes/00-overview.md` (binary-derived, from stock's app) | No |
 
 ## No longer used
 

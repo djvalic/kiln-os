@@ -2,7 +2,8 @@
 """creator5_mclib (klipper/creator5/extras/creator5_mclib.py), the Creator 5
 main board's motor setup, with a stand-in printer: the commands it sends and
 their units, the current limits (config and MCLIB_SET_CURRENT), the stall
-threshold, the refused stall-flag endstops and the firmware check.
+threshold, the motor picked by its port J pins, the refused stall-flag
+endstops and the firmware check.
 
 usage: python3 tools/test_creator5_mclib.py
 """
@@ -217,6 +218,11 @@ class Printer:
 STOCK_XY = {'phase_resistance': '1.7', 'phase_inductance': '0.0026',
             'torque_constant': '0.1729', 'bus_voltage': '24',
             'run_current': '1.8', 'hold_current': '1.5'}
+# Stock's pins: Klipper's stepper_x steps the PJ4 group (the firmware's
+# stepper_x), stepper_y the PJ0 group (its stepper_y), stepper_z PJ8
+PINS = {'stepper_x': ('PJ4', 'PJ5', '!PJ6'),
+        'stepper_y': ('PJ0', '!PJ1', '!PJ2'),
+        'stepper_z': ('PJ8', 'PJ9', '!PJ10')}
 STEPPER = {'microsteps': '16', 'endstop_pin': 'PA15'}
 
 
@@ -227,6 +233,8 @@ def make(stepper='stepper_x', options=None, stepper_opts=None, mcu=None,
     opts = dict(STOCK_XY if options is None else options)
     opts.update(extra_options or {})
     sopts = dict(STEPPER)
+    step, dirp, enable = PINS.get(stepper, PINS['stepper_x'])
+    sopts.update({'step_pin': step, 'dir_pin': dirp, 'enable_pin': enable})
     sopts.update(stepper_opts or {})
     sections = {stepper: sopts}
     config = Section(printer, "creator5_mclib " + stepper, opts, sections)
@@ -257,11 +265,12 @@ check("setup: stock X values in mOhm, uH, 1e-6, mA; stall off; no damping",
           "config_mclib oid=5 stepper=stepper_x rs=1700 ls=2600 km=172900",
           "mclib_config_microstep oid=5 interpolate=1 mstep=4",
           "mclib_set_current oid=5 run_current=1800 hold_current=1500",
-          "mclib_config_stalldetect oid=5 stallthrs=24000000",
+          "mclib_config_stalldetect oid=5 stallthrs=0",
           "mclib_set_resonance_damp oid=5 tdx=1 amp=0 phase1=0 phase2=0",
           "mclib_set_resonance_damp oid=5 tdx=2 amp=0 phase1=0 phase2=0",
           "mclib_set_resonance_damp oid=5 tdx=4 amp=0 phase1=0 phase2=0"])
-check("status", obj.get_status() == {'run_current': 1.8, 'hold_current': 1.5,
+check("status", obj.get_status() == {'motor': 'stepper_x',
+                                     'run_current': 1.8, 'hold_current': 1.5,
                                      'max_current': 2.0})
 
 # Rounded, not cut: 0.0029 H * 1e6 is 2899.999... in floating point
@@ -276,10 +285,10 @@ check("units rounded (2.9 mH -> 2900 uH, 1.15 A -> 1150 mA, 0.29 -> 290)",
 obj, printer, mcu = make('stepper_z', extra_options={
     'run_current': '1.3', 'hold_current': '1.1', 'stall_threshold': '0.6'},
     stepper_opts={'endstop_pin': 'probe:z_virtual_endstop'})
-check("stall_threshold 0.6 V sent as 600",
+check("stall_threshold 0.6 A sent as 600",
       obj.config_cmds(0)[3] == "mclib_config_stalldetect oid=0 stallthrs=600")
-check("stall_threshold above the bus voltage refused",
-      raises(ConfigError, make, extra_options={'stall_threshold': '30'}))
+check("stall_threshold above the current cap refused",
+      raises(ConfigError, make, extra_options={'stall_threshold': '2.5'}))
 check("interpolate off sent as 0",
       "interpolate=0" in make(extra_options={'interpolate': 'False'})[0]
       .config_cmds(0)[1])
@@ -313,15 +322,25 @@ check("bus voltage 48 V refused",
       raises(ConfigError, make, extra_options={'bus_voltage': '48'}))
 
 # ---- Motor names ----
-check("motor defaults to the stepper's name",
+check("Klipper's stepper_y on PJ0-2 is the firmware's stepper_y",
       make('stepper_y')[0].motor == 'stepper_y')
-check("extruder refused (on the toolhead board)",
-      raises(ConfigError, make, 'extruder'))
-check("other section name needs motor:",
-      raises(ConfigError, make, 'stepper_x1'))
-check("other section name with motor: taken",
-      make('stepper_x1', extra_options={'motor': 'stepper_x'})[0].motor
+check("the motor follows the pins, not the section name",
+      make('stepper_y', stepper_opts={'step_pin': 'PJ4', 'dir_pin': 'PJ5',
+                                      'enable_pin': '!PJ6'})[0].motor
       == 'stepper_x')
+check("stepper_z on PJ8-10", make('stepper_z', extra_options={
+    'run_current': '1.3', 'hold_current': '1.1'})[0].motor == 'stepper_z')
+for opts, what in (({'step_pin': 'PJ12', 'dir_pin': 'PJ13',
+                     'enable_pin': '!PJ14'}, "the firmware's extruder (PJ12)"),
+                   ({'step_pin': 'PJ5'}, "a step pin off a group start"),
+                   ({'step_pin': 'eboard:PJ4'}, "another MCU's PJ4"),
+                   ({'step_pin': 'PB14'}, "a real pin"),
+                   ({'dir_pin': 'PJ1'}, "dir from another group"),
+                   ({'enable_pin': '!PJ2'}, "enable from another group"),
+                   ({'enable_pin': 'PJ6'}, "enable not inverted"),
+                   ({'enable_pin': '!!PJ6'}, "enable inverted twice")):
+    check("refused: %s" % what,
+          raises(ConfigError, make, stepper_opts=opts))
 
 # ---- No homing on the stall flags ----
 for pin in ('PJ3', '^!PJ7', 'mcu:PJ11', '!mcu: pj3'):
@@ -338,7 +357,7 @@ check("firmware without mclib_config_stalldetect: config error",
       "mclib_config_stalldetect" in str(raises(ConfigError, connect,
                                                printer, mcu)))
 check("... and nothing sent", mcu.config_cmds == [])
-obj, printer, mcu = make(mcu=MCU(motors={'stepper_y': 1}))
+obj, printer, mcu = make(mcu=MCU(motors={'stepper_y': 1, 'stepper_z': 2}))
 check("firmware without motor stepper_x: config error",
       raises(ConfigError, connect, printer, mcu))
 

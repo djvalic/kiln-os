@@ -2,36 +2,45 @@
 # control (docs/creator5/klipper.md)
 #
 # The Creator 5's main board MCU drives the X, Y and Z motors itself
-# (field-oriented current control, no driver chips). Its stock firmware
-# declares a few commands for the per-motor setup; this module sends them,
-# one [creator5_mclib <stepper>] section per motor:
+# (sensorless field-oriented current control, no driver chips). Its stock
+# firmware declares a few commands for the per-motor setup; this module
+# sends them, one [creator5_mclib <stepper>] section per motor:
 #
 #   [creator5_mclib stepper_x]
 #   phase_resistance: 1.7     # ohm
 #   phase_inductance: 0.0026  # henry
-#   torque_constant: 0.1729   # N*m/A (= V/(rad/s))
+#   torque_constant: 0.1729   # as stock's config gives it
 #   bus_voltage: 24           # volt
 #   run_current: 1.8          # amp
 #   hold_current: 1.5         # amp
 #   #interpolate: True
-#   #stall_threshold:         # volt; unset = stall detection off
+#   #stall_threshold:         # amp; unset = stall detection off
 #
 # Our own code, written from the firmware's data dictionary (command names,
-# parameters, the "stepper" enumeration) and the stock config's values.
-# Differences from stock's host module, on purpose:
-# - current caps well below the firmware's (it takes any value, stock's
-#   host allows 4 A): MAX_RUN_CURRENT per motor, also for MCLIB_SET_CURRENT;
-#   hold current above zero (Z must not drop) and never above run current,
-#   checked in amps;
-# - stall_threshold scaled once (volt -> mV); unset sends the value stock
-#   runs X and Y with (no stall seen with it);
-# - an endstop on a stall flag (the firmware's virtual pins PJ3/PJ7/PJ11)
-#   is refused: homing needs a real switch or the probe;
-# - the firmware must declare the commands and the motor, or Klipper stops
-#   at start with a config error (a board flashed with other firmware is
-#   never sent these commands);
-# - no resonance damping commands besides "off" (stock sets them from a
-#   factory calibration we don't have).
+# parameters, the "stepper" enumeration), the stock config's values and
+# published facts about the stock firmware (docs/borrowed.md, "Facts"):
+# - the motor is picked by the stepper's pins: port J has one group of four
+#   virtual pins per motor (step, dir, enable, stall flag): PJ0-3 is the
+#   firmware's stepper_y, PJ4-7 stepper_x, PJ8-11 stepper_z;
+# - current flows only while the motor's enable pin is written 0 (Klipper
+#   enable_pin with "!"), at run current; a nonzero write switches it off;
+# - the firmware clamps hold to run current but not run current: the caps
+#   here (MAX_RUN_CURRENT, also for MCLIB_SET_CURRENT) are the only ones;
+# - stallthrs/1000 is compared with a filtered motor current: a stall is
+#   flagged while that current is below the threshold; 0 never flags;
+# - resonance damping is only applied on X and Y; we send it off.
+#
+# Differences from stock's host module, on purpose: the current caps; hold
+# current checked in amps and above zero; stall detection off with 0
+# (stock's X/Y value, 24000000, is a threshold so high that the stall flag
+# is always raised); an endstop on a stall flag is refused; a firmware
+# without the commands or the motor stops the config before anything is
+# sent; values the firmware doesn't guard (motor index, zero inductance,
+# microstep exponent) are range-checked here.
+#
+# Nothing here can help when the main board hangs: the stock firmware has no
+# watchdog and no motor shutdown handler, so motors that are enabled stay
+# energized until NRST or a power cycle (docs/creator5/klipper.md).
 #
 # Untested on a printer.
 #
@@ -39,29 +48,22 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 
-# The firmware's motor names ("stepper" enumeration of its dictionary).
-# extruder (3) is left out: the Creator 5's extruder motor is on the
-# toolhead board, not on this MCU.
-MOTORS = ('stepper_x', 'stepper_y', 'stepper_z')
+# Port J groups (step, dir, enable, stall) -> the firmware's motor name
+# ("stepper" enumeration of its dictionary). PJ12-14 (the firmware's
+# extruder) is left out: the Creator 5's extruder is on the toolhead board.
+PJ_GROUPS = {0: 'stepper_y', 4: 'stepper_x', 8: 'stepper_z'}
 
 # Hard current limits, amps. Stock runs X/Y at 1.8 A (hold 1.5 A), Z at
 # 1.3 A (hold 1.1 A); its config's notes give 1.5-2 A as the motors' range.
 MAX_RUN_CURRENT = {'stepper_x': 2.0, 'stepper_y': 2.0, 'stepper_z': 1.5}
 
-# Klipper microsteps -> the firmware's code (mstep=)
+# Klipper microsteps -> the firmware's exponent (mstep=)
 MICROSTEP_CODE = {1: 0, 2: 1, 4: 2, 8: 3, 16: 4, 32: 5, 64: 6, 128: 7,
                   256: 8}
 
-# Stall detection off: the threshold the stock host sends for a motor
-# without stall_threshold (it scales its bus voltage default twice:
-# 24 V -> 24000 mV -> 24000000), i.e. what X and Y run with on stock. Kept
-# as the "off" value because the firmware is known to run with it; a real
-# threshold is in mV like the bus voltage (an assumption: stock scales both
-# the same way).
-STALL_OFF = 24000000
-
-# The firmware's stall flags, exposed as virtual endstop pins
-STALL_PINS = ('PJ3', 'PJ7', 'PJ11')
+# Stall detection off: the firmware flags a stall while |filtered current|
+# < stallthrs/1000, so 0 never flags.
+STALL_OFF = 0
 
 CMD_CONFIG = "config_mclib oid=%c stepper=%u rs=%u ls=%u km=%u"
 CMD_MICROSTEP = "mclib_config_microstep oid=%c interpolate=%c mstep=%u"
@@ -69,6 +71,7 @@ CMD_CURRENT = "mclib_set_current oid=%c run_current=%u hold_current=%u"
 CMD_STALL = "mclib_config_stalldetect oid=%c stallthrs=%u"
 CMD_DAMP = ("mclib_set_resonance_damp oid=%c tdx=%c amp=%u phase1=%u"
             " phase2=%u")
+# tdx 1, 2, 4: the 1st, 2nd and 4th harmonic (the firmware uses tdx >> 1)
 DAMP_HARMONICS = (1, 2, 4)
 
 
@@ -83,14 +86,29 @@ def micro(value):
 
 
 def parse_pin(desc):
-    """'^!mcu:PJ3' -> ('mcu', 'PJ3'); no chip prefix is the main mcu."""
+    """'^!mcu:PJ3' -> ('mcu', 'PJ3', inverted); no chip prefix is the main
+    mcu."""
     pin = desc.strip()
+    inverted = False
     while pin and pin[0] in '^~!':
+        inverted ^= pin[0] == '!'
         pin = pin[1:].strip()
     chip = 'mcu'
     if ':' in pin:
         chip, pin = [p.strip() for p in pin.split(':', 1)]
-    return chip, pin.upper()
+    return chip, pin.upper(), inverted
+
+
+def pj_index(chip, pin):
+    """Port J pin number on the main mcu, or None."""
+    if chip != 'mcu' or not pin.startswith('PJ') or not pin[2:].isdigit():
+        return None
+    n = int(pin[2:])
+    return n if n < 16 else None
+
+
+def stall_pins():
+    return ['PJ%d' % (base + 3,) for base in sorted(PJ_GROUPS)]
 
 
 class Creator5Mclib:
@@ -100,26 +118,14 @@ class Creator5Mclib:
         if not config.has_section(self.stepper_name):
             raise config.error("[%s]: no [%s] section"
                                % (config.get_name(), self.stepper_name))
-        self.motor = config.getchoice('motor', list(MOTORS),
-                                      self.stepper_name
-                                      if self.stepper_name in MOTORS
-                                      else None)
         sconfig = config.getsection(self.stepper_name)
-        # The stepper's own settings this module depends on
+        self.motor = self._motor_from_pins(config, sconfig)
         microsteps = sconfig.getint('microsteps', note_valid=False)
         if microsteps not in MICROSTEP_CODE:
             raise config.error("[%s]: microsteps %d not supported by the"
                                " motor control" % (self.stepper_name,
                                                    microsteps))
         self.mstep = MICROSTEP_CODE[microsteps]
-        endstop = sconfig.get('endstop_pin', None, note_valid=False)
-        if endstop is not None:
-            chip, pin = parse_pin(endstop)
-            if chip == 'mcu' and pin in STALL_PINS:
-                raise config.error(
-                    "[%s]: endstop_pin %s is the motor control's stall flag;"
-                    " home on a switch or the probe" % (self.stepper_name,
-                                                        endstop))
         # Motor constants, SI units in the config
         self.rs = config.getfloat('phase_resistance', minval=0.1,
                                   maxval=20.)
@@ -138,7 +144,7 @@ class Creator5Mclib:
         self.interpolate = config.getboolean('interpolate', True)
         self.stall_threshold = config.getfloat('stall_threshold', None,
                                                above=0.,
-                                               maxval=self.bus_voltage)
+                                               maxval=self.max_current)
         self.mcu = None
         self.oid = None
         self.set_current_cmd = None
@@ -150,6 +156,38 @@ class Creator5Mclib:
                                    self.stepper_name,
                                    self.cmd_MCLIB_SET_CURRENT,
                                    desc=self.cmd_MCLIB_SET_CURRENT_help)
+
+    def _motor_from_pins(self, config, sconfig):
+        """The firmware motor whose port J group the stepper uses; its
+        step, dir and enable pins must be that group's, enable inverted,
+        and its endstop not a stall flag."""
+        name = self.stepper_name
+
+        def pin(option):
+            return parse_pin(sconfig.get(option, note_valid=False))
+        chip, step, _ = pin('step_pin')
+        n = pj_index(chip, step)
+        if n not in PJ_GROUPS:
+            raise config.error(
+                "[%s]: step_pin %s is not a motor control step pin (main"
+                " board PJ0, PJ4 or PJ8)" % (name, step))
+        for option, offset in (('dir_pin', 1), ('enable_pin', 2)):
+            c, p, inv = pin(option)
+            if pj_index(c, p) != n + offset:
+                raise config.error("[%s]: %s must be PJ%d with step_pin %s"
+                                   % (name, option, n + offset, step))
+            if option == 'enable_pin' and not inv:
+                raise config.error(
+                    "[%s]: enable_pin must be !PJ%d (the motor is on while"
+                    " the pin is 0)" % (name, n + offset))
+        endstop = sconfig.get('endstop_pin', None, note_valid=False)
+        if endstop is not None:
+            c, p, _ = parse_pin(endstop)
+            if c == 'mcu' and p in stall_pins():
+                raise config.error(
+                    "[%s]: endstop_pin %s is the motor control's stall flag;"
+                    " home on a switch or the probe" % (name, endstop))
+        return PJ_GROUPS[n]
 
     def _handle_mcu_identify(self):
         force_move = self.printer.lookup_object('force_move')
@@ -242,7 +280,8 @@ class Creator5Mclib:
                              self.hold_current, self.max_current))
 
     def get_status(self, eventtime=None):
-        return {'run_current': self.run_current,
+        return {'motor': self.motor,
+                'run_current': self.run_current,
                 'hold_current': self.hold_current,
                 'max_current': self.max_current}
 
