@@ -84,6 +84,7 @@ Kiln OS doesn't run on the Creator 5 Pro yet: the port is in progress.
 - [creator5pro/hardware.md](creator5pro/hardware.md): the boards, MCUs, buses and pins, as the stock firmware shows them.
 - [creator5pro/emmc-layout.md](creator5pro/emmc-layout.md): the stock eMMC partitions and boot chain.
 - [creator5pro/stock-klipper.md](creator5pro/stock-klipper.md): the stock Klipper configuration, and what each part needs on mainline.
+- [creator5pro/borrowed.md](creator5pro/borrowed.md): what the port takes from other projects (OpenCreator above all), with source, license and changes.
 
 ## Internal notes
 

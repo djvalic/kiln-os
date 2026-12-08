@@ -14,6 +14,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [hardware.md](hardware.md) | Boards, MCUs, serial ports, pins, USB, display, touch |
 | [emmc-layout.md](emmc-layout.md) | Stock eMMC partitions, boot chain and update mechanism, the backup |
 | [stock-klipper.md](stock-klipper.md) | Stock Klipper configuration and Flashforge's modules, and what each needs on mainline |
+| [borrowed.md](borrowed.md) | Everything the port takes from other projects (OpenCreator above all): code, configuration, facts |
 
 ## What differs from the AD5X
 
