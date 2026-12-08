@@ -1107,3 +1107,37 @@ once the client connects. If the client gives up (its 60 s reconnect
 limit) or after 90 s it goes on without the printer. Tests:
 `tests/unit/test_wizard_step_logic.cpp` ("Kiln: ...", and the registry's
 Connection step skipped with `HELIX_KILN`).
+
+## AD5X features on another printer (implemented: HelixScreen patch 0120, kiln_os)
+
+Some shared patches are screens for what only the AD5X has. On another
+printer's image (the Creator 5) each stays hidden unless Kiln reports the
+feature at run time, and the AD5X sees what it saw before:
+
+| Feature | Shown when | On the AD5X | Elsewhere |
+|---|---|---|---|
+| Boot into recovery (0055) | `machine.kiln_os.info` lists `boot_recovery` (0120) | listed | not listed: hidden, and `POST /machine/kiln_os/boot_recovery` answers 409 `not_available` |
+| Return to Flashforge firmware (0072) | the info lists `return_stock` (0120: its own subject, `kiln_return_stock_available`) | listed | not listed: hidden, 409 `not_available` |
+| Extended memory (0074) | `GET /machine/kiln_os/memory`'s `available` | as before (512 MiB) | false whatever the RAM: no row, no notice, no announcement |
+| Nozzle-hit guard (0098, 0099) | Klipper has `ad5x_weight` (the AD5X's weighing board, `klipper/ad5x.cfg`), which the nozzle-guard plugin needs | as before | no such object: no rows |
+| Hold to recalibrate touch (0089-0091) | always | as before | as on the AD5X (below) |
+
+kiln_os tells the printer by os-release's `VERSION_CODENAME` (`AD5X`,
+`Creator5`; written by post-build.sh, none counts as `AD5X`), as
+HelixScreen does for the touch fit; `docs/api.md`, "Feature names". The
+rows of 0120 ask in the discovery sequence and when Settings > System
+opens, and stay hidden until kiln_os answers. `ad5x-touch-units` changes
+nothing off the AD5X either.
+
+The hold to recalibrate is kept on every panel: it opens the same
+calibration as Settings > Touch & Input, which upstream offers on every
+real touch panel, capacitive ones included (`supports_touch_calibration`,
+prestonbrown/helixscreen#1259), as the way out of a calibration that
+doesn't fit. It needs 10 s of one press within 8% of the screen, fires once
+per press and only after 3 s without a touch again, and the overlay has
+Cancel and reverts by itself. The parts made for the resistive panel
+(bridged lifts of up to 200 ms) don't fire on a clean capacitive reading.
+On the Creator 5's Goodix a calibration comes out near identity
+(`docs/creator5/bring-up.md`, run 9), and a wrong one (the AD5X's fit
+applied there) is what the hold gets out of. The AD5X's touch units
+(0071, 0093) are `HELIX_KILN_AD5X` only.
