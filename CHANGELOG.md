@@ -11,8 +11,30 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
-## v1.2.2-rc2 (2026-12-07)
+## v1.2.2-rc3 (2026-12-08)
 
+- **No more layer shifts after a colour change or an auto-refill**
+  (Discord reports, issue #117 thread). Since v1.2.2-rc1 the nozzle brush
+  and the wipes at the purge box ran at the printer's full acceleration,
+  right next to the back of the frame, and a pause or an auto-refill now
+  makes many of those moves in a row. The motors could skip a step there,
+  and the print carried on shifted. The moves at the purge box (the brush,
+  the wipes, a colour change's purge, the pause park's way there and back,
+  zMod's `_GOTO_TRASH` and `_SBROS_TRASH`) now accelerate at 5000 mm/s² at
+  most; a brush pass takes about a third of a second longer. The rest of
+  the print keeps its own acceleration. After an auto-refill the nozzle is
+  brushed once, not twice: the resume no longer brushes again when the
+  swap just did. On the way
+  back into the box after such a swap, the head no longer moves sideways
+  through the box. A purge box offset that would put the box less than
+  1 mm from the end of the Y travel is held back to 1 mm (the console says
+  so). To change the limit, in local.cfg: `[gcode_macro _KILN_BOX_MOTION]`
+  with `variable_accel: 3000`. (zmod-compat 1.5.1.)
+- **USB memory fix** (PR #119, thanks Jolting). When a USB device sent
+  back less data than asked for, the USB controller could write a few
+  bytes past the end of the kernel's buffer, into the memory behind it.
+  Everything on USB goes through it: the Wi-Fi adapter, the camera and USB
+  sticks. Fixed in both kernels (6.6 and the 7.3 test kernel).
 - **Switch the printer off once a print is done and the nozzle has
   cooled.** Put `KILN_POWER_OFF_WHEN_COOL` in your slicer's end G-code
   after `PRINT_END` (or type it during a print): when the print has

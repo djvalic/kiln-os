@@ -12,10 +12,6 @@ can load the plugin through Kiln's plugin manager (tools/plugin-template).
 One line per finding: "<name>: error: ..." or "<name>: warning: ...".
 Exit 0 when there are no errors (warnings allowed), 1 otherwise.
 
-plugin.json without "name" is an error, unless a catalog entry for this
-plugin says "name_optional": true (name_optional_entry): the printer then
-names the plugin after its folder, as it does for any plugin without one.
-
 Names starting with kiln_ or ad5x_ (modules, components, sections,
 macros) are errors, as on the printer, unless the plugin is official:
 shipped (klipper/plugins/) or in klipper/plugin-catalog.json from Kiln's
@@ -43,7 +39,6 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 TEST_TIMEOUT = 300
-CATALOG = os.path.join(REPO, "klipper", "plugin-catalog.json")
 
 
 def load_manager():
@@ -99,31 +94,6 @@ def defines(path, names):
                for n in tree.body)
 
 
-def name_optional_entry(name, origin, catalog=CATALOG):
-    """The catalog entry that lets this plugin's plugin.json leave out
-    "name" ("name_optional": true, a key only the build reads; the printer
-    ignores it), or None. The entry named like the plugin's folder decides,
-    and only for a clone of its own url; a folder named otherwise (the
-    review clone of update_community_pins.py) passes when every entry for
-    its origin says so. Without a known origin: None."""
-    if not origin:
-        return None
-    try:
-        with open(catalog) as f:
-            entries = json.load(f).get("plugins") or []
-    except (OSError, ValueError, AttributeError):
-        return None
-    entries = [p for p in entries if isinstance(p, dict)
-               and isinstance(p.get("url"), str)]
-    named = [p for p in entries if p.get("name") == name]
-    if not named:
-        named = [p for p in entries if ap.same_repo(origin, p["url"])]
-    if named and all(p.get("name_optional") is True and
-                     ap.same_repo(origin, p["url"]) for p in named):
-        return named[0]["name"]
-    return None
-
-
 def official(name, path):
     """Whether the printer counts the plugin as Kiln OS's own: shipped
     (in this repository's klipper/plugins/) or in its catalog from Kiln's
@@ -136,10 +106,8 @@ def official(name, path):
 
 
 class Checker:
-    def __init__(self, path, klippy=None, run_tests=True, official=False,
-                 catalog=CATALOG):
+    def __init__(self, path, klippy=None, run_tests=True, official=False):
         self.dir = os.path.abspath(path)
-        self.catalog = catalog
         self.name = os.path.basename(self.dir.rstrip(os.sep))
         self.klippy = klippy
         self.run_tests = run_tests
@@ -224,15 +192,8 @@ class Checker:
             self.error("plugin.json: unknown key '%s'%s" % (
                 key, " (did you mean '%s'?)" % near[0] if near else ""))
         if 'name' not in data:
-            entry = name_optional_entry(self.name, self.origin(),
-                                        self.catalog)
-            if entry:
-                self.note("plugin.json: no name, allowed by catalog entry "
-                          "%s (name_optional): the printer names it after "
-                          "its folder" % (entry,))
-            else:
-                self.error("plugin.json: no name (set \"name\": \"%s\")"
-                           % (self.name,))
+            self.error("plugin.json: no name (set \"name\": \"%s\")"
+                       % (self.name,))
         for key in ('description', 'version', 'author', 'url',
                     'requires_os'):
             if key in data and not isinstance(data[key], str):
