@@ -48,6 +48,8 @@ AD5X_ONLY = ["S00ad5x-kernel", "S01ad5x-tryboot", "S35ad5x-sound",
              "S99ad5x-update-recovery"]
 # Its AD5X-only part gated inside
 PARTLY = ["S07ad5x-board"]
+# Per-printer steps, with their own test (tools/test_data_setup.py)
+OWN_TEST = ["S05ad5x-data"]
 
 STUBS = """
 awk basename cat chmod chown cmp cp cut date dd dirname env find flock grep
@@ -166,13 +168,14 @@ def test_static():
     users = sorted(n for n in os.listdir(INITD)
                    if "printer.sh" in read(os.path.join(INITD, n)))
     check("static: the scripts that use printer.sh are the listed ones",
-          users == sorted(AD5X_ONLY + PARTLY), "users: %r" % users)
+          users == sorted(AD5X_ONLY + PARTLY + OWN_TEST), "users: %r" % users)
     # the recovery OS: none of them, nor printer.sh (its content ID)
     mk = read(RECOVERY_MK)
     shared = re.search(r"for s in ([^;]*); do", mk)
     shared = shared.group(1).split() if shared else []
     check("static: the recovery OS installs none of the gated scripts",
-          shared and not set(shared) & set(AD5X_ONLY + PARTLY), "shared: %r" % shared)
+          shared and not set(shared) & set(AD5X_ONLY + PARTLY + OWN_TEST),
+          "shared: %r" % shared)
     check("static: the recovery OS doesn't install printer.sh", "printer.sh" not in mk)
     for name in AD5X_ONLY + PARTLY:
         left = "\n".join(code_lines(degate(read(os.path.join(INITD, name)))))
