@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""Wake the Creator 5's small boards from Flashforge's boot stage.
+
+usage: kiln-boards-wake [--board NAME ...] [--port PATH] [--listen SECONDS] [-v]
+
+The heater board (/dev/ttyS4), the toolhead board (eboard, /dev/ttyS5) and
+the level board (/dev/ttyS7) start in a Flashforge boot stage after
+power-on (the level board after every reset too). It talks at 115200 8N1,
+sends the banner "Ready" now and then (less often than every 5 s), and when
+the host answers "A" it acks with one byte (0x06 on the heater and toolhead
+boards, 0x01 on the level board) and starts the application: Klipper, at
+230400 (460800 on the toolhead board). docs/creator5/klipper.md.
+
+For each board: open its port (all of them first: a port nobody has open
+loses the banners), with HUPCL cleared (closing a port with HUPCL set drops
+DTR, which may reset the board) and an flock as pyserial's exclusive open
+takes (so a running Klipper's port is left alone); listen up to --listen
+seconds (24) for the banner; only after a banner send "A" (at most 3 times,
+each after a banner); take any single byte as the ack. Then check that the
+application answers Klipper's identify at its own speed (klippy's
+serialhdl, as kernel-ingenic66/creator5/mcu-identify.py). A board that sent
+no banner is checked the same way: it may already run its application
+(Klipper would send identify to it anyway). A board that sent a banner and
+never acked is not: identify bytes at the wrong speed must not reach the
+boot stage. Nothing else is ever sent.
+
+One line per board on stdout: NAME PORT STATUS [details], STATUS one of
+  started   acked, and the application answers identify
+  running   no banner, and the application answers identify
+  no-ack    banners, but no single-byte answer to "A"
+  no-app    acked (or answered), but no answer to identify
+  silent    no banner, no answer to identify (no power, or another firmware)
+  busy      another program holds the port (Klipper)
+  error     the port can't be opened or set up
+
+Exit status: 0 when every board asked for is started or running, else the
+sum of the failed boards' bits: 1 heater board, 2 toolhead board, 4 level
+board; 8 for a usage error.
+
+Our own code (GPLv3), from Kiln's tools/boot_eboard.py (the AD5X's waker)
+and published facts about the boot stage (docs/borrowed.md, "Facts").
+"""
+import argparse
+import errno
+import fcntl
+import os
+import select
+import sys
+import termios
+import time
+import tty
+
+# Klipper MCU name: (port, application baud, bit, aliases)
+BOARDS = {
+    "eheaterboard": ("/dev/ttyS4", 230400, 1, ("heater",)),
+    "eboard": ("/dev/ttyS5", 460800, 2, ("toolhead",)),
+    "levelboard": ("/dev/ttyS7", 230400, 4, ("level",)),
+}
+KLIPPY = "/usr/lib/klipper/klippy"
+BOOT_BAUD = termios.B115200
+BANNER = b"Ready"
+LISTEN = 24.0    # the banner comes less often than every 5 s; a published
+                 # waker found 24 s enough
+QUIET = 0.05     # a banner or an ack is over when the line is quiet this long
+ACK_WAIT = 2.0   # for the first byte after "A"
+MAX_A = 3        # "A" sent at most this often, each after a banner
+APP_START = 0.2  # after the ack, before identify
+USAGE_ERROR = 8
+OK = ("started", "running")
+
+
+def open_port(path):
+    """Open one board's port for the boot stage: raw, 115200 8N1, HUPCL off,
+    no flow control. Returns the fd; raises OSError (EWOULDBLOCK: busy)."""
+    fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        # pyserial's exclusive=True (klippy) takes the same lock
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        tty.setraw(fd)
+        attrs = termios.tcgetattr(fd)
+        attrs[4] = attrs[5] = BOOT_BAUD
+        attrs[2] &= ~(termios.HUPCL | termios.CRTSCTS | termios.CSTOPB
+                      | termios.PARENB)
+        attrs[2] |= termios.CLOCAL | termios.CREAD | termios.CS8
+        attrs[0] &= ~(termios.IXON | termios.IXOFF | termios.IXANY)
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        if termios.tcgetattr(fd)[2] & termios.HUPCL:
+            raise OSError(errno.EIO, "HUPCL stays set")
+        termios.tcflush(fd, termios.TCIFLUSH)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+class Board:
+    def __init__(self, name, port, log):
+        self.name, self.port = name, port
+        self.baud, self.bit = BOARDS[name][1], BOARDS[name][2]
+        self.log = lambda m: log("%s: %s" % (name, m))
+        self.fd = None
+        self.phase = "listen"       # listen, banner, ack, done
+        self.buf = b""
+        self.last_rx = 0.0
+        self.deadline = self.ack_deadline = 0.0
+        self.sent = 0               # "A"s written
+        self.banners = 0
+        self.last = None            # last thing heard: banner, ack, garbage
+        self.ack = None
+        self.status = None
+        self.detail = ""
+
+    def open(self, listen):
+        try:
+            self.fd = open_port(self.port)
+        except OSError as e:
+            if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
+                self.status, self.detail = "busy", "held by another program"
+            else:
+                self.status, self.detail = "error", str(e)
+            self.phase = "done"
+            return
+        self.deadline = time.monotonic() + listen
+        self.log("listening on %s" % self.port)
+
+    def close(self):
+        if self.fd is not None:
+            os.close(self.fd)   # HUPCL is off: DTR stays as it is
+            self.fd = None
+
+    def read(self):
+        try:
+            return os.read(self.fd, 256)
+        except BlockingIOError:
+            return b""
+
+    def step(self, data, now, listen):
+        """Advance the handshake with what was read (maybe nothing)."""
+        if data:
+            self.last_rx = now
+            self.log("heard %r" % (data,))
+        if self.phase == "listen":
+            self.buf = (self.buf + data)[-64:]
+            if BANNER in self.buf:
+                self._banner()
+                return
+            if data:
+                self.last = "garbage"
+            if now >= self.deadline:
+                self.phase = "done"
+        elif self.phase == "banner":
+            if now - self.last_rx < QUIET:
+                return
+            if self.sent >= MAX_A:
+                self.log("no ack after %d tries" % self.sent)
+                self.phase = "done"
+                return
+            # Only here, right after a banner, is anything written
+            termios.tcflush(self.fd, termios.TCIFLUSH)
+            os.write(self.fd, b"A")
+            termios.tcdrain(self.fd)
+            self.sent += 1
+            self.log("sent 'A' (%d)" % self.sent)
+            self.buf = b""
+            self.phase = "ack"
+            self.ack_deadline = now + ACK_WAIT
+        elif self.phase == "ack":
+            self.buf += data
+            if not self.buf:
+                if now >= self.ack_deadline:
+                    self.log("no answer to 'A'")
+                    self._relisten(now, listen)
+                return
+            if now - self.last_rx < QUIET:
+                return
+            if len(self.buf) == 1:
+                self.ack, self.last = self.buf[0], "ack"
+                self.log("ack 0x%02x" % self.ack)
+                self.phase = "done"
+            elif BANNER in self.buf:
+                self._banner()
+            else:
+                self.log("answer %r is not one byte" % (self.buf,))
+                self.last = "garbage"
+                self._relisten(now, listen)
+
+    def _banner(self):
+        self.banners += 1
+        self.last = "banner"
+        self.buf = b""
+        self.phase = "banner"
+        self.log("banner")
+
+    def _relisten(self, now, listen):
+        self.buf = b""
+        self.phase = "listen"
+        self.deadline = max(self.deadline, now + listen)
+
+
+def handshake(boards, listen):
+    """All boards' handshakes at once, until each is done."""
+    for b in boards:
+        b.open(listen)
+    try:
+        while True:
+            active = [b for b in boards if b.phase != "done"]
+            if not active:
+                return
+            fds = [b.fd for b in active]
+            ready, _, _ = select.select(fds, [], [], QUIET / 2)
+            now = time.monotonic()
+            for b in active:
+                b.step(b.read() if b.fd in ready else b"", now, listen)
+    finally:
+        for b in boards:
+            b.close()
+
+
+def identify(port, baud, klippy=KLIPPY):
+    """Klipper's identify handshake (5 s), as klippy's connect_uart makes,
+    once, with nothing else sent. Returns (True, version) or (False, why)."""
+    if klippy not in sys.path:
+        sys.path.insert(0, klippy)
+    import reactor
+    import serial
+    import serialhdl
+    r = reactor.Reactor()
+    ser = serialhdl.SerialReader(r)
+    result = {}
+
+    def run(eventtime):
+        try:
+            dev = serial.Serial(baudrate=baud, timeout=0, exclusive=True)
+            dev.port = port
+            dev.rts = False
+            dev.open()
+        except (OSError, IOError, serial.SerialException) as e:
+            result["error"] = "can't open at %d: %s" % (baud, e)
+            r.end()
+            return
+        if ser._start_session(dev):
+            result["version"] = ser.get_msgparser().get_version_info()[0]
+        else:
+            result["error"] = "no answer to identify at %d" % baud
+        ser.disconnect()
+        r.end()
+
+    r.register_callback(run)
+    r.run()
+    r.finalize()
+    if "version" in result:
+        return True, result["version"]
+    return False, result["error"]
+
+
+def verify(boards, klippy, log):
+    """Each board that may run its application answers identify, or not."""
+    for b in boards:
+        if b.status is not None:
+            continue
+        if b.last == "banner":
+            # Still in the boot stage: never send identify there
+            b.status = "no-ack"
+            b.detail = "%d banners, %d 'A'" % (b.banners, b.sent)
+            continue
+        if b.ack is not None:
+            time.sleep(APP_START)
+        try:
+            ok, what = identify(b.port, b.baud, klippy)
+        except Exception as e:   # klippy missing or broken
+            ok, what = False, "identify failed: %s" % (e,)
+        b.log("identify: %s" % what)
+        acked = "ack 0x%02x, " % b.ack if b.ack is not None else ""
+        if ok:
+            b.status = "started" if b.ack is not None else "running"
+            b.detail = "%sKlipper %s" % (acked, what)
+        else:
+            b.status = "no-app" if b.ack is not None or b.sent else "silent"
+            b.detail = acked + what
+
+
+def pick(args, ap):
+    """The boards to wake, with their ports."""
+    names = {}
+    for name, (_, _, _, aliases) in BOARDS.items():
+        for n in (name,) + aliases:
+            names[n] = name
+    chosen = []
+    for n in args.board or []:
+        if n not in names:
+            ap.error("unknown board %r (%s)" % (n, ", ".join(sorted(names))))
+        if names[n] not in chosen:
+            chosen.append(names[n])
+    port = None
+    if args.port:
+        if not chosen:
+            by_port = [n for n, v in BOARDS.items()
+                       if os.path.realpath(v[0]) == os.path.realpath(args.port)]
+            if not by_port:
+                ap.error("--port %s is no board's port: name the board "
+                         "with --board" % args.port)
+            chosen = by_port
+        if len(chosen) != 1:
+            ap.error("--port goes with one board")
+        port = args.port
+    if not chosen:
+        chosen = list(BOARDS)
+    return [(n, port or BOARDS[n][0]) for n in chosen]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--board", action="append", metavar="NAME",
+                    help="eheaterboard (heater), eboard (toolhead), levelboard "
+                    "(level); again for more; default all three")
+    ap.add_argument("--port", help="the board's port, if not its usual one")
+    ap.add_argument("--listen", type=float, default=LISTEN, metavar="SECONDS",
+                    help="how long to wait for a banner (default %(default)s)")
+    ap.add_argument("--klippy", default=KLIPPY, help=argparse.SUPPRESS)
+    ap.add_argument("-v", "--verbose", action="store_true")
+
+    def usage(message):
+        ap.print_usage(sys.stderr)
+        print("kiln-boards-wake: %s" % message, file=sys.stderr)
+        sys.exit(USAGE_ERROR)
+    ap.error = usage
+    args = ap.parse_args(argv)
+    if args.listen <= 0:
+        ap.error("--listen must be above 0")
+
+    def log(m):
+        if args.verbose:
+            print("kiln-boards-wake: " + m, file=sys.stderr, flush=True)
+
+    boards = [Board(n, p, log) for n, p in pick(args, ap)]
+    handshake(boards, args.listen)
+    verify(boards, args.klippy, log)
+    rc = 0
+    for b in boards:
+        detail = " (%s)" % b.detail if b.detail else ""
+        print("%s %s %s%s" % (b.name, b.port, b.status, detail), flush=True)
+        if b.status not in OK:
+            rc |= b.bit
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

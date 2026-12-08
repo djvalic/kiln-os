@@ -14,6 +14,7 @@ and Creator 5 Pro. What is the Creator 5's own so far:
 | 6.6 kernel | `kernel-ingenic66` `BOARD=creator5`: `creator5.dts`, `creator5.config`, the 480x800 KX070 panel |
 | Model detection | `kiln-model/`: `kiln-model` and `S05kiln-model`, installed by `post-build.sh`; the Creator 5 or the 5 Pro and its extras at every start (`docs/creator5/model-detection.md`) |
 | Main board reset | `mainboard-reset/`: `kiln-mainboard-reset` and `S59kiln-mainboard-reset`, installed by `post-build.sh`; NRST pulsed with BOOT0 low at every start, by Klipper's guard and by hand (`docs/creator5/mainboard-firmware.md`, "Stage S"; not yet verified on hardware) |
+| Small boards' waker | `kiln-boards-wake/`: `kiln-boards-wake` and `S60kiln-boards-wake`, installed by `post-build.sh`; the heater, toolhead and level boards started from Flashforge's boot stage before Klipper (`docs/creator5/klipper.md`) |
 | Bring-up | `kernel-ingenic66/creator5/`, `docs/creator5/bring-up.md` |
 
 Still the AD5X's, to be replaced before an image is installed on a
