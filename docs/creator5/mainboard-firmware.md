@@ -192,6 +192,9 @@ free-form peek:
   shows what enabling a motor changes (which timer channels, which pin levels), without reading
   any of stock's internals.
 
+The script is `kernel-ingenic66/creator5/mainboard-dump.py`, its list and how to run it in
+[mainboard-dump.md](mainboard-dump.md).
+
 Answers 1 (ID), 2, 7, 9 (PA13/PA14 mode), most of 3 and 4 (which pins, which timer modes,
 polarity, dead time, sampling point), 5 (break inputs enabled or not) and 10 (option byte status
 register).
@@ -590,8 +593,8 @@ Main risks across stages:
 ## 9. Next physical steps
 
 1. Photograph the main board (M1) and read the GD32's marking. Nothing is powered.
-2. The `debug_read` dump (M2), state (a) only, from the bring-up system: our script, allowlist
-   reviewed first.
+2. The `debug_read` dump (M2), state (a) only, from the bring-up system: our script
+   ([mainboard-dump.md](mainboard-dump.md)), allowlist reviewed first.
 3. The read-only ROM boot loader session (M3), with the supply current watched.
 4. State (b) of M2 and the scope measurements (M5), once a scope is at hand.
 5. Write the answers into [hardware.md](hardware.md) and decide the safe pin states (6.1); then

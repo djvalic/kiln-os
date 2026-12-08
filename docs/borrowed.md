@@ -61,6 +61,7 @@ Either way the piece gets a row here and a line in the published sources' third-
 | MF | Klipper4FlashForge/mcu-firmware: a recovery of Flashforge's MCU images with notes on their behavior, read at `0b1a4f554ce5eeef549e5e278f6594f501a926ac` | GPL-3.0. Facts only: its sources are reconstructed from Flashforge's binaries, so no code is taken |
 | SC | destinal/scribbler: an emulator of the Creator 5 boards, read at `763d0d118fcd5e54d339880d7c8141702a2d3174` | GPL-2.0. Facts only |
 | KF | Klipper4FlashForge/firmware ("Reforge" mod), notes with decompiled stock routines and measurements on a Creator 5 Pro, read at `eda86c1fa19fd47c9efa77c8ee1d9638dc124450` | Not checked. Facts only |
+| GD32H7 library | GigaDevice's GD32H7xx firmware library V1.2.0 (headers and drivers), read as mirrored in RT-Thread-packages: [gd32-arm-cmsis](https://github.com/RT-Thread-packages/gd32-arm-cmsis) at `62766d01`, [gd32-arm-series](https://github.com/RT-Thread-packages/gd32-arm-series) at `f465b9ab` | BSD-3-Clause. Facts only (register addresses and bit positions); no code taken |
 
 ## Code and configuration
 
@@ -96,6 +97,7 @@ Flashforge's or OpenCreator's printer configs). Paths are in the source reposito
 | Heater board PA3 is the hotends' 24 V supply switch, held high | Creator 5 | `creator5.cfg` | SC `host/core/parts/boards/flashforge/creator5-heaterboard.json`; KF `docs/notes/10-hardware.md` (config) | No |
 | The RS-485 port (X2600 UART3, ttyS3) carries the filament drying box, with its own protocol | Creator 5 | [hardware.md](creator5/hardware.md) §2 | KF `docs/notes/10-hardware.md`, `docs/notes/00-overview.md` (binary-derived, from stock's app) | No |
 | Main board motor PWM: TIMER3 on PB6-PB9, TIMER7 on PC6-PC9, TIMER1 on PA0-PA3, four channels per motor, 20 kHz; current sense on PB1/PB0, PC5/PC4, PA7/PA6 (ADC0, ADC1); 25 MHz crystal | Creator 5 | [mainboard-firmware.md](creator5/mainboard-firmware.md) §2 | OpenCreator Kalico, `src/stm32/c5_mainboardgd.c`, `src/stm32/gd32h7.c` at a369eaad | No |
+| GD32H7 register map: base addresses and register offsets of the RCU, GPIO, timers, ADCs, flash controller, DBG, PMU, SYSCFG, TRIGSEL, DMA and DMAMUX; clock enable bits; field positions used to decode them; which timers have which registers | Creator 5 | [mainboard-dump.md](creator5/mainboard-dump.md), `kernel-ingenic66/creator5/mainboard-dump.py` | GD32H7 library, `gd32h7xx.h` and `gd32h7xx_{rcu,gpio,timer,adc,fmc,dbg,pmu,syscfg,trigsel,dma}.h/.c` (vendor) | No |
 
 ## No longer used
 
