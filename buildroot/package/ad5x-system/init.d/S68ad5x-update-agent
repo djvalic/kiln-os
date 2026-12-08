@@ -112,6 +112,11 @@
 # it (a root SSH session may run with umask 077; issue #31)
 umask 022
 
+# The AD5X's only: updates into its slots, boot flag, kernel and IFS
+# firmware actions. On another printer nothing at all (lib/printer.sh,
+# docs/creator5/start-scripts.md).
+. ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
+ad5x_only S68ad5x-update-agent "$1" || exit 0
 D=${AD5X_DATA:-/data}/ad5x/kiln-update
 PID=/run/ad5x-update-agent.pid
 # Root's (0755): klipper reads the log, can't replace it
