@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SimpleFOC, pinned (docs/creator5/simplefoc.md). Sourced by
+# tools/test_creator5_simplefoc.sh. SimpleFOC itself is MIT; it is fetched
+# at these commits, never copied into Kiln's tree. Kiln's changes to it are
+# the MIT patches in patches/<repository>/.
+ARDUINO_FOC_URL=https://github.com/simplefoc/Arduino-FOC
+ARDUINO_FOC_REV=4f072b365f6e0185adca544071e595834405babc            # tag v2.4.0 (2026-02-18)
+ARDUINO_FOC_DRIVERS_URL=https://github.com/simplefoc/Arduino-FOC-drivers
+ARDUINO_FOC_DRIVERS_REV=ed05aa1644de36cbd19f43e8ea5c3edb643cefa9    # tag v1.0.9 (2025-07-28)
