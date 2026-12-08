@@ -20,6 +20,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [stock-klipper.md](stock-klipper.md) | Stock Klipper configuration and Flashforge's modules, and what each needs on mainline |
 | [port-kit.md](port-kit.md) | The device profile (`buildroot/board/creator5/device.toml`) in djvalic's kiln-port-kit format; what of the kit fits this tree |
 | [bring-up.md](bring-up.md) | Testing Kiln's kernel from RAM: the safety design (no motors, no heaters, no eMMC writes, watchdog back to stock), the pieces, how to run it, the log |
+| [klipper.md](klipper.md) | The draft Klipper config (`klipper/creator5/`) and `creator5_mclib`, the main board's motor setup: what came from stock, what is left out, open questions, test order |
 | [../borrowed.md](../borrowed.md) | Everything Kiln OS takes from other projects (zMod, Kalico, OpenCreator): code, configuration, facts |
 
 ## What differs from the AD5X

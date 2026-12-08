@@ -86,6 +86,7 @@ Kiln OS doesn't run on the Creator 5 yet: the port is in progress.
 - [creator5/emmc-layout.md](creator5/emmc-layout.md): the stock eMMC partitions and boot chain.
 - [creator5/stock-klipper.md](creator5/stock-klipper.md): the stock Klipper configuration, and what each part needs on mainline.
 - [creator5/bring-up.md](creator5/bring-up.md): testing Kiln's kernel from RAM, safely: how it works and the log of each run.
+- [creator5/klipper.md](creator5/klipper.md): the draft mainline Klipper config and the main board's motor setup module: what is mapped from stock, what is left out and why, open questions, the test order.
 
 ## Internal notes
 

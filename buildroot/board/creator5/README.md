@@ -20,8 +20,9 @@ Creator 5:
   `ad5x-system` package): the AD5X's boot slots, MCU start and flashing,
   IFS, eboard. The bring-up stubs the ones that would write the eMMC or
   drive the AD5X's MCU pins (`kernel-ingenic66/creator5/kiln-pre-init.sh`);
-- the Klipper config (`klipper/*.cfg`): the Creator 5's boards need the
-  OpenCreator / Kalico firmware patches first (`docs/borrowed.md`);
+- the Klipper config (`klipper/*.cfg`): a draft for the Creator 5 is in
+  `klipper/creator5/` (`docs/creator5/klipper.md`), not installed yet; the
+  main board needs its own firmware before heaters go on it;
 - the device tree's MCU and RS-485 ports, off for the bring-up
   (`kernel-ingenic66/creator5.dts`);
 - the boot loader: the Creator 5 starts Kiln's kernel from its stock one
