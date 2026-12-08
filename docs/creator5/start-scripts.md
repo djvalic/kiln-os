@@ -36,7 +36,8 @@ because of this.
 ## The table
 
 AD5X-only: does nothing on the Creator 5. Partly: the AD5X's part is gated inside a script that
-otherwise runs. Shared: runs on both, unchanged. "Installed Creator 5" is what a Creator 5 that
+otherwise runs. Per printer: steps that follow the printer, the AD5X's as before. Shared: runs on
+both, unchanged. "Installed Creator 5" is what a Creator 5 that
 runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 
 | Script | Decision | What is the AD5X's | Installed Creator 5 |
@@ -45,7 +46,7 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S01ad5x-tryboot` | **AD5X-only** | **Writes the boot flag** in `ota` (try once) | A slot backend for the Creator 5's `ota` (same `ota:kernel`/`ota:kernel2` text as the AD5X's: emmc-layout.md), once its SPL's fallback is known |
 | `S02ad5x-logo` | Shared | Frames are 800 pixels a line; on the Creator 5's 480x800 panel the stride check fails and nothing is drawn | Frames for 480x800 (portrait) |
 | `S04ad5x-memory` | Shared | X2600 RAM thresholds: the Creator 5 is an X2600 with 256 MiB too | Nothing |
-| `S05ad5x-data` | Shared | Mounts `userdata` at `/data` (in bring-up `kiln-pre-init.sh` has mounted the stick's `data.img` first, and this keeps it); reads `usershare` read-only (root password, AD5X calibration file `Adventurer5M.json`, absent on the Creator 5) | See below |
+| `S05ad5x-data` | **Per printer** | Mount of `userdata` at `/data` (in bring-up `kiln-pre-init.sh` has mounted the stick's `data.img` first, and this keeps it), root password, SSH host keys, `moonraker.conf` migration: shared. The AD5X's: `unit.cfg` from `Adventurer5M.json`, `plugins.cfg` with zMod's counterparts, its first-boot files and `macros/`. Per printer: the "old printer.cfg" test, the first-boot files, `usershare`'s mount options | Done, see below |
 | `S05ad5x-watchdog` | Shared | None (Kiln's kernel's watchdog); also in the recovery OS | Nothing |
 | `S06ad5x-early-hooks` | Shared | None; no hooks run without an installed slot | Nothing |
 | `S06ad5x-modules` | AD5X-only, **not gated** | Flashforge's AD5X modules and touch parameters, on 5.10 only | Not gated because the recovery OS installs it (above). It does nothing on Kiln's kernel; a Creator 5 never runs Kiln OS on 5.10 as long as it has no install path (S00) |
@@ -73,7 +74,7 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S99ad5x-update-recovery` | **AD5X-only** | **Writes slot A** (recovery OS) and `kernel2` | A Creator 5 recovery OS |
 
 Counts: 30 scripts. 9 AD5X-only and gated, 1 gated in part (`S07ad5x-board`), 1 AD5X-only but not
-gated (`S06ad5x-modules`, for the recovery image), 19 shared.
+gated (`S06ad5x-modules`, for the recovery image), 1 per printer (`S05ad5x-data`), 18 shared.
 
 The dangerous ones on a Creator 5, all gated: the eMMC writers `S01ad5x-tryboot`,
 `S99ad5x-booted` (boot flag, U-Boot state), `S99ad5x-install-recovery`,
@@ -90,21 +91,43 @@ slot and they would act: that is what the gate is for.
 ## `/data` on an installed Creator 5
 
 In bring-up `/data` is `kiln-c5/data.img` on the stick, mounted by `kiln-pre-init.sh` before
-`S05ad5x-data` runs, which then keeps it. An installed Creator 5 would mount stock's `userdata`
+`S05ad5x-data` runs, which then keeps it. An installed Creator 5 mounts stock's `userdata`
 (5.7 GiB, stock's `/usr/data` with zMod's files), as on the AD5X, where stock's files are left
-alone. Before that:
+alone. `S05ad5x-data` reads `printer.sh` once (without it: the AD5X) and, step by step:
 
-- `S05ad5x-data` converts an "old full printer.cfg": any `printer.cfg` that doesn't include
-  `/usr/share/ad5x/config/ad5x.cfg` is moved into `backup-full-config-N` and replaced by the
-  default. The Creator 5's `printer.cfg` (`klipper/creator5/`) includes `creator5.cfg`, so this
-  test must follow the printer, or it would move the Creator 5's config away at every boot.
-- The first-boot templates in `/usr/share/ad5x/defaults` are the AD5X's (`klipper.mk`); the
-  Creator 5's config is to be installed there instead.
-- Per-printer calibration comes from stock's `Adventurer5M.json` on the AD5X; the Creator 5's
-  stock settings file is another (stock-klipper.md).
-- Read-only mounts of stock's ext4 partitions should get `noload` on the Creator 5 (no journal
-  replay writes): `kiln-pre-init.sh` patches them in for bring-up.
-- zMod's files on `userdata` (its `mod_data`) are read for plugin counterparts, as on the AD5X.
+| Step | Decision | On the Creator 5 |
+|---|---|---|
+| Mount `userdata` (or keep the stick's, or tmpfs), `ad5x-clock restore`, pstore, `printer_data/` folders | Shared | As on the AD5X |
+| Mount `usershare` read-only | Per printer | `-o ro,noload` (no journal replay, as `kiln-model`); the AD5X keeps `-o ro` |
+| Root password (`lib/rootpw.sh`: Kiln's, else stock's `/etc/shadow` on `usershare`) | Shared | As on the AD5X |
+| `unit.cfg` from `Adventurer5M.json` | AD5X-only | Skipped: the Creator 5 has no such file. Its stock keeps the calibration (bed mesh, PID, input shaper) in the `SAVE_CONFIG` block of its own `printer.cfg` on `userdata`, which isn't carried over (yet) |
+| SSH host keys on `/data` | Shared | As on the AD5X |
+| Old full `printer.cfg` to a backup | Per printer | Current means "includes `creator5.cfg`": the image's `/usr/share/kiln/klipper/creator5/creator5.cfg`, or a hand copy's `creator5.cfg` next to it. Anything else (the AD5X's default on a bring-up `data.img`) is moved into `backup-full-config-N` with `ifs.cfg`, and the default written **without** its `SAVE_CONFIG` block: it is another printer's calibration |
+| `plugins.cfg` (zmod-compat, nopoop; bambufy-compat from zMod's files) | AD5X-only | None: those plugins are the AD5X's, and the Creator 5's `printer.cfg` includes no plugin list yet; `S61klipper` and `S62moonraker` take a missing `plugins.cfg` as no plugins |
+| `/data/ad5x/plugins` | Shared | As on the AD5X |
+| First-boot files (copied when missing, never replaced) | Per printer | From `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`): `printer.cfg` (`klipper/creator5/printer.cfg`) and the image's `moonraker.conf`. The AD5X's `/usr/share/ad5x/defaults` stay in the image, unread |
+| `macros/` templates (`ad5x-config-templates`) | Per printer | Run on the Creator 5's defaults, which have no `macros/`: nothing |
+| `moonraker.conf` migration, `chown`, log trimming | Shared | As on the AD5X |
+
+A printer the script doesn't know (another codename) gets the shared steps only: no first-boot
+files, no `printer.cfg` test. The Creator 5 Pro's codename (`Creator5Pro`, which `S05kiln-model`
+binds over os-release after this script) counts as the Creator 5.
+
+`board/creator5/post-build.sh` also installs `klipper/creator5/*.cfg` read-only in
+`/usr/share/kiln/klipper/creator5/`, where `printer.cfg` and `kiln-model`'s enclosure include
+(`creator5-pro.cfg`) find them. Kiln's Klipper stays off on the Creator 5: it starts only with
+`/data/ad5x/klipper.enable`, which on the AD5X `ad5x-mcu` writes (`S60ad5x-eboard`, AD5X-only)
+and nothing writes on the Creator 5. Stock's files on `userdata` (`/data/config`) and
+`usershare` are only read.
+
+Still open for an installed Creator 5:
+
+- The calibration from stock's `printer.cfg` (`SAVE_CONFIG`: bed mesh, PID per hotend, input
+  shaper) and its tool offsets, once the Klipper config is tested.
+- `creator5_mclib.py` into Klipper's `extras` (the image doesn't install it yet).
+- The Creator 5's own macros and plugin list, then `plugins.cfg` and `macros/` for it.
+- `userdata`'s own mount: read-write as on the AD5X; check stock's journal and free space
+  first.
 
 ## Bring-up's stubs
 
@@ -116,7 +139,7 @@ stay: the bring-up also runs older images and the AD5X's image (`VERSION_CODENAM
 the gate lets everything through. Those images also run `S07ad5x-board`'s heartbeat and
 `S35ad5x-sound`, which the stubs don't cover.
 
-## The test
+## The tests
 
 `tools/test_printer_gate.py` (Python 3 and a POSIX shell; not as root):
 
@@ -129,3 +152,16 @@ the gate lets everything through. Those images also run `S07ad5x-board`'s heartb
   (`sh -x`, but for `printer.sh`'s own lines), through slot none/A/B, kernel own/stock and stub
   exit status 0/1, for `start` and `stop`. Under Creator5 each AD5X-only script runs no program
   and prints its one line; `S07ad5x-board` never touches PC11 or stock's tools.
+
+`tools/test_data_setup.py` (Python 3 and a POSIX shell; not as root) runs `S05ad5x-data` and
+the libraries it sources on fixture roots (`mount`, `umount`, `chown` stubbed; the image's
+first-boot files from the repository and `board/creator5/post-build.sh`):
+
+- the AD5X: under os-release AD5X, without a codename, without the file and without
+  `printer.sh`, on ten fixtures (fresh, current config, old full config, a Creator 5 config,
+  zMod's bambufy, no partitions, USB test mode, ...), it ends, prints, calls and leaves the
+  same files as the script before the per-printer steps (`tools/test_data_setup/`, v1.2.1's,
+  unchanged since v1.0.1-rc3);
+- the Creator 5 (and `Creator5Pro`): the first-boot files, `ro,noload`, no `klipper.enable`, no
+  AD5X files, stock's files unchanged, the old-config test both ways and a second boot that
+  changes nothing; another printer: no Klipper config.

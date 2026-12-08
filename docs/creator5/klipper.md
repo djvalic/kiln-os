@@ -1,10 +1,13 @@
 # Creator 5 Klipper config (draft)
 
-A first mainline Klipper configuration for the Creator 5 / 5 Pro, the module it needs for the
-main board's motor control, and how the small boards are woken from their boot stage.
-**Draft, untested on a printer.** Nothing of the Klipper part is installed by the image (the
-boards' waker is, [below](#how-kiln-wakes-them-kiln-boards-wake)): Kiln's Klipper stays off on a Creator 5, and `klipper.mk` doesn't
-copy `klipper/creator5/`.
+A first mainline Klipper configuration for the Creator 5 / 5 Pro, the modules it needs for the
+main board, and how the small boards are woken from their boot stage. **Draft, untested on a
+printer.** The Creator 5 image installs the `.cfg` files read-only in
+`/usr/share/kiln/klipper/creator5/` and `printer.cfg` as the first-boot `printer.cfg`
+(`board/creator5/post-build.sh`, `S05ad5x-data`: [start-scripts.md](start-scripts.md)), and the
+boards' waker ([below](#how-kiln-wakes-them-kiln-boards-wake)). Kiln's Klipper stays off on a
+Creator 5 all the same (no `/data/ad5x/klipper.enable`), `klipper.mk` doesn't copy
+`klipper/creator5/` into the AD5X's image, and the `extras/` modules are not installed.
 
 Clean-room note: pins and values come from the stock configuration of the tested unit
 ([stock-klipper.md](stock-klipper.md)), command names and parameters from the main board
@@ -19,7 +22,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/creator5.cfg`](../../klipper/creator5/creator5.cfg) | Hardware every Creator 5 has: MCUs, CoreXY X/Y, Z, the motor control setup, the extruder and four hotends, fans, docks, filament sensors, accelerometer. Bed heater present but commented out |
 | [`klipper/creator5/creator5-pro.cfg`](../../klipper/creator5/creator5-pro.cfg) | Creator 5 Pro only: doors, chamber light and fans, chamber thermistor. Chamber heater present but commented out |
 | [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | The tool grip motor; not included anywhere (see open questions) |
-| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | Includes `creator5.cfg`, and `creator5-pro.cfg` through `/run/kiln/klipper/*.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)); by hand for a test without it |
+| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`, and `creator5-pro.cfg` through `/run/kiln/klipper/*.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)); by hand for a test without it |
 | [`klipper/creator5/extras/creator5_mclib.py`](../../klipper/creator5/extras/creator5_mclib.py) | Our module for the main board's motor setup |
 | [`tools/test_creator5_mclib.py`](../../tools/test_creator5_mclib.py) | Its test (Python 3 only, stand-in printer) |
 | [`klipper/creator5/extras/creator5_mainboard_guard.py`](../../klipper/creator5/extras/creator5_mainboard_guard.py) | Resets the main board (NRST, BOOT0 low) when Klipper loses it, and `MAINBOARD_RESET` ([mainboard-firmware.md](mainboard-firmware.md), "Stage S") |

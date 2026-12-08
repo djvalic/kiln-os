@@ -115,9 +115,10 @@ present, or matches the prefix `Creator5`.
 
 **Klipper**: `klipper/creator5/printer.cfg` has `[include /run/kiln/klipper/*.cfg]`. Klipper
 accepts a pattern that matches nothing, so on a Creator 5 it includes nothing and on a Pro
-`enclosure.cfg`, which includes `creator5-pro.cfg`. The Creator 5's Klipper config is not
-installed by the image yet; when it is, it goes to `/usr/share/kiln/klipper/creator5/` (the
-path `kiln-model` names, `KILN_C5_KLIPPER_DIR` in its tests). The chamber heater has no Klipper
+`enclosure.cfg`, which includes `creator5-pro.cfg`. The Creator 5 image installs its Klipper
+config in `/usr/share/kiln/klipper/creator5/` (`board/creator5/post-build.sh`; the path
+`kiln-model` names, `KILN_C5_KLIPPER_DIR` in its tests), so on a Pro the include is written;
+Kiln's Klipper itself stays off on a Creator 5. The chamber heater has no Klipper
 file yet: it stays off on the stock main board ([klipper.md](klipper.md)).
 
 **Moonraker's `kiln_os`** (to be added): a `model` field in `machine.kiln_os.info`, the contents
