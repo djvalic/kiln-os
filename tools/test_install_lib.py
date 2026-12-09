@@ -196,7 +196,9 @@ def busybox_dir(rootfs, d):
     os.makedirs(d, exist_ok=True)
     write_exec(
         os.path.join(d, ".run"),
-        f'#!/bin/sh\nexec {q} -L {rootfs} {bb} "$(basename "$0")" "$@"\n',
+        # the applet's name by the shell itself: "basename" here would be
+        # this wrapper again (an endless chain of them)
+        f'#!/bin/sh\nexec {q} -L {rootfs} {bb} "${{0##*/}}" "$@"\n',
     )
     out = subprocess.run(
         [q, "-L", rootfs, bb, "--list"], capture_output=True, text=True, check=True
