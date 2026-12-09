@@ -37,7 +37,7 @@ The pin groups are the same as on the AD5X; only what sits on the other end diff
 |---|---|---|---|
 | UART0 | PE9–PE12 (f1) | ttyS0 | Linux console, 115200 baud |
 | UART2 | PD12, PD13 (f0) | ttyS2 | Main MCU (GD32H7) |
-| UART3 | PB22, PB23 (f1) | ttyS3 | RS-485, driver enable on **PC3** (the enable is the AD5X's; not confirmed here). The filament drying box, with its own protocol (stock's firmwareExe, not Klipper), per [../borrowed.md](../borrowed.md) "Facts" |
+| UART3 | PB22, PB23 (f1) | ttyS3 | RS-485, driver enable on **PC3** (stock's GPIO table: gpio-67, `ingenic,rs485-tx-ena`, output low at idle). The filament drying box, with its own protocol (stock's firmwareExe, not Klipper), per [../borrowed.md](../borrowed.md) "Facts" |
 | UART4 | PB24, PB25 (f1) | ttyS4 | Heater board |
 | UART5 | PB26, PB27 (f1) | ttyS5 | Toolhead board |
 | UART7 | PC4, PC5 (f1) | ttyS7 | Level board |
@@ -176,7 +176,7 @@ one too) and PD0, a switch stock uses to check the X, Y and Z positions (`e_stop
 ## 11. Still open
 
 - Connector names, positions and pin orders on every board; voltage levels of each X2600 bank.
-- The drying box's protocol on the RS-485 bus (UART3), and whether PC3 is its driver enable.
+- The drying box's protocol on the RS-485 bus (UART3).
 - The display's interface and whether units ship with the ST7701S panel.
 - Where USB0 (OTG) reaches a connector, and whether there is a recovery path over it like the
   AD5X's J28.
@@ -240,3 +240,42 @@ with 5 pins: GND, S, RX, TX, 24V: a UART and 24 V (UART5 to the toolhead, UART4 
 board, section 2). What S carries is not known yet.
 
 **Power supply:** ATAZ AM150-B24, 24 V 6.5 A.
+
+## 13. Every chip we know of
+
+One list, by board. **Seen**: the marking read on our 5 Pro (photos, 2026-12-09). **Stock**: what
+stock's software reports on our unit (USB IDs, kernel modules, firmware dictionaries). **OC**:
+OpenCreator's hardware page only, not yet checked here. A chip's function is from its datasheet
+where one is named.
+
+| Board | Ref | Chip | Function | Source |
+|---|---|---|---|---|
+| Main board | — | Ingenic X2600 | SoC: Linux, Klipper's host, screen | Seen; stock |
+| Main board | — | Rayson RS70B64G4 | eMMC, 64 GB class (reports `A31M8C`, 58.2 GiB) | Seen; stock |
+| Main board | U3 | GigaDevice GD32H757VMT6 | Main MCU: motors, bed and chamber heaters, fans. LQFP100, 3840 KB flash | Seen; ROM boot loader (3840 KiB); stock's build calls it `gd32h757zg` |
+| Main board | X2 | SCTF 25.000 | 25 MHz crystal for U3 | Seen; register dump (PLL from 25 MHz) |
+| Main board | U13, U14, U16, U17, U19, U20 | AT8236 (GC05D1Y) | Single H-bridge per motor winding, 0.1 Ω sense resistor each (section 12) | Seen; datasheet |
+| Main board | U15 | "AH2X S-04L" | Not identified; next to U3's core-voltage test point | Seen |
+| Main board | U4 | RTL8811CU module | Wi-Fi, 2.4/5 GHz, USB `0bda:c811`, driver `8821cu.ko` | Seen; stock |
+| Main board | — | Genesys Logic GL852G | USB 2.0 hub, `05e3:0610`, own 12 MHz crystal | Seen; stock |
+| Main board | — | KUNLUN buzzer | Buzzer | Seen |
+| Main board | U9, U10, U11 | not read | 8-pin parts with inductors L13-L17 next to the X2600: its supplies (1.8, 1.5, 0.9, 3.3 V test points) | Seen (no markings read) |
+| Main board | — | not seen | RS-485 transceiver for the drying box (UART3, enable PC3) | Stock (driver) |
+| Main board | — | not seen | Speaker amplifier (enable PE17) and the X2600's codec output | Stock (`spk_gpio`, `soc_icodec`) |
+| AC board | K2, K3 | under heatsinks | Mains switches for the AC heaters; layout of triacs | Seen |
+| AC board | U29, U30 | not read | Their drivers; 6-pin, layout of opto-triacs | Seen |
+| Power | — | ATAZ AM150-B24 | 24 V, 6.5 A supply | Seen |
+| Toolhead (`eboard`) | — | N32G455CCL7 | MCU; stock's build targets `stm32f103xe`, 460800 baud | OC; stock dictionary |
+| Toolhead | — | TMC2209 | Extruder stepper driver (UART) | OC |
+| Toolhead | — | A4988 | Tool lock motor driver | OC |
+| Toolhead | — | LIS2DW | Accelerometer (SPI); stock's firmware has `query_lis2dw` | OC; stock dictionary |
+| Heater board (`eheaterboard`) | — | N32G455REL7 | MCU: hotend heaters and fans, docks, filament sensors, doors; target `stm32f103xe` | OC; stock dictionary |
+| Level board (`levelboard`) | — | N32G430F8S7 | MCU: bed probe; target `stm32f103xe` | OC; stock dictionary |
+| Level board | — | not named | Eddy-current sensor chip of the bed probe | — |
+| Links | — | FFP0331_Extruder_EXP_Switch_Board_V2.0.2 (x2) | Pass-through adapters, pads GND, S, RX, TX, 24V; no chips | Seen |
+| Screen | — | not seen | Panel `lcd_kx070` (LVDS); touch controller Goodix GT9xx (`gt9xx_touch.ko`, I2C0) | Stock |
+| Camera | — | not seen | USB camera `05a3:9230` | Stock (USB ID) |
+| Motors | — | BJ42D29-30V22, BJ42D29-30V23 | NEMA 17 steppers | OC |
+
+Not yet known: the drying box's electronics (stock ships a firmware image `VDS_V1.0.1` for it)
+and the small boards' markings.
