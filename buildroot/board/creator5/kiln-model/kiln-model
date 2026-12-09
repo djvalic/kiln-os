@@ -75,6 +75,7 @@ model_name() {
 # script reads it (lib/printer.sh, the AD5X's too): KILN_PRINTER creator5
 # and KILN_CODENAME Creator5 on this image
 image_printer() {
+	# shellcheck disable=SC2034 # read by lib/printer.sh, sourced next
 	KILN_OS_RELEASE=$OS_RELEASE
 	. "$LIB/printer.sh"
 }
