@@ -130,6 +130,26 @@ from the same file and with the same code as on a printer whose description says
 build time. The variant file says what a variant can have; the bound copy says what this unit
 has. The AD5X has no variants: its image has no `variants/` folder and nothing binds.
 
+### Image compatibility
+
+Each printer's description lists its boards' device tree `compatible` strings
+(`KILN_DT_COMPATIBLE`: `flashforge,ad5x` for the AD5X, `flashforge,creator5` for the Creator
+5), and the build records every Kiln printer's strings as `KILN_DT_KNOWN` in the image's
+`printer.conf`. A writer compares the image's list with the running board's
+`/proc/device-tree/compatible`:
+
+- **match**: one of the board's strings is in the image's list;
+- **mismatch**: none is, but one belongs to another Kiln printer: refused;
+- **unknown**: the tree names no Kiln printer (stock's 5.10 says only `ingenic,x2600`, USB
+  test mode, no tree): the codename decides, as before.
+
+Today the Creator 5 installer (`tools/install/creator5/c5-install.sh`) applies this before it
+writes. At run time `lib/printer.sh`'s `kiln_dt_check` only logs a mismatch (the Creator 5's
+`S05kiln-model`); it refuses nothing, so a hand-made setup is never stranded. The same check in
+the AD5X's update path (the recovery OS's `ad5x-slot-b.sh`, `make_swu.sh` writing the lists
+into the package) is kept on a separate branch: it changes the recovery OS, which every AD5X
+then rewrites once, so it goes in its own pull request.
+
 ## The per-printer folders
 
 | Layer | Shared | Per printer |
