@@ -353,6 +353,7 @@ Stock keeps each unit's calibration on `userdata` (stock's `/usr/data`, Kiln's `
 | same, `[bed_mesh MESH_DATA]` (or `default`) | 10 x 10 mesh | `printer.cfg`'s `SAVE_CONFIG` `[bed_mesh default]`, with `[bed_mesh]` in `creator5.cfg` |
 | same, `[probe] z_offset` | Probe Z offset, where stock saved one | `unit.cfg`: `variable_probe_z_offset` |
 | `firmwareRes/config/extruder.json`, `tN_offset_x/y/z`, `x/y/z_station_pos` | Each tool's nozzle position from stock's tool calibration, and its reference position | `unit.cfg`: `variable_t0_x` … `variable_t3_z`, `variable_station_x/y/z` |
+| same, `x_check_pos`…`x_check_pos3`, `y_check_pos`…`y_check_pos3` | Each tool's dock position (tool 0's keys have no number; [stock-klipper.md](stock-klipper.md), "Tool docks") | `unit.cfg`: `variable_dock_x_t0` … `variable_dock_y_t3`, read by `creator5_toolchange` |
 | `firmwareRes/config/zoffset.json`, `z_offset_t1`…`t4` | Per-tool Z offset set on the screen (stock counts 1-4) | `unit.cfg`: `variable_z_offset_t0` … `t3` |
 | `firmwareRes/config/general.json`, `zAxisOffset` | Z offset set on the screen | `unit.cfg`: `variable_z_offset` |
 
@@ -363,7 +364,7 @@ shaper and bed PID. It is the AD5X's `unit.cfg` mechanism
 sources: the same tool, the same form, the same rule (written once when missing, the image's
 default otherwise, never replaced). Not carried over: stock's widened limits, `levelData` (the same mesh in another row
 order), and the camera calibration values in `extruder.json` (`focal_offset`,
-`pixel_distance`, `x/y_check_pos*`).
+`pixel_distance`).
 
 Why two places: Klipper's `SAVE_CONFIG` refuses options that an included file sets, and the
 hotends' PID is in `creator5.cfg`, so the PID goes into `unit.cfg` (after `PID_CALIBRATE`, copy
@@ -386,7 +387,9 @@ Rules (`S05ad5x-data`, `ad5x-unit-cfg --printer creator5`, [start-scripts.md](st
 
 - Only numbers move, each checked for range (PID above 0, hotends and bed, mesh points
   within ±10 mm and the counts matching, positions within ±1000 mm, shaper frequency 1-300 Hz, the shaper
-  type and mesh algorithm from Klipper's lists). Anything else is left out with a line on
+  type and mesh algorithm from Klipper's lists). The docks only as a set of four: X within
+  285-310 and at most 5 mm apart, Y within 20-250 and rising 40-60 mm from one dock to the
+  next; otherwise none of them (a change then refuses). Anything else is left out with a line on
   stderr. Stock's files are read, never copied, never written.
 - `unit.cfg` only when it doesn't exist. The `SAVE_CONFIG` block only into a `printer.cfg`
   that is byte for byte the image's first-boot copy; it then differs from it, so the step runs
@@ -529,8 +532,12 @@ in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing
 3. Hotends: with `allow_hot: False` (default) every hotend is below `cold_temp` (50 C) with
    no target. `allow_hot: True` lifts that.
 4. The switches agree (`tool_number` is not -2), and the tool to pick is in its dock.
-5. `dock_x` (four values), `dock_y` and `approach_y` are set. They are not known (stock's
-   config has none: the stock app does the change), so they have no defaults.
+5. The dock positions are known: `dock_x` and `dock_y` (four values each) in the section,
+   else `unit.cfg`'s `dock_x_t0`…`dock_y_t3` in `[gcode_macro _KILN_UNIT]` (`unit_macro`),
+   which `ad5x-unit-cfg` imports from stock's `extruder.json`. `approach_x` (default 250,
+   stock's lane in front of the docks) is at least 10 mm in front of every dock. The docks
+   stay out of a `[creator5_toolchange]` section in `unit.cfg` on purpose: that would load
+   the module (and the screen's tool changer view) on every printer, `toolchanger.cfg` or not.
 6. `[manual_stepper gear_stepper]` and `[output_pin grip_motor_vref]` exist.
 
 Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` and
@@ -540,10 +547,12 @@ Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` 
 
 1. `SAVE_GCODE_STATE`; a lift of `z_hop` (default 0) capped just below Z max, as the AD5X's IFS
    swap lifts.
-2. Drop the mounted tool: to (dock X, `approach_y`), into `dock_y` at `dock_speed`, release,
-   check it reads docked, back out to `approach_y`.
-3. Pick the new tool: to (dock X, `approach_y`), release (open), into `dock_y`, grip, check it
-   reads on the carriage, back out; `ACTIVATE_EXTRUDER EXTRUDER=extruderN` and
+2. Drop the mounted tool: X to `approach_x`, Y to the dock's, in along X to the dock at
+   `dock_speed`, check dock and grip switch both pressed, release, out to `approach_x`, check
+   it reads docked.
+3. Pick the new tool: X to `approach_x`, Y to the dock's, release (open), in along X to the
+   dock, grip, check both switches pressed, out to `approach_x`, check it reads on the
+   carriage; `ACTIVATE_EXTRUDER EXTRUDER=extruderN` and
    `SYNC_EXTRUDER_MOTION EXTRUDER=extruder MOTION_QUEUE=extruderN` (the one motor follows the
    tool's heater).
 4. Back as the IFS swap returns on the AD5X: Y, then X, then `RESTORE_GCODE_STATE MOVE=1`
@@ -551,8 +560,11 @@ Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` 
 
 Grip and release use stock's values ([stock-klipper.md](stock-klipper.md), "The tool changer"):
 grip at reference 0.25 with +0.07 mm at 0.25 mm/s; release at 0.35 with -0.1 mm at 0.5 mm/s
-stopping on the endstop, then 0.05 after 1 s (here a `G4` in the sequence). The order of the
-steps is our assumption. A failed check or step stops the change: status `error`, the G-code
+stopping on the endstop, then 0.05 after 1 s (here a `G4` in the sequence). The moves and
+the switch states along the way are stock's, observed ([stock-klipper.md](stock-klipper.md),
+"Tool docks"); opening the grip before going in to pick up is ours (the switches can't show
+it). The checks sit where the switches settle: both pressed only at the dock, so the docked
+or on-the-carriage check comes after the move out. A failed check or step stops the change: status `error`, the G-code
 state restored without a move, nothing else moves.
 
 **Shared with the AD5X.** Nothing as code. What a tool change could share with the AD5X's IFS
@@ -566,8 +578,8 @@ handled yet; moving the checks out of `ifs.py` would change the AD5X's module wi
 tests (`test_ifs.py` is not in this tree) and add a file to its image. Once `klipper/shared/`
 exists (Layout, above), the checks are the first candidate.
 
-**Before `enable: True`:** watch a stock tool change (positions, the switch order, the grip
-motor's moves and what holds a tool unpowered), set the dock positions, then a dry run, then
+**Before `enable: True`:** the positions and the switch order are watched on stock; still to
+learn: the grip motor's moves and what holds a tool unpowered. Then a dry run, then
 one tool, by hand, cold, a hand on the power switch.
 
 ## Deliberately not copied
@@ -590,10 +602,10 @@ one tool, by hand, cold, a hand on the power switch.
 
 ## Open questions
 
-- **Tool changer.** `creator5_toolchange` is written ([Tool change](#tool-change)) but off: the
-  dock positions, the order of moves and grip motor steps stock uses, what holds a tool while
-  the motor is unpowered, the switch states during a change, whether the switches mean what
-  their names say, the extruder's handover (`SYNC_EXTRUDER_MOTION`), standby temperatures and
+- **Tool changer.** `creator5_toolchange` is written ([Tool change](#tool-change)) but off.
+  Known now: the dock positions and stock's moves and switch states during a change
+  ([stock-klipper.md](stock-klipper.md), "Tool docks"). Open: the grip motor steps stock
+  uses, what holds a tool while the motor is unpowered, the extruder's handover (`SYNC_EXTRUDER_MOTION`), standby temperatures and
   per-tool offsets. To be watched on stock first.
 - **Eddy probe.** The toolhead's and the level board's probes. How the stock toolhead
   firmware turns the eddy reading into PG0, what its threshold means (Kiln sends none: what
@@ -648,8 +660,8 @@ then `SAVE_CONFIG` writes the file without an include conflict. The probe cases 
 
 `creator5_toolchange`: `tools/test_creator5_toolchange.py` (stand-in printer: status fields,
 every refusal with nothing moved, the dry-run plans, a run against stand-ins, `T0`-`T3`, the
-draft config), and in batch mode with `toolchanger.cfg` included, `enable: True`, dock
-positions set and `homed_axes: xy`: `TOOLCHANGE_INFO` and `SELECT_TOOL T=1` refuse before
+draft config, the docks from `unit.cfg`), and in batch mode with `toolchanger.cfg` included,
+`enable: True`, dock positions set and `homed_axes: xy`: `TOOLCHANGE_INFO` and `SELECT_TOOL T=1` refuse before
 `G28 X Y` (not homed) and after it (in batch every switch reads released, so T1 is not in its
 dock); `UNSELECT_TOOL` finds no tool mounted.
 
