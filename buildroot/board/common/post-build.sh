@@ -4,7 +4,8 @@
 # docs/printers.md). Shared by every printer: nothing here names one.
 # - The printer description (board/<printer>/printer.conf and its
 #   parents, printer-desc.sh): the codename for os-release, and the merged
-#   description as /usr/share/kiln/printer.conf.
+#   description as /usr/share/kiln/printer.conf, its variants' as
+#   /usr/share/kiln/variants/<variant>.conf (kiln-model binds one).
 # - Drops Buildroot's S50nginx and sample pages: S63nginx starts nginx.
 # - NetworkManager's state on /data, unused parts of it dropped (network-nm.sh).
 # - Drops the start scripts of other printers (board/*/init.d) that an
@@ -173,6 +174,18 @@ mkdir -p "$TARGET/usr/share/kiln"
 printf '# Kiln OS printer description: %s (board/common/printer-desc.sh)\n%s\n' \
 	"$KILN_PRINTER" "$KILN_DESC" > "$TARGET/usr/share/kiln/printer.conf"
 chmod 0644 "$TARGET/usr/share/kiln/printer.conf"
+# Its variants' merged descriptions (KILN_VARIANTS; none on the AD5X):
+# what kiln-model binds over printer.conf on such a unit
+rm -rf "$TARGET/usr/share/kiln/variants"
+VARIANTS=$(echo "$KILN_DESC" | sed -n "s/^KILN_VARIANTS='\(.*\)'$/\1/p")
+for v in $VARIANTS; do
+	vd=$(kiln_desc_merge "$BR2_EXTERNAL_AD5X_PATH/board" "$KILN_PRINTER/$v") ||
+		{ echo "post-build: no description for the variant $KILN_PRINTER/$v" >&2; exit 1; }
+	mkdir -p "$TARGET/usr/share/kiln/variants"
+	printf '# Kiln OS printer description: %s/%s (board/common/printer-desc.sh)\n%s\n' \
+		"$KILN_PRINTER" "$v" "$vd" > "$TARGET/usr/share/kiln/variants/$v.conf"
+	chmod 0644 "$TARGET/usr/share/kiln/variants/$v.conf"
+done
 # The OS name Fluidd/Moonraker show (ID stays buildroot)
 sed -i -e 's/^NAME=.*/NAME="Kiln OS"/' \
 	-e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Kiln OS $KVER ($KDATE)\"/" \

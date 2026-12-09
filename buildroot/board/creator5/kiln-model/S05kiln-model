@@ -12,29 +12,48 @@
 # and this binds it over /usr/lib/os-release (/etc/os-release links
 # there): HelixScreen then picks the 5 Pro's picture, name and preset, with
 # no change to HelixScreen.
+# Likewise /run/kiln/printer.conf, this unit's printer description (the
+# 5 Pro's variant, the extras as found), over /usr/share/kiln/printer.conf:
+# kiln_has (lib/printer.sh) and Moonraker's kiln_os then answer per unit
+# (docs/printers.md, "Variants").
+# Then one line: the image's device tree compatible strings against the
+# running kernel's (kiln_dt_check), a mismatch logged, nothing refused.
 
 umask 022
 
 OSR=/usr/lib/os-release
+DESC=/usr/share/kiln/printer.conf
 
-unbind() {
-	while grep -q " $OSR " /proc/mounts; do
-		umount "$OSR" || break
+unbind() {	# PATH
+	while grep -q " $1 " /proc/mounts; do
+		umount "$1" || break
 	done
+}
+
+bind() {	# FILE PATH
+	[ -f "$1" ] || return 0
+	mount --bind "$1" "$2" || echo "kiln-model: can't bind $1 over $2"
 }
 
 case "$1" in
 start | restart)
-	# The image's own os-release is read again on a restart
-	unbind
+	# The image's own files are read again on a restart
+	unbind "$OSR"
+	unbind "$DESC"
 	kiln-model detect
-	if [ -f /run/kiln/os-release ]; then
-		mount --bind /run/kiln/os-release "$OSR" ||
-			echo "kiln-model: can't bind /run/kiln/os-release over $OSR"
+	bind /run/kiln/os-release "$OSR"
+	[ -f "$DESC" ] && bind /run/kiln/printer.conf "$DESC"
+	# The image's device tree compatible strings against the running
+	# kernel's (lib/printer.sh kiln_dt_check): logged only, nothing
+	# refused here (docs/printers.md, "Image compatibility")
+	if [ -r /usr/lib/ad5x/printer.sh ]; then
+		. /usr/lib/ad5x/printer.sh
+		echo "kiln-model: $(kiln_dt_check)"
 	fi
 	;;
 stop)
-	unbind
+	unbind "$OSR"
+	unbind "$DESC"
 	;;
 esac
 exit 0

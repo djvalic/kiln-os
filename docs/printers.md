@@ -79,8 +79,9 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
 
 | Reader | When | What |
 |---|---|---|
-| `board/common/post-build.sh` | build | `KILN_CODENAME` into os-release; the merged description into the image (`/usr/share/kiln/printer.conf`) |
+| `board/common/post-build.sh` | build | `KILN_CODENAME` into os-release; the merged description into the image (`/usr/share/kiln/printer.conf`), its variants' (`/usr/share/kiln/variants/`) |
 | `lib/printer.sh` | run time | `kiln_has CAP` from `/usr/share/kiln/printer.conf` (no caller in the AD5X image yet; new code uses it instead of a printer name) |
+| `kiln-model` (Creator 5) | each start | its variants' copies (`/usr/share/kiln/variants/`): the unit's description, bound over `printer.conf` |
 | `kiln_os.py` | run time | `has_feature`: a feature tied to a capability (`FEATURE_CAPABILITIES`) is listed and answers only when the description says `yes`; an image without the description keeps the codename rule |
 | `tools/check_printers.py` | test | every declared printer has its pieces, and the description agrees with `Config.in`, the defconfigs, `printer.sh`, `kiln_os.py`, `kiln-model`, `device.toml` and the device trees |
 | `helixscreen.mk`, `klipper.mk`, `ad5x-kernel66.mk` | build | `BR2_KILN_PRINTER` (= `KILN_PRINTER`) only: they switch on the folder name, which the description names |
@@ -104,9 +105,8 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
   time, backlog).
 - **The variant level is run time only.** The build makes one image per printer; a variant
   (the 5 Pro) is what `kiln-model` finds, and its file says what such a variant can have
-  (`kiln-model` still checks each extra). It is checked (`check_printers.py`) but not yet in
-  the image: applying it at run time (a merged copy bound over `/usr/share/kiln/printer.conf`
-  by `kiln-model`, as it binds os-release) is the first backlog item.
+  (`kiln-model` still checks each extra). The build writes each variant's merged copy into
+  the image (`/usr/share/kiln/variants/<variant>.conf`); see "Variants" below.
 - **The kernel's device tree has the same shape.** A separate change splits
   `kernel-ingenic66` into a shared `flashforge-x2600.dtsi` with thin per-printer `.dts` files;
   the description's family level (`flashforge-x2600`) is its userland counterpart, and
@@ -114,6 +114,41 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
 - **The AD5X's `ad5x_only` gate stays a name test.** It guards scripts that write the boot
   flag and the eMMC. Its behavior is proven by `test_printer_gate.py`; its scripts no longer
   reach other images at all (below), so the gate is belt and braces.
+
+### Variants
+
+A printer with `MODEL_DETECTION` (the Creator 5) finds its variant at each start
+(`kiln-model`, [creator5/model-detection.md](creator5/model-detection.md)). It then writes
+this unit's description, `/run/kiln/printer.conf`: the variant's merged copy whose
+`KILN_CODENAME` is the model found (or the image's own description for the image's own
+model), with each extra kiln-model checks (`ENCLOSURE`, `CHAMBER_HEATER`, `CHAMBER_FANS`) set
+to what it found, owner's overrides included. `S05kiln-model` binds it over
+`/usr/share/kiln/printer.conf`, as it binds `os-release`, before anything that asks reads
+it; it writes and binds nothing when the unit's description is the image's (a Creator 5
+without extras). So `kiln_has ENCLOSURE` and `kiln_os`'s capability features answer per unit,
+from the same file and with the same code as on a printer whose description says yes at
+build time. The variant file says what a variant can have; the bound copy says what this unit
+has. The AD5X has no variants: its image has no `variants/` folder and nothing binds.
+
+### Image compatibility
+
+Each printer's description lists its boards' device tree `compatible` strings
+(`KILN_DT_COMPATIBLE`: `flashforge,ad5x` for the AD5X, `flashforge,creator5` for the Creator
+5), and the build records every Kiln printer's strings as `KILN_DT_KNOWN` in the image's
+`printer.conf`. A writer compares the image's list with the running board's
+`/proc/device-tree/compatible`:
+
+- **match**: one of the board's strings is in the image's list;
+- **mismatch**: none is, but one belongs to another Kiln printer: refused;
+- **unknown**: the tree names no Kiln printer (stock's 5.10 says only `ingenic,x2600`, USB
+  test mode, no tree): the codename decides, as before.
+
+Today the Creator 5 installer (`tools/install/creator5/c5-install.sh`) applies this before it
+writes. At run time `lib/printer.sh`'s `kiln_dt_check` only logs a mismatch (the Creator 5's
+`S05kiln-model`); it refuses nothing, so a hand-made setup is never stranded. The same check in
+the AD5X's update path (the recovery OS's `ad5x-slot-b.sh`, `make_swu.sh` writing the lists
+into the package) is kept on a separate branch: it changes the recovery OS, which every AD5X
+then rewrites once, so it goes in its own pull request.
 
 ## The per-printer folders
 
@@ -194,15 +229,16 @@ these files need the same change.
 | The description in the image; `kiln_has`; `kiln_os` features from it | done: the AD5X image gains `/usr/share/kiln/printer.conf` and `printer.sh`, `kiln_os.py` change; behavior the same (`test_kiln_os_features.py`, `test_printer_sh.py`) |
 | The dead `Creator5Pro` arms in `S05ad5x-data` | done: text change in the AD5X image, behavior the same (`test_data_setup.py`); `check_printers.py` keeps them out |
 | Stock-files manifests (LineageOS's `proprietary-files.txt` and `extract-files.sh`; from the backlog): `board/<printer>/stock-files.txt`, `tools/extract-stock-files.sh` (a printer over SSH, a backup, an eMMC image or an update package), checked by `check_printers.py` | done ([stock-files.md](stock-files.md)): the Creator 5's hashed from its backup (12 of 20), the AD5X's mostly still to hash (1 of 31); no image changes |
+| Variants at run time: `kiln-model` binds the unit's description (the variant's, extras as found) over `/usr/share/kiln/printer.conf` | done: Creator 5 image only (`test_kiln_model.sh`); the AD5X image unchanged (no variants) |
 | The Creator 5's start scripts into `board/creator5/init.d/`, its Klipper config install next to them | after the parallel Creator 5 branches merge (they edit those folders) |
 
 ## Backlog
 
-Ordered by value for many printers against cost. None of it is built.
+Ordered by value for many printers against cost. None of it is built (done items move to
+"Status").
 
 | Item | Value | Cost |
 |---|---|---|
-| Variants at run time: `kiln-model` binds the merged variant description over `/usr/share/kiln/printer.conf` (as it binds os-release) | `kiln_has ENCLOSURE` and friends answer per unit | Small; Creator 5 only, after its branches merge |
 | HelixScreen capability defines (`HELIX_KILN_HAS_IFS`, ...) from the description in `helixscreen.mk`, in place of `#ifdef HELIX_KILN_AD5X` in shared patches | Shared patches stop naming the AD5X | Large: 13 shared and 6 AD5X patches; the AD5X binary must stay the same (a define rename only) |
 | Replace the remaining `is_ad5x()` uses in `kiln_os` (Extended memory, IFS image, kernel notice, model), `case $KILN_PRINTER` in `S05ad5x-data` and `ad5x_only` in the AD5X's own scripts with capabilities | The last printer names in shared run-time code | Each changes an AD5X file: one side-by-side test per site; `test_kiln_os.py` is not in this tree |
 | Run-time device-tree check in `lib/printer.sh` (`KILN_DT_COMPATIBLE` against `/proc/device-tree/compatible`, Kiln's kernel only) | Stops an image on the wrong printer before it touches the eMMC | Small; must skip under 5.10 and in USB test mode |

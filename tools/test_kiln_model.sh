@@ -3,13 +3,16 @@
 # detection, on fixture roots: each layer (override, stock's machine name,
 # stock's Klipper config, the cache, the default), the extras and their
 # overrides, the files in /run/kiln, the os-release for HelixScreen, the
-# Klipper includes, `set`, and that it does nothing on the AD5X's image.
+# Klipper includes, `set`, this unit's printer description (the variant's
+# over the image's, kiln_has per unit), and that it does nothing on the
+# AD5X's image.
 # No mount, no board: KILN_MODEL_ROOT and KILN_MODEL_USERSHARE.
 #
 # usage: sh tools/test_kiln_model.sh   (any POSIX shell; also bash, dash)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 KM=$ROOT/buildroot/board/creator5/kiln-model/kiln-model
 LIB=$ROOT/buildroot/package/ad5x-system/lib
+BOARD=$ROOT/buildroot/board
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 fails=0
@@ -28,8 +31,25 @@ newroot() {
 	printf 'NAME="Kiln OS"\nVERSION_CODENAME="%s"\nAD5X_PLUGIN_API="1.17"\n' \
 		"${1:-Creator5}" > "$r/usr/lib/os-release"
 	: > "$r/klipper/creator5-pro.cfg"
+	# The descriptions the build writes (board/common/post-build.sh)
+	mkdir -p "$r/usr/share/kiln/variants"
+	(. "$BOARD/common/printer-desc.sh"
+	 { echo "# Kiln OS printer description: creator5"; kiln_desc_merge "$BOARD" creator5; } \
+		> "$r/usr/share/kiln/printer.conf"
+	 { echo "# Kiln OS printer description: creator5/creator5-pro"
+	   kiln_desc_merge "$BOARD" creator5/creator5-pro; } \
+		> "$r/usr/share/kiln/variants/creator5-pro.conf")
 	echo "$r"
 }
+# kiln_has CAP on ROOT's bound description: /run/kiln/printer.conf when
+# kiln-model wrote one (S05kiln-model binds it), else the image's
+unit_has() {	# ROOT CAP
+	d=$1/usr/share/kiln/printer.conf
+	[ -f "$1/run/kiln/printer.conf" ] && d=$1/run/kiln/printer.conf
+	KILN_PRINTER_DESC=$d KILN_OS_RELEASE=$1/usr/lib/os-release sh -c '. "$1"; kiln_has "$2"' \
+		sh "$LIB/printer.sh" "$2"
+}
+unit_hasnt() { ! unit_has "$@"; }
 km() {	# ROOT args...
 	r=$1; shift
 	KILN_MODEL_ROOT=$r KILN_MODEL_USERSHARE=$r/us KILN_C5_KLIPPER_DIR=/klipper \
@@ -67,6 +87,16 @@ assert d == {'printer': 'creator5', 'model': 'Creator5Pro', 'source': 'stock',
                'chamber_heater': {'present': True, 'source': 'model'},
                'chamber_fans': {'present': True, 'source': 'model'}}}, d
 " "$r/run/kiln/model.json"
+check "stock Pro: unit description" test -f "$r/run/kiln/printer.conf"
+check "stock Pro: unit description is the variant's" grep -qx "KILN_CODENAME='Creator5Pro'" "$r/run/kiln/printer.conf"
+check "stock Pro: kiln_has ENCLOSURE" unit_has "$r" ENCLOSURE
+check "stock Pro: kiln_has CHAMBER_HEATER" unit_has "$r" CHAMBER_HEATER
+check "stock Pro: kiln_has CHAMBER_FANS" unit_has "$r" CHAMBER_FANS
+check "stock Pro: kiln_has TOOLCHANGER (the base's)" unit_has "$r" TOOLCHANGER
+check "stock Pro: kiln_has IFS no" unit_hasnt "$r" IFS
+check "stock Pro: the image's description untouched" grep -qx "KILN_HAS_ENCLOSURE='no'" "$r/usr/share/kiln/printer.conf"
+check "stock Pro: the unit description has the image's keys, in order" sh -c \
+	"[ \"\$(grep -v '^#' '$r/run/kiln/printer.conf' | cut -d= -f1)\" = \"\$(grep -v '^#' '$r/usr/share/kiln/printer.conf' | cut -d= -f1)\" ]"
 check "show prints model.env" sh -c "KILN_MODEL_ROOT=$r sh $KM show | grep -qx KILN_MODEL=Creator5Pro"
 # Nothing of the Pro's left after the owner says Creator5 (a restart)
 echo "MODEL=Creator5" > "$r/data/ad5x/model.conf"
@@ -77,6 +107,8 @@ check "override Creator5: no os-release" test ! -e "$r/run/kiln/os-release"
 check "override Creator5: no includes" test -z "$(ls "$r/run/kiln/klipper")"
 check "override Creator5: enclosure no" env_is "$r" KILN_ENCLOSURE=no
 check "override Creator5: cache kept" has MODEL=Creator5Pro "$r/data/ad5x/model.last"
+check "override Creator5: no unit description" test ! -e "$r/run/kiln/printer.conf"
+check "override Creator5: kiln_has ENCLOSURE no" unit_hasnt "$r" ENCLOSURE
 check "override Creator5: no temporary files" test -z "$(find "$r/run/kiln" -maxdepth 1 -name '*.tmp')"
 
 # 2. Stock's machine name: Creator5, quoted, CRLF, last line wins
@@ -86,6 +118,8 @@ km "$r" detect > /dev/null
 check "stock Creator5 (quoted, CRLF, last wins)" has Creator5 "$r/run/kiln/model"
 check "stock Creator5: extras no" env_is "$r" KILN_CHAMBER_FANS=no
 check "stock Creator5: no os-release" test ! -e "$r/run/kiln/os-release"
+check "stock Creator5: no unit description" test ! -e "$r/run/kiln/printer.conf"
+check "stock Creator5: kiln_has CHAMBER_FANS no" unit_hasnt "$r" CHAMBER_FANS
 
 # 3. Stock's name not a Creator 5's: on to stock's Klipper config
 r=$(newroot)
@@ -132,6 +166,10 @@ check "upgrade: enclosure from override" env_is "$r" KILN_ENCLOSURE_SOURCE=overr
 check "upgrade: enclosure include" test -f "$r/run/kiln/klipper/enclosure.cfg"
 check "upgrade: bad value said" grep -q "CHAMBER_FANS=maybe is not yes, no or auto" "$T/out"
 check "upgrade: bad value ignored" env_is "$r" KILN_CHAMBER_FANS=no
+check "upgrade: unit description from the image's" grep -qx "KILN_CODENAME='Creator5'" "$r/run/kiln/printer.conf"
+check "upgrade: kiln_has ENCLOSURE" unit_has "$r" ENCLOSURE
+check "upgrade: kiln_has CHAMBER_FANS no" unit_hasnt "$r" CHAMBER_FANS
+check "upgrade: kiln_has CHAMBER_HEATER no" unit_hasnt "$r" CHAMBER_HEATER
 r=$(newroot)
 stock_startup "$r" "MACHINE=Creator5Pro"
 printf 'CHAMBER_HEATER=no\nMODEL=auto\n' > "$r/data/ad5x/model.conf"
@@ -139,6 +177,9 @@ km "$r" detect > /dev/null
 check "Pro without heater: model from stock" env_is "$r" KILN_MODEL_SOURCE=stock
 check "Pro without heater: heater no" env_is "$r" KILN_CHAMBER_HEATER=no
 check "Pro without heater: enclosure yes" env_is "$r" KILN_ENCLOSURE=yes
+check "Pro without heater: kiln_has CHAMBER_HEATER no" unit_hasnt "$r" CHAMBER_HEATER
+check "Pro without heater: kiln_has CHAMBER_FANS" unit_has "$r" CHAMBER_FANS
+check "Pro without heater: the variant's name" grep -qx "KILN_NAME='Flashforge Creator 5 Pro'" "$r/run/kiln/printer.conf"
 # The enclosure's Klipper file not in the image: no include
 rm "$r/klipper/creator5-pro.cfg"
 km "$r" detect > /dev/null
@@ -176,6 +217,7 @@ km "$r" detect > "$T/out"
 check "AD5X image: said" grep -q "not a Creator 5 image" "$T/out"
 check "AD5X image: no /run/kiln" test ! -e "$r/run/kiln"
 check "AD5X image: no cache" test ! -e "$r/data/ad5x/model.last"
+check "AD5X image: no unit description" test ! -e "$r/run/kiln/printer.conf"
 check "show without a model fails" sh -c "! KILN_MODEL_ROOT=$r sh $KM show"
 
 # 9b. The image's printer as lib/printer.sh reads it (the AD5X's start-up
@@ -198,6 +240,29 @@ stock_startup "$r" "MACHINE=Creator5Pro"
 km "$r" detect > "$T/out"
 check "codename Creator5Pro: a Creator 5" has Creator5Pro "$r/run/kiln/model"
 check "codename Creator5Pro: no os-release of its own" test ! -e "$r/run/kiln/os-release"
+
+# 9c. An image without a description (before it): no unit description,
+# the rest as before; a unit description of an earlier start goes
+r=$(newroot)
+stock_startup "$r" "MACHINE=Creator5Pro"
+km "$r" detect > /dev/null
+check "a unit description to start with" test -f "$r/run/kiln/printer.conf"
+rm -rf "$r/usr/share/kiln"
+km "$r" detect > /dev/null
+check "no image description: model still found" has Creator5Pro "$r/run/kiln/model"
+check "no image description: no unit description" test ! -e "$r/run/kiln/printer.conf"
+# A variant file without the model's codename: the image's, extras set
+r=$(newroot)
+stock_startup "$r" "MACHINE=Creator5Pro"
+rm "$r/usr/share/kiln/variants/creator5-pro.conf"
+km "$r" detect > /dev/null
+check "no variant file: the image's with the extras" grep -qx "KILN_CODENAME='Creator5'" "$r/run/kiln/printer.conf"
+check "no variant file: kiln_has ENCLOSURE" unit_has "$r" ENCLOSURE
+
+# S05kiln-model binds both files and takes both off again
+S05=$ROOT/buildroot/board/creator5/kiln-model/S05kiln-model
+check "S05: binds the unit description" grep -q 'bind /run/kiln/printer.conf "\$DESC"' "$S05"
+check "S05: unbinds it" test "$(grep -c 'unbind "\$DESC"' "$S05")" = 2
 
 # 10. USB test mode: usershare bound at /tmp/usershare by the stick
 r=$(newroot)
