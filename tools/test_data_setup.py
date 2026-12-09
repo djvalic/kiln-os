@@ -51,6 +51,7 @@ BEFORE = os.path.join(ROOT, "tools", "test_data_setup", "S05ad5x-data.v1.2.1")
 KLIPPER = os.path.join(ROOT, "klipper")
 C5 = os.path.join(KLIPPER, "creator5")
 MOONRAKER_CONF = os.path.join(ROOT, "moonraker", "moonraker.conf")
+UNIT_TOOL = os.path.join(ROOT, "tools", "ad5x_unit_cfg.py")
 
 STUBS = ["mount", "umount", "chown", "ad5x-clock"]
 # Absolute paths that go under the fixture root (not /dev: /dev/null),
@@ -112,10 +113,13 @@ def image(tmp):
     for s in STUBS:
         write(os.path.join(bins, s),
               '#!/bin/sh\nprintf "%%s\\n" "%s $*" >> "$TEST_CALLS"\nexit 0\n' % s, 0o755)
-    # ad5x-unit-cfg JSON -o OUT
+    # ad5x-unit-cfg JSON -o OUT (the AD5X's: a marker); the Creator 5's
+    # (--printer creator5 ...) runs the repository's
     write(os.path.join(bins, "ad5x-unit-cfg"),
           '#!/bin/sh\nprintf "%%s\\n" "ad5x-unit-cfg $*" >> "$TEST_CALLS"\n'
-          'printf "# unit.cfg from %%s\\n" "$1" > "$3"\n', 0o755)
+          '[ "$1" = --printer ] && exec %s %s "$@"\n'
+          'echo "# unit.cfg (stub)" > "$3"\n'
+          % (sys.executable, UNIT_TOOL), 0o755)
     real_date = shutil.which("date")
     write(os.path.join(bins, "date"),
           '#!/bin/sh\nexec %s -u -d @1765152000 "$@"\n' % real_date, 0o755)
@@ -150,6 +154,69 @@ C5_HAND = """# a hand copy of klipper/creator5/
 [include creator5.cfg]
 """
 STOCK_PRINTER_CFG = "# stock's Klipper config\n[include printer.base.cfg]\n"
+# A Creator 5 stock's calibration, made up (the format of stock's files,
+# none of their content): its printer.cfg's SAVE_CONFIG block and its
+# JSON files (an object, then a comment), on userdata
+STOCK_CAL_CFG = STOCK_PRINTER_CFG + """
+[extruder]
+#control: pid
+
+#*# <---------------------- SAVE_CONFIG ---------------------->
+#*# DO NOT EDIT THIS BLOCK OR BELOW. The contents are auto-generated.
+#*#
+#*# [bed_mesh MESH_DATA]
+#*# version = 1
+#*# points =
+#*# \t  0.100000, 0.200000, 0.300000
+#*# \t  -0.100000, 0.000000, 0.050000
+#*# \t  0.010000, 0.020000, -0.030000
+#*# x_count = 3
+#*# y_count = 3
+#*# mesh_x_pps = 2
+#*# mesh_y_pps = 2
+#*# algo = lagrange
+#*# tension = 0.2
+#*# min_x = 10.0
+#*# max_x = 200.0
+#*# min_y = 20.0
+#*# max_y = 210.0
+#*#
+#*# [input_shaper]
+#*# shaper_type_x = zv
+#*# shaper_freq_x = 41.5
+#*# shaper_type_y = ei
+#*# shaper_freq_y = 55.0
+#*#
+#*# [extruder]
+#*# control = pid
+#*# pid_kp = 20.5
+#*# pid_ki = 2.25
+#*# pid_kd = 30.125
+#*#
+#*# [extruder2]
+#*# control = pid
+#*# pid_kp = abc
+#*# pid_ki = 1
+#*# pid_kd = 1
+#*#
+#*# [heater_bed]
+#*# control = pid
+#*# pid_kp = 11.0
+#*# pid_ki = 1.0
+#*# pid_kd = 99.0
+#*#
+#*# [probe]
+#*# z_offset = 1.25
+"""
+STOCK_CAL_JSON = {
+    "general.json": '{\n   "zAxisOffset" : 0.3,\n   "sound" : true\n}\n/* c */\n',
+    "zoffset.json": '{"z_offset_t1": 0.05, "z_offset_t2": 0.1,'
+                    ' "z_offset_t3": -0.05, "z_offset_t4": "x"}\n/* c */\n',
+    "extruder.json": '{"t0_offset_x": 10.123456, "t0_offset_y": 200.5,'
+                     ' "t0_offset_z": 1.5, "t2_offset_y": 199.25,'
+                     ' "x_station_pos": 25.0, "y_station_pos": 201.0,'
+                     ' "z_station_pos": -2.0, "t3_offset_x": 1e9}\n/* c */\n',
+}
 
 
 def fixture(r, img, kind):
@@ -173,6 +240,14 @@ def fixture(r, img, kind):
               "MAJOR=179\nPARTNAME=usershare\nDEVNAME=mmcblk0p6\n")
         os.makedirs(os.path.join(r, "sys", "fs", "pstore"))
     us = os.path.join(r, "tmp", "usershare")
+    if "stock cal" in kind:
+        # stock's calibration on userdata: /data, or (USB test mode) the
+        # partition the script mounts at /tmp/userdata (here: already there)
+        sd = os.path.join(r, "tmp", "userdata") if kind.startswith("usb") \
+            else os.path.join(r, "data")
+        write(os.path.join(sd, "config", "printer.cfg"), STOCK_CAL_CFG)
+        for n, t in STOCK_CAL_JSON.items():
+            write(os.path.join(sd, "firmwareRes", "config", n), t)
     if kind.startswith("usb"):
         mounts += "/dev/sda1 %s/data ext4 rw 0 0\n" % r
     if not kind.startswith(("no partitions", "usershare mounted")):
@@ -182,7 +257,8 @@ def fixture(r, img, kind):
     write(os.path.join(r, "proc", "mounts"), mounts)
     pd = os.path.join(r, "data", "ad5x", "printer_data", "config")
     # stock's own files on userdata: only ever read
-    write(os.path.join(r, "data", "config", "printer.cfg"), STOCK_PRINTER_CFG)
+    if not os.path.exists(os.path.join(r, "data", "config", "printer.cfg")):
+        write(os.path.join(r, "data", "config", "printer.cfg"), STOCK_PRINTER_CFG)
     if kind.startswith("current"):
         write(os.path.join(pd, "printer.cfg"),
               read(os.path.join(img, "usr/share/ad5x/defaults/printer.cfg")) +
@@ -214,7 +290,9 @@ def fixture(r, img, kind):
 
 
 KINDS = ["fresh", "current", "old full", "creator5 cfg", "creator5 hand",
-         "ad5x cfg", "zmod", "no partitions", "usb", "usershare mounted"]
+         "ad5x cfg", "zmod", "no partitions", "usb", "usershare mounted",
+         "stock cal", "usb stock cal"]
+STOCK_TOPS = ("data/config", "data/firmwareRes", "tmp/usershare", "tmp/userdata")
 
 
 def run(shell, tmp, img, bins, script, kind, rel, r=None):
@@ -315,16 +393,26 @@ def test_creator5(shell, tmp, img, bins):
           and "creator5-pro.cfg" in os.listdir(img_k5))
     check("image: Creator 5 first-boot files",
           sorted(os.listdir(os.path.join(img, "usr/share/kiln/defaults/creator5")))
-          == ["moonraker.conf", "printer.cfg"])
+          == ["moonraker.conf", "printer.cfg", "unit.cfg"])
+    want_unit = read(os.path.join(C5, "unit.cfg"))
+    p = subprocess.run([sys.executable, UNIT_TOOL, "--printer", "creator5"],
+                       capture_output=True, text=True, check=False)
+    check("image: its unit.cfg is ad5x-unit-cfg's default for the Creator 5",
+          read(os.path.join(img, "usr/share/kiln/defaults/creator5/unit.cfg"))
+          == want_unit == p.stdout)
     check("image: its printer.cfg includes creator5.cfg from the image",
           "[include /usr/share/kiln/klipper/creator5/creator5.cfg]" in want_cfg.splitlines())
     for name, rel in (("Creator5", c5), ("Creator5Pro", pro)):
         r, rc, out, err, calls = run(shell, tmp, img, bins, SCRIPT, "fresh", rel)
         cfg = os.path.join(r, "data/ad5x/printer_data/config")
         files = sorted(os.listdir(cfg))
-        check("%s fresh: printer.cfg and moonraker.conf only" % name,
-              rc == 0 and files == ["moonraker.conf", "printer.cfg"],
+        check("%s fresh: printer.cfg, unit.cfg and moonraker.conf only" % name,
+              rc == 0 and files == ["moonraker.conf", "printer.cfg", "unit.cfg"],
               "rc %s files %r err %r" % (rc, files, err))
+        check("%s fresh: unit.cfg from stock's files on /data (none: zeros)" % name,
+              "Source: stock's files in R/data\n" in read(os.path.join(cfg, "unit.cfg"))
+              .replace(r, "R") and "[extruder]" not in read(os.path.join(cfg, "unit.cfg"))
+              and "variable_t0_x: 0.0" in read(os.path.join(cfg, "unit.cfg")))
         check("%s fresh: klipper/creator5's printer.cfg" % name,
               read(os.path.join(cfg, "printer.cfg")) == want_cfg)
         check("%s fresh: the image's moonraker.conf" % name,
@@ -345,9 +433,9 @@ def test_creator5(shell, tmp, img, bins):
     # stock's files are only read
     for kind in KINDS:
         r = fixture(tempfile.mkdtemp(dir=tmp) + "/r", img, kind)
-        before = tree(r, ("data/config", "tmp/usershare"))
+        before = tree(r, STOCK_TOPS)
         run(shell, tmp, img, bins, SCRIPT, kind, c5, r)
-        after = tree(r, ("data/config", "tmp/usershare"))
+        after = tree(r, STOCK_TOPS)
         check("Creator5, %s: stock's files untouched" % kind, before == after,
               diff(before, after)[:4])
     # an AD5X printer.cfg (bring-up data.img): kept as the backup, no block
@@ -382,6 +470,116 @@ def test_creator5(shell, tmp, img, bins):
           not os.path.exists(os.path.join(r, "data/ad5x/printer_data/config/plugins.cfg")))
 
 
+def test_creator5_stock(shell, tmp, img, bins):
+    """Stock's calibration into the first-boot config"""
+    c5 = release(tmp, "Creator5", 'VERSION_CODENAME="Creator5"\n')
+    want_cfg = read(os.path.join(C5, "printer.cfg"))
+    for kind in ("stock cal", "usb stock cal"):
+        r, rc, out, err, calls = run(shell, tmp, img, bins, SCRIPT, kind, c5)
+        cfg = os.path.join(r, "data/ad5x/printer_data/config")
+        unit = read(os.path.join(cfg, "unit.cfg"))
+        pc = read(os.path.join(cfg, "printer.cfg"))
+        sd = "R/tmp/userdata" if kind.startswith("usb") else "R/data"
+        check("%s: unit.cfg from stock's files in %s" % (kind, sd),
+              "Source: stock's files in %s\n" % sd in unit.replace(r, "R")
+              and "ad5x-data: unit.cfg from stock's calibration" in out, out + err)
+        for line in ("variable_z_offset: 0.3", "variable_z_offset_t0: 0.05",
+                     "variable_z_offset_t1: 0.1", "variable_z_offset_t2: -0.05",
+                     "variable_z_offset_t3: 0.0", "variable_t0_x: 10.1235",
+                     "variable_t0_y: 200.5", "variable_t0_z: 1.5",
+                     "variable_t1_x: 0.0", "variable_t2_y: 199.25",
+                     "variable_t3_x: 0.0", "variable_station_x: 25.0",
+                     "variable_station_z: -2.0", "variable_probe_z_offset: 1.25",
+                     "[gcode_macro _KILN_UNIT]",
+                     "[extruder]\npid_Kp: 20.5\npid_Ki: 2.25\npid_Kd: 30.125\n"):
+            check("%s: unit.cfg has %r" % (kind, line), line in unit, unit)
+        check("%s: unit.cfg: no unusable or foreign values" % kind,
+              "[extruder2]" not in unit and "heater_bed" not in unit
+              and "99.0" not in unit and "1000000000" not in unit
+              and "ad5x_unit_cfg: zoffset.json z_offset_t4" in err
+              and "ad5x_unit_cfg: [extruder2]: PID values not usable" in err, err)
+        block = pc[len(want_cfg):]
+        check("%s: printer.cfg is the default plus a SAVE_CONFIG block" % kind,
+              pc.startswith(want_cfg)
+              and block.startswith("\n#*# <---------------------- SAVE_CONFIG")
+              and "ad5x-data: printer.cfg: stock's calibration in its SAVE_CONFIG block"
+              in out, pc)
+        for line in ("#*# [bed_mesh default]", "#*# version = 1", "#*# points =",
+                     "#*# \t  0.100000, 0.200000, 0.300000",
+                     "#*# \t  0.010000, 0.020000, -0.030000", "#*# x_count = 3",
+                     "#*# mesh_x_pps = 2", "#*# algo = lagrange", "#*# tension = 0.2",
+                     "#*# min_x = 10.0", "#*# max_y = 210.0", "#*# [input_shaper]",
+                     "#*# shaper_type_x = zv", "#*# shaper_freq_x = 41.5",
+                     "#*# shaper_type_y = ei", "#*# shaper_freq_y = 55.0"):
+            check("%s: SAVE_CONFIG has %r" % (kind, line), line in block.splitlines(),
+                  block)
+        check("%s: SAVE_CONFIG has only the mesh and the shaper" % kind,
+              sorted(l for l in block.splitlines() if l.startswith("#*# ["))
+              == ["#*# [bed_mesh default]", "#*# [input_shaper]"]
+              and all(l.startswith("#*#") for l in block.splitlines()[1:]), block)
+        if kind.startswith("usb"):
+            check("usb stock cal: userdata mounted ro,noload at /tmp/userdata, then unmounted",
+                  "mount -t ext4 -o ro,noload /dev/mmcblk0p7 R/tmp/userdata" in calls
+                  and "umount R/tmp/userdata" in calls
+                  and not any("noatime" in c for c in calls),
+                  calls)
+        else:
+            check("stock cal: no second mount of userdata",
+                  not any("userdata" in c for c in calls), calls)
+        check("%s: no klipper.enable" % kind,
+              not os.path.exists(os.path.join(r, "data/ad5x/klipper.enable")))
+        first = tree(r)
+        r, rc, out, err, calls = run(shell, tmp, img, bins, SCRIPT, kind, c5, r)
+        check("%s: a second boot changes nothing" % kind,
+              first == tree(r) and "stock's calibration" not in out,
+              diff(first, tree(r))[:4])
+    # a printer.cfg the user changed: no block; unit.cfg (missing) still made
+    r = fixture(tempfile.mkdtemp(dir=tmp) + "/r", img, "stock cal")
+    cfg = os.path.join(r, "data/ad5x/printer_data/config")
+    write(os.path.join(cfg, "printer.cfg"), want_cfg + "# mine\n")
+    r, rc, out, err, calls = run(shell, tmp, img, bins, SCRIPT, "stock cal", c5, r)
+    check("stock cal, printer.cfg changed by the user: left as it is",
+          read(os.path.join(cfg, "printer.cfg")) == want_cfg + "# mine\n"
+          and "SAVE_CONFIG" not in out
+          and "variable_t0_x: 10.1235" in read(os.path.join(cfg, "unit.cfg")))
+    # the user's unit.cfg: kept; the untouched printer.cfg still gets the block
+    r = fixture(tempfile.mkdtemp(dir=tmp) + "/r", img, "stock cal")
+    cfg = os.path.join(r, "data/ad5x/printer_data/config")
+    write(os.path.join(cfg, "unit.cfg"), "# mine\n")
+    r, rc, out, err, calls = run(shell, tmp, img, bins, SCRIPT, "stock cal", c5, r)
+    check("stock cal, the user's unit.cfg: kept",
+          read(os.path.join(cfg, "unit.cfg")) == "# mine\n"
+          and "unit.cfg from stock" not in out
+          and "#*# [input_shaper]" in read(os.path.join(cfg, "printer.cfg")))
+    # an AD5X printer.cfg (bring-up data.img): the default replaces it, then
+    # gets the block (it is the untouched first-boot copy now)
+    r = fixture(tempfile.mkdtemp(dir=tmp) + "/r", img, "stock cal")
+    cfg = os.path.join(r, "data/ad5x/printer_data/config")
+    write(os.path.join(cfg, "printer.cfg"), OLD_FULL)
+    r, rc, out, err, calls = run(shell, tmp, img, bins, SCRIPT, "stock cal", c5, r)
+    pc = read(os.path.join(cfg, "printer.cfg"))
+    check("stock cal, another printer's printer.cfg: backed up, default plus stock's block",
+          pc.startswith(want_cfg) and pc.count("SAVE_CONFIG") == 1
+          and "#*# shaper_freq_y = 55.0" in pc and "#*# \t  0.100000, 0.200000, 0.300000" in pc
+          and read(os.path.join(cfg, "backup-full-config-1/printer.cfg")) == OLD_FULL, pc)
+    # stock's SAVE_CONFIG without anything usable: no block at all
+    r = fixture(tempfile.mkdtemp(dir=tmp) + "/r", img, "stock cal")
+    write(os.path.join(r, "data/config/printer.cfg"),
+          STOCK_CAL_CFG.replace("shaper_type_x = zv", "shaper_type_x = bogus")
+          .replace("x_count = 3", "x_count = 4"))
+    r, rc, out, err, calls = run(shell, tmp, img, bins, SCRIPT, "stock cal", c5, r)
+    cfg = os.path.join(r, "data/ad5x/printer_data/config")
+    check("stock cal, unusable mesh and shaper: printer.cfg stays the default",
+          read(os.path.join(cfg, "printer.cfg")) == want_cfg
+          and "not a usable mesh" in err and "[input_shaper] X: not usable" in err, err)
+    # tmpfs (no partitions): nothing from stock, the image's unit.cfg
+    r, rc, out, err, calls = run(shell, tmp, img, bins, SCRIPT, "no partitions", c5)
+    cfg = os.path.join(r, "data/ad5x/printer_data/config")
+    check("no partitions: the image's unit.cfg, printer.cfg the default",
+          read(os.path.join(cfg, "unit.cfg")) == read(os.path.join(C5, "unit.cfg"))
+          and read(os.path.join(cfg, "printer.cfg")) == want_cfg)
+
+
 def test_other(shell, tmp, img, bins):
     rel = release(tmp, "Foo", 'VERSION_CODENAME="Foo"\n')
     for kind in ("fresh", "old full"):
@@ -408,6 +606,7 @@ def main():
         img, bins = image(tmp)
         test_ad5x(shell, tmp, img, bins)
         test_creator5(shell, tmp, img, bins)
+        test_creator5_stock(shell, tmp, img, bins)
         test_other(shell, tmp, img, bins)
     finally:
         shutil.rmtree(tmp)

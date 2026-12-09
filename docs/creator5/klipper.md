@@ -2,12 +2,20 @@
 
 A first mainline Klipper configuration for the Creator 5 / 5 Pro, the modules it needs for the
 main board, and how the small boards are woken from their boot stage. **Draft, untested on a
-printer.** The Creator 5 image installs the `.cfg` files read-only in
-`/usr/share/kiln/klipper/creator5/` and `printer.cfg` as the first-boot `printer.cfg`
-(`board/creator5/post-build.sh`, `S05ad5x-data`: [start-scripts.md](start-scripts.md)), and the
-boards' waker ([below](#how-kiln-wakes-them-kiln-boards-wake)). Kiln's Klipper stays off on a
-Creator 5 all the same (no `/data/ad5x/klipper.enable`), `klipper.mk` doesn't copy
-`klipper/creator5/` into the AD5X's image, and the `extras/` modules are not installed.
+printer.** The Creator 5 image is ready to run it once the owner turns Kiln's Klipper on:
+
+- the `.cfg` files read-only in `/usr/share/kiln/klipper/creator5/`, `printer.cfg` and
+  `unit.cfg` as first-boot files (`board/creator5/post-build.sh`, `S05ad5x-data`:
+  [start-scripts.md](start-scripts.md));
+- the modules in `extras/` in Klipper's `klippy/extras` (`klipper.mk`'s per-printer step,
+  [below](#how-the-image-installs-the-modules));
+- stock's calibration in the first-boot config ([below](#stock-calibration));
+- the toolhead probe only on the toolhead's stock firmware
+  ([below](#the-probe-and-the-toolhead-firmware));
+- the boards' waker ([below](#how-kiln-wakes-them-kiln-boards-wake)).
+
+Kiln's Klipper stays off on a Creator 5 all the same: nothing writes
+`/data/ad5x/klipper.enable`; the owner creates it. The AD5X's image gets none of this.
 
 Clean-room note: pins and values come from the stock configuration of the tested unit
 ([stock-klipper.md](stock-klipper.md)), command names and parameters from the main board
@@ -22,13 +30,17 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/creator5.cfg`](../../klipper/creator5/creator5.cfg) | Hardware every Creator 5 has: MCUs, CoreXY X/Y, Z, the motor control setup, the extruder and four hotends, fans, docks, filament sensors, accelerometer. Bed heater present but commented out |
 | [`klipper/creator5/creator5-pro.cfg`](../../klipper/creator5/creator5-pro.cfg) | Creator 5 Pro only: doors, chamber light and fans, chamber thermistor. Chamber heater present but commented out |
 | [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | The tool grip motor; not included anywhere (see open questions) |
-| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`, and `creator5-pro.cfg` through `/run/kiln/klipper/*.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)); by hand for a test without it |
+| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`; `/run/kiln/klipper/*.cfg`, that is `creator5-pro.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)) and `probe-stock.cfg` where the toolhead runs stock firmware; then `unit.cfg` |
+| [`klipper/creator5/probe-stock.cfg`](../../klipper/creator5/probe-stock.cfg) | The toolhead's probe as the stock toolhead firmware offers it (`pin: ^!eboard:PG0`), with `[creator5_stock_probe]` ([below](#the-probe-and-the-toolhead-firmware)) |
+| [`klipper/creator5/unit.cfg`](../../klipper/creator5/unit.cfg) | The first-boot `unit.cfg` without stock's calibration (`ad5x-unit-cfg --printer creator5`'s default: zeros, no PID) |
 | [`klipper/creator5/extras/creator5_mclib.py`](../../klipper/creator5/extras/creator5_mclib.py) | Our module for the main board's motor setup |
 | [`tools/test_creator5_mclib.py`](../../tools/test_creator5_mclib.py) | Its test (Python 3 only, stand-in printer) |
 | [`klipper/creator5/extras/creator5_mainboard_guard.py`](../../klipper/creator5/extras/creator5_mainboard_guard.py) | Resets the main board (NRST, BOOT0 low) when Klipper loses it, and `MAINBOARD_RESET` ([mainboard-firmware.md](mainboard-firmware.md), "Stage S") |
 | [`tools/test_creator5_mainboard_guard.py`](../../tools/test_creator5_mainboard_guard.py) | Its test (Python 3 only, stand-in printer and reset command) |
 | [`klipper/creator5/extras/creator5_boot_stage.py`](../../klipper/creator5/extras/creator5_boot_stage.py) | Our module that wakes the level board after a firmware restart ([below](#the-small-boards-boot-stage)) |
 | [`tools/test_creator5_boot_stage.py`](../../tools/test_creator5_boot_stage.py) | Its test (Python 3 only, stand-in printer and waker) |
+| [`klipper/creator5/extras/creator5_stock_probe.py`](../../klipper/creator5/extras/creator5_stock_probe.py) | Stops Klipper before anything is sent when `probe-stock.cfg` meets a toolhead without the stock firmware |
+| [`tools/test_creator5_stock_probe.py`](../../tools/test_creator5_stock_probe.py) | Its test (Python 3 only, stand-in printer), and that only `probe-stock.cfg` has the probe |
 
 ### Layout
 
@@ -116,8 +128,10 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[stepper_x]` PJ4-6, `[stepper_y]` PJ0-2, endstops PA15 and `!eboard:PA15` | Same pins, same switches | `homing_speed` 40 (stock 80) |
 | `[stepper_z]` PJ8-10, 8 mm, 2.4:1 | Same | Homing refused (below) |
 | `[mclib stepper_*]` (Flashforge module) | `[creator5_mclib stepper_*]` (ours) | See next section; the motor is picked by the stepper's port J pins |
-| `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[homing_override]` that refuses Z | The probe isn't mapped yet; `G28` without axes or with Z stops with an error, `G28 X Y` works |
-| `[probe] pin: ^!eboard:PG0` + `[ff_eddy eboard]` | `[probe]` kept, `ff_eddy` left out | Z can't be homed, so nothing probes. PG0 is a pin the toolhead firmware provides |
+| `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[homing_override]` that refuses Z; Z's `endstop_pin` is the X switch (PA15, `[duplicate_pin_override]`) only to complete the section | The probe isn't mapped yet; `G28` without axes or with Z stops with an error, `G28 X Y` works |
+| `[probe] pin: ^!eboard:PG0` + `[ff_eddy eboard]` | `[probe]` in `probe-stock.cfg`, on the stock toolhead firmware only; `ff_eddy` left out | Z can't be homed, so nothing probes. PG0 is a pin only the stock toolhead firmware provides ([below](#the-probe-and-the-toolhead-firmware)) |
+| `[bed_mesh]` (`printer.mesh.cfg`), stock's mesh in `SAVE_CONFIG` | `[bed_mesh]` with stock's layout; stock's mesh as the `default` profile | Holds the mesh only: nothing can measure one yet ([below](#stock-calibration)) |
+| `[input_shaper]` values in `SAVE_CONFIG` | Carried over into Kiln's `SAVE_CONFIG` | [Below](#stock-calibration) |
 | `[extruder]`…`[extruder3]`: one motor defined four times on the same pins, with `[duplicate_pin_override]` | The motor in `[extruder]`; `extruder1`-`3` heaters only | Tool change to use `ACTIVATE_EXTRUDER` and `SYNC_EXTRUDER_MOTION` (not written yet). No pin override needed |
 | Hotends: `min_temp: -200`, `min_extrude_temp: -200`, `max_temp: 350`, PID commented out | `min_temp: 0`, `min_extrude_temp: 170`, `max_temp: 310`, PID from the unit's SAVE_CONFIG | -200 hides an open thermistor and allows cold extrusion; the hotends are rated 300 C |
 | `[verify_heater extruder]` max_error 400, check_gain_time 4000 (others unset) | Klipper's defaults, written out for all four | Stock's values disable runaway detection in practice |
@@ -141,9 +155,21 @@ firmware with this config (stock dictionaries, no hardware).
 
 ## New code vs config
 
-Two modules are new: `creator5_mclib`, below, and `creator5_boot_stage`, which runs the
-boards' waker after a firmware restart ([The small boards' boot stage](#the-small-boards-boot-stage)).
-Everything else is mainline Klipper config.
+Four modules are new: `creator5_mclib`, below; `creator5_mainboard_guard` (above);
+`creator5_boot_stage`, which runs the boards' waker after a firmware restart
+([The small boards' boot stage](#the-small-boards-boot-stage)); and `creator5_stock_probe`
+([The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware)). Everything else
+is mainline Klipper config.
+
+### How the image installs the modules
+
+`klipper.mk` installs the shared `klipper/extras/*.py` into every image, as before, and then,
+on the Creator 5's image only (`BR2_KILN_PRINTER` `creator5`), `klipper/creator5/extras/*.py`
+into the same `klippy/extras` (a post-install step, `KLIPPER_INSTALL_PRINTER_EXTRAS`). The
+step is the place for any printer's own modules: the AD5X's are still `klipper/extras` itself
+(the split into `klipper/ad5x/` and `klipper/shared/` proposed above is not done). For the
+AD5X, GNU make reads `klipper.mk` to the same install commands as before and no extra step:
+`tools/test_klipper_mk.py`, and its expansion compared with the base commit's (identical).
 
 ### `creator5_mclib`
 
@@ -234,6 +260,89 @@ The module is temporary: it configures Flashforge's closed motor control. When K
 GD32 firmware replaces it ([README.md](README.md) step 4), its setup commands will be our
 own and this module will follow them.
 
+## The probe and the toolhead firmware
+
+Stock's `[probe]` reads `^!eboard:PG0`, a pin the **stock** toolhead firmware fakes for its eddy
+probe (its dictionary lists PG0; the N32G455 is believed to have no port G). Kiln's mainline
+firmware for the same board ([board-firmware.md](board-firmware.md)) has port G in its pin list
+too, so Klipper would accept the line and configure PG0 as a real GPIO: what that does is not
+known. So the config is safe for both firmwares this way:
+
+- **`creator5.cfg` has no probe.** Z's endstop is the X switch, shared, only because
+  `[stepper_z]` needs one: a later section can't take `position_endstop` away again, so Z
+  can't switch to the probe's virtual endstop in the probe file. `[homing_override]`
+  refuses Z homing either way; never remove it (`G28 Z` would drive Z to the end of its
+  travel).
+- **`probe-stock.cfg` has `[probe]`, included only on stock firmware.** At every start, when
+  Klipper is on, `S60kiln-boards-wake` runs the waker with `--state /run/kiln/boards`: for each
+  board that answers Klipper's identify it records whether the board's dictionary has the
+  stock firmware's probe commands (`set_trigger_threshold`, `endstop_recover_state`; mainline
+  has neither). Only with `firmware=flashforge` for the toolhead does it write
+  `/run/kiln/klipper/probe.cfg`, which includes `probe-stock.cfg` and which `printer.cfg`'s
+  `/run/kiln/klipper/*.cfg` picks up. Mainline firmware, no answer, Klipper off, a run without
+  the waker (Klipper started by hand): no file, no probe. `S05kiln-model restart` rebuilds the
+  folder without it, which also means no probe until the next start.
+- **`[creator5_stock_probe]` in `probe-stock.cfg` checks again inside Klipper.** At identify,
+  before any config is sent to a board, it stops Klipper with a config error unless the
+  toolhead's dictionary has both commands. That covers a stale include (a toolhead reflashed
+  without a restart of the host) and the file included by hand.
+
+Why the dictionary and not a flag file: the dictionary is what the board answers at this
+start, so it can't go stale when the board is reflashed, and nothing has to be set by hand or
+kept in step by a flasher. A flag file would still be a fine extra signal for a future flasher;
+the in-Klipper check stays either way.
+
+Checked in Klipper's batch mode (mainline at `klipper.mk`'s commit, the four modules in
+`klippy/extras`): without `probe-stock.cfg` the config loads with the stock dictionaries and
+with our mainline toolhead and heater dictionaries alike, and no `config_endstop` names PG0;
+with it, the stock dictionaries configure PG0 (`pull_up=1`), and our mainline toolhead
+dictionary stops at identify with the module's error and nothing written to any board.
+
+## Stock calibration
+
+Stock keeps each unit's calibration on `userdata` (stock's `/usr/data`, Kiln's `/data`):
+
+| Stock | What | Kiln |
+|---|---|---|
+| `config/printer.cfg`, `SAVE_CONFIG` `[extruder]`…`[extruder3]` | Hotend PID | `unit.cfg`: `[extruder]`… `pid_Kp/Ki/Kd`, over `creator5.cfg`'s |
+| same, `[input_shaper]` | Shaper type and frequency, X and Y | `printer.cfg`'s `SAVE_CONFIG` `[input_shaper]` |
+| same, `[bed_mesh MESH_DATA]` (or `default`) | 10 x 10 mesh | `printer.cfg`'s `SAVE_CONFIG` `[bed_mesh default]`, with `[bed_mesh]` in `creator5.cfg` |
+| same, `[probe] z_offset` | Probe Z offset, where stock saved one | `unit.cfg`: `variable_probe_z_offset` |
+| `firmwareRes/config/extruder.json`, `tN_offset_x/y/z`, `x/y/z_station_pos` | Each tool's nozzle position from stock's tool calibration, and its reference position | `unit.cfg`: `variable_t0_x` … `variable_t3_z`, `variable_station_x/y/z` |
+| `firmwareRes/config/zoffset.json`, `z_offset_t1`…`t4` | Per-tool Z offset set on the screen (stock counts 1-4) | `unit.cfg`: `variable_z_offset_t0` … `t3` |
+| `firmwareRes/config/general.json`, `zAxisOffset` | Z offset set on the screen | `unit.cfg`: `variable_z_offset` |
+
+`unit.cfg` holds `[gcode_macro _KILN_UNIT]` (the variables, for the tool change and print
+start macros still to be written) and the PID sections. It is the AD5X's `unit.cfg` mechanism
+(`ad5x-unit-cfg`, `[gcode_macro _AD5X_UNIT]` from `Adventurer5M.json`) with the Creator 5's
+sources: the same tool, the same form, the same rule (written once when missing, the image's
+default otherwise, never replaced). Not carried over: the bed heater's PID (the bed heater is
+off, main board limits), stock's widened limits, `levelData` (the same mesh in another row
+order), and the camera calibration values in `extruder.json` (`focal_offset`,
+`pixel_distance`, `x/y_check_pos*`).
+
+Why two places: Klipper's `SAVE_CONFIG` refuses options that an included file sets, and the
+hotends' PID is in `creator5.cfg`, so the PID goes into `unit.cfg` (after `PID_CALIBRATE`, copy
+the values there). The mesh and the shaper are set nowhere else, so they go into
+`printer.cfg`'s own `SAVE_CONFIG` block, where `BED_MESH_PROFILE SAVE` and
+`SHAPER_CALIBRATE` + `SAVE_CONFIG` can replace them later.
+
+Rules (`S05ad5x-data`, `ad5x-unit-cfg --printer creator5`, [start-scripts.md](start-scripts.md)):
+
+- Only numbers move, each checked for range (PID above 0, mesh points within ±10 mm and
+  the counts matching, positions within ±1000 mm, shaper frequency 1-300 Hz, the shaper
+  type and mesh algorithm from Klipper's lists). Anything else is left out with a line on
+  stderr. Stock's files are read, never copied, never written.
+- `unit.cfg` only when it doesn't exist. The `SAVE_CONFIG` block only into a `printer.cfg`
+  that is byte for byte the image's first-boot copy; it then differs from it, so the step runs
+  once. A `printer.cfg` the owner changed is left alone.
+- Where `/data` is the stick's (bring-up), `userdata` is mounted read-only with `noload` at
+  `/tmp/userdata` for this and unmounted again.
+
+The values are the unit's stock calibration, made with stock's probe and motion control.
+Under Kiln they are a start, not a calibration of Kiln's own: Z can't home yet, so the mesh and
+Z offsets aren't used by anything; recalibrate once Kiln can.
+
 ## The small boards' boot stage
 
 The toolhead, heater and level boards start in a Flashforge boot stage after every reset and
@@ -316,12 +425,12 @@ Where it runs:
   it (their reset sets the skip flag); naming them would only cost the 24 s.
 
 Until both are tested on the printer, `[mcu levelboard]` and `[creator5_boot_stage]` stay
-commented out in `creator5.cfg`, and nothing installs `klipper/creator5/` (above).
+commented out in `creator5.cfg` (the module is installed, unused).
 
 The AD5X is unaffected: the waker and its start script are installed only by
 `board/creator5/post-build.sh`, which only `creator5_defconfig` runs (`ad5x_defconfig` names
-`board/ad5x/post-build.sh` alone), and `klipper.mk` installs `klipper/extras/`, not
-`klipper/creator5/`.
+`board/ad5x/post-build.sh` alone), and `klipper.mk` installs `klipper/creator5/extras/` on the
+Creator 5's image only.
 
 Tests: `tools/test_kiln_boards_wake.py` (fake boards on ptys; with a `klippy/` as the argument
 also the real identify against a fake Klipper application) and
@@ -350,9 +459,13 @@ also the real identify against a fake Klipper application) and
   a tool while the motor is unpowered, and the checks on the dock and grip switches. To be
   watched on stock (positions, switch states), then written as our own macros or module.
 - **Eddy probe.** The toolhead's and the level board's probes. How the stock toolhead
-  firmware turns the eddy reading into PG0, what its threshold means, whether mainline's
-  `probe_eddy_current` can drive the sensor once the board runs our firmware. Until then Z
-  can't home.
+  firmware turns the eddy reading into PG0, what its threshold means (Kiln sends none: what
+  PG0 reads in `probe-stock.cfg` is not known), whether mainline's `probe_eddy_current` can
+  drive the sensor once the board runs our firmware. Until then Z can't home.
+- **Stock calibration's meaning.** The tool positions in `extruder.json` are taken as each
+  nozzle's position against stock's reference (`*_station_pos`), and `zoffset.json`'s
+  `z_offset_t1`-`t4` as tools 0-3; both are our reading of one unit's files, to be checked
+  against stock's behavior before a tool change uses them.
 - **Level board.** `kiln-boards-wake` and `creator5_boot_stage` on the printer (above). Its probe is reported to be a timer-counted LC oscillator read as the virtual
   endstop PD0, the same pin stock's `e_stop` uses to check X/Y/Z positions.
 - **The small boards' waker** on the printer: the ack values, how long the banner's period
@@ -386,6 +499,12 @@ It configures all three MCUs; `G28 X Y` runs, `G28` and `G28 Z` stop with the ho
 `MCLIB_SET_CURRENT CURRENT=1.0 HOLDCURRENT=0.8` sends 1000/800, `CURRENT=3` is refused, and
 an `endstop_pin: ^PJ3` stops the config. The main board's setup ends
 `mclib_config_stalldetect … stallthrs=0` for all three motors. `toolchanger.cfg` included on top also loads.
+
+With stock's calibration of the tested unit imported (`unit.cfg` and the `SAVE_CONFIG`
+block, made in a scratch folder, not committed) the config loads too: the hotends' PID come
+from `unit.cfg`, `BED_MESH_PROFILE LOAD=default` loads the mesh, and `BED_MESH_PROFILE SAVE`
+then `SAVE_CONFIG` writes the file without an include conflict. The probe cases are in
+[The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware).
 
 `creator5_mainboard_guard`: `tools/test_creator5_mainboard_guard.py`, and in batch mode
 (a minimal config, `command:` a stand-in script) `MAINBOARD_RESET REASON=batch` shuts Klipper

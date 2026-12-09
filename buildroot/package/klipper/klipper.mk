@@ -87,4 +87,17 @@ define KLIPPER_INSTALL_TARGET_CMDS
 		$(KLIPPER_AD5X)/macros/*.cfg
 endef
 
+# The printer's own Klipper modules (klipper/<printer>/extras), next to the
+# shared ones above, on that printer's image only: the Creator 5's
+# (docs/creator5/klipper.md). The AD5X's are klipper/extras itself, so its
+# image gets nothing more and its commands stay as they are.
+KLIPPER_PRINTER = $(call qstrip,$(BR2_KILN_PRINTER))
+ifeq ($(KLIPPER_PRINTER),creator5)
+define KLIPPER_INSTALL_PRINTER_EXTRAS
+	$(INSTALL) -m 0644 -t $(TARGET_DIR)/usr/lib/klipper/klippy/extras \
+		$(KLIPPER_AD5X)/$(KLIPPER_PRINTER)/extras/*.py
+endef
+KLIPPER_POST_INSTALL_TARGET_HOOKS += KLIPPER_INSTALL_PRINTER_EXTRAS
+endif
+
 $(eval $(generic-package))

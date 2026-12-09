@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Wake the Creator 5's small boards from Flashforge's boot stage.
 
-usage: kiln-boards-wake [--board NAME ...] [--port PATH] [--listen SECONDS] [-v]
+usage: kiln-boards-wake [--board NAME ...] [--port PATH] [--listen SECONDS]
+                        [--state DIR] [-v]
 
 The heater board (/dev/ttyS4), the toolhead board (eboard, /dev/ttyS5) and
 the level board (/dev/ttyS7) start in a Flashforge boot stage after
@@ -35,6 +36,13 @@ One line per board on stdout: NAME PORT STATUS [details], STATUS one of
   silent    no banner, no answer to identify (no power, or another firmware)
   busy      another program holds the port (Klipper)
   error     the port can't be opened or set up
+
+--state DIR: one file per board asked for, DIR/NAME, with lines
+"status=STATUS", and after an answer to identify "version=" (the
+firmware's) and "firmware=flashforge" (its dictionary has the stock
+firmware's probe commands, set_trigger_threshold and
+endstop_recover_state) or "firmware=other". S60kiln-boards-wake picks the
+toolhead's probe config by it (docs/creator5/klipper.md).
 
 Exit status: 0 when every board asked for is started or running, else the
 sum of the failed boards' bits: 1 heater board, 2 toolhead board, 4 level
@@ -71,6 +79,10 @@ ACK_WAIT = 2.0   # for the first byte after "A"
 MAX_A = 3        # "A" sent at most this often, each after a banner
 APP_START = 0.2  # after the ack, before identify
 USAGE_ERROR = 8
+# The stock toolhead firmware's probe commands (as creator5_stock_probe's
+# STOCK_PROBE_CMDS, klipper/creator5/extras); mainline Klipper has neither
+FLASHFORGE_PROBE = ("set_trigger_threshold threshold=%i",
+                    "endstop_recover_state oid=%c")
 OK = ("started", "running")
 
 
@@ -115,6 +127,8 @@ class Board:
         self.ack = None
         self.status = None
         self.detail = ""
+        self.version = None
+        self.firmware = None        # flashforge, other (after identify)
 
     def open(self, listen):
         try:
@@ -229,9 +243,20 @@ def handshake(boards, listen):
             b.close()
 
 
+def firmware_kind(msgparser):
+    """flashforge: the dictionary has the stock probe commands"""
+    for fmt in FLASHFORGE_PROBE:
+        try:
+            msgparser.lookup_command(fmt)
+        except Exception:
+            return "other"
+    return "flashforge"
+
+
 def identify(port, baud, klippy=KLIPPY):
     """Klipper's identify handshake (5 s), as klippy's connect_uart makes,
-    once, with nothing else sent. Returns (True, version) or (False, why)."""
+    once, with nothing else sent. Returns (True, version, firmware_kind)
+    or (False, why)."""
     if klippy not in sys.path:
         sys.path.insert(0, klippy)
     import reactor
@@ -252,7 +277,9 @@ def identify(port, baud, klippy=KLIPPY):
             r.end()
             return
         if ser._start_session(dev):
-            result["version"] = ser.get_msgparser().get_version_info()[0]
+            mp = ser.get_msgparser()
+            result["version"] = mp.get_version_info()[0]
+            result["firmware"] = firmware_kind(mp)
         else:
             result["error"] = "no answer to identify at %d" % baud
         ser.disconnect()
@@ -262,7 +289,7 @@ def identify(port, baud, klippy=KLIPPY):
     r.run()
     r.finalize()
     if "version" in result:
-        return True, result["version"]
+        return True, result["version"], result["firmware"]
     return False, result["error"]
 
 
@@ -279,12 +306,15 @@ def verify(boards, klippy, log):
         if b.ack is not None:
             time.sleep(APP_START)
         try:
-            ok, what = identify(b.port, b.baud, klippy)
+            answer = identify(b.port, b.baud, klippy)
         except Exception as e:   # klippy missing or broken
-            ok, what = False, "identify failed: %s" % (e,)
+            answer = (False, "identify failed: %s" % (e,))
+        ok, what = answer[:2]
         b.log("identify: %s" % what)
         acked = "ack 0x%02x, " % b.ack if b.ack is not None else ""
         if ok:
+            b.version = what
+            b.firmware = answer[2] if len(answer) > 2 else None
             b.status = "started" if b.ack is not None else "running"
             b.detail = "%sKlipper %s" % (acked, what)
         else:
@@ -321,6 +351,21 @@ def pick(args, ap):
     return [(n, port or BOARDS[n][0]) for n in chosen]
 
 
+def write_state(boards, state):
+    """DIR/NAME per board (--state), each written whole"""
+    os.makedirs(state, exist_ok=True)
+    for b in boards:
+        lines = ["status=%s" % b.status]
+        if b.version is not None:
+            lines.append("version=%s" % " ".join(str(b.version).split()))
+        if b.firmware is not None:
+            lines.append("firmware=%s" % b.firmware)
+        path = os.path.join(state, b.name)
+        with open(path + ".tmp", "w") as f:
+            f.write("\n".join(lines) + "\n")
+        os.replace(path + ".tmp", path)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--board", action="append", metavar="NAME",
@@ -330,6 +375,8 @@ def main(argv=None):
     ap.add_argument("--listen", type=float, default=LISTEN, metavar="SECONDS",
                     help="how long to wait for a banner (default %(default)s)")
     ap.add_argument("--klippy", default=KLIPPY, help=argparse.SUPPRESS)
+    ap.add_argument("--state", metavar="DIR",
+                    help="write each board's status and firmware to DIR/NAME")
     ap.add_argument("-v", "--verbose", action="store_true")
 
     def usage(message):
@@ -348,6 +395,11 @@ def main(argv=None):
     boards = [Board(n, p, log) for n, p in pick(args, ap)]
     handshake(boards, args.listen)
     verify(boards, args.klippy, log)
+    if args.state:
+        try:
+            write_state(boards, args.state)
+        except OSError as e:
+            log("--state %s: %s" % (args.state, e))
     rc = 0
     for b in boards:
         detail = " (%s)" % b.detail if b.detail else ""
