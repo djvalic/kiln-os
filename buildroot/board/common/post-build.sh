@@ -3,7 +3,8 @@
 # printer's own board/<printer>/post-build.sh (each defconfig names both,
 # docs/printers.md). Shared by every printer: nothing here names one.
 # - The printer description (board/<printer>/printer.conf and its
-#   parents, printer-desc.sh): the codename for os-release.
+#   parents, printer-desc.sh): the codename for os-release, and the merged
+#   description as /usr/share/kiln/printer.conf.
 # - Drops Buildroot's S50nginx and sample pages: S63nginx starts nginx.
 # - NetworkManager's state on /data, unused parts of it dropped (network-nm.sh).
 # - Drops the start scripts of other printers (board/*/init.d) that an
@@ -166,6 +167,12 @@ echo "Kiln OS $KVER ($KDATE)" > "$TARGET/etc/ad5x-release"
 # doesn't have). One image serves the Creator 5 and the 5 Pro: "Creator5"
 # here, which one is fitted is found at run time (kiln-model).
 echo "VERSION_CODENAME=\"$CODENAME\"" >> "$TARGET/usr/lib/os-release"
+# The merged printer description, for code that asks for a capability
+# (lib/printer.sh kiln_has, Moonraker's kiln_os; docs/printers.md)
+mkdir -p "$TARGET/usr/share/kiln"
+printf '# Kiln OS printer description: %s (board/common/printer-desc.sh)\n%s\n' \
+	"$KILN_PRINTER" "$KILN_DESC" > "$TARGET/usr/share/kiln/printer.conf"
+chmod 0644 "$TARGET/usr/share/kiln/printer.conf"
 # The OS name Fluidd/Moonraker show (ID stays buildroot)
 sed -i -e 's/^NAME=.*/NAME="Kiln OS"/' \
 	-e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Kiln OS $KVER ($KDATE)\"/" \

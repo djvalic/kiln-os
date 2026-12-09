@@ -202,13 +202,52 @@ def test_static():
                     text = gate.read(p)
                 except (OSError, UnicodeDecodeError):
                     continue
-                if "KILN_CODENAME" in text or "kiln_creator5" in text:
+                if ("KILN_CODENAME" in text or "kiln_creator5" in text
+                        or "kiln_has" in text):
                     users.append(os.path.relpath(p, ROOT))
-    gate.check("static: no AD5X file uses KILN_CODENAME or kiln_creator5",
+    gate.check("static: no AD5X file uses KILN_CODENAME, kiln_creator5 or kiln_has",
                not users, "%r" % users)
     mk = gate.read(gate.RECOVERY_MK)
     gate.check("static: the recovery OS doesn't install printer.sh",
                "printer.sh" not in mk)
+
+
+def test_kiln_has(shell, tmp):
+    """kiln_has CAP against each printer's merged description
+    (board/common/printer-desc.sh, as post-build writes it)"""
+    board = os.path.join(ROOT, "buildroot", "board")
+    desc_sh = os.path.join(board, "common", "printer-desc.sh")
+    ids = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "check_printers.py"),
+                          "--list"], capture_output=True, text=True).stdout.split()
+    for printer in ids:
+        merged = subprocess.run(["sh", "-c", '. "$1"; kiln_desc_merge "$2" "$3"', "sh",
+                                 desc_sh, board, printer],
+                                capture_output=True, text=True).stdout
+        f = os.path.join(tmp, "printer.conf." + printer)
+        with open(f, "w") as fh:
+            fh.write("# header\n" + merged)
+        caps = {k[len("KILN_HAS_"):]: v.strip("'") for k, _, v in
+                (line.partition("=") for line in merged.splitlines())
+                if k.startswith("KILN_HAS_")}
+        script = ('. "$1"; for c in %s NOPE; do kiln_has $c; echo "$c=$?"; done; '
+                  'echo "left=${kiln_l-unset}"' % " ".join(caps))
+        p = subprocess.run([shell, "-c", script, "sh", NEW],
+                           env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                                "KILN_OS_RELEASE": os.path.join(tmp, "missing"),
+                                "KILN_PRINTER_DESC": f},
+                           capture_output=True, text=True)
+        got = dict(line.split("=", 1) for line in p.stdout.splitlines())
+        want = {c: "0" if v == "yes" else "1" for c, v in caps.items()}
+        want.update(NOPE="1", left="unset")
+        gate.check("kiln_has: %s's description, %d capabilities, no variable left"
+                   % (printer, len(caps)), got == want and len(caps) > 5,
+                   "%r" % {k: (got.get(k), v) for k, v in want.items() if got.get(k) != v})
+    p = subprocess.run([shell, "-c", '. "$1"; kiln_has IFS; echo "$?"', "sh", NEW],
+                       env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                            "KILN_OS_RELEASE": os.path.join(tmp, "missing"),
+                            "KILN_PRINTER_DESC": os.path.join(tmp, "missing")},
+                       capture_output=True, text=True)
+    gate.check("kiln_has: no description, false", p.stdout.strip() == "1")
 
 
 def main():
@@ -222,6 +261,7 @@ def main():
     try:
         test_sourced(shell, tmp)
         test_static()
+        test_kiln_has(shell, tmp)
         test_scripts(shell, tmp)
     finally:
         shutil.rmtree(tmp)

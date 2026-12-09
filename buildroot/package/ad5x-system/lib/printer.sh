@@ -19,6 +19,10 @@
 # docs/creator5/start-scripts.md): true on the AD5X; on another printer
 # false, with one line for "start" (none for stop and the rest), so the
 # script ends with "ad5x_only NAME "$1" || exit 0" before it does anything.
+# kiln_has CAP: true when the image's printer description says
+# KILN_HAS_CAP=yes (/usr/share/kiln/printer.conf, written by the build:
+# board/common/post-build.sh, docs/printers.md); read at each call. No
+# description: false. KILN_PRINTER_DESC overrides the file (tests).
 # Shell builtins only: nothing runs, nothing is written.
 # Main image only: the recovery OS is the AD5X's and doesn't install it.
 # KILN_OS_RELEASE overrides /usr/lib/os-release (tools/test_printer_gate.py).
@@ -47,6 +51,21 @@ fi
 kiln_printer() { echo "$KILN_PRINTER"; }
 kiln_ad5x() { [ "$KILN_PRINTER" = ad5x ]; }
 kiln_creator5() { [ "$KILN_PRINTER" = creator5 ]; }
+kiln_has() {
+	[ -r "${KILN_PRINTER_DESC:-/usr/share/kiln/printer.conf}" ] || return 1
+	while IFS= read -r kiln_l || [ -n "$kiln_l" ]; do
+		case $kiln_l in
+		"KILN_HAS_$1="*)
+			kiln_l=${kiln_l#*=}
+			kiln_l=${kiln_l#[\"\']}
+			kiln_l=${kiln_l%[\"\']}
+			[ "$kiln_l" = yes ] && { unset kiln_l; return 0; }
+			break ;;
+		esac
+	done < "${KILN_PRINTER_DESC:-/usr/share/kiln/printer.conf}"
+	unset kiln_l
+	return 1
+}
 ad5x_only() {
 	kiln_ad5x && return 0
 	[ "$2" = start ] && echo "$1: the AD5X's only, nothing to do on this printer ($KILN_PRINTER)"

@@ -18,6 +18,8 @@ test_printer_gate.py        all
 test_printer_sh.py          all
 test_data_setup.py          all
 test_unit_cfg.py            all
+# Moonraker's kiln_os: features from the printer description, against the commit before it
+test_kiln_os_features.py    all
 # The Creator 5's own
 test_kiln_model.sh          creator5
 test_mainboard_reset.sh     creator5

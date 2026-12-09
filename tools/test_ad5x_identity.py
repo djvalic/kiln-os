@@ -42,6 +42,14 @@ BASE = "99bf1f6"
 # purpose: path in the image -> why. Keep this empty unless a change says
 # so in its commit message.
 AD5X_ALLOWED = {
+    # The printer description at run time (docs/printers.md): the AD5X
+    # behaves the same, tools/test_printer_sh.py (printer.sh against its
+    # frozen copy, every AD5X-only script the same) and
+    # tools/test_kiln_os_features.py (kiln_os's features and 409s against
+    # the base commit's; kiln_os.py is moonraker.mk's, not staged here)
+    "usr/lib/ad5x/printer.sh": "kiln_has added; nothing in the AD5X image calls it",
+    "usr/share/kiln": "new: the printer description's folder",
+    "usr/share/kiln/printer.conf": "new: the merged printer description",
 }
 
 fails = 0
