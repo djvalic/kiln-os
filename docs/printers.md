@@ -212,3 +212,20 @@ Ordered by value for many printers against cost. None of it is built.
 | Kiln OS 2.0 paths (`/usr/lib/kiln`, `/data/kiln`) with compatibility links | Printer-neutral interface | Large: plugins, clients and users' data; migration on update |
 | Fleet management (remote status, staged rollouts) | Hundreds of printers in one place | Large: a server side and an agent protocol |
 | A multi-printer docs site (per-printer sections generated from `docs/<printer>/`) | Users find their printer's pages | Small with the VitePress site |
+| Image compatibility strings (OpenWrt's `sysupgrade` metadata): every image and update package declares the description's `KILN_DT_COMPATIBLE` list; the updater and installers refuse an image whose list doesn't match the running board | A wrong image on a printer becomes impossible, not just unlikely; generalizes `make_swu.sh`'s codename check | Small, with the run-time device-tree check above |
+| Stock-files manifest per printer (LineageOS's `proprietary-files.txt` + `extract-files.sh`): each stock file Kiln reads or restores (board firmware, `IAPCommand`, calibration, kernels) with its source and SHA-256; a script pulls them from a printer or a stock package | Reproducible "back to stock" and port work; nothing of Flashforge's committed | Small |
+| `MAINTAINERS`/`CODEOWNERS` by printer folder and support tiers (LineageOS's charter): official, experimental, community, each with a written checklist of what must work and a named maintainer | Printers can be added without one person owning all of them; clear what "supported" means | Almost none in code; a policy for djvalic to decide |
+| Hardware-in-the-loop lab (KernelCI/LAVA): boot each image on each printer from a stick through the HA plugs and ESP32 serial bridges, check the serial log and the API, power-cycle on a hang | Every image tested on real hardware without hand work; scales with printers | Medium; the plugs and bridges exist (printer 2, the Creator 5) |
+| Supported-printers page and per-printer feature lists generated from the descriptions' capabilities (LineageOS's device wiki from YAML) | Docs can't drift from the code | Small |
+| Optional hardware as overlays (Raspberry Pi `dtoverlay=`, BeagleBone capes): add-ons such as the Creator 5 Pro's enclosure and chamber heater on a Creator 5 as a description variant plus a device-tree overlay, chosen by `kiln-model` | Upgraded printers supported without a new printer entry | Small now that variants exist; DT overlays need the kernel's overlay support checked |
+| Build fingerprint (Android's `ro.build.fingerprint`): one string naming printer, variant, image version and build | Bug reports and fleet status say exactly what runs | Small |
+
+## Build system: Yocto, later
+
+Directionally the plan is to move from Buildroot to Yocto (OpenEmbedded) as the number of
+printers grows: `MACHINE` configurations with `MACHINE_FEATURES` are the same idea as the
+printer description and its capabilities, layers keep vendor, family and printer pieces
+apart, and per-machine package feeds and SDKs come with it. Tabled for now: the move is large
+(every package, the image layout, the update path and the recovery OS) and Buildroot serves
+two printers well. The printer description, the capabilities and the per-printer folders are
+laid out so they map onto Yocto machines and layers when the time comes.
