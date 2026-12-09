@@ -630,6 +630,37 @@ for label, argv in (("no mode", []), ("two modes", ["--identify",
     check("usage: %s" % label, r["rc"] == 2 and not pins_touched(r), show(r))
 r = run(["--identify", "--baud", "115200"])
 check("--baud 115200", r["rc"] == 0, show(r))
+r = run(["--identify", "--baud", "460800"])
+check("--baud 460800", r["rc"] == 0, show(r))
+r = run(["--identify", "--baud", "921600"])
+check("usage: --baud 921600 (NACKed on the board)",
+      r["rc"] == 2 and not pins_touched(r), show(r))
+
+# The shared SerialPort: strict (this tool's) takes 460800 and refuses an
+# unknown rate; without it (ad5x-flash-n32's) an unknown rate is still 9600.
+import pty, termios  # noqa: E401,E402
+from mainboard_isp import SerialPort  # noqa: E402
+_m, _s = pty.openpty()
+_name = os.ttyname(_s)
+_p = SerialPort(_name, 460800, even_parity=True, strict=True)
+check("strict: 460800 set",
+      termios.tcgetattr(_p.fd)[5] == termios.B460800)
+try:
+    _p.configure(1234, even_parity=True)
+    check("strict: unknown rate refused", False, "no ValueError")
+except ValueError:
+    check("strict: unknown rate refused", True)
+_p.close()
+_p = SerialPort(_name, 1234)
+check("not strict: unknown rate falls back to 9600, as before",
+      termios.tcgetattr(_p.fd)[5] == termios.B9600)
+_p.close()
+_p = SerialPort(_name, 460800)
+check("not strict: 460800 falls back to 9600, as before",
+      termios.tcgetattr(_p.fd)[5] == termios.B9600)
+_p.close()
+os.close(_m)
+os.close(_s)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("%s: %d failed" % (os.path.basename(__file__), fails))

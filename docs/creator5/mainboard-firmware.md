@@ -626,7 +626,7 @@ Every mode, in this order:
    takes) and then the port with `flock`, as Klipper's exclusive open does. Either one held:
    nothing is done (exit 4). Stop Klipper first.
 3. BOOT0 (GPIO 50) high, NRST (GPIO 49) low for 200 ms, then high; 300 ms later 0x7F at 8E1
-   (57600 baud unless `--baud`). Three tries.
+   (230400 baud unless `--baud`; see "Speed" below). Three tries.
 4. Get, Get Version, Get ID, the option bytes; then the mode.
 5. On every way out, also after an error, a NACK, a timeout and SIGINT, SIGTERM or SIGHUP:
    BOOT0 low, an NRST pulse (the application starts), and a check that BOOT0 reads low.
@@ -664,7 +664,7 @@ present, motors disabled, no heater configured, the supply current watched (M3 i
    "Writing would be allowed". Klipper's `identify` answers again afterwards (stock runs). While
    the chip is in the boot loader its pins float: watch the supply current and the heater
    outputs (unknown 3 in 2.4).
-2. `kiln-flash-gd32 --read /data/mainboard-stock.bin` (about 12 minutes for 3840 KiB at 57600;
+2. `kiln-flash-gd32 --read /data/mainboard-stock.bin` (about 4 minutes for 3840 KiB at 230400;
    `--length 0x10000` reads only the first 64 KiB, stock's image is 45.5 KB). Copy it off the
    printer; its first 45.5 KB should match the control package's `mainBoardGD.bin`
    (`kiln-flash-gd32 --verify mainBoardGD.bin`).
@@ -691,6 +691,21 @@ Apart from `OBSTAT0_EFT`, only each value's low byte agrees. So the tool reporte
 would be REFUSED" (a pending change, write protection, `BTADDR_EFT` unreadable), as its rules
 say. The cause isn't known; it has to be found before `--write` can pass its checks. `--read`
 of the main flash doesn't depend on it.
+
+**The backup of stock** (2026-12-08, `--read` at 57600, 13.5 min): 3,932,160 bytes, sha256
+`a5d39fde713ad817887b090093dd8588196f0db6da953424e8bbb41fdb63ca62`, kept off the printer and
+not committed (Flashforge's code). Its first 45,552 bytes are the control package's
+`mainBoardGD.bin` byte for byte; everything after is erased (0xFF), so nothing else is stored in
+the main flash. Thermistors before: bed 26.6 °C, chamber 25.9 °C; straight after the 13.5 min in
+the boot loader: bed 26.2-26.3 °C, chamber 25.5 °C (stage S step 4).
+
+**Speed.** The boot loader takes its speed from the sync byte, so `--baud` is the only control;
+the protocol has no speed command. Measured on the 5 Pro with `--verify` of the backup's first
+64 KiB: 115200 9.2 s, 230400 5.7 s, 460800 4.0 s, all matching; 921600 synced, then Get ID was
+NACKed (the tool stopped and restored the pins). A full verify of all 3840 KiB at 460800 matched
+in 125 s. The default is 230400, one step below the fastest that passed; `--baud 460800` for a
+full read in about 2 minutes. Read Memory's data carries no checksum, so a read at a new speed is
+trusted only after a `--verify` against a known file.
 
 Exit status: 0 done, 1 failed, 2 usage or not a Creator 5, 3 refused, 4 lock or port held,
 128 + the signal when interrupted.
