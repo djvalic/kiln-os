@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 00:00:00 +0000
+Subject: [PATCH] MXLEMMING: flux linkage from KV for two-phase motors
+
+The observer derives its flux linkage from KV with the three-phase
+formula, 60 / (sqrt3 pi KV p 2). StepperMotor reads KV per coil
+(estimateBEMF(): vel / (KV sqrt2)), so for a stepper the result is
+sqrt(2/3) of the flux linkage that matches the motor's own back-EMF,
+18 % low, and the clamp at +-flux_linkage then distorts the angle: in a
+simulation of a 50-pole-pair hybrid stepper the angle error above
+1 rev/s was 14-17 degrees rms with the derived value, 6-7 with the true
+one.
+
+init() now derives it again, unless the user changed it: with sqrt2 when
+the motor's current sense is linked to a stepper driver, as before
+otherwise. The constructor still gives the three-phase value, since the
+motor type is not known there.
+
+Upstream: not yet sent
+SPDX-License-Identifier: MIT
+---
+ .../MXLEMMINGObserverSensor.cpp               | 27 ++++++++++++++++---
+ .../MXLEMMINGObserverSensor.h                 |  4 ++-
+ src/encoders/MXLEMMING_observer/README.md     |  3 +++
+ 3 files changed, 29 insertions(+), 5 deletions(-)
+
+diff --git a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
+index cf872d1..f2ebdaa 100644
+--- a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
++++ b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
+@@ -5,10 +5,20 @@
+ 
+ MXLEMMINGObserverSensor::MXLEMMINGObserverSensor(const FOCMotor& m) : _motor(m)
+ {
+-  // Derive Flux linkage from KV_rating and pole_pairs
+-  if (_isset(_motor.pole_pairs) && _isset(_motor.KV_rating)){
+-    flux_linkage = 60 / ( _SQRT3 * _PI * _motor.KV_rating * _motor.pole_pairs * 2);
+-  }
++  // Derive Flux linkage from KV_rating and pole_pairs (three phases: the
++  // motor type is known in init(), which corrects it for two phases)
++  flux_linkage = fluxLinkageFromKV(false);
++  flux_linkage_kv = flux_linkage;
++}
++
++// Flux linkage (peak, per phase) from the motor's KV rating, as the motor
++// classes read KV in estimateBEMF(): line-to-line for three phases
++// (BLDCMotor, V_bemf = vel / (KV sqrt3)), per coil for two
++// (StepperMotor, V_bemf = vel / (KV sqrt2)).
++float MXLEMMINGObserverSensor::fluxLinkageFromKV(bool two_phase){
++  if (!_isset(_motor.pole_pairs) || !_isset(_motor.KV_rating) || _motor.KV_rating <= 0)
++    return 0;
++  return 60 / ( (two_phase ? _SQRT2 : _SQRT3) * _PI * _motor.KV_rating * _motor.pole_pairs * 2);
+ }
+ 
+ 
+@@ -93,6 +103,15 @@ void MXLEMMINGObserverSensor::update() {
+ }
+ 
+ void MXLEMMINGObserverSensor::init(){
++  // Unless set by the user, derive the flux linkage again, now that KV and
++  // the motor type are known: a current sense linked to a stepper driver
++  // means a two-phase motor
++  if (flux_linkage == flux_linkage_kv) {
++    bool two_phase = _motor.current_sense &&
++                     _motor.current_sense->driver_type == DriverType::Stepper;
++    flux_linkage = fluxLinkageFromKV(two_phase);
++    flux_linkage_kv = flux_linkage;
++  }
+   this->Sensor::init(); // call base class
+ }
+ 
+diff --git a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
+index e5ba28c..7ac8906 100644
+--- a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
++++ b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
+@@ -31,7 +31,7 @@ class MXLEMMINGObserverSensor : public Sensor
+     unsigned int sensor_cnt = 0; // counting variable for downsampling
+     float flux_alpha   = 0; // Flux Alpha 
+     float flux_beta    = 0; // Flux Beta
+-    float flux_linkage = 0; // Flux linkage, calculated based on KV and pole number
++    float flux_linkage = 0; // Flux linkage, calculated based on KV and pole number (two- or three-phase, in init())
+     float i_alpha_prev = 0; // Previous Alpha current
+     float i_beta_prev  = 0; // Previous Beta current
+     float electrical_angle = 0; // Electrical angle
+@@ -40,6 +40,8 @@ class MXLEMMINGObserverSensor : public Sensor
+     
+   protected:    
+     const FOCMotor& _motor;
++    float fluxLinkageFromKV(bool two_phase);
++    float flux_linkage_kv = 0; // the value derived from KV (flux_linkage unless the user set it)
+ 
+ };
+ 
+diff --git a/src/encoders/MXLEMMING_observer/README.md b/src/encoders/MXLEMMING_observer/README.md
+index 29a06b5..8b4dece 100644
+--- a/src/encoders/MXLEMMING_observer/README.md
++++ b/src/encoders/MXLEMMING_observer/README.md
+@@ -15,6 +15,9 @@ The MXLEMMING Observer needs the following motor parameters to be set:
+ It will not track the position if any of those parameters are missing.
+ 
+ The KV rating and pole pairs parameters are used to derive the motor flux linkage which is key for the flux observer to run well.
++KV is read as the motor classes read it: line to line for a BLDC motor, per coil for a stepper (two phases).
++`init()` picks the two-phase formula when the motor's current sense is linked to a stepper driver,
++so link the current sense before calling the sensor's `init()`.
+ ```
+ #include <encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h>
+ 

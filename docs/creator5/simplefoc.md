@@ -8,7 +8,9 @@ two-phase hybrid stepper on the host. **State: host only.** Nothing here has run
 
 Run it: `tools/test_creator5_simplefoc.sh [csv dir]` (fetches SimpleFOC into
 `firmware/builds/simplefoc/`, applies our patches, builds, runs; `SIMPLEFOC_SRC=` picks
-another checkout). `python3 klipper/creator5/motor/sim/plot.py <csv dir>` draws the plots.
+another checkout). With the arm-none-eabi toolchain it also builds the M7 loop (section 7), and
+with Python's `unicorn` and `pyelftools` (`KILN_PYTHON=` picks the interpreter) counts its
+instructions. `python3 klipper/creator5/motor/sim/plot.py <csv dir>` draws the plots.
 
 ## 1. Pinned versions
 
@@ -28,7 +30,10 @@ problems below (section 6); re-pin to the release that carries them.
 | `klipper/mcu-deps/simplefoc/simplefoc.pins` | URLs and commits | GPLv3 (ours) |
 | `klipper/mcu-deps/simplefoc/patches/<repository>/NNNN-*.patch` | Kiln's changes to SimpleFOC, `git am` format, one folder per repository, numbered in writing order | **MIT** (SimpleFOC's), `SPDX-License-Identifier: MIT` in each message |
 | `klipper/creator5/motor/shim/` | The Arduino stand-in and the backend interface | GPLv3 (ours) |
+| `klipper/creator5/motor/simplefoc.mk` | The library build, shared by `sim/` and `m7/` | GPLv3 (ours) |
 | `klipper/creator5/motor/sim/` | Motor model, scenarios, plot script, Makefile | GPLv3 (ours) |
+| `klipper/creator5/motor/m7/` | Cortex-M7 build of the loop, a stand-in backend, link script, emulated instruction count (section 7) | GPLv3 (ours) |
+| `tools/arm_toolchain.sh` | Finds the arm-none-eabi toolchain (shared with `tools/build_mcu.sh`) | GPLv3 (ours) |
 | `tools/test_creator5_simplefoc.sh` | Fetch, patch, build, run | GPLv3 (ours) |
 
 Why `klipper/mcu-deps/`: SimpleFOC is a dependency of the MCU firmware, not a Buildroot package,
@@ -66,9 +71,8 @@ callback), the angle through `GenericSensor` (a read callback) or the observer.
 
 **Result: it builds without the Arduino core and without modifying SimpleFOC**, with
 `g++ -std=c++17 -fno-exceptions -fno-rtti -Wall` (two unused-variable warnings in SimpleFOC's
-`CurrentSense.cpp`, none from our files). The one MIT patch (0001, section 6) is a bug fix, not
-a build need: the build and the simulation run without it, but the observer then never starts
-(section 5.4).
+`CurrentSense.cpp`, none from our files). Kiln's MIT patches (section 6) are fixes and
+features, not build needs; the simulation uses their interfaces, so it builds only with them.
 
 The shim (`klipper/creator5/motor/shim/`, about 300 lines): `Arduino.h` (declarations,
 written from the Arduino API's documented behavior, not from its code), `arduino_shim.cpp`
@@ -78,40 +82,71 @@ MCU, Klipper's C code will (`timer_read_time()`, the power stage driver of layer
 
 ## 4. Building it inside Klipper's firmware
 
-Klipper's MCU build is C (`src/Makefile`, `scripts/` link step) with `-ffunction-sections
--fdata-sections`, `--gc-sections` and its own linker scripts. For a C++ static library:
+Checked against mainline Klipper at the `klipper.mk` commit (`29d4ec2d`), and by the M7 build
+in `klipper/creator5/motor/m7/` (section 7), which compiles and links the way Klipper does.
+Klipper's MCU build is C (`Makefile`, `src/stm32/Makefile`) with `-O2 -ffunction-sections
+-fdata-sections -flto=auto -fwhole-program -fno-use-linker-plugin` (`Makefile` lines 32-36),
+linked with `-nostdlib -lgcc -lc_nano`, `--gc-sections` and its own script
+(`src/stm32/Makefile` lines 35-36, `Makefile` line 40). For a C++ static library:
 
 - **Compile** SimpleFOC and the shim with `arm-none-eabi-g++ -std=c++17 -fno-exceptions
   -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16
-  -mfloat-abi=hard` (Klipper's float ABI for the target), into `libsimplefoc.a` in `$(OUT)`. A
-  small `src/motor/Makefile` fragment (in our Klipper patch) adds the rule and appends the
-  archive to the link; `CONFIG_WANT_SIMPLEFOC` (selected by the Creator 5 board option) keeps
-  every other build unchanged.
-- **Link with `g++` semantics without libstdc++'s runtime**: Klipper links with `gcc`; add
-  `-lsupc++` only if a pure-virtual or `operator new/delete` symbol is pulled in. SimpleFOC uses
-  virtual functions (vtables need nothing at run time) and no `new`; our glue places the objects
-  statically. Provide `__cxa_pure_virtual` (calls Klipper's `shutdown()`) and empty
-  `operator delete(void*, size_t)` (referenced by virtual destructors) in our glue.
-- **Static constructors**: SimpleFOC's objects have constructors. Klipper's start-up
-  (`src/generic/armcm_boot.c`) leaves `__libc_init_array()` commented out, and its linker
-  script (`armcm_link.lds.S`) discards `.init`/`.fini` and the ARM exception tables and doesn't
-  place `.init_array` (read in OpenCreator's Kalico tree; to check on mainline at the
-  `klipper.mk` commit). So no global C++ objects: our glue builds the motor objects with
-  placement new in its init code, in Klipper's zeroed allocation. The second is also what makes the
-  uninitialized members of v2.4.0's `FOCMotor` safe (section 6).
+  -O2 -ffunction-sections -fdata-sections -DSIMPLEFOC_DISABLE_DEBUG` into `libsimplefoc.a` in
+  `$(OUT)`. A small `src/motor/Makefile` fragment (in our Klipper patch) adds the rule and
+  appends the archive to the link; `CONFIG_WANT_SIMPLEFOC` (selected by the Creator 5 board
+  option) keeps every other build unchanged.
+- **Float ABI: Klipper builds an M7 soft-float.** Its M7 flags are `-mcpu=cortex-m7` and
+  `-mthumb` only (`src/stm32/Makefile` lines 28, 31, 33): no `-mfpu`, so GCC's default
+  `-mfloat-abi=soft`, and newlib's soft-float library. A hard-float `libsimplefoc.a` does not
+  link with it (`ld: ... uses VFP register arguments`, tried). Two ways:
+  - `-mfloat-abi=softfp` for SimpleFOC: FPU instructions inside, soft-float calls between
+    files. Links with Klipper as it is (tried); 64 bytes more code; each float argument
+    crosses in core registers (a move each way). `m7/Makefile` builds it with
+    `FLOAT_ABI=softfp`.
+  - `-mfpu=fpv5-d16 -mfloat-abi=hard` for the whole GD32H7 build (one line in our GD32H7
+    target's `CFLAGS-$(CONFIG_MACH_GD32H7)`), with newlib's hard-float library. Cleaner and
+    what the numbers in section 7 assume; touches only the new target.
+  Either way the FPU must be switched on (CPACR CP10/CP11) before the first float instruction.
+  Klipper's STM32H7 start-up does that only in CMSIS `SystemInit()` under `__FPU_USED`
+  (`lib/stm32h7/system_stm32h7xx.c` line 147-149, `lib/cmsis-core/core_cm7.h` line 101), which
+  is 0 in a soft-float build; our GD32H7 start-up sets CPACR itself.
+- **Link**: Klipper links C with `gcc -nostdlib -lgcc -lc_nano`. Add `-lm` (SimpleFOC's
+  `_normalizeAngle()` calls `fmod`; `logf` comes in with `characteriseMotor()`); newlib's
+  `impure_data` adds 100 bytes of `.data`. No libstdc++ and no `-lsupc++`: SimpleFOC uses no
+  `new`, and our glue provides `__cxa_pure_virtual` (calls Klipper's `shutdown()`) and empty
+  `operator delete(void *)`/`(void *, size_t)` (named by the virtual destructors' vtables,
+  never called). `m7/foc_loop.cpp` does this and links.
+- **LTO**: Klipper compiles its C with `-fwhole-program` and no linker plugin, so a C function
+  called only from the (non-LTO) archive is dropped as unused. The backend functions
+  (`simplefoc_platform_*`) must be `__visible` (`src/compiler.h` line 14,
+  `externally_visible`), like Klipper's IRQ handlers.
+- **Static constructors: Klipper's start-up runs none.** `reset_handler_stage_two()` copies
+  `.data`, clears `.bss` and calls `armcm_main()`; the call to `__libc_init_array()` is
+  commented out (`src/generic/armcm_boot.c` lines 90-103: "Initializing the C library isn't
+  needed..."). The linker script discards `.init`/`.fini` and the exception tables
+  (`src/generic/armcm_link.lds.S` lines 67-75) and names no `.init_array`, so one would land as
+  an orphan section that nothing runs. So no global C++ object with a constructor that does
+  work: our glue builds the motor objects with placement new in its init code, in zeroed memory
+  (`m7/foc_loop.cpp`). That also makes the uninitialized members of v2.4.0's `FOCMotor` safe
+  (section 6). Objects whose constructor is constant and destructor trivial are fine (GCC
+  fills them in at compile time). Our shim's `Serial` was not: `Print`'s virtual destructor
+  made GCC register its destruction from a static constructor (and need `__dso_handle`);
+  `Print` now has a protected, non-virtual destructor. `m7/m7.ld` fails the link if any
+  `.init_array` entry is left; the Klipper patch's linker script fragment should do the same.
 - **No blocking calls from Klipper tasks**: `StepperMotor::init()` waits 1 s, `initFOC()` and
-  `GenericCurrentSense::init()` wait longer. Our glue doesn't call them at run time: it sets the
-  fields they set (limits, `sensor_direction`, `zero_electric_angle`, `skip_align`, current
-  sense offsets measured by layer 1 while the stage is off) and calls `enable()`. A non-blocking
-  init is a patch to offer upstream (section 6).
+  `GenericCurrentSense::init()` wait longer (6 s in all in the M7 build's emulated start-up).
+  With Arduino-FOC 0004 (section 6) the glue steps `initStep()`/`initFOCStep()` from a
+  Klipper timer instead (5.7). The current sense's own `init()` (offset calibration, 1 s)
+  is not covered: layer 1 measures the offsets while the stage is off and sets them.
 - **Time**: every PID and filter calls `_micros()` and divides by its own `dt`. On the MCU we set
-  each controller's fixed `Ts` (a public member) to the control period; that removes about ten
-  timer reads and divisions per motor and period, and makes the loop deterministic.
+  each controller's fixed `Ts` (a public member) to the control period; that removes the timer
+  reads and the divisions for `dt` (about 350 of 1150 instructions per period, section 7) and
+  makes the loop deterministic.
 - **Placement**: the current loop runs in the ADC end-of-conversion interrupt (layer 1), its code
   and data in ITCM/DTCM (`__attribute__((section(...)))` on the glue; SimpleFOC's objects via
   the archive's `.text` mapped to ITCM in our linker script fragment).
-- `-Wl,--gc-sections` keeps only what is used: the monitor and debug printing go if
-  `SIMPLEFOC_DISABLE_DEBUG` is defined (the MCU build does).
+- `-Wl,--gc-sections` keeps only what is used: the monitor and debug printing go with
+  `SIMPLEFOC_DISABLE_DEBUG`.
 
 ## 5. Simulation
 
@@ -123,6 +158,10 @@ detent 0.015 N·m), 24 V bus, a 0.24 V dead-time error, current sense with 10 mA
 MCU). SimpleFOC's `StepperMotor` with `StepperDriver4PWM`, `GenericCurrentSense` and
 `foc_current` torque control, current PI tuned by its own `tuneCurrentController()`.
 1/16 microsteps (12.5 µm on the belt). Errors are against the continuous commanded path.
+All of Kiln's patches (section 6) applied; the observers are told the PWM delay
+(`pwm_update_delay` 1) and the model's dead-time loss (0.24 V). Observer angles are compared
+with the rotor's at the sampling instant (before 2026-12-08 they were compared one period
+later, which hid part of the delay error).
 
 ### 5.1 Current loop (rotor held, ideal angle)
 
@@ -165,101 +204,176 @@ what stage B can do without a sensor.
 
 ### 5.3 The MXLEMMING observer, shadowing the fast and medium moves
 
-The observer's electrical angle against the model's (rms, by speed):
+The observer's electrical angle against the model's (rms, by speed; fast, medium and slow
+moves), with the patches, and as unpatched v2.4.0 gives it (the observer on the last command,
+section P of the simulation's output):
 
 | Speed (rev/s) | < 0.25 | 0.5-1 | 1-2 | 2-4 | 4-8 | 8-16 |
 |---|---|---|---|---|---|---|
-| Angle error (el. degrees) | 38-55 | 14 | 16 | 6-21 | 1.8 | 1.3 |
+| Patched (el. degrees) | 2-8 | 2.1 | 1.2 | 0.7-1.0 | 0.9 | 0.6 |
+| v2.4.0 (el. degrees) | 39 | 14 | 17 | 9 | n/a | n/a |
 
-Above 4 rev/s (160 mm/s) it is good; below 1 rev/s it is unusable. With its flux linkage
-derived from KV (its default) the error above 1 rev/s is 14-17° instead of 6-7° (section 5.5).
+The low-speed error was the voltage: the observer integrated the last command, which the PWM
+applies one period later, and without the dead-time loss (0.24 V against a back-EMF of 1.1 V
+at 1 rev/s). With the flux linkage derived from KV by the unpatched three-phase formula the
+error above 1 rev/s is 12.8° instead of 0.7° (medium move).
 
 ### 5.4 The observer in the loop (velocity mode)
 
 - **Hand-over**: run on the model's angle to 4 rev/s, switch `linkSensor()` to the observer,
-  ramp the target to zero over 4 s: it holds down to **0.30 rev/s (12 mm/s)** with the flux
-  linkage set (15° rms before), 0.35 rev/s with the KV-derived one (22° rms), then loses the
-  angle. Not usable for positioning at printing speeds' low end, and not at all at rest.
+  ramp the target to zero over 4 s. Patched, with the model's own parameters, it **holds to
+  standstill** (1.7° rms). Unpatched it lost the angle at 0.30 rev/s (12 mm/s). With the
+  parameters off, as on a real motor: winding resistance 20 % above the value SimpleFOC has
+  (a warm motor), lost at 0.06 rev/s (2 mm/s); dead time 50 % above the compensated value, lost
+  at 0.15 rev/s (6 mm/s).
+- At standstill the flux observer still knows nothing new (no back-EMF): holding there is the
+  integrator not drifting in a model with exact parameters, not position sensing.
 - **From standstill**: unpatched v2.4.0 never starts: `initFOC()` updates the observer with a
   zero flux estimate, `_atan2(0, 0)` is NaN, and the NaN stays in its `angle_track` for good.
-  With patch 0001 it reaches 2 rev/s in this lightly loaded model after a stumble (about 0.15 s,
-  angle errors up to 50°); that is luck of the noise, not a start-up method.
+  With Arduino-FOC 0001 it reaches 2 rev/s in this lightly loaded model; that is luck of the
+  noise, not a start-up method.
 
 ### 5.5 What breaks for two phases, and the patches it needs
 
 1. **Clarke transform: nothing breaks.** The observer calls
    `CurrentSense::getABCurrents()`, which passes the phase currents through as α/β when the
    current sense is linked to a `StepperDriver`. (The plan expected a patch here; none needed.)
-2. **Flux linkage from KV** is the three-phase line-to-line formula
+2. **Flux linkage from KV** was the three-phase line-to-line formula
    (`60 / (√3 π KV p 2)`). With the KV that makes `StepperMotor::estimateBEMF()` give the true
-   back-EMF, it comes out √(2/3), 18 % low, and the per-axis clamp at ±flux linkage then distorts
-   the angle (14-17° instead of 6-7°). Workaround: set `flux_linkage = Kt / p` (public).
-   Patch: derive it for two-phase motors (or take it from Kt), in `init()`.
-3. **Voltage used is the command, not what was applied**: the observer integrates
-   `motor.Ualpha/Ubeta` of the previous `loopFOC()`, which the PWM applies one period later; the
-   driver clamps each axis separately; dead time and switch drops are not in it. These are the
-   low-speed error. Patch: an applied-voltage hook from the driver (one-period delay, clamp,
-   optional dead-time compensation).
-4. **No low-speed method**: a clamped open integrator with no correction loses the angle at
-   about 12 mm/s and knows nothing at rest. This is the real gap for a stepper: a start-up and
-   low-speed scheme (open-loop current drive with hand-over above a speed, then high-frequency
-   injection or a model-based observer) is new work. Written from the papers in the plan
-   (section 10) as an MIT contribution to SimpleFOC, as the plan intends, with a patent check
-   for injection methods.
-5. `_atan2(0, 0)` NaN (patch 0001).
+   back-EMF, it comes out √(2/3), 18 % low. **Patched** (Arduino-FOC-drivers 0001): `init()`
+   uses √2 when the current sense is linked to a stepper driver; the derived value now equals
+   the model's.
+3. **Voltage used was the command, not what was applied.** **Patched** (Arduino-FOC 0002,
+   Arduino-FOC-drivers 0002): the motor keeps the voltage in effect during the last period
+   (after the driver's limits, `pwm_update_delay` late), the observer integrates it less an
+   optional dead-time loss. Each part alone does little (5.3); both together are the gain.
+   On hardware the dead-time loss must be measured (it depends on the gate driver, dead time
+   and current), and the result depends on it (5.4).
+4. **No low-speed method**: what makes it work in the model is exact parameters. A real motor
+   (resistance drifting with temperature, dead time not exactly known, saturation, detent) needs
+   a start-up and low-speed scheme (open-loop current drive with hand-over above a speed, then
+   high-frequency injection or a model-based observer with parameter adaptation). New work,
+   written from the papers in the plan (section 10) as an MIT contribution to SimpleFOC, with a
+   patent check for injection methods.
+5. `_atan2(0, 0)` NaN (Arduino-FOC 0001).
+
+### 5.6 Voltage limit (Arduino-FOC 0003)
+
+Velocity target 30 rev/s, beyond what 24 V drives, current limit 2 A, model angle:
+
+| Limit | Speed reached | d current | Peak phase current | Largest dq vector |
+|---|---|---|---|---|
+| Per axis (v2.4.0) | 30 rev/s | 2.3 A rms | 2.4 A | 33 V |
+| Circle (`circular_voltage_limit`) | 21.6 rev/s | 7 mA rms | 0.3 A | 24 V |
+
+Per axis, the d axis takes up to the full limit of its own (the cross-coupling term asks for it)
+and the vector reaches √2 × 24 V: the driver clips the phases and 2.3 A of d current flows that
+nobody asked for, over the current limit; field weakening by accident. With the circle the motor
+runs at the speed its voltage allows. For the printer the circle is the safe choice; field
+weakening, if ever wanted, is a deliberate d current set point.
+
+### 5.7 Start-up (Arduino-FOC 0004)
+
+Full start-up with alignment (direction and the sensor's zero unknown, the model's angle as the
+sensor with an offset), the plant running during the waits:
+
+| | Time | Longest call | Calls | Result |
+|---|---|---|---|---|
+| `init()` + `initFOC()` (blocking) | 4.12 s | 3,124 ms | 2 | CW, zero 0.615 rad (expected 0.615) |
+| `initStep()` + `initFOCStep()` | 4.12 s | 0 | 1,010 | the same |
+
+Both then hold position (0.02 µm rms). The current sense alignment (`driverAlign()`) still runs
+within one step (none for `GenericCurrentSense`).
 
 ## 6. MIT patches to SimpleFOC
 
 | # | Repository | Change | State | Upstream |
 |---|---|---|---|---|
-| 0001 | Arduino-FOC | `_atan2()`: add `FLT_MIN` to the denominator, as its comment says (NaN at 0/0 kills the observer for good) | **written**, in `patches/Arduino-FOC/` | Offer: dev has the same bug |
+| `Arduino-FOC/0001` | Arduino-FOC | `_atan2()`: add `FLT_MIN` to the denominator, as its comment says (NaN at 0/0 kills the observer for good) | **written** | Offer: dev has the same bug |
+| `Arduino-FOC/0002` | Arduino-FOC | Motors keep the voltage applied during the last PWM period (`Ualpha_applied`, `pwm_update_delay`; the stepper drivers report their limited output) | **written**, 5.3-5.5 | Offer, with drivers 0002 |
+| `Arduino-FOC/0003` | Arduino-FOC | `circular_voltage_limit`: limit the dq vector's length, d first | **written**, 5.6 | Offer |
+| `Arduino-FOC/0004` | Arduino-FOC | Non-blocking `initStep()`/`initFOCStep()`; `init()`/`initFOC()` become them with waits; the three motor classes' copies of `init()` merged into `FOCMotor::initDriverStep()` | **written**, 5.7; applies after 0002 (context only) | Offer |
+| `Arduino-FOC-drivers/0001` | Arduino-FOC-drivers | MXLEMMING: flux linkage from KV for two-phase motors | **written**, 5.5 item 2 | Offer |
+| `Arduino-FOC-drivers/0002` | Arduino-FOC-drivers | MXLEMMING: integrate the applied voltage, optional dead-time compensation; David Molony's attribution note unchanged | **written**, 5.3-5.5; needs Arduino-FOC 0002 | Offer, with Arduino-FOC 0002 |
 | - | Arduino-FOC | `FOCMotor`: zero-initialize all state (`shaft_angle`, `shaft_velocity`, `electrical_angle`, the set points, `feed_forward_current/voltage`, `open_loop_timestamp`). On the stack they are garbage (Arduino sketches get away with it because their objects are globals, zeroed at start) | Not needed if the pin moves: dev `7ae4248` initializes the feed-forward members; the rest is offered then. Our glue builds objects in zeroed memory either way | Offer the remainder |
 | - | Arduino-FOC | Single inductance → both axes: with `StepperMotor(pp, R, KV, L)` v2.4.0 leaves Ld `NOT_SET` and `tuneCurrentController()` sets the d gain to -12345 × L × 2π × bandwidth (d current at the voltage limit, 14 A in the model) | Fixed on dev (`05c2935`); until the re-pin we pass Ld = Lq | Already upstream |
 | - | Arduino-FOC | `foc_current` cross-coupling uses `shaft_velocity`, which open loop sets to `velocity_limit` while the angle moves: garbage d/q voltages in open loop | dev disables the coupling (`b3e14ab`); for stage B we unset `axis_inductance` | Already upstream; a correct version (commanded velocity) to offer later |
-| 0002 (to write) | Arduino-FOC-drivers | MXLEMMING: flux linkage for two-phase motors (5.5, item 2) | Next | Offer |
-| 0003 (to write) | Arduino-FOC | Applied-voltage reporting from the driver (delay, per-axis clamp, dead time) for observers | With stage C | Offer |
-| 0004 (to write) | Arduino-FOC | Non-blocking `init()`/`initFOC()` (state machine or a flag to skip the waits) | Before the MCU glue, or keep doing init in the glue | Offer |
-| 0005 (to write) | Arduino-FOC | Voltage limit as a circle on the dq vector (now per axis, so up to √2 × the limit is asked and the driver clips each axis) | With stage B | Offer |
+| - | Arduino-FOC | `absoluteZeroSearch()` calls `angleOpenloop()`, which in v2.4.0 only moves `shaft_angle` and no longer sets a voltage: the index search doesn't turn the motor (read in the code, not tested; 0004 keeps the behavior) | To check on dev | Report |
 | later | Arduino-FOC-drivers | A low-speed sensorless observer for steppers (5.5, item 4) | Stage C/D | Offer |
 | later | Arduino-FOC | A GD32H7 hardware driver | Only if it is generic; the board layer stays ours (GPLv3) | Maybe |
+
+Patches are numbered per repository in writing order and applied with `git am` in that order.
+Each message carries `SPDX-License-Identifier: MIT` and says what it fixes and how it was
+tested. The patched files keep SimpleFOC's MIT license and notices; none of SimpleFOC's code is
+in Kiln's GPLv3 files.
 
 Everything here goes upstream except board specifics. Kiln-only behavior (limits, faults,
 Klipper glue) stays in our GPLv3 code.
 
-## 7. Cortex-M7 timing (estimate)
+## 7. Cortex-M7 build and timing (estimate)
 
-Not measured on an M7: no `arm-none-eabi-g++` on the build machine for this prototype. With one
-on the `PATH`, `tools/test_creator5_simplefoc.sh` also builds the library for the M7 and prints
-its size.
+`klipper/creator5/motor/m7/`: SimpleFOC, the shim and a per-motor loop (`foc_loop.cpp`, three
+motors as on the board, angle mode with `foc_current`, as in section 5) built with
+arm-none-eabi-g++ 10.3 for the M7 (`-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16
+-mfloat-abi=hard -O2`, section 4) and linked like Klipper (`-nostdlib`, `--gc-sections`, a
+script with Klipper's sections that refuses `.init_array`). `tools/test_creator5_simplefoc.sh`
+builds it when it finds the toolchain (`tools/arm_toolchain.sh`, shared with
+`tools/build_mcu.sh`).
 
-- Host (Ryzen 9 9950X, -O2): `loopFOC()` + `move()` in angle mode takes 120 ns with the ideal
-  sensor, 150 ns with the observer, about 600-800 cycles at about 3.5 instructions per cycle, so
-  about 2,000 instructions executed (static counts: `loopFOC` 305, `move` 152, PID 110 × 4
-  controllers, low-pass 52 × 4, `setPwm` 93, `_sin` 55 × 4, the observer 150; about 12 float
-  divisions and 2-3 `fmodf()` calls per period).
-- Cortex-M7 at 600 MHz: dual-issue, single-cycle FPU ops, 14-cycle division, `fmodf()` in
-  software (100-300 cycles). Estimate 2,500-3,500 cycles per motor per period with all loops at
-  20 kHz: **4-6 µs per motor, 12-18 µs for three motors, 25-35 % of the 50 µs period.**
-- With fixed `Ts` (no timer reads, no `dt` divisions), the angle and velocity loops downsampled
-  to 5 kHz (`motion_downsample`), and angle normalization without `fmodf()`, the current loop
-  alone is about 1,200-1,500 cycles: **2-2.5 µs per motor, 6-8 µs for three (12-16 %)**. The
-  observer adds about 300 cycles per motor.
-- Single-precision float throughout; two double promotions in the observer (`_2PI * 0.8` and
-  similar literals), cheap on the GD32H7's double-precision FPU but worth a patch.
+**Size, three motors** (with Kiln's patches): text 13,136 bytes, data 100 (newlib's
+`impure_data`), bss 2,420 (about 770 bytes per motor's objects, the inputs). About 6 KiB of the
+text is construction, init and calibration (`characteriseMotor()` alone 1.3 KiB, pulled in by
+`tuneCurrentController()`; the init state machine), about 4.5 KiB the loop with the observer,
+the rest open loop, helpers and libm. Without the patches: 11,976 bytes text, 2,204 bss.
+`FLOAT_ABI=softfp` adds about 64 bytes.
 
-It fits, with margin once the timing reads go. The first thing to measure on the chip (DWT
-cycle counter) in stage B.
+**Loop cost**: `m7/count_cycles.py` runs the ELF in Unicorn's Cortex-M7 emulation (QEMU's
+Thumb-2 and FPv5 decoding), steps one motor 400 periods with a turning rotor and counts the
+instructions executed per period. The cycles come from a coarse cost model (0.5-1 cycle per
+instruction for dual-issue or not, 14 per `vdiv.f32`, 1-2 per taken branch; code and data in
+TCM, no cache misses, no interrupt entry). **Not measured on a chip.**
+
+| Per motor and 20 kHz period | Instructions | Of them `vdiv` | Est. cycles | µs at 600 MHz | 3 motors, share of 50 µs |
+|---|---|---|---|---|---|
+| As used in section 5, angle input | 1,168 | 10 | 910-1,670 | 1.5-2.8 | 9-17 % |
+| same, MXLEMMING observer as the sensor | 1,385 | 14 | 1,090-1,980 | 1.8-3.3 | 11-20 % |
+| fixed `Ts`, motion loops at 5 kHz (`motion_downsample` 3), angle input | 815 | 7 | 620-1,130 | 1.0-1.9 | 6-11 % |
+| same, observer | 1,028 | 11 | 800-1,440 | 1.3-2.4 | 8-14 % |
+
+(With the patches; unpatched v2.4.0 was 1,146 / 1,348 / 792 / 987 instructions: the applied
+voltage and the dead-time compensation cost 20-40 instructions.)
+
+Where it goes (v2.4.0, angle input): the four PI(D) controllers 285 instructions (each reads
+the timer and divides for `dt` and the derivative), the four low-pass filters 132, `loopFOC()`
+133, `_sin`/`_cos` 140, `move()` 95, `setPwm` 53, `fmodf` in `_normalizeAngle()` 40 (newlib's
+integer implementation; less than the 100-300 cycles assumed before), the timer reads 33. With
+fixed `Ts` the controllers drop to 138 and the filters to 50. The observer adds about 220
+(its update 145, `_atan2` 33, a second `fmodf`).
+
+Single-precision float throughout, except two `double` literals in the observer (`_2PI * 0.8`):
+one `vcvt` each way on the GD32H7's double-precision FPU.
+
+The earlier static estimate (2,500-3,500 cycles) was pessimistic; the emulated count puts three
+motors at 9-20 % of the period with everything at 20 kHz, under 15 % with fixed `Ts`. The
+first thing to measure on the chip (DWT cycle counter) in stage B, with interrupt entry, flash
+wait states (if the code is not in ITCM) and the ADC reads added.
 
 ## 8. Recommendation
 
-- **Go with SimpleFOC for layers 2-3**: it builds unmodified without Arduino on a 300-line shim,
-  its two-phase `StepperMotor` + `foc_current` path works on a 50-pole-pair stepper model (1 kHz
-  current loop, about 7 mA rms tracking), and the cost fits three motors on the GD32H7.
-- Pin v2.4.0 now with the workarounds above; re-pin to the next release (dev already has three
-  fixes we hit). Send patch 0001 upstream.
-- Stage B: SimpleFOC's open-loop angle mode with `foc_current` (cross-coupling off), the glue
-  interpolating Klipper's steps. Then measure the loop time on the chip.
-- Stage C: the MXLEMMING observer is good above about 4 rev/s (160 mm/s) only, and loses the
-  angle below 12 mm/s. Sensorless closed loop for a printer needs a low-speed method that
-  SimpleFOC doesn't have: that, not the framework, is the main open work, and what we offer back
-  to SimpleFOC.
+- **Go with SimpleFOC for layers 2-3**: it builds without Arduino on a 300-line shim, its
+  two-phase `StepperMotor` + `foc_current` path works on a 50-pole-pair stepper model (1 kHz
+  current loop, about 7 mA rms tracking), it builds and links for the M7 the way Klipper links
+  (13 KiB for three motors), and the emulated cost fits three motors on the GD32H7 (section 7).
+- Pin v2.4.0 with Kiln's six MIT patches and the workarounds above; re-pin to the next release
+  (dev already has three fixes we hit). Send the patches upstream (section 6).
+- Build: a GD32H7 target with hard float and CPACR set at start-up, `-lm`, no static
+  constructors, `__visible` backend functions (section 4).
+- Stage B: SimpleFOC's open-loop angle mode with `foc_current` (cross-coupling off) and the
+  circular voltage limit, the glue interpolating Klipper's steps and starting the motors with
+  `initStep()`/`initFOCStep()`. Then measure the loop time on the chip.
+- Stage C: with the applied voltage and dead-time compensation the MXLEMMING observer is good
+  to about 1 rev/s (40 mm/s) in the model, and holds lower with exact parameters. On a real
+  motor its low end depends on how well R and the dead-time loss are known (2-6 mm/s with 20-50 %
+  errors). Sensorless closed loop at rest and at the low end still needs a method SimpleFOC
+  doesn't have: that, not the framework, is the main open work, and what we offer back to
+  SimpleFOC.

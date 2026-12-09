@@ -7,8 +7,11 @@
 #
 # usage: tools/test_creator5_simplefoc.sh [csv output dir]
 #   SimpleFOC is fetched into firmware/builds/simplefoc/ (not in git).
-#   With arm-none-eabi-g++ on the PATH the library is also built for the
-#   Cortex-M7 (the GD32H7's core) and its size and loop code printed.
+#   With the arm-none-eabi toolchain (found as tools/arm_toolchain.sh
+#   says) the library and the loop are also built for the Cortex-M7 (the
+#   GD32H7's core) and their size printed; with Python's unicorn and
+#   pyelftools (KILN_PYTHON= picks the interpreter) also the instructions
+#   one control period executes.
 # Exit status: the simulation's (1 if an ideal-sensor scenario misses its
 # limit).
 set -euo pipefail
@@ -43,14 +46,25 @@ fetch Arduino-FOC-drivers "$ARDUINO_FOC_DRIVERS_URL" "$ARDUINO_FOC_DRIVERS_REV"
 SIM=$REPO/klipper/creator5/motor/sim
 make -s -C "$SIM" SIMPLEFOC="$SRC" OUT="$OUT/host"
 
-if command -v arm-none-eabi-g++ >/dev/null; then
-    # The library only (no simulation): proves the MCU build and gives the
-    # code size. Hard float on the M7's double-precision FPU.
-    make -s -C "$SIM" SIMPLEFOC="$SRC" OUT="$OUT/m7" CXX=arm-none-eabi-g++ \
-        CXXFLAGS="-O2 -g -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard -ffunction-sections -fdata-sections" \
-        "$OUT/m7/libsimplefoc.a"
-    echo "Cortex-M7 build (arm-none-eabi-g++ $(arm-none-eabi-g++ -dumpversion)):"
-    arm-none-eabi-size -t "$OUT/m7/libsimplefoc.a" | tail -1
+# shellcheck source=arm_toolchain.sh
+. "$REPO/tools/arm_toolchain.sh"
+if arm_toolchain_setup; then
+    # The library, the shim and the per-motor loop (m7/foc_loop.cpp) for the
+    # Cortex-M7 (the GD32H7's core): proves the MCU build, gives the code
+    # size and, with Unicorn, the instructions per control period.
+    make -s -C "$REPO/klipper/creator5/motor/m7" SIMPLEFOC="$SRC" OUT="$OUT/m7" 2>&1 \
+        | grep -v 'warning: unused variable\|warning: variable .* set but not used\|^ *[0-9]* | \|^ *| *\^\|In member function' || true
+    echo "Cortex-M7 build (arm-none-eabi-g++ $(arm-none-eabi-g++ -dumpversion), three motors):"
+    arm-none-eabi-size "$OUT/m7/foc_loop.elf" | sed 's|/.*/||'
+    PY=${KILN_PYTHON:-python3}
+    if "$PY" -c 'import unicorn, elftools' 2>/dev/null; then
+        "$PY" -I "$REPO/klipper/creator5/motor/m7/count_cycles.py" "$OUT/m7/foc_loop.elf"
+    else
+        echo "(no unicorn/pyelftools for $PY: loop cost not counted; KILN_PYTHON= picks another)"
+    fi
+    echo
+else
+    echo "(no arm-none-eabi toolchain: Cortex-M7 build skipped; see tools/arm_toolchain.sh)"
 fi
 
 ARGS=()
