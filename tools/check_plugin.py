@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a Kiln OS plugin folder before you copy it to the printer.
 
-Uses the plugin manager's own rules (klipper/extras/ad5x_plugins.py: the
+Uses the plugin manager's own rules (klipper/shared/extras/ad5x_plugins.py: the
 same name, plugin.json, requires_os, plugin.cfg and extras checks that
 decide whether the printer loads or skips the plugin), adds a few of its
 own (unknown plugin.json keys, command names Klipper refuses, Python
@@ -14,7 +14,7 @@ Exit 0 when there are no errors (warnings allowed), 1 otherwise.
 
 Names starting with kiln_ or ad5x_ (modules, components, sections,
 macros) are errors, as on the printer, unless the plugin is official:
-shipped (klipper/plugins/) or in klipper/plugin-catalog.json from Kiln's
+shipped (klipper/ad5x/plugins/) or in klipper/shared/plugin-catalog.json from Kiln's
 own repositories (by plugin.json's name), or checked with --official.
 
 usage: check_plugin.py [--no-tests] [--official] [--klippy DIR] PLUGIN_DIR...
@@ -38,12 +38,18 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+# Kiln's Klipper modules (docs/printers.md): klipper/shared and each
+# printer's klipper/<printer>/extras
+CORE_EXTRAS = sorted(
+    os.path.join(REPO, "klipper", d, "extras")
+    for d in os.listdir(os.path.join(REPO, "klipper"))
+    if os.path.isdir(os.path.join(REPO, "klipper", d, "extras")))
 TEST_TIMEOUT = 300
 
 
 def load_manager():
-    """klipper/extras/ad5x_plugins.py, imported without Klipper."""
-    path = os.path.join(REPO, "klipper", "extras", "ad5x_plugins.py")
+    """klipper/shared/extras/ad5x_plugins.py, imported without Klipper."""
+    path = os.path.join(REPO, "klipper", "shared", "extras", "ad5x_plugins.py")
     spec = importlib.util.spec_from_file_location("ad5x_plugins", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -56,10 +62,10 @@ ap = load_manager()
 def known_plugins():
     """Shipped plugin names and the catalog's (for requires/conflicts)."""
     names = set()
-    shipped = os.path.join(REPO, "klipper", "plugins")
+    shipped = os.path.join(REPO, "klipper", "ad5x", "plugins")
     if os.path.isdir(shipped):
         names.update(os.listdir(shipped))
-    names.update(ap.read_catalog(os.path.join(REPO, "klipper",
+    names.update(ap.read_catalog(os.path.join(REPO, "klipper", "shared",
                                               "plugin-catalog.json")))
     return names
 
@@ -96,13 +102,13 @@ def defines(path, names):
 
 def official(name, path):
     """Whether the printer counts the plugin as Kiln OS's own: shipped
-    (in this repository's klipper/plugins/) or in its catalog from Kiln's
+    (in this repository's klipper/ad5x/plugins/) or in its catalog from Kiln's
     own repositories."""
-    shipped = os.path.join(REPO, "klipper", "plugins")
+    shipped = os.path.join(REPO, "klipper", "ad5x", "plugins")
     source = "shipped" if os.path.dirname(os.path.abspath(path)) == \
         shipped else "user"
     return ap.is_official(name, source, ap.read_catalog(
-        os.path.join(REPO, "klipper", "plugin-catalog.json")))
+        os.path.join(REPO, "klipper", "shared", "plugin-catalog.json")))
 
 
 class Checker:
@@ -393,7 +399,8 @@ class Checker:
         ext = os.path.join(self.dir, "extras")
         if not os.path.isdir(ext):
             return
-        cores = [os.path.join(REPO, "klipper", "extras")]
+        # the modules in Kiln OS images: shared and every printer's
+        cores = CORE_EXTRAS[:]
         if self.klippy:
             cores.append(os.path.join(self.klippy, "extras"))
         prefix = self.name.replace('-', '_')
@@ -451,7 +458,8 @@ class Checker:
         if not dirs:
             return
         self.need_api((1, 7), "plugin.json module_dirs")
-        cores = [os.path.join(REPO, "klipper", "extras")]
+        # the modules in Kiln OS images: shared and every printer's
+        cores = CORE_EXTRAS[:]
         if self.klippy:
             cores.append(os.path.join(self.klippy, "extras"))
         # lower-case name -> where (the printer takes names that differ

@@ -4,7 +4,7 @@
 usage: make_board_diagram.py [-o docs/ad5x/img/board-diagram.png]
 
 Drawn from docs/ad5x/pinout.md (alexshev86, PR #92), the X2600 data sheet
-(release 2.1), kernel-ingenic66/ad5x.dts, klipper/ad5x.cfg and live reads on
+(release 2.1), kernel-ingenic66/ad5x.dts, klipper/ad5x/ad5x.cfg and live reads on
 an X2600E printer. Layout is fixed coordinates; edit them when adding a part.
 Needs Pillow and Noto Sans (falls back to DejaVu Sans).
 """
@@ -307,7 +307,7 @@ d.text((s(LX), s(LY + 40)), "Red text: 1.8 V signals. Don't connect 3.3 V device
        font=F_TEXT, fill=V18)
 d.text((s(LX), s(LY + 66)),
        "Sources: docs/ad5x/pinout.md (alexshev86), X2600 data sheet rel. 2.1, "
-       "kernel-ingenic66/ad5x.dts, klipper/ad5x.cfg, live reads on an X2600E printer. "
+       "kernel-ingenic66/ad5x.dts, klipper/ad5x/ad5x.cfg, live reads on an X2600E printer. "
        "Traced on one board only: hub ports 1-3, U20, PB2/PB3 routing, N32 connector numbers.",
        font=F_SMALL, fill=MUTED)
 d.text((s(LX), s(LY + 88)),

@@ -32,7 +32,7 @@ Three words are used throughout:
 | Stock calibration import | Shared tool, per-printer sources | `tools/ad5x_unit_cfg.py` (`ad5x-unit-cfg`, `--printer creator5`), run by `S05ad5x-data` |
 | Moonraker components and API | Shared, AD5X features hidden elsewhere | `moonraker/components/kiln_os.py`, `kiln_lanes.py` |
 | HelixScreen | Shared build, per-printer define, patches and settings | `helixscreen.mk`, `patches/*/helixscreen`, `board/creator5/helixscreen-settings.json` |
-| Klipper host (config, modules) | Shared install step, per-printer modules and config | `klipper.mk`; `klipper/*.cfg`, `klipper/extras/` vs `klipper/creator5/` |
+| Klipper host (config, modules) | Shared modules, per-printer modules and config | `klipper.mk`; `klipper/shared/`, `klipper/ad5x/`, `klipper/creator5/` |
 | MCU firmware (boards) | Per printer configs and patches, shared Klipper source and toolchain lookup | `klipper/mcu-configs/`, `tools/build_mcu.sh --printer`, `tools/arm_toolchain.sh` |
 | Tests | Some on both, most on one | `tools/test_*` |
 | Docs | Per printer folders + shared pages | `docs/ad5x/`, `docs/creator5/`, `docs/*.md` |
@@ -257,19 +257,18 @@ does not run, so the agent's requests answer 503 there.
 | | AD5X | Creator 5 |
 |---|---|---|
 | Klipper source and host patches | `patches/shared/klipper` (10) | the same 10, then `patches/creator5/klipper` (1: `0011`) |
-| Config | `klipper/ad5x.cfg`, `ifs.cfg`, `setup.cfg`, `unit.cfg`, `macros/`, `plugins/`, `plugins.cfg` | `klipper/creator5/`: `creator5.cfg`, `creator5-pro.cfg`, `printer.cfg`, `unit.cfg`, `probe-stock.cfg`, `toolchanger.cfg` (drafts; `toolchanger.cfg` is not included by `printer.cfg`) |
-| Modules | `klipper/extras/` (14: `ad5x_*`, `ifs.py`, ...) | `klipper/creator5/extras/` (6): `creator5_boot_stage`, `creator5_mainboard_guard`, `creator5_mclib`, `creator5_toolchange`, `creator5_eddy`, `creator5_stock_probe` |
-| Modules installed | `klippy/extras` (`klipper.mk`, both images) | `klippy/extras` (`klipper.mk`'s per-printer step, Creator 5 image only) |
-| Config installed | `/usr/share/ad5x/config`, `/usr/share/ad5x/defaults` (`klipper.mk`) | `/usr/share/kiln/klipper/creator5`, `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`) |
+| Config | `klipper/ad5x/ad5x.cfg`, `ifs.cfg`, `setup.cfg`, `unit.cfg`, `macros/`, `plugins/`, `plugins.cfg` | `klipper/creator5/`: `creator5.cfg`, `creator5-pro.cfg`, `printer.cfg`, `unit.cfg`, `probe-stock.cfg`, `toolchanger.cfg` (drafts; `toolchanger.cfg` is not included by `printer.cfg`) |
+| Modules | `klipper/shared/extras/` (7, both images), `klipper/ad5x/extras/` (7: `ifs.py`, `ad5x_weight`, ...) | `klipper/creator5/extras/` (6): `creator5_boot_stage`, `creator5_mainboard_guard`, `creator5_mclib`, `creator5_toolchange`, `creator5_eddy`, `creator5_stock_probe` |
+| Modules installed | `klippy/extras` (`klipper.mk`: shared, then the printer's) | `klippy/extras` (`klipper.mk`'s per-printer step, Creator 5 image only) |
+| Config installed | `/usr/share/ad5x/config`, `/usr/share/ad5x/defaults` (`board/ad5x/post-build.sh`) | `/usr/share/kiln/klipper/creator5`, `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`) |
 
-The config and modules are **per printer**; the install step is shared. Details:
+The config and modules are **per printer**, with a shared set of modules. Details:
 
-- `klipper.mk` installs `klipper/extras/*.py` into `klippy/extras` on both images, so the AD5X's
-  14 modules are also in the Creator 5 image, next to the Creator 5's six. The AD5X's configs,
-  plugins, sounds and first-boot files are in the Creator 5 image too; `S05ad5x-data` doesn't
-  read them there.
-- The AD5X image gets no per-printer step; `tools/test_klipper_mk.py` checks that `klipper.mk`
-  expands to the same install text for it.
+- `klipper.mk` installs `klipper/shared/extras/*.py` on every image and
+  `klipper/<printer>/extras/*.py` on that printer's. The AD5X's seven modules, configs, plugins,
+  sounds and first-boot files are not in the Creator 5 image.
+- `tools/test_klipper_mk.py` checks the per-printer step; `tools/test_ad5x_identity.py` that the
+  AD5X image has the same files as before the split.
 - Kiln's Klipper stays off on the Creator 5: nothing writes `/data/ad5x/klipper.enable`.
 - `creator5_toolchange` is off (`enable: False`) and a dry run (`dry_run: True`) by default.
 

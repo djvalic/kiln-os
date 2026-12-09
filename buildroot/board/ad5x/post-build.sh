@@ -5,6 +5,9 @@
 #   copies in /data/ad5x/vendor are used); a private build
 #   (BR2_AD5X_BUNDLE_VENDOR=y or AD5X_VENDOR_FREE=0) copies the stock driver
 #   modules and board tools from the local firmware download.
+# - Its Klipper files (klipper/ad5x; its modules are klipper.mk's):
+#   the factory config included read-only by printer.cfg, the shipped
+#   plugins, the speaker's sounds, the first-boot templates and macros.
 # - HelixScreen's first settings (S70helixscreen copies them on a fresh
 #   install): helixscreen-settings.json.
 # - Its own start scripts (init.d/: its boot slots and flag, the
@@ -22,6 +25,33 @@ bundle_stock "$TARGET"
 for f in "$BR2_EXTERNAL_AD5X_PATH"/board/ad5x/init.d/S*; do
 	install -D -m 0755 "$f" "$TARGET/etc/init.d/${f##*/}"
 done
+
+K=$BR2_EXTERNAL_AD5X_PATH/../klipper/ad5x
+S=$TARGET/usr/share/ad5x
+# Defaults, included read-only by the printer's printer.cfg
+for f in ad5x ifs generic-flashforge-ifs setup; do
+	install -D -m 0644 "$K/$f.cfg" "$S/config/$f.cfg"
+done
+# Shipped plugins (docs/plugins.md), read-only; the printer's
+# plugins.cfg says which are on
+rm -rf "$S/plugins"
+mkdir -p "$S/plugins"
+cp -r "$K/plugins/." "$S/plugins/"
+chmod -R u=rwX,go=rX "$S/plugins"
+# The speaker's event sounds (ad5x_sound; tools/make_sounds.py)
+rm -rf "$S/sounds"
+mkdir -p "$S/sounds"
+cp "$K"/sounds/*.mid "$S/sounds/"
+# First-boot templates, copied to printer_data/config once
+for f in printer unit local plugins; do
+	install -D -m 0644 "$K/$f.cfg" "$S/defaults/$f.cfg"
+done
+# Templates of the printer's editable macros (macros/*.cfg in the
+# config dir, docs/config-layout.md): ad5x-config-templates (S05)
+# copies them and replaces them when they change
+rm -rf "$S/defaults/macros"
+mkdir -p "$S/defaults/macros"
+install -m 0644 -t "$S/defaults/macros" "$K"/macros/*.cfg
 
 install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/ad5x/helixscreen-settings.json" \
 	"$TARGET/usr/share/ad5x/helixscreen-settings.json"

@@ -226,6 +226,7 @@ def main():
         for rel in ("buildroot/board/%s/post-build.sh" % p,
                     "buildroot/board/%s/post-image.sh" % p,
                     "buildroot/patches/%s" % p,
+                    "klipper/%s" % p,
                     "docs/%s" % p):
             check("%s: %s" % (p, rel), os.path.exists(os.path.join(ROOT, rel)))
         dtc = dt_compatible(p)

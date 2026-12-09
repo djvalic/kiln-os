@@ -48,12 +48,13 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 
 ### Layout
 
-The AD5X's config sits at the top of `klipper/` and `klipper.mk` installs every
-`klipper/extras/*.py` into every image. The Creator 5's files live in `klipper/creator5/`
-so that nothing of them reaches the AD5X image. Proposed for later (not done here): move the
-AD5X's files to `klipper/ad5x/`, the printer-independent ones (generic extras, plugins,
-the shared macros) to `klipper/shared/`, and have `klipper.mk` install `shared/` plus the
-folder of `BR2_KILN_PRINTER`. Installed paths (`/usr/share/ad5x/...`) stay as they are.
+`klipper/shared/` holds what every printer's image gets (the printer-independent modules:
+plugins, logs, memory lock, power-loss resume, nozzle size, macro templates, the board fan
+watch; the plugin catalog), `klipper/ad5x/` the AD5X's (its config, IFS and load-cell modules,
+macros, shipped plugins, sounds) and `klipper/creator5/` the Creator 5's. `klipper.mk` installs
+`shared/` and the modules of the printer's folder; the printer's config is installed by its
+`board/<printer>/post-build.sh` ([../printers.md](../printers.md)). Installed paths
+(`/usr/share/ad5x/...`) stay as they are.
 
 ## The main board limits
 
@@ -169,13 +170,12 @@ is mainline Klipper config.
 
 ### How the image installs the modules
 
-`klipper.mk` installs the shared `klipper/extras/*.py` into every image, as before, and then,
-on the Creator 5's image only (`BR2_KILN_PRINTER` `creator5`), `klipper/creator5/extras/*.py`
-into the same `klippy/extras` (a post-install step, `KLIPPER_INSTALL_PRINTER_EXTRAS`). The
-step is the place for any printer's own modules: the AD5X's are still `klipper/extras` itself
-(the split into `klipper/ad5x/` and `klipper/shared/` proposed above is not done). For the
-AD5X, GNU make reads `klipper.mk` to the same install commands as before and no extra step:
-`tools/test_klipper_mk.py`, and its expansion compared with the base commit's (identical).
+`klipper.mk` installs `klipper/shared/extras/*.py` into every image, and then the printer's
+own `klipper/<printer>/extras/*.py` into the same `klippy/extras` (a post-install step,
+`KLIPPER_INSTALL_PRINTER_EXTRAS`): `klipper/creator5/extras` on the Creator 5's image,
+`klipper/ad5x/extras` on the AD5X's. The AD5X's modules are not in the Creator 5 image.
+`tools/test_klipper_mk.py` checks the step for each printer; `tools/test_ad5x_identity.py`
+that the AD5X image has the same files as before the split.
 
 ### `creator5_mclib`
 
@@ -652,4 +652,4 @@ four tools, docks, doors, chamber, grip motor), all mapped or explained in the t
 and 19 of 24 shared pin options as different (the boards differ).
 
 The tool reads the AD5X's config as "Kiln's"; for a second printer, comparing against
-`klipper/creator5/` would need it to accept another root than `klipper/printer.cfg`.
+`klipper/creator5/` would need it to accept another root than `klipper/ad5x/printer.cfg`.

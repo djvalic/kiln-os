@@ -15,7 +15,10 @@ KLIPPER_LICENSE_FILES = COPYING
 KLIPPER_DEPENDENCIES = host-python3 python3 python-cffi python-greenlet \
 	python-jinja2 python-markupsafe python-serial
 
-KLIPPER_AD5X = $(BR2_EXTERNAL_AD5X_PATH)/../klipper
+# Kiln's Klipper files (docs/printers.md): klipper/shared for every
+# printer, klipper/<printer> for one (BR2_KILN_PRINTER)
+KLIPPER_KILN = $(BR2_EXTERNAL_AD5X_PATH)/../klipper
+KLIPPER_PRINTER = $(call qstrip,$(BR2_KILN_PRINTER))
 KLIPPER_CHELPER = $(@D)/klippy/chelper
 
 # klippy builds chelper with gcc on first start; the printer has no
@@ -38,64 +41,29 @@ define KLIPPER_INSTALL_TARGET_CMDS
 	echo "$(KLIPPER_DESCRIBE)-ad5x" \
 		> $(TARGET_DIR)/usr/lib/klipper/klippy/.version
 	$(INSTALL) -m 0644 -t $(TARGET_DIR)/usr/lib/klipper/klippy/extras \
-		$(KLIPPER_AD5X)/extras/*.py
+		$(KLIPPER_KILN)/shared/extras/*.py
 	# Moonraker serves these read-only (config_examples, docs roots) and
 	# warns when they are missing. Docs without their images (~2 MB).
 	rm -rf $(TARGET_DIR)/usr/lib/klipper/config $(TARGET_DIR)/usr/lib/klipper/docs
 	cp -a $(@D)/config $(TARGET_DIR)/usr/lib/klipper/
 	mkdir -p $(TARGET_DIR)/usr/lib/klipper/docs
 	cp -a $(@D)/docs/*.md $(TARGET_DIR)/usr/lib/klipper/docs/
-	# Defaults, included read-only by the printer's printer.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/ad5x.cfg \
-		$(TARGET_DIR)/usr/share/ad5x/config/ad5x.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/ifs.cfg \
-		$(TARGET_DIR)/usr/share/ad5x/config/ifs.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/generic-flashforge-ifs.cfg \
-		$(TARGET_DIR)/usr/share/ad5x/config/generic-flashforge-ifs.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/setup.cfg \
-		$(TARGET_DIR)/usr/share/ad5x/config/setup.cfg
-	# Shipped plugins (docs/plugins.md), read-only; the printer's
-	# plugins.cfg says which are on
-	rm -rf $(TARGET_DIR)/usr/share/ad5x/plugins
-	mkdir -p $(TARGET_DIR)/usr/share/ad5x/plugins
-	cp -r $(KLIPPER_AD5X)/plugins/. $(TARGET_DIR)/usr/share/ad5x/plugins/
-	chmod -R u=rwX,go=rX $(TARGET_DIR)/usr/share/ad5x/plugins
-	# The speaker's event sounds (ad5x_sound; tools/make_sounds.py)
-	rm -rf $(TARGET_DIR)/usr/share/ad5x/sounds
-	mkdir -p $(TARGET_DIR)/usr/share/ad5x/sounds
-	cp $(KLIPPER_AD5X)/sounds/*.mid $(TARGET_DIR)/usr/share/ad5x/sounds/
 	# Plugins in their own repositories this release offers (INSTALL_PLUGIN)
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/plugin-catalog.json \
+	$(INSTALL) -D -m 0644 $(KLIPPER_KILN)/shared/plugin-catalog.json \
 		$(TARGET_DIR)/usr/share/ad5x/plugin-catalog.json
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/catalog-key.json \
+	$(INSTALL) -D -m 0644 $(KLIPPER_KILN)/shared/catalog-key.json \
 		$(TARGET_DIR)/usr/share/ad5x/catalog-key.json
-	# First-boot templates, copied to printer_data/config once
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/printer.cfg \
-		$(TARGET_DIR)/usr/share/ad5x/defaults/printer.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/unit.cfg \
-		$(TARGET_DIR)/usr/share/ad5x/defaults/unit.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/local.cfg \
-		$(TARGET_DIR)/usr/share/ad5x/defaults/local.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/plugins.cfg \
-		$(TARGET_DIR)/usr/share/ad5x/defaults/plugins.cfg
-	# Templates of the printer's editable macros (macros/*.cfg in the
-	# config dir, docs/config-layout.md): ad5x-config-templates (S05)
-	# copies them and replaces them when they change
-	rm -rf $(TARGET_DIR)/usr/share/ad5x/defaults/macros
-	mkdir -p $(TARGET_DIR)/usr/share/ad5x/defaults/macros
-	$(INSTALL) -m 0644 -t $(TARGET_DIR)/usr/share/ad5x/defaults/macros \
-		$(KLIPPER_AD5X)/macros/*.cfg
 endef
 
 # The printer's own Klipper modules (klipper/<printer>/extras), next to the
-# shared ones above, on that printer's image only: the Creator 5's
-# (docs/creator5/klipper.md). The AD5X's are klipper/extras itself, so its
-# image gets nothing more and its commands stay as they are.
-KLIPPER_PRINTER = $(call qstrip,$(BR2_KILN_PRINTER))
-ifeq ($(KLIPPER_PRINTER),creator5)
+# shared ones, on that printer's image only. Here, not in the board's
+# post-build: board/common/post-build.sh compiles klippy to bytecode before
+# the printer's post-build runs. The printer's config, macros and other
+# files are installed by its board/<printer>/post-build.sh.
+ifneq ($(wildcard $(KLIPPER_KILN)/$(KLIPPER_PRINTER)/extras/*.py),)
 define KLIPPER_INSTALL_PRINTER_EXTRAS
 	$(INSTALL) -m 0644 -t $(TARGET_DIR)/usr/lib/klipper/klippy/extras \
-		$(KLIPPER_AD5X)/$(KLIPPER_PRINTER)/extras/*.py
+		$(KLIPPER_KILN)/$(KLIPPER_PRINTER)/extras/*.py
 endef
 KLIPPER_POST_INSTALL_TARGET_HOOKS += KLIPPER_INSTALL_PRINTER_EXTRAS
 endif

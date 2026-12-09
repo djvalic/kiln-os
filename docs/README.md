@@ -56,7 +56,7 @@ not yet in the public copy on GitHub.
 - `kernel-ingenic66/README.md`, `kernel-ingenic66/chainload/README.md`: Kiln's 6.6 kernel and the chainload module.
 - `kernel-mainline/README.md`: the opt-in mainline 7.3 kernel.
 - `klipper/mcu-dicts/README.md`: the board firmware versions an image carries.
-- `klipper/plugins/*/README.md`: the shipped plugins.
+- `klipper/ad5x/plugins/*/README.md`: the shipped plugins.
 - `translations/ru/README.md`: the Russian translation kit.
 
 ## Printers

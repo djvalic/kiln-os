@@ -3,9 +3,9 @@
 `PRINT_START` follows the order the stock app uses before every print,
 recorded in the sandbox (`tools/qemu/run_firmwareexe.sh`, runs with and
 without "level before print"). Values only, no vendor code. Two versions
-(`docs/config-layout.md`): the factory one in `klipper/ad5x.cfg` (read-only
+(`docs/config-layout.md`): the factory one in `klipper/ad5x/ad5x.cfg` (read-only
 image) does exactly the stock steps; the printer's editable
-`macros/print_start.cfg` (template `klipper/macros/print_start.cfg`),
+`macros/print_start.cfg` (template `klipper/ad5x/macros/print_start.cfg`),
 read after it, replaces it with this system's start (v1.2, "Steps (Kiln
 OS start)" below): the bed heating from the first line, the first colour
 changed only when it isn't in the nozzle and then while the bed heats,
@@ -192,10 +192,10 @@ calls `BED_MESH_CALIBRATE` and `LINE_PURGE` (or `VORON_PURGE`) after
 `PRINT_START`, which has already meshed the print area and drawn the
 prime line. While a print runs, such a second call is skipped, with one
 console line saying why ("BED_MESH_CALIBRATE skipped: PRINT_START already
-meshed the bed for this print ..."). `klipper/extras/ad5x_config.py`
+meshed the bed for this print ..."). `klipper/shared/extras/ad5x_config.py`
 wraps these commands at Klipper start, whoever defines them (Kiln,
 zmod-compat, KAMP), and reads what the print already did from
-`_KILN_START_DONE` (`klipper/ad5x.cfg`): the print's time when
+`_KILN_START_DONE` (`klipper/ad5x/ad5x.cfg`): the print's time when
 `_PRINT_START_MESH` (factory start: `_CHECK_Z_SCRUB`) meshed /
 `_PRIME_LINE` drew, or when one of these
 commands ran during the print (a `LINE_PURGE` from zmod-compat's
@@ -285,7 +285,7 @@ probe, the mesh or an IFS swap that is running finishes first. The
 park, the print shows as cancelled. The console shows "Print start
 cancelled" once per macro level.
 
-## Bed heat soak (`klipper/extras/ad5x_soak.py`)
+## Bed heat soak (`klipper/ad5x/extras/ad5x_soak.py`)
 
 The bed sensor reaches its target minutes before the plate's surface
 stops warming and growing; a Z check made at once is off by what is still

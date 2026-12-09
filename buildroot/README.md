@@ -205,7 +205,7 @@ From the stock kernel image and root filesystem (3.1.0 updater):
 | `variables.cfg` | Saved state: Z offset, loaded lane, colours, centre Z | Klipper |
 | `moonraker.conf` | Moonraker | Template copied once |
 
-Shipped plugins are in `/usr/share/ad5x/plugins` (from `klipper/plugins/`),
+Shipped plugins are in `/usr/share/ad5x/plugins` (from `klipper/ad5x/plugins/`),
 other people's and your own in `/data/ad5x/plugins` (never touched by
 updates); plugin API version in `/usr/lib/os-release` (`AD5X_PLUGIN_API`,
 `docs/plugin-api.md`).

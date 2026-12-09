@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A stand-in printer for plugin tests: Kiln OS's plugin manager
-(klipper/extras/ad5x_plugins.py) on stub Klipper objects (gcode,
+(klipper/shared/extras/ad5x_plugins.py) on stub Klipper objects (gcode,
 print_stats, configfile, reactor, config sections), no printer and no
 Klipper needed. tools/test_ad5x_plugins.py and the tests that
 tools/new_plugin.sh makes use it (tools/check_plugin.py sets KILN_TOOLS to
@@ -39,7 +39,7 @@ import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-sys.path.insert(0, os.path.join(REPO, "klipper", "extras"))
+sys.path.insert(0, os.path.join(REPO, "klipper", "shared", "extras"))
 import ad5x_plugins  # noqa: E402
 
 # Klipper's extras package (the plugins' extras/ dirs join its path)
