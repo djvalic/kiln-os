@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Find the arm-none-eabi toolchain for the boards' firmware. Sourced by
-# tools/build_mcu.sh (AD5X and Creator 5 small boards) and
+# tools/build_mcu.sh (AD5X and Creator 5 boards) and
 # tools/test_creator5_simplefoc.sh (the Creator 5 main board's motor
 # control), so both build with the same compiler.
 #

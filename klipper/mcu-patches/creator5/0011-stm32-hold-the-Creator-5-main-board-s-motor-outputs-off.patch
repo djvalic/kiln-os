@@ -1,0 +1,256 @@
+From b9ab7bb9e839d1ba7381c2704cab09514769b6c4 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 18:30:00 +0000
+Subject: [PATCH] stm32: hold the Creator 5 main board's motor outputs off
+
+The Flashforge Creator 5's main board drives its X, Y and Z motor
+windings straight from GD32H7 timer outputs, four per motor: TIMER1 on
+PA0-PA3, TIMER3 on PB6-PB9, TIMER7 on PC6-PC9. Until there is motor
+control, these pins must not be usable and must stay off.
+
+Add GD32H7_CREATOR5_MAINBOARD (default on for MACH_GD32H7):
+
+- RESERVE_PINS_motor names the twelve pins, so the host refuses them in
+  a config; the firmware refuses them as well (gpio_pin_to_regs).
+- creator5_stage_off() drives them low as plain push-pull outputs
+  (level first, then the mode) and holds the three timers in reset with
+  their clocks off. Registers only, no RAM state. It runs first thing
+  in armcm_main(), on every shutdown, and from the NMI and fault
+  handlers, which then wait for the watchdog to reset the chip.
+- GD32H7_TEST_COMMANDS (off by default, bench builds only) adds
+  debug_test_hang and debug_test_fault for testing the watchdog and the
+  fault path.
+
+Low is the level the pins read under Flashforge's firmware with the
+motors off; that it leaves every bridge without current is still to be
+measured.
+---
+ src/stm32/Kconfig              |  18 +++++
+ src/stm32/Makefile             |   1 +
+ src/stm32/creator5_mainboard.c | 129 +++++++++++++++++++++++++++++++++
+ src/stm32/gd32h7.c             |   5 ++
+ src/stm32/internal.h           |   4 +
+ src/stm32/stm32h7_gpio.c       |   4 +
+ 6 files changed, 161 insertions(+)
+ create mode 100644 src/stm32/creator5_mainboard.c
+
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index 58f143fdf..ebcf22f11 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -562,6 +562,24 @@ config STM32_FREQCOUNT
+         frequency for probing (trigger_analog), as the Creator 5 level
+         board's eddy probe needs. Uses TIM8 and TIM2.
+ 
++config GD32H7_CREATOR5_MAINBOARD
++    bool "Flashforge Creator 5 main board (motor outputs held off)"
++    depends on MACH_GD32H7
++    default y
++    help
++        Reserve the Creator 5 main board's motor PWM pins (PA0-PA3,
++        PB6-PB9, PC6-PC9) and drive them low as plain outputs, with
++        their timers (TIMER1, TIMER3, TIMER7) held in reset, at start,
++        on shutdown and from the fault handlers.
++
++config GD32H7_TEST_COMMANDS
++    bool "Watchdog and fault test commands (bench only)"
++    depends on GD32H7_CREATOR5_MAINBOARD && LOW_LEVEL_OPTIONS
++    default n
++    help
++        Add debug_test_hang (stops the main loop, for the watchdog) and
++        debug_test_fault (a hard fault). For bench tests only.
++
+ config STM32_SERIAL_RS485_DE
+     bool "Enable RS485 Transmit Enable (DE) pin"
+     depends on SERIAL
+diff --git a/src/stm32/Makefile b/src/stm32/Makefile
+index 27faed7f0..00b8a3d00 100644
+--- a/src/stm32/Makefile
++++ b/src/stm32/Makefile
+@@ -55,6 +55,7 @@ src-$(CONFIG_MACH_STM32H7) += stm32/stm32h7.c ../lib/stm32h7/system_stm32h7xx.c
+ src-$(CONFIG_MACH_STM32L4) += stm32/stm32l4.c ../lib/stm32l4/system_stm32l4xx.c
+ src-$(CONFIG_MACH_N32G430) += stm32/n32g430.c
+ src-$(CONFIG_MACH_GD32H7) += stm32/gd32h7.c
++src-$(CONFIG_GD32H7_CREATOR5_MAINBOARD) += stm32/creator5_mainboard.c
+ timer-src-y := generic/armcm_timer.c
+ timer-src-$(CONFIG_MACH_STM32F0) := generic/timer_irq.c stm32/stm32f0_timer.c
+ timer-src-$(CONFIG_MACH_STM32G0) := generic/timer_irq.c stm32/stm32f0_timer.c
+diff --git a/src/stm32/creator5_mainboard.c b/src/stm32/creator5_mainboard.c
+new file mode 100644
+index 000000000..e81191956
+--- /dev/null
++++ b/src/stm32/creator5_mainboard.c
+@@ -0,0 +1,129 @@
++// Flashforge Creator 5 main board: hold the motor power stage off
++//
++// Copyright (C) 2026  Kiln OS contributors
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#include "autoconf.h" // CONFIG_GD32H7_TEST_COMMANDS
++#include "board/armcm_boot.h" // DECL_ARMCM_IRQ
++#include "board/irq.h" // irq_save
++#include "command.h" // DECL_CONSTANT_STR
++#include "internal.h" // GPIO
++#include "sched.h" // DECL_SHUTDOWN
++
++// The main board drives the X, Y and Z motor windings straight from
++// timer outputs, four per motor (one per half-bridge leg): TIMER1 on
++// PA0-PA3, TIMER3 on PB6-PB9, TIMER7 on PC6-PC9 (read from the board
++// under Flashforge's firmware: those pins in alternate functions 1, 2
++// and 3, the timers at 20kHz). This firmware has no motor control yet.
++// The pins are reserved: the host refuses them in a config (the
++// RESERVE_PINS_ constant) and the firmware refuses them too. They are
++// driven low as plain GPIO outputs, with the three timers held in reset
++// and their clocks off, at start, on every shutdown and from the fault
++// handlers. Low is the level the pins read under Flashforge's firmware
++// with the motors off (every channel at 0% duty, output off); that it
++// leaves every bridge without current is not measured yet.
++DECL_CONSTANT_STR("RESERVE_PINS_motor",
++                  "PA0,PA1,PA2,PA3,PB6,PB7,PB8,PB9,PC6,PC7,PC8,PC9");
++
++#define MOTOR_PINS_A 0x000f // PA0-PA3
++#define MOTOR_PINS_B 0x03c0 // PB6-PB9
++#define MOTOR_PINS_C 0x03c0 // PC6-PC9
++
++// Is this pin one of the motor outputs?
++int
++creator5_motor_pin(uint32_t pin)
++{
++    uint32_t port = GPIO2PORT(pin), bit = GPIO2BIT(pin);
++    if (port == 0)
++        return !!(bit & MOTOR_PINS_A);
++    if (port == 1)
++        return !!(bit & MOTOR_PINS_B);
++    if (port == 2)
++        return !!(bit & MOTOR_PINS_C);
++    return 0;
++}
++
++// Two mode bits per pin: spread a 16 bit pin mask to them
++static uint32_t
++mask2(uint32_t mask)
++{
++    uint32_t m = 0;
++    int i;
++    for (i = 0; i < 16; i++)
++        if (mask & (1 << i))
++            m |= 3 << (i * 2);
++    return m;
++}
++
++static void
++pins_low(GPIO_TypeDef *regs, uint32_t mask)
++{
++    uint32_t m2 = mask2(mask);
++    regs->BSRR = mask << 16;         // output level low first,
++    regs->OTYPER &= ~mask;           // push-pull,
++    regs->PUPDR &= ~m2;              // no pull,
++    regs->MODER = (regs->MODER & ~m2) | (0x55555555 & m2); // then output
++}
++
++// The motor power stage's safe state. Registers only (no RAM state, no
++// Klipper calls), so the fault handlers can use it.
++void
++creator5_stage_off(void)
++{
++    irqstatus_t flag = irq_save();
++    // GPIO clocks of ports A-C
++    RCU->AHB4EN |= RCU_AHB4EN_PAEN * 7;
++    RCU->AHB4EN;
++    pins_low(GPIOA, MOTOR_PINS_A);
++    pins_low(GPIOB, MOTOR_PINS_B);
++    pins_low(GPIOC, MOTOR_PINS_C);
++    // TIMER1, TIMER3 and TIMER7: clock off, held in reset
++    RCU->APB1EN &= ~(RCU_APB1EN_TIMER1EN | RCU_APB1EN_TIMER3EN);
++    RCU->APB2EN &= ~RCU_APB2EN_TIMER7EN;
++    RCU->APB1RST |= RCU_APB1EN_TIMER1EN | RCU_APB1EN_TIMER3EN;
++    RCU->APB2RST |= RCU_APB2EN_TIMER7EN;
++    __DSB();
++    irq_restore(flag);
++}
++
++void
++creator5_shutdown(void)
++{
++    creator5_stage_off();
++}
++DECL_SHUTDOWN(creator5_shutdown);
++
++// Faults: motor stage off, then wait for the watchdog (about 0.5s)
++void
++creator5_fault(void)
++{
++    creator5_stage_off();
++    for (;;)
++        ;
++}
++DECL_ARMCM_IRQ(creator5_fault, NonMaskableInt_IRQn);
++DECL_ARMCM_IRQ(creator5_fault, HardFault_IRQn);
++DECL_ARMCM_IRQ(creator5_fault, MemoryManagement_IRQn);
++DECL_ARMCM_IRQ(creator5_fault, BusFault_IRQn);
++DECL_ARMCM_IRQ(creator5_fault, UsageFault_IRQn);
++
++#if CONFIG_GD32H7_TEST_COMMANDS
++// Bench test commands for the watchdog and fault paths. Not in a normal
++// build: these stop the board on purpose.
++void
++command_debug_test_hang(uint32_t *args)
++{
++    irq_disable();
++    for (;;)
++        ;
++}
++DECL_COMMAND(command_debug_test_hang, "debug_test_hang");
++
++void
++command_debug_test_fault(uint32_t *args)
++{
++    asm volatile("udf #0");
++}
++DECL_COMMAND(command_debug_test_fault, "debug_test_fault");
++#endif
+diff --git a/src/stm32/gd32h7.c b/src/stm32/gd32h7.c
+index 1a0bf1a37..8f2813240 100644
+--- a/src/stm32/gd32h7.c
++++ b/src/stm32/gd32h7.c
+@@ -179,6 +179,11 @@ bootloader_request(void)
+ void
+ armcm_main(void)
+ {
++#if CONFIG_GD32H7_CREATOR5_MAINBOARD
++    // Motor power stage off before anything else
++    creator5_stage_off();
++#endif
++
+     SCB->VTOR = (uint32_t)VectorTable;
+ 
+     // The Cortex-M7's DWT cycle counter is Klipper's clock. Unlock the
+diff --git a/src/stm32/internal.h b/src/stm32/internal.h
+index e38c74f66..3953b5da2 100644
+--- a/src/stm32/internal.h
++++ b/src/stm32/internal.h
+@@ -57,4 +57,8 @@ struct cline lookup_clock_line(uint32_t periph_base);
+ uint32_t get_pclock_frequency(uint32_t periph_base);
+ void gpio_clock_enable(GPIO_TypeDef *regs);
+ 
++// creator5_mainboard.c
++int creator5_motor_pin(uint32_t pin);
++void creator5_stage_off(void);
++
+ #endif // internal.h
+diff --git a/src/stm32/stm32h7_gpio.c b/src/stm32/stm32h7_gpio.c
+index 78a1b4a45..c01291100 100644
+--- a/src/stm32/stm32h7_gpio.c
++++ b/src/stm32/stm32h7_gpio.c
+@@ -73,6 +73,10 @@ gpio_pin_to_regs(uint32_t pin)
+     uint32_t port = GPIO2PORT(pin);
+     if (port >= ARRAY_SIZE(digital_regs) || !digital_regs[port])
+         shutdown("Not a valid pin");
++#if CONFIG_GD32H7_CREATOR5_MAINBOARD
++    if (creator5_motor_pin(pin))
++        shutdown("Pin reserved for the motor power stage");
++#endif
+     return digital_regs[port];
+ }
+ 

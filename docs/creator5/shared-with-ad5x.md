@@ -138,15 +138,15 @@ tool change module as a tool changer of its own).
 |---|---:|
 | `shared/` | 6 (`0001`-`0004`, `0006`, `0007`) |
 | `ad5x/` | 1 (`0005`, the IFS boot loader) |
-| `creator5/` | 2 (`0008` N32G430 support, `0009` a frequency counter on TIM8: the level board) |
+| `creator5/` | 4 (`0008`-`0011`: the level board's N32G430 and its probe counter, the main board's GD32H757 and its motor outputs held off) |
 
 `tools/build_mcu.sh` applies `shared/` and the printer's folder **together, in patch-number
 order**, as `git am` commits with fixed author and committer data. The firmware's version string
 comes from that commit chain, so it must stay what the flat folder gave for the AD5X (the
 dictionaries in `klipper/mcu-dicts/` and the files in `klipper/mcu-firmware/` are keyed by it).
-The Creator 5 gets the six shared patches, then `0008` and `0009`, without `0005`, so its chain
-and version differ from the AD5X's: `v0.13.0-807-gf3371004a` for the AD5X,
-`v0.13.0-808-g8cbd6ce92` for the Creator 5 ([board-firmware.md](board-firmware.md)).
+The Creator 5 gets the six shared patches without `0005`, then its own (`0008`-`0011`), so its
+chain and version differ from the AD5X's: `v0.13.0-807-gf3371004a` for the AD5X,
+`v0.13.0-810-gb9ab7bb9e` for the Creator 5 ([board-firmware.md](board-firmware.md)).
 
 ### Other series
 

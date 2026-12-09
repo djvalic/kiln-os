@@ -54,7 +54,9 @@ eboard firmware that has run on AD5X printers since 2026-10, apart from the vers
 
 ## 2. Patches and the build
 
-`tools/build_mcu.sh --printer creator5` builds all three boards:
+`tools/build_mcu.sh --printer creator5` builds all three boards, and the main board's
+GD32H7 firmware too (`mainboard.bin`, [mainboard-firmware.md](mainboard-firmware.md) "Stage A
+status"):
 
 ```
 tools/build_mcu.sh --printer creator5        # mainline only
@@ -112,6 +114,14 @@ The level board patches don't change the heater and toolhead images: built from 
 (`v0.13.0-806-g1c19921e3`) and from 0001-0009 they disassemble the same, and their data
 dictionaries differ in `version` only.
 
+**Since the main board's patches** (`creator5/` 0010 and 0011) the Creator 5 build is
+`v0.13.0-810-gb9ab7bb9e`: sha256 `fdf176b8…` (`heaterboard.hex`), `3f1c0893…` (`eboard.hex`),
+`6933d3db…` (`levelboard.hex`), the same on a second build. Built with the version string set
+to the 808 build's, all three images are byte-identical to that build's: the two patches change
+no code of these boards. With the real version only the compressed data dictionary differs (the
+heater and toolhead images are 4 bytes longer, so the code after it moves); the dictionaries
+differ in `version` only. The table below is the 808 build's.
+
 | Image | Range | Size | Gaps | SP | Reset vector | 1 KiB frames |
 |---|---|---|---|---|---|---|
 | ours `heaterboard.hex` | 0x08010000-0x0801A574 | 42356 | 0 | 0x20020000 | 0x08016EA9 | 42 |
@@ -155,7 +165,7 @@ is used by the draft.
 
 ## 4. What changes for the user
 
-- The boards' firmware version is Kiln's (`identify` reports `v0.13.0-808-g…`).
+- The boards' firmware version is Kiln's (`identify` reports `v0.13.0-810-g…`).
 - After power-on the boards wait in Flashforge's boot stage, as with stock: something must
   send `A` (stock's app does; Kiln needs its Creator 5 waker, [klipper.md](klipper.md)).
   `FIRMWARE_RESTART` brings them back without it (patch 0001).
@@ -222,7 +232,7 @@ Both boards carry the same boot stage, so recovery doesn't decide the order.
 5. Dry run (`C` → 0x06), power-cycle, listen again.
 6. Write our `heaterboard.hex` (or `eboard.hex`), check every frame's 0x06 and the 0x06 after
    EOT, send `A`.
-7. `identify` at 230400 (460800): version `v0.13.0-808-g8cbd6ce92`, 144 MHz (level board:
+7. `identify` at 230400 (460800): version `v0.13.0-810-gb9ab7bb9e`, 144 MHz (level board:
    128 MHz, `MCU` `n32g430`).
 8. Klipper by hand with the small boards only (no heater on the main board), the test order in
    [klipper.md](klipper.md): sensors first, then an out-of-range reading to see a shutdown
