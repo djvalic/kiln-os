@@ -110,6 +110,9 @@ linked with `-nostdlib -lgcc -lc_nano`, `--gc-sections` and its own script
   Klipper's STM32H7 start-up does that only in CMSIS `SystemInit()` under `__FPU_USED`
   (`lib/stm32h7/system_stm32h7xx.c` line 147-149, `lib/cmsis-core/core_cm7.h` line 101), which
   is 0 in a soft-float build; our GD32H7 start-up sets CPACR itself.
+  Stage A took the second way: the GD32H7 build (MCU patch 0010) is hard float, links newlib's
+  hard-float library and `-lm`, and `ResetHandler` sets CPACR before any other code
+  ([mainboard-firmware.md](mainboard-firmware.md) "Stage A status").
 - **Link**: Klipper links C with `gcc -nostdlib -lgcc -lc_nano`. Add `-lm` (SimpleFOC's
   `_normalizeAngle()` calls `fmod`; `logf` comes in with `characteriseMotor()`); newlib's
   `impure_data` adds 100 bytes of `.data`. No libstdc++ and no `-lsupc++`: SimpleFOC uses no
@@ -132,7 +135,8 @@ linked with `-nostdlib -lgcc -lc_nano`, `--gc-sections` and its own script
   fills them in at compile time). Our shim's `Serial` was not: `Print`'s virtual destructor
   made GCC register its destruction from a static constructor (and need `__dso_handle`);
   `Print` now has a protected, non-virtual destructor. `m7/m7.ld` fails the link if any
-  `.init_array` entry is left; the Klipper patch's linker script fragment should do the same.
+  `.init_array` entry is left; Klipper's linker script does the same for the GD32H7 build
+  (MCU patch 0010: `.init_array` and `.ctors` must be empty).
 - **No blocking calls from Klipper tasks**: `StepperMotor::init()` waits 1 s, `initFOC()` and
   `GenericCurrentSense::init()` wait longer (6 s in all in the M7 build's emulated start-up).
   With Arduino-FOC 0004 (section 6) the glue steps `initStep()`/`initFOCStep()` from a

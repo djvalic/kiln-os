@@ -5,8 +5,9 @@ Klipper with a GD32H7 chip layer and motor control written by us. It replaces Fl
 firmware and its closed motor library (`mclib`), which drives the X, Y and Z windings directly
 from the MCU. This is step 4 of the port ([README.md](README.md), "The plan").
 
-**State: plan only.** No code is written and nothing has been flashed. Every fact below says
-where it comes from; most are not yet checked on our unit.
+**State: stage A's chip layer is written and builds; nothing has been flashed** ("Stage A
+status" below). The motor control is a plan. Every fact below says where it comes from; most
+are not yet checked on our unit.
 
 Clean-room note: this page describes hardware and behavior in our own words. Nothing here is
 taken from Flashforge's binaries or from code derived from them; facts other projects found in
@@ -251,8 +252,8 @@ safe state of every motor and heater pin (section 6.1).
 
 | Piece | Place |
 |---|---|
-| GD32H7 chip layer and our motor control | Klipper patches in `buildroot/patches/creator5/klipper/` (firmware side of the Klipper tree), `CONFIG_MACH_GD32H7` and a board option for the Creator 5 main board, kept out of the AD5X image |
-| Register definitions | GigaDevice's GD32H7 firmware library headers (BSD-3-Clause), under `lib/gd32h7/` the way Klipper carries ST's headers, notice kept |
+| GD32H7 chip layer and our motor control | Klipper MCU patches in `klipper/mcu-patches/creator5/` (0010 chip layer, 0011 motor outputs held off), `CONFIG_MACH_GD32H7` and the board option `GD32H7_CREATOR5_MAINBOARD`, kept out of the AD5X image |
+| Register definitions | Our own `src/stm32/gd32h7.h` (in patch 0010), written from GigaDevice's user manual and library headers (addresses and bit positions only; no library file is copied) |
 | Host module | `klipper/creator5/extras/creator5_motor.py` (successor of `creator5_mclib.py`), with its test `tools/test_creator5_motor.py` |
 | Firmware build | `tools/build_mcu.sh` with a Creator 5 main board config |
 | Flasher | `tools/flash_gd32.py`: our own ROM boot loader client (the STM32-style USART protocol GigaDevice documents for its boot loader), BOOT0/NRST on GPIO 50/49 like `tools/flash_n32.py`; a `--read-only` mode for M3; refuses option byte and protection commands in every mode |
@@ -480,6 +481,100 @@ Exit criteria:
 - Motor PWM pins measured at their safe level in every state: running, shutdown, watchdog reset,
   ROM boot loader. Bench supply current with motors "off" equals the board's idle current.
 
+### Stage A status (2026-12-08)
+
+**Built, not flashed.** The chip layer and the board's safe state are written and build; nothing
+has run on a GD32H7. The flasher, the heater and fan config, and every exit criterion above are
+still open.
+
+What is in the tree:
+
+| Part | Where |
+|---|---|
+| Chip layer: `MACH_GD32H757` (`MACH_GD32H7`), register header, clocks, clock lines, ADC2, hard float | `klipper/mcu-patches/creator5/0010-stm32-add-GigaDevice-GD32H757-support.patch` |
+| Creator 5 main board: motor pins reserved and held low, timers held in reset, fault handlers, bench test commands (off) | `klipper/mcu-patches/creator5/0011-stm32-hold-the-Creator-5-main-board-s-motor-outputs-off.patch` |
+| Config | `klipper/mcu-configs/creator5-mainboard.mainline.config` |
+| Build | `tools/build_mcu.sh --printer creator5` → `firmware/builds/creator5/<version>/mainboard.bin` (and `mainboard.elf`, `mainboard.dict`) |
+| Build check | `tools/check_c5_mainboard_image.py` (run by the build); its test `tools/test_check_c5_mainboard_image.py` |
+
+The build (GCC 10.3, `v0.13.0-810-gb9ab7bb9e`): `mainboard.bin` 24,508 bytes at
+0x08000000-0x08005FBC, initial stack pointer 0x24020000 (top of 128 KiB in the AXI SRAM),
+reset vector 0x080029E1, sha256 `ae4f1032…`; the same on a second build. About 24 KiB of the
+3840 KiB flash and 1 KiB of RAM (`.data` and `.bss`) plus Klipper's dynamic memory and the
+1 KiB stack.
+
+**How each piece works and what it rests on.** Register facts are from GigaDevice's GD32H7xx
+library V1.2.0 headers (addresses and bit positions; [../borrowed.md](../borrowed.md) "Facts"),
+values from our state (a) dump ([mainboard-dump.md](mainboard-dump.md)).
+
+| Piece | How | Relies on the STM32H7 being the same? |
+|---|---|---|
+| Boot | Image at 0x08000000, no boot loader of ours: the chip's ROM boot loader is chosen by BOOT0 (the X2600 drives it). `ResetHandler` enables the FPU, then mainline's Cortex-M start-up runs; VTOR is set to our table | No: boot addresses read in the dump (0x08000000 / 0x1FF00000) |
+| Clock | Internal 64 MHz oscillator first (a boot loader may have left the PLL on), core voltage 0.9 V (LDOVS 2) if not already, crystal, one TCM wait state, bus prescalers, PLL0 (25 MHz / 5 × 120 = 600 MHz), switch. The written values are the dump's: PLL0 0x01001DC5, PLLALL 0x00020002, PLLADDCTL 0x03810101, CFG0 0x24001083 (the dump's 0x2400108F plus the switch status bits). The supply configuration (`PMU_CTL2`, LDO or SMPS) is not written: stock leaves it at 0x46, and the library's 600 MHz setup doesn't write it on 100 and 144 pin parts. No flash wait states: the GD32H7's flash controller has no such field | No; the order follows GigaDevice's 600 MHz example |
+| Caches | I- and D-cache on (CMSIS `SCB_Enable*Cache`), as mainline's STM32H7 | Core only (Cortex-M7) |
+| Timer | Mainline's `armcm_timer` (SysTick and the DWT cycle counter) at 600 MHz; the DWT software lock is cleared first in case this core has one | Core only |
+| GPIO | Mainline's `stm32h7_gpio.c` and `gpioperiph.c` unchanged: the GD32H7's port registers (CTL, OMODE, OSPD, PUD, ISTAT, OCTL, BOP, AFSEL0/1) have the STM32H7's offsets and codes. Ports A-G only (the LQFP144 part has PH0/PH1, the crystal, and stock's `PJ`/`PH2`/`PH3` names are virtual pins: a stock config doesn't load). Port clocks: AHB4EN bits 0-7, J and K at 8-9 though their addresses skip port I | Yes: GPIO layout (library header and the dump's decoding agree) |
+| Serial | Mainline's `stm32f0_serial.c` unchanged, as `STM32_SERIAL_USART1`: GigaDevice's USART0 is at the STM32H7 USART1's address (0x40011000) with its interrupt number (37) and the same CTL0/CTL2/BAUD/STAT/RDATA/TDATA bits; PA9/PA10 on AF7 as read in the dump. Clock from APB2 (300 MHz, USART0SEL 0): divider 1302, 230,414 baud (+0.006 %) | Yes: USART layout |
+| Watchdog | Mainline's `watchdog.c` unchanged: the free watchdog (FWDGT, 0x58004800) is the STM32 IWDG with the same keys. Prescaler /4, reload 0xFFF on the 32 kHz IRC32K: 512 ms. IRC32K is switched on in the clock setup (the dump found it off under stock), so the watchdog doesn't depend on the start forcing it on. Kicked from Klipper's main loop task as on every Klipper board | Yes: watchdog layout |
+| ADC | Our own `gd32h7_adc.c` on ADC2 (12 bit): synchronous clock HCLK/16 (18.75 MHz), calibration at first use, one software-triggered conversion at a time, sample time 479 cycles. Pins and channels are stock's table (2.3): PC2 0, PC3 1, PF9 2, PF7 3, PF5 4, PF3 5, PF10 6, PF8 7, PF6 8, PF4 9, PC0 10, PC1 11, internal temperature 18 (`ADC_TEMPERATURE`); PA0 (channel 12 there) left out, it is a motor pin. PC2/PC3 analog switches left as the chip resets them (open; the dump read 0x0F000000). `ADC_MAX` 4095, so Klipper's range check works unchanged | No: GigaDevice's own ADC |
+| Reset, boot loader request | `reset`: a system reset. Klipper's serial boot loader request: also a plain reset; BOOT0 then decides between the ROM boot loader and this firmware | No |
+| Float, libm, constructors | Hard float (`-mfpu=fpv5-d16 -mfloat-abi=hard`) for the whole GD32H7 build, with newlib's hard-float library; `ResetHandler` sets CPACR CP10/CP11 before any other code ([simplefoc.md](simplefoc.md) 4). `-lm` linked (before libc). The linker refuses `.init_array`/`.ctors`, which Klipper's start-up never runs. The stack is 1 KiB (FPU state in exception frames) | Core only |
+| RAM | 128 KiB at 0x24000000 (AXI SRAM), as stock's image (its stack at 0x2400B340); RT-Thread's GD32H759 board files give the AXI SRAM 512 KiB, and the option bytes read in the dump give 64 KiB to ITCM and 128 KiB to DTCM | No |
+
+Not in stage A's firmware: SPI, I2C, hardware PWM, USB, CAN, DMA and the MPU (DMA buffers
+are stage B's), ADC0/ADC1 (the motor current sense).
+
+**Motor outputs held off** (section 6.1, the stage A form of `stage_off()`):
+
+- The twelve motor PWM pins (TIMER1 PA0-PA3, TIMER3 PB6-PB9, TIMER7 PC6-PC9) are reserved:
+  the data dictionary's `RESERVE_PINS_motor` makes Klipper refuse any config that names one
+  ("pin PA0 is reserved for motor", checked in batch mode), and the firmware refuses them too
+  (`gpio_pin_to_regs`, so no command can configure them).
+- `creator5_stage_off()` writes the output level low first, then makes each pin a push-pull
+  output, then turns the three timers' clocks off and holds them in reset. Registers only.
+- It runs first thing in `armcm_main()` (before the clock setup), from Klipper's shutdown
+  handler (every shutdown, `M112` included), and from the NMI, HardFault, MemManage, BusFault
+  and UsageFault handlers, which then spin until the watchdog resets the chip.
+- Between reset and `armcm_main()` (a few microseconds) and while the chip is in reset or in the
+  ROM boot loader, the pins are in their reset state (floating). Whether the power stage is safe
+  then is unknown 3 in 2.4, for M3/M5.
+- Low is the level the pins read under stock with the motors off (every channel at 0 % with its
+  output off, input data 0). That low leaves every bridge without current is not measured.
+- `GD32H7_TEST_COMMANDS` (off; bench builds only, which get their own version) adds
+  `debug_test_hang` (interrupts off, endless loop: the watchdog test) and `debug_test_fault`
+  (an undefined instruction: the fault path). The build check refuses a build that has them.
+
+**Checks.** `tools/build_mcu.sh --printer creator5` refuses to keep a main board build unless
+`tools/check_c5_mainboard_image.py` passes: the image starts at 0x08000000 and ends inside the
+3840 KiB flash, the `.bin` is that span, the stack pointer is inside the RAM, the reset vector
+is a Thumb address in the image, the ELF is hard float and `ResetHandler` touches the SCB, no
+constructor sections, the five fault vectors on `creator5_fault`, and the dictionary's MCU,
+clock, baud rate, serial and motor pin reservations, no test commands.
+`tools/test_check_c5_mainboard_image.py` passes a real build and breaks it each way the check
+should catch; with a `klippy/` it also runs Klipper's batch mode (each motor pin refused, a
+heater pin and the bed thermistor accepted).
+
+**The other builds.** The AD5X build (no `--printer`) is unchanged: `v0.13.0-807-gf3371004a`,
+`mainboard.bin`, `eboard.hex`, `ifs.hex` and the three dictionaries identical (`cmp`, GCC 10.3).
+The Creator 5's small boards now build as `v0.13.0-810-gb9ab7bb9e`; built with
+the version string set to `v0.13.0-808-g8cbd6ce92`, their images are byte-identical to that
+build's ([board-firmware.md](board-firmware.md) section 2).
+
+**Not verified** (everything above is from documents and the dump, nothing has run):
+
+- That the chip starts at all with this clock and power setup (the core voltage write, the
+  untouched supply configuration, no flash wait states at 600 MHz).
+- That the DWT cycle counter runs (Klipper's clock) and that SysTick's 24-bit reload is fine
+  at 600 MHz, as on the STM32H7.
+- The ADC: clock limit of ADC2, the calibration sequence, the sample time, software
+  triggering with the external trigger off, the temperature sensor's channel (18) and its
+  calibration (Klipper's `temperature_mcu` needs values for `gd32h757zg`).
+- That the free watchdog resets the chip after 512 ms and that the fault handlers run.
+- That low on the motor pins is the safe level of the power stage.
+
+Next: the read-only ROM boot loader session (M3), then `flash_gd32.py` and the stage A exit
+criteria above with the user present, on the bench supply.
+
 ### Stage B: open-loop current-controlled stepping
 
 The current loop with the commanded angle from the step position. This is what a good stepper
@@ -658,7 +753,7 @@ Main risks across stages:
 |---|---|---|---|
 | Mainline Klipper ([Klipper3d/klipper](https://github.com/Klipper3d/klipper), at `klipper.mk`'s commit) | Everything not GD32H7 or motor specific; `generic/armcm_*`, stm32 files where the registers match | GPL-3.0 | Base |
 | GigaDevice GD32H7 datasheet, user manual, boot loader application note | Register map, boot loader protocol, electrical limits | Documentation | Facts |
-| GigaDevice GD32H7xx firmware library | Register definition headers in `lib/gd32h7/` | BSD-3-Clause (to confirm on the downloaded package) | Code, notice kept |
+| GigaDevice GD32H7xx firmware library V1.2.0 | Register addresses and bit positions for our own `gd32h7.h`; the order of its 600 MHz clock setup | Peripheral headers BSD-3-Clause; the device header `gd32h7xx.h` and `system_gd32h7xx.c` Apache-2.0 (checked 2026-12-08) | Facts only, no code |
 | OpenCreator Kalico ([FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico)), `src/stm32/gd32h7*`, `src/stm32/c5_mainboardgd*.c` | Board facts (2.2), values known to work (PLL, MPU), the shutdown pattern | GPL-3.0, no named author | Facts; code only with `Origin:` if identical anyway |
 | OpenCreator Kalico `src/c5_mclib.c`, `stepper_resonance_tester.py` | Nothing | Likely derived from Flashforge's binary | Not read for design, not used |
 | OpenCreator docs ([opencreatorcfw.github.io](https://opencreatorcfw.github.io/)) | BOOT0/NRST GPIO numbers, 20 kHz loop | No license | Facts |

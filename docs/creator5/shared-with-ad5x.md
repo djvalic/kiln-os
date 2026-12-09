@@ -128,14 +128,14 @@ patch (`0122-creator5-type-follows-kiln-model.patch`) uses `HELIX_KILN_CREATOR5`
 |---|---:|
 | `shared/` | 6 (`0001`-`0004`, `0006`, `0007`) |
 | `ad5x/` | 1 (`0005`, the IFS boot loader) |
-| `creator5/` | none (folder absent) |
+| `creator5/` | 4 (`0008`-`0011`: the level board's N32G430 and its probe counter, the main board's GD32H757 and its motor outputs held off) |
 
 `tools/build_mcu.sh` applies `shared/` and the printer's folder **together, in patch-number
 order**, as `git am` commits with fixed author and committer data. The firmware's version string
 comes from that commit chain, so it must stay what the flat folder gave for the AD5X (the
 dictionaries in `klipper/mcu-dicts/` and the files in `klipper/mcu-firmware/` are keyed by it).
-The Creator 5 gets the six shared patches without `0005`, so its chain and version differ from
-the AD5X's.
+The Creator 5 gets the six shared patches without `0005`, then its own, so its chain and
+version differ from the AD5X's.
 
 ### Other series
 
