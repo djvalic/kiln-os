@@ -36,7 +36,7 @@ done
 # plugins.cfg says which are on
 rm -rf "$S/plugins"
 mkdir -p "$S/plugins"
-cp -r "$K/plugins/." "$S/plugins/"
+cp -R "$K/plugins/." "$S/plugins/"
 chmod -R u=rwX,go=rX "$S/plugins"
 # The speaker's event sounds (ad5x_sound; tools/make_sounds.py)
 rm -rf "$S/sounds"
