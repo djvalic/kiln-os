@@ -11,6 +11,8 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- **Board firmware toolchain** (for people building Kiln OS): `tools/build_mcu.sh` also finds an Arm GNU toolchain unpacked in `~/.local/arm-toolchain` or named by `KILN_ARM_TOOLCHAIN` (`tools/arm_toolchain.sh`). The AD5X firmware it builds is unchanged.
+
 ## v1.3.0-rc3 (2026-12-12)
 
 - The plugin list before Klipper starts no longer stops when the system can't switch to the klipper user to read the printer's device files (it reads them as it is); found by the image test.
