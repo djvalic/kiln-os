@@ -75,28 +75,27 @@ def kind(mn):
 
 class Machine:
     def __init__(self, path):
-        self.f = open(path, "rb")
-        self.elf = ELFFile(self.f)
         self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         self.uc.ctl_set_cpu_model(A.UC_CPU_ARM_CORTEX_M7)
         self.uc.mem_map(0, 0x10000)  # RET page
         self.uc.mem_map(0x08000000, 0x100000)
         self.uc.mem_map(0x20000000, 0x40000)
-        for seg in self.elf.iter_segments():
-            if seg["p_type"] == "PT_LOAD" and seg["p_filesz"]:
-                self.uc.mem_write(seg["p_vaddr"], seg.data())
-        self.sym = {s.name: s["st_value"]
-                    for s in self.elf.get_section_by_name(".symtab").iter_symbols()}
-        # FPU on (CPACR CP10/CP11 full access), as the glue must do on the
-        # MCU: Klipper's start-up leaves it off
-        self.fpu_on()
+        with open(path, "rb") as f:
+            elf = ELFFile(f)
+            for seg in elf.iter_segments():
+                if seg["p_type"] == "PT_LOAD" and seg["p_filesz"]:
+                    self.uc.mem_write(seg["p_vaddr"], seg.data())
+            symtab = elf.get_section_by_name(".symtab")
+            self.sym = {s.name: s["st_value"] for s in symtab.iter_symbols()}
+        self.fpu_check()
         self.stack = 0x20040000
-        self.trace = None
 
-    def fpu_on(self):
-        # Unicorn's M-profile model has no system control space to write
-        # CPACR through; it starts with the FPU usable. Check: run VMOV.F32.
-        code = struct.pack("<HHH", 0xeeb0, 0x0a40, 0xe7fe)  # vmov.f32 s0, s0; b .
+    def fpu_check(self):
+        # On the MCU the glue must switch the FPU on (CPACR CP10/CP11):
+        # Klipper's start-up leaves it off. Unicorn's M-profile model has
+        # no system control space to write CPACR through and starts with
+        # the FPU usable; check that by running a VMOV.F32 (then "b .").
+        code = struct.pack("<HHH", 0xeeb0, 0x0a40, 0xe7fe)
         self.uc.mem_write(0x2000, code)
         self.uc.emu_start(0x2000 | 1, 0x2004)
 
@@ -158,30 +157,26 @@ def run(path, objdump, flags, periods=400):
     total = sum(v for k, v in n.items() if k != "branch_taken")
     lo = hi = 0.0
     for k, v in n.items():
-        if k == "branch_taken":
-            lo += v * COST[k][0]
-            hi += v * COST[k][1]
-        elif k in COST:
-            lo += v * COST[k][0]
-            hi += v * COST[k][1]
-        else:
-            lo += v * COST["other"][0]
-            hi += v * COST["other"][1]
+        c_lo, c_hi = COST.get(k, COST["other"])
+        lo += v * c_lo
+        hi += v * c_hi
     return total, n, lo, hi, {f: c / periods for f, c in funcs.most_common(12)}
 
 
 def main():
     path = sys.argv[1]
     objdump = sys.argv[2] if len(sys.argv) > 2 else "arm-none-eabi-objdump"
-    print("Cortex-M7 loop cost, emulated (instructions executed per motor and period;"
-          " cycles: a coarse estimate, no hardware)")
+    print("Cortex-M7 loop cost, emulated (instructions executed per motor"
+          " and period; cycles: a coarse estimate, no hardware)")
     for name, flags in FLAGS.items():
         total, n, lo, hi, funcs = run(path, objdump, flags)
-        kinds = ", ".join(f"{k} {v:.0f}" for k, v in sorted(n.items()) if k != "branch_taken")
+        kinds = ", ".join(f"{k} {v:.0f}" for k, v in sorted(n.items())
+                          if k != "branch_taken")
         print(f"  {name}: {total:.0f} instructions ({kinds}; taken branches"
-              f" {n.get('branch_taken', 0):.0f}), est. {lo:.0f}-{hi:.0f} cycles,"
-              f" {lo / 600:.1f}-{hi / 600:.1f} us at 600 MHz")
-        print("    by function: " + ", ".join(f"{f} {c:.0f}" for f, c in funcs.items()))
+              f" {n.get('branch_taken', 0):.0f}), est. {lo:.0f}-{hi:.0f}"
+              f" cycles, {lo / 600:.1f}-{hi / 600:.1f} us at 600 MHz")
+        print("    by function: "
+              + ", ".join(f"{f} {c:.0f}" for f, c in funcs.items()))
 
 
 if __name__ == "__main__":
