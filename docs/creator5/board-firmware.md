@@ -3,7 +3,7 @@
 Mainline Klipper firmware for the Creator 5's heater board, toolhead board (`eboard`) and
 level board, in place of Flashforge's Klipper builds. **Built, not flashed.** Nothing here has
 run on a Creator 5 yet; flashing is a separate step with the maintainer at the printer
-(section 5). The firmware is provided as is, at your own risk; it describes what the boards
+(section 5; the tools for it are written and tested against fake boards only). The firmware is provided as is, at your own risk; it describes what the boards
 do, it doesn't promise anything about a printer.
 
 Why the heater and toolhead boards first: they run the four hotends (heater board) and the
@@ -187,20 +187,71 @@ Creator 5's control package has sha256 `c258bf96…f68` (the hash OpenCreator Ka
 `scripts/build_c5_update.py` requires of it), the same as our copy of the AD5X's stock
 `IAPCommand`, the tool `tools/flash_iap.py` was written to match (115200 8E1).
 
-What `flash_iap.py` needs for the Creator 5 (not written yet; a separate change):
-
-| | Now (AD5X) | Creator 5 |
-|---|---|---|
-| Ports | ttyS5 (eboard), ttyS4 (IFS, with F37) | ttyS4 heater, ttyS5 toolhead, ttyS7 level board; **never F37** (the guard keys on ttyS4, the heater board's port here: it must key on the printer instead) |
-| Ack after `A` | 0x06 only | 0x06 on the heater board; the toolhead's is not known; **0x01 on the level board**. Accept the board's byte, or any byte, as stock's tool does |
-| Waiting for `Ready` (check before writing) | `boot_eboard.py --listen`, 2 s | at least 24 s: the banner repeats at intervals over 5 s; open all three ports first (a closed port drops the banner) |
-| HUPCL | `flash_iap.py` already leaves it clear (its own `cflag`); `boot_eboard.py` keeps it set | clear on every port, or closing it may reset the board |
-| Request from our own firmware | `~ \x1c Request Serial Bootloader!! ~` at 230400 | 230400 heater, 460800 toolhead |
-
 The frame and CRC code stays as it is. Parity: the `C`/frame exchange at 8E1 as
 `IAPCommand`; the `Ready`/`A` handshake was measured at 8N1 by KF (SC models the toolhead's at
-8E1). A dry run (`--dry-run`: `C` and the 0x06 only, nothing written) on each board settles it
-before any write; power-cycle after a dry run before writing, as after an interrupted write.
+8E1). The sync test (`C` and the 0x06 only, no image) on each board settles it before any write;
+power-cycle after it before writing, as after an interrupted write.
+
+**The flasher: `ad5x-flash-iap --printer creator5`** (`tools/flash_iap.py`, the AD5X's eboard
+and IFS flasher; in the image as `/usr/bin/ad5x-flash-iap`). One tool for both printers: the
+frame, CRC, `C`, frame-answer and EOT code is shared, and the Creator 5 has its own arguments
+and checks on top. On a Creator 5 image (os-release `VERSION_CODENAME` `Creator5` or
+`Creator5Pro`) it takes the Creator 5's arguments without `--printer`, so the AD5X's defaults
+(`/dev/ttyS4` means the IFS, F37 first) can't apply there.
+
+| | AD5X (as before) | Creator 5 |
+|---|---|---|
+| Ports | ttyS5 eboard, ttyS4 IFS (with F37) | `--board`: `heater` ttyS4, `toolhead` ttyS5, `level` ttyS7 (or Klipper's names `eheaterboard`, `eboard`, `levelboard`); `--port` for another |
+| F37 | `--f37`, by default on ttyS4 or as `ad5x-flash-ifs` | **never**: `--f37` is refused, whatever the port or the program's name |
+| Modes | flash, `--dry-run` (`C` to 0x06) | `--detect` (or `--dry-run`): reads only. `--sync-test`: `C` to 0x06, no image. `--write HEX`: the image. One of them is required; `--check-image HEX` checks an image without a port |
+| Before writing | `ad5x-mcu` checks with `boot_eboard --listen` | the flasher itself listens for `Ready` at 115200 8N1, up to `--listen` seconds (24); no banner, nothing written |
+| `C`, frames, EOT | 8E1 | 8E1 (`--parity none` for 8N1) |
+| Ack after `A` | 0x06 | the board's own: 0x06 heater and toolhead, **0x01 level board**; the started application's first bytes may follow in the same read (logged). Another answer, or none: exit 3, written but not confirmed |
+| Image check | none | `.hex` only; it must start at the board's application address (0x08010000, level board 0x08004000) with stock's stack pointer (0x20020000, 0x20004000), its reset vector inside it, and end within the flash: stock's images and ours pass |
+| HUPCL | clear (its own `cflag`) | clear |
+| Locks | none | the port with `flock` (as `kiln-boards-wake` and Klipper's pyserial): a port either holds is busy. `--sync-test` and `--write` also hold the main board's lock (`/run/kiln/mainboard/lock`, `kiln-mainboard-reset`'s): no main board reset and no other flash meanwhile. `--detect` doesn't need it |
+
+Exit status (Creator 5): 0 done (`--detect`: the boot stage waits), 1 failed, 2 no banner
+(nothing written), 3 written but the start not confirmed, 4 the port or the lock is held,
+8 usage or a refused request (F37, an image for another board). `--detect` prints one line,
+`NAME PORT boot-stage|quiet|noise|busy|error (...)`: `quiet` means no banner and nothing heard
+(the application runs, or no power: Klipper's application sends nothing unasked, so reading
+can't tell these apart).
+
+The AD5X's behavior is unchanged: `tools/test_flash_iap.py` runs the old tool (frozen as
+`tools/test_flash_iap/flash_iap.py.b73cff3`) and the new one side by side on the same fake
+boards (ptys) and compares exit status, output, every byte the board receives and each serial
+setting (8N1 or 8E1), under os-release `AD5X`, no codename, no file and another printer's.
+
+**The steps: `kiln-boards-flash`** (`buildroot/board/creator5/boards-flash/`, Creator 5 image
+only, by hand; it never runs at start):
+
+```
+kiln-boards-flash detect [BOARD...]           # listen on all named boards at once; writes nothing
+kiln-boards-flash sync-test BOARD             # C until 0x06, no image; power-cycle afterwards
+kiln-boards-flash kiln [--bundle DIR] [BOARD...]   # Kiln's firmware (default: the image's)
+kiln-boards-flash stock DIR [BOARD...]        # stock's heaterBoard.hex, eBoard.hex, levelBoard.hex
+```
+
+- Boards are written in the order heater, toolhead, level, whatever order they are named in
+  (default: all three); the first failure stops the rest.
+- Before the first write every image is checked: Kiln's against the bundle's `SHA256SUMS`,
+  stock's against `DIR/md5sum.list` where it lists them (as in the unit's
+  `/usr/prog/PROGRAM/control/<ver>/`; stock's files are not in the repository, so the way
+  back needs that folder), and each with `--check-image`.
+- After each write `kiln-boards-wake --board NAME` checks that the application answers
+  Klipper's identify (after an unconfirmed start it listens the full 24 s and sends `A` after a
+  banner); Kiln's firmware must report the bundle's version.
+- The bundle: `/usr/share/kiln/mcu/creator5` (`heaterboard.hex`, `eboard.hex`, `levelboard.hex`,
+  `SHA256SUMS`, `VERSION`). `board/creator5/post-build.sh` installs it once
+  `klipper/mcu-dicts/FLASHED_CREATOR5` names a build in `klipper/mcu-firmware/creator5/`;
+  there is none yet, so until then use `--bundle` with `tools/build_mcu.sh --printer
+  creator5`'s output folder (its version is read from `heaterboard.dict`).
+- One `kiln-boards-flash` at a time (`/run/kiln/boards-flash.lock`). Log:
+  `/run/kiln/boards-flash.log`. Exit status: 0 done, 1 failed, 2 usage or not a Creator 5,
+  3 another one runs.
+
+Tests: `tools/test_flash_iap.py` (fake boards on ptys; nothing touches a real port).
 
 ### 5.2 Order: heater board first
 
@@ -228,12 +279,21 @@ Both boards carry the same boot stage, so recovery doesn't decide the order.
    `/usr/prog/PROGRAM/control/<ver>/` on the printer, md5 checked against its `md5sum.list`)
    next to ours: the way back.
 3. Power the printer off and on (the unit's remote plug) so the board sits in its boot stage.
-4. Listen for `Ready` on the board's port (at least 24 s). No banner: stop.
-5. Dry run (`C` → 0x06), power-cycle, listen again.
-6. Write our `heaterboard.hex` (or `eboard.hex`), check every frame's 0x06 and the 0x06 after
-   EOT, send `A`.
+4. Listen for `Ready` on the board's port (at least 24 s): `kiln-boards-flash detect heater`
+   (all three boards: `kiln-boards-flash detect`). No banner: stop.
+5. Sync test (`C` → 0x06): `kiln-boards-flash sync-test heater`; power-cycle, listen again.
+6. Write our `heaterboard.hex` (or `eboard.hex`): `kiln-boards-flash kiln --bundle DIR heater`.
+   It checks every frame's 0x06 and the 0x06 after EOT, sends `A` and takes the board's ack.
 7. `identify` at 230400 (460800): version `v0.13.0-810-gb9ab7bb9e`, 144 MHz (level board:
-   128 MHz, `MCU` `n32g430`).
+   128 MHz, `MCU` `n32g430`). `kiln-boards-flash` does this with `kiln-boards-wake` after each
+   write and compares the version with the bundle's.
+
+On a system without the Creator 5 image's files (the bring-up's root), `tools/flash_iap.py`
+runs alone (Python 3 only): `flash_iap.py --printer creator5 --board heater --detect`, then
+`--sync-test`, then `--write heaterboard.hex`, with `--lock` pointing at a writable path if
+`/run/kiln` doesn't exist. `kiln-boards-flash` needs the image (`lib/printer.sh`,
+`kiln-boards-wake`).
+
 8. Klipper by hand with the small boards only (no heater on the main board), the test order in
    [klipper.md](klipper.md): sensors first, then an out-of-range reading to see a shutdown
    reported, then `FIRMWARE_RESTART` (board back without a power cycle), then one hotend.
@@ -245,7 +305,9 @@ Both boards carry the same boot stage, so recovery doesn't decide the order.
   Power-cycle, don't send `A`, flash stock's image (or a fixed one).
 - **Interrupted write**: the boot stage stays; on the AD5X it then ignores `C` until a power
   cycle and takes a new write afterwards. Expect the same here.
-- **Back to stock**: flash the stock hex the same way; or stock's own path: the unit's control
+- **Back to stock**: flash the stock hex the same way (`kiln-boards-flash stock DIR [BOARD]`,
+  DIR holding the unit's `heaterBoard.hex`, `eBoard.hex`, `levelBoard.hex` and its
+  `md5sum.list`); or stock's own path: the unit's control
   package carries `IAPCommand`, the four images, `run.sh` and an `Update` flag (OpenCreator
   Kalico's package checks list them), the scheme that reflashes the AD5X's boards at boot
   ([../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md) section 4 A). How the Creator 5's
@@ -262,7 +324,7 @@ Both boards carry the same boot stage, so recovery doesn't decide the order.
 |---|---|---|
 | Wrong crystal or USART guess: board silent | Low (two sources, pin cross-check) | Power-cycle, reflash stock |
 | Boot stage rejects the image (stack, size) | Low: stack and layout as stock | Same |
-| Parity or ack byte differs from the AD5X | Medium | Dry run first; tool accepts the board's ack |
+| Parity or ack byte differs from the AD5X | Medium | `detect` and `sync-test` first; the tool takes the board's own ack (0x06, 0x01 on the level board), and an unexpected one is checked with identify before anything else |
 | `PG0` probe on our toolhead firmware | Certain if the draft config is used as is | Remove `[probe]` first (section 3) |
 | Boot stage damaged by a write | Unknown, not seen on the AD5X | No way back but SWD: find the headers before the toolhead, if possible |
 | Stock app started by mistake after flashing | Harmless: protocol error | Flash stock back to use stock |
