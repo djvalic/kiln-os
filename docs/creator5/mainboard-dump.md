@@ -158,6 +158,27 @@ ADC0-2 on; DMA0 channels pointing at ADC data registers; option bytes at no prot
 dump confirms or corrects them. Whether stock already runs the PWM timers before any motor is
 configured (`mclib_init` runs at start) is one of the things it shows.
 
+## First results: state (a), 2026-12-09
+
+On the Creator 5 Pro under the bring-up system (6.6 from the stick), Klipper stopped, about
+6 s after an NRST pulse (`kiln-mainboard-reset`) rather than a power cycle: the GD32 itself
+starts from reset either way, the power stage may not. `get_config`: `is_config 0`,
+`is_shutdown 0`. 331 registers read, 142 skipped (clock off or channel not an output), 3.9 s;
+the board kept running. Raw values: [data/mainboard-dump-a-20261209.json](data/mainboard-dump-a-20261209.json).
+
+| What | Found | Against the claims |
+|---|---|---|
+| Core | CPUID 0x411FC272: Cortex-M7 r1p2; flash density 3840 KB; DBG_ID 0x22120418 | Matches the dictionary's `gd32h757zg` |
+| Clock | PLL0P from HXTAL; PSC 5, N 120, P 1: 600 MHz from a 25 MHz crystal; AHB 300 MHz, timer clocks 300 MHz | Confirmed |
+| Watchdog | IRC32K off, so the free watchdog isn't running; option byte NWDG_HW 1 (software watchdog) | Confirms: no watchdog in the stock firmware |
+| Option bytes | SPC 0xAA (no read protection); boot addresses 0x08000000 / 0x1FF00000 (factory) | Confirmed; BOOT0 high would start the ROM boot loader |
+| Motor PWM | TIMER3 (PB6-PB9, AF2), TIMER7 (PC6-PC9, AF3) and TIMER1 (PA0-PA3, AF1) running at 20 kHz (CAR 14999 at 300 MHz), every channel at 0 % with its output off | Confirmed; stock starts the timers before any motor is configured, outputs off |
+| Fault cut-off | TIMER7 break input not enabled (BRK0EN 0, BRK1EN 0); POEN 1 | No hardware break line in use (unknown 5): a stall of the firmware leaves the outputs to software |
+| Sense timing | TIMER2 and TIMER4 running at 20 kHz with four compare channels each at staggered duty (6.7/31.7/56.7/81.7 % and 7.5/32.5/57.5/82.5 %), no pins on them | Internal ADC trigger timing; TRIGSEL routes inputs 58/59 to ADC0 and 56/57 to ADC1 |
+| ADCs | ADC0 and ADC1 on, scan, DMA (DMA0 channels 0/1 to their data registers); channel fields seen ADC0 0, 4, 5, 8, 9, 16 and ADC1 0, 3, 7, 16, 18, 19; ADC2 clock off | Current sense on ADC0/1 confirmed; ADC2 (PC0, PC1, PC3: the thermistors) only starts when Klipper configures them, where the PC0 hang is |
+| Pins | PA9/PA10 USART0 (AF7); PA6, PA7, PB0, PB1, PC4, PC5 analog (current sense); PA15 input with pull-up (X endstop); ports D-K clock off | Confirmed; PE0 (a switch in the stock config) is not set up before Klipper configures it |
+| Reset flags | BOR, pin, power, software | The pin flag from the NRST pulse |
+
 ## How the results answer the plan's unknowns
 
 The numbers refer to [mainboard-firmware.md](mainboard-firmware.md) section 2.4.
