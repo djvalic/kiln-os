@@ -45,7 +45,8 @@ def check(name, cond, detail=""):
 def stub_package():
     """moonraker.common, moonraker.utils.exceptions and the update
     manager's base_deploy, as far as kiln_os needs them at import"""
-    for name in ("mr", "mr.components", "mr.utils", "mr.components.update_manager"):
+    for name in ("mr", "mr.components", "mr.utils",
+                 "mr.components.update_manager"):
         m = types.ModuleType(name)
         m.__path__ = []
         sys.modules[name] = m
@@ -86,7 +87,8 @@ def load(name, source):
 
 def merged(name):
     p = subprocess.run(["sh", "-c", '. "$1"; kiln_desc_merge "$2" "$3"', "sh",
-                        os.path.join(BOARD, "common", "printer-desc.sh"), BOARD, name],
+                        os.path.join(BOARD, "common", "printer-desc.sh"),
+                        BOARD, name],
                        capture_output=True, text=True, check=True)
     return "# Kiln OS printer description (test)\n" + p.stdout
 
@@ -143,7 +145,8 @@ def main():
         new_src = f.read()
     old = load("kiln_os_old", old_src)
     new = load("kiln_os_new", new_src)
-    descs = {"none": None, "ad5x": merged("ad5x"), "creator5": merged("creator5"),
+    descs = {"none": None, "ad5x": merged("ad5x"),
+             "creator5": merged("creator5"),
              "creator5-pro": merged("creator5/creator5-pro")}
     releases = {"no file": None, "no codename": "NAME=x\n",
                 "AD5X": 'NAME=x\nVERSION_CODENAME="AD5X"\n',
@@ -156,7 +159,8 @@ def main():
             ("Creator5", "none"), ("Creator5Pro", "none"),
             ("Creator5", "creator5"), ("Creator5Pro", "creator5"),
             ("Creator5Pro", "creator5-pro"), ("Other", "none")}
-    combos = [(u, la, m) for u in (False, True) for la in (False, True) for m in (False, True)]
+    combos = [(u, la, m) for u in (False, True) for la in (False, True)
+              for m in (False, True)]
     with tempfile.TemporaryDirectory(prefix="kiln-os-features-") as tmp:
         for (rk, dk) in sorted(real):
             bad = []
@@ -164,22 +168,28 @@ def main():
                 a = answers(old, tmp, releases[rk], descs[dk], u, la, m)
                 b = answers(new, tmp, releases[rk], descs[dk], u, la, m)
                 if a != b:
-                    bad.append("updates=%s lanes=%s 512=%s: %r -> %r" % (u, la, m, a, b))
-            check("os-release %s, description %s: features and 409s as %s (%d runs)"
-                  % (rk, dk, base, len(combos)), not bad, "\n".join(bad[:3]))
+                    bad.append("updates=%s lanes=%s 512=%s: %r -> %r"
+                               % (u, la, m, a, b))
+            check("os-release %s, description %s: features and 409s as %s "
+                  "(%d runs)" % (rk, dk, base, len(combos)),
+                  not bad, "\n".join(bad[:3]))
         caps = new.FEATURE_CAPABILITIES
         for dk in ("ad5x", "creator5", "creator5-pro"):
             d = dict(line.split("=", 1) for line in descs[dk].splitlines()
                      if line.startswith("KILN_"))
-            want = [f for f in list(new.FEATURES) + ["updates", "lane_data", "memory_mode"]
-                    if f not in caps or d["KILN_HAS_" + caps[f]].strip("'") == "yes"]
-            got, refused = answers(new, tmp, releases["Other"], descs[dk], True, True, True)
+            want = [f for f in list(new.FEATURES)
+                    + ["updates", "lane_data", "memory_mode"]
+                    if f not in caps
+                    or d["KILN_HAS_" + caps[f]].strip("'") == "yes"]
+            got, refused = answers(new, tmp, releases["Other"], descs[dk],
+                                   True, True, True)
             check("description %s: its capabilities give its features" % dk,
-                  got == want and all((refused[f] is None) == (f in want) for f in refused),
+                  got == want and all((refused[f] is None) == (f in want)
+                                      for f in refused),
                   (got, want))
         check("the AD5X's description: every capability-tied feature",
-              all(f in answers(new, tmp, releases["AD5X"], descs["ad5x"], True, True,
-                               True)[0] for f in caps))
+              all(f in answers(new, tmp, releases["AD5X"], descs["ad5x"],
+                               True, True, True)[0] for f in caps))
         check("AD5X_ONLY_FEATURES: the same names, in the same order",
               new.AD5X_ONLY_FEATURES == old.AD5X_ONLY_FEATURES)
     print("%d failed" % fails if fails else "all passed")

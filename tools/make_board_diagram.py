@@ -4,9 +4,9 @@
 usage: make_board_diagram.py [-o docs/ad5x/img/board-diagram.png]
 
 Drawn from docs/ad5x/pinout.md (alexshev86, PR #92), the X2600 data sheet
-(release 2.1), kernel-ingenic66/ad5x.dts, klipper/ad5x/ad5x.cfg and live reads on
-an X2600E printer. Layout is fixed coordinates; edit them when adding a part.
-Needs Pillow and Noto Sans (falls back to DejaVu Sans).
+(release 2.1), kernel-ingenic66/ad5x.dts, klipper/ad5x/ad5x.cfg and live
+reads on an X2600E printer. Layout is fixed coordinates; edit them when
+adding a part. Needs Pillow and Noto Sans (falls back to DejaVu Sans).
 """
 import argparse
 import os

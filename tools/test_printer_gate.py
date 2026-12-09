@@ -169,12 +169,14 @@ PRE_GATE_OK = re.compile(r"^(umask 022|"
 def test_static():
     for name in AD5X_ONLY:
         lines = list(code_lines(read(script(name))))
-        i = next((n for n, s in enumerate(lines) if GATE_SOURCE.match(s + "\n")), None)
+        i = next((n for n, s in enumerate(lines)
+                  if GATE_SOURCE.match(s + "\n")), None)
         ok = (i is not None and i + 1 < len(lines)
               and lines[i + 1] == 'ad5x_only %s "$1" || exit 0' % name
               and all(PRE_GATE_OK.match(s) for s in lines[:i]))
         check("static: %s gates before anything else" % name, ok,
-              "lines before the gate: %r" % (lines[:i] if i is not None else lines[:5]))
+              "lines before the gate: %r"
+              % (lines[:i] if i is not None else lines[:5]))
     s07 = read(script("S07ad5x-board"))
     check("static: S07ad5x-board gates the heartbeat and stock's tools",
           GATE_S07.search(s07) is not None and GATE_CALL.search(s07) is not None
@@ -192,14 +194,17 @@ def test_static():
     check("static: the recovery OS installs none of the gated scripts",
           shared and not set(shared) & set(AD5X_ONLY + PARTLY + OWN_TEST),
           "shared: %r" % shared)
-    check("static: the recovery OS doesn't install printer.sh", "printer.sh" not in mk)
+    check("static: the recovery OS doesn't install printer.sh",
+          "printer.sh" not in mk)
     # the AD5X-only scripts aren't in other images at all: board/ad5x/init.d,
     # which only the AD5X's post-build installs
     check("static: the AD5X-only scripts are in board/ad5x/init.d, not shared",
           all(os.path.exists(os.path.join(AD5X_INITD, n))
-              and not os.path.exists(os.path.join(INITD, n)) for n in AD5X_ONLY))
+              and not os.path.exists(os.path.join(INITD, n))
+              for n in AD5X_ONLY))
     own = re.findall(r"board/ad5x/init\.d/(\S+)", mk)
-    check("static: the recovery OS takes only S06ad5x-modules from board/ad5x/init.d",
+    check("static: the recovery OS takes only S06ad5x-modules from "
+          "board/ad5x/init.d",
           own == ["S06ad5x-modules"], own)
     for name in AD5X_ONLY + PARTLY:
         left = "\n".join(code_lines(degate(read(script(name)))))

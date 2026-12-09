@@ -66,8 +66,10 @@ def make(tmp, printer, target="all"):
 
 
 def printers():
-    out = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "check_printers.py"),
-                          "--list"], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run([sys.executable,
+                          os.path.join(ROOT, "tools", "check_printers.py"),
+                          "--list"], capture_output=True, text=True,
+                         check=True).stdout
     return out.split()
 
 
@@ -79,12 +81,14 @@ def main():
     try:
         ids = printers()
         res = {p: make(tmp, p) for p in ids}
-        check("make reads klipper.mk for every printer (%s)" % " ".join(ids),
+        check("make reads klipper.mk for every printer (%s)"
+              % " ".join(ids),
               all(r[0].returncode == 0 for r in res.values()),
               "".join(r[0].stderr for r in res.values()))
         cmds = {r[1]["CMDS"] for r in res.values()}
         cmd = next(iter(cmds))
-        check("install commands: the same text for every printer", len(cmds) == 1)
+        check("install commands: the same text for every printer",
+              len(cmds) == 1)
         check("install commands: klipper/shared's modules and catalog",
               "$(KLIPPER_KILN)/shared/extras/*.py" in cmd
               and "$(KLIPPER_KILN)/shared/plugin-catalog.json" in cmd)
@@ -99,20 +103,26 @@ def main():
             pr, out, mf, t = res[p]
             src = sorted(os.path.basename(f) for f in glob.glob(
                 os.path.join(ROOT, "klipper", p, "extras", "*.py")))
-            check("%s: one hook, installing klipper/%s/extras/*.py" % (p, p),
+            check("%s: one hook, installing klipper/%s/extras/*.py"
+                  % (p, p),
                   out["HOOKS"] == "KLIPPER_INSTALL_PRINTER_EXTRAS"
                   and "/klipper/%s/extras/*.py" % p in out["HOOK"]
-                  and "%s/usr/lib/klipper/klippy/extras" % t in out["HOOK"], out)
+                  and "%s/usr/lib/klipper/klippy/extras" % t in out["HOOK"],
+                  out)
             r = subprocess.run(["make", "-s", "-f", mf, "run-hook"],
                                capture_output=True, text=True, check=False)
-            got = sorted(os.listdir(os.path.join(t, "usr/lib/klipper/klippy/extras")))
+            got = sorted(os.listdir(os.path.join(
+                t, "usr/lib/klipper/klippy/extras")))
             check("%s hook run: every module installed, mode 0644" % p,
                   r.returncode == 0 and got == src and src and all(
-                      os.stat(os.path.join(t, "usr/lib/klipper/klippy/extras", f)).st_mode
-                      & 0o777 == 0o644 for f in got), "%r %r %s" % (got, src, r.stderr))
+                      os.stat(os.path.join(t, "usr/lib/klipper/klippy/extras",
+                                           f)).st_mode
+                      & 0o777 == 0o644 for f in got),
+                  "%r %r %s" % (got, src, r.stderr))
             check("%s: no module both shared and the printer's" % p,
                   not set(src) & set(shared), set(src) & set(shared))
-        for f in sorted(glob.glob(os.path.join(ROOT, "klipper", "creator5", "extras", "*.py"))):
+        for f in sorted(glob.glob(os.path.join(ROOT, "klipper", "creator5",
+                                               "extras", "*.py"))):
             t = os.path.join(ROOT, "tools", "test_" + os.path.basename(f))
             check("Creator 5 module %s has %s" % (os.path.basename(f),
                                                   os.path.relpath(t, ROOT)),

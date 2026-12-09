@@ -32,7 +32,7 @@ while read -r file rest; do
 	fi
 	case $file in
 	*.py) run=python3 ;;
-	*) if head -1 "$t" | grep -q bash; then run=bash; else run=sh; fi ;;
+	*) if head -1 "$t" | grep -q bash; then run="bash"; else run="sh"; fi ;;
 	esac
 	echo "== $file"
 	# shellcheck disable=SC2086
