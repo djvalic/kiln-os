@@ -30,6 +30,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [mainboard-dump.md](mainboard-dump.md) | `mainboard-dump.py`: the read-only register dump of the main board's GD32H7 through stock's `debug_read` (method M2): what it reads, what it never reads and why, how to run it, how the results answer the plan's unknowns |
 | [simplefoc.md](simplefoc.md) | SimpleFOC as the motor control dependency: pinned versions, the shim that builds it without Arduino, the host simulation of a hybrid stepper, the observer gap, the MIT patches |
 | [shared-with-ad5x.md](shared-with-ad5x.md) | What the port shares with the AD5X, layer by layer (build, patches, kernels, start-up, identity, API, screen, Klipper, MCUs, tests, docs): shared, per printer or separate, with paths and patch counts; the next sharing candidates |
+| [opencreator-and-kiln-os.md](opencreator-and-kiln-os.md) | OpenCreator and Kiln OS on the Creator 5: what Kiln owes it, the difference in approach, where each fits, how they differ topic by topic |
 | [../borrowed.md](../borrowed.md) | Everything Kiln OS takes from other projects (zMod, Kalico, OpenCreator): code, configuration, facts |
 
 ## What differs from the AD5X
