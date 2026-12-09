@@ -316,8 +316,10 @@ runs alone (Python 3 only): `flash_iap.py --printer creator5 --board heater --de
   `tools/extract-stock-files.sh`); or stock's own path: the unit's control
   package carries `IAPCommand`, the four images, `run.sh` and an `Update` flag (OpenCreator
   Kalico's package checks list them), the scheme that reflashes the AD5X's boards at boot
-  ([../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md) section 4 A). How the Creator 5's
-  `run.sh` drives the boards is not read yet; check before relying on it.
+  ([../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md) section 4 A). Control 1.2.9's `run.sh`
+  writes the toolhead, heater and level boards with `IAPCommand` (`/dev/ttyS5`, `ttyS4`,
+  `ttyS7`) and the main board's `mainBoardGD.hex` with `ISPCommand`, and touches `Update`
+  again when a write fails; not yet run on the unit.
 - **The boot stage itself**: whether an application write can damage it is not proven (no dump
   of it; the boot stage, not the tool, decides where blocks go, and on the AD5X it has
   survived every Kiln write). If it were lost, only SWD is left, and the small boards' debug
