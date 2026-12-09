@@ -18,7 +18,8 @@ as before.
   test_printer_gate.py: the same exit status, output, programs with
   their arguments, and shell trace (sh -x) but for printer.sh's own lines.
 - No file of the AD5X's (its start-up scripts and programs, the recovery
-  OS's package) uses the new names.
+  OS's package) uses the new names, nor the device tree check
+  (kiln_dt_check and its helpers, tools/test_image_compat.py).
 
 Not as root (as test_printer_gate.py).
 
@@ -65,6 +66,10 @@ CASES = [
     ("empty file", ""),
     ("no file", None),
 ]
+# lib/printer.sh's device tree check (docs/printers.md, "Image
+# compatibility"): the Creator 5's S05kiln-model calls it, no AD5X file
+DT_NAMES = ("kiln_dt_check", "kiln_dt_verdict", "kiln_dt_board",
+            "kiln_desc_value")
 # The one intended change: these are now the creator5 family
 INTENDED = {"Creator5Pro", "Creator5Pro bare"}
 
@@ -222,8 +227,13 @@ def test_static():
                 if ("KILN_CODENAME" in text or "kiln_creator5" in text
                         or "kiln_has" in text):
                     users.append(os.path.relpath(p, ROOT))
-    gate.check("static: no AD5X file uses KILN_CODENAME, kiln_creator5 or "
-               "kiln_has",
+                # the device tree check: not called (comments may name it)
+                code = "\n".join(ln for ln in text.splitlines()
+                                  if not ln.lstrip().startswith("#"))
+                if any(n in code for n in DT_NAMES):
+                    users.append(os.path.relpath(p, ROOT))
+    gate.check("static: no AD5X file uses KILN_CODENAME, kiln_creator5, "
+               "kiln_has or the device tree check (%s)" % ", ".join(DT_NAMES),
                not users, "%r" % users)
     mk = gate.read(gate.RECOVERY_MK)
     gate.check("static: the recovery OS doesn't install printer.sh",

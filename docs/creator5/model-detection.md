@@ -97,7 +97,10 @@ kiln-model set chamber_heater no   # a Pro without its heater; auto: follow the 
 | `/data/ad5x/model.last` | The cache (`MODEL=`, `SOURCE=`), rewritten when a stock answer changes |
 
 One boot-log line: `kiln-model: Creator5Pro (stock), enclosure yes, chamber_heater yes,
-chamber_fans yes`.
+chamber_fans yes`. `S05kiln-model` adds one more, the image's device tree check
+(`lib/printer.sh` `kiln_dt_check`, [../printers.md](../printers.md), "Image compatibility"):
+`kiln-model: device tree: 'flashforge,creator5 ingenic,x2600' is this image's
+(flashforge,creator5)`, or a `MISMATCH` line. It is logged only.
 
 ## Who reads it
 

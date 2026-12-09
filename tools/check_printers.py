@@ -13,8 +13,10 @@ For each one it checks:
     post-build scripts: board/common's then its own), the fragment for a
     generated defconfig, board/<printer>/post-build.sh and post-image.sh,
     buildroot/patches/<printer>/, klipper/<printer>/, docs/<printer>/;
-  - its 6.6 device tree's first compatible string (kernel-ingenic66, read
-    only);
+  - KILN_DT_COMPATIBLE: the first compatible string of each of its
+    kernels' device trees (kernel-ingenic66/<printer>.dts first, the
+    trees kernel-mainline/patches/<printer>/ add), nothing else; each
+    string one printer's; KILN_DT_KNOWN all of them, set by no file;
   - lib/printer.sh maps each of its codenames (and its variants') to it;
   - kiln-model knows exactly the codenames of the printer that has
     MODEL_DETECTION and its variants; its extras are declared
@@ -126,6 +128,25 @@ def dt_compatible(printer):
     m = re.search(r'^/\s*\{(.*?)^\s*compatible\s*=\s*"([^"]+)"', text,
                   re.M | re.S)
     return m.group(2) if m else None
+
+
+def mainline_dt_compatibles(printer):
+    """The first compatible string of each device tree that
+    kernel-mainline/patches/<printer>/ creates ({file: string})"""
+    d = os.path.join(ROOT, "kernel-mainline", "patches", printer)
+    out = {}
+    if not os.path.isdir(d):
+        return out
+    for fn in sorted(os.listdir(d)):
+        with open(os.path.join(d, fn), errors="replace") as f:
+            text = f.read()
+        for m in re.finditer(r'^\+\+\+ b/(\S+\.dts)\n(.*?)(?=^diff |\Z)',
+                             text, re.M | re.S):
+            c = re.search(r'^\+/\s*\{(.*?)^\+\s*compatible\s*=\s*"([^"]+)"',
+                          m.group(2), re.M | re.S)
+            if c:
+                out[m.group(1)] = c.group(2)
+    return out
 
 
 def printer_sh_family(codename):
@@ -246,10 +267,24 @@ def main():
                     "klipper/%s" % p,
                     "docs/%s" % p):
             check("%s: %s" % (p, rel), os.path.exists(os.path.join(ROOT, rel)))
+        # KILN_DT_COMPATIBLE: the first string of each of its kernels'
+        # trees, the 6.6 one first; nothing else
+        dtl = d["KILN_DT_COMPATIBLE"].split()
         dtc = dt_compatible(p)
-        check("%s: kernel-ingenic66/%s.dts compatible %s"
-              % (p, p, d["KILN_DT_COMPATIBLE"]),
-              dtc == d["KILN_DT_COMPATIBLE"], dtc)
+        check("%s: KILN_DT_COMPATIBLE starts with kernel-ingenic66/%s.dts's "
+              "compatible %s" % (p, p, dtc),
+              dtl[:1] == [dtc], dtl)
+        trees = {"kernel-ingenic66/%s.dts" % p: dtc}
+        trees.update(mainline_dt_compatibles(p))
+        for t, c in sorted(trees.items()):
+            check("%s: %s's compatible %s is in KILN_DT_COMPATIBLE"
+                  % (p, t, c), c in dtl, dtl)
+        check("%s: KILN_DT_COMPATIBLE names its trees only, once each" % p,
+              len(set(dtl)) == len(dtl)
+              and set(dtl) <= set(trees.values()), (dtl, trees))
+        check("%s: KILN_DT_COMPATIBLE strings are vendor,model" % p,
+              dtl and all(re.match(r'^[a-z0-9-]+,[A-Za-z0-9._+-]+$', x)
+                          for x in dtl), dtl)
         toml = os.path.join(BOARD, p, "device.toml")
         if os.path.exists(toml):
             try:
@@ -262,9 +297,29 @@ def main():
                 check("%s: device.toml id and dt_compatible" % p,
                       t["device"]["id"] == p and
                       t["device"]["dt_compatible"][0]
-                      == d["KILN_DT_COMPATIBLE"],
+                      == d["KILN_DT_COMPATIBLE"].split()[0],
                       t["device"])
 
+    # Each board string names one printer (a variant has its printer's);
+    # KILN_DT_KNOWN is printer-desc.sh's, set by no description
+    owner = {}
+    for p in descs:
+        if "/" not in p:
+            for x in descs[p]["KILN_DT_COMPATIBLE"].split():
+                owner.setdefault(x, []).append(p)
+    check("KILN_DT_COMPATIBLE: each string one printer's",
+          all(len(v) == 1 for v in owner.values()), owner)
+    for n, d in sorted(descs.items()):
+        check("%s: KILN_DT_KNOWN is every printer's strings" % n,
+              d["KILN_DT_KNOWN"].split() == sorted(owner), d["KILN_DT_KNOWN"])
+    setters = []
+    for r, _, fs in os.walk(BOARD):
+        for fn in fs:
+            f = os.path.join(r, fn)
+            if fn.endswith(".conf") and f != root and \
+                    "KILN_DT_KNOWN" in keys_of(f):
+                setters.append(os.path.relpath(f, ROOT))
+    check("KILN_DT_KNOWN: set by no description", not setters, setters)
     for c, who in sorted(codenames.items()):
         check("codename %s: one printer or variant" % c, len(who) == 1, who)
     for _name, d in sorted(descs.items()):

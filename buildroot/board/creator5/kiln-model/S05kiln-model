@@ -16,6 +16,8 @@
 # 5 Pro's variant, the extras as found), over /usr/share/kiln/printer.conf:
 # kiln_has (lib/printer.sh) and Moonraker's kiln_os then answer per unit
 # (docs/printers.md, "Variants").
+# Then one line: the image's device tree compatible strings against the
+# running kernel's (kiln_dt_check), a mismatch logged, nothing refused.
 
 umask 022
 
@@ -41,6 +43,13 @@ start | restart)
 	kiln-model detect
 	bind /run/kiln/os-release "$OSR"
 	[ -f "$DESC" ] && bind /run/kiln/printer.conf "$DESC"
+	# The image's device tree compatible strings against the running
+	# kernel's (lib/printer.sh kiln_dt_check): logged only, nothing
+	# refused here (docs/printers.md, "Image compatibility")
+	if [ -r /usr/lib/ad5x/printer.sh ]; then
+		. /usr/lib/ad5x/printer.sh
+		echo "kiln-model: $(kiln_dt_check)"
+	fi
 	;;
 stop)
 	unbind "$OSR"
