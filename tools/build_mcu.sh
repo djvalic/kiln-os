@@ -2,12 +2,18 @@
 # Build Klipper MCU firmware for the boards around the SoC (Nations N32G455;
 # the Creator 5 level board: N32G430; the Creator 5 main board: GD32H757).
 #
-# usage: tools/build_mcu.sh [--printer ad5x|creator5] [mainline|xblax] [klipper checkout]
+# usage: tools/build_mcu.sh [--printer ad5x|creator5 [--stage-b]] [mainline|xblax] [klipper checkout]
 #   --printer ad5x (default): the AD5X's mainboard, eboard and IFS
 #   --printer creator5: the Creator 5's heater board, toolhead (eboard),
 #                       level board and main board, mainline only
 #                       (docs/creator5/board-firmware.md,
-#                       docs/creator5/mainboard-firmware.md "Stage A status")
+#                       docs/creator5/mainboard-firmware.md "Stage A status");
+#                       the main board as stage A (motor outputs held off)
+#   --stage-b:          also the main board with motor control (stage B:
+#                       Kiln's step glue on SimpleFOC, fetched into
+#                       firmware/builds/simplefoc), as mainboard-stageb.*;
+#                       not bench-tested, never the default
+#                       (docs/creator5/stepglue.md, "Wiring")
 #   mainline (default): upstream Klipper plus klipper/mcu-patches (eboard
 #                       restart and bootloader request, from xblax/klipper),
 #                       klipper/mcu-configs/<printer>-<board>.mainline.config
@@ -15,7 +21,8 @@
 #   The checkout defaults to firmware/builds/klipper-<source>.
 # Output: firmware/builds/<version>/{mainboard.bin,eboard.hex,*.dict} (AD5X),
 #         firmware/builds/creator5/<version>/{heaterboard,eboard,levelboard}.hex,
-#         mainboard.bin (and mainboard.elf), *.dict
+#         mainboard.bin (and mainboard.elf), *.dict; with --stage-b also
+#         mainboard-stageb.bin, .elf and .dict
 # Needs arm-none-eabi-gcc and arm-none-eabi-newlib (found as in
 # tools/arm_toolchain.sh: KILN_ARM_TOOLCHAIN, PATH, ~/.local/arm-toolchain).
 set -euo pipefail
@@ -35,6 +42,12 @@ case "$PRINTER" in
     ad5x|creator5) ;;
     *) echo "unknown printer: $PRINTER" >&2; exit 1 ;;
 esac
+STAGE_B=0
+if [ "${1:-}" = --stage-b ]; then
+    [ "$PRINTER" = creator5 ] || { echo "--stage-b: Creator 5 only" >&2; exit 1; }
+    STAGE_B=1
+    shift
+fi
 SOURCE=${1:-mainline}
 if [ "$PRINTER" != ad5x ] && [ "$SOURCE" != mainline ]; then
     echo "$PRINTER: mainline only" >&2; exit 1
@@ -80,8 +93,15 @@ trap 'rm -rf "$WORK"' EXIT
 VERSION=""
 if [ "$PRINTER" = creator5 ]; then
     # The level board is an N32G430: creator5/ patches 0008 and 0009.
-    # The main board is a GD32H757: 0010 and 0011 (motor outputs held off).
+    # The main board is a GD32H757: 0010 and 0011 (motor outputs held off);
+    # 0012 adds motor control, built only from mainboard-stageb's config.
     BOARDS="heaterboard eboard levelboard mainboard"
+    if [ "$STAGE_B" = 1 ]; then
+        BOARDS="$BOARDS mainboard-stageb"
+        # SimpleFOC, pinned and patched (klipper/mcu-deps/simplefoc)
+        SIMPLEFOC=${SIMPLEFOC_SRC:-$REPO/firmware/builds/simplefoc}
+        SIMPLEFOC_SRC=$SIMPLEFOC "$REPO/tools/test_creator5_simplefoc.sh" --fetch-only
+    fi
 else
     BOARDS="mainboard eboard"
     # The IFS (filament unit) firmware is built for the mainline source only.
@@ -89,8 +109,12 @@ else
 fi
 for board in $BOARDS; do
     cp "$REPO/klipper/mcu-configs/$PRINTER-$board$SUFFIX.config" "$WORK/$board.config"
-    make -s -C "$KLIPPER" KCONFIG_CONFIG="$WORK/$board.config" OUT="$WORK/out-$board/" olddefconfig
-    make -s -C "$KLIPPER" -j"${KILN_JOBS:-$(nproc)}" KCONFIG_CONFIG="$WORK/$board.config" OUT="$WORK/out-$board/"
+    # The motor control's sources outside Klipper's tree (patch 0012)
+    MOTOR=()
+    [ "$board" = mainboard-stageb ] &&
+        MOTOR=(KILN_MOTOR_DIR="$REPO/klipper/creator5/motor" SIMPLEFOC_DIR="$SIMPLEFOC")
+    make -s -C "$KLIPPER" KCONFIG_CONFIG="$WORK/$board.config" OUT="$WORK/out-$board/" ${MOTOR[@]+"${MOTOR[@]}"} olddefconfig
+    make -s -C "$KLIPPER" -j"${KILN_JOBS:-$(nproc)}" KCONFIG_CONFIG="$WORK/$board.config" OUT="$WORK/out-$board/" ${MOTOR[@]+"${MOTOR[@]}"}
     # IAPCommand wants Intel hex. Make it ourselves (mainline writes only
     # klipper.bin for stm32) and, like stock ADM_App.hex, put the reset
     # handler (vector table word 1) in the start-address record, not the
@@ -115,11 +139,14 @@ if [ "$PRINTER" = creator5 ]; then
     # boot loader takes a raw image at 0x08000000); its own checker looks
     # at the image, the ELF and the data dictionary.
     for board in $BOARDS; do
-        if [ "$board" = mainboard ]; then
-            python3 "$REPO/tools/check_c5_mainboard_image.py" \
+        if [ "${board%-stageb}" = mainboard ]; then
+            # Stage A must have no motor control, stage B must have it
+            STAGE=a
+            [ "$board" = mainboard-stageb ] && STAGE=b
+            python3 "$REPO/tools/check_c5_mainboard_image.py" --stage "$STAGE" \
                 "$WORK/out-$board/klipper.elf" "$WORK/out-$board/klipper.bin" \
                 "$WORK/out-$board/klipper.dict" ||
-                { echo "mainboard: not writing it" >&2; exit 1; }
+                { echo "$board: not writing it" >&2; exit 1; }
             continue
         fi
         python3 - "$WORK/out-$board/klipper.hex" "$board" <<'PY'
@@ -163,8 +190,11 @@ PY
     done
     DEST="$REPO/firmware/builds/creator5/$VERSION"
     mkdir -p "$DEST"
+    # A stage B image from an earlier run has the same version but maybe
+    # other glue sources: only keep the one built now
+    [ "$STAGE_B" = 1 ] || rm -f "$DEST"/mainboard-stageb.*
     for board in $BOARDS; do
-        if [ "$board" = mainboard ]; then
+        if [ "${board%-stageb}" = mainboard ]; then
             # Written raw by the ROM boot loader; the ELF for debugging
             cp "$WORK/out-$board/klipper.bin" "$DEST/$board.bin"
             cp "$WORK/out-$board/klipper.elf" "$DEST/$board.elf"
@@ -173,7 +203,9 @@ PY
         fi
         cp "$WORK/out-$board/klipper.dict" "$DEST/$board.dict"
     done
-    (cd "$DEST" && sha256sum heaterboard.hex eboard.hex levelboard.hex mainboard.bin > SHA256SUMS)
+    SUMS=(heaterboard.hex eboard.hex levelboard.hex mainboard.bin)
+    [ "$STAGE_B" = 1 ] && SUMS+=(mainboard-stageb.bin)
+    (cd "$DEST" && sha256sum "${SUMS[@]}" > SHA256SUMS)
     echo "Built $VERSION in $DEST"
     exit 0
 fi

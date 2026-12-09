@@ -5,7 +5,12 @@ that tools/build_mcu.sh runs: a real build passes, and each kind of broken
 build (moved image, stack outside the RAM, reset vector outside the image,
 soft float, no FPU enable, static constructors, a fault vector not on the
 safe-state handler, wrong dictionary constants, motor pins not reserved,
-test commands) is refused.
+test commands, motor control in a stage A build) is refused. When the
+build directory also has a stage B build (mainboard-stageb.*, from
+tools/build_mcu.sh --printer creator5 --stage-b) it passes as stage B,
+is refused as stage A, and broken copies of it (no STEPGLUE, a motor
+command or pin missing, the sense pins not reserved, the ADC interrupt
+not on the control step) are refused.
 
 usage: python3 tools/test_check_c5_mainboard_image.py [BUILD_DIR [KLIPPY]]
 
@@ -51,8 +56,8 @@ def find_build():
     return max(dirs, key=os.path.getmtime) if dirs else None
 
 
-def refused(name, elf, bin_, dct, needle):
-    problems = chk.check(elf, bin_, dct)
+def refused(name, elf, bin_, dct, needle, stage="a"):
+    problems = chk.check(elf, bin_, dct, stage)
     hit = any(needle in p for p in problems)
     check("%s: refused (%s)" % (name, "; ".join(problems) or "no finding"),
           hit)
@@ -99,6 +104,59 @@ def batch(klippy, dict_path, pin):
             return rc, f.read()
     finally:
         shutil.rmtree(tmp)
+
+
+def stage_b(build, klippy):
+    """The stage B build next to the stage A one, if there is one."""
+    paths = [os.path.join(build, "mainboard-stageb" + ext)
+             for ext in (".elf", ".bin", ".dict")]
+    if not all(os.path.exists(p) for p in paths):
+        print("(no mainboard-stageb.* in the build: stage B checks skipped;"
+              " tools/build_mcu.sh --printer creator5 --stage-b)")
+        return
+    with open(paths[0], "rb") as f:
+        elf = f.read()
+    with open(paths[1], "rb") as f:
+        bin_ = f.read()
+    with open(paths[2]) as f:
+        dct = json.load(f)
+    problems = chk.check(elf, bin_, dct, "b")
+    check("stage B build passes as stage B (%s)"
+          % ("; ".join(problems) or "no finding"), not problems)
+    refused("stage B build checked as stage A", elf, bin_, dct, "stage A")
+    check("stage B: motor pins still reserved",
+          dct["config"].get("RESERVE_PINS_motor") == chk.MOTOR_PINS)
+    d = copy.deepcopy(dct)
+    del d["config"]["STEPGLUE"]
+    refused("stage B without STEPGLUE", elf, bin_, d, "STEPGLUE", "b")
+    d = copy.deepcopy(dct)
+    for c in list(d["commands"]):
+        if c.startswith("motor_set_mode "):
+            del d["commands"][c]
+    refused("stage B without motor_set_mode", elf, bin_, d, "motor_set_mode",
+            "b")
+    d = copy.deepcopy(dct)
+    del d["enumerations"]["pin"]["motor2_enable"]
+    refused("stage B without motor2_enable", elf, bin_, d, "motor pins", "b")
+    d = copy.deepcopy(dct)
+    del d["config"]["RESERVE_PINS_motor_sense"]
+    refused("stage B, sense pins not reserved", elf, bin_, d,
+            "RESERVE_PINS_motor_sense", "b")
+    e = chk.Elf(elf)
+    refused("stage B, ADC interrupt on the default handler", elf,
+            patch_word(bin_, chk.ADC0_1_VECTOR * 4,
+                       e.symbols["DefaultHandler"][0] | 1),
+            dct, "ADC0/1 interrupt", "b")
+    check("command line passes the stage B build",
+          chk.main(["x", "--stage", "b"] + paths) == 0)
+    if klippy:
+        for pin in chk.SENSE_PINS.split(","):
+            rc, log = batch(klippy, paths[2], pin)
+            check("batch (stage B): %s refused" % pin,
+                  rc != 0 and "pin %s is reserved for motor_sense" % pin
+                  in log)
+        rc, log = batch(klippy, paths[2], "PD2")
+        check("batch (stage B): PD2 output and PC3 thermistor load", rc == 0)
 
 
 def main():
@@ -200,6 +258,16 @@ def main():
     d = copy.deepcopy(dct)
     d["commands"]["debug_test_hang"] = 99
     refused("test command in the build", elf, bin_, d, "test commands")
+    d = copy.deepcopy(dct)
+    d["config"]["STEPGLUE"] = 1
+    refused("STEPGLUE in a stage A build", elf, bin_, d, "stage A")
+    d = copy.deepcopy(dct)
+    d["commands"]["motor_query oid=%c"] = 98
+    refused("a motor command in a stage A build", elf, bin_, d, "stage A")
+    refused("stage A build checked as stage B", elf, bin_, dct, "STEPGLUE",
+            "b")
+
+    stage_b(build, sys.argv[2] if len(sys.argv) > 2 else None)
 
     # The command line
     with contextlib.redirect_stderr(io.StringIO()):

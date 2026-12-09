@@ -2,12 +2,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check a Creator 5 main board (GD32H757) firmware build before it is kept.
 
-usage: check_c5_mainboard_image.py ELF BIN DICT
+usage: check_c5_mainboard_image.py [--stage a|b] ELF BIN DICT
 
 tools/build_mcu.sh --printer creator5 runs this on klipper.elf,
 klipper.bin and klipper.dict of the main board build and refuses to keep
 the build if any check fails (docs/creator5/mainboard-firmware.md,
-"Stage A status"). Exit status: 0 good, 1 a finding, 2 usage.
+"Stage A status" and "Stage B status"). Exit status: 0 good, 1 a
+finding, 2 usage.
+
+--stage a (the default): no motor control in the build (no STEPGLUE
+constant, no motor commands). --stage b (mainboard-stageb, built with
+--stage-b): Kiln's step glue in it, as docs/creator5/stepglue.md
+describes it: STEPGLUE 1, config_motor, motor_set_current,
+motor_set_mode and motor_query, the nine motor<N>_step/_dir/_enable
+pins, the sense pins reserved as well, and the ADC0/1 interrupt on
+creator5_sense_irq (the control step).
 
 Layout (the chip's ROM boot loader writes the raw image at 0x08000000;
 Flashforge's image has no boot stage of its own):
@@ -48,6 +57,13 @@ DICT_CONFIG = {
     "RESERVE_PINS_motor": MOTOR_PINS,
 }
 CONSTRUCTOR_SECTIONS = (".init_array", ".ctors", ".preinit_array")
+# Stage B (patch 0012, the step glue)
+SENSE_PINS = "PA6,PA7,PB0,PB1,PC4,PC5"
+MOTOR_COMMANDS = ("config_motor", "motor_set_current", "motor_set_mode",
+                  "motor_query")
+MOTOR_VPINS = ["motor%d_%s" % (ch, kind) for ch in range(3)
+               for kind in ("step", "dir", "enable")]
+ADC0_1_VECTOR = 16 + 18  # exceptions, then IRQ 18 (ADC0_1_IRQn)
 
 
 class Elf:
@@ -106,7 +122,7 @@ class Elf:
         return None
 
 
-def check(elf_data, bin_data, dictionary):
+def check(elf_data, bin_data, dictionary, stage="a"):
     """Return a list of problems (empty when the build is good)."""
     problems = []
     try:
@@ -172,11 +188,46 @@ def check(elf_data, bin_data, dictionary):
     if tests:
         problems.append("test commands in a normal build: %s"
                         % ", ".join(tests))
+
+    # Motor control: only in stage B, and then all of it
+    names = set(c.split()[0] for c in dictionary.get("commands", {}))
+    motor_cmds = sorted(names.intersection(MOTOR_COMMANDS))
+    pins = dictionary.get("enumerations", {}).get("pin", {})
+    vpins = sorted(p for p in pins if p in MOTOR_VPINS)
+    if stage == "a":
+        if "STEPGLUE" in config or motor_cmds or vpins:
+            problems.append("motor control in a stage A build (STEPGLUE %r,"
+                            " commands %s)" % (config.get("STEPGLUE"),
+                                               ", ".join(motor_cmds) or "-"))
+        return problems
+    if config.get("STEPGLUE") != 1:
+        problems.append("dictionary STEPGLUE is %r, not 1"
+                        % (config.get("STEPGLUE"),))
+    missing = [c for c in MOTOR_COMMANDS if c not in names]
+    if missing:
+        problems.append("motor commands missing: %s" % ", ".join(missing))
+    if vpins != sorted(MOTOR_VPINS):
+        problems.append("motor pins %s, not motor0-2_step/_dir/_enable"
+                        % (", ".join(vpins) or "none",))
+    if config.get("RESERVE_PINS_motor_sense") != SENSE_PINS:
+        problems.append("dictionary RESERVE_PINS_motor_sense is %r, not %r"
+                        % (config.get("RESERVE_PINS_motor_sense"),
+                           SENSE_PINS))
+    if len(bin_data) >= (ADC0_1_VECTOR + 1) * 4:
+        vec, = struct.unpack_from("<I", bin_data, ADC0_1_VECTOR * 4)
+        name = elf.name_at(vec)
+        if name != "creator5_sense_irq":
+            problems.append("ADC0/1 interrupt goes to %s, not"
+                            " creator5_sense_irq" % (name or "%#x" % vec,))
     return problems
 
 
 def main(argv):
-    if len(argv) != 4:
+    stage = "a"
+    if len(argv) > 2 and argv[1] == "--stage":
+        stage = argv[2]
+        argv = argv[:1] + argv[3:]
+    if len(argv) != 4 or stage not in ("a", "b"):
         sys.stderr.write(__doc__)
         return 2
     with open(argv[1], "rb") as f:
@@ -185,15 +236,16 @@ def main(argv):
         bin_data = f.read()
     with open(argv[3]) as f:
         dictionary = json.load(f)
-    problems = check(elf_data, bin_data, dictionary)
+    problems = check(elf_data, bin_data, dictionary, stage)
+    what = "mainboard" if stage == "a" else "mainboard (stage B)"
     for p in problems:
-        print("mainboard: %s" % (p,), file=sys.stderr)
+        print("%s: %s" % (what, p), file=sys.stderr)
     if problems:
         return 1
     sp, reset = struct.unpack_from("<2I", bin_data, 0)
-    print("mainboard: %#x-%#x (%d bytes), SP %#x, reset %#x: ok"
-          % (FLASH_START, FLASH_START + len(bin_data), len(bin_data), sp,
-             reset))
+    print("%s: %#x-%#x (%d bytes), SP %#x, reset %#x: ok"
+          % (what, FLASH_START, FLASH_START + len(bin_data), len(bin_data),
+             sp, reset))
     return 0
 
 
