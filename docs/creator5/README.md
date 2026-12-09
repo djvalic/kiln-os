@@ -65,15 +65,15 @@ Order:
 3. **The three small boards on open Klipper firmware.** Heaters, fans, sensors, docks, probe,
    accelerometer; a mainline configuration for the tool changer (one extruder motor, four
    heaters, tool pick-up and drop-off macros).
-4. **The GD32H7.** OpenCreator's Kalico fork
-   ([FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico),
-   GPL-3.0) already has a GD32H7 port, the main board's hardware layer and a clean-room
-   replacement for Flashforge's motor library (`src/stm32/gd32h7*`, `src/stm32/c5_mainboardgd.c`,
-   `src/c5_mclib.c`). Kiln builds on that instead of starting over, as patches on mainline
-   Klipper: Kiln OS doesn't switch to Kalico, it cherry-picks from zMod, Kalico and OpenCreator
-   and records each piece in [../borrowed.md](../borrowed.md). A trial apply of OpenCreator's
-   firmware changes to Kiln's mainline commit took 46 of 52 files cleanly; the rest conflict in
-   about 55 lines. The motors don't move under Kiln OS until this is done.
+4. **The GD32H7.** Kiln writes its own main board firmware as patches on mainline Klipper:
+   the chip layer from GigaDevice's manuals (stage A), then motor control on SimpleFOC (MIT)
+   from facts about the board (stage B), with a host-side reset guard for the stock firmware
+   meanwhile (stage S): [mainboard-firmware.md](mainboard-firmware.md),
+   [simplefoc.md](simplefoc.md). OpenCreator's Kalico fork
+   ([FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico))
+   has its own GD32H7 port and motor control; Kiln takes facts from it, not code
+   ([../borrowed.md](../borrowed.md), [opencreator-and-kiln-os.md](opencreator-and-kiln-os.md)).
+   The motors don't move under Kiln OS until stage B is done.
    Since the review of OpenCreator's code, the plan is narrower: its motor control looks derived
    from Flashforge's binary and is not used, and the chip layer is our own too, with OpenCreator's
    board facts checked on our unit ([mainboard-firmware.md](mainboard-firmware.md)).

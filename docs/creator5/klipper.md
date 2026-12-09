@@ -522,10 +522,12 @@ one tool, by hand, cold, a hand on the power switch.
   `e_stop`, `hd_home`, `tmc_home*` (no license header). Read for behavior only.
 - **Stock's `mclib.py`** (GigaDevice, GPLv3): license-compatible, but we wrote our own for
   the differences above. It was read for the units of each parameter.
-- **OpenCreator's Kalico**: per the review, not its motor control (`c5_mclib.c`, a likely
-  decompile), not `creator5_toolchanger.py`, `stepper_resonance_tester.py`, `e_stop.py`,
-  and none of its core changes (the removed "Timer too close" shutdown, the probe-error
-  swallowing `safe_mode`, the tool changer wired into `gcode_move`).
+- **OpenCreator's Kalico**: not its motor control (`c5_mclib.c`), not
+  `creator5_toolchanger.py`, `stepper_resonance_tester.py`, `e_stop.py`, and none of its core
+  changes (the removed "Timer too close" shutdown; `e_stop.py`'s `rase=False`, which returns
+  9999 instead of raising "Probe triggered prior to movement"; the tool changer wired into
+  `gcode_move`). Its repository has no license, so Kiln takes facts from it, not code
+  ([opencreator-and-kiln-os.md](opencreator-and-kiln-os.md)).
 - **Stock's widened limits**: `min_temp: -200`, `min_extrude_temp: -200`, the runaway checks
   at 4000 s, the hotends' 24 V left on after a shutdown.
 - **Stall-only Z homing** (`safe_z_home pin: PJ11`).

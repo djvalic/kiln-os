@@ -2,9 +2,11 @@
 #
 # The AD5X's image (ad5x_defconfig) with the Creator 5's printer choice,
 # patches (patches/shared, then patches/creator5) and 6.6 kernel
-# (kernel-ingenic66 BOARD=creator5). Not yet its own: the root overlay,
-# start scripts and Klipper config are still the AD5X's
-# (board/creator5/README.md); no mainline 7.3 kernel (only the AD5X's
+# (kernel-ingenic66 BOARD=creator5). Its own on top: model detection, the
+# main board's reset, the small boards' waker, the Klipper config and
+# modules (board/creator5/post-build.sh, board/creator5/README.md); the
+# root overlay and the shared start scripts are the AD5X's, the AD5X-only
+# ones skipped (lib/printer.sh). No mainline 7.3 kernel (only the AD5X's
 # device tree exists there). Not for installing on a printer: the build
 # makes no update or install files (board/creator5/post-image.sh), the
 # bring-up runs from a USB stick (docs/creator5/bring-up.md).

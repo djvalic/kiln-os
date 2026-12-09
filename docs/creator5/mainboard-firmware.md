@@ -19,8 +19,8 @@ those binaries are cited as facts (section 10).
   `stepper_get_position`, `stepper_stop_on_trigger`). Homing, input shaper, step compression and
   the host's motion planning stay unchanged. What is new is the part of the firmware that turns a
   step position into winding currents, and a small command set of our own design to configure it.
-- **No ports of proprietary code.** Not Flashforge's `mclib`, not OpenCreator's
-  `src/c5_mclib.c` (it reads as a bit-exact decompile, see the review in
+- **No ports of other motor control code.** Not Flashforge's `mclib`, not OpenCreator's
+  `src/c5_mclib.c` (its provenance isn't documented, and the repository has no license; see
   [klipper.md](klipper.md), "Deliberately not copied"), not the `recovered/` sources of
   Klipper4FlashForge/mcu-firmware, not STMicroelectronics' motor control SDK (its license allows
   ST parts only). Facts these projects found are fine, with a citation and a row in
@@ -63,8 +63,7 @@ Confidence levels used below:
   Klipper configuration on our unit.
 - **binary-derived**: found by another project in Flashforge's firmware image (MF, section 10).
 - **OC code**: stated by OpenCreator's Kalico fork (`src/stm32/c5_mainboardgd*.c`,
-  `src/stm32/gd32h7*.c`). Its provenance is mixed (same squashed commit as the decompile-like
-  motor library), so treat it as a claim to check, not as a measurement.
+  `src/stm32/gd32h7*.c`). Treat it as a claim to check, not as a measurement.
 - **ours**: our own reading of the stock image's structure or our own arithmetic.
 
 ### 2.1 Chip, boot, flashing
@@ -267,7 +266,7 @@ review. Against writing our own from GigaDevice's user manual and Klipper's stm3
 | | Adapt OpenCreator's | Write our own |
 |---|---|---|
 | Work | Less: it runs on the board today | 1-2 weeks more |
-| Provenance | GPL notice but no named author; arrived in the same squashed commit as the decompile-like motor library; its MPU setup says it mirrors stock's | Ours, from the manual |
+| Provenance | GPL notice but no named author; its MPU setup says it mirrors stock's | Ours, from the manual |
 | Chip | Hard-coded GD32H737VGT6, ports A-E only | Written for the part M1/M3 find, both packages selectable |
 | Register text | GigaDevice SDK idiom typed in by hand, notice missing | GigaDevice's headers used as they are, notice kept |
 | Upstream Klipper | Hard to offer: unknown author | Possible later |
@@ -660,9 +659,9 @@ Main risks across stages:
 | GigaDevice GD32H7 datasheet, user manual, boot loader application note | Register map, boot loader protocol, electrical limits | Documentation | Facts |
 | GigaDevice GD32H7xx firmware library | Register definition headers in `lib/gd32h7/` | BSD-3-Clause (to confirm on the downloaded package) | Code, notice kept |
 | OpenCreator Kalico ([FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico)), `src/stm32/gd32h7*`, `src/stm32/c5_mainboardgd*.c` | Board facts (2.2), values known to work (PLL, MPU), the shutdown pattern | GPL-3.0, no named author | Facts; code only with `Origin:` if identical anyway |
-| OpenCreator Kalico `src/c5_mclib.c`, `stepper_resonance_tester.py` | Nothing | Likely derived from Flashforge's binary | Not read for design, not used |
+| OpenCreator Kalico `src/c5_mclib.c`, `stepper_resonance_tester.py` | Nothing | Provenance not documented | Not read for design, not used |
 | OpenCreator docs ([opencreatorcfw.github.io](https://opencreatorcfw.github.io/)) | BOOT0/NRST GPIO numbers, 20 kHz loop | No license | Facts |
-| MF: [Klipper4FlashForge/mcu-firmware](https://github.com/Klipper4FlashForge/mcu-firmware) at 0b1a4f55, `mcu/mainBoardGD/notes/` | Stock behavior: no watchdog, no motor shutdown, ADC2 table, parameter handling (2.1-2.3) | GPL-3.0; its `recovered/` code is derived from Flashforge's binary | Facts only, never code |
+| MF: [Klipper4FlashForge/mcu-firmware](https://github.com/Klipper4FlashForge/mcu-firmware) at 0b1a4f55, `mcu/mainBoardGD/notes/` | Stock behavior: no watchdog, no motor shutdown, ADC2 table, parameter handling (2.1-2.3) | GPL-3.0; its `recovered/` sources are not used | Facts only, never code |
 | SC: [destinal/scribbler](https://github.com/destinal/scribbler) at 763d0d11 | Cross-checks (BOOT0/NRST, sense scale) | GPL-2.0 | Facts |
 | KF: [Klipper4FlashForge/firmware](https://github.com/Klipper4FlashForge/firmware) at eda86c1f | Observations on a Creator 5 Pro | Not established | Facts only |
 | Stock firmware on our unit: `mainBoardGD.dict.json`, stock config | Commands, constants, pins, motor values | Flashforge's (Klipper GPL-3.0 parts; `mclib` closed) | Facts; the image only for its structure (vector table, size) |
@@ -701,7 +700,7 @@ work: its complete source is published with it, as for everything else Kiln buil
 | Prusa's firmware (GPL-3.0 code, CC BY-NC-SA graphics) | Code yes, graphics no | GPL notices kept |
 | MESC (BSD-3 with added conditions for copyleft use) | No | Ideas only: likely GPL-incompatible |
 | Repositories with no license (Smart Stepper, uStepper) | No | Nothing |
-| Code reconstructed from Flashforge's binaries (OpenCreator's `c5_mclib.c`, Klipper4FlashForge's `recovered/`) | No | Facts only, cited |
+| Code of undocumented origin (OpenCreator's `c5_mclib.c`; Klipper4FlashForge's `recovered/`, their name for it) | No | Facts only, cited |
 | ST's MCSDK | No | Its license is for ST parts only |
 | Published papers | Ideas | Implemented in our own code. Some sensorless methods (variants of high-frequency injection in particular) have been patented. Before any stage ships, the methods used get a patent check. |
 | Forum and Q&A snippets | Only with a known compatible license | Stack Overflow's CC BY-SA 4.0 is one-way compatible with GPLv3; its older CC BY-SA 3.0 posts are not, and unlicensed snippets aren't at all |

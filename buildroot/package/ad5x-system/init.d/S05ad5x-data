@@ -195,7 +195,7 @@ start)
 	fi
 	# First-boot copies of the printer's own files (printer.cfg, unit.cfg
 	# template, local.cfg, moonraker.conf, ...): only when missing, never
-	# replaced after that. The Creator 5's: printer.cfg and moonraker.conf
+	# replaced after that. The Creator 5's: printer.cfg, unit.cfg and moonraker.conf
 	# (board/creator5/post-build.sh); Klipper stays off there all the same
 	# (S61klipper: no klipper.enable, which nothing here writes).
 	if [ -n "$defaults" ]; then

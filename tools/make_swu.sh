@@ -97,7 +97,7 @@ if [ -x "$US" ] || command -v "$US" >/dev/null; then
 	# work in progress) must never become an update an AD5X takes. A root
 	# without the line (older builds) is an AD5X's.
 	CODENAME=$("$US" -cat "$ROOTFS" usr/lib/os-release 2>/dev/null |
-		sed -n 's/^VERSION_CODENAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' | tail -1)
+		sed -n '/^VERSION_CODENAME=/{s/^VERSION_CODENAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p;q;}')
 	[ -z "$CODENAME" ] || [ "$CODENAME" = AD5X ] ||
 		die "$ROOTFS is a $CODENAME root, not an AD5X's: no update is made for it"
 fi

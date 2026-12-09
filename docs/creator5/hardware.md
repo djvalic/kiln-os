@@ -109,9 +109,9 @@ start with:
   factory calibration macro.
 
 That is a field-oriented current controller in the MCU. Mainline Klipper has no such driver and
-no GD32H7 support. OpenCreator's Kalico fork has both, as open source (GPL-3.0): a GD32H7 port,
-the main board's hardware layer, and a clean-room replacement for the motor library
-([README.md](README.md), plan).
+no GD32H7 support. OpenCreator's Kalico fork has both: a GD32H7 port, the main board's hardware
+layer and its own motor control. Kiln writes its own from facts ([README.md](README.md), plan;
+[opencreator-and-kiln-os.md](opencreator-and-kiln-os.md)).
 
 Pins on the GD32 (GD32 port names), from the stock configuration:
 

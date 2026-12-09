@@ -10,28 +10,30 @@ and Creator 5 Pro. What is the Creator 5's own so far:
 | Images | `post-image.sh`: the root images only (`rootfs.squashfs`, `.ext4`, `.tar`), no update, install or USB test stick files |
 | Printer choice | `BR2_KILN_PRINTER_CREATOR5`: HelixScreen with `HELIX_KILN_CREATOR5`, the Creator 5's pictures |
 | Patches | `patches/shared`, then `patches/creator5` (HelixScreen: presets, model, home layout; `docs/creator5/screen.md`) |
-| HelixScreen's first settings | `helixscreen-settings.json` here, put in place of the AD5X's `/usr/share/ad5x/helixscreen-settings.json` by `board/ad5x/post-build.sh`: HelixScreen's `creator5` preset, the type FlashForge Creator 5 (its picture and name), the panel turned 90 degrees, no touch range. On a 5 Pro the type follows `kiln-model` at the first start (patch 0122), and its picture, name and preset with it |
+| HelixScreen's first settings | `helixscreen-settings.json` here, put in place of the AD5X's `/usr/share/ad5x/helixscreen-settings.json` by `board/creator5/post-build.sh`: HelixScreen's `creator5` preset, the type FlashForge Creator 5 (its picture and name), the panel turned 90 degrees, no touch range. On a 5 Pro the type follows `kiln-model` at the first start (patch 0122), and its picture, name and preset with it |
 | 6.6 kernel | `kernel-ingenic66` `BOARD=creator5`: `creator5.dts`, `creator5.config`, the 480x800 KX070 panel |
 | Model detection | `kiln-model/`: `kiln-model` and `S05kiln-model`, installed by `post-build.sh`; the Creator 5 or the 5 Pro and its extras at every start (`docs/creator5/model-detection.md`) |
 | Main board reset | `mainboard-reset/`: `kiln-mainboard-reset` and `S59kiln-mainboard-reset`, installed by `post-build.sh`; NRST pulsed with BOOT0 low at every start, by Klipper's guard and by hand (`docs/creator5/mainboard-firmware.md`, "Stage S"; not yet verified on hardware) |
 | Small boards' waker | `kiln-boards-wake/`: `kiln-boards-wake` and `S60kiln-boards-wake`, installed by `post-build.sh`; the heater, toolhead and level boards started from Flashforge's boot stage before Klipper (`docs/creator5/klipper.md`) |
 | Bring-up | `kernel-ingenic66/creator5/`, `docs/creator5/bring-up.md` |
 
-Still the AD5X's, to be replaced before an image is installed on a
-Creator 5:
+Not done yet for a Creator 5 with Kiln OS installed:
 
-- the root overlay, users and start scripts (`board/ad5x/`, the
-  `ad5x-system` package): the AD5X's boot slots, MCU start and flashing,
-  IFS, eboard. The bring-up stubs the ones that would write the eMMC or
-  drive the AD5X's MCU pins (`kernel-ingenic66/creator5/kiln-pre-init.sh`);
-- the Klipper config (`klipper/*.cfg`): a draft for the Creator 5 is in
-  `klipper/creator5/` (`docs/creator5/klipper.md`), not installed yet; the
-  main board needs its own firmware before heaters go on it;
-- the device tree's MCU and RS-485 ports, off for the bring-up
-  (`kernel-ingenic66/creator5.dts`);
-- the boot loader: the Creator 5 starts Kiln's kernel from its stock one
-  with chainload, as the AD5X first did; Kiln's U-Boot is the AD5X's only
-  (`u-boot/patches`).
+- the root overlay and users are the AD5X's, and so are the shared start scripts
+  (`ad5x-system`); the AD5X-only ones (boot slots, MCU start and flashing, IFS,
+  eboard) are skipped on the Creator 5 by `lib/printer.sh`
+  (`docs/creator5/start-scripts.md`). The bring-up stick still stubs a few for older
+  images (`kernel-ingenic66/creator5/kiln-pre-init.sh`);
+- Kiln's Klipper is off until the owner turns it on (`klipper.enable`): the config in
+  `klipper/creator5/` (`docs/creator5/klipper.md`) is installed read-only in
+  `/usr/share/kiln/klipper/creator5/` with its modules in Klipper's `extras`, but the
+  main board runs the stock firmware, so no heater is configured on it and no motor
+  moves until Kiln's own firmware (`docs/creator5/mainboard-firmware.md`);
+- the device tree's MCU and RS-485 ports are on only in the `MCU=1` kernel build
+  (`kernel-ingenic66/creator5-mcu.dtsi`);
+- installing: the Creator 5 starts Kiln's kernel from its stock one with chainload, from a
+  USB stick; the eMMC install is a design (`docs/creator5/install.md`), and Kiln's U-Boot
+  is the AD5X's only (`u-boot/patches`).
 
 ## The defconfig
 
