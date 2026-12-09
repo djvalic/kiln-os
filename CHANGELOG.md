@@ -11,6 +11,7 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- **Board firmware toolchain** (for people building Kiln OS): `tools/build_mcu.sh` also finds an Arm GNU toolchain unpacked in `~/.local/arm-toolchain` or named by `KILN_ARM_TOOLCHAIN` (`tools/arm_toolchain.sh`). The AD5X firmware it builds is unchanged.
 - **Patches by printer** (for people building Kiln OS): every patch series is now split into `shared/` (every printer), `ad5x/` and `creator5/` folders (`buildroot/patches/README.md`); U-Boot's patches stay as they were for now. The AD5X docs moved to `docs/ad5x/`, with a short page at each old path that links to the new one. The AD5X build is unchanged.
 
 ## v1.2.1 (2026-12-06)
