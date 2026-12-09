@@ -29,6 +29,7 @@ Nothing here touches a serial port, a GPIO or /run of the computer.
 usage: python3 tools/test_flash_gd32.py
 """
 import fcntl
+import json
 import os
 import shutil
 import signal
@@ -69,6 +70,11 @@ OB = {"OBSTAT0_EFT": 0x1C, "OBSTAT0_MDF": 0x20, "DCRPADDR_EFT": 0x28,
 STOCK_OB = {"OBSTAT0_EFT": 0x01C6AAD0, "OBSTAT0_MDF": 0x01C6AAD0,
             "DCRPADDR_EFT": 0xFF, "SCRADDR_EFT": 0xFF,
             "WP_EFT": 0x3FFFFFFF, "BTADDR_EFT": 0x1FF00800}
+# What the real ROM boot loader answers at those addresses (the probe,
+# 2026-12-09): only OBSTAT0_EFT is the live register; BTADDR_EFT NACKed
+ROM_VIEW = {"OBSTAT0_EFT": 0x01C6AAD0, "OBSTAT0_MDF": 0xD0,
+            "DCRPADDR_EFT": 0xFF, "SCRADDR_EFT": 0xFF, "WP_EFT": 0xFF,
+            "BTADDR_EFT": None}
 ALL_CMDS = (0x00, 0x01, 0x02, 0x11, 0x21, 0x31, 0x44, 0x63, 0x73, 0x82,
             0x92)
 NEVER = {0x21, 0x63, 0x73, 0x82, 0x92, 0x50, 0x51, 0xA1}
@@ -110,7 +116,7 @@ class FakeRom(H.PtyFake):
                  density=KIB << 16, flash=STOCK):
         super().__init__()
         self.commands = bytes(commands)
-        self.ob = dict(STOCK_OB if ob is None else ob)
+        self.ob = dict(ROM_VIEW if ob is None else ob)
         self.sync_from, self.sync_reply = sync_from, sync_reply
         self.nack, self.silent, self.sig = set(nack), silent, sig
         self.read_protect = read_protect
@@ -321,9 +327,14 @@ BIG_BIN = write_file("big.bin", image(12 * 1024 * 1024))
 
 
 def run(argv, fake=None, rel=REL_C5, gpio_kw=None, hold_lock=False,
-        hold_port=False):
-    """The tool against fake; returns the result dict with the fake"""
+        hold_port=False, app=None):
+    """The tool against fake; returns the result dict with the fake. app:
+    the running application's option bytes (default STOCK_OB), or
+    {"error": text} when it doesn't answer"""
     tmp = tempfile.mkdtemp(dir=TMP)
+    app_file = os.path.join(tmp, "app.json")
+    with open(app_file, "w") as f:
+        json.dump(STOCK_OB if app is None else app, f)
     gpio = H.FakeGpio(tmp, **(gpio_kw or {}))
     lock = os.path.join(tmp, "run", "lock")
     os.makedirs(os.path.dirname(lock))
@@ -341,7 +352,9 @@ def run(argv, fake=None, rel=REL_C5, gpio_kw=None, hold_lock=False,
         held.append(fd)
     argv = [a.replace("TMPDIR", tmp) for a in argv]
     r = H.run_tool(TOOL, ["--lock", lock] + argv, fake, gpio, tmp,
-                   argv0="kiln-flash-gd32", env={"KILN_OS_RELEASE": rel})
+                   argv0="kiln-flash-gd32", env={"KILN_OS_RELEASE": rel,
+                                                 "KILN_FLASH_GD32_APP":
+                                                 app_file})
     for fd in held:
         os.close(fd)
     fake.close()
@@ -437,7 +450,7 @@ check("identify: 300 ms from NRST release to the sync",
 r = run(["--identify"], FakeRom(ob={k: None for k in STOCK_OB},
                                 density=None))
 check("identify, option bytes NACKed: still done, writing refused",
-      r["rc"] == 0 and "REFUSED: option bytes not readable" in r["out"]
+      r["rc"] == 0 and "REFUSED: OBSTAT0_EFT not readable" in r["out"]
       and "not readable, assuming 3840 KiB" in r["out"], show(r))
 r = run(["--identify"], FakeRom(read_protect=True,
                                 ob=dict(STOCK_OB, OBSTAT0_EFT=0x01C6BBD0,
@@ -574,14 +587,51 @@ refusals = (
      "pending"),
     ("other boot addresses", dict(STOCK_OB, BTADDR_EFT=0x1FF02400),
      "boot addresses"),
-    ("option bytes unreadable", dict(STOCK_OB, WP_EFT=None),
-     "not readable: WP_EFT"),
 )
+# Seen by the application: refused before BOOT0 is touched
 for label, ob, why in refusals:
-    r = run(["--write", NEW_BIN], FakeRom(ob=ob))
+    r = run(["--write", NEW_BIN],
+            FakeRom(ob=dict(ROM_VIEW, OBSTAT0_EFT=ob["OBSTAT0_EFT"])),
+            app=ob)
+    check("write refused, %s (application): BOOT0 not touched" % label,
+          r["rc"] == 3 and why in r["err"] and not pins_touched(r) and
+          nothing_written(r) and not r["fake"].rx, show(r))
+r = run(["--write", NEW_BIN], app={"error": "no answer to Klipper's identify"})
+check("write refused, the application doesn't answer: BOOT0 not touched",
+      r["rc"] == 3 and "no answer to Klipper's identify" in r["err"] and
+      "--no-app-check" in r["err"] and not pins_touched(r) and
+      not r["fake"].rx, show(r))
+# Seen through the boot loader: refused before any erase
+for label, rom, why in (
+        ("OBSTAT0_EFT NACKed", dict(ROM_VIEW, OBSTAT0_EFT=None),
+         "OBSTAT0_EFT not readable"),
+        ("OBSTAT0_EFT differs from the application's",
+         dict(ROM_VIEW, OBSTAT0_EFT=0x01C6BBD0), "OBSTAT0_EFT differs")):
+    r = run(["--write", NEW_BIN], FakeRom(ob=rom))
     check("write refused, %s" % label, r["rc"] == 3 and why in r["err"]
           and nothing_written(r) and boot0_restored(r) and
           bytes(r["fake"].flash[:len(STOCK)]) == STOCK, show(r))
+# --no-app-check: the application isn't asked; OBSTAT0_EFT still checked
+r = run(["--write", NEW_BIN, "--no-app-check"],
+        app={"error": "must not be read"})
+check("--no-app-check: written with a warning, the application not read",
+      r["rc"] == 0 and "Warning: --no-app-check" in r["err"] and
+      "must not be read" not in r["out"] + r["err"] and
+      bytes(r["fake"].flash[:len(NEW_IMG)]) == NEW_IMG, show(r))
+r = run(["--write", NEW_BIN, "--no-app-check"],
+        FakeRom(ob=dict(ROM_VIEW, OBSTAT0_EFT=0x01C6CCD0)))
+check("--no-app-check: SPC 0xCC through the boot loader still refused",
+      r["rc"] == 3 and "SPC 0xCC" in r["err"] and nothing_written(r) and
+      boot0_restored(r), show(r))
+r = run(["--identify", "--no-app-check"])
+check("usage: --no-app-check without --write", r["rc"] == 2 and
+      not pins_touched(r), show(r))
+# --identify when the application doesn't answer: done, writing refused
+r = run(["--identify"], app={"error": "no answer to Klipper's identify"})
+check("identify, application silent: done, says writing is refused",
+      r["rc"] == 0 and "not read (no answer to Klipper's identify)" in
+      r["out"] and "REFUSED: option bytes not read from the application"
+      in r["out"] and boot0_restored(r), show(r))
 r = run(["--write", NEW_BIN], FakeRom(commands=(0, 1, 2, 0x11, 0x31)))
 check("write refused, no erase listed", r["rc"] == 3 and
       nothing_written(r), show(r))
