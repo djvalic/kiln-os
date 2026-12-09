@@ -20,6 +20,13 @@
 # - The small boards' waker (kiln-boards-wake/, docs/creator5/klipper.md):
 #   S60kiln-boards-wake starts the heater, toolhead and level boards from
 #   Flashforge's boot stage before S61klipper, when Klipper is on.
+# - The small boards' flasher (boards-flash/, docs/creator5/
+#   board-firmware.md section 5): kiln-boards-flash, by hand only, with
+#   ad5x-flash-iap (the ad5x-system package's). Its firmware bundle,
+#   /usr/share/kiln/mcu/creator5, once klipper/mcu-dicts/FLASHED_CREATOR5
+#   names a build in klipper/mcu-firmware/creator5/ (none yet: the boards'
+#   firmware isn't flashed on a printer so far); checked against its
+#   SHA256SUMS here.
 # - The Creator 5's Klipper config (klipper/creator5/*.cfg, a draft):
 #   read-only in /usr/share/kiln/klipper/creator5, where printer.cfg,
 #   kiln-model's enclosure include and S60kiln-boards-wake's probe include
@@ -49,6 +56,19 @@ install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-boards-wake/kiln
 	"$1/usr/bin/kiln-boards-wake"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-boards-wake/S60kiln-boards-wake" \
 	"$1/etc/init.d/S60kiln-boards-wake"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/boards-flash/kiln-boards-flash" \
+	"$1/usr/bin/kiln-boards-flash"
+KL="$BR2_EXTERNAL_AD5X_PATH/../klipper"
+rm -rf "$1/usr/share/kiln/mcu/creator5"
+if [ -f "$KL/mcu-dicts/FLASHED_CREATOR5" ]; then
+	v=$(cat "$KL/mcu-dicts/FLASHED_CREATOR5")
+	fw="$KL/mcu-firmware/creator5/$v"
+	(cd "$fw" && sha256sum -c --quiet SHA256SUMS)
+	install -d -m 0755 "$1/usr/share/kiln/mcu/creator5"
+	install -m 0644 "$fw/heaterboard.hex" "$fw/eboard.hex" \
+		"$fw/levelboard.hex" "$fw/SHA256SUMS" "$1/usr/share/kiln/mcu/creator5/"
+	echo "$v" > "$1/usr/share/kiln/mcu/creator5/VERSION"
+fi
 K5="$BR2_EXTERNAL_AD5X_PATH/../klipper/creator5"
 rm -rf "$1/usr/share/kiln/klipper/creator5" "$1/usr/share/kiln/defaults/creator5"
 install -d -m 0755 "$1/usr/share/kiln/klipper/creator5" \
