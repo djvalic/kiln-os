@@ -36,8 +36,12 @@ DECL_CONSTANT("STEPGLUE", 1);
 
 struct motor {
     struct timer init_timer;
-    uint8_t ch, init_pending;
+    // init_queued: init_timer is on Klipper's timer list. Adding a timer
+    // that is already on it corrupts the list (sched_add_timer assumes it
+    // is not), so a start-up step waiting there is never added again.
+    uint8_t ch, init_pending, init_queued;
 };
+void command_config_motor(uint32_t *args);
 
 static struct timer supervisor;
 static struct task_wake init_wake;
@@ -123,6 +127,12 @@ stepglue_shutdown(void)
 {
     stepglue_stop_all();
     need_reset = 1;
+    // Klipper's shutdown empties its timer list
+    uint8_t oid;
+    struct motor *m;
+    foreach_oid(oid, m, command_config_motor) {
+        m->init_queued = 0;
+    }
 }
 DECL_SHUTDOWN(stepglue_shutdown);
 
@@ -196,6 +206,7 @@ static uint_fast8_t
 init_event(struct timer *t)
 {
     struct motor *m = container_of(t, struct motor, init_timer);
+    m->init_queued = 0; // SF_DONE: off the list
     m->init_pending = 1;
     sched_wake_task(&init_wake);
     return SF_DONE;
@@ -222,7 +233,8 @@ stepglue_init_task(void)
     uint8_t oid;
     struct motor *m;
     foreach_oid(oid, m, command_config_motor) {
-        if (!m->init_pending)
+        // A step already waiting on its timer carries the start-up on
+        if (!m->init_pending || m->init_queued)
             continue;
         m->init_pending = 0;
         uint32_t wait = stepglue_init_step(m->ch);
@@ -230,6 +242,7 @@ stepglue_init_task(void)
             irq_disable();
             m->init_timer.func = init_event;
             m->init_timer.waketime = timer_read_time() + timer_from_us(wait);
+            m->init_queued = 1;
             sched_add_timer(&m->init_timer);
             irq_enable();
         } else if (stepglue_fault()) {
