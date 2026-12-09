@@ -15,9 +15,10 @@
 #   [creator5_toolchange]
 #   #enable: False        # no change runs at all until True
 #   #dry_run: True        # log the planned moves instead of making them
-#   dock_x: x0, x1, x2, x3  # carriage X in front of each dock (mm)
-#   dock_y: ...           # Y where the carriage meets a docked tool
-#   approach_y: ...       # Y in front of the docks, free travel
+#   #dock_x: x0, x1, x2, x3  # carriage X at each tool in its dock (mm)
+#   #dock_y: y0, y1, y2, y3  # carriage Y at each dock (mm)
+#   #unit_macro: _KILN_UNIT  # where unset: unit.cfg's imported docks
+#   #approach_x: 250      # X in front of the docks, free travel
 #   #z_hop: 0             # lift before travelling (mm), capped below Z max
 #   #travel_speed: 100    # mm/s
 #   #dock_speed: 20       # mm/s, into and out of a dock
@@ -36,15 +37,25 @@
 # creator5_toolchange.last_plan) instead of running them. The tests never
 # run a real change: tools/test_creator5_toolchange.py.
 #
-# The dock positions are not known: stock's Klipper config has none (the
-# stock app drives the tool change), so they have no defaults and a change
-# refuses until they are set. The grip motor's values are stock's
-# (printer.motor.cfg, docs/creator5/stock-klipper.md): grip at current
-# reference 0.25 with a 0.07 mm move at 0.25 mm/s (accel 1.5); release at
-# 0.35 with a -0.1 mm move at 0.5 mm/s (accel 1.5) that stops on the
-# endstop at the open end, then 0.05 after 1 s. The order of the steps
-# (open, in, grip, out; in, release, out) is our assumption, to be checked
-# on stock before enable is set.
+# The docks are per printer: stock calibrates them and keeps them in its
+# extruder.json (x_check_pos..x_check_pos3, y_check_pos..y_check_pos3);
+# ad5x-unit-cfg imports them into unit.cfg as the dock_x_t<n> and
+# dock_y_t<n> variables of [gcode_macro _KILN_UNIT] (unit_macro), which
+# this module reads where dock_x and dock_y aren't set here. Neither set: a
+# change refuses (dock positions not set). The docks sit side by side along
+# Y at the far end of X (about X 297, Y 56/105/155/205 on the first unit
+# measured); the carriage comes and goes along X from approach_x, as stock
+# does (docs/creator5/stock-klipper.md "Tool docks"). The grip motor's
+# values are stock's (printer.motor.cfg, docs/creator5/stock-klipper.md):
+# grip at current reference 0.25 with a 0.07 mm move at 0.25 mm/s (accel
+# 1.5); release at 0.35 with a -0.1 mm move at 0.5 mm/s (accel 1.5) that
+# stops on the endstop at the open end, then 0.05 after 1 s. The order of
+# the moves and what the switches say along the way are stock's, observed:
+# pick up = X to approach_x, Y to the dock, in along X to the dock, grip
+# (dock and grip switch both closed), out along X to approach_x (the dock
+# switch opens); put back = the same way in (the dock switch closes),
+# release, out (the grip switch opens). Opening the grip before going in
+# to pick up is our own, unobserved (the switches don't show it).
 #
 # Our own code; no klipper-toolchanger, Reforge, OpenCreator or Flashforge
 # code.
@@ -58,6 +69,10 @@ TOOLS = 4
 STATE_NAME = "creator5_toolchange"
 # What a tool's two switches say (dock: tool present; grip: tool gripped)
 DOCKED, CARRIAGE, AWAY, CONFLICT = "docked", "carriage", "away", "conflict"
+# Both switches closed: normal only with the carriage at that tool's dock
+# (gripped, not yet out; or back in, not yet released). A check step's
+# name for it.
+IN_DOCK = "in dock, gripped"
 
 
 class ToolView:
@@ -97,8 +112,13 @@ class Creator5Toolchange:
         self.enable = config.getboolean('enable', False)
         self.dry_run = config.getboolean('dry_run', True)
         self.dock_x = self._floats(config, 'dock_x', TOOLS)
-        self.dock_y = config.getfloat('dock_y', None)
-        self.approach_y = config.getfloat('approach_y', None)
+        self.dock_y = self._floats(config, 'dock_y', TOOLS)
+        if (self.dock_x is None) != (self.dock_y is None):
+            raise config.error("creator5_toolchange: dock_x and dock_y go"
+                               " together")
+        self.unit_macro = config.get('unit_macro', '_KILN_UNIT')
+        self.approach_x = config.getfloat('approach_x', 250., minval=0.,
+                                          maxval=300.)
         self.z_hop = config.getfloat('z_hop', 0., minval=0., maxval=20.)
         self.travel_speed = config.getfloat('travel_speed', 100., above=0.,
                                             maxval=300.)
@@ -260,15 +280,36 @@ class Creator5Toolchange:
             return ("the dock and grip switches disagree (%s)"
                     % (", ".join("T%d %s" % (n, s) for n, s in enumerate(
                         [self.tool_state(n) for n in range(TOOLS)])),))
-        if (self.dock_x is None or self.dock_y is None
-                or self.approach_y is None):
-            return ("dock positions not set (dock_x, dock_y, approach_y);"
-                    " they are not known yet")
+        docks = self.docks()
+        if docks is None:
+            return ("dock positions not set (dock_x and dock_y here, or"
+                    " dock_x_t0..dock_y_t3 in [gcode_macro %s] from"
+                    " ad5x-unit-cfg)" % (self.unit_macro,))
+        if self.approach_x > min(docks[0]) - 10.:
+            return ("approach_x %.1f is not at least 10 mm in front of the"
+                    " docks (X %.1f)" % (self.approach_x, min(docks[0])))
         for name in ('manual_stepper ' + self.grip_stepper,
                      'output_pin ' + self.grip_vref_pin):
             if self.printer.lookup_object(name, None) is None:
                 return "no [%s] (include toolchanger.cfg)" % (name,)
         return None
+
+    def docks(self):
+        """([x0..x3], [y0..y3]): this section's, else the unit macro's
+        imported ones; None when neither has all four."""
+        if self.dock_x is not None:
+            return self.dock_x, self.dock_y
+        macro = self.printer.lookup_object('gcode_macro ' + self.unit_macro,
+                                           None)
+        if macro is None:
+            return None
+        var = macro.get_status(self.reactor.monotonic())
+        try:
+            xs = [float(var['dock_x_t%d' % (n,)]) for n in range(TOOLS)]
+            ys = [float(var['dock_y_t%d' % (n,)]) for n in range(TOOLS)]
+        except (KeyError, TypeError, ValueError):
+            return None
+        return xs, ys
 
     # The plan: a list of steps, the same for a dry run and a real one
     def _pin(self, value):
@@ -291,25 +332,33 @@ class Creator5Toolchange:
                  % (self.grip_stepper, self.grip_move, self.grip_speed,
                     self.grip_accel))]
 
-    def _drop_steps(self, n):
-        x = self.dock_x[n]
-        return ([('phase', 'dropping', n),
-                 ('move', x, self.approach_y, None, self.travel_speed),
-                 ('move', x, self.dock_y, None, self.dock_speed)]
-                + self._release_steps()
-                + [('check', n, DOCKED),
-                   ('move', x, self.approach_y, None, self.dock_speed)])
+    def _to_dock(self, docks, n):
+        """In front of dock n: X first (out of the docks' way), then Y,
+        then in along X"""
+        ax, x, y = self.approach_x, docks[0][n], docks[1][n]
+        return [('move', ax, None, None, self.travel_speed),
+                ('move', ax, y, None, self.travel_speed),
+                ('move', x, y, None, self.dock_speed)]
 
-    def _pick_steps(self, n):
-        x = self.dock_x[n]
-        motor = self.extruder_motor
-        return ([('phase', 'picking', n),
-                 ('move', x, self.approach_y, None, self.travel_speed)]
+    def _out(self, docks, n):
+        return ('move', self.approach_x, docks[1][n], None, self.dock_speed)
+
+    def _drop_steps(self, docks, n):
+        return ([('phase', 'dropping', n)]
+                + self._to_dock(docks, n)
+                + [('check', n, IN_DOCK)]
                 + self._release_steps()
-                + [('move', x, self.dock_y, None, self.dock_speed)]
+                + [self._out(docks, n), ('check', n, DOCKED)])
+
+    def _pick_steps(self, docks, n):
+        motor = self.extruder_motor
+        to_dock = self._to_dock(docks, n)
+        return ([('phase', 'picking', n)] + to_dock[:2]
+                + self._release_steps()
+                + to_dock[2:]
                 + self._grip_steps()
-                + [('check', n, CARRIAGE),
-                   ('move', x, self.approach_y, None, self.dock_speed),
+                + [('check', n, IN_DOCK), self._out(docks, n),
+                   ('check', n, CARRIAGE),
                    ('gcode', "ACTIVATE_EXTRUDER EXTRUDER=%s"
                     % (self.extruders[n],)),
                    ('gcode', "SYNC_EXTRUDER_MOTION EXTRUDER=%s MOTION_QUEUE=%s"
@@ -320,6 +369,7 @@ class Creator5Toolchange:
         toolhead = self.printer.lookup_object('toolhead')
         now = self.reactor.monotonic()
         pos = toolhead.get_position()
+        docks = self.docks()
         steps = [('gcode', "SAVE_GCODE_STATE NAME=%s" % (STATE_NAME,))]
         if self.z_hop > 0.:
             # As the IFS swap's lift on the AD5X: at most to just below
@@ -329,9 +379,9 @@ class Creator5Toolchange:
             if z > pos[2]:
                 steps.append(('move', None, None, z, self.dock_speed))
         if current >= 0:
-            steps += self._drop_steps(current)
+            steps += self._drop_steps(docks, current)
         if target >= 0:
-            steps += self._pick_steps(target)
+            steps += self._pick_steps(docks, target)
         # Back as the IFS swap returns on the AD5X: Y, then X, then Z (and
         # the G-code state) with the restore
         steps += [('phase', '', -1),
@@ -360,6 +410,8 @@ class Creator5Toolchange:
         toolhead.wait_moves()
         self.reactor.pause(self.reactor.monotonic() + self.check_delay)
         got = self.tool_state(number)
+        if got == CONFLICT:
+            got = IN_DOCK
         if got != want:
             raise self.gcode.error("T%d is %s, expected %s"
                                    % (number, got, want))
