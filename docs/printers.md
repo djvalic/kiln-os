@@ -115,6 +115,41 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
   flag and the eMMC. Its behavior is proven by `test_printer_gate.py`; its scripts no longer
   reach other images at all (below), so the gate is belt and braces.
 
+### Variants
+
+A printer with `MODEL_DETECTION` (the Creator 5) finds its variant at each start
+(`kiln-model`, [creator5/model-detection.md](creator5/model-detection.md)). It then writes
+this unit's description, `/run/kiln/printer.conf`: the variant's merged copy whose
+`KILN_CODENAME` is the model found (or the image's own description for the image's own
+model), with each extra kiln-model checks (`ENCLOSURE`, `CHAMBER_HEATER`, `CHAMBER_FANS`) set
+to what it found, owner's overrides included. `S05kiln-model` binds it over
+`/usr/share/kiln/printer.conf`, as it binds `os-release`, before anything that asks reads
+it; it writes and binds nothing when the unit's description is the image's (a Creator 5
+without extras). So `kiln_has ENCLOSURE` and `kiln_os`'s capability features answer per unit,
+from the same file and with the same code as on a printer whose description says yes at
+build time. The variant file says what a variant can have; the bound copy says what this unit
+has. The AD5X has no variants: its image has no `variants/` folder and nothing binds.
+
+### Image compatibility
+
+Each printer's description lists its boards' device tree `compatible` strings
+(`KILN_DT_COMPATIBLE`: `flashforge,ad5x` for the AD5X, `flashforge,creator5` for the Creator
+5), and the build records every Kiln printer's strings as `KILN_DT_KNOWN` in the image's
+`printer.conf`. A writer compares the image's list with the running board's
+`/proc/device-tree/compatible`:
+
+- **match**: one of the board's strings is in the image's list;
+- **mismatch**: none is, but one belongs to another Kiln printer: refused;
+- **unknown**: the tree names no Kiln printer (stock's 5.10 says only `ingenic,x2600`, USB
+  test mode, no tree): the codename decides, as before.
+
+Today the Creator 5 installer (`tools/install/creator5/c5-install.sh`) applies this before it
+writes. At run time `lib/printer.sh`'s `kiln_dt_check` only logs a mismatch (the Creator 5's
+`S05kiln-model`); it refuses nothing, so a hand-made setup is never stranded. The same check in
+the AD5X's update path (the recovery OS's `ad5x-slot-b.sh`, `make_swu.sh` writing the lists
+into the package) is kept on a separate branch: it changes the recovery OS, which every AD5X
+then rewrites once, so it goes in its own pull request.
+
 ## The per-printer folders
 
 | Layer | Shared | Per printer |

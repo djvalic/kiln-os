@@ -128,6 +128,10 @@ Checks first; nothing is written before all pass. They are the inspector's keys
 (`c5-emmc-inspect.sh`) plus the AD5X installer's own:
 
 - device tree `ingenic,x2600`; stock's machine name `Creator5Pro` (or the non-Pro's, open, below);
+- the image's boards (its `/usr/share/kiln/printer.conf` `KILN_DT_COMPATIBLE`,
+  [../printers.md](../printers.md), "Image compatibility") against the device tree: refused
+  when the tree is another Kiln printer's board. Stock's 5.10 says only `ingenic,x2600`,
+  which names none, so on stock the image's `VERSION_CODENAME` (`Creator5`) decides, as before;
 - `first_mib=ok`, `boot_loader=flashforge`, `spl_table=matches`, `gpt=ok`;
 - `running=A`, `flag_agrees=yes`, `kernel_A_kind=stock` with `hcrc=ok dcrc=ok`, `root_A=squashfs`;
   stock in slot B is refused in phase 1 (open, below);
