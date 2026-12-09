@@ -292,6 +292,21 @@ runs one motor √2 times faster than the toolhead):
 
 Z (8 mm lead, 2.4:1) at 1.3 A: 37 mm/s, so `max_z_velocity` up to 33.4 mm/s (the draft: 20).
 
+That table is for 24 V, as `creator5_mclib` checks it on the stock firmware. Kiln's own firmware
+makes at most 22.08 V across a winding: each period gives two 2 µs windows to the current sense
+([stepglue.md](stepglue.md), section 11, "The drive"). So `creator5_motor` computes the cap on
+22.08 V (`DRIVE_SHARE` 0.92):
+
+| Run current (X/Y) | Motor top speed | Cap for `max_velocity` |
+|---|---|---|
+| 1.2 A | 429 mm/s | 273.0 mm/s |
+| 1.5 A | 383 mm/s | 243.4 mm/s |
+| **1.8 A** | **345 mm/s** | **219.5 mm/s** (Y: 220.4) |
+| 2.0 A | 323 mm/s | 205.8 mm/s |
+
+Z at 1.3 A: 34.1 mm/s, `max_z_velocity` up to 30.7 mm/s. A config for Kiln's firmware at 1.8 A
+therefore needs `max_velocity` at 219 mm/s or less, not the draft's 230.
+
 The draft's `max_velocity` is 230 mm/s. `creator5_mclib` checks it at config time: a
 `max_velocity` (Z: `max_z_velocity`) above the cap for the configured `run_current` stops
 Klipper with an error that names the cap, and `MCLIB_SET_CURRENT` refuses a current whose cap

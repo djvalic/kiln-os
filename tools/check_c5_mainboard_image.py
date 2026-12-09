@@ -14,8 +14,8 @@ finding, 2 usage.
 constant, no motor commands). --stage b (mainboard-stageb, built with
 --stage-b): Kiln's step glue in it, as docs/creator5/stepglue.md
 describes it: STEPGLUE 1, config_motor, motor_set_current,
-motor_set_mode and motor_query, the nine motor<N>_step/_dir/_enable
-pins, the sense pins reserved as well, and the ADC0/1 interrupt on
+motor_set_mode, motor_query and motor_probe, the nine
+motor<N>_step/_dir/_enable pins, the sense pins reserved as well, and the ADC0/1 interrupt on
 creator5_sense_irq (the control step). --stage bench (mainboard-bench,
 built with --bench): stage A with the watchdog and fault test commands,
 debug_test_hang and debug_test_fault, both required; a bench build is
@@ -64,7 +64,7 @@ CONSTRUCTOR_SECTIONS = (".init_array", ".ctors", ".preinit_array")
 SENSE_PINS = "PA6,PA7,PB0,PB1,PC4,PC5"
 BENCH_COMMANDS = ("debug_test_hang", "debug_test_fault")
 MOTOR_COMMANDS = ("config_motor", "motor_set_current", "motor_set_mode",
-                  "motor_query")
+                  "motor_query", "motor_probe")
 MOTOR_VPINS = ["motor%d_%s" % (ch, kind) for ch in range(3)
                for kind in ("step", "dir", "enable")]
 ADC0_1_VECTOR = 16 + 18  # exceptions, then IRQ 18 (ADC0_1_IRQn)

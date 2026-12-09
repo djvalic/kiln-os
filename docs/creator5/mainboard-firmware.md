@@ -826,7 +826,8 @@ start/stop, reversals, hold and input shaping; built for the M7 (16.6 KiB, 8-15 
 for three motors, estimated). Found on the way: **open loop runs out of bus voltage early**, about
 460 mm/s at 1.2 A and 370 mm/s at 1.8 A on 24 V (back-EMF and inductive drop add up on one axis);
 the glue cuts the current above that instead of losing control, but stock's 600 mm/s needs
-stage C. Until then the config caps the speed (238.9 mm/s at 1.8 A with a 10 % margin, checked
+stage C. Until then the config caps the speed (219.5 mm/s at 1.8 A with a 10 % margin on the
+22.08 V the board's drive makes; 238.9 on 24 V; checked
 at config time: [klipper.md](klipper.md#speed-cap-until-closed-loop)). Since then wired into
 the firmware as a build option, with the power stage driver and the host module ("Stage B
 status" below); nothing on hardware.
@@ -845,7 +846,19 @@ Exit criteria:
 - Noise and vibration at 50-600 mm/s measured with the toolhead accelerometer, for comparison with
   stock at the same moves (recorded, not required to beat stock yet).
 
-### Stage B status (2026-12-08)
+### Stage B status (2026-12-08, drive reworked 2026-12-09)
+
+**2026-12-09: the drive fitted to the AT8236 bridges.** The first driver treated the four
+inputs of a motor as half-bridge legs; the bridges turned out to be AT8236s (two inputs per
+winding, 0/0 open, a sense resistor that reads only while the bridge drives). The driver now
+makes each winding's voltage from a forward window at the end of the period and a reverse one at
+its start, never open, with a forward window of at least 2 µs for the sense to read in. That
+leaves 22.08 V of the 24 V as the highest winding voltage, and the speed cap is computed on that.
+A `motor_probe` command and `MOTOR_PROBE` find the input pairs, sense pins, sign and scale on the
+printer without a scope. Details and the simulation's numbers: [stepglue.md](stepglue.md),
+section 11. Build `v0.13.0-811-g9ba16c6c3`: `mainboard-stageb.bin` 47,260 bytes, sha256
+`828755418b2f…`; stage A's `mainboard.bin` 24,664 bytes, `715ee45fb715…` (its code unchanged,
+the version string new). Still not flashed.
 
 **Built as an option, not flashed, not the default.** `tools/build_mcu.sh --printer creator5
 --stage-b` builds `mainboard-stageb.bin` (and `.elf`, `.dict`) next to stage A's
@@ -906,19 +919,19 @@ the 810 build's in `version` only. The AD5X build (no `--printer`) is unchanged:
 
 - That the timers, ADCs, TRIGSEL routing and DMA work as written: the register values are
   stock's (read in the dump), the bit meanings GigaDevice's headers'; none of it has run.
-- Which timer channel drives which leg, the legs' polarity, which sense pin is phase A, the
-  sense's sign, scale (1.1 A per 4096 counts, a reported figure) and bias at mid-scale (unknown 3
-  and 4 in 2.4). A wrong guess on the bias is caught at start (motors refused); a wrong sign,
-  phase order or scale is not, before the bench.
-- The sampling instants: stock's TIMER4 triggers are used as they are, with edge-aligned PWM
-  instead of stock's composite PWM; whether they fall on quiet parts of the period, and the
-  extra delay of the Y and Z samples (up to 37 µs), are for the scope.
+- Which timer channels form a bridge, which sense pin reads it, the sense's sign, scale (1.1 A
+  per 4096 counts, a reported figure) and bias at mid-scale (unknown 3 and 4 in 2.4). A wrong
+  guess on the bias is caught at start (motors refused); the rest is what `MOTOR_PROBE` checks
+  before a motor is energized.
+- The sampling instants: each in its motor's forward window, 150 ticks before the window ends
+  and at least 1.5 µs after it starts; whether the amplifier has settled by then is the
+  `MOTOR_PROBE` voltage check, the noise from the other motors' edges is for a scope.
 - The control interrupt's real cost on the chip (estimated 8-15 % of the period for three
   motors, [stepglue.md](stepglue.md) section 9) and the lead (+75 µs).
 
-Next, on the bench (supply limited, one loose motor, [stepglue.md](stepglue.md) section 11):
-the zeros, then the leg order, polarity, sign and scale with a scope and a current probe, then
-the sampling instants; then the exit criteria above.
+Next, on the printer with the motors stopped ([stepglue.md](stepglue.md) section 11): the
+zeros and `MOTOR_PROBE` on each motor, then one motor energized at hold current, then the exit
+criteria above at reduced current and speed.
 
 ### Stage C: closed-loop field-oriented control
 

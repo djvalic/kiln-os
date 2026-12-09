@@ -32,8 +32,15 @@ static const double SENSE_NOISE = 0.010; // A rms
 static const double SENSE_LSB = 10.0 / 4096;
 static const uint16_t RUN_MA = 1200, HOLD_MA = 600, HOLD_DELAY_MS = 500;
 
+// 24 V, the whole of it usable: the glue's reference. The Creator 5's
+// board makes at most 22.08 V of it (creator5_motor.c, two 2 us minimum
+// windows per period): build with FLAGS=-DSG_VLIMIT_MV=22080 for that
+// (docs/creator5/stepglue.md section 11 has both runs).
+#ifndef SG_VLIMIT_MV
+#define SG_VLIMIT_MV 0
+#endif
 extern "C" const struct stepglue_board stepglue_board = {
-    3, 600000000u, 20000, 1, 24000, {2000, 2000, 1500}, {2500, 2500, 2000}};
+    3, 600000000u, 20000, 1, 24000, {2000, 2000, 1500}, {2500, 2500, 2000}, SG_VLIMIT_MV};
 
 // ---- the hardware interface ----
 

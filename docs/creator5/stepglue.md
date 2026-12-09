@@ -108,7 +108,8 @@ at the time `t = sample + lead` from the queued crossings:
   integrator clamp there: no windup). The 500 mm/s move then peaks at 1.6 A. Periods where the
   current is cut this way are counted (`saturated` in the status) for the host to warn about.
   Until stage C the config caps the speed below this point: `max_velocity` at most 90 % of the
-  top speed at the run current, over √2 for CoreXY (238.9 mm/s at 1.8 A), checked by
+  top speed at the run current, over √2 for CoreXY (219.5 mm/s at 1.8 A on the 22.08 V the
+  Creator 5's drive makes, section 11), checked by
   `creator5_motor` at config time ([klipper.md](klipper.md#speed-cap-until-closed-loop)). At
   speed the motor has less torque in open loop than stock's field-oriented control: stock speeds
   (600 mm/s) on 24 V need stage C (FOC puts the back-EMF on q, about 20 V at 500 mm/s, 1.2 A).
@@ -176,11 +177,11 @@ What the board layer (the GD32H7 chip layer and power stage driver) provides, in
 
 | Item | Context | What |
 |---|---|---|
-| `const struct stepglue_board stepglue_board` | Data | Channels (3), the clock's frequency (Klipper's `CONFIG_CLOCK_FREQ`), the control rate (20 kHz), the PWM delay in periods (1: duties preloaded), the bus voltage, and per channel the highest run current and the absolute trip level |
+| `const struct stepglue_board stepglue_board` | Data | Channels (3), the clock's frequency (Klipper's `CONFIG_CLOCK_FREQ`), the control rate (20 kHz), the PWM delay in periods (1: duties preloaded), the bus voltage, per channel the highest run current and the absolute trip level, and the highest winding voltage the board's drive makes (`vlimit_mv`, 0: the bus voltage; SimpleFOC's voltage limits and the feed-forward use it, the duties stay scaled to the bus) |
 | `stepglue_hw_clock()` | Any | Klipper's clock (`timer_read_time()`) |
 | `stepglue_hw_pwm_setup(ch)` | Start-up | Set a channel's four PWM outputs up, outputs safe; −1 for a channel the board doesn't have |
-| `stepglue_hw_pwm_write(ch, duty[4])` | Control interrupt | Duties 0-1, legs 1A 1B 2A 2B (phase A = 1A − 1B), taken at the next period; ignored while off |
-| `stepglue_hw_pwm_on(ch)` | Control interrupt | Hand the pins to the timer at 50 % (no voltage across the windings) |
+| `stepglue_hw_pwm_write(ch, duty[4])` | Control interrupt | Duties 0-1 in the order 1A 1B 2A 2B as SimpleFOC's `StepperDriver4PWM` gives them (phase A's voltage = (1B − 1A) × bus, one of the two 0), taken at the next period; ignored while off. How the board's bridges make that voltage is the board's (Creator 5: section 11) |
+| `stepglue_hw_pwm_on(ch)` | Control interrupt | Hand the pins to the timer at no voltage across the windings |
 | `stepglue_hw_pwm_off(ch)` | Any, also fault handlers | The safe state for the channel (the plan's `stage_off()`, 6.1): registers only, idempotent |
 | `stepglue_hw_sense(ch, &ia, &ib)` | Control interrupt | This period's phase currents in A, offsets removed; nonzero if not valid |
 | `stepglue_control(sample_clock)` | Called by the board | Once per PWM period from the ADC end-of-conversion interrupt, after all channels are sampled, with the clock at the sampling instant |
@@ -373,22 +374,66 @@ after them (`tools/test_creator5_motor.py KLIPPY DICT`).
 
 | Interface item | On the GD32H7 |
 |---|---|
-| `stepglue_board` | 3 channels, 600 MHz clock (Klipper's DWT clock), 20 kHz, PWM delay 1 period, 24 V (not measured), run current at most 2.0/2.0/1.5 A, trip 2.5/2.5/2.0 A |
-| channel → power stage | 0: TIMER3, PB6-PB9 (AF2); 1: TIMER7, PC6-PC9 (AF3); 2: TIMER1, PA0-PA3 (AF1). Leg n (1A, 1B, 2A, 2B) on timer channel n: **assumed** |
-| `stepglue_hw_pwm_setup()` | The first call starts the whole power stage: the three PWM timers out of reset, edge aligned, 15,000 ticks (20 kHz), compare values preloaded, outputs disabled; TIMER4 (the sample timer); ADC0/ADC1 and their DMA; the interrupt. The four timers are started back to back from zero, so they keep their phase. The pins stay plain outputs, low |
-| `stepglue_hw_pwm_on()` | Compare values to 50 % (written through, not preloaded), the four outputs enabled, then the four pins switched to the timer in one write of the port's mode register. Not before the channel's current zero is measured |
-| `stepglue_hw_pwm_write()` | Duty × 15,000 into the four compare registers, preloaded (taken at the next period); ignored unless the channel is on |
+| `stepglue_board` | 3 channels, 600 MHz clock (Klipper's DWT clock), 20 kHz, PWM delay 1 period, 24 V (not measured), run current at most 2.0/2.0/1.5 A, trip 2.5/2.5/2.0 A, highest winding voltage 22.08 V (below) |
+| channel → power stage | 0: TIMER3, PB6-PB9 (AF2); 1: TIMER7, PC6-PC9 (AF3); 2: TIMER1, PA0-PA3 (AF1). Timer channels 0 and 1 the inputs of phase A's bridge, 2 and 3 phase B's: **assumed**, `MOTOR_PROBE` checks it |
+| `stepglue_hw_pwm_setup()` | The first call starts the whole power stage: the three PWM timers out of reset, edge aligned, 15,000 ticks (20 kHz), channels 0 and 2 in PWM mode 0, 1 and 3 in PWM mode 1, compare values preloaded, outputs disabled; TIMER4 (the sample timer); ADC0/ADC1 and their DMA; the interrupt. The four timers are started together, each PWM timer's counter set so its period ends 150 ticks after its channel's sample. The pins stay plain outputs, low |
+| `stepglue_hw_pwm_on()` | Zero volts: each winding a 2 µs forward and a 2 µs reverse window (written through, not preloaded), the four outputs enabled, then the four pins switched to the timer in one write of the port's mode register. Not before the channel's current zero is measured; a `motor_probe` of the channel ends first |
+| `stepglue_hw_pwm_write()` | Each phase's voltage as a forward and a reverse window (below), preloaded (taken at the next period); ignored unless the channel is on |
 | `stepglue_hw_pwm_off()` | Output level low, then the four pins plain outputs in one write. GPIO registers only, any context; also from the shutdown handler. Stage A's `creator5_stage_off()` (boot, every shutdown, faults) still holds the timers in reset |
-| `stepglue_hw_sense()` | The channel's two currents in A from this period's samples, `(raw - zero) × 1.1 A / 4096`; a fault (nonzero) when a sample is within 64 counts of a rail, a DMA result is missing or out of step, the channel's zero is outside 8192 ± 1638, or the channel is asked to be on before its zero is measured |
+| `stepglue_hw_sense()` | The channel's two currents in A from this period's samples, `(raw - zero) × 1.1 A / 4096`, each taken in its winding's forward window; a fault (nonzero) when a sample is within 64 counts of a rail, a DMA result is missing or out of step, the channel's zero is outside 8192 ± 1638, or the channel is asked to be on before its zero is measured |
 | `stepglue_control()` | From the ADC0/1 interrupt (priority 1: above Klipper's timer at 2, below its serial port at 0) at the end of ADC0's inserted sequence, with the interrupt's time as `sample_clock` |
 
-**Current sense, as stock samples it** (the dump; TRIGSEL inputs 0x38-0x3B are TIMER4 CH0-CH3):
+**The drive** (2026-12-09, from the AT8236 datasheet: [hardware.md](hardware.md), section 12).
+Each winding has its own H-bridge with two inputs: 1/0 and 0/1 drive the winding one way or the
+other, 1/1 brakes (both low sides on), and 0/0 leaves the outputs open and the chip asleep after
+0.7 ms. The 0.1 Ω sense resistor is in the bridge's low-side return, so it carries the winding
+current only while the bridge drives. While it does, the reading is positive when the current
+flows the way the bridge drives it and negative when it flows against it. Hence the amplifier
+biased at mid-scale.
+
+The first draft of this driver treated the four pins as independent half-bridge legs: SimpleFOC's
+`StepperDriver4PWM` duties straight into the compare registers, 50 % on each for zero volts. On
+this chip that leaves both inputs low for part of every period, so the winding is open and the
+current falls through the body diodes against the supply. The voltage then depends on the current,
+and a sample taken while the bridge brakes reads nothing. Now:
+
+- **Input A** (timer channels 0 and 2, PWM mode 0) goes low for a window at the *end* of the
+  period: the bridge drives forward (A low, B high). **Input B** (channels 1 and 3, PWM mode 1)
+  goes low for a window at the *start*: reverse. In between both are high: brake. Both are never
+  low together.
+- The forward window is never shorter than 600 ticks (2 µs). A phase voltage *u* (as a share of
+  the supply) gets a forward window of max(*u*, 2 µs) and a reverse window making up the
+  difference, so the average voltage is *u* × 24 V whatever the current does. At zero volts that
+  is 2 µs forward and 2 µs reverse. The ripple this adds is 24 V × 2 µs / 2.6 mH, under 20 mA.
+- So the highest winding voltage is 24 V less two minimum windows: 22.08 V
+  (`stepglue_board.vlimit_mv`). The glue gives SimpleFOC that as its voltage limit and uses it
+  for the feed-forward share, and the host's speed cap uses it
+  ([klipper.md](klipper.md#speed-cap-until-closed-loop)).
+- Every phase is sampled in its forward window, 150 ticks before the window (and the period)
+  ends, after at least 450 ticks (1.5 µs) of drive: one sign, every period, no sample skipped.
+  How long the amplifier takes to settle is not known: `SETTLE_TICKS` is a guess that
+  `MOTOR_PROBE` readings at different voltages can check (a reading that grows with the window
+  past what V/R explains hasn't settled).
+
+In the simulation (24 V reference and the board's 22.08 V, `FLAGS=-DSG_VLIMIT_MV=22080`) every
+scenario below the voltage limit gives the same numbers (within 0.1 µm): medium 12.4 / 53.0 µm, slow 12.5 / 26.5,
+reversal 14.3 / 52.9, hold 5.9 / 39.3 with 0.60 A at rest, ideal path. Only the 500 mm/s
+scenarios, above the speed cap, change: they hit the lower limit harder, and the shaped one
+peaks at 2.33 A at the +75 µs lead (24 V: 1.65 A), which fails the simulation's 2.0 A check
+there but stays under the 2.5 A trip. A model of the earlier idea, keeping a phase's last
+reading when its window was too short, was much worse: 13.8 µm on the medium move, a wrong hold
+current and up to 231 µm off at rest, an overcurrent fault at 500 mm/s.
+
+**Current sense, as stock routes it** (the dump; TRIGSEL inputs 0x38-0x3B are TIMER4 CH0-CH3),
+at instants of our own: each 150 ticks before its PWM timer's period ends, the three 3,000 ticks
+(10 µs) apart, X last. Stock samples at 1120, 8620 and 12370 with its own pulse placement
+(composite PWM, two compare values per channel).
 
 | Channel | Pins (phase A, B) | ADC sequence | Triggered by | Read by |
 |---|---|---|---|---|
-| 2 (Z) | PA7 (ch 7), PA6 (ch 3) | ADC1 regular, ranks 0, 1 | TIMER4 CH0, 1120 ticks (7.5 %) | DMA0 channel 1 (request 10), circular |
-| 1 (Y) | PC5 (ch 8), PC4 (ch 4) | ADC0 regular, ranks 0, 1 | TIMER4 CH2, 8620 ticks (57.5 %) | DMA0 channel 0 (request 9), circular |
-| 0 (X) | PB1 (ch 5), PB0 (ch 9) | ADC0 inserted, ranks 0, 1 (IDATA0, IDATA1) | TIMER4 CH3, 12370 ticks (82.5 %) | The interrupt |
+| 2 (Z) | PA7 (ch 7), PA6 (ch 3) | ADC1 regular, ranks 0, 1 | TIMER4 CH0, 1500 ticks (10 %) | DMA0 channel 1 (request 10), circular |
+| 1 (Y) | PC5 (ch 8), PC4 (ch 4) | ADC0 regular, ranks 0, 1 | TIMER4 CH2, 4500 ticks (30 %) | DMA0 channel 0 (request 9), circular |
+| 0 (X) | PB1 (ch 5), PB0 (ch 9) | ADC0 inserted, ranks 0, 1 (IDATA0, IDATA1) | TIMER4 CH3, 7500 ticks (50 %) | The interrupt |
 
 ADC0/1 run 14 bit at HCLK / 6 (50 MHz), offset-only calibration (stock's `CALMOD`), sample time
 code 0, all as stock. Stock also samples PA4/PA5 on ADC1's inserted sequence (TIMER4 CH1,
@@ -396,10 +441,9 @@ code 0, all as stock. Stock also samples PA4/PA5 on ADC1's inserted sequence (TI
 runs TIMER2 like TIMER4, 120 ticks earlier; no ADC trigger uses it, so it isn't started.
 The DMA buffers are in cached RAM: each is one 32-byte cache line, invalidated before it is read,
 and marked "not written" (and cleaned) after, so a missing transfer shows as a fault instead of
-last period's value. With the X sample last in the period, the Y and Z samples are up to 0.75 of
-a period (37 µs) old when the control step runs: a delay in their current loops the bench has to
-look at (moving all three triggers to one instant is a one-line change once the scope says where
-the period is quiet).
+last period's value. With the X sample last, the Y and Z samples are 10 and 20 µs old when the
+control step runs. The duties it writes are taken when each timer's period ends; the earliest,
+Z's, is 30 µs after the interrupt.
 
 **The zero.** For the first 1,024 periods (51 ms) after the power stage starts, with every
 output off, each phase's samples are averaged. A zero outside 8192 ± 1638 counts (10 % of the
@@ -410,16 +454,31 @@ unipolar, or a scale that is far off, ends here, not at the windings. The scale 
 checked by anything before the bench: a wrong scale reads the current wrong in proportion (and
 with it the trip level).
 
-**What is assumed, and how the bench checks it** (each before the next, supply limited to
-0.5 A, one loose motor):
+**What is assumed, and how `MOTOR_PROBE` checks it without a scope.** Which timer channels form
+a bridge, which sense pin reads it, the amplifier's sign and the scale are assumptions. The
+firmware's `motor_probe channel pin window settle periods` puts one drive window at the end of
+the period on one input of a stopped channel (the other three high: that winding drives forward
+or backward, the other brakes), waits `settle` periods and sums both sense readings (raw minus
+zero) over `periods` periods. The window is 600-1875 ticks (1-3 V), at most 2 s, and refused
+while the channel is energized or its zero isn't measured. The current is limited by the
+winding: window / period × 24 V / R, about 0.9 A at 1.5 V on X/Y less what the bridge's own
+resistance takes. The rotor moves at most to the nearest full step. In steady state the current
+flows the way the bridge drives, so a non-inverting amplifier reads it positive whichever input
+is low.
 
-1. The zero of each phase, read with `MOTOR_STATUS` after start (a test build that reports the
-   raw zeros would make this direct): bias at mid-scale or not.
-2. Leg order and polarity: one channel energized at hold current, the voltage on each leg's pin
-   and at the bridge output with a scope; then the phase currents with a current probe against
-   the sense readings: which pin is phase A, the sign, the scale.
-3. The sampling instants against the PWM edges (scope on a sense pin and a leg).
-4. Then stage B's exit criteria ([mainboard-firmware.md](mainboard-firmware.md), stage B).
+`MOTOR_PROBE STEPPER=stepper_x [VOLTAGE=1.5] [TIME=0.1] [PIN=0,1,2,3]` probes the inputs one by
+one (VOLTAGE refused when V/R exceeds the hold current) and reports for each: both sense pins'
+mean readings, which one reads it, that current at the assumed scale against V/R, and whether
+it is all as the firmware assumes (inputs 0 and 1 on sense A, 2 and 3 on sense B, positive).
+In order, on the printer, motors stopped (`mode: off` or after `M84`):
+
+1. The zeros: in the probe's report (and a bad zero refuses the probe and the motor).
+2. `MOTOR_PROBE` on each motor: pairs, sense pins, sign. Anything not as assumed: change the
+   firmware's mapping before energizing that motor.
+3. The scale: the reading against V/R at two voltages (1.5 and 3 V); their difference takes out
+   the bridge's own drop.
+4. Then stage B's exit criteria ([mainboard-firmware.md](mainboard-firmware.md), stage B), the
+   bench ones on the printer with the reduced current and speed it names.
 
 **The host module** `creator5_motor.py`, one `[creator5_motor stepper_x]` section per motor:
 the channel from the stepper's `motor<N>_*` pins (step, dir and enable of one channel, enable
@@ -432,6 +491,7 @@ edges (as Klipper's TMC drivers do) and refuses a stepper that doesn't get them
 `creator5_mclib`'s) and a firmware without `STEPGLUE`, before sending anything. It checks the
 speed cap ([klipper.md](klipper.md#speed-cap-until-closed-loop)) at config time and for
 `MOTOR_SET_CURRENT`, reads `motor_status` once a second (logging current cut by the bus voltage,
-at most once a minute) and reports it in its status and with `MOTOR_STATUS STEPPER=...`. The
+at most once a minute) and reports it in its status and with `MOTOR_STATUS STEPPER=...`, and
+runs `MOTOR_PROBE` (above). The
 draft `creator5.cfg` still runs on the stock firmware with `creator5_mclib`; a config for Kiln's
 firmware comes with the bench tests.

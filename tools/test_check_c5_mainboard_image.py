@@ -139,6 +139,11 @@ def stage_b(build, klippy):
     refused("stage B without motor_set_mode", elf, bin_, d, "motor_set_mode",
             "b")
     d = copy.deepcopy(dct)
+    for c in list(d["commands"]):
+        if c.startswith("motor_probe "):
+            del d["commands"][c]
+    refused("stage B without motor_probe", elf, bin_, d, "motor_probe", "b")
+    d = copy.deepcopy(dct)
     del d["enumerations"]["pin"]["motor2_enable"]
     refused("stage B without motor2_enable", elf, bin_, d, "motor pins", "b")
     d = copy.deepcopy(dct)

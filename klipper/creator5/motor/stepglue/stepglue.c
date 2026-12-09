@@ -100,6 +100,13 @@ static uint32_t period_ticks;
 static uint32_t rest_gap_ticks, start_half_ticks, vel_span_ticks, min_step_gap_ticks;
 int (*stepglue_test_path)(uint8_t ch, uint32_t t, int32_t *base, float *off);
 
+// The highest winding voltage, V (stepglue_board.vlimit_mv)
+static float vlimit(void)
+{
+    uint16_t mv = stepglue_board.vlimit_mv ? stepglue_board.vlimit_mv : stepglue_board.vbus_mv;
+    return mv * 1e-3f;
+}
+
 static uint32_t us_to_ticks(uint32_t us)
 {
     return (uint32_t)((uint64_t)us * stepglue_board.clock_freq / 1000000u);
@@ -308,6 +315,7 @@ int stepglue_set_mode(uint8_t ch, uint8_t mode)
         .pwm_delay = stepglue_board.pwm_delay,
         .r = c->r, .l = c->l, .ke = c->ke,
         .vbus = stepglue_board.vbus_mv * 1e-3f,
+        .vlimit = vlimit(),
         .period = 1.0f / (float)stepglue_board.control_hz,
         .current_bw = CURRENT_BW_HZ,
         .angle_read = c->angle_read,
@@ -640,7 +648,7 @@ static void control_channel(uint8_t ch, struct channel *c, uint32_t sample_clock
         // current overshoots (docs/creator5/stepglue.md, "Voltage limit")
         float i = c->cur_a;
         float aw = w < 0 ? -w : w;
-        float vmax = VFF_SHARE * stepglue_board.vbus_mv * 1e-3f;
+        float vmax = VFF_SHARE * vlimit();
         if ((c->ke + c->pole_pairs * c->l * i) * aw > vmax) {
             float fit = (vmax / aw - c->ke) / (c->pole_pairs * c->l);
             i = fit > c->hold_a ? fit : c->hold_a;

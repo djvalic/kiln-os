@@ -45,14 +45,20 @@
 #
 # Speed cap until closed loop (docs/creator5/stepglue.md, section 4): open
 # loop runs out of the bus voltage early, the back-EMF and the inductive
-# drop adding up on one axis (about 460 mm/s of belt at 1.2 A, 370 mm/s at
-# 1.8 A on 24 V). The config is refused when the toolhead could ask a motor
+# drop adding up on one axis (about 430 mm/s of belt at 1.2 A, 345 mm/s at
+# 1.8 A on the 22.08 V the board's drive makes of 24 V, DRIVE_SHARE). The
+# config is refused when the toolhead could ask a motor
 # for more than OPEN_LOOP_MARGIN of that top speed at the run current
 # (CoreXY: a 45 degree move runs one motor sqrt(2) times faster than the
 # toolhead), and so is a MOTOR_SET_CURRENT that would lower the top speed
 # below the toolhead's velocity limit. This is the check creator5_mclib
 # makes on the stock firmware, where it is only conservative (stock's
 # control is closed loop); here it is the motor's real limit.
+#
+# MOTOR_PROBE STEPPER=... checks the board's bridge and sense wiring on a
+# stopped motor (docs/creator5/stepglue.md, section 11): a fixed low
+# voltage on one bridge input at a time, the current limited by the
+# winding's resistance, both sense readings back.
 #
 # Untested on a printer: the firmware side has not run on the hardware.
 #
@@ -71,6 +77,23 @@ MAX_HOLD_DELAY = 60.
 # Share of the open-loop top speed the toolhead may ask of a motor
 # (a 10 % margin)
 OPEN_LOOP_MARGIN = 0.9
+# The highest winding voltage the board's drive makes, as a share of the
+# bus: two minimum windows of 2 us in each 50 us period go to the current
+# sense (creator5_motor.c, stepglue_board.vlimit_mv 22080 of 24000)
+DRIVE_SHARE = 0.92
+
+# MOTOR_PROBE: the board's PWM period (timer ticks, seconds), the window
+# limits the firmware takes (WINDOW_MIN to PROBE_WINDOW_MAX), and the
+# sense scale it assumes (4096 counts = 1.1 A)
+PWM_TICKS = 15000
+PWM_PERIOD = 0.00005
+PROBE_WINDOW_MIN, PROBE_WINDOW_MAX = 600, 1875
+SENSE_AMPS_PER_COUNT = 1.1 / 4096.
+PROBE_STATUS = {0: 'ok', 1: 'not ready (no zero measured: is the motor'
+                ' configured, and its sense zero in range?)',
+                2: 'busy (the motor is energized: M84 first)',
+                3: 'refused (arguments)', 4: 'stopped: a sense reading at a'
+                ' rail'}
 
 # Modes (motor_set_mode): the angle loop (2) needs a rotor angle, which
 # the firmware has only with stage C's observer
@@ -86,6 +109,10 @@ CMD_CURRENT = ("motor_set_current oid=%c run_ma=%hu hold_ma=%hu"
                " hold_delay_ms=%hu")
 CMD_MODE = "motor_set_mode oid=%c mode=%c"
 CMD_QUERY = "motor_query oid=%c"
+CMD_PROBE = ("motor_probe channel=%c pin=%c window=%hu settle=%hu"
+             " periods=%hu")
+RESP_PROBE = ("motor_probe_result channel=%c pin=%c status=%c used=%hu"
+              " sum_a=%i sum_b=%i zero_a=%hu zero_b=%hu")
 RESP_STATUS = ("motor_status oid=%c flags=%c fault=%c position=%i"
                " peak_ma=%hu loop_ticks=%u extrapolated=%hu saturated=%hu")
 # Stock firmware's motor setup (creator5_mclib)
@@ -156,6 +183,53 @@ def parse_gear_ratio(text):
     except ValueError:
         return None
     return ratio
+
+
+def probe_findings(results, voltage, resistance):
+    """What MOTOR_PROBE's four results say. RESULTS: {pin: (mean_a,
+    mean_b)}, the mean sense readings (counts from the zero) with input
+    PIN low; VOLTAGE the winding voltage applied, RESISTANCE the phase
+    resistance. Returns (lines, as_assumed): as_assumed when inputs 0 and
+    1 drive the winding read on sense A, 2 and 3 the one on sense B, the
+    readings positive and each reading at least 3 times the other pin's
+    (the firmware's assumptions, creator5_motor.c)."""
+    lines = []
+    expected = voltage / resistance
+    bridge = {}
+    as_assumed = True
+    for pin in sorted(results):
+        a, b = results[pin]
+        big, small, name = (a, b, 'A') if abs(a) >= abs(b) else (b, a, 'B')
+        amps = big * SENSE_AMPS_PER_COUNT
+        clear = abs(big) >= 3 * abs(small) and abs(big) >= 20
+        lines.append(
+            "input %d low: sense A %+.0f, sense B %+.0f counts; %s reads it"
+            " (%.3f A at 1.1 A per 4096 counts, %.2f of the %.3f A V/R"
+            " gives)" % (pin, a, b, name if clear else "neither clearly",
+                         amps, amps / expected if expected else 0.,
+                         expected))
+        if not clear:
+            as_assumed = False
+            continue
+        bridge[pin] = name
+        if (name == 'A') != (pin < 2):
+            as_assumed = False
+        if big < 0:
+            as_assumed = False
+            lines.append("  negative: the amplifier inverts (the firmware"
+                         " assumes it doesn't)")
+    pairs = {}
+    for pin, name in bridge.items():
+        pairs.setdefault(name, []).append(pin)
+    for name in sorted(pairs):
+        lines.append("sense %s: inputs %s" % (
+            name, ", ".join(str(p) for p in sorted(pairs[name]))))
+    if len(results) == 4:
+        lines.append("as the firmware assumes" if as_assumed else
+                     "NOT as the firmware assumes (inputs 0, 1 on sense A,"
+                     " 2, 3 on sense B, positive): don't energize this motor"
+                     " until the firmware's mapping is changed")
+    return lines, as_assumed
 
 
 def decode_status(params, clock_freq):
@@ -237,6 +311,11 @@ class Creator5Motor:
         gcode.register_mux_command("MOTOR_STATUS", "STEPPER",
                                    self.stepper_name, self.cmd_MOTOR_STATUS,
                                    desc=self.cmd_MOTOR_STATUS_help)
+        gcode.register_mux_command("MOTOR_PROBE", "STEPPER",
+                                   self.stepper_name, self.cmd_MOTOR_PROBE,
+                                   desc=self.cmd_MOTOR_PROBE_help)
+        self.probe_cmd = None
+        self.probe_wait = None
 
     def _channel_from_pins(self, config, sconfig):
         """The channel whose motor<N> pins the stepper uses: step, dir and
@@ -304,8 +383,9 @@ class Creator5Motor:
         if self.mode == 'off':
             return float('inf')
         top = open_loop_top_speed(self.rs, self.ls, self.ke,
-                                  self.bus_voltage, run_current,
-                                  self.full_steps, self.travel_per_rev)
+                                  DRIVE_SHARE * self.bus_voltage,
+                                  run_current, self.full_steps,
+                                  self.travel_per_rev)
         return OPEN_LOOP_MARGIN * top / self.speed_factor
 
     def check_speed(self, run_current, velocity):
@@ -316,11 +396,12 @@ class Creator5Motor:
             return None
         return ("%s %.1f mm/s is above the open-loop speed cap at run"
                 " current %.3f A: %.1f mm/s (%d%% of the motor's top"
-                " speed on %.0f V%s; docs/creator5/stepglue.md, section 4)."
+                " speed on %.2f V%s; docs/creator5/stepglue.md, section 4)."
                 " Lower %s or the run current; the cap rises with closed"
                 " loop (stage C)"
                 % (self.limit_option, velocity, run_current, cap,
-                   round(OPEN_LOOP_MARGIN * 100), self.bus_voltage,
+                   round(OPEN_LOOP_MARGIN * 100),
+                   DRIVE_SHARE * self.bus_voltage,
                    ", over sqrt(2) for CoreXY" if self.speed_factor > 1.
                    else "", self.limit_option))
 
@@ -395,6 +476,18 @@ class Creator5Motor:
         self.query_cmd = self.mcu.lookup_query_command(CMD_QUERY, RESP_STATUS,
                                                        oid=self.oid)
         self.clock_freq = self.mcu.get_constant_float('CLOCK_FREQ')
+        if self.mcu.try_lookup_command(CMD_PROBE) is not None:
+            self.probe_cmd = self.mcu.lookup_command(CMD_PROBE)
+            # One handler per MCU for every channel's results (the last
+            # registration of a name wins), handing each to its section;
+            # kept on the MCU object, which a RESTART makes anew
+            waiters = getattr(self.mcu, 'creator5_probe_waiters', None)
+            if waiters is None:
+                waiters = self.mcu.creator5_probe_waiters = {}
+                self.mcu.register_serial_response(
+                    lambda params, w=waiters: _probe_result(w, params),
+                    RESP_PROBE)
+            waiters[self.channel] = self
 
     def _handle_ready(self):
         if self.query_cmd is None or self.mcu.is_fileoutput():
@@ -488,6 +581,73 @@ class Creator5Motor:
                st['position'], st['peak_current'], st['loop_time'] * 1e6,
                st['extrapolated'], st['saturated']))
 
+    cmd_MOTOR_PROBE_help = ("Check a stopped main board motor's bridge"
+                            " and current sense wiring")
+
+    def cmd_MOTOR_PROBE(self, gcmd):
+        if self.probe_cmd is None:
+            raise gcmd.error("MOTOR_PROBE %s: the main board is not"
+                             " configured, or its firmware has no"
+                             " motor_probe" % (self.stepper_name,))
+        voltage = gcmd.get_float('VOLTAGE', 1.5, minval=1.0, maxval=3.0)
+        hold = self.hold_current
+        if voltage / self.rs > hold:
+            raise gcmd.error(
+                "MOTOR_PROBE %s: VOLTAGE %.2f V drives %.2f A through %.2f"
+                " ohm, above the hold current %.2f A"
+                % (self.stepper_name, voltage, voltage / self.rs, self.rs,
+                   hold))
+        duration = gcmd.get_float('TIME', 0.1, minval=0.01, maxval=2.)
+        pins = gcmd.get('PIN', '0,1,2,3')
+        try:
+            pins = [int(p) for p in pins.split(',')]
+        except ValueError:
+            pins = [-1]
+        if not pins or any(p not in range(4) for p in pins):
+            raise gcmd.error("MOTOR_PROBE %s: PIN is 0-3 or a list of them"
+                             % (self.stepper_name,))
+        window = round(voltage / self.bus_voltage * PWM_TICKS)
+        window = max(PROBE_WINDOW_MIN, min(PROBE_WINDOW_MAX, window))
+        voltage = window / float(PWM_TICKS) * self.bus_voltage
+        # The current settles in a few L/R
+        settle = max(2, round(5. * self.ls / self.rs / PWM_PERIOD))
+        periods = round(duration / PWM_PERIOD)
+        toolhead = self.printer.lookup_object('toolhead')
+        toolhead.wait_moves()
+        results = {}
+        for pin in pins:
+            res = self._probe_one(pin, window, settle, periods)
+            if res['status']:
+                raise gcmd.error("MOTOR_PROBE %s input %d: %s" % (
+                    self.stepper_name, pin,
+                    PROBE_STATUS.get(res['status'], res['status'])))
+            used = res['used'] or 1
+            results[pin] = (res['sum_a'] / float(used),
+                            res['sum_b'] / float(used))
+        lines, _ = probe_findings(results, voltage, self.rs)
+        gcmd.respond_info("%s (channel %d), %.2f V for %.2f s per input,"
+                          " zeros %d / %d:\n%s"
+                          % (self.stepper_name, self.channel, voltage,
+                             duration, res['zero_a'], res['zero_b'],
+                             "\n".join(lines)))
+
+    def _probe_one(self, pin, window, settle, periods):
+        """One motor_probe, sent once (no retries: a repeat after the
+        result would probe again); its result or a timeout error"""
+        completion = self.reactor.completion()
+        self.probe_wait = completion
+        try:
+            self.probe_cmd.send([self.channel, pin, window, settle, periods])
+            timeout = (settle + periods) * PWM_PERIOD + 1.
+            res = completion.wait(self.reactor.monotonic() + timeout)
+        finally:
+            self.probe_wait = None
+        if res is None:
+            raise self.printer.command_error(
+                "MOTOR_PROBE %s input %d: no result" % (self.stepper_name,
+                                                         pin))
+        return res
+
     def get_status(self, eventtime=None):
         status = {'channel': self.channel,
                   'mode': self.mode,
@@ -498,6 +658,15 @@ class Creator5Motor:
                                 if self.mode != 'off' else None)}
         status.update(self.status)
         return status
+
+
+def _probe_result(waiters, params):
+    """motor_probe_result, from the serial thread: to the section's
+    reactor (its completion is completed there)"""
+    motor = waiters.get(params['channel'])
+    completion = motor.probe_wait if motor is not None else None
+    if completion is not None:
+        motor.reactor.async_complete(completion, dict(params))
 
 
 def load_config_prefix(config):
