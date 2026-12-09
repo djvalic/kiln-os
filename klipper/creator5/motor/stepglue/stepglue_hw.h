@@ -25,6 +25,17 @@ extern "C" {
 // stepglue_cxxrt.cpp reach in C carries this (Klipper's __visible).
 #define STEPGLUE_VISIBLE __attribute__((externally_visible))
 
+// The control path runs from RAM in the firmware (Klipper copies
+// .ramfunc sections there at boot): from the GD32H7's flash, its first
+// run after a while fetched every instruction anew and took 180 us of the
+// 50 us period (docs/creator5/stepglue.md section 11). Host builds: no
+// effect.
+#if defined(__arm__) && defined(STEPGLUE_VPIN_BASE)
+#define STEPGLUE_RAM __attribute__((section(".ramfunc.stepglue")))
+#else
+#define STEPGLUE_RAM
+#endif
+
 // What the board is. Constant data, provided by the board layer
 // (STEPGLUE_VISIBLE, as are stepglue_hw_clock(), _pwm_setup() and
 // _pwm_write(), which SimpleFOC's side calls).

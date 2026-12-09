@@ -848,6 +848,44 @@ Exit criteria:
 
 ### Stage B status (2026-12-08, drive reworked 2026-12-09)
 
+**2026-12-09, later: on the printer.** Stage B written to the board and run under Kiln's Klipper
+(`klipper/creator5/stageb-bench.cfg` and variants). The committed build is
+`v0.13.0-811-g70a058961`: `mainboard-stageb.bin` 47,844 bytes, sha256 `2803693e05f3…` (stage A's
+`mainboard.bin` `9e1d15fe68aa…`); the tests below ran on that code with bring-up instrumentation in it
+(and, for the moves, a soft start since dropped). What works:
+
+- `MOTOR_PROBE` on X, Y and Z: every assumption of the firmware held (inputs 0/1 on sense A,
+  2/3 on sense B, readings positive, zeros 8139-8201 of 8192). At 1.5 V the readings are 0.99 to
+  1.06 of V/R on X and Y, 1.10 to 1.16 on Z; at 0.7 A hold the forward window (720 of 15,000
+  ticks, 1.15 V) gives 1.64 Ω for winding plus bridge, so the 1.1 A per 4096 counts scale fits
+  stock's 1.7 Ω.
+- X and Y held at 0.3, 0.6, 0.7 and 1.0 A under current control (peak 1.009 A at 1.0 A), the
+  control step 3.4-3.7 µs for one motor, about 7 µs for two; hundreds of switch-on and -off
+  cycles.
+- First motion: `FORCE_MOVE` X ±2 mm and Y +2 mm at 5 mm/s with the other motor holding, the
+  step count exact (159 steps for 2 mm).
+
+Fixed on the way, each found on the board: the ADC's DMA stopped after a few periods (the
+continuous-request bit, DDM); the 4 KiB stack was ignored (the Kconfig option has no prompt: now
+the default with motor control); the first energized step took 180 µs from flash, so the control
+path runs from RAM (`.ramfunc` and the motor objects in the link script), 3.5 µs per step; the
+overrun check timed samples by the interrupt's entry (now TIMER4's count); the DMA buffer is in
+an uncached MPU region (no cache maintenance in the interrupt); concurrent status queries in the
+host module crashed Klipper (now serialized). (A soft start on switch-on was tried and dropped:
+with the current ramping, a move that starts right after the enable, as Klipper's do, falls
+behind in open loop; the simulation's 500 mm/s move then faulted.)
+
+**Open: a hang.** Now and then, around a motor switching on or off or a move (from once in two
+cycles to none in 300, depending on the build), Klipper's main loop on the board stops: its
+timer system stops dispatching, the host loses the board, the free watchdog resets it (outputs
+off). The control interrupt keeps running to the end (checked: steps never more than 55 µs
+apart). Seen without current (outputs held off) and without SimpleFOC's step, not with every
+motor in mode off or with host traffic alone. The evidence so far points at Klipper's timer list
+getting corrupted; the culprit is not found. A rarer second form: a "Motor control overrun"
+(silent control) shutdown while the steps were in fact regular. Next: an SWD debugger on J9 to
+stop the core in the hang ([hardware.md](hardware.md), section 12). Until then stage B is for the
+bench, with someone watching.
+
 **2026-12-09: the drive fitted to the AT8236 bridges.** The first driver treated the four
 inputs of a motor as half-bridge legs; the bridges turned out to be AT8236s (two inputs per
 winding, 0/0 open, a sense resistor that reads only while the bridge drives). The driver now
@@ -861,7 +899,7 @@ section 11. Build `v0.13.0-811-gc7efe737f`: `mainboard-stageb.bin` 47,308 bytes,
 the version string new). Still not flashed. The first session's config:
 `klipper/creator5/stageb-bench.cfg` (main board alone, every motor in mode off).
 
-**Built as an option, not flashed, not the default.** `tools/build_mcu.sh --printer creator5
+**Built as an option, not the default.** `tools/build_mcu.sh --printer creator5
 --stage-b` builds `mainboard-stageb.bin` (and `.elf`, `.dict`) next to stage A's
 `mainboard.bin`; without `--stage-b` only stage A is built, and a stage B image left from an
 earlier run is removed. Stage B becomes the default only after its bench tests.
@@ -916,23 +954,12 @@ the 810 build's in `version` only. The AD5X build (no `--printer`) is unchanged:
   config naming one stops with "reserved for motor_sense" (batch mode checked), and the firmware
   refuses them.
 
-**Not verified** (nothing has run on a GD32H7): everything of stage A's list, and:
+**Not verified yet:** the hang above; the sampling instants against the PWM edges and the
+amplifier's settling (for a scope); motion beyond a few millimetres, homing, speed and the exit
+criteria above; Z under power.
 
-- That the timers, ADCs, TRIGSEL routing and DMA work as written: the register values are
-  stock's (read in the dump), the bit meanings GigaDevice's headers'; none of it has run.
-- Which timer channels form a bridge, which sense pin reads it, the sense's sign, scale (1.1 A
-  per 4096 counts, a reported figure) and bias at mid-scale (unknown 3 and 4 in 2.4). A wrong
-  guess on the bias is caught at start (motors refused); the rest is what `MOTOR_PROBE` checks
-  before a motor is energized.
-- The sampling instants: each in its motor's forward window, 150 ticks before the window ends
-  and at least 1.5 µs after it starts; whether the amplifier has settled by then is the
-  `MOTOR_PROBE` voltage check, the noise from the other motors' edges is for a scope.
-- The control interrupt's real cost on the chip (estimated 8-15 % of the period for three
-  motors, [stepglue.md](stepglue.md) section 9) and the lead (+75 µs).
-
-Next, on the printer with the motors stopped ([stepglue.md](stepglue.md) section 11): the
-zeros and `MOTOR_PROBE` on each motor, then one motor energized at hold current, then the exit
-criteria above at reduced current and speed.
+Next: the hang with a debugger, then longer moves and homing on X and Y at reduced current and
+speed, watched on the camera.
 
 ### Stage C: closed-loop field-oriented control
 

@@ -101,7 +101,7 @@ static uint32_t rest_gap_ticks, start_half_ticks, vel_span_ticks, min_step_gap_t
 int (*stepglue_test_path)(uint8_t ch, uint32_t t, int32_t *base, float *off);
 
 // The highest winding voltage, V (stepglue_board.vlimit_mv)
-static float vlimit(void)
+STEPGLUE_RAM static float vlimit(void)
 {
     uint16_t mv = stepglue_board.vlimit_mv ? stepglue_board.vlimit_mv : stepglue_board.vbus_mv;
     return mv * 1e-3f;
@@ -116,13 +116,38 @@ static uint32_t us_to_ticks(uint32_t us)
  * Faults and the safe state
  ****************************************************************/
 
-static void all_off(void)
+STEPGLUE_RAM static void all_off(void)
 {
     for (uint8_t ch = 0; ch < stepglue_board.channels; ch++)
         stepglue_hw_pwm_off(ch);
 }
 
-static void raise_fault(uint8_t code)
+// Which overrun check fired first and what it saw, readable after the
+// shutdown (the status is gone by then): why 1 silent while running
+// (ticks since the last sample), 2 never started (checks), 3 sample
+// spacing (ticks), 4 step too long (ticks); took_max: the longest step
+// since start-up. On the Creator 5 in the GD32H7's DTCM, which no reset
+// clears (docs/creator5/stepglue.md section 11, "Diagnostics").
+struct stepglue_overrun_rec {
+    uint32_t why, value, took_max;
+};
+#if defined(__arm__) && defined(STEPGLUE_VPIN_BASE)
+#define stepglue_overrun_rec (*(volatile struct stepglue_overrun_rec *)0x20000100)
+#else
+static volatile struct stepglue_overrun_rec stepglue_overrun_rec;
+#endif
+static void raise_fault(uint8_t code);
+
+STEPGLUE_RAM static void overrun(uint32_t why, uint32_t value)
+{
+    if (!stepglue_overrun_rec.why) {
+        stepglue_overrun_rec.why = why;
+        stepglue_overrun_rec.value = value;
+    }
+    raise_fault(STEPGLUE_FAULT_OVERRUN);
+}
+
+STEPGLUE_RAM static void raise_fault(uint8_t code)
 {
     all_off();
     if (!fault)
@@ -135,7 +160,7 @@ STEPGLUE_VISIBLE void stepglue_foc_panic(void)
     raise_fault(STEPGLUE_FAULT_FOC);
 }
 
-void stepglue_stop_all(void)
+STEPGLUE_RAM void stepglue_stop_all(void)
 {
     all_off();
     stopped = 1;
@@ -146,7 +171,7 @@ uint8_t stepglue_fault(void)
     return fault;
 }
 
-uint8_t stepglue_check(uint32_t now)
+STEPGLUE_RAM uint8_t stepglue_check(uint32_t now)
 {
     static uint8_t silent;
     if (fault)
@@ -154,7 +179,7 @@ uint8_t stepglue_check(uint32_t now)
     if (control_running) {
         int32_t since = (int32_t)(now - last_sample_clock);
         if (since > (int32_t)(2 * period_ticks))
-            raise_fault(STEPGLUE_FAULT_OVERRUN);
+            overrun(1, (uint32_t)since);
         silent = 0;
         return fault;
     }
@@ -167,7 +192,7 @@ uint8_t stepglue_check(uint32_t now)
     if (!waiting)
         silent = 0;
     else if (++silent >= 3)
-        raise_fault(STEPGLUE_FAULT_OVERRUN);
+        overrun(2, silent);
     return fault;
 }
 
@@ -193,7 +218,7 @@ void stepglue_reset(void)
  * Set-up
  ****************************************************************/
 
-static struct channel *lookup(uint8_t ch)
+STEPGLUE_RAM static struct channel *lookup(uint8_t ch)
 {
     if (ch >= stepglue_board.channels || !chans[ch].configured)
         return NULL;
@@ -356,7 +381,7 @@ uint32_t stepglue_init_step(uint8_t ch)
  * Virtual pins (Klipper's step timer)
  ****************************************************************/
 
-void stepglue_pin_step(uint8_t ch)
+STEPGLUE_RAM void stepglue_pin_step(uint8_t ch)
 {
     struct channel *c = lookup(ch);
     if (!c)
@@ -383,14 +408,14 @@ void stepglue_pin_step(uint8_t ch)
     c->have_step = 1;
 }
 
-void stepglue_pin_dir(uint8_t ch, uint8_t value)
+STEPGLUE_RAM void stepglue_pin_dir(uint8_t ch, uint8_t value)
 {
     struct channel *c = lookup(ch);
     if (c)
         c->dir = value ? 1 : -1;
 }
 
-void stepglue_pin_enable(uint8_t ch, uint8_t value)
+STEPGLUE_RAM void stepglue_pin_enable(uint8_t ch, uint8_t value)
 {
     struct channel *c = lookup(ch);
     if (c)
@@ -452,7 +477,7 @@ static void consume(struct channel *c, uint32_t t, uint16_t head)
 // The commanded position at clock t (now: the sampling instant, t may be
 // before or after it): *base + *off steps, *off within about a step of
 // the last crossing so float keeps it exact. Returns 1 if extrapolated.
-static int reconstruct(struct channel *c, uint32_t t, uint32_t now, int32_t *base, float *off)
+STEPGLUE_RAM static int reconstruct(struct channel *c, uint32_t t, uint32_t now, int32_t *base, float *off)
 {
     uint16_t head = c->head;
     barrier();
@@ -522,7 +547,7 @@ static int reconstruct(struct channel *c, uint32_t t, uint32_t now, int32_t *bas
  * Control interrupt
  ****************************************************************/
 
-static void set_energized(uint8_t ch, struct channel *c, uint8_t on)
+STEPGLUE_RAM static void set_energized(uint8_t ch, struct channel *c, uint8_t on)
 {
     if (on == c->energized)
         return;
@@ -552,7 +577,7 @@ static void set_energized(uint8_t ch, struct channel *c, uint8_t on)
     c->energized = on;
 }
 
-static void control_channel(uint8_t ch, struct channel *c, uint32_t sample_clock)
+STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t sample_clock)
 {
     float ia = 0, ib = 0;
     int bad = stepglue_hw_sense(ch, &ia, &ib);
@@ -672,7 +697,7 @@ static void control_channel(uint8_t ch, struct channel *c, uint32_t sample_clock
     c->dbg.current = in.current;
 }
 
-void stepglue_control(uint32_t sample_clock)
+STEPGLUE_RAM void stepglue_control(uint32_t sample_clock)
 {
     uint32_t start = stepglue_hw_clock();
     if (stopped)
@@ -680,7 +705,7 @@ void stepglue_control(uint32_t sample_clock)
     if (control_running) {
         int32_t d = (int32_t)(sample_clock - last_sample_clock);
         if (d > (int32_t)(period_ticks + period_ticks / 2) || d < (int32_t)(period_ticks / 2)) {
-            raise_fault(STEPGLUE_FAULT_OVERRUN);
+            overrun(3, (uint32_t)d);
             return;
         }
     }
@@ -697,9 +722,11 @@ void stepglue_control(uint32_t sample_clock)
     uint32_t took = stepglue_hw_clock() - start;
     if (took > loop_ticks_max)
         loop_ticks_max = took;
+    if (took > stepglue_overrun_rec.took_max)
+        stepglue_overrun_rec.took_max = took;
     // The next period's samples are due: taking longer is an overrun
     if (took > period_ticks)
-        raise_fault(STEPGLUE_FAULT_OVERRUN);
+        overrun(4, took);
 }
 
 /****************************************************************

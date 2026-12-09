@@ -1,4 +1,4 @@
-From b609ec4cd49dfc896fb7b00e21342633446aa6d9 Mon Sep 17 00:00:00 2001
+From a8e4efdf2eae219a81fec518a4056093d53c412c Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Tue, 8 Dec 2026 21:00:00 +0000
 Subject: [PATCH] stm32: drive the Creator 5 main board's motors with Kiln OS's
@@ -34,6 +34,19 @@ as before.
   start with the outputs off and must be near mid-scale; a reading at
   a rail, a missing or misaligned DMA result, or a bad zero is a
   sense fault, which the glue turns into a shutdown.
+- The control path runs from RAM: functions marked STEPGLUE_RAM go
+  to .ramfunc, and the link script puts SimpleFOC, the glue's C++
+  objects and libm there too. From flash the first energized step
+  took 180us of the 50us period; from RAM a step is about 3.5us.
+- The ADCs request DMA after every regular conversion (DDM), and the
+  DMA buffer sits in an uncached MPU region, so the interrupt does no
+  cache maintenance.
+- The sampling instant passed to the glue comes from TIMER4's count,
+  not from the interrupt's entry.
+- 4 KiB of stack with motor control (the Kconfig default: the option
+  has no prompt, so a config file can't set it).
+- Diagnostics kept over a reset in the DTCM: the longest time between
+  two control steps.
 - motor_probe: a fixed window on one input of a stopped channel and
   both sense readings summed, to find which inputs form a bridge,
   which sense pin reads it, the amplifier's sign and the scale
@@ -45,23 +58,81 @@ as before.
   its C++ side and SimpleFOC (SIMPLEFOC_DIR) are built by the glue's
   firmware.mk with this build's CPU flags and linked in.
 
-Which inputs form a bridge, which sense pin is phase A, the sense sign
-and scale are assumptions until motor_probe has checked them.
+On the Creator 5: motor_probe confirmed the input pairs, sense pins,
+sign and scale; X and Y held and moved under current control. Open: a
+rare hang of the board's timer system around motor switching (the
+control interrupt keeps running; the watchdog resets the board).
 ---
- src/stm32/Kconfig          |  12 +
- src/stm32/Makefile         |  31 ++
- src/stm32/creator5_motor.c | 765 +++++++++++++++++++++++++++++++++++++
- src/stm32/gd32h7.h         |  89 +++++
- src/stm32/internal.h       |   7 +
- src/stm32/stm32h7_gpio.c   |  38 ++
- 6 files changed, 942 insertions(+)
+ src/generic/armcm_link.lds.S |  18 +
+ src/stm32/Kconfig            |  17 +
+ src/stm32/Makefile           |  31 ++
+ src/stm32/creator5_motor.c   | 818 +++++++++++++++++++++++++++++++++++
+ src/stm32/gd32h7.h           |  89 ++++
+ src/stm32/internal.h         |   7 +
+ src/stm32/stm32h7_gpio.c     |  38 ++
+ 7 files changed, 1018 insertions(+)
  create mode 100644 src/stm32/creator5_motor.c
 
+diff --git a/src/generic/armcm_link.lds.S b/src/generic/armcm_link.lds.S
+index a98110fa1..04dab43ef 100644
+--- a/src/generic/armcm_link.lds.S
++++ b/src/generic/armcm_link.lds.S
+@@ -6,6 +6,13 @@
+ 
+ #include "autoconf.h" // CONFIG_FLASH_APPLICATION_ADDRESS
+ 
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++#define MOTOR_RAM_FILES *libsimplefoc.a:* *stepglue_foc.o *stepglue_cxxrt.o *libm.a:*
++#define MOTOR_RAM_FILES_TEXT *libsimplefoc.a:*(.text .text.*) \
++    *stepglue_foc.o(.text .text.*) *stepglue_cxxrt.o(.text .text.*) \
++    *libm.a:*(.text .text.*)
++#endif
++
+ OUTPUT_FORMAT("elf32-littlearm", "elf32-littlearm", "elf32-littlearm")
+ OUTPUT_ARCH(arm)
+ 
+@@ -22,7 +29,15 @@ SECTIONS
+         _text_vectortable_start = .;
+         KEEP(*(.vector_table))
+         _text_vectortable_end = .;
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++        // The motor control's C++ side and libm run from RAM (.data
++        // below), as does the code marked STEPGLUE_RAM: from the GD32H7's
++        // flash its first run fetched every instruction anew, longer than
++        // the control period
++        *(EXCLUDE_FILE(MOTOR_RAM_FILES) .text EXCLUDE_FILE(MOTOR_RAM_FILES) .text.*)
++#else
+         *(.text .text.*)
++#endif
+         *(.rodata .rodata*)
+     } > rom
+ 
+@@ -42,6 +57,9 @@ SECTIONS
+         . = ALIGN(4);
+         _data_start = .;
+         *(.ramfunc .ramfunc.*);
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++        MOTOR_RAM_FILES_TEXT
++#endif
+         *(.data .data.*);
+         . = ALIGN(4);
+         _data_end = .;
 diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
-index ebcf22f11..ca0312f25 100644
+index ebcf22f11..5fc300a0c 100644
 --- a/src/stm32/Kconfig
 +++ b/src/stm32/Kconfig
-@@ -572,6 +572,18 @@ config GD32H7_CREATOR5_MAINBOARD
+@@ -280,6 +280,10 @@ config RAM_SIZE
+ 
+ config STACK_SIZE
+     int
++    # The Creator 5's motor control: SimpleFOC's float code runs from the
++    # start-up task with the control interrupt (and its FPU frame) able
++    # to nest on top; 1024 leaves too little room for that
++    default 4096 if GD32H7_CREATOR5_MOTORS
+     default 1024 if MACH_GD32H7 # room for FPU state in exception frames
+     default 512
+ 
+@@ -572,6 +576,19 @@ config GD32H7_CREATOR5_MAINBOARD
          their timers (TIMER1, TIMER3, TIMER7) held in reset, at start,
          on shutdown and from the fault handlers.
  
@@ -74,8 +145,9 @@ index ebcf22f11..ca0312f25 100644
 +        open-loop current control (its stage B). The step glue and
 +        SimpleFOC are built from outside this tree: KILN_MOTOR_DIR and
 +        SIMPLEFOC_DIR must be given to make (Kiln OS's
-+        tools/build_mcu.sh does). Not tested on the hardware; without
-+        it the motor outputs stay held off.
++        tools/build_mcu.sh does). Bench stage: motors held and switched
++        on the board, no motion yet; without it the motor outputs stay
++        held off.
 +
  config GD32H7_TEST_COMMANDS
      bool "Watchdog and fault test commands (bench only)"
@@ -135,10 +207,10 @@ index 00b8a3d00..b80ed8872 100644
 +endif
 diff --git a/src/stm32/creator5_motor.c b/src/stm32/creator5_motor.c
 new file mode 100644
-index 000000000..362272bf9
+index 000000000..5d76526e0
 --- /dev/null
 +++ b/src/stm32/creator5_motor.c
-@@ -0,0 +1,765 @@
+@@ -0,0 +1,818 @@
 +// Flashforge Creator 5 main board: the motor power stage and current
 +// sense under Kiln OS's step glue
 +//
@@ -210,14 +282,15 @@ index 000000000..362272bf9
 +//   figure other projects report): motor_probe checks all three.
 +// - The end of ADC0's inserted conversion (the period's last sample)
 +//   interrupts, above Klipper's timer, checks that both DMA results of
-+//   the period are in, and calls stepglue_control() with its own time
-+//   as the sampling instant. The duties it writes are preloaded: each
++//   the period are in, and calls stepglue_control() with the sampling
++//   instant (from TIMER4's count, not the interrupt's entry). The duties it writes are preloaded: each
 +//   timer takes them when its period ends.
 +
 +// The power stage's sense pins: the host may not use them
 +DECL_CONSTANT_STR("RESERVE_PINS_motor_sense", "PA6,PA7,PB0,PB1,PC4,PC5");
 +
 +#define PWM_PERIOD 15000 // timer ticks: 300MHz / 20kHz
++#define TIMER_TO_CLOCK (CONFIG_CLOCK_FREQ / 300000000) // clock ticks per timer tick
 +#define CONTROL_HZ 20000
 +
 +STEPGLUE_VISIBLE const struct stepglue_board stepglue_board = {
@@ -295,14 +368,18 @@ index 000000000..362272bf9
 +#define ADC0_ISQ0_STOCK 0x00100009
 +#define ADC0_ISQ1_STOCK 0x00050000
 +// CTL0: scan (8), ADC0 also the inserted end interrupt (EOICIE 7); 14
-+// bit (DRES 0). CTL1: on, DMA (8), offset-only calibration (CALMOD 27),
-+// rising-edge triggers for the inserted (21:20) and regular (29:28)
-+// sequences. ADC1's inserted sequence (stock samples PA4/PA5 there,
-+// signals not known) is not triggered.
++// bit (DRES 0). CTL1: on, DMA (8) with a request after every regular
++// conversion, not only until the DMA count first runs out (DDM 9: stock
++// doesn't set it and re-arms from its DMA interrupt; without it the
++// circular DMA stopped after the first periods on the board),
++// offset-only calibration (CALMOD 27), rising-edge triggers for the
++// inserted (21:20) and regular (29:28) sequences. ADC1's inserted
++// sequence (stock samples PA4/PA5 there, signals not known) is not
++// triggered.
 +#define ADC0_CTL0 0x00000180
 +#define ADC1_CTL0 0x00000100
-+#define ADC0_CTL1 0x18100101
-+#define ADC1_CTL1 0x18000101
++#define ADC0_CTL1 0x18100301
++#define ADC1_CTL1 0x18000301
 +#define ADC_CTL1_CALMOD (1U << 27)
 +#define ADC_SYNCCTL_STOCK 0x000A0000 // ADC0/1 clock: HCLK / 6 (50MHz)
 +// DMA0 channels: word to word, memory increment, circular, very high
@@ -314,7 +391,12 @@ index 000000000..362272bf9
 +
 +enum { CAL_MEASURING, CAL_OK, CAL_BAD };
 +
-+static volatile uint32_t dma_buf[2][8] __aligned(32); // one cache line each
++// The DMA results, in a 64 byte MPU region that isn't cached (set up in
++// power_stage_start()): no cache maintenance in the control interrupt.
++// Invalidating the cached lines there stalled the core for good now and
++// then (no fault; the watchdog reset the board)
++static volatile uint32_t dma_buf[2][8] __aligned(64);
++#define DMA_BUF_MPU_REGION 15
 +static struct {
 +    uint8_t running, cal_state[3], valid[3];
 +    uint16_t cal_count;
@@ -324,31 +406,46 @@ index 000000000..362272bf9
 +} sense;
 +static volatile uint8_t want_on[3];
 +
-+// Mark the DMA results as not written and push that to the memory
-+// before the DMA writes the next ones
-+static void
++// Mark the DMA results as not written (the buffer isn't cached: the
++// stores reach the memory in order, before the DMA writes the next ones)
++STEPGLUE_RAM static void
 +dma_mark_empty(void)
 +{
 +    int i;
-+    for (i = 0; i < 2; i++) {
++    for (i = 0; i < 2; i++)
 +        dma_buf[i][0] = dma_buf[i][1] = DMA_EMPTY;
-+        SCB_CleanInvalidateDCache_by_Addr((uint32_t *)dma_buf[i], 32);
-+    }
++    __DMB();
 +}
 +
-+static int
++STEPGLUE_RAM static int
 +dma_written(void)
 +{
 +    int i;
-+    for (i = 0; i < 2; i++) {
-+        SCB_InvalidateDCache_by_Addr((void *)dma_buf[i], 32);
++    for (i = 0; i < 2; i++)
 +        if (dma_buf[i][0] == DMA_EMPTY || dma_buf[i][1] == DMA_EMPTY)
 +            return 0;
-+    }
 +    return 1;
 +}
 +
-+static int
++// dma_buf as normal memory, not cached, shareable, not executable: an MPU
++// region over it (the default map everywhere else)
++static void
++dma_buf_uncached(void)
++{
++    SCB_CleanInvalidateDCache_by_Addr((uint32_t *)dma_buf, sizeof(dma_buf));
++    __DMB();
++    MPU->RNR = DMA_BUF_MPU_REGION;
++    MPU->RBAR = (uint32_t)dma_buf;
++    MPU->RASR = (1U << MPU_RASR_XN_Pos) | (3U << MPU_RASR_AP_Pos)
++                | (1U << MPU_RASR_TEX_Pos) | (1U << MPU_RASR_S_Pos)
++                | (5U << MPU_RASR_SIZE_Pos)  // 2^(5+1) = 64 bytes
++                | MPU_RASR_ENABLE_Msk;
++    MPU->CTRL = MPU_CTRL_PRIVDEFENA_Msk | MPU_CTRL_ENABLE_Msk;
++    __DSB();
++    __ISB();
++}
++
++STEPGLUE_RAM static int
 +stage_is_on(const struct power_stage *s)
 +{
 +    uint32_t m = s->port->MODER & STAGE_MODE_MASK(s);
@@ -356,7 +453,7 @@ index 000000000..362272bf9
 +}
 +
 +// One period's samples: raw[channel][phase A, B]
-+static void
++STEPGLUE_RAM static void
 +sense_process(uint32_t raw[3][2], int dma_ok)
 +{
 +    int ch, ph;
@@ -426,7 +523,7 @@ index 000000000..362272bf9
 +} probe;
 +static struct task_wake probe_wake;
 +
-+static void
++STEPGLUE_RAM static void
 +probe_finish(uint8_t status)
 +{
 +    if (probe.state == PROBE_RUN)
@@ -436,7 +533,7 @@ index 000000000..362272bf9
 +    sched_wake_task(&probe_wake);
 +}
 +
-+static void
++STEPGLUE_RAM static void
 +probe_step(uint32_t raw[3][2])
 +{
 +    uint8_t ch = probe.ch;
@@ -522,15 +619,42 @@ index 000000000..362272bf9
 + * The control interrupt
 + ****************************************************************/
 +
++// Diagnostics, kept over a reset (the GD32H7's DTCM at 0x20000000 is
++// outside Klipper's RAM, the AXI SRAM, and nothing clears it): the
++// longest time between two control steps since start-up and when it
++// ended (Klipper's clock), and the steps counted. Read with debug_read
++// after a "Motor control overrun" or a watchdog reset (Kiln OS
++// docs/creator5/stepglue.md, section 11, "Diagnostics").
++struct control_diag {
++    uint32_t steps, gap_max, gap_at, last;
++};
++#define CONTROL_DIAG (*(volatile struct control_diag *)0x20000180)
++
 +// ADC0's inserted sequence done: channel 0 sampled, channels 1 and 2
 +// (DMA) earlier in the period
-+void
++STEPGLUE_RAM void
 +creator5_sense_irq(void)
 +{
 +    uint32_t now = timer_read_time();
++    uint32_t cnt = TIMER4->CNT;
 +    if (!(ADC0->STAT & ADC_STAT_EOIC))
 +        return;
 +    ADC0->STAT = ~ADC_STAT_EOIC; // flags clear by writing 0
++    // The sampling instant: channel 0's trigger, TIMER4 counts ago (not
++    // the interrupt's entry, which waits behind higher priorities and,
++    // after the start, the configuration): the spacing the glue checks is
++    // then one period exactly unless a period was missed
++    int32_t since = (int32_t)cnt - sample_at[0];
++    if (since < 0)
++        since += PWM_PERIOD;
++    uint32_t sample_clock = now - (uint32_t)since * TIMER_TO_CLOCK;
++    uint32_t gap = now - CONTROL_DIAG.last;
++    if (CONTROL_DIAG.steps && gap > CONTROL_DIAG.gap_max) {
++        CONTROL_DIAG.gap_max = gap;
++        CONTROL_DIAG.gap_at = now;
++    }
++    CONTROL_DIAG.last = now;
++    CONTROL_DIAG.steps++;
 +    uint32_t raw[3][2];
 +    raw[0][0] = ADC_IDATA0(ADC0) & 0xffff; // PB1
 +    raw[0][1] = ADC_IDATA1(ADC0) & 0xffff; // PB0
@@ -553,10 +677,10 @@ index 000000000..362272bf9
 +    sense_process(raw, dma_ok);
 +    if (probe.state == PROBE_RUN)
 +        probe_step(raw);
-+    stepglue_control(now);
++    stepglue_control(sample_clock);
 +}
 +
-+int
++STEPGLUE_RAM int
 +stepglue_hw_sense(uint8_t ch, float *ia, float *ib)
 +{
 +    *ia = *ib = 0.0f;
@@ -744,6 +868,7 @@ index 000000000..362272bf9
 +    ADC0->STAT = 0;
 +    ADC1->STAT = 0;
 +
++    dma_buf_uncached();
 +    dma_mark_empty();
 +    dma_setup(0, ADC0, DMAREQ_ADC0);
 +    dma_setup(1, ADC1, DMAREQ_ADC1);
@@ -802,7 +927,7 @@ index 000000000..362272bf9
 + * The glue's hardware interface
 + ****************************************************************/
 +
-+STEPGLUE_VISIBLE uint32_t
++STEPGLUE_RAM STEPGLUE_VISIBLE uint32_t
 +stepglue_hw_clock(void)
 +{
 +    return timer_read_time();
@@ -820,7 +945,7 @@ index 000000000..362272bf9
 +
 +// The safe state: the four pins plain outputs, low (level first), in
 +// one write of the mode register. GPIO registers only.
-+void
++STEPGLUE_RAM void
 +stepglue_hw_pwm_off(uint8_t ch)
 +{
 +    if (ch >= 3)
@@ -836,7 +961,7 @@ index 000000000..362272bf9
 +// The channel modes, the compare values written straight through (not
 +// at the period end), the four outputs enabled, then the pins to the
 +// timer in one write
-+static void
++STEPGLUE_RAM static void
 +stage_to_timer(uint8_t ch, const uint32_t cv[4], const uint8_t mode[4])
 +{
 +    const struct power_stage *s = &stages[ch];
@@ -859,7 +984,7 @@ index 000000000..362272bf9
 +// window, braked between), then the four pins to the timer in one write.
 +// Not before the zero is measured: then the pins stay off and
 +// stepglue_hw_sense() reports a fault. A probe of the channel ends first.
-+void
++STEPGLUE_RAM void
 +stepglue_hw_pwm_on(uint8_t ch)
 +{
 +    if (ch >= 3)
@@ -879,7 +1004,7 @@ index 000000000..362272bf9
 +// SimpleFOC's duties (1B - 1A: phase A's voltage) as windows: the net
 +// forward window (forward minus reverse) is the voltage, the forward one
 +// never below WINDOW_MIN
-+STEPGLUE_VISIBLE void
++STEPGLUE_RAM STEPGLUE_VISIBLE void
 +stepglue_hw_pwm_write(uint8_t ch, const float duty[4])
 +{
 +    if (ch >= 3 || !want_on[ch] || !stage_is_on(&stages[ch]))

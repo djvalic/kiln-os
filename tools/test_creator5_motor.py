@@ -315,6 +315,14 @@ class Completion:
         return self.result
 
 
+class Mutex:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
 class Reactor:
     def __init__(self):
         self.timers = []
@@ -325,6 +333,9 @@ class Reactor:
 
     def completion(self):
         return Completion()
+
+    def mutex(self):
+        return Mutex()
 
     def async_complete(self, completion, result):
         self.async_completed += 1
