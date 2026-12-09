@@ -62,6 +62,8 @@ Either way the piece gets a row here and a line in the published sources' third-
 | SC | destinal/scribbler: an emulator of the Creator 5 boards, read at `763d0d118fcd5e54d339880d7c8141702a2d3174` | GPL-2.0. Facts only |
 | SimpleFOC | Field-oriented motor control library, a pinned dependency of the Creator 5 main board firmware: [simplefoc/Arduino-FOC](https://github.com/simplefoc/Arduino-FOC) v2.4.0 `4f072b365f6e0185adca544071e595834405babc`, [simplefoc/Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers) v1.0.9 `ed05aa1644de36cbd19f43e8ea5c3edb643cefa9` | MIT (the MXLEMMING observer also carries David Molony's attribution note, kept in SimpleFOC's file) |
 | KF | Klipper4FlashForge/firmware ("Reforge" mod), notes with decompiled stock routines and measurements on a Creator 5 Pro, read at `eda86c1fa19fd47c9efa77c8ee1d9638dc124450` | Not checked. Facts only |
+| HelixScreen | The touch screen app Kiln OS ships: [github.com/prestonbrown/helixscreen](https://github.com/prestonbrown/helixscreen), read at v1.2.0-alpha.5 | GPL-3.0. Here: facts about which Klipper objects and fields it reads |
+| klipper-toolchanger | Klipper tool changer extra: [github.com/viesturz/klipper-toolchanger](https://github.com/viesturz/klipper-toolchanger) | Not checked. Not read: its status field names reach us only as HelixScreen reads them |
 | GD32H7 library | GigaDevice's GD32H7xx firmware library V1.2.0 (headers and drivers), read as mirrored in RT-Thread-packages: [gd32-arm-cmsis](https://github.com/RT-Thread-packages/gd32-arm-cmsis) at `62766d01`, [gd32-arm-series](https://github.com/RT-Thread-packages/gd32-arm-series) at `f465b9ab` | BSD-3-Clause. Facts only (register addresses and bit positions); no code taken |
 
 ## Code and configuration
@@ -73,9 +75,10 @@ Either way the piece gets a row here and a line in the published sources' third-
 ## Facts
 
 Hardware facts in the docs that come from another project and are not yet checked on our
-own units. "Kind" in the From column: *measured* (seen on a printer), *binary-derived* (from
+own units, and interfaces we match. "Kind" in the From column: *measured* (seen on a printer), *binary-derived* (from
 Flashforge's stock images, by disassembly or by reading their tables), *config* (from
-Flashforge's or OpenCreator's printer configs). Paths are in the source repository.
+Flashforge's or OpenCreator's printer configs), *interface* (object, field and command names
+another program reads or sends). Paths are in the source repository.
 
 | Fact | Printer | Used in | From | Checked on our unit |
 |---|---|---|---|---|
@@ -101,6 +104,7 @@ Flashforge's or OpenCreator's printer configs). Paths are in the source reposito
 | Heater and toolhead boards: 12 MHz crystal, USART1, flash 512 KiB (heater) and 256 KiB (toolhead) with the application at 0x08010000, 128 KiB RAM | Creator 5 | [board-firmware.md](creator5/board-firmware.md) §1, `klipper/mcu-configs/creator5-*.mainline.config` | OpenCreator Kalico, `src/stm32/Kconfig`, `scripts/build_c5_update.py` (board profiles) at a369eaad. Offset and stack also our read of the stock hex files | Offset, stack, clock, baud: yes (stock images, bring-up `identify`); crystal, flash size: no |
 | The stock dictionaries' `RESERVE_PINS_serial` `PH10,PH9` is a naming bug for PA10/PA9 | Creator 5 | [board-firmware.md](creator5/board-firmware.md) §1 | MF `docs/provenance.md` (binary-derived) | Consistent with the stock config (PA9/PA10 unused); not measured |
 | The Creator 5 control package's `IAPCommand` has sha256 `c258bf96…f68`, the same as the AD5X's stock `IAPCommand` (`tools/flash_iap.py`'s protocol) | Creator 5 | [board-firmware.md](creator5/board-firmware.md) §5.1 | OpenCreator Kalico, `scripts/build_c5_update.py` (`CANONICAL_IAP_SHA256`) at a369eaad; our hash of our AD5X copy | Our AD5X copy: yes; the unit's own: no |
+| HelixScreen finds a tool changer by a `toolchanger` object and reads `status` (`ready`, `changing`, `error`, ...), `tool_number` (-1 none), `tool_numbers`, `tool_names` from it, and `active`, `mounted`, `detect_state` (`present`/`mounted`, `absent`), `extruder`, `fan`, `gcode_x/y/z_offset` from each `tool <name>` object (klipper-toolchanger's names); it sends `SELECT_TOOL`, `UNSELECT_TOOL`, `INITIALIZE_TOOLCHANGER`, `ASSIGN_TOOL`, `SET_TOOL_PARAMETER` unless a provider row in `toolchanger_addon.cpp` / `tool_offsets.cpp` says otherwise. No code | Creator 5 | `klipper/creator5/extras/creator5_toolchange.py` (publishes those objects), HelixScreen patch `creator5/0124` | HelixScreen `src/api/moonraker_discovery_sequence.cpp`, `src/printer/ams_backend_toolchanger.cpp`, `tool_state.cpp`, `toolchanger_addon.cpp`, `tool_offsets.cpp` at v1.2.0-alpha.5 (interface) | Not on a printer; Kiln's batch check (mainline Klipper) loads the objects |
 | Level board: 16 KiB boot stage, application at 0x08004000, 16 KiB RAM, the boot stage's IAP as the other boards'; probe an LC oscillator counted by TIM8 on PA0, read as virtual pin PD0; the chip is an N32G430 (GPIO, RCC, IRQ map) | Creator 5 | [board-firmware.md](creator5/board-firmware.md) §6 | MF `mcu/levelBoard/README.md`, `notes/eddy-sensor.md`, `docs/provenance.md` (binary-derived); SC `docs/creator5-provenance.md` (N32G430 manual) | Offset and stack: yes (stock hex); the rest: no |
 
 ## No longer used

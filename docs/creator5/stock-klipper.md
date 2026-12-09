@@ -37,6 +37,21 @@ gripped. Each tool has a filament present and a filament motion sensor.
 All four `[extruderN]` sections name the same step, direction and enable pins: stock defines
 four extruders on one motor and switches between them.
 
+What `printer.motor.cfg` sets for the grip motor (the values Kiln's `creator5_toolchange` takes
+as its defaults):
+
+| What | Stock |
+|---|---|
+| Driver current reference (PWM on PB0) | 0.25 at start and for gripping, 0.35 for releasing, 0.05 one second after a release |
+| Grip (`STEPPER_LOCK`, `MOTOR_GRAB`) | reference 0.25, then a 0.07 mm move from position 0 at 0.25 mm/s, accel 1.5 |
+| Release (`STEPPER_UNLOCK`, `MOTOR_RELEASE`) | reference 0.35, then a -0.1 mm move at 0.5 mm/s, accel 1.5, stopping on the endstop (PC15, at the open end), not waiting for it; reference 0.05 a second later |
+| Motor | `manual_stepper gear_stepper`, 16 microsteps, 20 full steps a turn, `rotation_distance` 0.00215841 |
+| Other | `MOTOR_GRAB_MOVE` moves to X 295 at 40 mm/s (what for is not known); `MOTOR_GRAB2` is a slower grip (0.03 mm at 0.02 mm/s); the enable macros are empty |
+
+The config has no dock positions and no pick or drop sequence: the stock app (not Klipper's
+config) drives a tool change. The dock and grip switches are plain `gcode_button`s
+(`extruder_pos1-4`, `extruder_grab1-4`).
+
 ## Modules Flashforge adds
 
 Classification as in the AD5X page:
