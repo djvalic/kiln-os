@@ -1,13 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Count the instructions one control period of foc_loop.elf executes.
 
-usage: count_cycles.py <foc_loop.elf> [objdump]
+usage: count_cycles.py <foc_loop.elf | stepglue.elf> [objdump]
   Needs the unicorn and pyelftools Python packages (pip install unicorn
   pyelftools). Runs the Cortex-M7 build (m7/foc_loop.cpp) in Unicorn's
   Cortex-M7 emulation: foc_m7_init(), then 400 periods of foc_m7_step() on
   axis 0 with a moving target and phase currents and angle from a simple
   model, and prints the instructions per period by function and by kind,
   and a cycle range from a coarse Cortex-M7 cost model.
+
+With stepglue.elf (the step glue for three motors on a stand-in board,
+stepglue_m7.c): sg_m7_setup(), then 400 periods of stepglue_control(), all
+three motors stepping (the step pin calls are not counted: they run in
+Klipper's step timer), per period and per motor.
 
 The cycle range is an estimate (docs/creator5/simplefoc.md, "Cortex-M7"):
 no pipeline, cache or memory model; code and data assumed in TCM.
@@ -163,9 +168,96 @@ def run(path, objdump, flags, periods=400):
     return total, n, lo, hi, {f: c / periods for f, c in funcs.most_common(12)}
 
 
+def cost(counts, periods, funcs):
+    n = {k: v / periods for k, v in counts.items()}
+    total = sum(v for k, v in n.items() if k != "branch_taken")
+    lo = hi = 0.0
+    for k, v in n.items():
+        c_lo, c_hi = COST.get(k, COST["other"])
+        lo += v * c_lo
+        hi += v * c_hi
+    return total, n, lo, hi, {f: c / periods for f, c in funcs.most_common(12)}
+
+
+GLUE_MODES = {"open loop (stage B)": 1, "angle loop on a sensor": 2}
+
+
+def run_glue(path, objdump, mode, periods=400):
+    """Instructions per stepglue_control() call, three motors."""
+    ins = disassemble(path, objdump)
+    m = Machine(path)
+    counts = collections.Counter()
+    funcs = collections.Counter()
+    last = [None]
+    counting = [False]
+
+    def hook(uc, addr, size, _):
+        if not counting[0]:
+            return
+        mn, fn = ins.get(addr, ("?", "?"))
+        counts[kind(mn)] += 1
+        funcs[fn] += 1
+        prev = last[0]
+        if prev is not None and addr != prev[0] + prev[1]:
+            counts["branch_taken"] += 1
+        last[0] = (addr, size)
+
+    m.uc.hook_add(UC_HOOK_CODE, hook)
+    base = m.sym["sg_m7_in"]
+    m.call("sg_m7_setup", mode)
+    if m.uc.reg_read(A.UC_ARM_REG_R0):
+        raise SystemExit("sg_m7_setup failed")
+    clock = struct.unpack("<I", m.uc.mem_read(base, 4))[0]
+    per = 600 * PERIOD_US
+    # 2 rev/s on every motor: 6400 steps/s at 16 microsteps, 1 A
+    step_ticks = 600_000_000 // 6400
+    next_step = clock + 1000
+    for k in range(periods):
+        clock += per
+        while next_step <= clock:
+            m.uc.mem_write(base, struct.pack("<I", next_step & 0xFFFFFFFF))
+            for ch in range(3):
+                m.call("sg_m7_step", ch)
+            next_step += step_ticks
+        th = 2 * 2 * math.pi * k * PERIOD_US * 1e-6
+        the = 50 * th
+        ia, ib = -math.sin(the), math.cos(the)
+        m.uc.mem_write(base, struct.pack("<I", clock & 0xFFFFFFFF))
+        m.uc.mem_write(base + 4, struct.pack("<3f", ia, ia, ia))
+        m.uc.mem_write(base + 16, struct.pack("<3f", ib, ib, ib))
+        rotor = th % (2 * math.pi)
+        m.uc.mem_write(base + 28, struct.pack("<3f", rotor, rotor, rotor))
+        counting[0] = True
+        last[0] = None
+        m.call("sg_m7_period", clock & 0xFFFFFFFF)
+        counting[0] = False
+    on = m.uc.mem_read(base + 4 + 36 + 48, 3)
+    if list(on) != [1, 1, 1]:
+        raise SystemExit("stepglue.elf: motors not energized (%s)" % list(on))
+    return cost(counts, periods, funcs)
+
+
 def main():
     path = sys.argv[1]
     objdump = sys.argv[2] if len(sys.argv) > 2 else "arm-none-eabi-objdump"
+    with open(path, "rb") as f:
+        symtab = ELFFile(f).get_section_by_name(".symtab")
+        glue = any(s.name == "sg_m7_setup" for s in symtab.iter_symbols())
+    if glue:
+        print("Cortex-M7 step glue cost, emulated (instructions per"
+              " stepglue_control(), three motors; cycles: a coarse estimate)")
+        for name, mode in GLUE_MODES.items():
+            total, n, lo, hi, funcs = run_glue(path, objdump, mode)
+            share = [c / 600 / PERIOD_US * 100 for c in (lo, hi)]
+            print(f"  {name}: {total:.0f} instructions"
+                  f" ({total / 3:.0f} per motor;"
+                  f" fdiv {n.get('fdiv', 0):.0f}),"
+                  f" est. {lo:.0f}-{hi:.0f} cycles,"
+                  f" {lo / 600:.1f}-{hi / 600:.1f} us at 600 MHz,"
+                  f" {share[0]:.0f}-{share[1]:.0f} % of the period")
+            print("    by function: "
+                  + ", ".join(f"{f} {c:.0f}" for f, c in funcs.items()))
+        return
     print("Cortex-M7 loop cost, emulated (instructions executed per motor"
           " and period; cycles: a coarse estimate, no hardware)")
     for name, flags in FLAGS.items():
