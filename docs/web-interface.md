@@ -125,7 +125,7 @@ Kiln's switch. Both use the same Mainsail copy in
   entries follow the served one, `GET` says `mismatch`, and choosing the
   stored one again re-applies it.
 - The image's copies are trimmed at build time
-  (`buildroot/board/ad5x/web-trim.py`): text files in `assets/` only
+  (`buildroot/board/common/web-trim.py`): text files in `assets/` only
   gzipped (nginx: `gzip_static always; gunzip on;`, so a browser without
   gzip gets them unpacked), the other text files plain with a `.gz`
   beside them, and `.woff` fonts that have a `.woff2` dropped (and out of

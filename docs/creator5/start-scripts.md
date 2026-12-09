@@ -13,7 +13,7 @@ Creator 5.
 `VERSION_CODENAME` once, when a script sources it: `AD5X` or none gives `KILN_PRINTER=ad5x`,
 `Creator5` (and the `Creator5Pro` that `S05kiln-model` binds on a 5 Pro) gives `creator5` (as
 Moonraker's `kiln_os`, `read_codename` and `is_ad5x`). The build writes the codename
-(`board/ad5x/post-build.sh`, from `BR2_KILN_PRINTER`). The helper uses shell builtins only.
+(`board/common/post-build.sh`, from the printer description, docs/printers.md). The helper uses shell builtins only.
 `KILN_CODENAME` keeps the codename itself and `kiln_creator5` is true on the Creator 5 and the
 5 Pro: the Creator 5's own scripts (`kiln-model`, `kiln-mainboard-reset`,
 `S59kiln-mainboard-reset`) read the printer through the same helper as the AD5X's, not with a

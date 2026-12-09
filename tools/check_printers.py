@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Every printer Kiln OS builds for has its pieces, and its description
+agrees with the code that reads it (docs/printers.md).
+
+The printers are the BR2_KILN_PRINTER choices in buildroot/Config.in.
+For each one it checks:
+  - the description chain (buildroot/board/<printer>/printer.conf up to
+    board/common/printer.conf; board/common/printer-desc.sh merges it):
+    only keys the root declares, capabilities yes or no, KILN_PRINTER
+    the folder's name, a codename of its own; its variants' files;
+  - its folders and files (docs/printers.md, "The per-printer folders"):
+    the defconfig (BR2_KILN_PRINTER_<PRINTER>, hostname, patch folders,
+    post-build scripts: board/common's then its own), the fragment for a
+    generated defconfig, board/<printer>/post-build.sh and post-image.sh,
+    buildroot/patches/<printer>/, klipper/<printer>/, docs/<printer>/;
+  - its 6.6 device tree's first compatible string (kernel-ingenic66, read
+    only);
+  - lib/printer.sh maps each of its codenames (and its variants') to it;
+  - kiln-model knows exactly the codenames of the printer that has
+    MODEL_DETECTION and its variants;
+  - device.toml (kiln-port-kit's profile), where there is one: the id and
+    the device tree compatible;
+  - Moonraker's kiln_os: the AD5X's codename; the feature names every
+    printer offers; each capability-tied feature exists.
+
+usage: python3 tools/check_printers.py [--list]
+  --list  print the printers' ids, one per line, and nothing else
+"""
+import ast
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BOARD = os.path.join(ROOT, "buildroot", "board")
+DESC_SH = os.path.join(BOARD, "common", "printer-desc.sh")
+# The defconfig the others are generated from (tools/make_defconfig.py)
+BASE_PRINTER = "ad5x"
+
+fails = 0
+
+
+def check(name, cond, detail=""):
+    global fails
+    print("%s %s" % ("ok  " if cond else "FAIL", name))
+    if not cond and detail:
+        print("     " + str(detail).replace("\n", "\n     "))
+    fails += not cond
+
+
+def printers():
+    with open(os.path.join(ROOT, "buildroot", "Config.in")) as f:
+        text = f.read()
+    return re.findall(r'default "([a-z0-9_-]+)" if BR2_KILN_PRINTER_', text)
+
+
+def sh(script, *args):
+    p = subprocess.run(["sh", "-c", script, "sh"] + list(args),
+                       capture_output=True, text=True, check=False)
+    return p.returncode, p.stdout, p.stderr
+
+
+def merged(name):
+    """The merged description of NAME (a printer or PRINTER/VARIANT)"""
+    rc, out, err = sh('. "$1"; kiln_desc_merge "$2" "$3"', DESC_SH, BOARD, name)
+    if rc != 0:
+        return None, err
+    d = {}
+    for line in out.splitlines():
+        k, _, v = line.partition("=")
+        d[k] = v.strip("'")
+    return d, ""
+
+
+def chain(name):
+    rc, out, err = sh('. "$1"; kiln_desc_chain "$2" "$3"', DESC_SH, BOARD, name)
+    return out.split() if rc == 0 else None
+
+
+def keys_of(path):
+    with open(path) as f:
+        return re.findall(r'^(KILN_[A-Z0-9_]+)=', f.read(), re.M)
+
+
+def plain_assignments(path):
+    """Only comments, blank lines and KEY=value (no commands, no $)"""
+    bad = []
+    with open(path) as f:
+        for n, line in enumerate(f, 1):
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            if not re.match(r'^KILN_[A-Z0-9_]+=("[^"$`\\]*"|\'[^\']*\'|[^\s"\'$`\\;&|]*)$', s):
+                bad.append("%d: %s" % (n, s))
+    return bad
+
+
+def defconfig(printer):
+    cfg = {}
+    p = os.path.join(ROOT, "buildroot", "configs", printer + "_defconfig")
+    if not os.path.exists(p):
+        return None
+    with open(p) as f:
+        for line in f:
+            m = re.match(r'^(BR2_\w+)=(.*)$', line.strip())
+            if m:
+                cfg[m.group(1)] = m.group(2).strip('"')
+    return cfg
+
+
+def dt_compatible(printer):
+    p = os.path.join(ROOT, "kernel-ingenic66", printer + ".dts")
+    if not os.path.exists(p):
+        return None
+    with open(p) as f:
+        text = f.read()
+    # the root node's compatible: the first one after "/ {"
+    m = re.search(r'^/\s*\{(.*?)^\s*compatible\s*=\s*"([^"]+)"', text, re.M | re.S)
+    return m.group(2) if m else None
+
+
+def printer_sh_family(codename):
+    with tempfile.NamedTemporaryFile("w", suffix=".os-release", delete=False) as f:
+        f.write('NAME=Buildroot\nVERSION_CODENAME="%s"\n' % codename)
+        osr = f.name
+    try:
+        rc, out, _ = sh('KILN_OS_RELEASE="$2"; . "$1"; kiln_printer',
+                        os.path.join(ROOT, "buildroot/package/ad5x-system/lib/printer.sh"), osr)
+        return out.strip()
+    finally:
+        os.unlink(osr)
+
+
+def kiln_os_consts():
+    with open(os.path.join(ROOT, "moonraker", "components", "kiln_os.py")) as f:
+        tree = ast.parse(f.read())
+    out = {}
+    for n in tree.body:
+        if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name):
+            try:
+                out[n.targets[0].id] = ast.literal_eval(n.value)
+            except ValueError:
+                pass
+    return out
+
+
+def main():
+    ids = printers()
+    if "--list" in sys.argv:
+        print("\n".join(ids))
+        return 0
+    check("buildroot/Config.in declares printers", len(ids) >= 2, ids)
+    root = os.path.join(BOARD, "common", "printer.conf")
+    vocab = keys_of(root)
+    check("board/common/printer.conf: plain assignments", not plain_assignments(root),
+          plain_assignments(root))
+    codenames = {}
+    descs = {}
+    for p in ids:
+        d, err = merged(p)
+        check("%s: the description chain merges" % p, d is not None, err)
+        if d is None:
+            continue
+        descs[p] = d
+        files = chain(p)
+        for f in files:
+            rel = os.path.relpath(f, ROOT)
+            bad = plain_assignments(f)
+            check("%s: %s: plain assignments" % (p, rel), not bad, bad)
+            extra = [k for k in keys_of(f) if k not in vocab]
+            check("%s: %s: only keys board/common/printer.conf declares" % (p, rel),
+                  not extra, extra)
+        check("%s: the chain starts at board/common" % p,
+              files[0] == root, files)
+        check("%s: KILN_PRINTER is the folder's name" % p, d["KILN_PRINTER"] == p,
+              d["KILN_PRINTER"])
+        for k, v in d.items():
+            if k.startswith("KILN_HAS_"):
+                check("%s: %s is yes or no" % (p, k), v in ("yes", "no"), v)
+        check("%s: a codename and a name" % p, d["KILN_CODENAME"] and d["KILN_NAME"])
+        codenames.setdefault(d["KILN_CODENAME"], []).append(p)
+        vdir = os.path.join(BOARD, p, "variants")
+        have = sorted(f[:-5] for f in os.listdir(vdir) if f.endswith(".conf")) \
+            if os.path.isdir(vdir) else []
+        check("%s: KILN_VARIANTS lists the files in variants/" % p,
+              sorted(d["KILN_VARIANTS"].split()) == have, (d["KILN_VARIANTS"], have))
+        for v in have:
+            vd, err = merged(p + "/" + v)
+            vf = os.path.join(vdir, v + ".conf")
+            check("%s/%s: merges, with %s as its parent" % (p, v, p),
+                  vd is not None and chain(p + "/" + v)[-2] == os.path.join(BOARD, p, "printer.conf"),
+                  err)
+            if vd is None:
+                continue
+            extra = [k for k in keys_of(vf) if k not in vocab]
+            check("%s/%s: only declared keys, plain assignments" % (p, v),
+                  not extra and not plain_assignments(vf), extra + plain_assignments(vf))
+            check("%s/%s: the printer's id" % (p, v), vd["KILN_PRINTER"] == p)
+            codenames.setdefault(vd["KILN_CODENAME"], []).append(p + "/" + v)
+            descs[p + "/" + v] = vd
+
+        # folders and files
+        cfg = defconfig(p)
+        check("%s: buildroot/configs/%s_defconfig" % (p, p), cfg is not None)
+        if cfg is not None:
+            check("%s: the defconfig picks it" % p,
+                  cfg.get("BR2_KILN_PRINTER_" + p.upper()) == "y")
+            check("%s: hostname %s" % (p, p), cfg.get("BR2_TARGET_GENERIC_HOSTNAME") == p)
+            ext = "$(BR2_EXTERNAL_AD5X_PATH)"
+            check("%s: patch folders shared, then %s" % (p, p),
+                  cfg.get("BR2_GLOBAL_PATCH_DIR", "").split() ==
+                  ["%s/patches/shared" % ext, "%s/patches/%s" % (ext, p)])
+            check("%s: post-build scripts board/common's, then board/%s's" % (p, p),
+                  cfg.get("BR2_ROOTFS_POST_BUILD_SCRIPT", "").split() ==
+                  ["%s/board/common/post-build.sh" % ext,
+                   "%s/board/%s/post-build.sh" % (ext, p)],
+                  cfg.get("BR2_ROOTFS_POST_BUILD_SCRIPT"))
+            check("%s: its own post-image script" % p,
+                  cfg.get("BR2_ROOTFS_POST_IMAGE_SCRIPT") ==
+                  "%s/board/%s/post-image.sh" % (ext, p))
+        if p != BASE_PRINTER:
+            check("%s: board/%s/defconfig.fragment" % (p, p),
+                  os.path.exists(os.path.join(BOARD, p, "defconfig.fragment")))
+        for rel in ("buildroot/board/%s/post-build.sh" % p,
+                    "buildroot/board/%s/post-image.sh" % p,
+                    "buildroot/patches/%s" % p,
+                    "docs/%s" % p):
+            check("%s: %s" % (p, rel), os.path.exists(os.path.join(ROOT, rel)))
+        dtc = dt_compatible(p)
+        check("%s: kernel-ingenic66/%s.dts compatible %s" % (p, p, d["KILN_DT_COMPATIBLE"]),
+              dtc == d["KILN_DT_COMPATIBLE"], dtc)
+        toml = os.path.join(BOARD, p, "device.toml")
+        if os.path.exists(toml):
+            try:
+                import tomllib
+            except ImportError:
+                print("skip %s: device.toml (no tomllib)" % p)
+            else:
+                with open(toml, "rb") as f:
+                    t = tomllib.load(f)
+                check("%s: device.toml id and dt_compatible" % p,
+                      t["device"]["id"] == p and
+                      t["device"]["dt_compatible"][0] == d["KILN_DT_COMPATIBLE"],
+                      t["device"])
+
+    for c, who in sorted(codenames.items()):
+        check("codename %s: one printer or variant" % c, len(who) == 1, who)
+    for name, d in sorted(descs.items()):
+        fam = printer_sh_family(d["KILN_CODENAME"])
+        check("lib/printer.sh: codename %s is %s" % (d["KILN_CODENAME"], d["KILN_PRINTER"]),
+              fam == d["KILN_PRINTER"], fam)
+    check("lib/printer.sh: no codename is ad5x (images before the codename)",
+          printer_sh_family("") == "ad5x")
+
+    # kiln-model: the codenames of the printer with MODEL_DETECTION
+    km = os.path.join(BOARD, "creator5", "kiln-model", "kiln-model")
+    with open(km) as f:
+        m = re.search(r'model_name\(\) \{\s*case "\$1" in\s*([^)]*)\)', f.read())
+    known = sorted(x.strip() for x in m.group(1).split("|")) if m else None
+    want = sorted(d["KILN_CODENAME"] for n, d in descs.items()
+                  if d["KILN_HAS_MODEL_DETECTION"] == "yes")
+    check("kiln-model: the model names are the description's codenames",
+          known == want, (known, want))
+
+    k = kiln_os_consts()
+    check("kiln_os: AD5X_CODENAME is the AD5X's",
+          k.get("AD5X_CODENAME") == descs.get("ad5x", {}).get("KILN_CODENAME"))
+    every = set(descs[ids[0]]["KILN_FEATURES_ALL"].split())
+    check("kiln_os: every printer's features are in FEATURES",
+          every <= set(k.get("FEATURES", ())), every - set(k.get("FEATURES", ())))
+    caps = k.get("FEATURE_CAPABILITIES")
+    if caps is not None:
+        check("kiln_os: FEATURE_CAPABILITIES names declared capabilities",
+              all("KILN_HAS_" + c in vocab for c in caps.values()), caps)
+        check("kiln_os: no feature is both everyone's and a capability's",
+              not every & set(caps))
+    print("%d failed" % fails if fails else "all passed")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

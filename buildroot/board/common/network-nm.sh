@@ -1,5 +1,5 @@
 # NetworkManager in the main image's target tree (docs/network.md), sourced
-# by board/ad5x/post-build.sh:
+# by board/common/post-build.sh:
 #   nm_target TARGET
 # The recovery image has no NetworkManager (it keeps wpa_supplicant and
 # udhcpc).

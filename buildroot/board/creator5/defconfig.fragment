@@ -25,9 +25,8 @@ BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared $(BR2_EXTERNAL_AD
 
 BR2_TARGET_GENERIC_HOSTNAME="creator5"
 
-# The AD5X's post-build, then the Creator 5's (its device profile into
-# the image)
-BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/creator5/post-build.sh"
+# board/common's post-build, then the Creator 5's (docs/printers.md)
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/creator5/post-build.sh"
 
 # The root images only: no USB test stick, stock kernel or update files
 # until an image can be installed on a Creator 5

@@ -166,7 +166,7 @@ From the stock kernel image and root filesystem (3.1.0 updater):
 - NetworkManager 1.52 with `nmcli`, D-Bus, GLib (`-Os`, `external.mk`) and
   wpa_supplicant's D-Bus interface, main image only; no ModemManager, PPP,
   OVS, nmtui, polkit or TLS library, unused parts dropped in
-  `board/ad5x/network-nm.sh` (about 4.7 MB in the slot). The recovery image
+  `board/common/network-nm.sh` (about 4.7 MB in the slot). The recovery image
   has none of it.
 - `S41ad5x-eth`: Ethernet with stock's MAC (`usershare` `/MAC`), then DHCP
   or a static address from `/data/ad5x/network.conf` (`MODE=dhcp|static`,

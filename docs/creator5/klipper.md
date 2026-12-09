@@ -435,7 +435,7 @@ commented out in `creator5.cfg` (the module is installed, unused).
 
 The AD5X is unaffected: the waker and its start script are installed only by
 `board/creator5/post-build.sh`, which only `creator5_defconfig` runs (`ad5x_defconfig` names
-`board/ad5x/post-build.sh` alone), and `klipper.mk` installs `klipper/creator5/extras/` on the
+`board/common/post-build.sh` and `board/ad5x/post-build.sh`), and `klipper.mk` installs `klipper/creator5/extras/` on the
 Creator 5's image only.
 
 Tests: `tools/test_kiln_boards_wake.py` (fake boards on ptys; with a `klippy/` as the argument

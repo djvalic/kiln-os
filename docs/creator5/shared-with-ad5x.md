@@ -18,8 +18,8 @@ Three words are used throughout:
 |---|---|---|
 | Buildroot defconfig | Per printer (generated) | `buildroot/configs/ad5x_defconfig`; `creator5_defconfig` = AD5X's + `buildroot/board/creator5/defconfig.fragment` (`tools/make_defconfig.py`) |
 | Printer choice | Per printer | `BR2_KILN_PRINTER` (`buildroot/Config.in`) |
-| Root overlay, users | Shared (the AD5X's) | `buildroot/board/ad5x/rootfs-overlay`, `users.table` |
-| Post-build | Shared + Creator 5 extra | `board/ad5x/post-build.sh` on both, then `board/creator5/post-build.sh` |
+| Root overlay, users | Shared | `buildroot/board/common/rootfs-overlay`, `users.table` |
+| Post-build | Shared + per printer | `board/common/post-build.sh` on both, then `board/<printer>/post-build.sh` |
 | Post-image | Separate | `board/ad5x/post-image.sh`, `board/creator5/post-image.sh` |
 | External packages | Shared | `buildroot/package/*`; three `.mk` files switch on `BR2_KILN_PRINTER` |
 | Buildroot package patches | Per printer (folders) | `buildroot/patches/{shared,ad5x,creator5}/<pkg>` |
@@ -51,7 +51,7 @@ the two defconfigs shows only the fragment:
 | `BR2_KILN_PRINTER_*` | `AD5X=y` | `CREATOR5=y` |
 | `BR2_GLOBAL_PATCH_DIR` | `patches/shared patches/ad5x` | `patches/shared patches/creator5` |
 | `BR2_TARGET_GENERIC_HOSTNAME` | `ad5x` | `creator5` |
-| `BR2_ROOTFS_POST_BUILD_SCRIPT` | `board/ad5x/post-build.sh` | `board/ad5x/post-build.sh board/creator5/post-build.sh` |
+| `BR2_ROOTFS_POST_BUILD_SCRIPT` | `board/common/post-build.sh board/ad5x/post-build.sh` | `board/common/post-build.sh board/creator5/post-build.sh` |
 | `BR2_ROOTFS_POST_IMAGE_SCRIPT` | `board/ad5x/post-image.sh` | `board/creator5/post-image.sh` |
 | `BR2_TARGET_ROOTFS_EXT2_LABEL` | `AD5XROOT` | `CREATOR5ROOT` |
 | `BR2_PACKAGE_AD5X_KERNEL_MAINLINE` | on | off |
@@ -70,14 +70,15 @@ A choice in `buildroot/Config.in` (`ad5x` or `creator5`). Its users:
 | `buildroot/package/ad5x-kernel66/ad5x-kernel66.mk` | `BOARD=` for `kernel-ingenic66/build.sh` |
 | `buildroot/package/helixscreen/helixscreen.mk` | `-DHELIX_KILN_<PRINTER>`; printer and filament-unit pictures installed |
 | `buildroot/package/klipper/klipper.mk` | a post-install step that installs `klipper/<printer>/extras/*.py` (Creator 5 only; the AD5X gets no extra step) |
-| `buildroot/board/ad5x/post-build.sh` | os-release `VERSION_CODENAME` (`AD5X` or `Creator5`) |
+| `buildroot/board/common/post-build.sh` | reads the printer description (`board/<printer>/printer.conf`, [../printers.md](../printers.md)): os-release `VERSION_CODENAME` (`AD5X` or `Creator5`) |
 
 No other package reads it. `kiln-host`, `kiln-agent`, `kiln-metadata`, Moonraker, Fluidd,
 Mainsail and `ad5x-system` build the same for both.
 
 ### Board scripts
 
-- `board/ad5x/post-build.sh`: runs in both builds. Its only printer switch is the codename.
+- `board/common/post-build.sh`: runs first in both builds. It names no printer: the codename comes from the printer description.
+- `board/ad5x/post-build.sh`: AD5X only, after it: vendor files (`bundle-stock.sh`), HelixScreen's first settings, the recovery OS image.
 - `board/creator5/post-build.sh`: Creator 5 only, after the AD5X's. It installs the device
   profile (`device.toml`), HelixScreen's first settings over the AD5X's, `kiln-model`,
   `kiln-mainboard-reset`, `kiln-boards-wake` with their start scripts, the draft Klipper config
@@ -220,7 +221,7 @@ An unknown codename gets the shared steps only.
 
 | Piece | What it does | Status |
 |---|---|---|
-| os-release `VERSION_CODENAME` | Written by `board/ad5x/post-build.sh`: `AD5X` or `Creator5`. None counts as the AD5X | Shared mechanism |
+| os-release `VERSION_CODENAME` | Written by `board/common/post-build.sh` from the description's `KILN_CODENAME`: `AD5X` or `Creator5`. None counts as the AD5X | Shared mechanism |
 | `lib/printer.sh` | The one printer check for shell scripts on both printers: `KILN_PRINTER` (`ad5x`, `creator5` for `Creator5` and `Creator5Pro`, or the codename), `KILN_CODENAME`, `kiln_printer`, `kiln_ad5x`, `kiln_creator5`, `ad5x_only`. Reads the first `VERSION_CODENAME` line, as `kiln_os.read_codename`. Used by the AD5X-only start scripts, `S05ad5x-data`, `kiln-model`, `kiln-mainboard-reset` and `S59kiln-mainboard-reset` | Shared |
 | `kiln-model` + `S05kiln-model` | Creator 5 only. Takes the image's codename from `lib/printer.sh`; finds the Creator 5 or 5 Pro and its extras; writes `/run/kiln/model.json`; on a Pro binds `/run/kiln/os-release` (codename `Creator5Pro`, plus `KILN_IMAGE_CODENAME`) over `/usr/lib/os-release` | Separate (uses the shared helper) |
 | `moonraker/components/kiln_os.py` | `read_codename`, `is_ad5x` (codename empty or `AD5X`), `AD5X_ONLY_FEATURES` removed from `/machine/kiln_os/info` elsewhere and answered 409 there; `model` field from `model.json`, never on the AD5X | Shared |

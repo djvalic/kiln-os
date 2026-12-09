@@ -799,7 +799,7 @@ touched.
 - **Updated printers keep it on**: a `settings.json` without the key
   reads 1, so a printer that had HelixScreen before sees every row.
 - **New installs start with it off**: the seed
-  `buildroot/board/ad5x/rootfs-overlay/usr/share/ad5x/helixscreen-settings.json`
+  `buildroot/board/ad5x/helixscreen-settings.json`
   (copied by `S70helixscreen` only when there is no `settings.json`) has
   `"advanced_settings": false`.
 - **Factory reset turns it off**: `Config::reset_to_defaults()` builds the

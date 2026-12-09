@@ -20,14 +20,14 @@ TARGET=$1
 
 # Root's password in the image: the default "root" instead of an empty one
 # (lib/rootpw.sh, docs/install.md "SSH login and the root password")
-. "$BR2_EXTERNAL_AD5X_PATH/board/ad5x/root-default.sh"
+. "$BR2_EXTERNAL_AD5X_PATH/board/common/root-default.sh"
 root_default_shadow "$TARGET"
 EXT=$BR2_EXTERNAL_AD5X_PATH
 
 . "$EXT/board/ad5x/bundle-stock.sh"
 bundle_stock "$TARGET"
 
-MAIN=$EXT/board/ad5x/rootfs-overlay
+MAIN=$EXT/board/common/rootfs-overlay
 install -D -m 0755 "$MAIN/etc/init.d/rcS" "$TARGET/etc/init.d/rcS"
 install -D -m 0755 "$MAIN/etc/init.d/S10udevd" "$TARGET/etc/init.d/S10udevd"
 install -D -m 0644 "$MAIN/etc/udev/rules.d/80-net-name-slot.rules" \
