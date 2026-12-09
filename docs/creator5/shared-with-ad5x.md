@@ -297,7 +297,7 @@ The config and modules are **per printer**, with a shared set of modules. Detail
 | Output | `firmware/builds/<version>/` | `firmware/builds/creator5/<version>/` |
 | Image checks | | as stock's boot stage expects: start 0x08010000, stack 0x20020000 (heater board, toolhead); 0x08004000, 0x20004000 (level board); no gaps |
 | Not covered | | main board (GD32H7: `docs/creator5/mainboard-firmware.md`) |
-| Flashing | `ad5x-mcu`, `tools/flash_n32.py`, `S60ad5x-eboard` | none yet: built, not flashed |
+| Flashing | `ad5x-mcu`, `tools/flash_n32.py`, `S60ad5x-eboard` | small boards `kiln-boards-flash`; main board `kiln-flash-gd32` (not yet run on the board) |
 | Prebuilt firmware, dictionaries | `klipper/mcu-firmware/`, `klipper/mcu-dicts/` | none |
 
 The level board's chip support (`0008`, `0009`) stays in `creator5/`; `board-firmware.md` §6.5
@@ -360,6 +360,7 @@ that runs the old and new code on the same inputs and compares calls, output and
 | Klipper module install | `klipper.mk`'s per-printer step for `klipper/<printer>/extras` | `c5-klipper-image` | `test_klipper_mk.py` |
 | First-boot files | `S05ad5x-data` copies the printer's defaults folder and runs `ad5x-config-templates` on both; the Creator 5's folder now also has `unit.cfg` | `c5-klipper-image` | `test_data_setup.py` |
 | Arm toolchain lookup | `tools/arm_toolchain.sh`, sourced by `tools/build_mcu.sh` and `tools/test_creator5_simplefoc.sh` | `c5-foc2` | |
+| Main board ROM boot loader entry | `tools/mainboard_isp.py` (`/usr/lib/ad5x/mainboard_isp.py`, both images): the sysfs GPIO writes, BOOT0 high and the NRST pulse, BOOT0 low, the raw serial port (8N1 or 8E1, optional flock), the main board's lock. Moved out of `tools/flash_n32.py`; the Creator 5's `kiln-flash-gd32` (`tools/flash_gd32.py`) uses it. The protocols stay apart (Nations ISP with an on-chip CRC check; GigaDevice's USART boot loader with a read-back) | `c5-flash-gd32` | `test_flash_n32.py` (against `flash_n32.py` from 144f012: pin writes, sleeps, serial bytes, output, exit status) |
 
 ### Looked at and left
 
@@ -375,7 +376,7 @@ that runs the old and new code on the same inputs and compares calls, output and
 
 | Candidate | AD5X side | Creator 5 side |
 |---|---|---|
-| GPIO reset helpers (BOOT0/NRST, GPIO 49/50) | `tools/flash_n32.py` (`gpio_export`, the BOOT0/NRST sequence), `ad5x-mcu` | `kiln-mainboard-reset` (glitch-free claim, lock, rate limit) |
+| GPIO reset helpers (BOOT0/NRST, GPIO 49/50) | `ad5x-mcu` (the flashers' part is shared, above) | `kiln-mainboard-reset` (glitch-free claim, lock, rate limit) |
 | Model detection | none (one model) | `kiln-model`, HelixScreen patch `0122` |
 | Tool changes | IFS (`ifs.py`, `kiln_lanes.py`, HelixScreen AMS) | `creator5_toolchange`, `toolchanger.cfg`, HelixScreen patch `0124` |
 | X2600 kernel base config | `ad5x.config` | used as the base for `creator5.config` |

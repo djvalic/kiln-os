@@ -37,9 +37,12 @@ test_creator5_simplefoc.sh  creator5
 
 # Shared tools with both printers' behavior checked
 test_flash_iap.py           all
+# ad5x-flash-n32 against its frozen copy (shared mainboard_isp.py)
+test_flash_n32.py           all
 test_install_lib.py         all
 test_kernel66_dts.sh        all
 # The Creator 5's installer, main board firmware and step glue
 test_c5_install.py          creator5
 test_check_c5_mainboard_image.py creator5
+test_flash_gd32.py          creator5
 test_creator5_stepglue.sh   creator5
