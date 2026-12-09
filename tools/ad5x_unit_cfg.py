@@ -2,14 +2,32 @@
 """Write unit.cfg (per-printer calibration) from the stock settings file.
 
 usage: ad5x_unit_cfg.py [SETTINGS_JSON] [-o unit.cfg]
+       ad5x_unit_cfg.py --printer creator5 [STOCK_DIR] [-o unit.cfg]
+       ad5x_unit_cfg.py --printer creator5 --save-config [STOCK_DIR]
 
-The stock app keeps each printer's calibration in
+The AD5X (the default): the stock app keeps each printer's calibration in
 /usr/prog/config/Adventurer5M.json. With no file (or a missing one) the
-stock defaults are written. Runs on the laptop and on the printer
-(installed as /usr/bin/ad5x-unit-cfg; S05ad5x-data runs it at first boot).
+stock defaults are written.
+
+The Creator 5 (docs/creator5/start-scripts.md): stock keeps it on userdata
+(STOCK_DIR: /data on an installed printer), in its Klipper printer.cfg's
+SAVE_CONFIG block and in firmwareRes/config/*.json. unit.cfg gets the
+numbers under Kiln's names: the tools' measured positions and Z offsets as
+variables, the hotends' PID values over creator5.cfg's. --save-config
+prints a SAVE_CONFIG block for Kiln's printer.cfg instead (the input
+shaper, and the bed mesh as the "default" profile), or nothing. Only
+numbers (and the shaper and mesh types, from Klipper's lists) move, each
+checked; stock's files are only read, never copied. Without STOCK_DIR: the
+image's default (zeros, no PID).
+
+Runs on the laptop and on the printer (installed as /usr/bin/ad5x-unit-cfg;
+S05ad5x-data runs it at first boot).
 """
 import argparse
+import configparser
 import json
+import math
+import os
 import sys
 
 # (variable, settings section, key, meaning)
@@ -39,35 +57,302 @@ def read_settings(path):
         return {}, "stock defaults (%s unreadable)" % path
 
 
-def render(settings, source):
+def render_unit(title, source, macro, rows, extra=""):
+    """unit.cfg's form, every printer's: a header, a macro of variables
+    (each after a comment: where it is from, what it is) that prints them,
+    then EXTRA (the printer's own sections). ROWS: (variable, comment,
+    value)."""
     out = [
-        "# Per-printer calibration, from the stock settings file.",
+        "# Per-printer calibration, from %s." % title,
         "# Source: %s" % source,
         "# Written by ad5x-unit-cfg; edit by hand if needed (it is only",
         "# generated when this file doesn't exist).",
-        "[gcode_macro _AD5X_UNIT]",
+        "[gcode_macro %s]" % macro,
         "description: Per-printer calibration values (read by other macros)",
     ]
+    for var, comment, value in rows:
+        out.append("# %s" % comment)
+        out.append("variable_%s: %s" % (var, round(value, 4)))
+    out += ["gcode:", "  RESPOND MSG=\"unit: %s\"" % ", ".join(
+        "%s={%s}" % (v, v)
+        for v, _, _ in rows), ""]
+    return "\n".join(out) + extra
+
+
+def render(settings, source):
+    """The AD5X's unit.cfg"""
+    rows = []
     for var, section, key, meaning in FIELDS:
         value = settings.get(section, {}).get(key, 0.0)
         try:
             value = float(value)
         except (TypeError, ValueError):
             value = 0.0
-        out.append("# %s.%s: %s" % (section, key, meaning))
-        out.append("variable_%s: %s" % (var, round(value, 4)))
-    out += ["gcode:", "  RESPOND MSG=\"unit: %s\"" % ", ".join(
-        "%s={%s}" % (v, v)
-        for v, _, _, _ in FIELDS), ""]
-    return "\n".join(out)
+        rows.append((var, "%s.%s: %s" % (section, key, meaning), value))
+    return render_unit("the stock settings file", source, "_AD5X_UNIT", rows)
+
+
+# --- the Creator 5 ----------------------------------------------------------
+
+C5_MACRO = "_KILN_UNIT"
+C5_JSON_DIR = os.path.join("firmwareRes", "config")
+C5_PRINTER_CFG = os.path.join("config", "printer.cfg")
+HOTENDS = ("extruder", "extruder1", "extruder2", "extruder3")
+AXES = ("x", "y", "z")
+# Klipper's (klippy/extras/shaper_defs.py, bed_mesh.py)
+SHAPERS = ("zv", "mzv", "zvd", "ei", "2hump_ei", "3hump_ei")
+MESH_ALGOS = ("lagrange", "bicubic")
+SAVE_CONFIG_HEAD = (
+    "#*# <---------------------- SAVE_CONFIG ---------------------->\n"
+    "#*# DO NOT EDIT THIS BLOCK OR BELOW. The contents are auto-generated.\n"
+    "#*#\n")
+
+# (variable, stock file, key, meaning). Stock counts its tools 1-4 in
+# zoffset.json and 0-3 in extruder.json; Kiln's are T0-T3 (extruder,
+# extruder1-3).
+C5_FIELDS = (
+    [("z_offset", "general.json", "zAxisOffset",
+      "Z offset set on stock's screen")]
+    + [("z_offset_t%d" % t, "zoffset.json", "z_offset_t%d" % (t + 1),
+        "tool %d's Z offset set on stock's screen" % t) for t in range(4)]
+    + [("t%d_%s" % (t, a), "extruder.json", "t%d_offset_%s" % (t, a),
+        "tool %d's nozzle position from stock's tool calibration, %s"
+        % (t, a.upper())) for t in range(4) for a in AXES]
+    + [("station_%s" % a, "extruder.json", "%s_station_pos" % a,
+        "stock's tool calibration reference position, %s" % a.upper())
+       for a in AXES]
+    + [("probe_z_offset", "printer.cfg", "[probe] z_offset",
+        "probe Z offset from stock's SAVE_CONFIG")])
+
+
+def warn(msg):
+    print("ad5x_unit_cfg: %s" % msg, file=sys.stderr)
+
+
+def number(text, lo, hi):
+    """A finite number in [lo, hi], else None"""
+    if isinstance(text, bool):
+        return None
+    try:
+        v = float(text)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(v) or not lo <= v <= hi:
+        return None
+    return v
+
+
+def integer(text, lo, hi):
+    try:
+        v = int(str(text).strip())
+    except (TypeError, ValueError):
+        return None
+    return v if lo <= v <= hi else None
+
+
+def read_json_lead(path):
+    """Stock's JSON files: one object, then a /* comment */. {} when
+    missing or unreadable."""
+    try:
+        with open(path, errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return {}
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(text.lstrip())
+    except ValueError as e:
+        warn("%s: %s; left out" % (path, e))
+        return {}
+    return obj if isinstance(obj, dict) else {}
+
+
+def read_save_config(path):
+    """The SAVE_CONFIG block of a Klipper printer.cfg, as a ConfigParser
+    (empty when there is none)"""
+    cp = configparser.RawConfigParser(strict=False, interpolation=None)
+    try:
+        with open(path, errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return cp
+    block, inside = [], False
+    for line in lines:
+        if not inside:
+            inside = line.startswith("#*# <") and "SAVE_CONFIG" in line
+            continue
+        if not line.startswith("#*#"):
+            break
+        line = line[4:] if line.startswith("#*# ") else line[3:]
+        if block or line.startswith("["):   # past the header's lines
+            block.append(line)
+    try:
+        cp.read_string("\n".join(block))
+    except configparser.Error as e:
+        warn("%s: SAVE_CONFIG block: %s; left out" % (path, e))
+        return configparser.RawConfigParser(strict=False, interpolation=None)
+    return cp
+
+
+def stock_values(stock, sc):
+    """{variable: value} for the unit macro"""
+    files, vals = {}, {}
+    for var, fname, key, _ in C5_FIELDS:
+        if fname == "printer.cfg":
+            raw = sc.get("probe", "z_offset", fallback=None) \
+                if sc.has_section("probe") else None
+        else:
+            if fname not in files:
+                files[fname] = read_json_lead(
+                    os.path.join(stock, C5_JSON_DIR, fname))
+            raw = files[fname].get(key)
+        if raw is None:
+            continue
+        v = number(raw, -1000., 1000.)
+        if v is None:
+            warn("%s %s: %r is no number in range; left out"
+                 % (fname, key, raw))
+            continue
+        vals[var] = v
+    return vals
+
+
+def hotend_pids(sc):
+    """[(hotend, kp, ki, kd)] from stock's SAVE_CONFIG"""
+    out = []
+    for h in HOTENDS:
+        if not sc.has_section(h):
+            continue
+        if sc.get(h, "control", fallback="pid").strip() != "pid":
+            continue
+        pid = [number(sc.get(h, "pid_k" + k, fallback=None), 0., 10000.)
+               for k in "pid"]
+        if None in pid or pid[0] == 0.:
+            warn("[%s]: PID values not usable; left out" % h)
+            continue
+        out.append((h,) + tuple(pid))
+    return out
+
+
+def render_c5(stock):
+    """The Creator 5's unit.cfg"""
+    sc = configparser.RawConfigParser()
+    vals = {}
+    source = "image defaults (no stock files)"
+    if stock:
+        sc = read_save_config(os.path.join(stock, C5_PRINTER_CFG))
+        vals = stock_values(stock, sc)
+        source = "stock's files in %s" % stock
+    rows = [(var, "%s %s: %s" % (fname, key, meaning), vals.get(var, 0.0))
+            for var, fname, key, meaning in C5_FIELDS]
+    extra = ""
+    pids = hotend_pids(sc)
+    if pids:
+        extra = ("\n# The hotends' PID values from stock's SAVE_CONFIG, over"
+                 " creator5.cfg's.\n# Klipper's SAVE_CONFIG can't change"
+                 " them here (an included file):\n# after PID_CALIBRATE,"
+                 " put the new values in this file.\n")
+        extra += "\n".join(
+            "[%s]\npid_Kp: %s\npid_Ki: %s\npid_Kd: %s\n"
+            % (h, round(kp, 4), round(ki, 4), round(kd, 4))
+            for h, kp, ki, kd in pids)
+    return render_unit("stock's calibration files", source, C5_MACRO, rows,
+                       extra)
+
+
+def stock_mesh(sc):
+    """Stock's bed mesh profile ("default", else another of its names) as
+    [(option, text)], or None"""
+    names = sorted((s for s in sc.sections() if s.startswith("bed_mesh ")),
+                   key=lambda s: (s != "bed_mesh default", s))
+    for name in names:
+        def g(k, name=name):
+            return sc.get(name, k, fallback=None)
+        if integer(g("version"), 1, 1) is None:
+            warn("[%s]: version %r, not 1; left out" % (name, g("version")))
+            continue
+        xc, yc = integer(g("x_count"), 3, 100), integer(g("y_count"), 3, 100)
+        rows = [r for r in (g("points") or "").splitlines() if r.strip()]
+        pts = [[number(p, -10., 10.) for p in r.split(",")] for r in rows]
+        lims = [number(g(k), -50., 500.)
+                for k in ("min_x", "max_x", "min_y", "max_y")]
+        pps = [integer(g(k), 0, 10) for k in ("mesh_x_pps", "mesh_y_pps")]
+        algo = (g("algo") or "").strip()
+        tension = number(g("tension"), 0., 2.)
+        if (None in (xc, yc, tension) or None in lims or None in pps
+                or algo not in MESH_ALGOS or len(pts) != yc
+                or any(len(r) != xc or None in r for r in pts)
+                or lims[0] >= lims[1] or lims[2] >= lims[3]):
+            warn("[%s]: not a usable mesh; left out" % name)
+            continue
+        points = "\n" + "\n".join(
+            "\t  " + ", ".join("%.6f" % p for p in r) for r in pts)
+        return [("version", "1"), ("points", points),
+                ("x_count", str(xc)), ("y_count", str(yc)),
+                ("mesh_x_pps", str(pps[0])), ("mesh_y_pps", str(pps[1])),
+                ("algo", algo), ("tension", repr(tension)),
+                ("min_x", repr(lims[0])), ("max_x", repr(lims[1])),
+                ("min_y", repr(lims[2])), ("max_y", repr(lims[3]))]
+    return None
+
+
+def stock_shaper(sc):
+    """Stock's input shaper as [(option, text)], or None"""
+    if not sc.has_section("input_shaper"):
+        return None
+    out = []
+    for a in ("x", "y"):
+        t = (sc.get("input_shaper", "shaper_type_" + a, fallback="mzv")
+             .strip().lower())
+        f = number(sc.get("input_shaper", "shaper_freq_" + a, fallback=None),
+                   1., 300.)
+        if t not in SHAPERS or f is None:
+            warn("[input_shaper] %s: not usable; left out" % a.upper())
+            return None
+        out += [("shaper_type_" + a, t), ("shaper_freq_" + a, repr(f))]
+    return out
+
+
+def render_save_config(stock):
+    """A SAVE_CONFIG block for Kiln's printer.cfg, or "" with nothing to
+    carry over"""
+    if not stock:
+        return ""
+    sc = read_save_config(os.path.join(stock, C5_PRINTER_CFG))
+    sections = []
+    mesh = stock_mesh(sc)
+    if mesh:
+        sections.append(("bed_mesh default", mesh))
+    shaper = stock_shaper(sc)
+    if shaper:
+        sections.append(("input_shaper", shaper))
+    if not sections:
+        return ""
+    out = SAVE_CONFIG_HEAD
+    for name, opts in sections:
+        out += "#*# [%s]\n" % name
+        for k, v in opts:
+            for line in ("%s = %s" % (k, v)).split("\n"):
+                out += ("#*# " + line).rstrip() + "\n"
+        out += "#*#\n"
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("settings", nargs="?")
     ap.add_argument("-o", "--output", default="-")
+    ap.add_argument("--printer", default="ad5x", choices=("ad5x", "creator5"))
+    ap.add_argument("--save-config", action="store_true",
+                    help="the Creator 5's SAVE_CONFIG block instead")
     args = ap.parse_args()
-    text = render(*read_settings(args.settings))
+    if args.printer == "ad5x":
+        if args.save_config:
+            ap.error("--save-config is the Creator 5's")
+        text = render(*read_settings(args.settings))
+    elif args.save_config:
+        text = render_save_config(args.settings)
+    else:
+        text = render_c5(args.settings)
     if args.output == "-":
         sys.stdout.write(text)
     else:
