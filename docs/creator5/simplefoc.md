@@ -28,7 +28,10 @@ problems below (section 6); re-pin to the release that carries them.
 | `klipper/mcu-deps/simplefoc/simplefoc.pins` | URLs and commits | GPLv3 (ours) |
 | `klipper/mcu-deps/simplefoc/patches/<repository>/NNNN-*.patch` | Kiln's changes to SimpleFOC, `git am` format, one folder per repository, numbered in writing order | **MIT** (SimpleFOC's), `SPDX-License-Identifier: MIT` in each message |
 | `klipper/creator5/motor/shim/` | The Arduino stand-in and the backend interface | GPLv3 (ours) |
+| `klipper/creator5/motor/simplefoc.mk` | The library build, shared by `sim/` and `m7/` | GPLv3 (ours) |
 | `klipper/creator5/motor/sim/` | Motor model, scenarios, plot script, Makefile | GPLv3 (ours) |
+| `klipper/creator5/motor/m7/` | Cortex-M7 build of the loop, a stand-in backend, link script, emulated instruction count (section 7) | GPLv3 (ours) |
+| `tools/arm_toolchain.sh` | Finds the arm-none-eabi toolchain (shared with `tools/build_mcu.sh`) | GPLv3 (ours) |
 | `tools/test_creator5_simplefoc.sh` | Fetch, patch, build, run | GPLv3 (ours) |
 
 Why `klipper/mcu-deps/`: SimpleFOC is a dependency of the MCU firmware, not a Buildroot package,
@@ -78,40 +81,70 @@ MCU, Klipper's C code will (`timer_read_time()`, the power stage driver of layer
 
 ## 4. Building it inside Klipper's firmware
 
-Klipper's MCU build is C (`src/Makefile`, `scripts/` link step) with `-ffunction-sections
--fdata-sections`, `--gc-sections` and its own linker scripts. For a C++ static library:
+Checked against mainline Klipper at the `klipper.mk` commit (`29d4ec2d`), and by the M7 build
+in `klipper/creator5/motor/m7/` (section 7), which compiles and links the way Klipper does.
+Klipper's MCU build is C (`Makefile`, `src/stm32/Makefile`) with `-O2 -ffunction-sections
+-fdata-sections -flto=auto -fwhole-program -fno-use-linker-plugin` (`Makefile` lines 32-36),
+linked with `-nostdlib -lgcc -lc_nano`, `--gc-sections` and its own script
+(`src/stm32/Makefile` lines 35-36, `Makefile` line 40). For a C++ static library:
 
 - **Compile** SimpleFOC and the shim with `arm-none-eabi-g++ -std=c++17 -fno-exceptions
   -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16
-  -mfloat-abi=hard` (Klipper's float ABI for the target), into `libsimplefoc.a` in `$(OUT)`. A
-  small `src/motor/Makefile` fragment (in our Klipper patch) adds the rule and appends the
-  archive to the link; `CONFIG_WANT_SIMPLEFOC` (selected by the Creator 5 board option) keeps
-  every other build unchanged.
-- **Link with `g++` semantics without libstdc++'s runtime**: Klipper links with `gcc`; add
-  `-lsupc++` only if a pure-virtual or `operator new/delete` symbol is pulled in. SimpleFOC uses
-  virtual functions (vtables need nothing at run time) and no `new`; our glue places the objects
-  statically. Provide `__cxa_pure_virtual` (calls Klipper's `shutdown()`) and empty
-  `operator delete(void*, size_t)` (referenced by virtual destructors) in our glue.
-- **Static constructors**: SimpleFOC's objects have constructors. Klipper's start-up
-  (`src/generic/armcm_boot.c`) leaves `__libc_init_array()` commented out, and its linker
-  script (`armcm_link.lds.S`) discards `.init`/`.fini` and the ARM exception tables and doesn't
-  place `.init_array` (read in OpenCreator's Kalico tree; to check on mainline at the
-  `klipper.mk` commit). So no global C++ objects: our glue builds the motor objects with
-  placement new in its init code, in Klipper's zeroed allocation. The second is also what makes the
-  uninitialized members of v2.4.0's `FOCMotor` safe (section 6).
+  -O2 -ffunction-sections -fdata-sections -DSIMPLEFOC_DISABLE_DEBUG` into `libsimplefoc.a` in
+  `$(OUT)`. A small `src/motor/Makefile` fragment (in our Klipper patch) adds the rule and
+  appends the archive to the link; `CONFIG_WANT_SIMPLEFOC` (selected by the Creator 5 board
+  option) keeps every other build unchanged.
+- **Float ABI: Klipper builds an M7 soft-float.** Its M7 flags are `-mcpu=cortex-m7` and
+  `-mthumb` only (`src/stm32/Makefile` lines 28, 31, 33): no `-mfpu`, so GCC's default
+  `-mfloat-abi=soft`, and newlib's soft-float library. A hard-float `libsimplefoc.a` does not
+  link with it (`ld: ... uses VFP register arguments`, tried). Two ways:
+  - `-mfloat-abi=softfp` for SimpleFOC: FPU instructions inside, soft-float calls between
+    files. Links with Klipper as it is (tried); 64 bytes more code; each float argument
+    crosses in core registers (a move each way). `m7/Makefile` builds it with
+    `FLOAT_ABI=softfp`.
+  - `-mfpu=fpv5-d16 -mfloat-abi=hard` for the whole GD32H7 build (one line in our GD32H7
+    target's `CFLAGS-$(CONFIG_MACH_GD32H7)`), with newlib's hard-float library. Cleaner and
+    what the numbers in section 7 assume; touches only the new target.
+  Either way the FPU must be switched on (CPACR CP10/CP11) before the first float instruction.
+  Klipper's STM32H7 start-up does that only in CMSIS `SystemInit()` under `__FPU_USED`
+  (`lib/stm32h7/system_stm32h7xx.c` line 147-149, `lib/cmsis-core/core_cm7.h` line 101), which
+  is 0 in a soft-float build; our GD32H7 start-up sets CPACR itself.
+- **Link**: Klipper links C with `gcc -nostdlib -lgcc -lc_nano`. Add `-lm` (SimpleFOC's
+  `_normalizeAngle()` calls `fmod`; `logf` comes in with `characteriseMotor()`); newlib's
+  `impure_data` adds 100 bytes of `.data`. No libstdc++ and no `-lsupc++`: SimpleFOC uses no
+  `new`, and our glue provides `__cxa_pure_virtual` (calls Klipper's `shutdown()`) and empty
+  `operator delete(void *)`/`(void *, size_t)` (named by the virtual destructors' vtables,
+  never called). `m7/foc_loop.cpp` does this and links.
+- **LTO**: Klipper compiles its C with `-fwhole-program` and no linker plugin, so a C function
+  called only from the (non-LTO) archive is dropped as unused. The backend functions
+  (`simplefoc_platform_*`) must be `__visible` (`src/compiler.h` line 14,
+  `externally_visible`), like Klipper's IRQ handlers.
+- **Static constructors: Klipper's start-up runs none.** `reset_handler_stage_two()` copies
+  `.data`, clears `.bss` and calls `armcm_main()`; the call to `__libc_init_array()` is
+  commented out (`src/generic/armcm_boot.c` lines 90-103: "Initializing the C library isn't
+  needed..."). The linker script discards `.init`/`.fini` and the exception tables
+  (`src/generic/armcm_link.lds.S` lines 67-75) and names no `.init_array`, so one would land as
+  an orphan section that nothing runs. So no global C++ object with a constructor that does
+  work: our glue builds the motor objects with placement new in its init code, in zeroed memory
+  (`m7/foc_loop.cpp`). That also makes the uninitialized members of v2.4.0's `FOCMotor` safe
+  (section 6). Objects whose constructor is constant and destructor trivial are fine (GCC
+  fills them in at compile time). Our shim's `Serial` was not: `Print`'s virtual destructor
+  made GCC register its destruction from a static constructor (and need `__dso_handle`);
+  `Print` now has a protected, non-virtual destructor. `m7/m7.ld` fails the link if any
+  `.init_array` entry is left; the Klipper patch's linker script fragment should do the same.
 - **No blocking calls from Klipper tasks**: `StepperMotor::init()` waits 1 s, `initFOC()` and
-  `GenericCurrentSense::init()` wait longer. Our glue doesn't call them at run time: it sets the
-  fields they set (limits, `sensor_direction`, `zero_electric_angle`, `skip_align`, current
-  sense offsets measured by layer 1 while the stage is off) and calls `enable()`. A non-blocking
-  init is a patch to offer upstream (section 6).
+  `GenericCurrentSense::init()` wait longer (6 s in all in the M7 build's emulated start-up).
+  With patch 0005 (section 6) they become state machines our glue steps from a Klipper timer;
+  without it the glue sets the fields they set and calls `enable()`.
 - **Time**: every PID and filter calls `_micros()` and divides by its own `dt`. On the MCU we set
-  each controller's fixed `Ts` (a public member) to the control period; that removes about ten
-  timer reads and divisions per motor and period, and makes the loop deterministic.
+  each controller's fixed `Ts` (a public member) to the control period; that removes the timer
+  reads and the divisions for `dt` (about 350 of 1150 instructions per period, section 7) and
+  makes the loop deterministic.
 - **Placement**: the current loop runs in the ADC end-of-conversion interrupt (layer 1), its code
   and data in ITCM/DTCM (`__attribute__((section(...)))` on the glue; SimpleFOC's objects via
   the archive's `.text` mapped to ITCM in our linker script fragment).
-- `-Wl,--gc-sections` keeps only what is used: the monitor and debug printing go if
-  `SIMPLEFOC_DISABLE_DEBUG` is defined (the MCU build does).
+- `-Wl,--gc-sections` keeps only what is used: the monitor and debug printing go with
+  `SIMPLEFOC_DISABLE_DEBUG`.
 
 ## 5. Simulation
 
@@ -226,29 +259,48 @@ derived from KV (its default) the error above 1 rev/s is 14-17° instead of 6-7�
 Everything here goes upstream except board specifics. Kiln-only behavior (limits, faults,
 Klipper glue) stays in our GPLv3 code.
 
-## 7. Cortex-M7 timing (estimate)
+## 7. Cortex-M7 build and timing (estimate)
 
-Not measured on an M7: no `arm-none-eabi-g++` on the build machine for this prototype. With one
-on the `PATH`, `tools/test_creator5_simplefoc.sh` also builds the library for the M7 and prints
-its size.
+`klipper/creator5/motor/m7/`: SimpleFOC, the shim and a per-motor loop (`foc_loop.cpp`, three
+motors as on the board, angle mode with `foc_current`, as in section 5) built with
+arm-none-eabi-g++ 10.3 for the M7 (`-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16
+-mfloat-abi=hard -O2`, section 4) and linked like Klipper (`-nostdlib`, `--gc-sections`, a
+script with Klipper's sections that refuses `.init_array`). `tools/test_creator5_simplefoc.sh`
+builds it when it finds the toolchain (`tools/arm_toolchain.sh`, shared with
+`tools/build_mcu.sh`).
 
-- Host (Ryzen 9 9950X, -O2): `loopFOC()` + `move()` in angle mode takes 120 ns with the ideal
-  sensor, 150 ns with the observer, about 600-800 cycles at about 3.5 instructions per cycle, so
-  about 2,000 instructions executed (static counts: `loopFOC` 305, `move` 152, PID 110 × 4
-  controllers, low-pass 52 × 4, `setPwm` 93, `_sin` 55 × 4, the observer 150; about 12 float
-  divisions and 2-3 `fmodf()` calls per period).
-- Cortex-M7 at 600 MHz: dual-issue, single-cycle FPU ops, 14-cycle division, `fmodf()` in
-  software (100-300 cycles). Estimate 2,500-3,500 cycles per motor per period with all loops at
-  20 kHz: **4-6 µs per motor, 12-18 µs for three motors, 25-35 % of the 50 µs period.**
-- With fixed `Ts` (no timer reads, no `dt` divisions), the angle and velocity loops downsampled
-  to 5 kHz (`motion_downsample`), and angle normalization without `fmodf()`, the current loop
-  alone is about 1,200-1,500 cycles: **2-2.5 µs per motor, 6-8 µs for three (12-16 %)**. The
-  observer adds about 300 cycles per motor.
-- Single-precision float throughout; two double promotions in the observer (`_2PI * 0.8` and
-  similar literals), cheap on the GD32H7's double-precision FPU but worth a patch.
+**Size, three motors**: text 11,976 bytes, data 100 (newlib's `impure_data`), bss 2,204 (700
+bytes per motor's objects, the inputs). About 5 KiB of the text is construction, init and
+calibration (`characteriseMotor()` alone 1.3 KiB, pulled in by `tuneCurrentController()`), about
+4.5 KiB the loop with the observer, the rest open loop, helpers and libm. `FLOAT_ABI=softfp`: 12,040 bytes.
 
-It fits, with margin once the timing reads go. The first thing to measure on the chip (DWT
-cycle counter) in stage B.
+**Loop cost**: `m7/count_cycles.py` runs the ELF in Unicorn's Cortex-M7 emulation (QEMU's
+Thumb-2 and FPv5 decoding), steps one motor 400 periods with a turning rotor and counts the
+instructions executed per period. The cycles come from a coarse cost model (0.5-1 cycle per
+instruction for dual-issue or not, 14 per `vdiv.f32`, 1-2 per taken branch; code and data in
+TCM, no cache misses, no interrupt entry). **Not measured on a chip.**
+
+| Per motor and 20 kHz period | Instructions | Of them `vdiv` | Est. cycles | µs at 600 MHz | 3 motors, share of 50 µs |
+|---|---|---|---|---|---|
+| v2.4.0 as used in section 5, angle input | 1,146 | 10 | 900-1,650 | 1.5-2.7 | 9-16 % |
+| same, MXLEMMING observer as the sensor | 1,348 | 12 | 1,050-1,900 | 1.7-3.2 | 10-19 % |
+| fixed `Ts`, motion loops at 5 kHz (`motion_downsample` 3), angle input | 792 | 7 | 600-1,100 | 1.0-1.8 | 6-11 % |
+| same, observer | 987 | 9 | 750-1,350 | 1.2-2.3 | 7-14 % |
+
+Where it goes (v2.4.0, angle input): the four PI(D) controllers 285 instructions (each reads
+the timer and divides for `dt` and the derivative), the four low-pass filters 132, `loopFOC()`
+131, `_sin`/`_cos` 140, `move()` 95, `setPwm` 44, `fmodf` in `_normalizeAngle()` 40 (newlib's
+integer implementation; less than the 100-300 cycles assumed before), the timer reads 33. With
+fixed `Ts` the controllers drop to 138 and the filters to 50. The observer adds about 200
+(`_atan2` 33, a second `fmodf`).
+
+Single-precision float throughout, except two `double` literals in the observer (`_2PI * 0.8`):
+one `vcvt` each way on the GD32H7's double-precision FPU.
+
+The earlier static estimate (2,500-3,500 cycles) was pessimistic; the emulated count puts three
+motors at 10-20 % of the period with everything at 20 kHz, under 15 % with fixed `Ts`. The
+first thing to measure on the chip (DWT cycle counter) in stage B, with interrupt entry, flash
+wait states (if the code is not in ITCM) and the ADC reads added.
 
 ## 8. Recommendation
 
