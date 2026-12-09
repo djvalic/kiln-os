@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 00:00:00 +0000
+Subject: [PATCH] FOCMotor: optional circular voltage limit
+
+loopFOC() limits voltage.d and voltage.q each to +-voltage_limit, so the
+vector can reach sqrt(2) x voltage_limit; the driver then clips each
+phase and the applied vector no longer points where the controller
+asked. With foc_current at the voltage limit the d axis keeps its full
+share (the cross-coupling term alone can ask for all of it), which
+drives d current the controller didn't ask for.
+
+circular_voltage_limit (off by default) limits the vector's length to
+voltage_limit instead: the d axis first, the q axis gets what is left.
+Computed only when the vector is over the limit, with sqrtf() (_sqrt()'s
+approximation is a few percent off).
+
+In a simulation of a 50-pole-pair hybrid stepper on 24 V driven past
+its voltage limit (velocity target 30 rev/s, current limit 2 A): per
+axis the vector reached 33 V and 2.3 A rms of d current flowed (peak
+phase current 2.4 A, over the limit); with the circle it stays at 24 V,
+d current 7 mA rms, and the motor runs at the speed the voltage allows
+(21.6 rev/s).
+
+Upstream: not yet sent
+SPDX-License-Identifier: MIT
+---
+ src/common/base_classes/FOCMotor.cpp | 12 ++++++++++++
+ src/common/base_classes/FOCMotor.h   |  6 ++++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/src/common/base_classes/FOCMotor.cpp b/src/common/base_classes/FOCMotor.cpp
+index a193229..7ea8a14 100644
+--- a/src/common/base_classes/FOCMotor.cpp
++++ b/src/common/base_classes/FOCMotor.cpp
+@@ -661,6 +661,18 @@ void FOCMotor::loopFOC() {
+       SIMPLEFOC_MOTOR_ERROR("no torque control selected!");
+       break;
+   }
++  // limit the voltage vector's length instead of each axis: the d axis
++  // first, the q axis gets what is left
++  if(circular_voltage_limit){
++    float limit2 = voltage_limit*voltage_limit;
++    if(voltage.d*voltage.d + voltage.q*voltage.q > limit2){
++      voltage.d = _constrain(voltage.d, -voltage_limit, voltage_limit);
++      // sqrtf, not _sqrt(): its approximation is a few percent off
++      float q_max = sqrtf(limit2 - voltage.d*voltage.d);
++      voltage.q = _constrain(voltage.q, -q_max, q_max);
++    }
++  }
++
+   // set the phase voltage - FOC heart function :)
+   setPhaseVoltage(voltage.q, voltage.d, electrical_angle);
+ }
+diff --git a/src/common/base_classes/FOCMotor.h b/src/common/base_classes/FOCMotor.h
+index 1aba02f..a2b02ef 100644
+--- a/src/common/base_classes/FOCMotor.h
++++ b/src/common/base_classes/FOCMotor.h
+@@ -251,6 +251,12 @@ class FOCMotor
+     // limiting variables
+     float voltage_limit; //!< Voltage limiting variable - global limit
+     float current_limit; //!< Current limiting variable - global limit
++    /**
++     * Limit the length of the (Ud, Uq) vector to voltage_limit, d axis
++     * first, instead of each axis on its own (which lets the vector reach
++     * sqrt(2) * voltage_limit, and the driver then clips the phases)
++     */
++    bool circular_voltage_limit = false;
+     float velocity_limit; //!< Velocity limiting variable - global limit
+ 
+     // motor status vairables

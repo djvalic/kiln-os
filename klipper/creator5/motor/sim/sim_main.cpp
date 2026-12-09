@@ -590,6 +590,68 @@ static void patch_applied_voltage()
     g_plant_error = keep_plant;
 }
 
+// Arduino-FOC 0003: the voltage limit as a circle. Velocity mode with the
+// model's angle, the target ramped to 30 rev/s (1200 mm/s), beyond what
+// 24 V can drive: the voltage saturates. Per axis (as before) the dq
+// vector reaches sqrt(2) x 24 V and the driver clips each phase; as a
+// circle it stays at 24 V.
+struct CircleResult { double speed_revs, iq_ripple_ma, id_rms_ma, torque_ripple_mnm, vmax, peak_a; };
+
+static CircleResult run_saturated(const std::string &dir, bool circular)
+{
+    HybridStepperParams p = stock_motor();
+    RigPtr rp = make_rig(p);
+    Rig &r = *rp;
+    r.setup(&r.ideal, MotionControlType::velocity, CURRENT_BW);
+    r.motor.circular_voltage_limit = circular;
+    r.motor.velocity_limit = 1e3f;
+    Csv csv(dir, circular ? "saturated_circle" : "saturated_per_axis", "t,speed_revs,iq,id,torque,vd,vq");
+    const double v_top = 30 * 2 * M_PI, T = 0.8;
+    Stats iq, id, tq, vmag;
+    double peak = 0;
+    double iq_mean = 0, tq_mean = 0, sp_mean = 0;
+    std::vector<double> iqs, tqs;
+    const int N = (int)(T / TS);
+    for (int k = 0; k < N; k++) {
+        double t = k * TS;
+        float target = (float)(v_top * std::min(1.0, t / 0.4));
+        r.tick([&] { r.motor.loopFOC(); r.motor.move(target); });
+        double vm = std::hypot(r.motor.voltage.d, r.motor.voltage.q);
+        if (t > 0.1) vmag.add(vm);
+        peak = std::max(peak, std::hypot(r.plant.s.ia, r.plant.s.ib));
+        if (t > 0.6) {
+            iqs.push_back(r.plant.iq());
+            tqs.push_back(r.plant.torque());
+            id.add(r.plant.id());
+            sp_mean += r.plant.s.w / (2 * M_PI);
+        }
+        if (csv.f && k % 4 == 0)
+            fprintf(csv.f, "%.5f,%.4f,%.4f,%.4f,%.5f,%.3f,%.3f\n", t, r.plant.s.w / (2 * M_PI),
+                    r.plant.iq(), r.plant.id(), r.plant.torque(), r.motor.voltage.d, r.motor.voltage.q);
+    }
+    for (double x : iqs) iq_mean += x / iqs.size();
+    for (double x : tqs) tq_mean += x / tqs.size();
+    for (double x : iqs) iq.add(x - iq_mean);
+    for (double x : tqs) tq.add(x - tq_mean);
+    return {sp_mean / iqs.size(), iq.rms() * 1e3, id.rms() * 1e3, tq.rms() * 1e3, vmag.maxabs, peak};
+}
+
+static int patch_circular_limit(const std::string &dir)
+{
+    printf("   voltage limit (Arduino-FOC 0003), velocity target 30 rev/s, saturated at 24 V,\n"
+           "   last 0.2 s:\n");
+    CircleResult res[2];
+    for (int c = 0; c < 2; c++) {
+        CircleResult &x = res[c] = run_saturated(dir, c);
+        printf("     %-10s speed %5.2f rev/s | iq ripple %5.1f mA rms | id %6.1f mA rms | "
+               "torque ripple %5.2f mN m rms | |Vdq| max %.1f V | peak %.2f A (limit 2)\n",
+               c ? "circle" : "per axis", x.speed_revs, x.iq_ripple_ma, x.id_rms_ma,
+               x.torque_ripple_mnm, x.vmax, x.peak_a);
+    }
+    // the circle keeps the commanded vector within the limit
+    return res[1].vmax > 24.0 * 1.001;
+}
+
 int main(int argc, char **argv)
 {
     std::string dir = argc > 1 ? argv[1] : "";
@@ -653,6 +715,7 @@ int main(int argc, char **argv)
     printf("\nP. Kiln's MIT patches to SimpleFOC (klipper/mcu-deps/simplefoc/patches/)\n");
     fail |= patch_flux_linkage();
     patch_applied_voltage();
+    fail |= patch_circular_limit(dir);
 
     double ns_i, ns_o;
     time_loop(ns_i, ns_o);
