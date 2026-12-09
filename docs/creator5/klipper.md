@@ -136,7 +136,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[homing_override]` that refuses Z; Z's `endstop_pin` is the X switch (PA15, `[duplicate_pin_override]`) only to complete the section | The probe isn't mapped yet; `G28` without axes or with Z stops with an error, `G28 X Y` works |
 | `[probe] pin: ^!eboard:PG0` + `[ff_eddy eboard]` | `[probe]` in `probe-stock.cfg`, on the stock toolhead firmware only; `ff_eddy` left out | Z can't be homed, so nothing probes. PG0 is a pin only the stock toolhead firmware provides ([below](#the-probe-and-the-toolhead-firmware)) |
 | `[bed_mesh]` (`printer.mesh.cfg`), stock's mesh in `SAVE_CONFIG` | `[bed_mesh]` with stock's layout; stock's mesh as the `default` profile | Holds the mesh only: nothing can measure one yet ([below](#stock-calibration)) |
-| `[input_shaper]` values in `SAVE_CONFIG` | Carried over into Kiln's `SAVE_CONFIG` | [Below](#stock-calibration) |
+| `[input_shaper]` values in `SAVE_CONFIG` | Kept as data only in `unit.cfg`, commented out: not active | Measured under stock's motor control; [below](#stock-calibration) |
 | `[extruder]`…`[extruder3]`: one motor defined four times on the same pins, with `[duplicate_pin_override]` | The motor in `[extruder]`; `extruder1`-`3` heaters only | Tool change to use `ACTIVATE_EXTRUDER` and `SYNC_EXTRUDER_MOTION` (not written yet). No pin override needed |
 | Hotends: `min_temp: -200`, `min_extrude_temp: -200`, `max_temp: 350`, PID commented out | `min_temp: 0`, `min_extrude_temp: 170`, `max_temp: 310`, PID from the unit's SAVE_CONFIG | -200 hides an open thermistor and allows cold extrusion; the hotends are rated 300 C |
 | `[verify_heater extruder]` max_error 400, check_gain_time 4000 (others unset) | Klipper's defaults, written out for all four | Stock's values disable runaway detection in practice |
@@ -348,7 +348,8 @@ Stock keeps each unit's calibration on `userdata` (stock's `/usr/data`, Kiln's `
 | Stock | What | Kiln |
 |---|---|---|
 | `config/printer.cfg`, `SAVE_CONFIG` `[extruder]`…`[extruder3]` | Hotend PID | `unit.cfg`: `[extruder]`… `pid_Kp/Ki/Kd`, over `creator5.cfg`'s |
-| same, `[input_shaper]` | Shaper type and frequency, X and Y | `printer.cfg`'s `SAVE_CONFIG` `[input_shaper]` |
+| same, `[input_shaper]` | Shaper type and frequency, X and Y | `unit.cfg`: `[input_shaper]` **commented out** (data only, not active) |
+| same, `[heater_bed]` | Bed heater PID | `unit.cfg`: `[heater_bed]` `control: pid`, `pid_Kp/Ki/Kd` **commented out** (data only: the bed heater is off) |
 | same, `[bed_mesh MESH_DATA]` (or `default`) | 10 x 10 mesh | `printer.cfg`'s `SAVE_CONFIG` `[bed_mesh default]`, with `[bed_mesh]` in `creator5.cfg` |
 | same, `[probe] z_offset` | Probe Z offset, where stock saved one | `unit.cfg`: `variable_probe_z_offset` |
 | `firmwareRes/config/extruder.json`, `tN_offset_x/y/z`, `x/y/z_station_pos` | Each tool's nozzle position from stock's tool calibration, and its reference position | `unit.cfg`: `variable_t0_x` … `variable_t3_z`, `variable_station_x/y/z` |
@@ -356,24 +357,35 @@ Stock keeps each unit's calibration on `userdata` (stock's `/usr/data`, Kiln's `
 | `firmwareRes/config/general.json`, `zAxisOffset` | Z offset set on the screen | `unit.cfg`: `variable_z_offset` |
 
 `unit.cfg` holds `[gcode_macro _KILN_UNIT]` (the variables, for the tool change and print
-start macros still to be written) and the PID sections. It is the AD5X's `unit.cfg` mechanism
+start macros still to be written), the hotends' PID sections and, commented out, stock's input
+shaper and bed PID. It is the AD5X's `unit.cfg` mechanism
 (`ad5x-unit-cfg`, `[gcode_macro _AD5X_UNIT]` from `Adventurer5M.json`) with the Creator 5's
 sources: the same tool, the same form, the same rule (written once when missing, the image's
-default otherwise, never replaced). Not carried over: the bed heater's PID (the bed heater is
-off, main board limits), stock's widened limits, `levelData` (the same mesh in another row
+default otherwise, never replaced). Not carried over: stock's widened limits, `levelData` (the same mesh in another row
 order), and the camera calibration values in `extruder.json` (`focal_offset`,
 `pixel_distance`, `x/y_check_pos*`).
 
 Why two places: Klipper's `SAVE_CONFIG` refuses options that an included file sets, and the
 hotends' PID is in `creator5.cfg`, so the PID goes into `unit.cfg` (after `PID_CALIBRATE`, copy
-the values there). The mesh and the shaper are set nowhere else, so they go into
-`printer.cfg`'s own `SAVE_CONFIG` block, where `BED_MESH_PROFILE SAVE` and
-`SHAPER_CALIBRATE` + `SAVE_CONFIG` can replace them later.
+the values there). The mesh is set nowhere else, so it goes into `printer.cfg`'s own
+`SAVE_CONFIG` block as the `default` profile, where `BED_MESH_PROFILE SAVE` can replace it
+later. Nothing loads it on its own: `BED_MESH_PROFILE LOAD=default` does.
+
+**Data only, not active:** stock's input shaper and bed PID. Klipper applies an
+`[input_shaper]` from anywhere in its config, `SAVE_CONFIG` included, and stock's was measured
+under stock's motor control, which Kiln's own (stage B's open loop) replaces; the bed heater is
+off. So both go
+into `unit.cfg` as commented-out sections, each after a comment saying it is not active and how
+to turn it on: remove the `#` in front of the section's lines (the shaper applies from the next
+start; the bed PID only once `[heater_bed]` is configured in `creator5.cfg`, else Klipper stops
+on the incomplete section). To measure Kiln's own shaper instead, leave them commented and run
+`SHAPER_CALIBRATE` then `SAVE_CONFIG`, which writes `printer.cfg`'s block (Klipper refuses that
+while `unit.cfg` sets the shaper).
 
 Rules (`S05ad5x-data`, `ad5x-unit-cfg --printer creator5`, [start-scripts.md](start-scripts.md)):
 
-- Only numbers move, each checked for range (PID above 0, mesh points within ±10 mm and
-  the counts matching, positions within ±1000 mm, shaper frequency 1-300 Hz, the shaper
+- Only numbers move, each checked for range (PID above 0, hotends and bed, mesh points
+  within ±10 mm and the counts matching, positions within ±1000 mm, shaper frequency 1-300 Hz, the shaper
   type and mesh algorithm from Klipper's lists). Anything else is left out with a line on
   stderr. Stock's files are read, never copied, never written.
 - `unit.cfg` only when it doesn't exist. The `SAVE_CONFIG` block only into a `printer.cfg`

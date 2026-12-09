@@ -535,9 +535,18 @@ def test_creator5_stock(shell, tmp, img, bins):
                      "[extruder]\npid_Kp: 20.5\npid_Ki: 2.25\n"
                      "pid_Kd: 30.125\n"):
             check("%s: unit.cfg has %r" % (kind, line), line in unit, unit)
+        for line in ("#[input_shaper]\n#shaper_type_x: zv\n"
+                     "#shaper_freq_x: 41.5\n#shaper_type_y: ei\n"
+                     "#shaper_freq_y: 55.0\n",
+                     "#[heater_bed]\n#control: pid\n#pid_Kp: 11.0\n"
+                     "#pid_Ki: 1.0\n#pid_Kd: 99.0\n"):
+            check("%s: unit.cfg has, commented out (data only), %r"
+                  % (kind, line), line in unit, unit)
+        check("%s: unit.cfg: no active shaper or bed heater section" % kind,
+              not any(ln.startswith(("[input_shaper", "[heater_bed"))
+                      for ln in unit.splitlines()), unit)
         check("%s: unit.cfg: no unusable or foreign values" % kind,
-              "[extruder2]" not in unit and "heater_bed" not in unit
-              and "99.0" not in unit and "1000000000" not in unit
+              "[extruder2]" not in unit and "1000000000" not in unit
               and "ad5x_unit_cfg: zoffset.json z_offset_t4" in err
               and "ad5x_unit_cfg: [extruder2]: PID values not usable" in err,
               err)
@@ -553,15 +562,13 @@ def test_creator5_stock(shell, tmp, img, bins):
                      "#*# \t  0.010000, 0.020000, -0.030000", "#*# x_count = 3",
                      "#*# mesh_x_pps = 2", "#*# algo = lagrange",
                      "#*# tension = 0.2",
-                     "#*# min_x = 10.0", "#*# max_y = 210.0",
-                     "#*# [input_shaper]",
-                     "#*# shaper_type_x = zv", "#*# shaper_freq_x = 41.5",
-                     "#*# shaper_type_y = ei", "#*# shaper_freq_y = 55.0"):
+                     "#*# min_x = 10.0", "#*# max_y = 210.0"):
             check("%s: SAVE_CONFIG has %r" % (kind, line),
                   line in block.splitlines(), block)
-        check("%s: SAVE_CONFIG has only the mesh and the shaper" % kind,
+        check("%s: SAVE_CONFIG has only the mesh (not the shaper: Klipper"
+              " would apply it)" % kind,
               sorted(l for l in block.splitlines() if l.startswith("#*# ["))
-              == ["#*# [bed_mesh default]", "#*# [input_shaper]"]
+              == ["#*# [bed_mesh default]"]
               and all(l.startswith("#*#") for l in block.splitlines()[1:]),
               block)
         if kind.startswith("usb"):
@@ -601,7 +608,8 @@ def test_creator5_stock(shell, tmp, img, bins):
     check("stock cal, the user's unit.cfg: kept",
           read(os.path.join(cfg, "unit.cfg")) == "# mine\n"
           and "unit.cfg from stock" not in out
-          and "#*# [input_shaper]" in read(os.path.join(cfg, "printer.cfg")))
+          and "#*# [bed_mesh default]"
+          in read(os.path.join(cfg, "printer.cfg")))
     # an AD5X printer.cfg (bring-up data.img): the default replaces it, then
     # gets the block (it is the untouched first-boot copy now)
     r = fixture(tempfile.mkdtemp(dir=tmp) + "/r", img, "stock cal")
@@ -613,7 +621,7 @@ def test_creator5_stock(shell, tmp, img, bins):
     check("stock cal, another printer's printer.cfg: backed up, default plus "
           "stock's block",
           pc.startswith(want_cfg) and pc.count("SAVE_CONFIG") == 1
-          and "#*# shaper_freq_y = 55.0" in pc
+          and "[input_shaper]" not in pc
           and "#*# \t  0.100000, 0.200000, 0.300000" in pc
           and read(os.path.join(cfg, "backup-full-config-1/printer.cfg"))
           == OLD_FULL, pc)

@@ -209,9 +209,10 @@ start)
 		# (config-updates.txt, CONFIG_BACKUPS in Klipper). The Creator 5
 		# has no macros/ yet: nothing to do there.
 		ad5x-config-templates $defaults $pd/config
-		# The Creator 5: stock's bed mesh and input shaper as printer.cfg's
-		# SAVE_CONFIG block, once, and only into the untouched first-boot
-		# copy (where Klipper's SAVE_CONFIG can change them later)
+		# The Creator 5: stock's bed mesh as printer.cfg's SAVE_CONFIG
+		# block (the "default" profile), once, and only into the untouched
+		# first-boot copy (where Klipper's SAVE_CONFIG can change it later).
+		# Stock's input shaper is not in it: unit.cfg has it as data only
 		if [ -n "$stock" ] && cmp -s $defaults/printer.cfg $cfg; then
 			blk=$(ad5x-unit-cfg --printer creator5 --save-config "$stock")
 			if [ -n "$blk" ] && { cat $cfg; echo; printf '%s\n' "$blk"; } \

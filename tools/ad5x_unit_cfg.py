@@ -13,9 +13,11 @@ The Creator 5 (docs/creator5/start-scripts.md): stock keeps it on userdata
 (STOCK_DIR: /data on an installed printer), in its Klipper printer.cfg's
 SAVE_CONFIG block and in firmwareRes/config/*.json. unit.cfg gets the
 numbers under Kiln's names: the tools' measured positions and Z offsets as
-variables, the hotends' PID values over creator5.cfg's. --save-config
-prints a SAVE_CONFIG block for Kiln's printer.cfg instead (the input
-shaper, and the bed mesh as the "default" profile), or nothing. Only
+variables, the hotends' PID values over creator5.cfg's, and stock's input
+shaper and bed heater PID as data only (commented-out sections: not
+active, each with how to turn it on). --save-config prints a SAVE_CONFIG
+block for Kiln's printer.cfg instead (the bed mesh as the "default"
+profile), or nothing. Only
 numbers (and the shaper and mesh types, from Klipper's lists) move, each
 checked; stock's files are only read, never copied. Without STOCK_DIR: the
 image's default (zeros, no PID).
@@ -216,21 +218,50 @@ def stock_values(stock, sc):
     return vals
 
 
+def stock_pid(sc, heater):
+    """(kp, ki, kd) of a heater in stock's SAVE_CONFIG, or None"""
+    if not sc.has_section(heater):
+        return None
+    if sc.get(heater, "control", fallback="pid").strip() != "pid":
+        return None
+    pid = [number(sc.get(heater, "pid_k" + k, fallback=None), 0., 10000.)
+           for k in "pid"]
+    if None in pid or pid[0] == 0.:
+        warn("[%s]: PID values not usable; left out" % heater)
+        return None
+    return tuple(pid)
+
+
 def hotend_pids(sc):
     """[(hotend, kp, ki, kd)] from stock's SAVE_CONFIG"""
     out = []
     for h in HOTENDS:
-        if not sc.has_section(h):
-            continue
-        if sc.get(h, "control", fallback="pid").strip() != "pid":
-            continue
-        pid = [number(sc.get(h, "pid_k" + k, fallback=None), 0., 10000.)
-               for k in "pid"]
-        if None in pid or pid[0] == 0.:
-            warn("[%s]: PID values not usable; left out" % h)
-            continue
-        out.append((h,) + tuple(pid))
+        pid = stock_pid(sc, h)
+        if pid:
+            out.append((h,) + pid)
     return out
+
+
+def data_only(intro, section, opts):
+    """A section written commented out: kept as data, not active"""
+    out = "\n" + "".join("# %s\n" % ln for ln in intro)
+    out += "#[%s]\n" % section
+    out += "".join("#%s: %s\n" % (k, v) for k, v in opts)
+    return out
+
+
+SHAPER_INTRO = (
+    "Stock's input shaper (its SAVE_CONFIG), kept as data only: NOT active",
+    "(measured under stock's motor control). To use it, remove the \"#\" in",
+    "front of the section's lines below; Klipper applies it from the next",
+    "start. To measure Kiln's own instead, leave them commented and run",
+    "SHAPER_CALIBRATE, then SAVE_CONFIG (into printer.cfg; Klipper refuses",
+    "that while this file sets the shaper).")
+BED_PID_INTRO = (
+    "Stock's bed heater PID (its SAVE_CONFIG), kept as data only: NOT",
+    "active, the bed heater is off (creator5.cfg's [heater_bed] is",
+    "commented out). Once [heater_bed] is configured, remove the \"#\" in",
+    "front of the section's lines below to start from stock's values.")
 
 
 def render_c5(stock):
@@ -255,6 +286,14 @@ def render_c5(stock):
             "[%s]\npid_Kp: %s\npid_Ki: %s\npid_Kd: %s\n"
             % (h, round(kp, 4), round(ki, 4), round(kd, 4))
             for h, kp, ki, kd in pids)
+    shaper = stock_shaper(sc)
+    if shaper:
+        extra += data_only(SHAPER_INTRO, "input_shaper", shaper)
+    bed = stock_pid(sc, "heater_bed")
+    if bed:
+        extra += data_only(BED_PID_INTRO, "heater_bed", [
+            ("control", "pid"), ("pid_Kp", round(bed[0], 4)),
+            ("pid_Ki", round(bed[1], 4)), ("pid_Kd", round(bed[2], 4))])
     return render_unit("stock's calibration files", source, C5_MACRO, rows,
                        extra)
 
@@ -322,9 +361,8 @@ def render_save_config(stock):
     mesh = stock_mesh(sc)
     if mesh:
         sections.append(("bed_mesh default", mesh))
-    shaper = stock_shaper(sc)
-    if shaper:
-        sections.append(("input_shaper", shaper))
+    # Not the input shaper: Klipper would apply it from here. It goes into
+    # unit.cfg as data only (render_c5).
     if not sections:
         return ""
     out = SAVE_CONFIG_HEAD
