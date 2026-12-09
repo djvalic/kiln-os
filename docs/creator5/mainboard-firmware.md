@@ -5,10 +5,12 @@ Klipper with a GD32H7 chip layer and motor control written by us. It replaces Fl
 firmware and its closed motor library (`mclib`), which drives the X, Y and Z windings directly
 from the MCU. This is step 4 of the port ([README.md](README.md), "The plan").
 
-**State: stage A's chip layer is written and builds; nothing has been flashed** ("Stage A
-status" below). Written so far on the host only: the stage S reset watchdog, the SimpleFOC study
-([simplefoc.md](simplefoc.md)) and stage B's step glue in simulation ([stepglue.md](stepglue.md)).
-Every fact below says where it comes from; most are not yet checked on our unit.
+**State: stage A's chip layer is written and builds; stage B is wired into the firmware as a
+build option and builds; nothing has been flashed** ("Stage A status" and "Stage B status"
+below). The default main board build is stage A (no motor control). Written so far on the host
+only: the stage S reset watchdog, the SimpleFOC study ([simplefoc.md](simplefoc.md)), stage B's
+step glue in simulation ([stepglue.md](stepglue.md)) and its host module. Every fact below says
+where it comes from; most are not yet checked on our unit.
 
 Clean-room note: this page describes hardware and behavior in our own words. Nothing here is
 taken from Flashforge's binaries or from code derived from them; facts other projects found in
@@ -252,9 +254,9 @@ safe state of every motor and heater pin (section 6.1).
 
 | Piece | Place |
 |---|---|
-| GD32H7 chip layer and our motor control | Klipper MCU patches in `klipper/mcu-patches/creator5/` (0010 chip layer, 0011 motor outputs held off), `CONFIG_MACH_GD32H7` and the board option `GD32H7_CREATOR5_MAINBOARD`, kept out of the AD5X image |
+| GD32H7 chip layer and our motor control | Klipper MCU patches in `klipper/mcu-patches/creator5/` (0010 chip layer, 0011 motor outputs held off, 0012 the power stage driver under the step glue), `CONFIG_MACH_GD32H7`, the board option `GD32H7_CREATOR5_MAINBOARD` and the motor control option `GD32H7_CREATOR5_MOTORS` (off by default), kept out of the AD5X image; the glue itself in `klipper/creator5/motor/` |
 | Register definitions | Our own `src/stm32/gd32h7.h` (in patch 0010), written from GigaDevice's user manual and library headers (addresses and bit positions only; no library file is copied) |
-| Host module | `klipper/creator5/extras/creator5_motor.py` (successor of `creator5_mclib.py`), with its test `tools/test_creator5_motor.py` |
+| Host module | `klipper/creator5/extras/creator5_motor.py` (for our firmware; `creator5_mclib.py` stays for stock's), with its test `tools/test_creator5_motor.py` |
 | Firmware build | `tools/build_mcu.sh` with a Creator 5 main board config |
 | Flasher | `tools/flash_gd32.py`: our own ROM boot loader client (the STM32-style USART protocol GigaDevice documents for its boot loader), BOOT0/NRST on GPIO 50/49 like `tools/flash_n32.py`; a `--read-only` mode for M3; refuses option byte and protection commands in every mode |
 | Control math tests | Plain C, compiled and run on the build machine by a `tools/test_*` script, against a motor model of our own |
@@ -608,8 +610,9 @@ for three motors, estimated). Found on the way: **open loop runs out of bus volt
 460 mm/s at 1.2 A and 370 mm/s at 1.8 A on 24 V (back-EMF and inductive drop add up on one axis);
 the glue cuts the current above that instead of losing control, but stock's 600 mm/s needs
 stage C. Until then the config caps the speed (238.9 mm/s at 1.8 A with a 10 % margin, checked
-at config time: [klipper.md](klipper.md#speed-cap-until-closed-loop)). Not done: the power stage driver (layer 1) and the GD32H7 side of the interface, the host
-module, anything on hardware.
+at config time: [klipper.md](klipper.md#speed-cap-until-closed-loop)). Since then wired into
+the firmware as a build option, with the power stage driver and the host module ("Stage B
+status" below); nothing on hardware.
 
 Exit criteria:
 
@@ -624,6 +627,81 @@ Exit criteria:
   X/Y switches after an hour of random moves (no lost steps). Z with its gear.
 - Noise and vibration at 50-600 mm/s measured with the toolhead accelerometer, for comparison with
   stock at the same moves (recorded, not required to beat stock yet).
+
+### Stage B status (2026-12-08)
+
+**Built as an option, not flashed, not the default.** `tools/build_mcu.sh --printer creator5
+--stage-b` builds `mainboard-stageb.bin` (and `.elf`, `.dict`) next to stage A's
+`mainboard.bin`; without `--stage-b` only stage A is built, and a stage B image left from an
+earlier run is removed. Stage B becomes the default only after its bench tests.
+
+| Build | What | Output |
+|---|---|---|
+| Default (stage A) | Chip layer, motor outputs held off, no motor code (`creator5-mainboard.mainline.config`) | `mainboard.bin`, `.elf`, `.dict` |
+| `--stage-b` | Stage A plus the step glue on SimpleFOC and the power stage driver (`creator5-mainboard-stageb.mainline.config`: `GD32H7_CREATOR5_MOTORS`, 4 KiB stack) | also `mainboard-stageb.bin`, `.elf`, `.dict` |
+
+What is in the tree, how it is wired, the power stage driver and the current sense:
+[stepglue.md](stepglue.md) section 11. In short:
+
+| Part | Where |
+|---|---|
+| Power stage driver, current sense, virtual `motor<N>_*` pins, Kconfig and Makefile wiring | `klipper/mcu-patches/creator5/0012-stm32-drive-the-Creator-5-main-board-s-motors-with-K.patch` (`src/stm32/creator5_motor.c`) |
+| Step glue, its C++ side, the SimpleFOC build for the firmware | `klipper/creator5/motor/stepglue/`, `klipper/creator5/motor/firmware.mk`; SimpleFOC fetched at `klipper/mcu-deps/simplefoc/simplefoc.pins` with its MIT patches |
+| Build check | `tools/check_c5_mainboard_image.py --stage b`: stage A's checks, plus `STEPGLUE`, the four motor commands, the nine pins, the sense pins reserved, the ADC0/1 interrupt on the control step; stage A must have none of it |
+| Host module | `klipper/creator5/extras/creator5_motor.py`, test `tools/test_creator5_motor.py` (stand-in printer; with a Klipper `klippy/` and the stage B dictionary also Klipper's batch mode) |
+
+The build (GCC 10.3, `v0.13.0-811-gd32fb8aba`): `mainboard-stageb.bin` 46,028 bytes
+(0x08000000-0x0800B3CC), sha256 `9feac8f8…`, the same on a second build; stage A's
+`mainboard.bin` 24,504 bytes, sha256 `5169ecf2…` (24,508 at 810: only the compressed data
+dictionary, with the new version in it, differs). Stage B adds 21.0 KiB of flash: SimpleFOC, the
+glue, the power stage driver and libm (the M7 stand-in build of the glue alone: 16.6 KiB,
+[stepglue.md](stepglue.md) section 9). RAM: 9,704 bytes of `.bss` against stage A's 1,944 (the
+step queues 4.6 KiB, SimpleFOC's objects 2.1 KiB), plus the 4 KiB stack, of 128 KiB.
+No static constructors (the link script refuses them). Klipper's batch mode against the stage B
+dictionary configures three steppers on the virtual pins with steps on both edges and the motor
+setup after them.
+
+**What stays as in stage A.** Patch 0012 changes no byte of the stage A image: built from the
+0011 and the 0012 tree with the same version string, `mainboard.bin` and `mainboard.dict` are
+identical (`cmp`); the same holds for the heater, toolhead and level boards. With the real version
+the Creator 5 boards are now `v0.13.0-811-gd32fb8aba` (one commit more), their dictionaries differing from
+the 810 build's in `version` only. The AD5X build (no `--printer`) is unchanged:
+`v0.13.0-807-gf3371004a`, `mainboard.bin`, `eboard.hex`, `ifs.hex`, the dictionaries and
+`SHA256SUMS` identical (`cmp`, GCC 10.3). The stage B image's version is the same as stage A's
+(the glue lives outside Klipper's tree): tell them apart by the dictionary (`STEPGLUE`, the
+`kconfig`), not the version.
+
+**Safety, as stage A's plus:**
+
+- The motor pins stay plain outputs, low, until the glue energizes a channel, which needs
+  `config_motor`, `motor_set_current`, `motor_set_mode` (not off), SimpleFOC's start-up done
+  (1 s) and the stepper's enable pin set; and the channel's current zero measured and in range.
+- Every fault of the glue (overcurrent, sense, control overrun, step queue, steps too close,
+  start-up) takes every channel to the safe state at once and becomes a Klipper shutdown within
+  1 ms; every shutdown runs `stepglue_stop_all()`, the board's shutdown handler (sampling and its
+  interrupt stopped) and stage A's `creator5_stage_off()` (timers held in reset). Fault handlers:
+  as stage A.
+- The sense pins (PA6, PA7, PB0, PB1, PC4, PC5) are reserved in stage B like the PWM pins: a
+  config naming one stops with "reserved for motor_sense" (batch mode checked), and the firmware
+  refuses them.
+
+**Not verified** (nothing has run on a GD32H7): everything of stage A's list, and:
+
+- That the timers, ADCs, TRIGSEL routing and DMA work as written: the register values are
+  stock's (read in the dump), the bit meanings GigaDevice's headers'; none of it has run.
+- Which timer channel drives which leg, the legs' polarity, which sense pin is phase A, the
+  sense's sign, scale (1.1 A per 4096 counts, a reported figure) and bias at mid-scale (unknown 3
+  and 4 in 2.4). A wrong guess on the bias is caught at start (motors refused); a wrong sign,
+  phase order or scale is not, before the bench.
+- The sampling instants: stock's TIMER4 triggers are used as they are, with edge-aligned PWM
+  instead of stock's composite PWM; whether they fall on quiet parts of the period, and the
+  extra delay of the Y and Z samples (up to 37 µs), are for the scope.
+- The control interrupt's real cost on the chip (estimated 8-15 % of the period for three
+  motors, [stepglue.md](stepglue.md) section 9) and the lead (+75 µs).
+
+Next, on the bench (supply limited, one loose motor, [stepglue.md](stepglue.md) section 11):
+the zeros, then the leg order, polarity, sign and scale with a scope and a current probe, then
+the sampling instants; then the exit criteria above.
 
 ### Stage C: closed-loop field-oriented control
 
