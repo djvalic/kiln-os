@@ -19,6 +19,18 @@ LIB=$ROOT/buildroot/package/ad5x-system/lib
 SH=${TEST_SH:-sh}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+# TEST_BUSYBOX=ROOTFS: run the tools as the image's BusyBox under qemu
+# (qemu-mipsel-static), the way the printer runs them; the shell too
+if [ -n "${TEST_BUSYBOX:-}" ]; then
+	BB=$TEST_BUSYBOX/bin/busybox
+	Q=$(command -v qemu-mipsel-static) || { echo "TEST_BUSYBOX needs qemu-mipsel-static" >&2; exit 1; }
+	mkdir "$T/bb"
+	printf '#!/bin/sh\nexec %s -L %s %s "$(basename "$0")" "$@"\n' "$Q" "$TEST_BUSYBOX" "$BB" > "$T/bb/.run"
+	chmod +x "$T/bb/.run"
+	for a in $("$Q" -L "$TEST_BUSYBOX" "$BB" --list); do ln -s .run "$T/bb/$a"; done
+	PATH=$T/bb:$PATH
+	SH="$T/bb/sh"
+fi
 fails=0
 
 check() {	# NAME, then a command
