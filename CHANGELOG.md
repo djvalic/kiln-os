@@ -11,6 +11,29 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.2.2-rc4 (2026-12-09)
+
+- **Z before print: none** (`KILN_Z_MODE MODE=none`, asked on Discord).
+  A fourth mode that skips every Z test before a print: no mesh of the
+  print area, no probe of the bed centre. The print uses your saved full
+  bed mesh and Z offset, and the console says so. Nothing checks the bed
+  then, so run a full `BED_MESH_CALIBRATE` now and then, and after you
+  change or move the plate. With no full mesh saved, the print stops at
+  the start, before anything heats or moves, and says what to do. The
+  nozzle is still brushed at the purge box. A file's `PRINT_START
+  LEVEL=1` still meshes for that print, and `LEVEL=0` does the stock
+  centre check. zMod's `SAVE_ZMOD_DATA MESH_TEST=0` now sets this mode
+  (before: stock). (zmod-compat 1.5.2.)
+- **Prime line keeps clear of the brim** (Discord report). The line
+  before the print is now drawn 10 mm from the objects (was 5 mm), and a
+  wide brim could still reach it. When the slicer's start line passes the
+  brim width, `PRINT_START ... BRIM=<mm>`, the line also keeps that much
+  further away. A value that is not a number is ignored with a console
+  line and the print starts as usual. `docs/print-start.md` has the
+  OrcaSlicer line. A different distance:
+  `[gcode_macro _PRIME_LINE]` `variable_gap:` in `local.cfg`. zMod's
+  `START_PRINT` passes `BRIM=` on too (zmod-compat 1.5.2).
+
 ## v1.2.2-rc3 (2026-12-08)
 
 - **No more layer shifts after a colour change or an auto-refill**
