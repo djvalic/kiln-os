@@ -12,10 +12,16 @@
 #   The checkout defaults to firmware/builds/klipper-<source>.
 # Output: firmware/builds/<version>/{mainboard.bin,eboard.hex,*.dict} (AD5X),
 #         firmware/builds/creator5/<version>/{heaterboard.hex,eboard.hex,*.dict}
-# Needs arm-none-eabi-gcc and arm-none-eabi-newlib.
+# Needs arm-none-eabi-gcc and arm-none-eabi-newlib (found as in
+# tools/arm_toolchain.sh: KILN_ARM_TOOLCHAIN, PATH, ~/.local/arm-toolchain).
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=arm_toolchain.sh
+. "$REPO/tools/arm_toolchain.sh"
+if ! arm_toolchain_setup; then
+    echo "no arm-none-eabi-gcc (see tools/arm_toolchain.sh)" >&2; exit 1
+fi
 PRINTER=ad5x
 if [ "${1:-}" = --printer ]; then
     PRINTER=${2:?--printer needs a name}
