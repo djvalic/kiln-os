@@ -278,7 +278,7 @@ The config and modules are **per printer**; the install step is shared. Details:
 | Configs (`klipper/mcu-configs/`) | `ad5x-{mainboard,eboard,ifs}.mainline.config` (+ xblax variants) | `creator5-{heaterboard,eboard,levelboard}.mainline.config` |
 | Patches | `shared/` + `ad5x/` | `shared/` + `creator5/` |
 | Klipper commit | `9cb99754c` (mainline) | the same |
-| Version string | `v0.13.0-807-gf3371004a` | `v0.13.0-808-g8cbd6ce92` |
+| Version string | `v0.13.0-807-gf3371004a` | `v0.13.0-810-gb9ab7bb9e` |
 | Toolchain | `tools/arm_toolchain.sh` | the same |
 | Output | `firmware/builds/<version>/` | `firmware/builds/creator5/<version>/` |
 | Image checks | | as stock's boot stage expects: start 0x08010000, stack 0x20020000 (heater board, toolhead); 0x08004000, 0x20004000 (level board); no gaps |

@@ -149,6 +149,31 @@ def test_sourced(shell, tmp):
                        got == want[name], "got %r" % (got,))
 
 
+def run_pair(shell, tmp, stubs, script, args, rel, slot, kernel, rc,
+             new, old):
+    """Run a script with the new and the old printer.sh; return both runs and
+    whether they agree. S07 starts background jobs (the heartbeat, the
+    screen): how much of their trace lands before the script ends depends on
+    timing, so a pair whose status, output and calls agree but whose trace
+    doesn't is run again (up to 3 tries) before it counts as different."""
+    for _try in range(3):
+        runs = []
+        for lib, helper in (new, old):
+            r = gate.run(shell, tmp, stubs, lib, script, args, rel, slot,
+                         kernel, rc)
+            trace = gate.strip([ln.replace(lib, "L") for ln in r[3]],
+                               {ln.replace(lib, "L") for ln in helper})
+            runs.append((r, trace))
+        (a, ta), (b, tb) = runs
+        visible = a[0] == b[0] and a[1] == b[1] and a[2] == b[2]
+        same = visible and (
+            ta == tb or sorted("".join(ta).replace(" ", ""))
+            == sorted("".join(tb).replace(" ", "")))
+        if same or not visible:
+            break
+    return a, b, same
+
+
 def test_scripts(shell, tmp):
     stubs, lib_new, rels = gate.setup(tmp)
     lib_old = os.path.join(tmp, "lib-old")
@@ -164,26 +189,9 @@ def test_scripts(shell, tmp):
             bad = []
             for slot, kernel, rc in worlds:
                 for args in (["start"], ["stop"]):
-                    # S07 starts background jobs (the heartbeat, the screen): how
-                    # much of their trace lands before the script ends depends on
-                    # timing, so a pair whose status, output and calls agree but
-                    # whose trace doesn't is run again (up to 3 tries) before it
-                    # counts as different
-                    for _try in range(3):
-                        a = gate.run(shell, tmp, stubs, lib_new, script, args,
-                                     rels[key], slot, kernel, rc)
-                        b = gate.run(shell, tmp, stubs, lib_old, script, args,
-                                     rels[key], slot, kernel, rc)
-                        ta = gate.strip([ln.replace(lib_new, "L") for ln in a[3]],
-                                        {ln.replace(lib_new, "L") for ln in h_new})
-                        tb = gate.strip([ln.replace(lib_old, "L") for ln in b[3]],
-                                        {ln.replace(lib_old, "L") for ln in h_old})
-                        visible = a[0] == b[0] and a[1] == b[1] and a[2] == b[2]
-                        same = visible and (
-                            ta == tb or sorted("".join(ta).replace(" ", ""))
-                            == sorted("".join(tb).replace(" ", "")))
-                        if same or not visible:
-                            break
+                    a, b, same = run_pair(shell, tmp, stubs, script, args,
+                                          rels[key], slot, kernel, rc,
+                                          (lib_new, h_new), (lib_old, h_old))
                     if not same:
                         bad.append("slot %r kernel %s rc %d %s: rc %s/%s, out "
                                    "%r/%r, "

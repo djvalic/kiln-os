@@ -94,7 +94,7 @@ def batch(klippy, dict_path, pin):
              "-i", gcode, "-o", os.path.join(tmp, "out"), "-d", dict_path,
              "-l", log], cwd=os.path.dirname(os.path.abspath(klippy)),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=120).returncode
+            timeout=120, check=False).returncode
         with open(log) as f:
             return rc, f.read()
     finally:

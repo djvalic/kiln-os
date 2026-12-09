@@ -108,7 +108,9 @@ same tree in folder and number order for `--printer ad5x` (7 patches) and `--pri
 version and dictionaries, not their bytes.
 
 **Creator 5 build** (GCC 10.3, the compiler stock's dictionaries name): `v0.13.0-808-g8cbd6ce92`
-(shared patches, then `creator5/` 0008 and 0009); sha256 `ad65c238…` (`heaterboard.hex`),
+when `creator5/` held 0008 and 0009; with the main board's 0010 and 0011 it is
+`v0.13.0-810-gb9ab7bb9e`, and the small boards' images are byte-identical apart from the version
+string ([mainboard-firmware.md](mainboard-firmware.md)). At 808: sha256 `ad65c238…` (`heaterboard.hex`),
 `37284549…` (`eboard.hex`), `15d5c773…` (`levelboard.hex`), the same on a second build.
 The level board patches don't change the heater and toolhead images: built from 0001-0007
 (`v0.13.0-806-g1c19921e3`) and from 0001-0009 they disassemble the same, and their data

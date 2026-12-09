@@ -842,7 +842,10 @@ def entry(args, fakes=None, env_kw=None, **kw):
                        env=env, timeout=300, check=False)
     for b in boards.values():
         b.close()
-    wake = open(calls).read() if os.path.exists(calls) else ""
+    wake = ""
+    if os.path.exists(calls):
+        with open(calls) as f:
+            wake = f.read()
     return p.returncode, p.stdout + p.stderr, boards, wake, \
         time.monotonic() - t0, work
 
