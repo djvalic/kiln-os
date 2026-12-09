@@ -114,7 +114,9 @@ done
 DISK=${DISK:-/dev/mmcblk0}
 DNAME=${DISK##*/}
 [ -n "$C5_SYS" ] || { [ -b "$DISK" ] && C5_SYS=/sys; }
+# shellcheck disable=SC2034 # read by install-lib.sh
 INST_SYS=$C5_SYS INST_DEV=$C5_DEV INST_MOUNTS=$C5_MOUNTS
+# shellcheck source=../install-lib.sh
 . "$_lib"
 
 [ -n "$DIR" ] || DIR=$HERE
@@ -481,8 +483,8 @@ have=$(free_kb "$U")
 [ "$have" -ge "$need" ] || refuse "$U has $((have / 1024)) MiB free, needs $((need / 1024)) MiB"
 log "space: $U has $((have / 1024)) MiB free, needs about $((need / 1024)) MiB"
 
-if [ "$(dsha $LBA_K2 "$KLEN")" = "$KSHA" ]; then p3=done; else p3=write; fi
-if [ "$(dsha $LBA_R2 "$ISIZE")" = "$ISHA" ]; then p4=done; else p4=write; fi
+if [ "$(dsha $LBA_K2 "$KLEN")" = "$KSHA" ]; then p3="done"; else p3="write"; fi
+if [ "$(dsha $LBA_R2 "$ISIZE")" = "$ISHA" ]; then p4="done"; else p4="write"; fi
 
 if [ -n "$check" ]; then
 	if [ $src = 0 ]; then log "step 1: nothing (stock saved in $STOCK)"
@@ -490,10 +492,10 @@ if [ -n "$check" ]; then
 		log "step 1: would save to $STOCK: rootfs.squashfs ($RUSED bytes of p2), kernel.img (p1, $KBYTES bytes), kernel2.img (p3 as it is, $KBYTES bytes)$([ "$P4FROM" = rootfs2.squashfs ] && echo ", rootfs2.squashfs ($RBUSED bytes of p4, which differ from p2's)"), SHA256SUMS, MANIFEST.txt"
 	fi
 	log "step 2: $([ -d "$I" ] && echo "$I exists (state '${st0:-none}')" || echo "would make $I (state, install.log)")"
-	if [ $p3 = done ]; then log "step 3: nothing (p3 already holds p1's kernel)"
+	if [ $p3 = "done" ]; then log "step 3: nothing (p3 already holds p1's kernel)"
 	else log "step 3: would write p1's kernel ($KLEN bytes, sha256 $KSHA) into p3 at sector $LBA_K2, first 4 KiB last"
 	fi
-	if [ $p4 = done ]; then log "step 4: nothing (p4 already holds this image)"
+	if [ $p4 = "done" ]; then log "step 4: nothing (p4 already holds this image)"
 	else log "step 4: would write the image ($ISIZE bytes) into p4 at sector $LBA_R2, first 4 KiB last"
 	fi
 	log "step 5: the test boot from RAM, by hand (printed after step 4)"
@@ -554,7 +556,7 @@ stop_point s2-done
 
 # ---------------------------------------------------------------- 3. p3
 log "== step 3/6: p1's kernel into p3"
-if [ $p3 = done ]; then
+if [ $p3 = "done" ]; then
 	log "p3 already holds p1's kernel"
 else
 	head -c "$KLEN" "$STOCK/kernel.img" > "$T/kernel" || fail "reading the saved kernel"
@@ -571,7 +573,7 @@ log "p3: $(k kernel_B), same as p1"
 
 # ---------------------------------------------------------------- 4. p4
 log "== step 4/6: the image into p4"
-if [ $p4 = done ]; then
+if [ $p4 = "done" ]; then
 	log "p4 already holds this image"
 else
 	dwrite_last "$IMG" $LBA_R2 s4

@@ -40,8 +40,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import test_c5_emmc_inspect as insp  # noqa: E402
-import test_install_lib as tl  # noqa: E402
+import test_c5_emmc_inspect as insp
+import test_install_lib as tl
 
 ROOT = tl.ROOT
 SCRIPT = os.path.join(ROOT, "tools/install/creator5/c5-install.sh")
@@ -51,12 +51,19 @@ LBA = {n: st for n, st, _ in LAYOUT}
 P3, P4, OTA = LBA["kernel2"] * 512, LBA["rootfs2"] * 512, LBA["ota"] * 512
 KB, RB = 8 << 20, 100 << 20
 IMAGE_BYTES = insp.IMAGE_BYTES
-SPL_BANNER = b"U-Boot SPL 2013.07-00437-g6b5883518-dirty (Nov 11 2025 - 18:29:19)"
+SPL_BANNER = (
+    b"U-Boot SPL 2013.07-00437-g6b5883518-dirty (Nov 11 2025 - 18:29:19)"
+)
 
 K1 = tl.uimage("Linux-5.10.186+", b"K" * 6000)
 K2 = tl.uimage("Linux-5.10.186+", b"k" * 5000)
-STOCK = tl.fake_squashfs({"etc/ota_bin/x.sh": b"#!/bin/sh\n", "usr/prog/a": b"stock\n"}, pad=9000)
-STOCK_B = tl.fake_squashfs({"etc/ota_bin/x.sh": b"#!/bin/sh\n", "usr/prog/a": b"older stock\n"}, pad=8000)
+STOCK = tl.fake_squashfs(
+    {"etc/ota_bin/x.sh": b"#!/bin/sh\n", "usr/prog/a": b"stock\n"}, pad=9000
+)
+STOCK_B = tl.fake_squashfs(
+    {"etc/ota_bin/x.sh": b"#!/bin/sh\n", "usr/prog/a": b"older stock\n"},
+    pad=8000,
+)
 OSR = b'NAME="Kiln OS"\nVERSION_CODENAME="Creator5"\n'
 
 
@@ -66,7 +73,9 @@ def kiln_root(osr=OSR, release=True, recovery=False, linuxrc=True, pad=30000):
         files["etc/ad5x-release"] = b"Kiln OS v9.9.9 (test)\n"
     if recovery:
         files["etc/ad5x-recovery"] = b""
-    return tl.fake_squashfs(files, {"linuxrc": "bin/busybox"} if linuxrc else {}, pad=pad)
+    return tl.fake_squashfs(
+        files, {"linuxrc": "bin/busybox"} if linuxrc else {}, pad=pad
+    )
 
 
 IMG = kiln_root()
@@ -146,21 +155,34 @@ class Printer:
             os.makedirs(d)
             dev = c.get("devname", {}).get(name, f"mmcblk0p{i}")
             with open(os.path.join(d, "uevent"), "w") as f:
-                f.write(f"MAJOR=179\nMINOR={i}\nDEVNAME={dev}\nDEVTYPE=partition\nPARTN={i}\nPARTNAME={name}\n")
+                f.write(
+                    f"MAJOR=179\nMINOR={i}\nDEVNAME={dev}\nDEVTYPE=partition\nPARTN={i}\nPARTNAME={name}\n"
+                )
             with open(os.path.join(d, "start"), "w") as f:
                 f.write(f"{st}\n")
             with open(os.path.join(d, "size"), "w") as f:
                 f.write(f"{sz}\n")
         os.makedirs(j("dev"))
         with open(j("cmdline"), "w") as f:
-            f.write(c.get("cmdline", "console=ttyS0,115200n8 init=/linuxrc root=/dev/mmcblk0p2 rootwait ro\n"))
+            f.write(
+                c.get(
+                    "cmdline",
+                    "console=ttyS0,115200n8 init=/linuxrc "
+                    "root=/dev/mmcblk0p2 rootwait ro\n",
+                )
+            )
         with open(j("mounts"), "w") as f:
-            f.write("/dev/root / squashfs ro 0 0\n" + c.get("mounts", "").replace("{dev}", j("dev")))
+            f.write(
+                "/dev/root / squashfs ro 0 0\n"
+                + c.get("mounts", "").replace("{dev}", j("dev"))
+            )
         os.makedirs(j("dt"))
         with open(j("dt/compatible"), "wb") as f:
             f.write(c.get("dt", b"ingenic,x2600\0"))
         with open(j("app_startup.sh"), "w") as f:
-            f.write(c.get("app", '#!/bin/sh\nMACHINE=Creator5Pro\r\nPID=0029\n'))
+            f.write(
+                c.get("app", '#!/bin/sh\nMACHINE=Creator5Pro\r\nPID=0029\n')
+            )
         os.makedirs(j("proc/1"))
         os.symlink(c.get("proc_root", "/"), j("proc/1/root"))
         os.makedirs(j("root/etc"))
@@ -197,7 +219,9 @@ class Printer:
 
     def env(self, stubs, bbdir, **over):
         e = {
-            "PATH": ":".join([stubs] + ([bbdir] if bbdir else []) + [os.environ["PATH"]]),
+            "PATH": ":".join(
+                [stubs] + ([bbdir] if bbdir else []) + [os.environ["PATH"]]
+            ),
             "HOME": self.base,
             "LC_ALL": "C",
             "C5_SYS": self.j("sys"),
@@ -211,7 +235,9 @@ class Printer:
             "C5_APP_STARTUP": self.j("app_startup.sh"),
             "C5_TMP": self.j("tmp"),
             "FAKE_DISK": self.disk,
-            "FAKE_LBAS": " ".join(f"{i}:{st}" for i, (_, st, _) in enumerate(LAYOUT, 1)),
+            "FAKE_LBAS": " ".join(
+                f"{i}:{st}" for i, (_, st, _) in enumerate(LAYOUT, 1)
+            ),
             "FAKE_DF_KB": "9999999",
         }
         e.update(over)
@@ -228,7 +254,15 @@ class Runner:
     def run(self, pr, *args, env=None, script=SCRIPT):
         before = protected(pr.disk)
         p = subprocess.run(
-            [self.sh, script, "--dir", pr.j("bundle"), "--disk", pr.disk, *args],
+            [
+                self.sh,
+                script,
+                "--dir",
+                pr.j("bundle"),
+                "--disk",
+                pr.disk,
+                *args,
+            ],
             env=pr.env(self.stubs, self.bbdir, **(env or {})),
             capture_output=True,
             text=True,
@@ -258,7 +292,9 @@ class Runner:
 def state(pr):
     try:
         with open(pr.j("data/ad5x/install/state")) as f:
-            return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+            return dict(
+                line.rstrip("\n").split("=", 1) for line in f if "=" in line
+            )
     except FileNotFoundError:
         return {}
 
@@ -279,13 +315,17 @@ def installed_ok(r, pr, name, img=IMG):
     st = state(pr)
     check(
         f"{name}: state root-written",
-        st.get("state") == "root-written" and st.get("root_sha") == h(img) and st.get("root_size") == str(len(img)),
+        st.get("state") == "root-written"
+        and st.get("root_sha") == h(img)
+        and st.get("root_size") == str(len(img)),
         repr(st),
     )
     kv = r.inspect(pr, "--full")
     check(
         f"{name}: inspector: kernel_B whole, same_kernel, boots A",
-        "hcrc=ok dcrc=ok" in kv.get("kernel_B", "") and kv.get("same_kernel") == "yes" and kv.get("boots") == "A",
+        "hcrc=ok dcrc=ok" in kv.get("kernel_B", "")
+        and kv.get("same_kernel") == "yes"
+        and kv.get("boots") == "A",
     )
 
 
@@ -293,7 +333,10 @@ def as_before(r, pr, name, stock_r2=STOCK):
     """p3, p4's root and the flag as on the made-up stock printer"""
     d = pr.disk
     check(f"{name}: p3 as before", region_sha(d, P3, KB) == pr.orig["p3"])
-    check(f"{name}: p4's root as before", h(rd(d, P4, len(stock_r2))) == pr.orig["p4_stock"])
+    check(
+        f"{name}: p4's root as before",
+        h(rd(d, P4, len(stock_r2))) == pr.orig["p4_stock"],
+    )
     check(f"{name}: flag slot A", rd(d, OTA, 11) != b"ota:kernel2")
 
 
@@ -307,17 +350,25 @@ def main():
         return 1
     T = tempfile.mkdtemp(prefix="test-c5-install-")
     try:
-        stubs = tl.make_stubs(os.path.join(T, "stubs"), names=("mount", "umount", "id", "df", "sync"))
+        stubs = tl.make_stubs(
+            os.path.join(T, "stubs"),
+            names=("mount", "umount", "id", "df", "sync"),
+        )
         shells = [(a.shell, None, a.shell)]
         if a.busybox:
             bb = tl.busybox_dir(a.busybox, os.path.join(T, "bb"))
             if bb:
                 shells.append((os.path.join(bb, "sh"), bb, "busybox"))
             else:
-                print("skip busybox: no qemu-mipsel-static or", os.path.join(a.busybox, "bin/busybox"))
+                print(
+                    "skip busybox: no qemu-mipsel-static or",
+                    os.path.join(a.busybox, "bin/busybox"),
+                )
         for sh, bbdir, label in shells:
             print(f"== {label}")
-            cases(Runner(sh, stubs, bbdir, os.path.join(T, "printer")), T, label)
+            cases(
+                Runner(sh, stubs, bbdir, os.path.join(T, "printer")), T, label
+            )
         static()
     finally:
         shutil.rmtree(T, ignore_errors=True)
@@ -335,13 +386,17 @@ def cases(r, T, label):
         "step 1: would save to",
         "kernel2.img (p3 as it is",
         "step 2: would make",
-        f"step 3: would write p1's kernel ({len(K1)} bytes, sha256 {h(K1)}) into p3 at sector 223232",
-        f"step 4: would write the image ({len(IMG)} bytes) into p4 at sector 239616",
+        f"step 3: would write p1's kernel ({len(K1)} bytes, sha256 {h(K1)})"
+        " into p3 at sector 223232",
+        f"step 4: would write the image ({len(IMG)} bytes)"
+        " into p4 at sector 239616",
         "step 6: not done by the install",
         "Creator5Pro",
     ):
         check(f"check says: {want[:60]}", want in out, out)
-    check("check: disk unchanged", region_sha(pr.disk, 0, IMAGE_BYTES) == before)
+    check(
+        "check: disk unchanged", region_sha(pr.disk, 0, IMAGE_BYTES) == before
+    )
     check("check: nothing on userdata", os.listdir(pr.j("data")) == [])
 
     # ---------------------------------------------------------------- refusals
@@ -353,41 +408,162 @@ def cases(r, T, label):
         ("in a chroot", {"proc_root": T}, {"C5_ROOT": ""}, "inside a chroot"),
         ("another device tree", {"dt": b"ingenic,x2000\0"}, {}, "device tree"),
         ("an AD5X", {"app": "MACHINE=AD5X\n"}, {}, "machine name is 'AD5X'"),
-        ("no machine name", {"app": "#!/bin/sh\n"}, {}, "machine name is 'unknown'"),
+        (
+            "no machine name",
+            {"app": "#!/bin/sh\n"},
+            {},
+            "machine name is 'unknown'",
+        ),
         ("Kiln OS running", {"kiln": True}, {}, "runs Kiln OS"),
-        ("not stock", {"not_stock": True}, {}, "doesn't look like the stock firmware"),
-        ("sysfs: rootfs2 moved", {"sys_layout": moved}, {}, "partition rootfs2 at 239624:204800"),
-        ("sysfs: no kernel2", {"sys_missing": "kernel2"}, {}, "no eMMC partition 'kernel2'"),
-        ("sysfs: kernel2 on another disk", {"devname": {"kernel2": "mmcblk1p3"}}, {}, "partition kernel2 is mmcblk1p3"),
+        (
+            "not stock",
+            {"not_stock": True},
+            {},
+            "doesn't look like the stock firmware",
+        ),
+        (
+            "sysfs: rootfs2 moved",
+            {"sys_layout": moved},
+            {},
+            "partition rootfs2 at 239624:204800",
+        ),
+        (
+            "sysfs: no kernel2",
+            {"sys_missing": "kernel2"},
+            {},
+            "no eMMC partition 'kernel2'",
+        ),
+        (
+            "sysfs: kernel2 on another disk",
+            {"devname": {"kernel2": "mmcblk1p3"}},
+            {},
+            "partition kernel2 is mmcblk1p3",
+        ),
         ("GPT: rootfs2 moved", {"gpt_layout": moved}, {}, "the GPT differs"),
-        ("unknown SPL build", {"banner": b"U-Boot SPL 2013.07-00437-gaaaaaaaaa (Jan 1 2026 - 00:00:00)"}, {}, "unknown SPL"),
-        ("Kiln's SPL", {"banner": b"U-Boot SPL 2026.01", "spl_extra": b"KILNCLK\0"}, {}, "doesn't hold Flashforge's SPL"),
+        (
+            "unknown SPL build",
+            {
+                "banner": b"U-Boot SPL 2013.07-00437-gaaaaaaaaa"
+                b" (Jan 1 2026 - 00:00:00)"
+            },
+            {},
+            "unknown SPL",
+        ),
+        (
+            "Kiln's SPL",
+            {"banner": b"U-Boot SPL 2026.01", "spl_extra": b"KILNCLK\0"},
+            {},
+            "doesn't hold Flashforge's SPL",
+        ),
         (
             "SPL table differs",
-            {"spl_table": [(n, st + (2048 if n == "kernel2" else 0), sz) for n, st, sz in LAYOUT]},
+            {
+                "spl_table": [
+                    (n, st + (2048 if n == "kernel2" else 0), sz)
+                    for n, st, sz in LAYOUT
+                ]
+            },
             {},
             "partition table: differs: kernel2",
         ),
-        ("empty first MiB", {"first": False}, {}, "first MiB isn't as expected"),
-        ("stock in slot B", {"flag": b"ota:kernel2\n", "cmdline": "root=/dev/mmcblk0p4 rootwait\n"}, {}, "stock runs from slot B"),
-        ("not started from the eMMC", {"cmdline": "rdinit=/init\n"}, {}, "not running from slot A or B"),
+        (
+            "empty first MiB",
+            {"first": False},
+            {},
+            "first MiB isn't as expected",
+        ),
+        (
+            "stock in slot B",
+            {
+                "flag": b"ota:kernel2\n",
+                "cmdline": "root=/dev/mmcblk0p4 rootwait\n",
+            },
+            {},
+            "stock runs from slot B",
+        ),
+        (
+            "not started from the eMMC",
+            {"cmdline": "rdinit=/init\n"},
+            {},
+            "not running from slot A or B",
+        ),
         ("flag pending", {"flag": b"ota:kernel2\n"}, {}, "a switch is pending"),
-        ("slot A kernel: data CRC", {"k1": bad_dcrc}, {}, "isn't a whole stock kernel"),
-        ("slot A kernel: Kiln's", {"k1": tl.uimage("Linux-6.6-creator5", b"x" * 3000)}, {}, "isn't a whole stock kernel"),
-        ("slot A root: none", {"r1": b"\0" * 512}, {}, "slot A's root (p2) isn't a squashfs"),
-        ("slot B root: none", {"r2": b"\0" * 512}, {}, "slot B's root (p4) isn't a squashfs"),
-        ("p4 mounted", {"mounts": "{dev}/mmcblk0p4 /mnt squashfs ro 0 0\n"}, {}, "mmcblk0p4 is mounted"),
-        ("p3 mounted", {"mounts": "{dev}/mmcblk0p3 /mnt vfat ro 0 0\n"}, {}, "mmcblk0p3 is mounted"),
+        (
+            "slot A kernel: data CRC",
+            {"k1": bad_dcrc},
+            {},
+            "isn't a whole stock kernel",
+        ),
+        (
+            "slot A kernel: Kiln's",
+            {"k1": tl.uimage("Linux-6.6-creator5", b"x" * 3000)},
+            {},
+            "isn't a whole stock kernel",
+        ),
+        (
+            "slot A root: none",
+            {"r1": b"\0" * 512},
+            {},
+            "slot A's root (p2) isn't a squashfs",
+        ),
+        (
+            "slot B root: none",
+            {"r2": b"\0" * 512},
+            {},
+            "slot B's root (p4) isn't a squashfs",
+        ),
+        (
+            "p4 mounted",
+            {"mounts": "{dev}/mmcblk0p4 /mnt squashfs ro 0 0\n"},
+            {},
+            "mmcblk0p4 is mounted",
+        ),
+        (
+            "p3 mounted",
+            {"mounts": "{dev}/mmcblk0p3 /mnt vfat ro 0 0\n"},
+            {},
+            "mmcblk0p3 is mounted",
+        ),
         ("no image", {"img": None}, {}, "no image"),
-        ("image not squashfs", {"img": b"\x7fELF" + bytes(100)}, {}, "is not a squashfs image"),
+        (
+            "image not squashfs",
+            {"img": b"\x7fELF" + bytes(100)},
+            {},
+            "is not a squashfs image",
+        ),
         ("image too big", {"img_size": RB + 1}, {}, "slot B's root holds"),
         ("no SHA256SUMS", {"sums": False}, {}, "no "),
-        ("image not in SHA256SUMS", {"sums_name": "other.squashfs"}, {}, "isn't listed in"),
+        (
+            "image not in SHA256SUMS",
+            {"sums_name": "other.squashfs"},
+            {},
+            "isn't listed in",
+        ),
         ("image damaged", {"bad_sum": True}, {}, "is damaged"),
-        ("an AD5X image", {"img": kiln_root(osr=b'VERSION_CODENAME="AD5X"\n')}, {}, "VERSION_CODENAME 'AD5X'"),
-        ("an image without codename", {"img": kiln_root(osr=b'NAME="Kiln OS"\n')}, {}, "VERSION_CODENAME 'none'"),
-        ("the recovery OS", {"img": kiln_root(recovery=True)}, {}, "the recovery OS"),
-        ("not Kiln OS", {"img": kiln_root(release=False)}, {}, "no /etc/ad5x-release"),
+        (
+            "an AD5X image",
+            {"img": kiln_root(osr=b'VERSION_CODENAME="AD5X"\n')},
+            {},
+            "VERSION_CODENAME 'AD5X'",
+        ),
+        (
+            "an image without codename",
+            {"img": kiln_root(osr=b'NAME="Kiln OS"\n')},
+            {},
+            "VERSION_CODENAME 'none'",
+        ),
+        (
+            "the recovery OS",
+            {"img": kiln_root(recovery=True)},
+            {},
+            "the recovery OS",
+        ),
+        (
+            "not Kiln OS",
+            {"img": kiln_root(release=False)},
+            {},
+            "no /etc/ad5x-release",
+        ),
         ("no /linuxrc", {"img": kiln_root(linuxrc=False)}, {}, "no /linuxrc"),
         ("image doesn't mount", {}, {"FAKE_MOUNT_FAIL": "1"}, "can't mount"),
         ("too little space", {}, {"FAKE_DF_KB": "1000"}, "MiB free, needs"),
@@ -396,7 +572,11 @@ def cases(r, T, label):
         pr = r.printer(**c)
         before = region_sha(pr.disk, 0, IMAGE_BYTES)
         rc, out = r.run(pr, "--check", env=env)
-        check(f"refused: {name}", rc == 3 and "NOT DONE" in out and want in out, f"exit {rc}\n{out}")
+        check(
+            f"refused: {name}",
+            rc == 3 and "NOT DONE" in out and want in out,
+            f"exit {rc}\n{out}",
+        )
         rc2, out2 = r.run(pr, "--yes", env=env)
         check(
             f"refused: {name}: the install too, nothing written",
@@ -412,40 +592,88 @@ def cases(r, T, label):
         os.makedirs(sd, exist_ok=True)
         tl.write_exec(
             os.path.join(sd, "dd"),
-            '#!/bin/sh\ncase "$*" in *fsync*) echo "dd: invalid conv" >&2; exit 1 ;; esac\nexec /bin/dd "$@"\n',
+            '#!/bin/sh\ncase "$*" in *fsync*) '
+            'echo "dd: invalid conv" >&2; exit 1 ;; esac\n'
+            'exec /bin/dd "$@"\n',
         )
-        rc, out = r.run(pr, "--check", env={"PATH": sd + ":" + pr.env(r.stubs, r.bbdir)["PATH"]})
-        check("refused: dd without conv=fsync", rc == 3 and "conv=fsync" in out, out)
+        rc, out = r.run(
+            pr,
+            "--check",
+            env={"PATH": sd + ":" + pr.env(r.stubs, r.bbdir)["PATH"]},
+        )
+        check(
+            "refused: dd without conv=fsync",
+            rc == 3 and "conv=fsync" in out,
+            out,
+        )
 
-    # ---------------------------------------------------------------- the install
+    # -------------------------------------------------------------- the install
     pr = r.printer()
     rc, out = r.run(pr, "--yes")
     check("install: exit 0", rc == 0, out)
     installed_ok(r, pr, "install")
-    check("install: test boot printed", "chainload-c5.sh stage root=/dev/mmcblk0p4 ad5x.noslot" in out)
-    check("install: the flag not moved, said", "NOT moved" in out and "--set-flag --accept-risk" in out)
-    check("install: p3 beyond the uImage as before", rd(pr.disk, P3 + len(K1), 4096) == bytes(4096))
+    check(
+        "install: test boot printed",
+        "chainload-c5.sh stage root=/dev/mmcblk0p4 ad5x.noslot" in out,
+    )
+    check(
+        "install: the flag not moved, said",
+        "NOT moved" in out and "--set-flag --accept-risk" in out,
+    )
+    check(
+        "install: p3 beyond the uImage as before",
+        rd(pr.disk, P3 + len(K1), 4096) == bytes(4096),
+    )
     st = pr.j("data/ad5x/stock")
-    check("install: no rootfs2.squashfs (p4 = p2)", not os.path.exists(os.path.join(st, "rootfs2.squashfs")))
+    check(
+        "install: no rootfs2.squashfs (p4 = p2)",
+        not os.path.exists(os.path.join(st, "rootfs2.squashfs")),
+    )
     with open(os.path.join(st, "MANIFEST.txt")) as f:
         man = f.read()
-    check("install: MANIFEST p4_from", "p4_from=rootfs.squashfs" in man and "spl_banner=U-Boot SPL 2013.07-00437" in man)
-    p = subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=st, capture_output=True, check=False)
+    check(
+        "install: MANIFEST p4_from",
+        "p4_from=rootfs.squashfs" in man
+        and "spl_banner=U-Boot SPL 2013.07-00437" in man,
+    )
+    p = subprocess.run(
+        ["sha256sum", "-c", "SHA256SUMS"],
+        cwd=st,
+        capture_output=True,
+        check=False,
+    )
     check("install: SHA256SUMS checks", p.returncode == 0)
     with open(pr.j("data/ad5x/install/install.log")) as f:
         lg = f.read()
-    check("install: log has every step", all(f"step {n}/6" in lg for n in range(1, 7)) and "=== Kiln OS installer" in lg)
-    check("install: no tmp log left behind", not os.path.exists(pr.j("tmp/install.log")))
+    check(
+        "install: log has every step",
+        all(f"step {n}/6" in lg for n in range(1, 7))
+        and "=== Kiln OS installer" in lg,
+    )
+    check(
+        "install: no tmp log left behind",
+        not os.path.exists(pr.j("tmp/install.log")),
+    )
     # a second run checks, doesn't write
     before = region_sha(pr.disk, 0, IMAGE_BYTES)
     files = tl.tree(st)
     rc, out = r.run(pr, "--check")
-    check("second run: check says nothing to do", rc == 0 and "step 3: nothing" in out and "step 4: nothing" in out and "step 1: nothing" in out, out)
+    check(
+        "second run: check says nothing to do",
+        rc == 0
+        and "step 3: nothing" in out
+        and "step 4: nothing" in out
+        and "step 1: nothing" in out,
+        out,
+    )
     rc, out = r.run(pr, "--yes")
     check(
         "second run: exit 0, nothing rewritten",
-        rc == 0 and "p3 already holds" in out and "p4 already holds" in out
-        and region_sha(pr.disk, 0, IMAGE_BYTES) == before and tl.tree(st) == files,
+        rc == 0
+        and "p3 already holds" in out
+        and "p4 already holds" in out
+        and region_sha(pr.disk, 0, IMAGE_BYTES) == before
+        and tl.tree(st) == files,
         out,
     )
     clean = region_sha(pr.disk, 0, IMAGE_BYTES)
@@ -454,21 +682,37 @@ def cases(r, T, label):
     rc, out = r.run(pr, "--undo", "--yes")
     check("undo: exit 0", rc == 0, out)
     as_before(r, pr, "undo")
-    check("undo: state undone, copies kept", state(pr).get("state") == "undone" and os.path.isdir(st))
+    check(
+        "undo: state undone, copies kept",
+        state(pr).get("state") == "undone" and os.path.isdir(st),
+    )
     kv = r.inspect(pr, "--full")
-    check("undo: inspector: kernel_B sha as before", kv.get("kernel_B", "").endswith("sha256=" + h(K2)))
+    check(
+        "undo: inspector: kernel_B sha as before",
+        kv.get("kernel_B", "").endswith("sha256=" + h(K2)),
+    )
     rc, out = r.run(pr, "--undo", "--yes")
-    check("undo again: nothing to write", rc == 0 and "p4 already holds" in out and "p3 already holds" in out, out)
+    check(
+        "undo again: nothing to write",
+        rc == 0 and "p4 already holds" in out and "p3 already holds" in out,
+        out,
+    )
     rc, out = r.run(pr, "--undo", "--purge", "--yes")
     check(
         "undo --purge: copies and state gone, log in C5_TMP",
-        rc == 0 and not os.path.exists(pr.j("data/ad5x/stock")) and not os.path.exists(pr.j("data/ad5x/install"))
+        rc == 0
+        and not os.path.exists(pr.j("data/ad5x/stock"))
+        and not os.path.exists(pr.j("data/ad5x/install"))
         and os.path.isfile(pr.j("tmp/install.log")),
         out,
     )
     as_before(r, pr, "undo --purge")
     rc, out = r.run(pr, "--undo", "--yes")
-    check("undo with nothing saved: refused", rc == 3 and "no saved stock system" in out, out)
+    check(
+        "undo with nothing saved: refused",
+        rc == 3 and "no saved stock system" in out,
+        out,
+    )
 
     # another stock root in p4: saved on its own, put back by the undo
     pr = r.printer(r2=STOCK_B)
@@ -488,16 +732,28 @@ def cases(r, T, label):
     with open(pr.j("data/ad5x/stock/kernel2.img"), "r+b") as f:
         f.write(b"X")
     rc, out = r.run(pr, "--check")
-    check("damaged stock copy: install refused", rc == 3 and "damaged or incomplete" in out, out)
+    check(
+        "damaged stock copy: install refused",
+        rc == 3 and "damaged or incomplete" in out,
+        out,
+    )
     rc, out = r.run(pr, "--undo", "--yes")
-    check("damaged stock copy: undo refused", rc == 3 and "damaged or incomplete" in out, out)
+    check(
+        "damaged stock copy: undo refused",
+        rc == 3 and "damaged or incomplete" in out,
+        out,
+    )
     pr = r.printer()
     r.run(pr, "--yes")
     with open(pr.disk, "r+b") as f:  # p2 changed after the copy (stock updated)
         f.seek(LBA["rootfs"] * 512 + 200)
         f.write(b"Z")
     rc, out = r.run(pr, "--check")
-    check("stock copy of another p2: refused", rc == 3 and "isn't this printer's slot A" in out, out)
+    check(
+        "stock copy of another p2: refused",
+        rc == 3 and "isn't this printer's slot A" in out,
+        out,
+    )
 
     # ---------------------------------------------------------------- stops
     for point, slot in (
@@ -511,22 +767,44 @@ def cases(r, T, label):
     ):
         pr = r.printer()
         rc, out = r.run(pr, "--yes", env={"C5_TEST_STOP": point})
-        check(f"stop at {point}: killed", rc != 0 and f"stopping at {point}" in out, f"exit {rc}\n{out}")
-        check(f"stop at {point}: flag on stock", rd(pr.disk, OTA, 512) == pr.orig["flag"])
+        check(
+            f"stop at {point}: killed",
+            rc != 0 and f"stopping at {point}" in out,
+            f"exit {rc}\n{out}",
+        )
+        check(
+            f"stop at {point}: flag on stock",
+            rd(pr.disk, OTA, 512) == pr.orig["flag"],
+        )
         kv = r.inspect(pr)
         if slot == "p3":
-            check(f"stop at {point}: no uImage in p3", kv.get("kernel_B") == "none", kv.get("kernel_B", ""))
+            check(
+                f"stop at {point}: no uImage in p3",
+                kv.get("kernel_B") == "none",
+                kv.get("kernel_B", ""),
+            )
         if slot == "p4":
-            check(f"stop at {point}: no squashfs in p4", kv.get("root_B") == "none", kv.get("root_B", ""))
+            check(
+                f"stop at {point}: no squashfs in p4",
+                kv.get("root_B") == "none",
+                kv.get("root_B", ""),
+            )
         rc, out = r.run(pr, "--yes")
         check(f"stop at {point}: run again: exit 0", rc == 0, out)
         installed_ok(r, pr, f"stop at {point}, run again")
-        check(f"stop at {point}, run again: disk as a clean install", region_sha(pr.disk, 0, IMAGE_BYTES) == clean)
+        check(
+            f"stop at {point}, run again: disk as a clean install",
+            region_sha(pr.disk, 0, IMAGE_BYTES) == clean,
+        )
         pr = r.printer()
         r.run(pr, "--yes", env={"C5_TEST_STOP": point})
         rc, out = r.run(pr, "--undo", "--purge", "--yes")
         if point == "s1-copied":
-            check(f"stop at {point}: undo: nothing saved, refused", rc == 3 and "no saved stock system" in out, out)
+            check(
+                f"stop at {point}: undo: nothing saved, refused",
+                rc == 3 and "no saved stock system" in out,
+                out,
+            )
         else:
             check(f"stop at {point}: undo: exit 0", rc == 0, out)
         as_before(r, pr, f"stop at {point}, undo")
@@ -535,58 +813,113 @@ def cases(r, T, label):
         pr = r.printer()
         r.run(pr, "--yes")
         rc, out = r.run(pr, "--undo", "--yes", env={"C5_TEST_STOP": point})
-        check(f"undo stopped at {point}", rc != 0 and f"stopping at {point}" in out, out)
+        check(
+            f"undo stopped at {point}",
+            rc != 0 and f"stopping at {point}" in out,
+            out,
+        )
         rc, out = r.run(pr, "--undo", "--yes")
         check(f"undo stopped at {point}: undo again: exit 0", rc == 0, out)
         as_before(r, pr, f"undo stopped at {point}, again")
 
-    # ---------------------------------------------------------------- --set-flag
+    # --------------------------------------------------------------- --set-flag
     pr = r.printer()
     before = region_sha(pr.disk, 0, IMAGE_BYTES)
     rc, out = r.run(pr, "--set-flag", "--yes")
-    check("set-flag without --accept-risk: refused, the rule said", rc == 3 and "section 5" in out, out)
+    check(
+        "set-flag without --accept-risk: refused, the rule said",
+        rc == 3 and "section 5" in out,
+        out,
+    )
     rc, out = r.run(pr, "--set-flag", "--accept-risk", "--yes")
-    check("set-flag before the install: refused", rc == 3 and "steps 1-4 aren't done" in out, out)
-    check("set-flag refused: disk unchanged", region_sha(pr.disk, 0, IMAGE_BYTES) == before)
+    check(
+        "set-flag before the install: refused",
+        rc == 3 and "steps 1-4 aren't done" in out,
+        out,
+    )
+    check(
+        "set-flag refused: disk unchanged",
+        region_sha(pr.disk, 0, IMAGE_BYTES) == before,
+    )
     r.run(pr, "--yes")
     rc, out = r.run(pr, "--set-flag", "--yes")
-    check("set-flag after the install, no --accept-risk: refused", rc == 3 and rd(pr.disk, OTA, 512) == pr.orig["flag"], out)
+    check(
+        "set-flag after the install, no --accept-risk: refused",
+        rc == 3 and rd(pr.disk, OTA, 512) == pr.orig["flag"],
+        out,
+    )
     with open(pr.disk, "r+b") as f:  # p4 changed after the install
         f.seek(P4 + 5000)
         f.write(b"!")
     rc, out = r.run(pr, "--set-flag", "--accept-risk", "--yes")
-    check("set-flag over a changed p4: refused", rc == 3 and "isn't as installed" in out, out)
+    check(
+        "set-flag over a changed p4: refused",
+        rc == 3 and "isn't as installed" in out,
+        out,
+    )
     r.run(pr, "--yes")  # writes p4 again
     rc, out = r.run(pr, "--set-flag", "--accept-risk", "--yes")
     flag = rd(pr.disk, OTA, 512)
     check("set-flag: exit 0", rc == 0, out)
-    check("set-flag: 'ota:kernel2' and a newline, the rest of the sector kept", flag == b"ota:kernel2\n" + pr.orig["flag"][12:])
+    check(
+        "set-flag: 'ota:kernel2' and a newline, the rest of the sector kept",
+        flag == b"ota:kernel2\n" + pr.orig["flag"][12:],
+    )
     check("set-flag: inspector boots B", r.inspect(pr).get("boots") == "B")
     check("set-flag: state flag-set", state(pr).get("state") == "flag-set")
     rc, out = r.run(pr, "--check")
-    check("flag on B, stock still running: install refused (pending)", rc == 3 and "a switch is pending" in out, out)
+    check(
+        "flag on B, stock still running: install refused (pending)",
+        rc == 3 and "a switch is pending" in out,
+        out,
+    )
 
     # ---------------------------------------------------------------- --stock
     before = region_sha(pr.disk, 0, OTA)
     rc, out = r.run(pr, "--stock", "--yes")
     check("stock: exit 0", rc == 0, out)
-    check("stock: the flag sector as on stock again", rd(pr.disk, OTA, 512) == pr.orig["flag"])
-    check("stock: one write (nothing before the flag changed)", region_sha(pr.disk, 0, OTA) == before)
+    check(
+        "stock: the flag sector as on stock again",
+        rd(pr.disk, OTA, 512) == pr.orig["flag"],
+    )
+    check(
+        "stock: one write (nothing before the flag changed)",
+        region_sha(pr.disk, 0, OTA) == before,
+    )
     check("stock: inspector boots A", r.inspect(pr).get("boots") == "A")
     check("stock: state stock", state(pr).get("state") == "stock")
     rc, out = r.run(pr, "--stock", "--yes")
-    check("stock again: nothing written", rc == 0 and "nothing written" in out, out)
+    check(
+        "stock again: nothing written",
+        rc == 0 and "nothing written" in out,
+        out,
+    )
     # from Kiln OS in slot B (flag on B, running B: no stock files there)
     r.run(pr, "--set-flag", "--accept-risk", "--yes")
     with open(pr.j("cmdline"), "w") as f:
         f.write("root=/dev/mmcblk0p4 rootwait\n")
-    rc, out = r.run(pr, "--stock", "--yes", env={"C5_APP_STARTUP": pr.j("none"), "C5_DT": pr.j("none")})
-    check("stock from slot B: exit 0, flag on A", rc == 0 and rd(pr.disk, OTA, 512) == pr.orig["flag"], out)
+    rc, out = r.run(
+        pr,
+        "--stock",
+        "--yes",
+        env={"C5_APP_STARTUP": pr.j("none"), "C5_DT": pr.j("none")},
+    )
+    check(
+        "stock from slot B: exit 0, flag on A",
+        rc == 0 and rd(pr.disk, OTA, 512) == pr.orig["flag"],
+        out,
+    )
     rc, out = r.run(pr, "--stock", "--yes", env={"FAKE_UID": "1000"})
     check("stock: not root, refused", rc == 3, out)
-    pr2 = Printer(r.base + "-2", banner=b"U-Boot SPL 2013.07-other", flag=b"ota:kernel2\n")
+    pr2 = Printer(
+        r.base + "-2", banner=b"U-Boot SPL 2013.07-other", flag=b"ota:kernel2\n"
+    )
     rc, out = r.run(pr2, "--stock", "--yes")
-    check("stock: unknown SPL, refused, nothing written", rc == 3 and rd(pr2.disk, OTA, 12) == b"ota:kernel2\n", out)
+    check(
+        "stock: unknown SPL, refused, nothing written",
+        rc == 3 and rd(pr2.disk, OTA, 12) == b"ota:kernel2\n",
+        out,
+    )
     # the update path: stock again, the install again
     with open(pr.j("cmdline"), "w") as f:
         f.write("root=/dev/mmcblk0p2 rootwait\n")
@@ -596,16 +929,27 @@ def cases(r, T, label):
     with open(pr.j("bundle/SHA256SUMS"), "w") as f:
         f.write(f"{h(img2)}  rootfs.squashfs\n")
     rc, out = r.run(pr, "--yes")
-    check("after --stock: install a new image: exit 0", rc == 0 and "step 1: stock already saved" in out, out)
+    check(
+        "after --stock: install a new image: exit 0",
+        rc == 0 and "step 1: stock already saved" in out,
+        out,
+    )
     installed_ok(r, pr, "update", img=img2)
-    check("update: kernel2.img still the first p3", tl.tree(pr.j("data/ad5x/stock")).get("kernel2.img") == pr.orig["p3"])
+    check(
+        "update: kernel2.img still the first p3",
+        tl.tree(pr.j("data/ad5x/stock")).get("kernel2.img") == pr.orig["p3"],
+    )
     # a set flag, and stock runs again: Kiln OS didn't finish starting
     r.run(pr, "--set-flag", "--accept-risk", "--yes")
     with open(pr.disk, "r+b") as f:  # try-once put the flag back
         f.seek(OTA)
         f.write(b"ota:kernel\n")
     rc, out = r.run(pr, "--check")
-    check("after a failed start: refused without --retry", rc == 3 and "--retry" in out, out)
+    check(
+        "after a failed start: refused without --retry",
+        rc == 3 and "--retry" in out,
+        out,
+    )
     rc, out = r.run(pr, "--check", "--retry")
     check("after a failed start: --retry", rc == 0 and "CHECK OK" in out, out)
     # undo with the flag on B (right after --set-flag)
@@ -613,22 +957,48 @@ def cases(r, T, label):
     r.run(pr, "--yes")
     r.run(pr, "--set-flag", "--accept-risk", "--yes")
     rc, out = r.run(pr, "--undo", "--yes")
-    check("undo with the flag on B: exit 0", rc == 0 and "flag back on slot A" in out, out)
+    check(
+        "undo with the flag on B: exit 0",
+        rc == 0 and "flag back on slot A" in out,
+        out,
+    )
     as_before(r, pr, "undo with the flag on B")
-    check("undo with the flag on B: the flag sector as before", rd(pr.disk, OTA, 512) == pr.orig["flag"])
+    check(
+        "undo with the flag on B: the flag sector as before",
+        rd(pr.disk, OTA, 512) == pr.orig["flag"],
+    )
 
-    # ---------------------------------------------------------------- image file, no sysfs
+    # ----------------------------------------------------- image file, no sysfs
     pr = r.printer()
     rc, out = r.run(pr, "--yes", env={"C5_SYS": None})
-    check("image file without sysfs: exit 0, said", rc == 0 and "no sysfs to compare with" in out, out)
+    check(
+        "image file without sysfs: exit 0, said",
+        rc == 0 and "no sysfs to compare with" in out,
+        out,
+    )
     installed_ok(r, pr, "no sysfs")
 
     # ---------------------------------------------------------------- usage
-    for args in (["--bogus"], ["--check", "--undo"], ["--purge"], ["--accept-risk"], ["--dir"]):
-        p = subprocess.run([r.sh, SCRIPT, *args], capture_output=True, text=True, check=False)
+    for args in (
+        ["--bogus"],
+        ["--check", "--undo"],
+        ["--purge"],
+        ["--accept-risk"],
+        ["--dir"],
+    ):
+        p = subprocess.run(
+            [r.sh, SCRIPT, *args], capture_output=True, text=True, check=False
+        )
         check(f"usage: {' '.join(args)}: exit 2", p.returncode == 2)
-    p = subprocess.run([r.sh, SCRIPT, "--help"], capture_output=True, text=True, check=False)
-    check("--help: the header", p.returncode == 0 and "usage: c5-install.sh" in p.stdout and "C5_TEST_STOP" in p.stdout)
+    p = subprocess.run(
+        [r.sh, SCRIPT, "--help"], capture_output=True, text=True, check=False
+    )
+    check(
+        "--help: the header",
+        p.returncode == 0
+        and "usage: c5-install.sh" in p.stdout
+        and "C5_TEST_STOP" in p.stdout,
+    )
 
 
 def static():
@@ -636,10 +1006,16 @@ def static():
     three, flag_write's one); dwrite_last only at p3 and p4"""
     with open(SCRIPT) as f:
         src = f.read()
-    code = "\n".join(re.sub(r"\s#\s.*$", "", line) for line in src.splitlines() if not line.lstrip().startswith("#"))
+    code = "\n".join(
+        re.sub(r"\s#\s.*$", "", line)
+        for line in src.splitlines()
+        if not line.lstrip().startswith("#")
+    )
     writes = re.findall(r'of="\$DISK"', code)
     check("static: four dd writes to the disk", len(writes) == 4)
-    check("static: no other of=", len(re.findall(r"\bof=", code)) == 5)  # + the probe in C5_TMP
+    check(
+        "static: no other of=", len(re.findall(r"\bof=", code)) == 5
+    )  # + the probe in C5_TMP
     calls = re.findall(r"^\s*dwrite_last (\S+) (\S+)", code, re.M)
     check(
         "static: dwrite_last only at p3 and p4",
@@ -647,10 +1023,17 @@ def static():
         repr(calls),
     )
     flags = re.findall(r"flag_write ([^\s;]+)", code)
-    check("static: the flag written only as ota:kernel / ota:kernel2", sorted(set(flags) - {"TEXT:"}) == ["ota:kernel", "ota:kernel2"], repr(flags))
+    check(
+        "static: the flag written only as ota:kernel / ota:kernel2",
+        sorted(set(flags) - {"TEXT:"}) == ["ota:kernel", "ota:kernel2"],
+        repr(flags),
+    )
     i = code.index("if [ $mode = flag ]; then")
     j = code.index("flag_write ota:kernel2", i)
-    check("static: --accept-risk checked before the flag write", i < code.index('[ -n "$accept" ] || refuse', i) < j)
+    check(
+        "static: --accept-risk checked before the flag write",
+        i < code.index('[ -n "$accept" ] || refuse', i) < j,
+    )
 
 
 if __name__ == "__main__":
