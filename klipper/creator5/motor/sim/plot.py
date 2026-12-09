@@ -10,7 +10,7 @@ import sys
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.pyplot as plt
 
 BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
 
@@ -46,7 +46,8 @@ def main():
 
     for move in ("fast", "medium"):
         fig, axes = plt.subplots(3, 1, figsize=(8, 8), sharex=True)
-        for mode, col in (("interp_ff", BLUE), ("openloop", ORANGE), ("staircase", YELLOW)):
+        for mode, col in (("interp_ff", BLUE), ("openloop", ORANGE),
+                          ("staircase", YELLOW)):
             f = load(src, f"follow_{move}_{mode}")
             axes[0].plot(f["t"], f["err_um"], color=col, lw=1.5, label=mode)
         axes[0].set_ylim(-400, 400)
@@ -54,13 +55,16 @@ def main():
         axes[0].legend(frameon=False, ncol=3)
         axes[0].set_title(f"Step following, {move} move (staircase clipped)")
         f = load(src, f"follow_{move}_interp_ff")
-        axes[1].plot(f["t"], f["iq_ref"], color=ORANGE, lw=1.5, label="iq target")
+        axes[1].plot(f["t"], f["iq_ref"], color=ORANGE, lw=1.5,
+                     label="iq target")
         axes[1].plot(f["t"], f["iq"], color=BLUE, lw=1.5, label="iq (model)")
         axes[1].plot(f["t"], f["id"], color=AQUA, lw=1.5, label="id (model)")
         style(axes[1], "A (interp_ff)")
         axes[1].legend(frameon=False, ncol=3)
-        axes[2].plot(f["t"], f["obs_kv_err_deg"], color=ORANGE, lw=1, label="flux from KV")
-        axes[2].plot(f["t"], f["obs_psi_err_deg"], color=BLUE, lw=1, label="flux set")
+        axes[2].plot(f["t"], f["obs_kv_err_deg"], color=ORANGE, lw=1,
+                     label="flux from KV")
+        axes[2].plot(f["t"], f["obs_psi_err_deg"], color=BLUE, lw=1,
+                     label="flux set")
         ax2 = axes[2]
         style(ax2, "observer error, el. deg")
         ax2.set_ylim(-180, 180)
@@ -75,7 +79,8 @@ def main():
         o = load(src, name)
         axes[0].plot(o["t"], o["speed_revs"], color=col, lw=1.5, label=lab)
         axes[1].plot(o["t"], o["obs_err_deg"], color=col, lw=1, label=lab)
-    axes[0].plot(o["t"], o["target_revs"], color="#888888", lw=1.5, ls="--", label="target")
+    axes[0].plot(o["t"], o["target_revs"], color="#888888", lw=1.5, ls="--",
+                 label="target")
     style(axes[0], "speed, rev/s")
     axes[0].legend(frameon=False, ncol=3)
     axes[0].set_title("MXLEMMING observer in the loop after hand-over at 0.6 s")
