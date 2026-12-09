@@ -27,7 +27,8 @@
 #   --dir DIR    the bundle (default: this script's directory)
 #   --root FILE  the Creator 5 image's root (default DIR/rootfs.squashfs)
 #   --sums FILE  its SHA256SUMS (default DIR/SHA256SUMS; required)
-#   --disk DISK  the eMMC (default /dev/mmcblk0), or an image file of it
+#   --disk DISK  the eMMC (default /dev/mmcblk0); an image file of it only
+#                with --check (no partition devices to write)
 #   --log FILE   log here too (always: /usr/data/ad5x/install/install.log,
 #                before step 2 and with --check in C5_TMP)
 #
@@ -59,14 +60,19 @@
 #      VERSION_CODENAME. Undo: the saved root back the same way
 #   5. printed only: the test boot of p4 from RAM (chainload-c5.sh)
 #   6. --set-flag --accept-risk only
-# The slots are written on DISK at the sectors the SPL reads (the
-# inspector's table, checked against the GPT and sysfs), dd conv=fsync.
+# The slots are written through their partition devices (DISK's p3, p4
+# and the flag's p5, as stock's own updater does), so the kernel keeps
+# every write inside its partition; sysfs, the GPT and the SPL's table
+# are checked first to put those partitions at the sectors the SPL reads.
+# dd conv=fsync; read back through the same devices after a cache drop.
+# p1, p2 and the first MiB are only read, on DISK by sector.
 # A second run checks finished steps instead of repeating them; a step cut
 # short is done again. Exit status: 0 done (or check OK), 1 failed, 2
 # usage, 3 refused.
 #
 # Test overrides: C5_SYS (sysfs; default /sys when DISK is a block device,
-# else none: no sysfs check) C5_DEV C5_MOUNTS C5_CMDLINE C5_DT C5_PROC
+# else none: no sysfs check, --check only) C5_DEV (the partition devices:
+# C5_DEV/<DISK's name>pN) C5_MOUNTS C5_CMDLINE C5_DT C5_PROC
 # C5_USERDATA C5_ROOT C5_APP_STARTUP C5_TMP C5_TEST_STOP
 # (tools/test_c5_install.py).
 : "${C5_SYS:=}" "${C5_DEV:=/dev}" "${C5_MOUNTS:=/proc/mounts}"
@@ -74,7 +80,7 @@
 : "${C5_USERDATA:=/usr/data}" "${C5_ROOT:=}" "${C5_TMP:=/tmp/c5-install}"
 : "${C5_APP_STARTUP:=/usr/prog/app_startup.sh}"
 
-usage() { sed -n '2,71p' "$0"; }
+usage() { sed -n '2,77p' "$0"; }
 mode=install check= yes= retry= accept= purge= DIR= IMG= SUMS= DISK= XLOG=
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -134,8 +140,11 @@ LOG=$T/install.log
 LAYOUT="kernel:2048:16384 rootfs:18432:204800 kernel2:223232:16384
 rootfs2:239616:204800 ota:444416:2048 usershare:446464:2097152
 userdata:2543616:11935744"
-LBA_K1=2048 LBA_R1=18432 LBA_K2=223232 LBA_R2=239616 LBA_OTA=444416
+LBA_K1=2048 LBA_R1=18432 LBA_K2=223232 LBA_R2=239616
 KBYTES=8388608 RBYTES=104857600
+# the partitions written: their devices (check_disk ties them to the
+# sectors above)
+PDEV3=$C5_DEV/${DNAME}p3 PDEV4=$C5_DEV/${DNAME}p4 PDEV5=$C5_DEV/${DNAME}p5
 # The SPL install.md's findings are for (first unit, 2026-12-08). Another
 # build is refused until it has been looked at.
 KNOWN_SPL="U-Boot SPL 2013.07-00437-g6b5883518-dirty (Nov 11 2025 - 18:29:19)"
@@ -162,45 +171,63 @@ ask() {	# QUESTION: go on only on "YES" (not with --yes)
 	[ "$a" = YES ] || { log "cancelled"; exit 1; }
 }
 
-# ---- the disk, by sector (bs=512: a block device needs whole sectors)
+# ---- the disk, by sector (bs=512: a block device needs whole sectors):
+# p1, p2 (read only; slot B too for --check on an image file)
 dread() {	# LBA BYTES: the bytes to stdout
 	dd if="$DISK" bs=512 skip="$1" count=$(( ($2 + 511) / 512 )) 2>/dev/null | head -c "$2"
 }
 dsha() { dread "$1" "$2" | sha256sum | cut -d' ' -f1; }
-# dwrite_last SRC LBA: SRC onto the disk at LBA, its first 4 KiB last:
-# they are zeroed first, then the rest is written and synced, then they
-# are written. A write cut short leaves no uImage or squashfs magic, never
-# a valid header over a broken body (the AD5X's order, ad5x-update).
+# ---- the partitions written (p3, p4, p5), through their devices
+pread() {	# DEV BYTES: the first BYTES of the partition to stdout
+	dd if="$1" bs=512 count=$(( ($2 + 511) / 512 )) 2>/dev/null | head -c "$2"
+}
+# slot B's reads: through the partition devices, or for an image file
+# without sysfs (--check only: no devices) on DISK at the same sectors
+sread() {	# 3|4 BYTES
+	if [ -z "$C5_SYS" ]; then
+		if [ "$1" = 3 ]; then dread $LBA_K2 "$2"; else dread $LBA_R2 "$2"; fi
+	elif [ "$1" = 3 ]; then pread "$PDEV3" "$2"
+	else pread "$PDEV4" "$2"
+	fi
+}
+ssha() { sread "$1" "$2" | sha256sum | cut -d' ' -f1; }
+# dwrite_last SRC DEV BYTES STOP: SRC into partition device DEV (of BYTES)
+# from its start, its first 4 KiB last: they are zeroed first, then the
+# rest is written and synced, then they are written. A write cut short
+# leaves no uImage or squashfs magic, never a valid header over a broken
+# body (the AD5X's order, ad5x-update). The device ends where the
+# partition does: the kernel refuses (ENOSPC) any byte past it.
 dwrite_last() {
-	_b=$(( $2 / 8 ))
-	[ $(( _b * 8 )) = "$2" ] || fail "internal: LBA $2 is not 4 KiB aligned"
-	dd if=/dev/zero of="$DISK" bs=4096 seek=$_b count=1 conv=notrunc,fsync 2>/dev/null ||
-		fail "writing at sector $2 (clearing the first 4 KiB)"
-	stop_point "$3-zeroed"
-	dd if="$1" of="$DISK" bs=4096 skip=1 seek=$((_b + 1)) conv=notrunc,fsync 2>/dev/null ||
-		fail "writing at sector $2 (the body; no header there now)"
+	[ "$(fsize "$1")" -le "$3" ] || fail "internal: $1 is $(fsize "$1") bytes, $2 holds $3"
+	dd if=/dev/zero of="$2" bs=4096 count=1 conv=notrunc,fsync 2>/dev/null ||
+		fail "writing $2 (clearing the first 4 KiB)"
+	stop_point "$4-zeroed"
+	dd if="$1" of="$2" bs=4096 skip=1 seek=1 conv=notrunc,fsync 2>/dev/null ||
+		fail "writing $2 (the body; no header there now)"
 	sync
-	stop_point "$3-body"
-	dd if="$1" of="$DISK" bs=4096 count=1 seek=$_b conv=notrunc,fsync 2>/dev/null ||
-		fail "writing at sector $2 (the first 4 KiB)"
+	stop_point "$4-body"
+	dd if="$1" of="$2" bs=4096 count=1 conv=notrunc,fsync 2>/dev/null ||
+		fail "writing $2 (the first 4 KiB)"
 	sync
+	# the whole disk's page cache is apart from the partition's: dropped,
+	# so the inspector (on DISK) reads what was written
 	drop_caches
 }
 # flag_write TEXT: TEXT and a newline over the start of the flag sector,
-# the rest of the sector as it was (as stock's "echo TEXT > /dev/mmcblk0p5");
-# one 512-byte write, read back
+# the rest of the sector as it was, through p5 (as stock's
+# "echo TEXT > /dev/mmcblk0p5"); one 512-byte write, read back
 flag_write() {
-	dread $LBA_OTA 512 > "$T/ota.old"
-	[ "$(fsize "$T/ota.old")" = 512 ] || fail "can't read the flag sector"
+	pread "$PDEV5" 512 > "$T/ota.old"
+	[ "$(fsize "$T/ota.old")" = 512 ] || fail "can't read the flag sector ($PDEV5)"
 	_n=$(( ${#1} + 1 ))
 	{ printf '%s\n' "$1"; tail -c +$((_n + 1)) "$T/ota.old"; } > "$T/ota.new"
 	[ "$(fsize "$T/ota.new")" = 512 ] || fail "internal: flag sector of $(fsize "$T/ota.new") bytes"
-	dd if="$T/ota.new" of="$DISK" bs=512 seek=$LBA_OTA count=1 conv=notrunc,fsync 2>/dev/null ||
-		fail "writing the flag"
+	dd if="$T/ota.new" of="$PDEV5" bs=512 count=1 conv=notrunc,fsync 2>/dev/null ||
+		fail "writing the flag ($PDEV5)"
 	sync
 	drop_caches
-	[ "$(dread $LBA_OTA $_n)" = "$1" ] && [ "$(dread $LBA_OTA $_n | sha256sum)" = "$(printf '%s\n' "$1" | sha256sum)" ] ||
-		fail "the flag reads back '$(dread $LBA_OTA 16 | tr -c ' -~' '.')', not '$1'"
+	[ "$(pread "$PDEV5" $_n)" = "$1" ] && [ "$(pread "$PDEV5" $_n | sha256sum)" = "$(printf '%s\n' "$1" | sha256sum)" ] ||
+		fail "the flag reads back '$(pread "$PDEV5" 16 | tr -c ' -~' '.')', not '$1'"
 	rm -f "$T/ota.old" "$T/ota.new"
 }
 
@@ -239,9 +266,18 @@ check_disk() {
 			[ "$d" = "${DNAME}p$i" ] || refuse "partition ${e%%:*} is $d, not ${DNAME}p$i"
 			i=$((i + 1))
 		done
-		log "partitions: as the SPL expects them, on $DISK (sysfs)"
+		for d in "$PDEV3" "$PDEV4" "$PDEV5"; do
+			if [ -b "$DISK" ]; then
+				[ -b "$d" ] || refuse "no partition device $d"
+			else
+				[ -e "$d" ] || refuse "no partition device $d"
+			fi
+		done
+		log "partitions: as the SPL expects them, on $DISK (sysfs); written through $PDEV3, $PDEV4, $PDEV5"
 	else
-		log "partitions: $DISK is an image file; no sysfs to compare with (the GPT is)"
+		[ $mode = install ] && [ -n "$check" ] ||
+			refuse "$DISK is an image file without sysfs: no partition devices to write through (--check only)"
+		log "partitions: $DISK is an image file; no sysfs to compare with (the GPT is), no partition devices: check only"
 	fi
 	inspect --full
 	[ "$(k first_mib)" = ok ] || refuse "the first MiB isn't as expected: $(k first_mib)"
@@ -297,7 +333,7 @@ check_running() {
 	esac
 	[ "$(k flag_agrees)" = yes ] || [ "$1" = pending-ok ] ||
 		refuse "the flag ('$(k flag)') names slot $(k boots), stock runs from slot A: a switch is pending (a Flashforge update?); restart first"
-	for p in 3 4; do
+	for p in 3 4 5; do
 		mounted "$C5_DEV/${DNAME}p$p" && refuse "$C5_DEV/${DNAME}p$p is mounted"
 	done
 	true
@@ -311,17 +347,12 @@ stock_ok() {
 	P4FROM=$(sed -n 's/^p4_from=//p' "$STOCK/MANIFEST.txt")
 	[ -f "$STOCK/$P4FROM" ] && [ -f "$STOCK/kernel2.img" ] || return 2
 }
-# where p4 is mounted from: its node, or for an image file a copy
-p4_mount() {	# BYTES DIR
-	mkdir -p "$2"
-	if [ -n "$C5_SYS" ]; then
-		mount -t squashfs -o ro "$C5_DEV/${DNAME}p4" "$2" 2>/dev/null
-	else
-		dread $LBA_R2 "$1" > "$T/p4.img" &&
-			mount -t squashfs -o loop,ro "$T/p4.img" "$2" 2>/dev/null
-	fi
+# p4 mounted read-only from its device (only where it was written: sysfs)
+p4_mount() {	# DIR
+	mkdir -p "$1"
+	mount -t squashfs -o ro "$PDEV4" "$1" 2>/dev/null
 }
-p4_umount() { umount "$1" 2>/dev/null; rm -f "$T/p4.img"; }
+p4_umount() { umount "$1" 2>/dev/null; }
 # a Creator 5 main OS root, mounted at DIR: prints why not, or nothing
 root_why_not() {
 	[ -f "$1/etc/ad5x-release" ] || { echo "no /etc/ad5x-release (not Kiln OS)"; return; }
@@ -334,13 +365,13 @@ root_why_not() {
 }
 # p3 and p4 hold what step 3 and 4 wrote (set-flag): prints why not
 slots_why_not() {
-	[ "$(dsha $LBA_K2 "$KLEN")" = "$KSHA" ] || { echo "p3 doesn't hold p1's kernel"; return; }
+	[ "$(ssha 3 "$KLEN")" = "$KSHA" ] || { echo "p3 doesn't hold p1's kernel"; return; }
 	case "$(k kernel_B)" in *"hcrc=ok dcrc=ok"*) ;; *) echo "p3's kernel: $(k kernel_B)"; return ;; esac
 	[ "$(k same_kernel)" = yes ] || { echo "the inspector says p1 and p3 differ"; return; }
 	_rs=$(st root_size) _rh=$(st root_sha)
 	[ -n "$_rs" ] && [ -n "$_rh" ] || { echo "no record of step 4 in $I/state"; return; }
-	[ "$(dsha $LBA_R2 "$_rs")" = "$_rh" ] || { echo "p4 doesn't read back as written in step 4"; return; }
-	p4_mount "$_rs" "$T/p4" || { echo "p4 doesn't mount as squashfs"; return; }
+	[ "$(ssha 4 "$_rs")" = "$_rh" ] || { echo "p4 doesn't read back as written in step 4"; return; }
+	p4_mount "$T/p4" || { echo "p4 doesn't mount as squashfs"; return; }
 	_w=$(root_why_not "$T/p4")
 	p4_umount "$T/p4"
 	[ -z "$_w" ] || echo "p4: $_w"
@@ -406,18 +437,18 @@ if [ $mode = undo ]; then
 	fi
 	stop_point undo-flag
 	src=$STOCK/$P4FROM n=$(fsize "$STOCK/$P4FROM")
-	if [ "$(dsha $LBA_R2 "$n")" = "$(sha "$src")" ]; then
+	if [ "$(ssha 4 "$n")" = "$(sha "$src")" ]; then
 		log "p4 already holds stock's root ($P4FROM)"
 	else
-		dwrite_last "$src" $LBA_R2 undo-p4
-		[ "$(dsha $LBA_R2 "$n")" = "$(sha "$src")" ] || fail "p4 reads back wrong after the undo"
+		dwrite_last "$src" "$PDEV4" $RBYTES undo-p4
+		[ "$(ssha 4 "$n")" = "$(sha "$src")" ] || fail "p4 reads back wrong after the undo"
 		log "p4: $P4FROM written back, read back"
 	fi
-	if [ "$(dsha $LBA_K2 $KBYTES)" = "$(sha "$STOCK/kernel2.img")" ]; then
+	if [ "$(ssha 3 $KBYTES)" = "$(sha "$STOCK/kernel2.img")" ]; then
 		log "p3 already holds the saved kernel2.img"
 	else
-		dwrite_last "$STOCK/kernel2.img" $LBA_K2 undo-p3
-		[ "$(dsha $LBA_K2 $KBYTES)" = "$(sha "$STOCK/kernel2.img")" ] || fail "p3 reads back wrong after the undo"
+		dwrite_last "$STOCK/kernel2.img" "$PDEV3" $KBYTES undo-p3
+		[ "$(ssha 3 $KBYTES)" = "$(sha "$STOCK/kernel2.img")" ] || fail "p3 reads back wrong after the undo"
 		log "p3: kernel2.img written back, read back"
 	fi
 	inspect --full
@@ -483,8 +514,8 @@ have=$(free_kb "$U")
 [ "$have" -ge "$need" ] || refuse "$U has $((have / 1024)) MiB free, needs $((need / 1024)) MiB"
 log "space: $U has $((have / 1024)) MiB free, needs about $((need / 1024)) MiB"
 
-if [ "$(dsha $LBA_K2 "$KLEN")" = "$KSHA" ]; then p3="done"; else p3="write"; fi
-if [ "$(dsha $LBA_R2 "$ISIZE")" = "$ISHA" ]; then p4="done"; else p4="write"; fi
+if [ "$(ssha 3 "$KLEN")" = "$KSHA" ]; then p3="done"; else p3="write"; fi
+if [ "$(ssha 4 "$ISIZE")" = "$ISHA" ]; then p4="done"; else p4="write"; fi
 
 if [ -n "$check" ]; then
 	if [ $src = 0 ]; then log "step 1: nothing (stock saved in $STOCK)"
@@ -493,10 +524,10 @@ if [ -n "$check" ]; then
 	fi
 	log "step 2: $([ -d "$I" ] && echo "$I exists (state '${st0:-none}')" || echo "would make $I (state, install.log)")"
 	if [ $p3 = "done" ]; then log "step 3: nothing (p3 already holds p1's kernel)"
-	else log "step 3: would write p1's kernel ($KLEN bytes, sha256 $KSHA) into p3 at sector $LBA_K2, first 4 KiB last"
+	else log "step 3: would write p1's kernel ($KLEN bytes, sha256 $KSHA) into p3 ($PDEV3, sector $LBA_K2 of $DNAME), first 4 KiB last"
 	fi
 	if [ $p4 = "done" ]; then log "step 4: nothing (p4 already holds this image)"
-	else log "step 4: would write the image ($ISIZE bytes) into p4 at sector $LBA_R2, first 4 KiB last"
+	else log "step 4: would write the image ($ISIZE bytes) into p4 ($PDEV4, sector $LBA_R2 of $DNAME), first 4 KiB last"
 	fi
 	log "step 5: the test boot from RAM, by hand (printed after step 4)"
 	log "step 6: not done by the install (--set-flag --accept-risk; install.md section 5)"
@@ -513,10 +544,10 @@ if [ $src != 0 ]; then
 	mkdir -p "$STOCK.new"
 	dread $LBA_R1 "$RUSED" > "$STOCK.new/rootfs.squashfs" || fail "copying p2"
 	dread $LBA_K1 $KBYTES > "$STOCK.new/kernel.img" || fail "copying p1"
-	dread $LBA_K2 $KBYTES > "$STOCK.new/kernel2.img" || fail "copying p3"
+	sread 3 $KBYTES > "$STOCK.new/kernel2.img" || fail "copying p3"
 	files="rootfs.squashfs kernel.img kernel2.img"
 	if [ "$P4FROM" = rootfs2.squashfs ]; then
-		dread $LBA_R2 "$RBUSED" > "$STOCK.new/rootfs2.squashfs" || fail "copying p4"
+		sread 4 "$RBUSED" > "$STOCK.new/rootfs2.squashfs" || fail "copying p4"
 		files="$files rootfs2.squashfs"
 	fi
 	stop_point s1-copied
@@ -561,9 +592,9 @@ if [ $p3 = "done" ]; then
 else
 	head -c "$KLEN" "$STOCK/kernel.img" > "$T/kernel" || fail "reading the saved kernel"
 	[ "$(sha "$T/kernel")" = "$KSHA" ] || fail "the saved kernel differs from p1"
-	dwrite_last "$T/kernel" $LBA_K2 s3
+	dwrite_last "$T/kernel" "$PDEV3" $KBYTES s3
 	rm -f "$T/kernel"
-	[ "$(dsha $LBA_K2 "$KLEN")" = "$KSHA" ] || fail "p3 reads back wrong (the flag is on stock; run again, or --undo)"
+	[ "$(ssha 3 "$KLEN")" = "$KSHA" ] || fail "p3 reads back wrong (the flag is on stock; run again, or --undo)"
 fi
 inspect --full
 case "$(k kernel_B)" in *"hcrc=ok dcrc=ok"*) ;; *) fail "p3's kernel: $(k kernel_B)" ;; esac
@@ -576,12 +607,12 @@ log "== step 4/6: the image into p4"
 if [ $p4 = "done" ]; then
 	log "p4 already holds this image"
 else
-	dwrite_last "$IMG" $LBA_R2 s4
-	got=$(dsha $LBA_R2 "$ISIZE")
+	dwrite_last "$IMG" "$PDEV4" $RBYTES s4
+	got=$(ssha 4 "$ISIZE")
 	[ "$got" = "$ISHA" ] || fail "p4 reads back $got, the image is $ISHA (the flag is on stock; run again, or --undo)"
 fi
-[ "$(dread $LBA_R2 4)" = hsqs ] || fail "no squashfs magic in p4"
-p4_mount "$ISIZE" "$T/p4" || fail "p4 doesn't mount as squashfs after writing"
+[ "$(sread 4 4)" = hsqs ] || fail "no squashfs magic in p4"
+p4_mount "$T/p4" || fail "p4 doesn't mount as squashfs after writing"
 why=$(root_why_not "$T/p4")
 p4_umount "$T/p4"
 [ -z "$why" ] || fail "p4 after writing: $why"
