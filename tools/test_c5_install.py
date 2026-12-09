@@ -543,6 +543,11 @@ def main():
     ap.add_argument("--shell", default="sh")
     ap.add_argument("--busybox", metavar="ROOTFS")
     a = ap.parse_args()
+    if not a.busybox and not shutil.which("hexdump"):
+        # the scripts under test read the eMMC's bytes with hexdump
+        # (BusyBox's on the printer)
+        print("needs hexdump on this computer (Debian, Ubuntu: bsdextrautils)")
+        return 1
     if os.geteuid() == 0:
         print("not as root")
         return 1
