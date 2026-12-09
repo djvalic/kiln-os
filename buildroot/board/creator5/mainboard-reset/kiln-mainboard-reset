@@ -95,8 +95,10 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
-# One line of printable text for the logs
-reason=$(printf '%s' "${reason:-by hand}" | tr -c '[:print:]' ' ' | cut -c1-200)
+# One line of printable text for the logs. No character classes: BusyBox's
+# tr takes '[:print:]' as the literal characters [ : p r i n t ]
+reason=$(printf '%s' "${reason:-by hand}" | tr '\t\n\r' '   ' | tr -d '\000-\037\177' |
+	cut -c1-200)
 
 # The Creator 5's only
 . ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
