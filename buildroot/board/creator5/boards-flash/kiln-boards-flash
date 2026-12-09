@@ -1,0 +1,282 @@
+#!/bin/sh
+# kiln-boards-flash: flash the Creator 5's small boards (heater board,
+# toolhead board, level board) through Flashforge's boot stage, with Kiln's
+# own IAP flasher (ad5x-flash-iap --printer creator5, tools/flash_iap.py,
+# the AD5X's eboard and IFS flasher). docs/creator5/board-firmware.md
+# section 5.
+#
+#   kiln-boards-flash detect [BOARD...]
+#       listens on each board's port (all at once, up to 24 s) for the
+#       boot stage's banner and writes nothing: which boards wait in their
+#       boot stage
+#   kiln-boards-flash sync-test BOARD
+#       after the banner, 'C' until the boot stage answers 0x06; no image.
+#       Power-cycle the printer before a write
+#   kiln-boards-flash kiln [--bundle DIR] [BOARD...]
+#       Kiln's firmware from the image (/usr/share/kiln/mcu/creator5:
+#       heaterboard.hex, eboard.hex, levelboard.hex, SHA256SUMS, VERSION;
+#       or tools/build_mcu.sh --printer creator5's output folder)
+#   kiln-boards-flash stock DIR [BOARD...]
+#       stock's images from DIR (heaterBoard.hex, eBoard.hex,
+#       levelBoard.hex, as in the unit's /usr/prog/PROGRAM/control/<ver>/;
+#       checked against DIR/md5sum.list where it has them): the way back
+#
+# BOARD: heater, toolhead, level (or eheaterboard, eboard, levelboard);
+# all three when none is named. Boards are always flashed in the order
+# heater, toolhead, level, and a failure stops the rest.
+#
+# Before anything is written: this is a Creator 5, every image named is
+# there, matches its checksum and fits its board (ad5x-flash-iap
+# --check-image). Each write: the flasher listens for the banner (no
+# banner: nothing written, stop), writes, ends with EOT and 'A'; then
+# kiln-boards-wake checks that the board's application answers Klipper's
+# identify, with the bundle's version for Kiln's firmware.
+#
+# The boards must wait in their boot stage: Klipper off (no
+# klipper.enable, so S60kiln-boards-wake didn't wake them), then the
+# printer powered off and on. A port Klipper or kiln-boards-wake holds is
+# busy (flock), and the flasher holds the main board's lock
+# (kiln-mainboard-reset's) while it writes. One kiln-boards-flash at a
+# time ($RUN/boards-flash.lock).
+#
+# Exit status: 0 done (detect: every board named waits in its boot
+# stage), 1 failed (or a board not waiting), 2 usage or not a Creator 5,
+# 3 another kiln-boards-flash runs.
+#
+# Log: stdout and /run/kiln/boards-flash.log.
+#
+# Tests (tools/test_flash_iap.py): KILN_FLASH_IAP (the flasher command),
+# KILN_BOARDS_WAKE, KILN_BOARDS_FW (the bundle), KILN_BOARDS_LISTEN
+# (seconds, 24), KILN_PORT_HEATER/TOOLHEAD/LEVEL, KILN_MB_LOCK, KILN_RUN,
+# AD5X_LIB and KILN_OS_RELEASE (lib/printer.sh).
+
+umask 022
+ME=kiln-boards-flash
+FLASH=${KILN_FLASH_IAP:-ad5x-flash-iap}
+WAKE=${KILN_BOARDS_WAKE:-kiln-boards-wake}
+BUNDLE=${KILN_BOARDS_FW:-/usr/share/kiln/mcu/creator5}
+LISTEN=${KILN_BOARDS_LISTEN:-24}
+RUN=${KILN_RUN:-/run/kiln}
+LOG=$RUN/boards-flash.log
+
+usage() {
+	cat >&2 <<EOF
+usage: $ME detect [BOARD...]
+       $ME sync-test BOARD
+       $ME kiln [--bundle DIR] [BOARD...]
+       $ME stock DIR [BOARD...]
+BOARD: heater, toolhead, level (default: all three, in that order)
+EOF
+	exit 2
+}
+
+say() {
+	echo "$ME: $*"
+	echo "$(date '+%F %T') $*" 2>/dev/null >> "$LOG"
+	true
+}
+
+# NAME -> Klipper's MCU name
+board_name() {
+	case "$1" in
+	heater | eheaterboard) echo eheaterboard ;;
+	toolhead | eboard) echo eboard ;;
+	level | levelboard) echo levelboard ;;
+	*) return 1 ;;
+	esac
+}
+
+port_of() {
+	case "$1" in
+	eheaterboard) echo "${KILN_PORT_HEATER:-/dev/ttyS4}" ;;
+	eboard) echo "${KILN_PORT_TOOLHEAD:-/dev/ttyS5}" ;;
+	levelboard) echo "${KILN_PORT_LEVEL:-/dev/ttyS7}" ;;
+	esac
+}
+
+kiln_file() {
+	case "$1" in
+	eheaterboard) echo heaterboard.hex ;;
+	eboard) echo eboard.hex ;;
+	levelboard) echo levelboard.hex ;;
+	esac
+}
+
+stock_file() {
+	case "$1" in
+	eheaterboard) echo heaterBoard.hex ;;
+	eboard) echo eBoard.hex ;;
+	levelboard) echo levelBoard.hex ;;
+	esac
+}
+
+# The flasher with the Creator 5's common arguments
+flasher() {
+	b=$1
+	shift
+	set -- --printer creator5 --board "$b" --port "$(port_of "$b")" "$@"
+	[ -z "$KILN_MB_LOCK" ] || set -- "$@" --lock "$KILN_MB_LOCK"
+	$FLASH "$@"
+}
+
+[ $# -ge 1 ] || usage
+cmd=$1
+shift
+case "$cmd" in
+detect | sync-test | kiln | stock) ;;
+-h | --help) usage ;;
+*) usage ;;
+esac
+
+src=
+if [ "$cmd" = kiln ]; then
+	case "$1" in
+	--bundle) [ $# -ge 2 ] || usage; src=$2; shift 2 ;;
+	--bundle=*) src=${1#--bundle=}; shift ;;
+	esac
+	src=${src:-$BUNDLE}
+elif [ "$cmd" = stock ]; then
+	[ $# -ge 1 ] || usage
+	src=$1
+	shift
+fi
+
+# The boards named, in the fixed order
+want=
+for a in "$@"; do
+	n=$(board_name "$a") || { echo "$ME: unknown board '$a'" >&2; usage; }
+	want="$want $n"
+done
+[ -n "$want" ] || want=" eheaterboard eboard levelboard"
+boards=
+for n in eheaterboard eboard levelboard; do
+	case "$want " in *" $n "*) boards="$boards $n" ;; esac
+done
+if [ "$cmd" = sync-test ] && [ "$(echo $boards | wc -w)" -ne 1 ]; then
+	echo "$ME: sync-test takes one board" >&2
+	usage
+fi
+
+. "${AD5X_LIB:-/usr/lib/ad5x}/printer.sh"
+if ! kiln_creator5; then
+	echo "$ME: the Creator 5's only, nothing to do on this printer ($KILN_PRINTER)" >&2
+	exit 2
+fi
+
+mkdir -p "$RUN" 2>/dev/null
+exec 8>> "$RUN/boards-flash.lock" || { echo "$ME: can't open $RUN/boards-flash.lock" >&2; exit 1; }
+if ! flock -n 8; then
+	echo "$ME: another $ME runs" >&2
+	exit 3
+fi
+
+if [ "$cmd" = detect ]; then
+	# All at once: a port nobody has open loses the banners
+	tmp=$(mktemp -d) || exit 1
+	for b in $boards; do
+		flasher "$b" --detect --listen "$LISTEN" > "$tmp/$b" 2>&1 &
+	done
+	wait
+	rc=0
+	for b in $boards; do
+		line=$(grep "^$b " "$tmp/$b" | tail -n 1)
+		[ -n "$line" ] || line="$b $(port_of "$b") error ($(tail -n 1 "$tmp/$b"))"
+		say "$line"
+		case "$line" in "$b "*" boot-stage "*) ;; *) rc=1 ;; esac
+	done
+	rm -rf "$tmp"
+	exit $rc
+fi
+
+if [ "$cmd" = sync-test ]; then
+	b=${boards# }
+	say "$b: sync test ('C' only, no image) on $(port_of "$b")"
+	out=$(flasher "$b" --sync-test --listen "$LISTEN" 2>&1)
+	rc=$?
+	printf '%s\n' "$out" | tr '\r' '\n' >> "$LOG"
+	printf '%s\n' "$out" | grep -E "^$b |Sync test|Can not|Update :HD|busy|Error"
+	[ $rc -eq 0 ] && { say "$b: the boot stage answered; power-cycle the printer before a write"; exit 0; }
+	say "$b: sync test failed (flasher exit $rc)"
+	exit 1
+fi
+
+# kiln / stock: every image checked before the first write
+[ -d "$src" ] || { say "no folder $src"; exit 1; }
+version=
+if [ "$cmd" = kiln ]; then
+	if [ -f "$src/VERSION" ]; then
+		version=$(head -n 1 "$src/VERSION")
+	elif [ -f "$src/heaterboard.dict" ]; then
+		version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' \
+			"$src/heaterboard.dict" 2>/dev/null)
+	fi
+	[ -n "$version" ] || { say "$src: no VERSION (nor heaterboard.dict): which firmware is it?"; exit 1; }
+	[ -f "$src/SHA256SUMS" ] || { say "$src: no SHA256SUMS"; exit 1; }
+fi
+for b in $boards; do
+	if [ "$cmd" = kiln ]; then
+		f=$(kiln_file "$b")
+		[ -f "$src/$f" ] || { say "$src/$f missing"; exit 1; }
+		sum=$(sed -n "s|^\([0-9a-fA-F]\{64\}\)[ *]*\(\./\)\{0,1\}$f\$|\1|p" "$src/SHA256SUMS" | head -n 1)
+		[ -n "$sum" ] || { say "$src/SHA256SUMS has no line for $f"; exit 1; }
+		[ "$(sha256sum < "$src/$f" | cut -d' ' -f1)" = "$sum" ] ||
+			{ say "$src/$f doesn't match SHA256SUMS: not flashing anything"; exit 1; }
+	else
+		f=$(stock_file "$b")
+		[ -f "$src/$f" ] || { say "$src/$f missing"; exit 1; }
+		sum=$(sed -n "s|^\([0-9a-fA-F]\{32\}\)[ *]*\(\./\)\{0,1\}$f\$|\1|p" "$src/md5sum.list" 2>/dev/null | head -n 1)
+		if [ -n "$sum" ]; then
+			[ "$(md5sum < "$src/$f" | cut -d' ' -f1)" = "$sum" ] ||
+				{ say "$src/$f doesn't match md5sum.list: not flashing anything"; exit 1; }
+		else
+			say "$src/$f: no md5sum.list entry to check it against"
+		fi
+	fi
+	out=$(flasher "$b" --check-image "$src/$f" 2>&1) ||
+		{ say "$(printf '%s\n' "$out" | grep -v '^Loading firmware' | tail -n 1)"; exit 1; }
+done
+
+say "flashing$boards from $src ($cmd${version:+ $version})"
+st=$(mktemp -d) || exit 1
+trap 'rm -rf "$st"' EXIT
+for b in $boards; do
+	if [ "$cmd" = kiln ]; then f=$(kiln_file "$b"); else f=$(stock_file "$b"); fi
+	p=$(port_of "$b")
+	say "$b: writing $f on $p"
+	flasher "$b" --write "$src/$f" --listen "$LISTEN" > "$st/out" 2>&1
+	rc=$?
+	tr '\r' '\n' < "$st/out" >> "$LOG"
+	grep -E "^$b |^Application|^Then|^Start answer|^STM32Write|^\[Frame|Can not|Update :HD|Warning|Error|Failed" "$st/out" |
+		sed "s/^/$ME: $b: /"
+	case $rc in
+	0 | 3) ;;
+	2)
+		say "$b: not waiting in its boot stage, nothing written. Klipper off, power the printer off and on, then run $ME again"
+		exit 1 ;;
+	*)
+		say "$b: flashing failed (exit $rc). If a frame was written the boot stage stays: power-cycle the printer and flash again (or flash stock back)"
+		exit 1 ;;
+	esac
+	# The application answers identify? (rc 3: the start wasn't confirmed;
+	# kiln-boards-wake listens the full time and sends 'A' after a banner)
+	wl=3
+	[ $rc -eq 3 ] && wl=$LISTEN
+	rm -f "$st/$b"
+	$WAKE --board "$b" --port "$p" --listen "$wl" --state "$st" > "$st/wake" 2>&1
+	cat "$st/wake" >> "$LOG"
+	status=$(sed -n 's/^status=//p' "$st/$b" 2>/dev/null)
+	got=$(sed -n 's/^version=//p' "$st/$b" 2>/dev/null)
+	case "$status" in
+	started | running) ;;
+	*)
+		say "$b: written, but its application doesn't answer identify (${status:-no status}); power-cycle the printer and flash again, or flash stock back"
+		exit 1 ;;
+	esac
+	if [ "$cmd" = kiln ] && [ "$got" != "$version" ]; then
+		say "$b: runs '$got', not $version"
+		exit 1
+	fi
+	say "$b: done, runs ${got:-its application}"
+done
+say "all done:$boards"
+exit 0
