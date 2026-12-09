@@ -86,12 +86,14 @@ def main():
                            capture_output=True, text=True, check=False)
         src = sorted(os.path.basename(f) for f in glob.glob(
             os.path.join(ROOT, "klipper", "creator5", "extras", "*.py")))
-        got = sorted(os.listdir(os.path.join(tc, "usr/lib/klipper/klippy/extras")))
+        got = sorted(os.listdir(
+            os.path.join(tc, "usr/lib/klipper/klippy/extras")))
         check("Creator 5 hook run: every module installed", p.returncode == 0
-              and got == src and len(src) >= 4, "%r %r %s" % (got, src, p.stderr))
+              and got == src and len(src) >= 4,
+              "%r %r %s" % (got, src, p.stderr))
         check("Creator 5 hook run: mode 0644", all(
-            os.stat(os.path.join(tc, "usr/lib/klipper/klippy/extras", f)).st_mode
-            & 0o777 == 0o644 for f in got))
+            os.stat(os.path.join(tc, "usr/lib/klipper/klippy/extras", f))
+            .st_mode & 0o777 == 0o644 for f in got))
         for f in src:
             t = os.path.join(ROOT, "tools", "test_" + f)
             check("Creator 5 module %s has %s" % (f, os.path.relpath(t, ROOT)),

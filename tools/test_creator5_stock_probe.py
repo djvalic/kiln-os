@@ -83,7 +83,8 @@ check("mainline toolhead firmware: config error naming both commands",
       err is not None and "set_trigger_threshold" in err
       and "endstop_recover_state" in err and "PG0" in err
       and mod.get_status()["stock_firmware"] is False)
-err, _ = identify({"mcu eboard": Mcu({creator5_stock_probe.STOCK_PROBE_CMDS[0]})})
+err, _ = identify(
+    {"mcu eboard": Mcu({creator5_stock_probe.STOCK_PROBE_CMDS[0]})})
 check("one of the two commands only: config error",
       err is not None and "endstop_recover_state" in err
       and "set_trigger_threshold" not in err)
@@ -115,7 +116,8 @@ for name in sorted(os.listdir(k5)):
     if name.endswith(".cfg") and name != "probe-stock.cfg":
         with open(os.path.join(k5, name)) as f:
             text = f.read()
-        live = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+        live = [ln for ln in text.splitlines()
+                if not ln.lstrip().startswith("#")]
         check("%s: no [probe], no PG0, no probe endstop" % name,
               "[probe]" not in live and not any("PG0" in ln for ln in live)
               and not any("probe:z_virtual_endstop" in ln for ln in live))
