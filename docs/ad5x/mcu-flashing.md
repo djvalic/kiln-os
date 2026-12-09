@@ -437,6 +437,9 @@ goes through its uninstall image, then the Factory image, then SoC UART/FEL
 Stock images: `firmware/stock-3.1.0/unpacked/control-1.1.1/{AD5X.bin,ADM_App.hex}` (md5 in that
 dir's `md5sum.list`: `522b4641…` / `e8c74…`). On the printer they should also be in
 `/usr/prog/PROGRAM/control/<ver>/`; check that the md5s match before relying on them.
+`buildroot/board/ad5x/stock-files.txt` lists them with the flash tools and their places
+([../stock-files.md](../stock-files.md)); `tools/extract-stock-files.sh ad5x ssh:root@HOST`
+copies the newest control folder into the git-ignored `stock/ad5x/` and reports what is there.
 
 **A. Flashforge's own path (preferred).** From the stock system over SSH:
 

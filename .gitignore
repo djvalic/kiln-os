@@ -12,3 +12,7 @@ dist/
 
 __pycache__/
 *.pyc
+
+# Stock files copied by tools/extract-stock-files.sh (Flashforge's: never
+# committed, docs/stock-files.md)
+/stock/

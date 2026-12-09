@@ -1,0 +1,86 @@
+# Stock files of the Flashforge AD5X that Kiln OS reads, restores or
+# depends on (docs/stock-files.md). Names, places, sizes and hashes only:
+# Flashforge's files themselves are never in this repository.
+# tools/extract-stock-files.sh ad5x SOURCE copies them into the
+# git-ignored stock/ad5x/ and checks them against this list;
+# tools/check_printers.py checks its format. This file is not in any
+# image.
+#
+# One file per line, fields separated by blanks; the last one takes the
+# rest of the line:
+#   LOCATION  SIZE  SHA256  PACKAGE  USED-BY  PURPOSE
+# LOCATION  where it is on the printer:
+#   usershare:/PATH   on the usershare partition (p6; stock's /usr/prog)
+#   userdata:/PATH    on the userdata partition (p7; stock's /usr/data)
+#   rootfs:/PATH      in stock's root file system (p2, or p4)
+#             a * in a folder name takes the highest version there
+#             (PROGRAM/control/*: the version stock last installed)
+#   part:NAME:uimage    the U-Boot image at the start of partition NAME
+#                       (its 64-byte header and its data)
+#   part:NAME:squashfs  the squashfs at the start of NAME (bytes_used)
+#   part:NAME:BYTES     the first BYTES bytes of NAME
+#   disk:OFFSET:BYTES   BYTES bytes of the eMMC from OFFSET
+# SIZE      bytes; "-" not known; "varies" per unit
+# SHA256    the file's sha256; several, comma-separated, when each is a
+#           known stock version; "-" not known yet; "varies" per unit
+#           (calibration, settings, secrets: never hashed here)
+# PACKAGE   where a Flashforge update package (AD5X-*.tgz) carries it, as
+#           PART:MEMBER (PART a glob for the package's inner tar, MEMBER
+#           its file); "-" when no package does (the kernel and root are
+#           in the package only as chunks: ad5x-return-stock joins them)
+# USED-BY   the Kiln tools that read or restore it, comma-separated;
+#           "stock-update" for stock's own board update (its Update and
+#           UpdateM flags, which Return to Flashforge firmware sets)
+# PURPOSE   what it is and why Kiln needs it
+#
+# Hashes: only those the docs record in full. The docs give md5 prefixes
+# for some files (cited in PURPOSE); the first extraction from a stock
+# AD5X fills in the rest (docs/stock-files.md, "Adding a hash"). The
+# vendor files' paths in stock's root are those of the Creator 5's stock
+# root (the same Ingenic SDK) and ad5x-vendor's search order.
+
+# Board firmware and stock's flash tools (docs/ad5x/mcu-flashing.md,
+# "How stock updates each MCU" and "Getting back to stock")
+usershare:/PROGRAM/control/*/AD5X.bin  -  -  control-*.tar*:AD5X.bin  ad5x-mcu,stock-update  main board (N32G455) stock firmware, raw: Return to Flashforge firmware arms stock's update of it (md5 522b4641... in control 1.1.1, docs/ad5x/mcu-flashing.md)
+usershare:/PROGRAM/control/*/ADM_App.hex  -  -  control-*.tar*:ADM_App.hex  ad5x-mcu,stock-update  toolhead board (eboard) stock firmware, Intel hex (md5 e8c74... in control 1.1.1, docs/ad5x/mcu-flashing.md)
+usershare:/PROGRAM/control/*/ifs.hex  -  -  control-*.tar*:ifs.hex  ad5x-mcu  IFS stock firmware (answers F19 "four color. version: 3.0.7"): ad5x-mcu flash-ifs stock writes it back after Kiln's IFS firmware
+usershare:/PROGRAM/control/*/md5sum.list  -  -  control-*.tar*:md5sum.list  ad5x-mcu,stock-update  the control folder's md5 list: ad5x-mcu uses the images only when they match it
+usershare:/PROGRAM/control/*/run.sh  -  -  control-*.tar*:run.sh  ad5x-mcu,stock-update  stock's board update script, run at stock's start while Update or UpdateM is there
+usershare:/PROGRAM/control/*/IAPCommand  20628  c258bf965a92dad33b15bff616ef3ac72e958618b9cbb059f0a9cd4602c51f68  control-*.tar*:IAPCommand  stock-update  stock's eboard and IFS flasher (MIPS); tools/flash_iap.py speaks its protocol (hash: the Creator 5's copy, the same file, docs/creator5/board-firmware.md)
+usershare:/PROGRAM/control/*/NationsCommand  -  -  control-*.tar*:NationsCommand  stock-update  stock's main board flasher (MIPS, the N32's ROM boot loader)
+usershare:/PROGRAM/control/*/IFSCommand  -  -  control-*.tar*:IFSCommand  stock-update  stock's IFS flasher (MIPS)
+usershare:/PROGRAM/control/*/ifsF37  -  -  control-*.tar*:ifsF37  stock-update  stock's IFS "enter boot loader" (F37) tool (MIPS)
+
+# Stock's start-up, settings and programs Kiln OS reads
+# (tools/ad5x_usershare.py, docs/install.md)
+usershare:/MAC  varies  varies  -  S41ad5x-eth,ad5x_usershare.py  the printer's Ethernet address
+usershare:/etc/shadow  varies  varies  -  S05ad5x-data  stock's root password hash, for SSH until Kiln has its own (lib/rootpw.sh)
+usershare:/wifi/wpa_supplicant.conf  varies  varies  -  S42ad5x-wifi  the Wi-Fi networks saved on stock's screen
+usershare:/config/Adventurer5M.json  varies  varies  -  ad5x-unit-cfg,S05ad5x-data  stock's settings: Z offset, cutter and purge box positions, into unit.cfg once
+usershare:/modules/8821cu.ko  -  -  -  S06ad5x-modules  the Wi-Fi driver for Flashforge's 5.10 kernel (the recovery OS and the chainload start on it)
+usershare:/app_startup.sh  varies  varies  -  ad5x-install.sh  stock's start-up script: MACHINE= (AD5X), its USB hook; zMod adds lines to it
+usershare:/curl-7.55.1-https/bin/curl  -  -  -  ad5x-install.sh  stock's curl (with HTTPS): the installer's downloads on stock
+
+# Vendor files: Flashforge/Ingenic drivers and board tools Kiln OS needs on
+# the 5.10 kernel (ad5x-vendor, docs/install.md "Vendor files"). The whole
+# /module_driver folder is copied; these are the files a usable copy must
+# hold.
+rootfs:/module_driver/driver_default_init_script.sh  -  -  -  ad5x-vendor  stock's driver load script
+rootfs:/module_driver/utils.ko  -  -  -  ad5x-vendor  Ingenic helper module
+rootfs:/module_driver/gpio_backlight.ko  -  -  -  ad5x-vendor  display backlight driver
+rootfs:/module_driver/tsc2007_touch.ko  -  -  -  ad5x-vendor  touch screen driver
+rootfs:/module_driver/soc_mac_driver.ko  -  -  -  ad5x-vendor  Ethernet driver
+rootfs:/module_driver/soc_fb.ko  -  -  -  ad5x-vendor  display (frame buffer) driver
+rootfs:/usr/bin/cmd_gpio  -  -  -  ad5x-vendor  Ingenic GPIO tool (the PC11 heartbeat)
+rootfs:/usr/bin/cmd_fb  -  -  -  ad5x-vendor  Ingenic frame buffer tool
+rootfs:/usr/bin/cmd_jpeg_display  -  -  -  ad5x-vendor  Ingenic JPEG display tool (boot logo)
+rootfs:/usr/lib/libhardware2.so  -  -  -  ad5x-vendor  Ingenic library the cmd_ tools need
+rootfs:/usr/lib/libutils2.so  -  -  -  ad5x-vendor  Ingenic library the cmd_ tools need
+rootfs:/usr/lib/libjpeg.so.9  -  -  -  ad5x-vendor  libjpeg as stock built it (a link in stock's root; its target is copied)
+
+# The stock system: what an install saves (/data/ad5x/stock) and Return to
+# Flashforge firmware puts back (docs/install.md, docs/recovery-os.md,
+# docs/boot-slots.md)
+part:kernel:uimage  4837440  -  -  ad5x-install.sh,ad5x-return-stock  stock kernel (Linux 5.10.186, uImage; 4,837,376 bytes of data in stock 3.1.0, md5 0eae9e9b... of its xImage, docs/boot-slots.md): kept in a slot to chainload Kiln's 6.6, saved for the return
+part:rootfs:squashfs  -  -  -  ad5x-install.sh,ad5x-return-stock,ad5x-vendor  stock root file system, slot A (stock 3.1.0's rootfs.squashfs: 13,107,200 bytes, md5 1d0a22a7..., docs/boot-slots.md)
+disk:0:1048576  varies  varies  -  ad5x-bootloader-install,ad5x-return-stock  the first MiB: GPT, Flashforge's SPL and U-Boot (boot.img): saved before Kiln's boot loader goes in, put back by Return to Flashforge firmware

@@ -287,6 +287,7 @@ them. Each printer uses its own copy:
 | Made by | the installer (from the running stock system), or at boot by `ad5x-vendor ensure` (`S06ad5x-modules`, main and recovery OS) |
 | Used by | `S06ad5x-modules` (loads the drivers in stock's order), `/usr/bin/cmd_gpio`, `cmd_fb`, `cmd_jpeg_display` (our wrappers: they run stock's binaries from there with their own libraries and our C library), `S07ad5x-board` |
 | Checked | at every start (`SHA256SUMS`); a missing or damaged copy is filled again |
+| Listed | `buildroot/board/ad5x/stock-files.txt`, with the other stock files Kiln OS uses ([stock-files.md](stock-files.md)) |
 
 At boot, a missing or damaged copy is filled from what is on the printer, in
 this order:

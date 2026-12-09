@@ -11,6 +11,8 @@
 check_printers.py           all
 check_patch_order.py        all
 test_klipper_mk.py          all
+# The stock-files manifests' tool (docs/stock-files.md)
+test_extract_stock_files.py all
 # The AD5X's image and the recovery OS against the commit before the board refactor
 test_ad5x_identity.py       ad5x
 # Start-up scripts per printer

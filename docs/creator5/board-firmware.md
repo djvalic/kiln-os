@@ -279,7 +279,10 @@ Both boards carry the same boot stage, so recovery doesn't decide the order.
    the ports or sends `A`. No eMMC backup needed: nothing on it is written.
 2. Copy the unit's stock image for that board (`heaterBoard.hex` / `eBoard.hex` from
    `/usr/prog/PROGRAM/control/<ver>/` on the printer, md5 checked against its `md5sum.list`)
-   next to ours: the way back.
+   next to ours: the way back. `tools/extract-stock-files.sh creator5 ssh:root@HOST` (or the
+   unit's backup) copies the whole control folder into `stock/creator5/` and checks it against
+   `buildroot/board/creator5/stock-files.txt` (control 1.2.9's hashes,
+   [../stock-files.md](../stock-files.md)).
 3. Power the printer off and on (the unit's remote plug) so the board sits in its boot stage.
 4. Listen for `Ready` on the board's port (at least 24 s): `kiln-boards-flash detect heater`
    (all three boards: `kiln-boards-flash detect`). No banner: stop.
@@ -309,7 +312,8 @@ runs alone (Python 3 only): `flash_iap.py --printer creator5 --board heater --de
   cycle and takes a new write afterwards. Expect the same here.
 - **Back to stock**: flash the stock hex the same way (`kiln-boards-flash stock DIR [BOARD]`,
   DIR holding the unit's `heaterBoard.hex`, `eBoard.hex`, `levelBoard.hex` and its
-  `md5sum.list`); or stock's own path: the unit's control
+  `md5sum.list`: `stock/creator5/usershare/PROGRAM/control/<ver>` after
+  `tools/extract-stock-files.sh`); or stock's own path: the unit's control
   package carries `IAPCommand`, the four images, `run.sh` and an `Update` flag (OpenCreator
   Kalico's package checks list them), the scheme that reflashes the AD5X's boards at boot
   ([../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md) section 4 A). How the Creator 5's
