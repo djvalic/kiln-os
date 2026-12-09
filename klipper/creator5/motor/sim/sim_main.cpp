@@ -490,6 +490,26 @@ static void time_loop(double &ns_ideal, double &ns_obs)
     }
 }
 
+// ---- the patches' effects ----
+
+// Arduino-FOC-drivers 0001: the observer's flux linkage from KV, for a
+// two-phase motor. Before it, the three-phase formula gave sqrt(2/3) of the
+// true value (section 5.5); the follow runs above show the angle error with
+// it ("flux from KV") next to the hand-set value's.
+static int patch_flux_linkage()
+{
+    HybridStepperParams p = stock_motor();
+    RigPtr rp = make_rig(p);
+    Rig &r = *rp;
+    r.setup(&r.ideal, MotionControlType::angle, CURRENT_BW);
+    const double kv = r.obs_kv.flux_linkage, psi = r.plant.psi();
+    const double three = psi * std::sqrt(2.0 / 3.0);
+    printf("   flux linkage from KV (drivers 0001): %.4g Wb, model %.4g Wb (%+.1f %%); "
+           "three-phase formula %.4g Wb (%+.1f %%)\n",
+           kv, psi, (kv / psi - 1) * 100, three, (three / psi - 1) * 100);
+    return std::fabs(kv / psi - 1) > 0.01;
+}
+
 int main(int argc, char **argv)
 {
     std::string dir = argc > 1 ? argv[1] : "";
@@ -549,6 +569,9 @@ int main(int argc, char **argv)
         else
             printf("held to standstill, %.1f deg rms\n", d.rms_deg_above);
     }
+
+    printf("\nP. Kiln's MIT patches to SimpleFOC (klipper/mcu-deps/simplefoc/patches/)\n");
+    fail |= patch_flux_linkage();
 
     double ns_i, ns_o;
     time_loop(ns_i, ns_o);
