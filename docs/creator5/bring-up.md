@@ -35,7 +35,8 @@ All under [../../kernel-ingenic66/](../../kernel-ingenic66/):
 
 | File | What |
 |---|---|
-| `creator5.dts` | Device tree: the AD5X's, with the Creator 5's differences (Goodix touch, no Ethernet, eMMC at stock's 25 MHz) and the MCU ports off |
+| `creator5.dts` | Device tree: the shared `flashforge-x2600.dtsi` (what the AD5X has too) plus the Creator 5's differences (Goodix touch, no Ethernet, eMMC at stock's 25 MHz, sound) and the MCU ports off |
+| `creator5-mcu.dts` | `creator5.dts` with the four MCU boards' serial ports on (`MCU=1`) |
 | `creator5.config` | Kernel options on top of `ad5x.config`: the device tree, Goodix touch, a built-in initramfs, loop devices |
 | `build.sh` | `BOARD=creator5` builds it (`out-creator5/xImage-creator5-6.6`) |
 | `creator5/c5-init.c` | `/init` of the built-in initramfs: arms the watchdog, mounts the USB stick read-only, loop-mounts `kiln-c5/root.squashfs`, switches to it |
