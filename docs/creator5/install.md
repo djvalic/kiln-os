@@ -131,7 +131,7 @@ Checks first; nothing is written before all pass. They are the inspector's keys
 - `first_mib=ok`, `boot_loader=flashforge`, `spl_table=matches`, `gpt=ok`;
 - `running=A`, `flag_agrees=yes`, `kernel_A_kind=stock` with `hcrc=ok dcrc=ok`, `root_A=squashfs`;
   stock in slot B is refused in phase 1 (open, below);
-- p3 and p4 not mounted; not inside zMod's chroot; stock (`/etc/ota_bin` present), not Kiln OS;
+- p3, p4 and p5 not mounted; not inside zMod's chroot; stock (`/etc/ota_bin` present), not Kiln OS;
 - the image is a Creator 5 image (`VERSION_CODENAME="Creator5"` in its `os-release`), never the
   AD5X's, and fits 100 MiB; the bundle matches its `SHA256SUMS`;
 - room on `userdata` for the saved copies (about 30 MB).
@@ -320,10 +320,25 @@ printer, not in any image or bundle.
 
 How it differs from the table in section 2, where the table left it open:
 
-- The slots are written through the whole disk (`/dev/mmcblk0`) at the sectors the SPL reads, as
-  the inspector reads them; the GPT, sysfs (each partition's start, size and device on that disk)
-  and the SPL's table are checked to agree first. Every write is `dd conv=fsync` (refused when
-  `dd` lacks it) and every read-back follows a cache drop.
+- The slots are written through their partition devices, `/dev/mmcblk0p3` and `/dev/mmcblk0p4`,
+  and the flag through `/dev/mmcblk0p5`, as stock's own updater writes them (`echo ... >
+  /dev/mmcblk0p5`): the kernel ends each device where its partition ends, so no write can reach
+  p1, p2, the first MiB or another partition, whatever the installer computes. The SPL reads the
+  slots by sector, not by partition, so before any write the GPT, sysfs (each partition's start,
+  size and device name on that disk, and that its device node exists) and the SPL's table are
+  still checked to agree: that agreement is what puts the partition devices at the sectors the
+  SPL reads. Every write is `dd conv=fsync` (refused when `dd` lacks it); every read-back goes
+  through the same partition device after a cache drop. The cache drop also matters for the
+  inspector, which reads the whole disk (`/dev/mmcblk0`, by sector, as the SPL does): the whole
+  disk's page cache is separate from each partition's. p1, p2 and the first MiB are only read,
+  on the whole disk by sector (step 1's copies, the checks).
+- `--disk` may name an image file (such as the backup) for `--check` only: without sysfs and
+  partition devices there is nothing to tie the slots to, so every writing mode is refused. To
+  rehearse on an image, attach it with `losetup -P` and give the loop device (`--disk
+  /dev/loop0`; its partitions `loop0p3`... are then checked in sysfs as the eMMC's are).
+- Each source is also checked against its partition's size (8 MiB for p3, 100 MiB for p4)
+  before the header is zeroed, so an oversized one fails cleanly instead of being cut off at the
+  device's end.
 - The SPL must be the one examined (`U-Boot SPL 2013.07-00437-g6b5883518-dirty (Nov 11 2025 -
   18:29:19)`): another build is refused until someone has looked at it.
 - Step 1 saves p1 and p3 whole (8 MiB each) and p4's root on its own only when it differs from
@@ -347,10 +362,18 @@ starts a root from p4 is still to be settled with E4.
 `tools/test_c5_install.py [--shell SH] [--busybox ROOTFS]` builds made-up printers (an image
 file of the eMMC's start with the Creator 5's layout and the known SPL banner, made-up kernels and
 roots, a sysfs tree, stock's files; no Flashforge bytes) and runs the installer on them as a
-normal user (`mount` is a stand-in that unpacks the made-up images). It covers `--check`, every
-refusal, each step's write and read-back, a second run, a stop (kill) at every point of steps
-1-4 and of the undo followed by the install or the undo, `--set-flag`, `--stock`, the update
-path, and in every run that the first MiB, p1 and p2 are never written. With `--busybox` it runs
+normal user (`mount` is a stand-in that unpacks the made-up images). The partition devices are
+small files in the test's `/dev` naming the disk image and the partition's sectors; a `dd`
+stand-in reads and writes them as the kernel does its partition devices (inside the partition
+only; a write past the end writes what fits and fails with `ENOSPC`), and `mount` mounts p4
+through one; every other `dd` is the real one. It covers `--check`, every refusal (a missing
+partition device, p5 mounted among them), each step's write and read-back, that the install,
+`--set-flag` and the undo write only through the partition devices (p3 and p4; p5; all three)
+and never the whole disk, a p4 device shorter than the image (the write stops at the device's
+end, nothing after it changes, no squashfs magic is left), an image file without sysfs
+(`--check` only), a second run, a stop (kill) at every point of steps 1-4 and of the undo
+followed by the install or the undo, `--set-flag`, `--stock`, the update path, and in every run
+that the first MiB, p1, p2 and everything after the flag sector are never written. With `--busybox` it runs
 again under the Creator 5 image's BusyBox with qemu (Kiln's BusyBox, not stock's 1.31).
 `tools/test_install_lib.py` runs the AD5X's installer, which now takes the shared helpers from
 `install-lib.sh`, side by side with its copy from before, case by case.
