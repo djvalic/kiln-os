@@ -225,7 +225,8 @@ def run_glue(path, objdump, mode, periods=400):
         m.uc.mem_write(base, struct.pack("<I", clock & 0xFFFFFFFF))
         m.uc.mem_write(base + 4, struct.pack("<3f", ia, ia, ia))
         m.uc.mem_write(base + 16, struct.pack("<3f", ib, ib, ib))
-        m.uc.mem_write(base + 28, struct.pack("<3f", *([th % (2 * math.pi)] * 3)))
+        rotor = th % (2 * math.pi)
+        m.uc.mem_write(base + 28, struct.pack("<3f", rotor, rotor, rotor))
         counting[0] = True
         last[0] = None
         m.call("sg_m7_period", clock & 0xFFFFFFFF)
@@ -240,18 +241,20 @@ def main():
     path = sys.argv[1]
     objdump = sys.argv[2] if len(sys.argv) > 2 else "arm-none-eabi-objdump"
     with open(path, "rb") as f:
-        glue = "sg_m7_setup" in {
-            s.name for s in ELFFile(f).get_section_by_name(".symtab").iter_symbols()}
+        symtab = ELFFile(f).get_section_by_name(".symtab")
+        glue = any(s.name == "sg_m7_setup" for s in symtab.iter_symbols())
     if glue:
         print("Cortex-M7 step glue cost, emulated (instructions per"
               " stepglue_control(), three motors; cycles: a coarse estimate)")
         for name, mode in GLUE_MODES.items():
             total, n, lo, hi, funcs = run_glue(path, objdump, mode)
-            print(f"  {name}: {total:.0f} instructions ({total / 3:.0f} per motor;"
-                  f" fdiv {n.get('fdiv', 0):.0f}), est. {lo:.0f}-{hi:.0f} cycles,"
+            share = [c / 600 / PERIOD_US * 100 for c in (lo, hi)]
+            print(f"  {name}: {total:.0f} instructions"
+                  f" ({total / 3:.0f} per motor;"
+                  f" fdiv {n.get('fdiv', 0):.0f}),"
+                  f" est. {lo:.0f}-{hi:.0f} cycles,"
                   f" {lo / 600:.1f}-{hi / 600:.1f} us at 600 MHz,"
-                  f" {lo / 600 / PERIOD_US * 100:.0f}-{hi / 600 / PERIOD_US * 100:.0f} %"
-                  " of the period")
+                  f" {share[0]:.0f}-{share[1]:.0f} % of the period")
             print("    by function: "
                   + ", ".join(f"{f} {c:.0f}" for f, c in funcs.items()))
         return
