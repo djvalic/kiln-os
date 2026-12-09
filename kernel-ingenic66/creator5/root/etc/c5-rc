@@ -46,6 +46,7 @@ fi
 
 # Watch the network for 2 minutes, logging; no address by then: back to stock
 (
+	# shellcheck disable=SC2034 # i only counts the 24 rounds
 	for i in $(seq 24); do
 		sleep 5
 		a=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')

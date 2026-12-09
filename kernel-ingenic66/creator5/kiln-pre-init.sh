@@ -79,7 +79,7 @@ if [ ! -f $conf ]; then
 	for u in /sys/class/block/*/uevent; do
 		grep -qx "PARTNAME=usershare" $u || continue
 		mkdir -p $W/us
-		mount -t ext4 -o ro,noload /dev/$(sed -n 's/^DEVNAME=//p' $u) $W/us || continue
+		mount -t ext4 -o ro,noload "/dev/$(sed -n 's/^DEVNAME=//p' $u)" $W/us || continue
 		{
 			echo "ctrl_interface=/var/run/wpa_supplicant"
 			echo "update_config=1"

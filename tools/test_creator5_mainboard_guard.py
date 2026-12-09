@@ -173,7 +173,7 @@ class Printer:
     def is_shutdown(self):
         return self.shutdown_msg is not None
 
-    def invoke_shutdown(self, msg, details={}):
+    def invoke_shutdown(self, msg, details={}):  # noqa: B006  # klippy's
         """As klippy.py: once, the handlers called where nothing may
         pause."""
         if self.shutdown_msg is not None:

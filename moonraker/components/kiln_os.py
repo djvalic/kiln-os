@@ -202,9 +202,9 @@ FEATURES = ("ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
 # The printer this image is for: post-build.sh writes os-release's
 # VERSION_CODENAME ("AD5X", or "Creator5" for the Creator 5 / 5 Pro
 # image; "Creator5Pro" where the Creator 5 image's kiln-model found a Pro
-# and bound a generated os-release over it). Features only the AD5X has so far are reported on the AD5X
-# only, so a client hides them elsewhere, and their endpoints that change
-# something answer 409 not_available there:
+# and bound a generated os-release over it). Features only the AD5X has so
+# far are reported on the AD5X only, so a client hides them elsewhere, and
+# their endpoints that change something answer 409 not_available there:
 #   ifs, ifs_firmware, lane_data  its IFS (Klipper's ifs.py, the IFS
 #                                 board's firmware, the IFS slots)
 #   soak, setup_wizard            Klipper's ad5x_soak and ad5x_setup, in

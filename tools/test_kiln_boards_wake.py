@@ -345,7 +345,8 @@ fb, stub, rc, out, took = one("levelboard", ["--listen", "2"],
                               replies=(b"\x01\xef\xdc",), ack_first=b"\x01")
 common("ack then app output", fb)
 check("ack then app output: one 'A', started with ack 0x01, exit 0",
-      fb.boot_rx == b"A" and rc == 0 and " started " in out and "ack 0x01" in out)
+      fb.boot_rx == b"A" and rc == 0 and " started " in out
+      and "ack 0x01" in out)
 check("ack then app output: the extra bytes logged",
       "application's output b'\\xef\\xdc'" in last)
 check("ack then app output: identify asked", stub.calls == [(fb.path, 230400)])
@@ -354,7 +355,8 @@ check("ack then app output: identify asked", stub.calls == [(fb.path, 230400)])
 fb, stub, rc, out, took = one("eheaterboard", ["--listen", "2"],
                               replies=(b"\x06\x00\x7e",), ack_first=b"\x06")
 check("heater ack then app output: started with ack 0x06",
-      fb.boot_rx == b"A" and rc == 0 and " started " in out and "ack 0x06" in out)
+      fb.boot_rx == b"A" and rc == 0 and " started " in out
+      and "ack 0x06" in out)
 
 # 9d. another board's ack first (0x06 to the level board) is no ack
 fb, stub, rc, out, took = one("levelboard", ["--listen", "2"],
@@ -444,13 +446,15 @@ for answer, want in (((True, "v1 x", "flashforge"),
     fb.close()
     with open(os.path.join(st, "boards", "eboard")) as f:
         got = f.read()
-    check("--state, %r: %r" % (answer, want.replace("\n", " ")), got == want or print(got))
+    check("--state, %r: %r" % (answer, want.replace("\n", " ")),
+          got == want or print(got))
     check("--state, %r: one file, no temporary left" % (answer,),
           os.listdir(os.path.join(st, "boards")) == ["eboard"])
     shutil.rmtree(st)
 check("firmware_kind: stock's probe commands or not",
-      wake.firmware_kind(type("MP", (), {"lookup_command": lambda self, f: f})())
-      == "flashforge" and wake.firmware_kind(type("MP", (), {
+      wake.firmware_kind(type("MP", (), {
+          "lookup_command": lambda self, f: f})()) == "flashforge"
+      and wake.firmware_kind(type("MP", (), {
           "lookup_command": lambda self, f: 1 / 0})()) == "other")
 
 # 15c. S60kiln-boards-wake: the probe include from the toolhead's firmware
@@ -492,14 +496,17 @@ def s60(state, enable=True, probe_file=True, stale=False):
 
 
 for name, kw, want in (
-        ("stock toolhead", dict(state="status=running\nfirmware=flashforge\n"), True),
-        ("mainline toolhead", dict(state="status=running\nfirmware=other\n"), False),
+        ("stock toolhead", dict(state="status=running\nfirmware=flashforge\n"),
+         True),
+        ("mainline toolhead", dict(state="status=running\nfirmware=other\n"),
+         False),
         ("no answer", dict(state="status=silent\n"), False),
         ("no state file", dict(state=None), False),
         ("stale include, mainline now",
          dict(state="status=running\nfirmware=other\n", stale=True), False),
         ("stock, but no probe-stock.cfg in the image",
-         dict(state="status=running\nfirmware=flashforge\n", probe_file=False), False),
+         dict(state="status=running\nfirmware=flashforge\n", probe_file=False),
+         False),
         ("Klipper off: nothing runs, a stale include goes",
          dict(state="status=running\nfirmware=flashforge\n", enable=False,
               stale=True), False)):
@@ -509,7 +516,9 @@ for name, kw, want in (
     ok = rc == 0 and got == want
     if want and got:
         with open(inc) as f:
-            ok = ok and f.read() == "[include %s/usr/share/kiln/klipper/creator5/probe-stock.cfg]\n" % r
+            ok = ok and f.read() == (
+                "[include %s/usr/share/kiln/klipper/creator5/"
+                "probe-stock.cfg]\n" % r)
     check("S60, %s: probe include %s" % (name, "written" if want else "absent"),
           ok or print(rc, out))
     shutil.rmtree(r)
@@ -532,7 +541,8 @@ if klippy:
                 ("running, real identify",
                  dict(running=True, app=True), "running", 0),
                 ("running, stock probe commands, real identify",
-                 dict(running=True, app=True, dictionary=DICT_FF), "running", 0)):
+                 dict(running=True, app=True, dictionary=DICT_FF),
+                 "running", 0)):
             fb = FakeBoard(**kw)
             fb.start()
             p = subprocess.run(

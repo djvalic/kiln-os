@@ -77,7 +77,7 @@ check "override Creator5: no os-release" test ! -e "$r/run/kiln/os-release"
 check "override Creator5: no includes" test -z "$(ls "$r/run/kiln/klipper")"
 check "override Creator5: enclosure no" env_is "$r" KILN_ENCLOSURE=no
 check "override Creator5: cache kept" has MODEL=Creator5Pro "$r/data/ad5x/model.last"
-check "override Creator5: no temporary files" test -z "$(ls -a "$r/run/kiln" | grep '\.tmp$')"
+check "override Creator5: no temporary files" test -z "$(find "$r/run/kiln" -maxdepth 1 -name '*.tmp')"
 
 # 2. Stock's machine name: Creator5, quoted, CRLF, last line wins
 r=$(newroot)

@@ -82,8 +82,8 @@ def read(path):
 
 GATE_SOURCE = re.compile(r"^\. \S*/printer\.sh\n", re.M)
 GATE_CALL = re.compile(r'^\s*ad5x_only \S+ "\$1" \|\| exit 0\n', re.M)
-GATE_S07 = re.compile(r'if ! kiln_ad5x; then\n\s*echo "board: no heartbeat[^\n]*\n'
-                      r'\s*elif ')
+GATE_S07 = re.compile(r'if ! kiln_ad5x; then\n\s*echo "board: no '
+                      r'heartbeat[^\n]*\n\s*elif ')
 
 
 def degate(text):
@@ -116,7 +116,7 @@ def printer_of(shell, tmp, content):
         [shell, "-c", '. "$1"; kiln_printer; kiln_ad5x && echo yes || echo no; '
          'ad5x_only Sxx start; echo rc=$?; ad5x_only Sxx stop; echo rc=$?',
          "sh", os.path.join(LIB, "printer.sh")],
-        env=env, capture_output=True, text=True)
+        env=env, capture_output=True, text=True, check=False)
     return p.stdout.splitlines(), p.stderr
 
 
@@ -126,8 +126,10 @@ def test_helper(shell, tmp):
         ("AD5X quoted", base + 'VERSION_CODENAME="AD5X"\n', "ad5x"),
         ("AD5X bare", base + "VERSION_CODENAME=AD5X\n", "ad5x"),
         ("Creator5 quoted", base + 'VERSION_CODENAME="Creator5"\n', "creator5"),
-        ("Creator5 single quotes", base + "VERSION_CODENAME='Creator5'\n", "creator5"),
-        ("Creator5 no newline", base + 'VERSION_CODENAME="Creator5"', "creator5"),
+        ("Creator5 single quotes", base + "VERSION_CODENAME='Creator5'\n",
+         "creator5"),
+        ("Creator5 no newline", base + 'VERSION_CODENAME="Creator5"',
+         "creator5"),
         ("Creator5Pro (kiln-model's on a 5 Pro)",
          base + 'VERSION_CODENAME="Creator5Pro"\n', "creator5"),
         ("empty codename", base + 'VERSION_CODENAME=""\n', "ad5x"),
@@ -150,23 +152,27 @@ def test_helper(shell, tmp):
 
 # --- static -------------------------------------------------------------
 
-PRE_GATE_OK = re.compile(r"^(umask 022|[A-Z_][A-Z0-9_]*=(\$\{[A-Z0-9_]+:-[^}$`]*\}|"
+PRE_GATE_OK = re.compile(r"^(umask 022|"
+                         r"[A-Z_][A-Z0-9_]*=(\$\{[A-Z0-9_]+:-[^}$`]*\}|"
                          r"[^$`;&|()]*))$")
 
 
 def test_static():
     for name in AD5X_ONLY:
         lines = list(code_lines(read(os.path.join(INITD, name))))
-        i = next((n for n, s in enumerate(lines) if GATE_SOURCE.match(s + "\n")), None)
+        i = next((n for n, s in enumerate(lines)
+                  if GATE_SOURCE.match(s + "\n")), None)
         ok = (i is not None and i + 1 < len(lines)
               and lines[i + 1] == 'ad5x_only %s "$1" || exit 0' % name
               and all(PRE_GATE_OK.match(s) for s in lines[:i]))
         check("static: %s gates before anything else" % name, ok,
-              "lines before the gate: %r" % (lines[:i] if i is not None else lines[:5]))
+              "lines before the gate: %r"
+              % (lines[:i] if i is not None else lines[:5]))
     s07 = read(os.path.join(INITD, "S07ad5x-board"))
     check("static: S07ad5x-board gates the heartbeat and stock's tools",
           GATE_S07.search(s07) is not None and GATE_CALL.search(s07) is not None
-          and s07.index("ad5x_only S07ad5x-board") < s07.index("ad5x-vendor dir tools"))
+          and s07.index("ad5x_only S07ad5x-board")
+          < s07.index("ad5x-vendor dir tools"))
     # every script that uses the helper is named above
     users = sorted(n for n in os.listdir(INITD)
                    if "printer.sh" in read(os.path.join(INITD, n)))
@@ -179,11 +185,13 @@ def test_static():
     check("static: the recovery OS installs none of the gated scripts",
           shared and not set(shared) & set(AD5X_ONLY + PARTLY + OWN_TEST),
           "shared: %r" % shared)
-    check("static: the recovery OS doesn't install printer.sh", "printer.sh" not in mk)
+    check("static: the recovery OS doesn't install printer.sh",
+          "printer.sh" not in mk)
     for name in AD5X_ONLY + PARTLY:
         left = "\n".join(code_lines(degate(read(os.path.join(INITD, name)))))
         check("static: %s without its gate has no printer.sh left" % name,
-              not re.search(r"printer\.sh|kiln_ad5x|ad5x_only|KILN_PRINTER", left))
+              not re.search(r"printer\.sh|kiln_ad5x|ad5x_only|KILN_PRINTER",
+                            left))
 
 
 # --- runs ---------------------------------------------------------------
@@ -209,7 +217,8 @@ def setup(tmp):
                 '[ "$SLOT" = A ] && OTHER=B; [ "$SLOT" = B ] && OTHER=A; }\n')
     rels = {}
     for key, content in (("AD5X", 'NAME="Kiln OS"\nVERSION_CODENAME="AD5X"\n'),
-                         ("Creator5", 'NAME="Kiln OS"\nVERSION_CODENAME="Creator5"\n'),
+                         ("Creator5",
+                          'NAME="Kiln OS"\nVERSION_CODENAME="Creator5"\n'),
                          ("none", 'NAME="Kiln OS"\n')):
         p = os.path.join(tmp, "os-release." + key)
         with open(p, "w") as f:
@@ -229,8 +238,10 @@ def run(shell, tmp, stubs, lib, script, args, rel, slot, kernel, rc):
         "PATH": stubs, "HOME": work, "LANG": "C",
         "TEST_CALLS": calls, "TEST_RC": str(rc), "TEST_SLOT": slot,
         "KILN_OS_RELEASE": rel, "AD5X_LIB": lib, "AD5X_KERNEL": kernel,
-        "AD5X_DATA": os.path.join(work, "data"), "AD5X_SYS": os.path.join(work, "sys"),
-        "AD5X_DEV": os.path.join(work, "dev"), "AD5X_RUN": os.path.join(work, "run"),
+        "AD5X_DATA": os.path.join(work, "data"),
+        "AD5X_SYS": os.path.join(work, "sys"),
+        "AD5X_DEV": os.path.join(work, "dev"),
+        "AD5X_RUN": os.path.join(work, "run"),
         "AD5X_SHARE": os.path.join(work, "share"),
         "AD5X_RECOVERY_IMG": os.path.join(work, "share"),
     }
@@ -298,7 +309,8 @@ def helper_lines(shell, tmp, stubs, lib, rel):
     with open(snippet, "w") as f:
         f.write('. %s/printer.sh\nkiln_printer >/dev/null\nkiln_ad5x\n'
                 'ad5x_only Sxx "$1"\n' % lib)
-    _, _, _, trace = run(shell, tmp, stubs, lib, snippet, ["start"], rel, "", "own", 0)
+    _, _, _, trace = run(shell, tmp, stubs, lib, snippet, ["start"], rel, "",
+                         "own", 0)
     return set(trace)
 
 
@@ -307,7 +319,8 @@ GATE_TRACE = re.compile(r"^\++ (\. \S*/printer\.sh|ad5x_only \S+ \S*|kiln_ad5x|"
 
 
 def strip(trace, helper):
-    return sorted(ln for ln in trace if ln not in helper and not GATE_TRACE.match(ln))
+    return sorted(ln for ln in trace
+                  if ln not in helper and not GATE_TRACE.match(ln))
 
 
 def same_trace(a, b, helper):
@@ -335,37 +348,51 @@ def test_runs(shell, tmp):
             bad = []
             for slot, kernel, rc in worlds:
                 for args in (["start"], ["stop"]):
-                    a = run(shell, tmp, stubs, lib, new, args, rels[key], slot, kernel, rc)
-                    b = run(shell, tmp, stubs, lib, old, args, rels[key], slot, kernel, rc)
+                    a = run(shell, tmp, stubs, lib, new, args, rels[key], slot,
+                            kernel, rc)
+                    b = run(shell, tmp, stubs, lib, old, args, rels[key], slot,
+                            kernel, rc)
                     same = (a[0] == b[0] and a[1] == b[1] and a[2] == b[2]
                             and same_trace(a[3], b[3], helper))
                     if not same:
-                        diff = sorted((collections.Counter(strip(a[3], helper))
-                                       - collections.Counter(strip(b[3], helper))).elements())
-                        bad.append("slot %r kernel %s rc %d %s: rc %s/%s, out %r/%r, "
-                                   "calls %r/%r, trace only in the new: %r" % (
-                                       slot, kernel, rc, args[0], a[0], b[0], a[1], b[1],
-                                       a[2][:6], b[2][:6], diff[:6]))
+                        diff = sorted((
+                            collections.Counter(strip(a[3], helper))
+                            - collections.Counter(strip(b[3], helper))
+                        ).elements())
+                        bad.append("slot %r kernel %s rc %d %s: rc %s/%s, "
+                                   "out %r/%r, calls %r/%r, trace only in "
+                                   "the new: %r" % (
+                                       slot, kernel, rc, args[0], a[0], b[0],
+                                       a[1], b[1], a[2][:6], b[2][:6],
+                                       diff[:6]))
             check("run: %s, os-release %s: as without the gate (%d runs)"
                   % (name, key, 2 * len(worlds)), not bad, "\n".join(bad[:3]))
         bad = []
         for slot, kernel, rc in worlds:
             for args in (["start"], ["stop"]):
-                code, out, called, trace = run(shell, tmp, stubs, lib, new, args,
-                                               rels["Creator5"], slot, kernel, rc)
-                where = "slot %r kernel %s rc %d %s" % (slot, kernel, rc, args[0])
+                code, out, called, trace = run(
+                    shell, tmp, stubs, lib, new, args, rels["Creator5"], slot,
+                    kernel, rc)
+                where = "slot %r kernel %s rc %d %s" % (slot, kernel, rc,
+                                                        args[0])
                 if name in AD5X_ONLY:
-                    want = (["%s: the AD5X's only, nothing to do on this printer "
+                    want = (["%s: the AD5X's only, nothing to do on this "
+                             "printer "
                              "(creator5)" % name] if args == ["start"] else [])
                     if code != 0 or out != want or called:
-                        bad.append("%s: rc %s, out %r, calls %r" % (where, code, out, called))
+                        bad.append("%s: rc %s, out %r, calls %r"
+                                   % (where, code, out, called))
                 else:
                     gpio = [c for c in called if c.startswith("cmd_gpio")]
-                    pc11 = [t for t in trace if "pc11_sysfs" in t or "class/gpio" in t]
-                    if code != 0 or gpio or pc11 or any("ad5x-vendor" in c for c in called):
-                        bad.append("%s: rc %s, gpio %r %r" % (where, code, gpio, pc11[:3]))
+                    pc11 = [t for t in trace
+                            if "pc11_sysfs" in t or "class/gpio" in t]
+                    if code != 0 or gpio or pc11 or any("ad5x-vendor" in c
+                                                        for c in called):
+                        bad.append("%s: rc %s, gpio %r %r"
+                                   % (where, code, gpio, pc11[:3]))
                     if args == ["start"] and kernel == "own" and \
-                            "board: no heartbeat on this printer (creator5)" not in out:
+                            "board: no heartbeat on this printer (creator5)" \
+                            not in out:
                         bad.append("%s: no heartbeat line: %r" % (where, out))
         check("run: %s, os-release Creator5: %s (%d runs)" % (
             name, "nothing" if name in AD5X_ONLY else "no PC11, no stock tools",

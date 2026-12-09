@@ -13,8 +13,8 @@ import json
 import sys
 
 sys.path.insert(0, "/usr/lib/klipper/klippy")
-import reactor  # noqa: E402
-import serialhdl  # noqa: E402
+import reactor
+import serialhdl
 
 BOARDS = {
     "mcu": ("/dev/ttyS2", 230400),
@@ -68,7 +68,8 @@ def main(names):
         app, ver = res["version"]
         c = res["constants"]
         print(f"{name:13} {port} {baud}: {ver} ({app}), "
-              f"MCU {c.get('MCU')}, clock {c.get('CLOCK_FREQ')}, {res['commands']} messages")
+              f"MCU {c.get('MCU')}, clock {c.get('CLOCK_FREQ')}, "
+              f"{res['commands']} messages")
         with open(f"/tmp/mcu-{name}.json", "w") as f:
             json.dump(res, f, indent=1, default=str)
 

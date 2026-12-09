@@ -73,7 +73,7 @@ variable_x_offset: 3.1416
 variable_y_offset: 1.0
 gcode:
   RESPOND MSG="unit: z_offset={z_offset}, cut_x_offset={cut_x_offset}, cut_y_offset={cut_y_offset}, x_offset={x_offset}, y_offset={y_offset}"
-"""
+"""  # noqa: E501  (the tool's output as it is)
 
 
 def test_ad5x(tmp):
@@ -85,8 +85,8 @@ def test_ad5x(tmp):
           ' "CutYOffset": null, "xOffset": 3.14159265, "yOffset": true},'
           ' "other": 1}\n')
     rc, out, err = run("a.json", cwd=tmp)
-    check("AD5X settings file: as before", rc == 0 and out == AD5X_A and err == "",
-          out + err)
+    check("AD5X settings file: as before",
+          rc == 0 and out == AD5X_A and err == "", out + err)
     rc, out2, err = run("a.json", "-o", "u.cfg", cwd=tmp)
     check("AD5X -o: the same text in the file", rc == 0 and out2 == ""
           and read(os.path.join(tmp, "u.cfg")) == AD5X_A)
@@ -95,7 +95,8 @@ def test_ad5x(tmp):
     rc, out, err = run("d.json", cwd=tmp)
     check("AD5X unreadable file: defaults, as before",
           rc == 0 and out == default.replace(
-              "stock defaults (no settings file)", "stock defaults (d.json unreadable)")
+              "stock defaults (no settings file)",
+              "stock defaults (d.json unreadable)")
           and err == "ad5x_unit_cfg: d.json: Expecting value: line 1 column 1"
           " (char 0); using stock defaults\n", err)
     rc, out, err = run("missing.json", cwd=tmp)
@@ -184,33 +185,41 @@ def stock(tmp, cfg=STOCK_CFG, files=None):
 def test_creator5(tmp):
     rc, out, err = run("--printer", "creator5")
     check("Creator 5 default: klipper/creator5/unit.cfg", rc == 0 and err == ""
-          and out == read(os.path.join(ROOT, "klipper", "creator5", "unit.cfg")))
+          and out == read(os.path.join(ROOT, "klipper", "creator5",
+                                       "unit.cfg")))
     check("Creator 5 default: no PID, every value 0.0",
           "[extruder" not in out and all(
               ln.endswith(": 0.0") for ln in out.splitlines()
               if ln.startswith("variable_")) and out.count("variable_") == 21)
     rc, out, err = run("--printer", "creator5", "--save-config")
-    check("Creator 5 --save-config without stock files: nothing", rc == 0 and out == "")
+    check("Creator 5 --save-config without stock files: nothing",
+          rc == 0 and out == "")
 
     d = stock(tmp, files={
         "extruder.json": '{\n   "t1_offset_x" : 14.96540832519531,\n'
-                         '   "t1_offset_z" : -1.0e-5,\n   "t0_offset_y" : "12",\n'
-                         '   "t3_offset_y" : false,\n   "y_station_pos" : 213.9\n}\n'
+                         '   "t1_offset_z" : -1.0e-5,\n'
+                         '   "t0_offset_y" : "12",\n'
+                         '   "t3_offset_y" : false,\n'
+                         '   "y_station_pos" : 213.9\n}\n'
                          '/* Printer Extruder Offset Config */\n',
         "zoffset.json": '{"z_offset_t4": -0.02}\n',
         "general.json": "{ broken\n"})
     rc, out, err = run("--printer", "creator5", d)
     check("Creator 5: numbers under Kiln's names, rounded to 4 places",
-          rc == 0 and "variable_t1_x: 14.9654\n" in out and "variable_t1_z: -0.0\n" in out
-          and "variable_t0_y: 12.0\n" in out and "variable_station_y: 213.9\n" in out
-          and "variable_z_offset_t3: -0.02\n" in out and "variable_z_offset: 0.0\n" in out,
+          rc == 0 and "variable_t1_x: 14.9654\n" in out
+          and "variable_t1_z: -0.0\n" in out
+          and "variable_t0_y: 12.0\n" in out
+          and "variable_station_y: 213.9\n" in out
+          and "variable_z_offset_t3: -0.02\n" in out
+          and "variable_z_offset: 0.0\n" in out,
           out + err)
     check("Creator 5: comments name stock's file and key",
           "# extruder.json t1_offset_x: tool 1's nozzle position from stock's"
           " tool calibration, X\nvariable_t1_x:" in out
           and "# zoffset.json z_offset_t4: tool 3's Z offset" in out)
     check("Creator 5: a bool, NaN, broken JSON are left out, with a note",
-          "variable_t3_y: 0.0\n" in out and "variable_probe_z_offset: 0.0\n" in out
+          "variable_t3_y: 0.0\n" in out
+          and "variable_probe_z_offset: 0.0\n" in out
           and "t3_offset_y: False is no number" in err
           and "[probe] z_offset: 'nan' is no number" in err
           and "general.json: " in err, err)
@@ -221,31 +230,39 @@ def test_creator5(tmp):
     rc, blk, err = run("--printer", "creator5", "--save-config", d)
     want = (
         "#*# <---------------------- SAVE_CONFIG ---------------------->\n"
-        "#*# DO NOT EDIT THIS BLOCK OR BELOW. The contents are auto-generated.\n"
+        "#*# DO NOT EDIT THIS BLOCK OR BELOW. The contents are "
+        "auto-generated.\n"
         "#*#\n"
         "#*# [bed_mesh default]\n#*# version = 1\n#*# points =\n"
         "#*# \t  0.500000, -0.250000, 0.125000, 0.000000\n"
         "#*# \t  0.000000, 0.000000, 0.000000, 0.000000\n"
         "#*# \t  -0.500000, 0.250000, -0.125000, 0.750000\n"
-        "#*# x_count = 4\n#*# y_count = 3\n#*# mesh_x_pps = 3\n#*# mesh_y_pps = 3\n"
-        "#*# algo = bicubic\n#*# tension = 0.5\n#*# min_x = 5.0\n#*# max_x = 245.0\n"
+        "#*# x_count = 4\n#*# y_count = 3\n#*# mesh_x_pps = 3\n"
+        "#*# mesh_y_pps = 3\n"
+        "#*# algo = bicubic\n#*# tension = 0.5\n#*# min_x = 5.0\n"
+        "#*# max_x = 245.0\n"
         "#*# min_y = 6.0\n#*# max_y = 244.0\n#*#\n"
-        "#*# [input_shaper]\n#*# shaper_type_x = 2hump_ei\n#*# shaper_freq_x = 70.0\n"
+        "#*# [input_shaper]\n#*# shaper_type_x = 2hump_ei\n"
+        "#*# shaper_freq_x = 70.0\n"
         "#*# shaper_type_y = mzv\n#*# shaper_freq_y = 50.25\n#*#\n")
     check("Creator 5 SAVE_CONFIG: the default mesh first choice, the shaper"
-          " (Klipper's default type where unset)", rc == 0 and blk == want, blk + err)
+          " (Klipper's default type where unset)", rc == 0 and blk == want,
+          blk + err)
     # Klipper's own reading of an autosave block: every line "#*#" or "#*# ..."
     check("Creator 5 SAVE_CONFIG: Klipper's line format",
           all(ln == "#*#" or ln.startswith("#*# ") for ln in blk.splitlines()))
 
     # a mesh under stock's own name is taken when there is no "default"
-    d = stock(tmp, STOCK_CFG.replace("[bed_mesh default]", "[bed_mesh MESH_DATA]"))
+    d = stock(tmp,
+              STOCK_CFG.replace("[bed_mesh default]", "[bed_mesh MESH_DATA]"))
     rc, blk, err = run("--printer", "creator5", "--save-config", d)
     check("Creator 5 SAVE_CONFIG: another name's mesh becomes 'default'",
-          "#*# [bed_mesh default]\n#*# version = 1\n#*# points =\n#*# \t  0.500000" in blk
+          "#*# [bed_mesh default]\n#*# version = 1\n#*# points =\n"
+          "#*# \t  0.500000" in blk
           and blk.count("[bed_mesh") == 1)
     for name, change in (
-            ("too few points in a row", ("0.5, -0.25, 0.125, 0.0", "0.5, -0.25, 0.125")),
+            ("too few points in a row",
+             ("0.5, -0.25, 0.125, 0.0", "0.5, -0.25, 0.125")),
             ("a point out of range", ("0.5, -0.25", "50.5, -0.25")),
             ("an unknown algo", ("algo = bicubic", "algo = spline")),
             ("min above max", ("min_x = 5.0", "min_x = 300.0")),
@@ -255,15 +272,18 @@ def test_creator5(tmp):
         rc, blk, err = run("--printer", "creator5", "--save-config", d)
         check("Creator 5 SAVE_CONFIG, %s: the other mesh instead" % name,
               rc == 0 and "#*# \t  1.000000, 1.000000, 1.000000" in blk
-              and "[bed_mesh default]" in blk and "0.500000" not in blk, blk + err)
-    d = stock(tmp, STOCK_CFG.replace("shaper_freq_y = 50.25", "shaper_freq_y = 900"))
+              and "[bed_mesh default]" in blk and "0.500000" not in blk,
+              blk + err)
+    d = stock(tmp,
+              STOCK_CFG.replace("shaper_freq_y = 50.25", "shaper_freq_y = 900"))
     rc, blk, err = run("--printer", "creator5", "--save-config", d)
     check("Creator 5 SAVE_CONFIG: a shaper out of range is left out",
           "[input_shaper]" not in blk and "[bed_mesh default]" in blk
           and "[input_shaper] Y: not usable" in err)
     d = stock(tmp, "[printer]\n#*# [input_shaper]\n")
     rc, blk, err = run("--printer", "creator5", "--save-config", d)
-    check("Creator 5 SAVE_CONFIG: no block in stock's file, nothing", rc == 0 and blk == "")
+    check("Creator 5 SAVE_CONFIG: no block in stock's file, nothing",
+          rc == 0 and blk == "")
     d = stock(tmp, STOCK_CFG + "[after]\n#*# [extruder]\n#*# pid_kp = 1\n")
     rc, out, err = run("--printer", "creator5", d)
     check("Creator 5: the block ends at its first other line",
@@ -271,7 +291,8 @@ def test_creator5(tmp):
     d = stock(tmp, None)
     rc, out, err = run("--printer", "creator5", d)
     check("Creator 5: a folder without stock's files: zeros, its path named",
-          rc == 0 and "Source: stock's files in %s\n" % d in out and "[extruder" not in out)
+          rc == 0 and "Source: stock's files in %s\n" % d in out
+          and "[extruder" not in out)
 
 
 def main():

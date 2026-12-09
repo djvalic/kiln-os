@@ -15,7 +15,6 @@ import shutil
 import struct
 import sys
 import tempfile
-import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRA = os.path.join(ROOT, "klipper", "creator5", "extras", "creator5_eddy.py")
@@ -192,7 +191,8 @@ class Config:
 
     def getint(self, option, default=None, minval=None, maxval=None):
         v = int(self.options.get(option, default))
-        if minval is not None and v < minval or maxval is not None and v > maxval:
+        if (minval is not None and v < minval
+                or maxval is not None and v > maxval):
             raise ConfigError("bad %s" % option)
         return v
 
@@ -205,7 +205,7 @@ class Config:
 
 class Calibration:
     def apply_calibration(self, samples):
-        for i, (t, f, z) in enumerate(samples):
+        for i, (t, f, _z) in enumerate(samples):
             samples[i] = (t, f, 1.5)
 
 
