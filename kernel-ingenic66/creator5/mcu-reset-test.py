@@ -13,9 +13,9 @@ import sys
 import time
 
 sys.path.insert(0, "/usr/lib/klipper/klippy")
-import serial  # noqa: E402
-import reactor  # noqa: E402
-import serialhdl  # noqa: E402
+import serial
+import reactor
+import serialhdl
 
 BOARDS = {
     "mcu": ("/dev/ttyS2", 230400),
