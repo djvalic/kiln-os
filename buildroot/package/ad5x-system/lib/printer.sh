@@ -32,6 +32,7 @@ if [ -r "${KILN_OS_RELEASE:-/usr/lib/os-release}" ]; then
 			kiln_l=${kiln_l#VERSION_CODENAME=}
 			kiln_l=${kiln_l#[\"\']}
 			kiln_l=${kiln_l%[\"\']}
+			# shellcheck disable=SC2034 # read by the scripts that source this
 			KILN_CODENAME=$kiln_l
 			case $kiln_l in
 			''|AD5X) KILN_PRINTER=ad5x ;;
