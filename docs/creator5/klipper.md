@@ -37,6 +37,9 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | `tools/test_creator5_mclib.py` | Its test (Python 3 only, stand-in printer); the tests are not in the public copy yet ([CONTRIBUTING.md](../../CONTRIBUTING.md)) |
 | [`klipper/creator5/extras/creator5_mainboard_guard.py`](../../klipper/creator5/extras/creator5_mainboard_guard.py) | Resets the main board (NRST, BOOT0 low) when Klipper loses it, and `MAINBOARD_RESET` ([mainboard-firmware.md](mainboard-firmware.md), "Stage S") |
 | `tools/test_creator5_mainboard_guard.py` | Its test (Python 3 only, stand-in printer and reset command) |
+| [`klipper/creator5/extras/creator5_restart_check.py`](../../klipper/creator5/extras/creator5_restart_check.py) | Shuts Klipper down when a board answers that it is no longer configured: asks each board `get_config` every 2 s while ready. Klipper checks only at connect, and missed a main board NRST reset once ([mainboard-firmware.md](mainboard-firmware.md), "Stage A status") |
+| `tools/test_creator5_restart_check.py` | Its test (stand-in printer, reactor and boards) |
+| [`tools/klippy_soak_report.py`](../../tools/klippy_soak_report.py) | Sums up a long idle run from `klippy.log`: lost communication, Timer too close, restarts, retransmits, task time, clock drift, temperatures; exit 0 only when clean (test: `tools/test_klippy_soak_report.py`) |
 | [`klipper/creator5/extras/creator5_boot_stage.py`](../../klipper/creator5/extras/creator5_boot_stage.py) | Our module that wakes the level board after a firmware restart ([below](#the-small-boards-boot-stage)) |
 | `tools/test_creator5_boot_stage.py` | Its test (Python 3 only, stand-in printer and waker) |
 | [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
