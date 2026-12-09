@@ -98,7 +98,7 @@ tree() {
 			tar -x -C "$d" --strip-components=1 --wildcards '*.dts' '*.dtsi' '*.config'
 	fi
 	cp "$T/soc/"* "$d/"
-	if [ ! -f "$d/creator5-mcu.dts" ]; then	# the layout before creator5-mcu.dts
+	if [ -f "$d/creator5.dts" ] && [ ! -f "$d/creator5-mcu.dts" ]; then	# the layout before creator5-mcu.dts
 		{ cat "$d/creator5.dts"; echo '#include "creator5-mcu.dtsi"'; } >"$d/creator5-mcu.dts"
 	fi
 }
@@ -161,6 +161,9 @@ done
 
 if [ -n "$REV" ]; then
 	for v in $VARIANTS; do
+		if [ ! -f "$T/ref/$v.dts" ]; then
+			echo "skip: no $v at $REV"; continue
+		fi
 		if ! compile "$T/ref" "$v"; then
 			bad "$v: does not compile at $REV"; cat "$T/ref/$v.log"; continue
 		fi
