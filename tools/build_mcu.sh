@@ -30,7 +30,10 @@
 #         mainboard-stageb.bin, .elf and .dict; with --bench
 #         mainboard-bench.bin, .elf and .dict
 # Needs arm-none-eabi-gcc and arm-none-eabi-newlib (found as in
-# tools/arm_toolchain.sh: KILN_ARM_TOOLCHAIN, PATH, ~/.local/arm-toolchain).
+# tools/arm_toolchain.sh: KILN_ARM_TOOLCHAIN, PATH, ~/.local/arm-toolchain);
+# --stage-b also the C++ library (Debian, Ubuntu:
+# libstdc++-arm-none-eabi-newlib). Arm GNU 10.3-2021.10 and Debian's
+# 14.2 both build every board (docs/creator5/board-firmware.md).
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -111,6 +114,7 @@ if [ "$PRINTER" = creator5 ]; then
     if [ "$STAGE_B" = 1 ]; then
         BOARDS="$BOARDS mainboard-stageb"
         # SimpleFOC, pinned and patched (klipper/mcu-deps/simplefoc)
+        arm_toolchain_cxx || exit 1
         SIMPLEFOC=${SIMPLEFOC_SRC:-$REPO/firmware/builds/simplefoc}
         SIMPLEFOC_SRC=$SIMPLEFOC "$REPO/tools/test_creator5_simplefoc.sh" --fetch-only
     fi

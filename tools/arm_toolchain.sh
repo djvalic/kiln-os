@@ -28,3 +28,18 @@ arm_toolchain_setup() {
     PATH=$dir:$PATH
     export PATH
 }
+
+# arm_toolchain_cxx: returns 0 when arm-none-eabi-g++ finds the C++
+# standard headers (<new>, <cmath>: the Creator 5 main board's motor
+# control, stage B), else says which package is missing and returns 1.
+# The Arm GNU toolchain has them; Debian and Ubuntu's gcc-arm-none-eabi
+# needs libstdc++-arm-none-eabi-newlib as well.
+arm_toolchain_cxx() {
+    if printf '#include <new>\n#include <cmath>\n' |
+        arm-none-eabi-g++ -mcpu=cortex-m7 -mthumb -fsyntax-only -x c++ - 2>/dev/null; then
+        return 0
+    fi
+    echo "arm-none-eabi-g++ has no C++ standard headers (<new>, <cmath>);" \
+        "Debian, Ubuntu: apt install libstdc++-arm-none-eabi-newlib" >&2
+    return 1
+}
