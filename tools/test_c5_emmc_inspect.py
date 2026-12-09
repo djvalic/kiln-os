@@ -22,6 +22,7 @@ import argparse
 import re
 import hashlib
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -184,6 +185,11 @@ def main():
     ap.add_argument("--shell", default="sh")
     a = ap.parse_args()
     sh = a.shell
+    if not shutil.which("hexdump"):
+        # the script under test reads the eMMC's bytes with hexdump
+        # (BusyBox's on the printer)
+        print("needs hexdump on this computer (Debian, Ubuntu: bsdextrautils)")
+        return 1
     T = tempfile.mkdtemp()
     img = os.path.join(T, "disk.img")
     k1 = uimage("Linux-5.10.186+", b"K" * 5000)
