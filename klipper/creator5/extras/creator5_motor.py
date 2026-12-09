@@ -1,0 +1,504 @@
+# Creator 5 main board: Kiln OS's own motor control (stage B), the host side
+# (docs/creator5/stepglue.md, docs/creator5/mainboard-firmware.md)
+#
+# With Kiln's main board firmware built with motor control
+# (tools/build_mcu.sh --printer creator5 --stage-b), the X, Y and Z motors
+# are ordinary Klipper steppers on virtual pins, and the firmware turns
+# their steps into winding currents (open-loop current control on
+# SimpleFOC). This module configures that, one section per motor:
+#
+#   [stepper_x]
+#   step_pin: motor0_step
+#   dir_pin: motor0_dir
+#   enable_pin: motor0_enable
+#   #step_pulse_duration: leave unset (every toggle is a step)
+#   ...
+#
+#   [creator5_motor stepper_x]
+#   run_current: 1.8          # amp
+#   hold_current: 1.5         # amp (default: run current)
+#   #hold_delay: 0.5          # s without a step before hold current
+#   #mode: open_loop          # off: configured, never energized
+#   phase_resistance: 1.7     # ohm
+#   phase_inductance: 0.0026  # henry
+#   torque_constant: 0.1729   # V s/rad (= N m/A, the back-EMF constant)
+#   #bus_voltage: 24          # volt
+#   #lead: 0.000075           # s, where on the step path each period aims
+#
+# The channel (power stage) is picked by the stepper's pins: motor<N>_step,
+# motor<N>_dir and motor<N>_enable, N = 0, 1, 2, on the main mcu; enable
+# not inverted (the motor is on while the pin is 1).
+#
+# It sends config_motor, motor_set_current and motor_set_mode after the
+# stepper's own config_stepper (in that order, as the firmware wants them),
+# asks the stepper for "step on both edges" (the firmware counts every
+# toggle of the step pin as a step), and reads motor_status once a second:
+# a fault, current cut by the bus voltage (open loop above its top speed),
+# the longest control period. MOTOR_STATUS reports it, MOTOR_SET_CURRENT
+# changes the currents. A firmware without the commands (Flashforge's: its
+# motor setup is creator5_mclib's) stops the config before anything is sent.
+#
+# Limits are checked here first, for a clear message; the firmware checks
+# them again (docs/creator5/stepglue.md, "Commands"). Run current at most
+# 2.0 A on channels 0 and 1 (X, Y), 1.5 A on channel 2 (Z), the board's
+# limits; hold at most run.
+#
+# Speed cap until closed loop (docs/creator5/stepglue.md, section 4): open
+# loop runs out of the bus voltage early, the back-EMF and the inductive
+# drop adding up on one axis (about 460 mm/s of belt at 1.2 A, 370 mm/s at
+# 1.8 A on 24 V). The config is refused when the toolhead could ask a motor
+# for more than OPEN_LOOP_MARGIN of that top speed at the run current
+# (CoreXY: a 45 degree move runs one motor sqrt(2) times faster than the
+# toolhead), and so is a MOTOR_SET_CURRENT that would lower the top speed
+# below the toolhead's velocity limit. This is the check creator5_mclib
+# makes on the stock firmware, where it is only conservative (stock's
+# control is closed loop); here it is the motor's real limit.
+#
+# Untested on a printer: the firmware side has not run on the hardware.
+#
+# Copyright (C) 2026  Kiln OS contributors
+#
+# This file may be distributed under the terms of the GNU GPLv3 license.
+import logging
+import math
+
+CHANNELS = 3
+# The board's limits (the firmware's stepglue_board), amps of run current
+MAX_RUN_CURRENT = {0: 2.0, 1: 2.0, 2: 1.5}
+MIN_RUN_CURRENT = 0.1
+MAX_HOLD_DELAY = 60.
+
+# Share of the open-loop top speed the toolhead may ask of a motor
+# (a 10 % margin)
+OPEN_LOOP_MARGIN = 0.9
+
+# Modes (motor_set_mode): the angle loop (2) needs a rotor angle, which
+# the firmware has only with stage C's observer
+MODES = {'off': 0, 'open_loop': 1}
+# Open loop aims 75 us ahead: the duty computed now is applied during the
+# next period (stepglue.md, section 3)
+DEFAULT_LEAD = 0.000075
+MIN_LEAD, MAX_LEAD = -0.002, 0.0005
+
+CMD_CONFIG = ("config_motor oid=%c channel=%c microsteps=%hu pole_pairs=%c"
+              " r_mohm=%u l_uh=%u ke_uvs=%u lead_us=%hi")
+CMD_CURRENT = ("motor_set_current oid=%c run_ma=%hu hold_ma=%hu"
+               " hold_delay_ms=%hu")
+CMD_MODE = "motor_set_mode oid=%c mode=%c"
+CMD_QUERY = "motor_query oid=%c"
+RESP_STATUS = ("motor_status oid=%c flags=%c fault=%c position=%i"
+               " peak_ma=%hu loop_ticks=%u extrapolated=%hu saturated=%hu")
+# Stock firmware's motor setup (creator5_mclib)
+STOCK_CMD = "config_mclib oid=%c stepper=%u rs=%u ls=%u km=%u"
+
+FLAGS = [(0x01, 'configured'), (0x02, 'ready'), (0x04, 'energized'),
+         (0x08, 'hold'), (0x80, 'fault')]
+FAULTS = {0: '', 1: 'overcurrent', 2: 'current sense', 3: 'control overrun',
+          4: 'step queue overflow', 5: 'steps too close',
+          6: 'motor control start-up'}
+QUERY_INTERVAL = 1.
+
+
+def parse_pin(desc):
+    """'!mcu:motor0_dir' -> ('mcu', 'motor0_dir', inverted); no chip
+    prefix is the main mcu."""
+    pin = desc.strip()
+    inverted = False
+    while pin and pin[0] in '^~!':
+        inverted ^= pin[0] == '!'
+        pin = pin[1:].strip()
+    chip = 'mcu'
+    if ':' in pin:
+        chip, pin = [p.strip() for p in pin.split(':', 1)]
+    return chip, pin, inverted
+
+
+def motor_pin(chip, pin):
+    """('mcu', 'motor1_dir') -> (1, 'dir'), else None"""
+    if chip != 'mcu' or not pin.startswith('motor') or '_' not in pin:
+        return None
+    num, kind = pin[5:].split('_', 1)
+    if not num.isdigit() or int(num) >= CHANNELS:
+        return None
+    if kind not in ('step', 'dir', 'enable'):
+        return None
+    return int(num), kind
+
+
+def open_loop_top_speed(rs, ls, ke, bus_voltage, current, full_steps,
+                        travel_per_rev):
+    """Motor travel speed (mm/s) where open loop runs out of the bus
+    voltage at CURRENT (stepglue.md, section 4): the back-EMF and the
+    inductive drop on one axis, (ke + p L i) w, with R i on the other,
+    reach the bus voltage. p = full_steps / 4 pole pairs, w in rad/s of
+    the motor, ke = the torque constant (V s/rad)."""
+    pole_pairs = full_steps / 4.
+    vr = rs * current
+    if vr >= bus_voltage:
+        return 0.
+    w = math.sqrt(bus_voltage ** 2 - vr ** 2) / (ke + pole_pairs * ls
+                                                  * current)
+    return w * travel_per_rev / (2. * math.pi)
+
+
+def parse_gear_ratio(text):
+    """Klipper's gear_ratio ("2.4:1", "80:16, 48:16") as one factor, or
+    None when it doesn't parse"""
+    if text is None or not text.strip():
+        return 1.
+    ratio = 1.
+    try:
+        for pair in text.split(','):
+            g1, g2 = [float(v) for v in pair.split(':')]
+            if g1 <= 0. or g2 <= 0.:
+                return None
+            ratio *= g1 / g2
+    except ValueError:
+        return None
+    return ratio
+
+
+def decode_status(params, clock_freq):
+    """motor_status -> the status dict's motor part"""
+    flags = params['flags']
+    return {
+        'flags': [name for bit, name in FLAGS if flags & bit],
+        'fault': FAULTS.get(params['fault'], 'fault %d' % params['fault']),
+        'position': params['position'],
+        'peak_current': params['peak_ma'] / 1000.,
+        'loop_time': params['loop_ticks'] / clock_freq if clock_freq else 0.,
+        'extrapolated': params['extrapolated'],
+        'saturated': params['saturated'],
+    }
+
+
+class Creator5Motor:
+    def __init__(self, config):
+        self.printer = config.get_printer()
+        self.reactor = self.printer.get_reactor()
+        self.stepper_name = config.get_name().split()[-1]
+        if not config.has_section(self.stepper_name):
+            raise config.error("[%s]: no [%s] section"
+                               % (config.get_name(), self.stepper_name))
+        sconfig = config.getsection(self.stepper_name)
+        self.channel = self._channel_from_pins(config, sconfig)
+        self.microsteps = sconfig.getint('microsteps', note_valid=False)
+        if self.microsteps not in [1 << i for i in range(9)]:
+            raise config.error("[%s]: microsteps %d not supported by the"
+                               " motor control (a power of two, 1-256)"
+                               % (self.stepper_name, self.microsteps))
+        self.full_steps = sconfig.getint('full_steps_per_rotation', 200,
+                                         note_valid=False)
+        if self.full_steps % 4 or not 4 <= self.full_steps <= 400:
+            raise config.error("[%s]: full_steps_per_rotation %d is not a"
+                               " two-phase motor's (4 full steps per pole"
+                               " pair, 1-100 pole pairs)"
+                               % (self.stepper_name, self.full_steps))
+        self.pole_pairs = self.full_steps // 4
+        # Motor constants, SI units, the firmware's ranges
+        self.rs = config.getfloat('phase_resistance', minval=0.1,
+                                  maxval=20.)
+        self.ls = config.getfloat('phase_inductance', minval=0.0001,
+                                  maxval=0.05)
+        self.ke = config.getfloat('torque_constant', minval=0.001, maxval=2.)
+        self.bus_voltage = config.getfloat('bus_voltage', 24., minval=20.,
+                                           maxval=28.)
+        self.mode = config.getchoice('mode', list(MODES), 'open_loop')
+        self.lead = config.getfloat('lead', DEFAULT_LEAD,
+                                    minval=MIN_LEAD, maxval=MAX_LEAD)
+        self.max_current = MAX_RUN_CURRENT[self.channel]
+        self.run_current = config.getfloat('run_current',
+                                           minval=MIN_RUN_CURRENT,
+                                           maxval=self.max_current)
+        # Above zero: Z sits on a geared lead screw
+        self.hold_current = config.getfloat('hold_current',
+                                            self.run_current, above=0.,
+                                            maxval=self.run_current)
+        self.hold_delay = config.getfloat('hold_delay', 0.5, minval=0.,
+                                          maxval=MAX_HOLD_DELAY)
+        self._read_speed_limit(config, sconfig)
+        self.mcu = self.stepper = None
+        self.oid = None
+        self.set_current_cmd = self.query_cmd = None
+        self.clock_freq = 0.
+        self.status = {}
+        self.last_warned = None
+        self.query_timer = None
+        self.printer.load_object(config, 'force_move')
+        self.printer.register_event_handler("klippy:mcu_identify",
+                                            self._handle_mcu_identify)
+        self.printer.register_event_handler("klippy:ready",
+                                            self._handle_ready)
+        gcode = self.printer.lookup_object('gcode')
+        gcode.register_mux_command("MOTOR_SET_CURRENT", "STEPPER",
+                                   self.stepper_name,
+                                   self.cmd_MOTOR_SET_CURRENT,
+                                   desc=self.cmd_MOTOR_SET_CURRENT_help)
+        gcode.register_mux_command("MOTOR_STATUS", "STEPPER",
+                                   self.stepper_name, self.cmd_MOTOR_STATUS,
+                                   desc=self.cmd_MOTOR_STATUS_help)
+
+    def _channel_from_pins(self, config, sconfig):
+        """The channel whose motor<N> pins the stepper uses: step, dir and
+        enable all of the same N, enable not inverted."""
+        name = self.stepper_name
+        found = {}
+        for option, kind in (('step_pin', 'step'), ('dir_pin', 'dir'),
+                             ('enable_pin', 'enable')):
+            desc = sconfig.get(option, None, note_valid=False)
+            if desc is None:
+                raise config.error("[%s]: %s must be motor<N>_%s"
+                                   % (name, option, kind))
+            chip, pin, inverted = parse_pin(desc)
+            mp = motor_pin(chip, pin)
+            if mp is None or mp[1] != kind:
+                raise config.error(
+                    "[%s]: %s %s is not a motor control pin (main board"
+                    " motor0-%d_%s)" % (name, option, desc, CHANNELS - 1,
+                                        kind))
+            if kind == 'enable' and inverted:
+                raise config.error("[%s]: enable_pin must not be inverted"
+                                   " (the motor is on while the pin is 1)"
+                                   % (name,))
+            found[kind] = mp[0]
+        if len(set(found.values())) != 1:
+            raise config.error(
+                "[%s]: step_pin, dir_pin and enable_pin must be one motor's"
+                " (motor%d_step, motor%d_dir, motor%d_enable)"
+                % ((name,) + (found['step'],) * 3))
+        return found['step']
+
+    def _read_speed_limit(self, config, sconfig):
+        """The open-loop speed cap (above): the motor's travel per turn
+        and the toolhead's velocity limit it must stay under; the config
+        is refused when the run current's cap is below it."""
+        rd = sconfig.getfloat('rotation_distance', note_valid=False)
+        gear = parse_gear_ratio(sconfig.get('gear_ratio', None,
+                                            note_valid=False))
+        if not rd or rd <= 0. or gear is None:
+            raise config.error("[%s]: rotation_distance/gear_ratio not"
+                               " usable" % (self.stepper_name,))
+        self.travel_per_rev = abs(rd) / gear
+        pconfig = config.getsection('printer')
+        kin = pconfig.get('kinematics', None, note_valid=False)
+        max_v = pconfig.getfloat('max_velocity', None, note_valid=False)
+        if self.stepper_name.startswith('stepper_z'):
+            self.speed_factor = 1.
+            self.limit_option = 'max_z_velocity'
+            max_v = pconfig.getfloat('max_z_velocity', max_v,
+                                     note_valid=False)
+        else:
+            # CoreXY: each motor runs at |vx +- vy|, up to sqrt(2) times
+            # the toolhead's speed
+            self.speed_factor = math.sqrt(2.) if kin == 'corexy' else 1.
+            self.limit_option = 'max_velocity'
+        self.config_velocity = max_v
+        if max_v is not None:
+            err = self.check_speed(self.run_current, max_v)
+            if err:
+                raise config.error("[%s]: %s" % (config.get_name(), err))
+
+    def speed_cap(self, run_current):
+        """The toolhead velocity limit (mm/s) open loop allows at
+        RUN_CURRENT, with the margin; no limit with the motor off"""
+        if self.mode == 'off':
+            return float('inf')
+        top = open_loop_top_speed(self.rs, self.ls, self.ke,
+                                  self.bus_voltage, run_current,
+                                  self.full_steps, self.travel_per_rev)
+        return OPEN_LOOP_MARGIN * top / self.speed_factor
+
+    def check_speed(self, run_current, velocity):
+        """An error text when VELOCITY (the toolhead's limit for this
+        motor's axis) is above the cap at RUN_CURRENT, else None"""
+        cap = self.speed_cap(run_current)
+        if velocity <= cap:
+            return None
+        return ("%s %.1f mm/s is above the open-loop speed cap at run"
+                " current %.3f A: %.1f mm/s (%d%% of the motor's top"
+                " speed on %.0f V%s; docs/creator5/stepglue.md, section 4)."
+                " Lower %s or the run current; the cap rises with closed"
+                " loop (stage C)"
+                % (self.limit_option, velocity, run_current, cap,
+                   round(OPEN_LOOP_MARGIN * 100), self.bus_voltage,
+                   ", over sqrt(2) for CoreXY" if self.speed_factor > 1.
+                   else "", self.limit_option))
+
+    def _velocity_now(self):
+        """The toolhead's velocity limit for this motor's axis now"""
+        if not self.stepper_name.startswith('stepper_z'):
+            toolhead = self.printer.lookup_object('toolhead', None)
+            if toolhead is not None:
+                return toolhead.get_max_velocity()[0]
+        return self.config_velocity
+
+    def _handle_mcu_identify(self):
+        force_move = self.printer.lookup_object('force_move')
+        self.stepper = force_move.lookup_stepper(self.stepper_name)
+        self.mcu = self.stepper.get_mcu()
+        # Every toggle of the step pin is a step: ask for "step on both
+        # edges" as Klipper's TMC drivers do (checked in _build_config)
+        self.stepper.setup_default_pulse_duration(.000000100, True)
+        # Steppers register theirs while the config is read, so this one
+        # runs after them: config_motor follows config_stepper
+        self.mcu.register_config_callback(self._build_config)
+
+    def _check_firmware(self):
+        """Kiln's motor control must be in the MCU's dictionary."""
+        error = self.printer.config_error
+        section = "[creator5_motor %s]" % (self.stepper_name,)
+        if self.mcu.try_lookup_command(STOCK_CMD) is not None:
+            raise error("%s: MCU '%s' runs Flashforge's firmware; its motors"
+                        " are set up by [creator5_mclib], not this module"
+                        % (section, self.mcu.get_name()))
+        stepglue = self.mcu.get_constants().get('STEPGLUE')
+        if stepglue is None or int(stepglue) != 1:
+            raise error("%s: MCU '%s' has no motor control (no STEPGLUE):"
+                        " not Kiln's main board firmware built with"
+                        " --stage-b" % (section, self.mcu.get_name()))
+        for fmt in (CMD_CONFIG, CMD_CURRENT, CMD_MODE, CMD_QUERY):
+            if self.mcu.try_lookup_command(fmt) is None:
+                raise error("%s: MCU '%s' has no '%s'"
+                            % (section, self.mcu.get_name(),
+                               fmt.split()[0]))
+
+    def config_cmds(self, oid):
+        """The setup, in the order the firmware wants it."""
+        return [
+            "config_motor oid=%d channel=%d microsteps=%d pole_pairs=%d"
+            " r_mohm=%d l_uh=%d ke_uvs=%d lead_us=%d"
+            % (oid, self.channel, self.microsteps, self.pole_pairs,
+               round(self.rs * 1000.), round(self.ls * 1e6),
+               round(self.ke * 1e6), round(self.lead * 1e6)),
+            "motor_set_current oid=%d run_ma=%d hold_ma=%d hold_delay_ms=%d"
+            % ((oid,) + self._current_args(self.run_current,
+                                           self.hold_current)),
+            "motor_set_mode oid=%d mode=%d" % (oid, MODES[self.mode]),
+        ]
+
+    def _current_args(self, run_current, hold_current):
+        return (round(run_current * 1000.), round(hold_current * 1000.),
+                round(self.hold_delay * 1000.))
+
+    def _build_config(self):
+        self._check_firmware()
+        _, both_edges = self.stepper.get_pulse_duration()
+        if not both_edges:
+            raise self.printer.config_error(
+                "[%s]: step_pulse_duration must be unset (or at most 100ns):"
+                " the motor control counts every toggle of the step pin as"
+                " a step" % (self.stepper_name,))
+        self.oid = self.mcu.create_oid()
+        for cmd in self.config_cmds(self.oid):
+            self.mcu.add_config_cmd(cmd)
+        self.set_current_cmd = self.mcu.lookup_command(CMD_CURRENT)
+        self.query_cmd = self.mcu.lookup_query_command(CMD_QUERY, RESP_STATUS,
+                                                       oid=self.oid)
+        self.clock_freq = self.mcu.get_constant_float('CLOCK_FREQ')
+
+    def _handle_ready(self):
+        if self.query_cmd is None or self.mcu.is_fileoutput():
+            return
+        self.query_timer = self.reactor.register_timer(
+            self._query_event, self.reactor.monotonic() + QUERY_INTERVAL)
+
+    def query(self):
+        """Ask the firmware for the motor's status; returns the decoded
+        dict (also kept for get_status)."""
+        params = self.query_cmd.send([self.oid])
+        self.status = decode_status(params, self.clock_freq)
+        return self.status
+
+    def _query_event(self, eventtime):
+        try:
+            st = self.query()
+        except self.printer.command_error:
+            return eventtime + QUERY_INTERVAL
+        if st['saturated'] and (self.last_warned is None
+                                or self.last_warned + 60. < eventtime):
+            logging.warning(
+                "creator5_motor %s: current cut by the bus voltage in %d"
+                " control periods (open loop above its top speed at %.3f A;"
+                " docs/creator5/stepglue.md, section 4)",
+                self.stepper_name, st['saturated'], self.run_current)
+            self.last_warned = eventtime
+        return eventtime + QUERY_INTERVAL
+
+    def check_currents(self, run_current, hold_current):
+        """Raise ValueError unless the pair is within the limits."""
+        if not MIN_RUN_CURRENT <= run_current <= self.max_current:
+            raise ValueError("CURRENT %.3f A outside %.1f-%.2f A"
+                             % (run_current, MIN_RUN_CURRENT,
+                                self.max_current))
+        if not 0. < hold_current <= run_current:
+            raise ValueError("HOLDCURRENT %.3f A outside 0 < HOLDCURRENT"
+                             " <= CURRENT (%.3f A)"
+                             % (hold_current, run_current))
+
+    cmd_MOTOR_SET_CURRENT_help = ("Set or report a main board motor's run"
+                                  " and hold current (amps)")
+
+    def cmd_MOTOR_SET_CURRENT(self, gcmd):
+        run_current = gcmd.get_float('CURRENT', None)
+        hold_current = gcmd.get_float('HOLDCURRENT', None)
+        if run_current is not None or hold_current is not None:
+            if run_current is None:
+                run_current = self.run_current
+            if hold_current is None:
+                hold_current = min(self.hold_current, run_current)
+            try:
+                self.check_currents(run_current, hold_current)
+            except ValueError as e:
+                raise gcmd.error("MOTOR_SET_CURRENT %s: %s"
+                                 % (self.stepper_name, e))
+            velocity = self._velocity_now()
+            err = (self.check_speed(run_current, velocity)
+                   if velocity is not None else None)
+            if err:
+                raise gcmd.error("MOTOR_SET_CURRENT %s: %s"
+                                 % (self.stepper_name, err))
+            if self.set_current_cmd is None:
+                raise gcmd.error("MOTOR_SET_CURRENT %s: the main board is"
+                                 " not configured" % (self.stepper_name,))
+            # Change it between moves, not during one
+            self.printer.lookup_object('toolhead').wait_moves()
+            self.set_current_cmd.send(
+                [self.oid] + list(self._current_args(run_current,
+                                                     hold_current)))
+            self.run_current, self.hold_current = run_current, hold_current
+        gcmd.respond_info("%s: run current %.3f A, hold current %.3f A"
+                          " (limit %.2f A)"
+                          % (self.stepper_name, self.run_current,
+                             self.hold_current, self.max_current))
+
+    cmd_MOTOR_STATUS_help = "Report a main board motor's state"
+
+    def cmd_MOTOR_STATUS(self, gcmd):
+        if self.query_cmd is None:
+            raise gcmd.error("MOTOR_STATUS %s: the main board is not"
+                             " configured" % (self.stepper_name,))
+        st = self.query()
+        gcmd.respond_info(
+            "%s (channel %d, %s): %s%s; position %d steps, peak %.3f A,"
+            " longest control period %.1f us, extrapolated %d, current cut"
+            " by the bus voltage %d (since the last query)"
+            % (self.stepper_name, self.channel, self.mode,
+               ", ".join(st['flags']) or "not configured",
+               "; fault: " + st['fault'] if st['fault'] else "",
+               st['position'], st['peak_current'], st['loop_time'] * 1e6,
+               st['extrapolated'], st['saturated']))
+
+    def get_status(self, eventtime=None):
+        status = {'channel': self.channel,
+                  'mode': self.mode,
+                  'run_current': self.run_current,
+                  'hold_current': self.hold_current,
+                  'max_current': self.max_current,
+                  'speed_cap': (round(self.speed_cap(self.run_current), 1)
+                                if self.mode != 'off' else None)}
+        status.update(self.status)
+        return status
+
+
+def load_config_prefix(config):
+    return Creator5Motor(config)
