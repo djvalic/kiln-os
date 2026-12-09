@@ -1,8 +1,8 @@
 # The Creator 5's screen (HelixScreen)
 
 What HelixScreen 1.2 (Kiln's build, `HELIX_KILN_CREATOR5`) shows on a Creator 5 or 5 Pro that
-runs Kiln's draft Klipper config (`klipper/creator5/`), what Kiln changes for it, and what is
-left for the tool changer work. Patches: `buildroot/patches/creator5/helixscreen/` (Creator 5
+runs Kiln's draft Klipper config (`klipper/creator5/`), what Kiln changes for it, how it shows
+Kiln's tool change, and what is still open. Patches: `buildroot/patches/creator5/helixscreen/` (Creator 5
 only; the AD5X build never applies them). None of this is tested on a printer yet.
 
 ## Upstream's Creator 5 support
@@ -43,7 +43,7 @@ preset and the type "FlashForge Creator 5". At the first start HelixScreen merge
 | Filament sensors | The preset's four runout switches (`fd_ex0..3`) missing; Kiln's `filament_t0..3` unassigned | Stock names |
 | Cool Down | Stopped at "unknown heater" after the four extruders | It names `heater_bed` (and `chamber_heater` on the Pro), neither in the draft |
 | Macro buttons | Hidden | The preset's Park Tool and Bed Mesh entries aren't read at run time; the quick buttons follow macros the printer has, and the draft defines none |
-| Tool switching | A tool change from the screen sends `T0`..`T3`, which don't exist | No tool change in the draft yet |
+| Tool switching | A tool change from the screen sends `T0`..`T3`, which don't exist | No tool change in the draft (`toolchanger.cfg`, with Kiln's tool change, is not included) |
 | Filament screen | No slots (no filament system, no tool changer) | Same |
 | Chamber heater | No controls | Disabled in the draft |
 
@@ -54,6 +54,7 @@ preset and the type "FlashForge Creator 5". At the first start HelixScreen merge
 | `0121-creator5-presets-kiln-objects` | Both presets name Kiln's objects: part fan `fan`, hotend fan `heater_fan hotend_fan`, no LED strip (discovery finds the Pro's light), runout switches `filament_t0..3`, Cool Down `TURN_OFF_HEATERS` (whatever heaters the config has), no stock macro entries. The Pro's chamber names stay: they are Kiln's, and a missing one falls back to what discovery finds |
 | `0122-creator5-type-follows-kiln-model` | While the saved type is one of the two Creator 5 names, it follows the board identity (os-release, from `kiln-model`), and the preset with it: a Pro shows its name and picture and gets `creator5_pro` |
 | `0123-creator5-home-layout-nozzle-temps` | Home layout for the 800 x 480 panel (`panel_widgets/creator5*/home.json`), below |
+| `0124-creator5-kiln-toolchange-provider` | Kiln's tool change as a tool changer of its own ([below](#the-tool-change)): a provider row in `toolchanger_addon.cpp` and a read-only row in `tool_offsets.cpp`, both detected by the `creator5_toolchange` object, under `HELIX_KILN_CREATOR5` |
 
 Home layout (tracks of half a cell, 12 x 8):
 
@@ -65,39 +66,46 @@ print status                | temperature graph
 
 Nozzle Temperatures lists the four hotends. The light and chamber cells are gated on their
 objects, so a Creator 5 leaves them empty. A home layout the owner has edited is kept. Once a
-tool changer object is there, upstream's tool changer arrangement takes over (tool switcher, no
-temperature tiles).
+tool changer object is there (`toolchanger.cfg` included), upstream's tool changer arrangement
+takes over (tool switcher, no temperature tiles).
 
 The chamber controls already follow the hardware: the chamber sensor, heater and fans are
 Klipper objects only where `kiln-model` included `creator5-pro.cfg`, and HelixScreen shows a
 chamber control only for an object it found. No change was needed for that.
 
-## Left for the tool changer work (design, not implemented)
+## The tool change
 
-**Klipper side first.** HelixScreen drives a changer through objects, not macros. The cheapest
-fit for Kiln's tool change (once grip and dock moves are understood, `docs/creator5/klipper.md`)
-is an extra that publishes what Reforge's `ff_toolchange` does:
+Kiln's tool change is `[creator5_toolchange]` (`klipper/creator5/extras/creator5_toolchange.py`,
+[klipper.md](klipper.md#tool-change)), in `toolchanger.cfg`, which nothing includes yet. It
+publishes `toolchanger` (`status`, `tool_number`, `tool_numbers`, `tool_names`) and
+`tool T0`..`tool T3` (`active`, `mounted`, `detect_state`, `extruder`, `fan`), the fields
+upstream's tool changer backend reads, so HelixScreen shows the tool switcher, a slot per tool
+and the mounted tool. The tool number comes from the dock and grip switches. Mainsail and
+Fluidd read the same objects.
 
-- a `toolchanger` object with `tool_number` (-1 none, -2 sensors disagree) and `status`
-  (`ready`, `changing`, `picking`, `dropping`, `error`) read off `dock1..4` and `grip1..4`, and
-  `tool_names`, `tool_numbers`;
-- `tool T0`..`tool T3` objects with `extruder`, `fan`, `active`, `mounted`;
-- `SELECT_TOOL T=<n>` and `UNSELECT_TOOL`, and `T0`..`T3` macros that call them (slicers emit
-  `Tn`).
+With only those objects HelixScreen would take it for klipper-toolchanger and offer commands
+Kiln doesn't have: Reset and Recover (`INITIALIZE_TOOLCHANGER`), tool mapping (`ASSIGN_TOOL`)
+and the per-tool offset editor (`SET_TOOL_PARAMETER`). Patch 0124 adds:
 
-With those, upstream's tool changer backend shows the tool switcher, per-tool slots, the
-mounted tool on the print status, and tool changes from the screen. A `toolchanger_addon.cpp`
-provider row for Kiln (detected by its own object name, `owns_swap`, `SELECT_TOOL T=` as the
-select prefix, `toolchanger_is_a_view`) is a small creator5 patch then; the Reforge row is the
-model. Publishing klipper-toolchanger's object shape keeps Mainsail and Fluidd working too.
+- a "Kiln Creator 5" row in `toolchanger_addon.cpp` (as upstream's Reforge row): detected by
+  the `creator5_toolchange` object; it owns the swap (`SELECT_TOOL T=<n>`, `UNSELECT_TOOL`);
+  its `toolchanger` is a view (no `INITIALIZE_TOOLCHANGER`); filament feeds through the
+  mounted tool (one extruder motor on the carriage), so a load mounts the tool first;
+- a read-only row in `tool_offsets.cpp` ahead of klipper-toolchanger's: Kiln has no per-tool
+  offsets yet, so none is offered for editing.
 
-**Screen side, after that:**
+A change from the screen is refused with the module's message until the owner enables it
+(`enable: True`), and is a dry run after that until `dry_run: False`.
+
+**Still open on the screen side:**
 
 - The `creator5` print start profile parses Z-Mod's console text; Kiln's `PRINT_START` should
   either print the same step lines or get its own profile.
-- Per-tool offsets: upstream reads them from klipper-toolchanger or the add-ons
-  (`tool_offsets.cpp`); Kiln's calibration (eddy probe on each tool) needs a reader once it
-  exists.
+- Per-tool offsets: Kiln's tool objects publish none and 0124's offset row is read-only. Once
+  Kiln's calibration (eddy probe on each tool) exists, publish `gcode_x/y/z_offset` on the tool
+  objects (the row reads them) and give the row a setter.
+- Printer database: its Creator 5 detection keys on Reforge's and Z-Mod's objects, not
+  `creator5_toolchange`; not needed while 0122 sets the type from `kiln-model`.
 - Per-tool filament: the four runout switches already carry their lanes; the motion sensors
   (`motion_t0..3`) all follow `extruder`, which is only right for the mounted tool. Map them to
   tools when the tool change sets the active extruder.
@@ -126,3 +134,7 @@ removed so the seed is copied again):
    "unknown heater" error in the console.
 5. `kiln-model set model Creator5Pro` on a Creator 5 (and back with `auto`), restart
    HelixScreen: the type and picture follow.
+6. With `toolchanger.cfg` included (and the extras installed): the home screen shows the tool
+   switcher and the filament screen four tools; the mounted tool follows the dock and grip
+   switches. A tool tap answers "tool change is off" (`enable: False`); Reset and the offset
+   editor are not offered.
