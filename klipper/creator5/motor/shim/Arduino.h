@@ -79,9 +79,13 @@ public:
 
 // A text sink: one virtual write(), formatting in arduino_shim.cpp
 // without printf (no float printf in the MCU build).
+// No virtual destructor: Print objects are never deleted, and a trivial
+// destructor keeps the global Serial free of a static constructor (Klipper's
+// start-up runs none) and of an atexit registration.
 class Print {
+protected:
+    ~Print() = default;
 public:
-    virtual ~Print() {}
     virtual size_t write(uint8_t c) = 0;
     virtual size_t write(const uint8_t *buf, size_t len);
 
