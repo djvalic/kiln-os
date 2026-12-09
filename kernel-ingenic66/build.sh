@@ -5,7 +5,8 @@
 #   JOBS=8 kernel-ingenic66/build.sh     parallelism (default: nproc)
 #   NO_CONFIG=1 kernel-ingenic66/build.sh  keep the existing out-ad5x/.config
 #   BOARD=creator5 kernel-ingenic66/build.sh   the Creator 5 (bring-up;
-#                                  MCU=1: with the MCU boards' serial ports):
+#                                  MCU=1: with the MCU boards' serial ports,
+#                                  creator5-mcu.dts):
 #                             creator5.dts, ad5x.config + creator5.config,
 #                             out-creator5/xImage-creator5-6.6;
 #                             INITRAMFS=FILE sets CONFIG_INITRAMFS_SOURCE
@@ -15,7 +16,7 @@
 # The SDK must be at INGENIC_SDK_COMMIT (buildroot/PINS). Its tracked files
 # under kernel/kernel-6.6 are restored to that commit first, then
 # touched only by (idempotently):
-#   - copying ad5x.dts + ad5x-display.dtsi into module_drivers/dts/x2600/
+#   - copying the device trees (*.dts, *.dtsi) into module_drivers/dts/x2600/
 #   - copying panel-kx070.c into module_drivers/.../ingenic/displays/
 #   - applying patches/shared/*.patch (the panel hook, display, serial, Wi-Fi fixes), then
 #     patches/$BOARD/*.patch if that folder exists (none does yet: every patch is shared)
@@ -70,17 +71,9 @@ else
 fi
 
 log "sync board files into $KSRC"
-install -m 0644 "$HERE/ad5x.dts" "$HERE/ad5x-display.dtsi" \
-	"$KSRC/module_drivers/dts/x2600/"
-[ "$BOARD" = ad5x ] || install -m 0644 "$HERE/$BOARD.dts" "$HERE/$BOARD-display.dtsi" \
-	"$KSRC/module_drivers/dts/x2600/"
-# MCU=1 (Creator 5): the MCU boards' serial ports on (creator5-mcu.dtsi);
-# without it they are off, as for the bring-up
-if [ "$BOARD" = creator5 ]; then
-	install -m 0644 "$HERE/creator5-mcu.dtsi" "$KSRC/module_drivers/dts/x2600/"
-	[ "${MCU:-0}" = 1 ] && echo '#include "creator5-mcu.dtsi"' \
-		>> "$KSRC/module_drivers/dts/x2600/creator5.dts"
-fi
+# All of them: the board files include the shared flashforge-x2600*.dtsi;
+# which one is built is CONFIG_DT_X2600_MODULE_BASE_DTS_FILE (below).
+install -m 0644 "$HERE"/*.dts "$HERE"/*.dtsi "$KSRC/module_drivers/dts/x2600/"
 install -m 0644 "$HERE/panel-kx070.c" \
 	"$KSRC/module_drivers/drivers/video/fbdev/ingenic/displays/"
 # patches/shared (every printer), then the printer's (ad5x, creator5)
@@ -171,13 +164,24 @@ if [ -z "${NO_CONFIG:-}" ]; then
 	[ $missing = 0 ] && echo "  all fragment options applied"
 fi
 
+# The device tree: the board's (the config fragments set it), or with MCU=1
+# on the Creator 5 creator5-mcu.dts (its MCU boards' serial ports on; without
+# it they are off, as for the bring-up). Also with NO_CONFIG=1, so MCU= always
+# takes effect.
+DTS=x2600/$BOARD.dts
+[ "$BOARD" = creator5 ] && [ "${MCU:-0}" = 1 ] && DTS=x2600/creator5-mcu.dts
+if ! grep -qx "CONFIG_DT_X2600_MODULE_BASE_DTS_FILE=\"$DTS\"" "$OUT/.config"; then
+	"$KSRC/scripts/config" --file "$OUT/.config" --set-str DT_X2600_MODULE_BASE_DTS_FILE "$DTS"
+fi
+echo "device tree: $DTS"
+
 log "build zImage + modules (-j$JOBS)"
 "${MAKE[@]}" -j"$JOBS" zImage modules 2>&1 | tee "$OUT/build-$BOARD.log"
 rc=${PIPESTATUS[0]}
 [ "$rc" = 0 ] || { echo "build failed ($rc), see $OUT/build-$BOARD.log"; exit "$rc"; }
 
 log "DTC warnings for $BOARD"
-grep -E "$BOARD.*[Ww]arning" "$OUT/build-$BOARD.log" || echo "  none"
+grep -E "($BOARD|flashforge-x2600).*[Ww]arning" "$OUT/build-$BOARD.log" || echo "  none"
 
 # The release string is what S00 records and compares (failed/last-ok), so a
 # quick and a full build must agree on it. It comes from the SDK tree's
