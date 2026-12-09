@@ -114,7 +114,7 @@ static void raise_fault(uint8_t code)
     stopped = 1;
 }
 
-void stepglue_foc_panic(void)
+STEPGLUE_VISIBLE void stepglue_foc_panic(void)
 {
     raise_fault(STEPGLUE_FAULT_FOC);
 }
