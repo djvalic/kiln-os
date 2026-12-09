@@ -430,6 +430,11 @@ Where it runs:
   logs the result in `klippy.log` and never raises. The heater and toolhead boards don't need
   it (their reset sets the skip flag); naming them would only cost the 24 s.
 
+Flashing the boards (`kiln-boards-flash`, `ad5x-flash-iap --printer creator5`,
+[board-firmware.md](board-firmware.md) section 5) takes the same port `flock`, so while a board
+is written the waker finds its port `busy` and leaves it alone; the flasher uses the waker to
+check each board after the write.
+
 Until both are tested on the printer, `[mcu levelboard]` and `[creator5_boot_stage]` stay
 commented out in `creator5.cfg` (the module is installed, unused).
 
