@@ -18,7 +18,7 @@ local copy; they are not in this repository.
 | Board | Chip | Link to the SoC | Klipper name | Role |
 |---|---|---|---|---|
 | Main board | Ingenic **X2600** (2x XBurst2 MIPS, a RISC-V core) | | | Runs Linux, Klipper's host, the screen |
-| Main board | **GD32H7** (Cortex-M7, 600 MHz): GD32H737VGT6 per OpenCreator; the stock firmware calls itself `gd32h757zg` | UART2, 230400 baud | `mcu` | X, Y and Z motors, bed and chamber heaters, chamber fans |
+| Main board | **GD32H757VMT6** (Cortex-M7, 600 MHz, LQFP100, 3840 KB flash; marking read on our unit, section 12). OpenCreator says GD32H737VGT6; the stock firmware calls itself `gd32h757zg` | UART2, 230400 baud | `mcu` | X, Y and Z motors, bed and chamber heaters, chamber fans |
 | Toolhead | N32G455 (per OpenCreator), 144 MHz | UART5, 460800 baud | `eboard` | Extruder motor, tool grip motor, part fan, probe, accelerometer, Y endstop |
 | Heater board | N32G455 (per OpenCreator), 144 MHz | UART4, 230400 baud | `eheaterboard` | The four hotends' heaters, thermistors and fans, tool docks, filament sensors, doors |
 | Level board | N32G430 (per OpenCreator), 128 MHz | UART7, 230400 baud | `levelboard` | Bed probe (eddy current), the switch used for X/Y/Z stop checks |
@@ -180,10 +180,12 @@ one too) and PD0, a switch stock uses to check the X, Y and Z positions (`e_stop
 - The display's interface and whether units ship with the ST7701S panel.
 - Where USB0 (OTG) reaches a connector, and whether there is a recovery path over it like the
   AD5X's J28.
-- The SWD (or other debug) headers of the GD32 and the three small boards; the chip markings.
-- The GD32's motor power stage: which timer and pins drive each motor's bridge, and where the
-  currents are sensed. OpenCreator's `src/stm32/c5_mainboardgd.c` has it; to be read and
-  checked against this unit.
+- The debug headers of the three small boards and their chip markings (the main board's are in
+  section 12).
+- Which of the 12 PWM pins goes to which AT8236 input (IN1/IN2 of which bridge), and what the
+  ISEN shunts' voltage reaches the ADC through (section 12).
+- The AC board's two switches (K2, K3) and their drivers (U29, U30): part numbers.
+- The "S" pin of the toolhead and heater board links (section 12).
 - The X2600's RISC-V core: stock's Klipper `start.sh` loads `/usr/prog/libmcu-bare.bin` (225 KB,
   a Klipper MCU firmware on Ingenic's HAL: GPIO, ADC, PWM, SPI, I2C) with `cmd_mcu write_firmware`
   and boots it before Klipper starts. Nothing connects to it: the Klipper config has only the four
@@ -191,3 +193,50 @@ one too) and PD0, a switch stock uses to check the X, Y and Z positions (`e_stop
   (stock's `klippy.py` has its reload commented out). Kiln leaves the core off, its 4 MiB reserved.
 - What the SoC's ADC inputs (AUX0-15, PE5-PE20) are wired to; stock loads its ADC driver with
   only `adc_vref=1800`.
+
+## 12. What the boards carry (photos of our 5 Pro, 2026-12-09)
+
+Read from photos of the open case; part numbers are the markings, functions are from the
+datasheets named.
+
+**Main board, "FFP0331_Main_Board_V4.0.1", 2026-1-15:**
+
+| Ref | Marking | What it is |
+|---|---|---|
+| U3 | GigaDevice GD32H757 VMT6 | The main MCU: GD32H757VMT6, LQFP100 (not the 144-pin `zg` stock's build names, nor OpenCreator's GD32H737VGT6). Its crystal: "SCTF 25.000", 25 MHz |
+| U13, U14, U16, U17, U19, U20 | AT8236 GC05D1Y | Six single H-bridges for brushed DC motors, ESOP-8: one per motor winding (3 motors x 2 windings), each with a 0.1 Ω ("R100") current-sense resistor on its ISEN pin. Below |
+| U15 | AH2X S-04L | Next to the MCU's core-voltage test point (TP37 `VCORE_MCU`); not identified |
+| — | RTL8811CU | Wi-Fi module, 2.4/5 GHz (USB) |
+| — | GL852G | USB 2.0 hub (Genesys Logic), own 12 MHz crystal |
+| — | Rayson RS70B64G4 | Next to the X2600; probably the eMMC |
+| J9 | VCC, CLK, DIO, GND | The GD32's SWD header |
+| J10 | RX, TX, 24V | Connector next to J9 |
+| J4 | V, TMS, TDI, TDO, TCK | JTAG header next to the X2600 |
+| — | GND, RX, TX, VCC "Debug" | 4-pin header next to the eMMC; the X2600's console is UART0 (section 2), not yet checked that this is it |
+| K4 | BOOT | Two pads near the X2600, next to an RST test point (TP8) |
+
+**The motor bridges: AT8236.** Hangzhou Zhongke Microelectronics' datasheet (AT8236-S409-V1.1;
+other vendors sell parts under the same number, and the marking doesn't name the vendor):
+- Pins: 1 GND, 2 IN2, 3 IN1, 4 VREF, 5 VM, 6 OUT1, 7 ISEN, 8 OUT2, exposed pad GND.
+- IN1/IN2: 0/0 both outputs high impedance, then sleep after 0.7-1.0 ms (20 µA); 1/0 OUT1 high,
+  OUT2 low; 0/1 OUT1 low, OUT2 high; 1/1 both low (brake).
+- Each input has a 100 kΩ pull-down: a floating input reads low. Logic high from 1.5 V.
+- The chip sets its own dead time (250 ns); the four MOSFETs are inside. 5.5-36 V, 6 A peak,
+  4 A continuous; overcurrent at 6-10 A (restart after 3 ms), thermal shutdown at 150 °C,
+  undervoltage lockout at 4.7 V. Current limit from VREF and the ISEN resistor (gain 10).
+
+So all 12 PWM pins low, or floating (reset, the ROM boot loader), leaves every bridge off and
+then asleep. That is stage A's safe state ([mainboard-firmware.md](mainboard-firmware.md) 6.1),
+stock's idle state (every channel at 0 %), and how OpenCreator's firmware drives the pins
+(active high, 0 idle).
+
+**AC board, "FFP0331_AC_Board_V1.5.0", 2025-12-24:** two switches in TO-220 with heatsinks
+(K2, K3), each driven through a 6-pin part (U29, U30), with 330 Ω and 200 Ω resistors and a
+100 nF X2 capacitor ("WQC"). The layout is that of triacs driven by opto-triacs; the markings are
+under the heatsinks. Stock's config drives the bed heater on PD2 active high (no `!`).
+
+**Toolhead and heater board links:** each goes through a "FFP0331_Extruder_EXP_Switch_Board_V2.0.2"
+with 5 pins: GND, S, RX, TX, 24V: a UART and 24 V (UART5 to the toolhead, UART4 to the heater
+board, section 2). What S carries is not known yet.
+
+**Power supply:** ATAZ AM150-B24, 24 V 6.5 A.
