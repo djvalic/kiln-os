@@ -456,11 +456,14 @@ with it the trip level).
 
 **What is assumed, and how `MOTOR_PROBE` checks it without a scope.** Which timer channels form
 a bridge, which sense pin reads it, the amplifier's sign and the scale are assumptions. The
-firmware's `motor_probe channel pin window settle periods` puts one drive window at the end of
+firmware's `motor_probe channel input window settle periods` puts one drive window at the end of
 the period on one input of a stopped channel (the other three high: that winding drives forward
 or backward, the other brakes), waits `settle` periods and sums both sense readings (raw minus
 zero) over `periods` periods. The window is 600-1875 ticks (1-3 V), at most 2 s, and refused
-while the channel is energized or its zero isn't measured. The current is limited by the
+while the channel is energized or its zero isn't measured. It needs no motor set up: the first
+probe starts the power stage (outputs off) when no motor has, and the host asks again after the
+51 ms the zeros take. So it works with every motor in mode off, where nothing else can
+energize one (`klipper/creator5/stageb-bench.cfg`). The current is limited by the
 winding: window / period × 24 V / R, about 0.9 A at 1.5 V on X/Y less what the bridge's own
 resistance takes. The rotor moves at most to the nearest full step. In steady state the current
 flows the way the bridge drives, so a non-inverting amplifier reads it positive whichever input

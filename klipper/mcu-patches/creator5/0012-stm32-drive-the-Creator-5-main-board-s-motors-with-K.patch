@@ -1,4 +1,4 @@
-From 470622390faabd406787d8fb925e7b4df6a70df8 Mon Sep 17 00:00:00 2001
+From b609ec4cd49dfc896fb7b00e21342633446aa6d9 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Tue, 8 Dec 2026 21:00:00 +0000
 Subject: [PATCH] stm32: drive the Creator 5 main board's motors with Kiln OS's
@@ -50,11 +50,11 @@ and scale are assumptions until motor_probe has checked them.
 ---
  src/stm32/Kconfig          |  12 +
  src/stm32/Makefile         |  31 ++
- src/stm32/creator5_motor.c | 758 +++++++++++++++++++++++++++++++++++++
+ src/stm32/creator5_motor.c | 765 +++++++++++++++++++++++++++++++++++++
  src/stm32/gd32h7.h         |  89 +++++
  src/stm32/internal.h       |   7 +
  src/stm32/stm32h7_gpio.c   |  38 ++
- 6 files changed, 935 insertions(+)
+ 6 files changed, 942 insertions(+)
  create mode 100644 src/stm32/creator5_motor.c
 
 diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
@@ -135,10 +135,10 @@ index 00b8a3d00..b80ed8872 100644
 +endif
 diff --git a/src/stm32/creator5_motor.c b/src/stm32/creator5_motor.c
 new file mode 100644
-index 000000000..1857c083b
+index 000000000..362272bf9
 --- /dev/null
 +++ b/src/stm32/creator5_motor.c
-@@ -0,0 +1,758 @@
+@@ -0,0 +1,765 @@
 +// Flashforge Creator 5 main board: the motor power stage and current
 +// sense under Kiln OS's step glue
 +//
@@ -410,7 +410,8 @@ index 000000000..1857c083b
 +// a non-inverting amplifier reads it positive whichever input is low.
 +// That shows which inputs form a bridge, which sense pin reads it, the
 +// amplifier's sign and the scale, without a scope (Kiln OS
-+// docs/creator5/stepglue.md section 11).
++// docs/creator5/stepglue.md section 11). It needs no motor set up: the
++// first probe starts the power stage (outputs off) if no motor has.
 +#define PROBE_WINDOW_MAX (PWM_PERIOD / 8)   // 3V on 24V
 +#define PROBE_PERIODS_MAX 40000             // 2s
 +#define PROBE_SETTLE_MAX 20000              // 1s
@@ -455,6 +456,7 @@ index 000000000..1857c083b
 +
 +static void stage_to_timer(uint8_t ch, const uint32_t cv[4],
 +                           const uint8_t mode[4]);
++static void power_stage_start(void);
 +
 +void
 +command_motor_probe(uint32_t *args)
@@ -475,7 +477,12 @@ index 000000000..1857c083b
 +        probe_finish(PROBE_BAD_ARGS);
 +        return;
 +    }
-+    if (!sense.running || sense.cal_state[ch] != CAL_OK) {
++    if (!sense.running)
++        // No motor set up yet (all in mode off): start the power stage,
++        // outputs off; its zeros are measured in the next 51ms and the
++        // host asks again
++        power_stage_start();
++    if (sense.cal_state[ch] != CAL_OK) {
 +        probe_finish(PROBE_NOT_READY);
 +        return;
 +    }
@@ -493,7 +500,7 @@ index 000000000..1857c083b
 +    stage_to_timer(ch, cv, modes);
 +    irq_restore(flag);
 +}
-+DECL_COMMAND(command_motor_probe, "motor_probe channel=%c pin=%c window=%hu"
++DECL_COMMAND(command_motor_probe, "motor_probe channel=%c input=%c window=%hu"
 +             " settle=%hu periods=%hu");
 +
 +void
@@ -502,7 +509,7 @@ index 000000000..1857c083b
 +    if (!sched_check_wake(&probe_wake) || probe.state != PROBE_DONE)
 +        return;
 +    uint8_t ch = probe.ch;
-+    sendf("motor_probe_result channel=%c pin=%c status=%c used=%hu"
++    sendf("motor_probe_result channel=%c input=%c status=%c used=%hu"
 +          " sum_a=%i sum_b=%i zero_a=%hu zero_b=%hu", ch, probe.pin,
 +          probe.status, probe.used, probe.sum[0], probe.sum[1],
 +          (uint16_t)sense.offset[ch][0], (uint16_t)sense.offset[ch][1]);
