@@ -26,7 +26,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [start-scripts.md](start-scripts.md) | Kiln OS's start-up scripts: which are the AD5X's alone (skipped on the Creator 5 by `lib/printer.sh`), which run on both, what an installed Creator 5 still needs |
 | [klipper.md](klipper.md) | The draft Klipper config (`klipper/creator5/`) and `creator5_mclib`, the main board's motor setup: what came from stock, what is left out, open questions, test order |
 | [board-firmware.md](board-firmware.md) | Kiln's mainline Klipper firmware for the heater, toolhead and level boards: configs, the build, what Klipper gains and loses, the flashing plan and order, recovery; the level board's N32G430 support and its probe counter, as a `probe_eddy_current` sensor |
-| [mainboard-firmware.md](mainboard-firmware.md) | Plan for Kiln's own GD32H7 firmware and open motor control: what is known and unknown about the main board, safe ways to find the rest, stages with exit criteria, safety design, effort |
+| [mainboard-firmware.md](mainboard-firmware.md) | Plan for Kiln's own GD32H7 firmware and open motor control, and stage A's status (chip layer built, not flashed): what is known and unknown about the main board, safe ways to find the rest, stages with exit criteria, safety design, effort |
 | [mainboard-dump.md](mainboard-dump.md) | `mainboard-dump.py`: the read-only register dump of the main board's GD32H7 through stock's `debug_read` (method M2): what it reads, what it never reads and why, how to run it, how the results answer the plan's unknowns |
 | [simplefoc.md](simplefoc.md) | SimpleFOC as the motor control dependency: pinned versions, the shim that builds it without Arduino, the host simulation of a hybrid stepper, the observer gap, the MIT patches |
 | [shared-with-ad5x.md](shared-with-ad5x.md) | What the port shares with the AD5X, layer by layer (build, patches, kernels, start-up, identity, API, screen, Klipper, MCUs, tests, docs): shared, per printer or separate, with paths and patch counts; the next sharing candidates |
@@ -77,6 +77,8 @@ Order:
    Since the review of OpenCreator's code, the plan is narrower: its motor control looks derived
    from Flashforge's binary and is not used, and the chip layer is our own too, with OpenCreator's
    board facts checked on our unit ([mainboard-firmware.md](mainboard-firmware.md)).
+   Stage A's chip layer (MCU patches 0010 and 0011: clocks, serial, ADC, watchdog, motor
+   outputs held off) is written and builds; nothing is flashed yet.
 5. **Probe and calibration** on mainline: the eddy probe, bed mesh, input shaper, tool offsets.
    The level board's probe has a firmware and host side, built and tested offline only
    ([board-firmware.md](board-firmware.md) section 6).
