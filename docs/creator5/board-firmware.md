@@ -1,21 +1,23 @@
 # Creator 5 small boards: Kiln's Klipper firmware
 
-Mainline Klipper firmware for the Creator 5's heater board and toolhead board (`eboard`), in
-place of Flashforge's Klipper builds, and what the level board needs before it can follow.
-**Built, not flashed.** Nothing here has run on a Creator 5 yet; flashing is a separate step
-with the maintainer at the printer (section 5). The firmware is provided as is, at your own
-risk; it describes what the boards do, it doesn't promise anything about a printer.
+Mainline Klipper firmware for the Creator 5's heater board, toolhead board (`eboard`) and
+level board, in place of Flashforge's Klipper builds. **Built, not flashed.** Nothing here has
+run on a Creator 5 yet; flashing is a separate step with the maintainer at the printer
+(section 5). The firmware is provided as is, at your own risk; it describes what the boards
+do, it doesn't promise anything about a printer.
 
-Why these boards first: they run the four hotends (heater board) and the extruder, part fan
-and accelerometer (toolhead), all with chips mainline Klipper already supports (N32G455, as
-the AD5X's boards). With our own build, what the boards do on a shutdown, a lost host or a
+Why the heater and toolhead boards first: they run the four hotends (heater board) and the
+extruder, part fan and accelerometer (toolhead), all with chips mainline Klipper already
+supports (N32G455, as the AD5X's boards). The level board's N32G430 needed chip support of our
+own (section 6). With our own build, what the boards do on a shutdown, a lost host or a
 hang is mainline Klipper's, under our control, long before the main board project
 ([mainboard-firmware.md](mainboard-firmware.md)) is done.
 
 Clean-room note: the stock images (`heaterBoard.hex`, `eBoard.hex`, `levelBoard.hex` from
 the unit's control package) were read for their structure only: start address, the vector
 table's first two words, size, the start record. Their data dictionaries were read as
-Klipper reads them. Other facts are from other projects, each in [../borrowed.md](../borrowed.md)
+Klipper reads them. The level board's chip support is written from Nations' N32G430 manual
+and data sheet. Other facts are from other projects, each in [../borrowed.md](../borrowed.md)
 "Facts". No code from stock, OpenCreator, Kalico or the recoveries is in our build.
 
 ## 1. The boards and their configs
@@ -24,12 +26,12 @@ Klipper reads them. Other facts are from other projects, each in [../borrowed.md
 |---|---|---|---|
 | Chip | N32G455 | N32G455 | N32G430 |
 | X2600 port | ttyS4 | ttyS5 | ttyS7 |
-| Config | `klipper/mcu-configs/creator5-heaterboard.mainline.config` | `klipper/mcu-configs/creator5-eboard.mainline.config` | none: no mainline target (section 6) |
-| Target | `MACH_N32G455` (mainline's STM32F1 code, as the AD5X) | same | |
-| Clock | 144 MHz from a 12 MHz crystal | same | 128 MHz |
-| Serial | USART1 (PA9 TX, PA10 RX), 230400 | USART1, **460800** | USART1, 230400 |
-| Application | 0x08010000 (`STM32_FLASH_START_10000`) | same | 0x08004000 |
-| RAM | 128 KiB (stack top 0x20020000, our patch 0003) | same | 16 KiB |
+| Config | `klipper/mcu-configs/creator5-heaterboard.mainline.config` | `klipper/mcu-configs/creator5-eboard.mainline.config` | `klipper/mcu-configs/creator5-levelboard.mainline.config` |
+| Target | `MACH_N32G455` (mainline's STM32F1 code, as the AD5X) | same | `MACH_N32G430` (our patch 0008, section 6) |
+| Clock | 144 MHz from a 12 MHz crystal | same | 128 MHz from the internal 8 MHz RC oscillator |
+| Serial | USART1 (PA9 TX, PA10 RX), 230400 | USART1, **460800** | USART1 (PA9, PA10), 230400 |
+| Application | 0x08010000 (`STM32_FLASH_START_10000`) | same | 0x08004000 (`STM32_FLASH_START_4000`) |
+| RAM | 128 KiB (stack top 0x20020000, our patch 0003) | same | 16 KiB (stack top 0x20004000) |
 
 Where each value comes from:
 
@@ -52,21 +54,24 @@ eboard firmware that has run on AD5X printers since 2026-10, apart from the vers
 
 ## 2. Patches and the build
 
-`tools/build_mcu.sh --printer creator5` builds both boards:
+`tools/build_mcu.sh --printer creator5` builds all three boards:
 
 ```
 tools/build_mcu.sh --printer creator5        # mainline only
-# -> firmware/builds/creator5/<version>/{heaterboard.hex,eboard.hex,*.dict,SHA256SUMS}
+# -> firmware/builds/creator5/<version>/{heaterboard,eboard,levelboard}.hex, *.dict, SHA256SUMS
 ```
 
-It applies `klipper/mcu-patches/shared/` and `creator5/` (none yet) in number order, like
+It applies `klipper/mcu-patches/shared/` and `creator5/` in number order, like
 the AD5X build with `ad5x/` (`buildroot/patches/README.md`). Without `--printer` the script
 does what it did. Before writing anything, it refuses a Creator 5 image unless it starts at
-0x08010000, has no gaps (the boot stage places 1 KiB blocks one after another; the hex carries
-no addresses it uses), starts with stock's stack pointer 0x20020000, has its reset vector inside
-the image, and has the reset vector as its start record (as stock's hex files).
+the board's application address (0x08010000; 0x08004000 on the level board), ends inside the
+flash, has no gaps (the boot stage places 1 KiB blocks one after another; the hex carries no
+addresses it uses), starts with stock's stack pointer (0x20020000; 0x20004000 on the level
+board), has its reset vector inside the image, and has the reset vector as its start record
+(as stock's hex files).
 
-Patches the boards get, all in `shared/`:
+Patches the heater and toolhead boards get, all in `shared/` (the level board's, in
+`creator5/`, are in section 6):
 
 | Patch | On these boards |
 |---|---|
@@ -100,18 +105,25 @@ same tree in folder and number order for `--printer ad5x` (7 patches) and `--pri
 (6). The committed AD5X binaries were built with GCC 16.2, so a GCC 10.3 build matches their
 version and dictionaries, not their bytes.
 
-**Creator 5 build** (GCC 10.3, the compiler stock's dictionaries name): `v0.13.0-806-g1c19921e3`; sha256 `9f22518b…` (`heaterboard.hex`), `de887393…` (`eboard.hex`), the same on a
-second build.
+**Creator 5 build** (GCC 10.3, the compiler stock's dictionaries name): `v0.13.0-808-g8cbd6ce92`
+(shared patches, then `creator5/` 0008 and 0009); sha256 `ad65c238…` (`heaterboard.hex`),
+`37284549…` (`eboard.hex`), `15d5c773…` (`levelboard.hex`), the same on a second build.
+The level board patches don't change the heater and toolhead images: built from 0001-0007
+(`v0.13.0-806-g1c19921e3`) and from 0001-0009 they disassemble the same, and their data
+dictionaries differ in `version` only.
 
 | Image | Range | Size | Gaps | SP | Reset vector | 1 KiB frames |
 |---|---|---|---|---|---|---|
 | ours `heaterboard.hex` | 0x08010000-0x0801A574 | 42356 | 0 | 0x20020000 | 0x08016EA9 | 42 |
 | ours `eboard.hex` | 0x08010000-0x0801A574 | 42356 | 0 | 0x20020000 | 0x08016EA9 | 42 |
+| ours `levelboard.hex` | 0x08004000-0x080074F8 | 13560 | 0 | 0x20004000 | 0x080045D1 | 14 |
 | stock `heaterBoard.hex` | 0x08010000-0x080187BC | 34748 | 8 | 0x20020000 | 0x0801622D | 34 |
 | stock `eBoard.hex` | 0x08010000-0x0801AA3C | 43580 | 8 | 0x20020000 | 0x08017F1D | 43 |
+| stock `levelBoard.hex` | 0x08004000-0x0800A850 | 26704 | 12 | 0x20004000 | 0x080088D1 | 27 |
 
-The two images differ in 7 bytes (the baud rate). Hex start records are the reset vector, as
-stock's. Our heater image is 7.4 KiB larger than stock's, well within the flash.
+The heater and toolhead images differ in 7 bytes (the baud rate). Hex start records are the
+reset vector, as stock's. Our heater image is 7.4 KiB larger than stock's, well within the
+flash; our level board image is half the size of stock's.
 
 ## 3. What the Klipper side gets and loses
 
@@ -141,7 +153,7 @@ is used by the draft.
 
 ## 4. What changes for the user
 
-- The boards' firmware version is Kiln's (`identify` reports `v0.13.0-806-g…`).
+- The boards' firmware version is Kiln's (`identify` reports `v0.13.0-808-g…`).
 - After power-on the boards wait in Flashforge's boot stage, as with stock: something must
   send `A` (stock's app does; Kiln needs its Creator 5 waker, [klipper.md](klipper.md)).
   `FIRMWARE_RESTART` brings them back without it (patch 0001).
@@ -191,7 +203,8 @@ before any write; power-cycle after a dry run before writing, as after an interr
    ([klipper.md](klipper.md)).
    - New for our build: 460800 baud, the TMC2209's UART and the accelerometer on our firmware.
    - Loses the eddy probe (PG0) and needs the config change in section 3 first.
-3. **Level board**: not before a port exists (section 6).
+3. **Level board**, last: the chip support is our own and nothing of it has run on an
+   N32G430 yet (section 6). Its boot stage acks `A` with 0x01.
 
 Both boards carry the same boot stage, so recovery doesn't decide the order.
 
@@ -207,7 +220,8 @@ Both boards carry the same boot stage, so recovery doesn't decide the order.
 5. Dry run (`C` → 0x06), power-cycle, listen again.
 6. Write our `heaterboard.hex` (or `eboard.hex`), check every frame's 0x06 and the 0x06 after
    EOT, send `A`.
-7. `identify` at 230400 (460800): version `v0.13.0-806-g1c19921e3`, 144 MHz.
+7. `identify` at 230400 (460800): version `v0.13.0-808-g8cbd6ce92`, 144 MHz (level board:
+   128 MHz, `MCU` `n32g430`).
 8. Klipper by hand with the small boards only (no heater on the main board), the test order in
    [klipper.md](klipper.md): sensors first, then an out-of-range reading to see a shutdown
    reported, then `FIRMWARE_RESTART` (board back without a power cycle), then one hotend.
@@ -241,42 +255,141 @@ Both boards carry the same boot stage, so recovery doesn't decide the order.
 | Boot stage damaged by a write | Unknown, not seen on the AD5X | No way back but SWD: find the headers before the toolhead, if possible |
 | Stock app started by mistake after flashing | Harmless: protocol error | Flash stock back to use stock |
 
-## 6. Level board (N32G430): what a port needs
+## 6. Level board (N32G430)
 
 Stock: a 16 KiB Flashforge boot stage, the application at 0x08004000, 16 KiB RAM (stack top
 0x20004000: our read of `levelBoard.hex`), 128 MHz, USART1 at 230400 (dictionary and MF).
-Klipper there reads the bed probe: an LC oscillator counted by TIM8 on PA0, judged by a
-detector in the firmware, reported as the virtual pin PD0 (MF, a byte-identical recovery).
+Klipper there reads a probe: an LC oscillator counted by TIM8 on PA0, judged by a detector in
+the firmware, reported as the virtual pin PD0 (MF, a byte-identical recovery). Stock's image
+ends at 0x0800A850, past 32 KiB, so the chip is a 64 KiB part (the N32G430 comes with 32 or
+64 KiB).
 
-What mainline lacks:
+Mainline Klipper has no N32G430 target, and the N32G430 is not an STM32F1 copy as the N32G455
+is: its GPIO mode registers are laid out as on the STM32F4, its RCC, flash controller and
+interrupt numbers are its own. Kiln adds the chip and the probe counter as two Klipper patches
+in `klipper/mcu-patches/creator5/`, written by us from Nations' N32G430 user manual and data
+sheet (every register fact and its page in [../borrowed.md](../borrowed.md) "Facts").
+OpenCreator's N32G430 port and its detector are not used, not even as a reference.
 
-1. **A chip target.** The N32G430 is not an STM32F1 copy as the N32G455 is: its GPIO, RCC,
-   flash wait states, ADC and interrupt numbers (USART1 on 36) differ (SC and MF, checked
-   against the N32G430 manual by SC). Needed: Kconfig entry (`MACH_N32G430`), clock setup
-   (128 MHz), GPIO and pin muxing, USART, the timer Klipper uses, IWDG, flash at 0x08004000
-   with 16 KiB RAM, a reset that suits the boot stage.
-2. **Reset and boot stage.** The level board's boot stage keeps no skip flag (stock writes
-   none, and none is known for this boot stage), so after `reset` it waits for `A`. Either
-   Kiln wakes it before every Klipper connect (the Creator 5 waker, with the 0x01 ack) or
-   Klipper skips its reset ([klipper.md](klipper.md)).
-3. **The probe.** Mainline's eddy support is the LDC1612 chip; this board has none. Needed: our
-   own counter (TIM8 external clock on PA0, sampled on a fixed period) reporting raw counts as a
-   sensor stream, with the detection on the host or a mainline-style trigger, written and
-   tuned by us on the hardware. OpenCreator's detector (`c5_levelboard.c`) reads like a
-   decompile (Kiln's review of OpenCreator's code, kept by the maintainer) and is not used, not even as a reference for its constants.
+### 6.1 Chip support (patch 0008)
 
-**OpenCreator's N32G430 chip port** (`src/stm32/n32g430*`, GPL-3.0; the same review says
-"adapt") can come in later as a reviewed patch: taken from
-OpenCreator Kalico at a pinned commit, rebased on mainline `9cb99754c`, in
-`klipper/mcu-patches/creator5/` at the next free number with an `Origin:` header naming the
-repository and commit, a row in [../borrowed.md](../borrowed.md) "Code", and our changes
-listed. Before that: read it whole for provenance (headers without a named holder, any sign of
-code lifted from the vendor's SDK, whose notice would have to go along), drop its
-`irq_wait` change for all N32 parts (the review: it changes behavior for N32G45x users, our
-AD5X boards), keep it to the chip layer (no `C5_*` board code, no `c5_endstop.c`), and check
-each register fact against the N32G430 manual. Its `C5_*` Kconfig options and board files
-stay out. The build then gets a `creator5-levelboard.mainline.config`, the same structure
-check (start 0x08004000, stack 0x20004000) and, at 16 KiB RAM, only the features the board
-needs.
+`MACH_N32G430` in `src/stm32/`:
 
-Nothing of this is written now.
+- `n32g430.h`: the registers Klipper uses. They carry the STM32 names where the register is the
+  same (USART, IWDG, timers, GPIO data registers), so mainline's `serial.c`, `watchdog.c`,
+  `gpio.c`, `clockline.c` and the Cortex-M timer, boot and IRQ code build unchanged. `serial.c`
+  only learns that USART1 on PA9/PA10 is AF5 here.
+- `n32g430.c`: clock setup, peripheral clock lines (most APB bits follow the address, a few and
+  the AHB ones don't), pin setup, the boot loader request.
+- Clock: 128 MHz from the internal 8 MHz RC oscillator through the PLL (x16); APB1 32 MHz, APB2
+  64 MHz (the chip's limits); flash latency 3 with prefetch and the instruction cache. The PLL is
+  set up from HSI, as the boot stage may have left it running. A crystal build is possible
+  (`STM32_CLOCK_REF_8M` and so on), but whether the board has a crystal (on PD14/PD15) and its
+  frequency are not known: with a wrong one the board stays silent. The RC oscillator is good
+  to -1.5..+2 % over temperature (data sheet), enough for the serial link; Klipper's clock
+  sync follows its drift, and the probe values are converted with the measured rate (6.3).
+- Only USART1 on PA10/PA9; ADC, SPI, I2C, hardware PWM, USB and CAN are not ported. Plain
+  GPIO in and out works. Optional features are off except the probe counter
+  (`HAVE_LIMITED_CODE_SIZE`): the image is 13.2 KiB.
+- `reset` and the boot loader request are plain resets: the boot stage then waits for `A` (no
+  skip flag is known for it), so Kiln wakes it (`kiln-boards-wake`, `creator5_boot_stage`,
+  [klipper.md](klipper.md)), as for stock's firmware on this board.
+- `src/generic/armcm_reset.c`: shared patch 0001's eboard reset (BKP register writes) is now
+  compiled only for the builds that use it; chips without a BKP block didn't build.
+
+### 6.2 The probe counter (patch 0009)
+
+`STM32_FREQCOUNT` (`src/stm32/freqcount.c`, N32G430 only), reciprocal counting:
+
+- TIM8 counts the signal's edges on its external clock input (PA0, AF8; prescaler and filter
+  set by the host) and ends a block every *n* counts. The block end (update, sent as TRGO) makes
+  TIM2, free running at half the system clock, capture its counter (CC1 on TRC = ITR1). The
+  capture is turned into a system clock time, so each sample is *n* counts over the exact number
+  of clock ticks they took (resolution one tick of 128 MHz).
+- *n* follows the signal so that a block lasts about the requested sample period: 400 samples
+  per second by default, whatever the oscillator's frequency.
+- Each sample goes to the host as `sensor_bulk_data` (its clock and a 32-bit value, 8 bytes)
+  and to mainline's `trigger_analog`, which stops a homing or probing move when the value
+  passes a threshold. The value is `(n << shift) / ticks` in frequency mode (grows with the
+  frequency) or `(ticks << shift) / n` in period mode (grows as the frequency drops):
+  `trigger_analog` triggers on a rising value, and which way the coil goes near its target is not
+  verified.
+- Commands: `config_freqcount oid`, `freqcount_attach_trigger_analog oid trigger_analog_oid`,
+  `query_freqcount oid rest_ticks flags shift filter prescale` (`rest_ticks=0` stops). Errors
+  (`OVERRUN`: a block end was missed or the buffer was full; `RATE_TOO_HIGH`: still too fast with
+  the longest block) are sent in place of a value and stop a probing move.
+
+### 6.3 Host side: the same probe interface as the AD5X
+
+The AD5X probes through mainline's `[probe]`: `printer.probe`, `PROBE`, `bed_mesh` and its
+macros use that interface. The level board probe plugs into it through mainline's
+`probe_eddy_current`, which offers the same interface (and `PROBE_EDDY_CURRENT_CALIBRATE`,
+scanning, tap), with our counter as its sensor:
+
+- `klipper/creator5/extras/creator5_eddy.py`: the counter's host side, in the shape
+  `probe_eddy_current` expects of a sensor (its ldc1612 helper's interface). It converts values
+  with the MCU clock rate Klipper measures and timestamps each sample with its own clock.
+- `buildroot/patches/creator5/klipper/0011`: lets `probe_eddy_current`'s `sensor_type` name
+  another module (`creator5_eddy`). Creator 5 image only.
+
+```
+[probe_eddy_current levelboard]
+sensor_type: creator5_eddy
+freqcount_mcu: levelboard        # default
+freqcount_mode: period           # or frequency
+#freqcount_rate: 400             # other rates need SciPy for the tap filter
+#freqcount_filter: 0             # TIM8 ETR filter, 0-15
+#freqcount_prescaler: 1          # 1, 2, 4 or 8 edges per count
+#min_sensor_hz: 100000           # sets the value scale (period mode)
+#max_sensor_hz: 5000000          # (frequency mode)
+descend_z: 0.5
+x_offset: 0
+y_offset: 0
+```
+
+Values are Hz in frequency mode and the oscillator period in ns in period mode (the dump's
+column is named after the mode: `freqcount/dump_freqcount`). Like `klipper/creator5/` as a
+whole, nothing installs the module yet, and `creator5.cfg` doesn't use it.
+
+Checked offline: `tools/test_creator5_eddy.py` (stand-in printer and MCU; with a Klipper
+`klippy/` argument also Klipper's own `bulk_sensor`), and Klipper's batch mode (`klippy.py`
+at `klipper.mk`'s commit with patch 0011 and the module, our level board dictionary, a minimal
+cartesian config with `endstop_pin: probe:z_virtual_endstop`): the level board is configured
+(`config_freqcount`, `config_trigger_analog`, `freqcount_attach_trigger_analog`), and `G28 Z`
+starts the counter and arms `trigger_analog` with the calibrated threshold.
+
+### 6.4 Not known yet (check before relying on it)
+
+- **Whether the boot stage starts our image.** Its layout is stock's (start, stack pointer, no
+  gaps, start record), checked by the build; nothing else of what it checks is known.
+- **The oscillator**: its frequency (one recovery estimates about 1 MHz from stock's timing;
+  `min_sensor_hz`/`max_sensor_hz` leave room), and whether it drops (period mode, what the same
+  recovery reads) or rises near its target.
+- **What the probe senses.** Kiln's docs call it the bed probe, and stock's `e_stop` checks
+  X/Y/Z positions against the level board ([stock-klipper.md](stock-klipper.md)). If the coil
+  is fixed and senses the nozzle, `PROBE` over it gives a nozzle height (tool offsets), not a bed
+  mesh.
+- **PA1**: stock drives it high at start (MF; what it switches is not known, perhaps the
+  oscillator's supply). Our firmware leaves it alone; an `[output_pin]` on `levelboard:PA1` can
+  set it once its purpose is known.
+
+On the printer, after the toolhead board (section 5.2): flash it the same way (the boot stage
+acks `A` with 0x01), `identify` at 230400 (`MCU` `n32g430`, 128 MHz), then the dump with nothing
+near the coil and with something near it, which shows the frequency and its direction; then
+choose the mode and calibrate.
+
+### 6.5 What is shared with the AD5X, and what isn't
+
+- **Shared code**: mainline's STM32 code the AD5X boards run (serial, watchdog, GPIO, timer,
+  boot) builds for the N32G430 unchanged; only the clock and pin setup are the chip's own. The
+  boot loader request is the plain reset of shared patch 0002, for the same reason.
+- **The patches stay in `creator5/`**, not `shared/`: a shared patch, even one that changes no
+  AD5X byte, adds a commit to the AD5X's chain and with it changes its firmware version
+  (`v0.13.0-807-gf3371004a`). `tools/build_mcu.sh` (no `--printer`) still gives that version and
+  byte-identical `mainboard.bin`, `eboard.hex`, `ifs.hex` and dictionaries (`cmp`, GCC 10.3).
+- **The N32G45x code path doesn't fit**: the AD5X's chips run mainline's STM32F1 code
+  (`stm32f1.c`), whose RCC, GPIO and AFIO layout the N32G430 doesn't have.
+- **Probing**: the same mainline probe interface as the AD5X (above). The AD5X's probe macros
+  (`_CHECK_Z`, the print start Z check in `ad5x.cfg`) are built around its nozzle-contact probe
+  and the weighing board's tare; the Creator 5 config has no counterpart yet, and what the
+  level board's probe measures (6.4) decides whether they can be shared.

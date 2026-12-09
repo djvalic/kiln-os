@@ -1,17 +1,18 @@
 #!/bin/bash
-# Build Klipper MCU firmware for the boards around the SoC (Nations N32G455).
+# Build Klipper MCU firmware for the boards around the SoC (Nations N32G455;
+# the Creator 5 level board: N32G430).
 #
 # usage: tools/build_mcu.sh [--printer ad5x|creator5] [mainline|xblax] [klipper checkout]
 #   --printer ad5x (default): the AD5X's mainboard, eboard and IFS
-#   --printer creator5: the Creator 5's heater board and toolhead (eboard),
-#                       mainline only (docs/creator5/board-firmware.md)
+#   --printer creator5: the Creator 5's heater board, toolhead (eboard) and
+#                       level board, mainline only (docs/creator5/board-firmware.md)
 #   mainline (default): upstream Klipper plus klipper/mcu-patches (eboard
 #                       restart and bootloader request, from xblax/klipper),
 #                       klipper/mcu-configs/<printer>-<board>.mainline.config
 #   xblax:              xblax/klipper (AD5M mod fork), klipper/mcu-configs/ad5x-<board>.config
 #   The checkout defaults to firmware/builds/klipper-<source>.
 # Output: firmware/builds/<version>/{mainboard.bin,eboard.hex,*.dict} (AD5X),
-#         firmware/builds/creator5/<version>/{heaterboard.hex,eboard.hex,*.dict}
+#         firmware/builds/creator5/<version>/{heaterboard,eboard,levelboard}.hex, *.dict
 # Needs arm-none-eabi-gcc and arm-none-eabi-newlib.
 set -euo pipefail
 
@@ -51,8 +52,8 @@ if [ "$SOURCE" = mainline ]; then
     # string (and the build) is the same on every machine. shared/ and the
     # printer's folder are applied together in patch-number order (not
     # folder by folder), so the AD5X's commit chain, and with it the
-    # version, is the one the flat folder gave. A printer folder with no
-    # patches yet (creator5/) adds nothing.
+    # version, is the one the flat folder gave. The Creator 5's patches
+    # (creator5/, 0008 on) come after every shared one.
     mapfile -t PATCHES < <(
         shopt -s nullglob
         for p in "$REPO"/klipper/mcu-patches/{shared,"$PRINTER"}/*.patch; do
@@ -69,8 +70,8 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 VERSION=""
 if [ "$PRINTER" = creator5 ]; then
-    # The level board (N32G430) has no mainline target yet.
-    BOARDS="heaterboard eboard"
+    # The level board is an N32G430: creator5/ patches 0008 and 0009.
+    BOARDS="heaterboard eboard levelboard"
 else
     BOARDS="mainboard eboard"
     # The IFS (filament unit) firmware is built for the mainline source only.
@@ -92,16 +93,24 @@ for board in $BOARDS; do
 done
 
 if [ "$PRINTER" = creator5 ]; then
-    # Both boards' Flashforge boot stage takes an application at 0x08010000
-    # in 1 KiB blocks placed one after the other (the hex carries no
-    # addresses it uses), and stock's images start with the stack at
-    # 0x20020000. Refuse an image that differs from stock in any of these:
-    # what the boot stage checks before it starts an application is not
-    # known (the AD5X's IFS boot loader refused a stack it didn't expect).
+    # Each board's Flashforge boot stage takes an application at a fixed
+    # address in 1 KiB blocks placed one after the other (the hex carries
+    # no addresses it uses), and stock's images start with a fixed stack
+    # pointer: 0x08010000 and 0x20020000 on the heater and toolhead boards
+    # (N32G455), 0x08004000 and 0x20004000 on the level board (N32G430,
+    # 64 KiB of flash). Refuse an image that differs from stock in any of
+    # these: what the boot stage checks before it starts an application is
+    # not known (the AD5X's IFS boot loader refused a stack it didn't
+    # expect).
     for board in $BOARDS; do
         python3 - "$WORK/out-$board/klipper.hex" "$board" <<'PY'
 import sys
 path, board = sys.argv[1:]
+# (application start, stock's stack pointer, end of flash; 256 KiB on the
+# toolhead's N32G455, the smaller of the two)
+app, stack, end = {
+    "levelboard": (0x08004000, 0x20004000, 0x08010000),
+}.get(board, (0x08010000, 0x20020000, 0x08040000))
 data, base, start = {}, 0, None
 for line in open(path):
     rec = bytes.fromhex(line.strip()[1:])
@@ -117,12 +126,14 @@ lo, hi = min(data), max(data) + 1
 def word(a):
     return int.from_bytes(bytes(data[a + i] for i in range(4)), "little")
 problems = []
-if lo != 0x08010000:
-    problems.append(f"image starts at {lo:#x}, not 0x8010000")
+if lo != app:
+    problems.append(f"image starts at {lo:#x}, not {app:#x}")
+if hi > end:
+    problems.append(f"image ends at {hi:#x}, past the flash ({end:#x})")
 if len(data) != hi - lo:
     problems.append(f"{hi - lo - len(data)} byte(s) of gaps")
-elif word(lo) != 0x20020000:
-    problems.append(f"stack pointer {word(lo):#x}, stock's is 0x20020000")
+elif word(lo) != stack:
+    problems.append(f"stack pointer {word(lo):#x}, stock's is {stack:#x}")
 elif not (lo < (word(lo + 4) & ~1) < hi and word(lo + 4) & 1):
     problems.append(f"reset vector {word(lo + 4):#x} outside the image")
 elif start != word(lo + 4):
@@ -137,7 +148,7 @@ PY
         cp "$WORK/out-$board/klipper.hex"  "$DEST/$board.hex"
         cp "$WORK/out-$board/klipper.dict" "$DEST/$board.dict"
     done
-    (cd "$DEST" && sha256sum heaterboard.hex eboard.hex > SHA256SUMS)
+    (cd "$DEST" && sha256sum heaterboard.hex eboard.hex levelboard.hex > SHA256SUMS)
     echo "Built $VERSION in $DEST"
     exit 0
 fi
