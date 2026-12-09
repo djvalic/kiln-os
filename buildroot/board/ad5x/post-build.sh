@@ -7,6 +7,9 @@
 #   modules and board tools from the local firmware download.
 # - HelixScreen's first settings (S70helixscreen copies them on a fresh
 #   install): helixscreen-settings.json.
+# - Its own start scripts (init.d/: its boot slots and flag, the
+#   chainload, its boards, pins and recovery OS; docs/creator5/
+#   start-scripts.md), next to the shared ones ad5x-system installs.
 # - The recovery OS image this release goes with, when the build has one.
 # The AD5X build's alone: no other printer's build runs this script.
 set -e
@@ -15,6 +18,10 @@ TARGET=$1
 # Vendor files: none, or bundled in a private build (shared with the recovery image)
 . "$BR2_EXTERNAL_AD5X_PATH/board/ad5x/bundle-stock.sh"
 bundle_stock "$TARGET"
+
+for f in "$BR2_EXTERNAL_AD5X_PATH"/board/ad5x/init.d/S*; do
+	install -D -m 0755 "$f" "$TARGET/etc/init.d/${f##*/}"
+done
 
 install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/ad5x/helixscreen-settings.json" \
 	"$TARGET/usr/share/ad5x/helixscreen-settings.json"

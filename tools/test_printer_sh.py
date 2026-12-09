@@ -152,7 +152,7 @@ def test_scripts(shell, tmp):
     worlds = [(slot, kernel, rc) for slot in ("", "A", "B")
               for kernel in ("own", "stock") for rc in (0, 1)]
     for name in gate.AD5X_ONLY + gate.PARTLY:
-        script = os.path.join(gate.INITD, name)
+        script = gate.script(name)
         for key in ("AD5X", "none", "no file", "Creator5"):
             h_new = gate.helper_lines(shell, tmp, stubs, lib_new, rels[key])
             h_old = gate.helper_lines(shell, tmp, stubs, lib_old, rels[key])
@@ -190,7 +190,8 @@ def test_scripts(shell, tmp):
 
 def test_static():
     users = []
-    for d in (os.path.join(gate.PKG, "init.d"), os.path.join(gate.PKG, "bin"),
+    for d in (os.path.join(gate.PKG, "init.d"), gate.AD5X_INITD,
+              os.path.join(gate.PKG, "bin"),
               os.path.join(gate.PKG, "lib"), RECOVERY):
         for root, _, files in os.walk(d):
             for f in files:

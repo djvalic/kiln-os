@@ -27,7 +27,7 @@ Three words are used throughout:
 | 6.6 kernel | Per printer | `kernel-ingenic66` `BOARD=creator5`: own `.dts`, `.config` on top of `ad5x.config` |
 | Mainline 7.3 kernel | AD5X only | `kernel-mainline/patches/{shared,ad5x}`; not built for the Creator 5 |
 | U-Boot, recovery OS, updates, install | AD5X only | `u-boot/patches`, `ad5x_recovery_defconfig`, `tools/make_swu.sh`, `tools/install/ad5x-install.sh` |
-| Start-up scripts | Mostly shared; some AD5X-only (gated); three Creator 5-only | `buildroot/package/ad5x-system/init.d`, `buildroot/board/creator5/*/S*` |
+| Start-up scripts | Shared, plus each printer's own | `buildroot/package/ad5x-system/init.d` (shared), `buildroot/board/ad5x/init.d` (AD5X image only), `buildroot/board/creator5/*/S*` |
 | Runtime identity | Shared helper, per-printer value | os-release `VERSION_CODENAME`, `lib/printer.sh` (both printers' scripts), `kiln_os.py` |
 | Stock calibration import | Shared tool, per-printer sources | `tools/ad5x_unit_cfg.py` (`ad5x-unit-cfg`, `--printer creator5`), run by `S05ad5x-data` |
 | Moonraker components and API | Shared, AD5X features hidden elsewhere | `moonraker/components/kiln_os.py`, `kiln_lanes.py` |
@@ -186,7 +186,9 @@ so `creator5_defconfig` turns `BR2_PACKAGE_AD5X_KERNEL_MAINLINE` off.
 
 ## Start-up
 
-All 30 scripts in `buildroot/package/ad5x-system/init.d/` are in both images. Scripts that are
+The 20 scripts in `buildroot/package/ad5x-system/init.d/` are in both images. The AD5X's own ten are in
+`buildroot/board/ad5x/init.d/`, which only `board/ad5x/post-build.sh` installs: they are not in the
+Creator 5 image at all ([../printers.md](../printers.md)). Scripts that are
 the AD5X's alone source `lib/printer.sh` and end early with `ad5x_only NAME "$1" || exit 0`. On
 the AD5X the gate returns at once and prints nothing. `docs/creator5/start-scripts.md` has the
 script-by-script reasons.
@@ -195,7 +197,7 @@ script-by-script reasons.
 |---|---|
 | AD5X-only, gated (9) | `S00ad5x-kernel`, `S01ad5x-tryboot`, `S35ad5x-sound`, `S60ad5x-eboard`, `S68ad5x-update-agent`, `S99ad5x-booted`, `S99ad5x-install-recovery`, `S99ad5x-stock-copy`, `S99ad5x-update-recovery` |
 | Partly gated (1) | `S07ad5x-board`: PC11 heartbeat and stock tools AD5X-only; logo and backlight on both |
-| AD5X-only, not gated (1) | `S06ad5x-modules`: the recovery OS installs it unchanged; does nothing on Kiln's kernel |
+| AD5X-only, not gated (1) | `S06ad5x-modules`: the recovery OS installs it unchanged (from `board/ad5x/init.d`); does nothing on Kiln's kernel |
 | Per printer (1) | `S05ad5x-data` |
 | Shared (18) | `S02ad5x-logo`, `S04ad5x-memory`, `S05ad5x-watchdog`, `S06ad5x-early-hooks`, `S40ad5x-network`, `S41ad5x-eth`, `S42ad5x-wifi`, `S46ad5x-wifi-log`, `S51ad5x-clock`, `S61ad5x-web`, `S61klipper`, `S62moonraker`, `S63nginx`, `S64ad5x-camera`, `S65ad5x-screen`, `S66ad5x-fluidd-defaults`, `S69ad5x-plugin-boot`, `S70helixscreen` |
 | Creator 5-only (3) | `S05kiln-model`, `S59kiln-mainboard-reset`, `S60kiln-boards-wake` (from `buildroot/board/creator5/*/`, installed by `board/creator5/post-build.sh`) |

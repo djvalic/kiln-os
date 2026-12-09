@@ -175,7 +175,7 @@ an image carries; `klipper/mcu-dicts/` holds the data dictionaries that
 | Path | What |
 |---|---|
 | `buildroot/` | Buildroot external tree: both defconfigs, board files (overlays, post-build scripts), packages (`ad5x-system`, `ad5x-recovery`, `klipper`, `moonraker`, `fluidd`, `helixscreen`, kernels, recovery UI). [buildroot/README.md](../buildroot/README.md) |
-| `buildroot/package/ad5x-system/` | The main OS's own scripts: `init.d/`, `bin/`, `lib/`, `src/` |
+| `buildroot/package/ad5x-system/` | The main OS's own scripts: `init.d/` (shared start scripts; the AD5X's own are in `buildroot/board/ad5x/init.d/`), `bin/`, `lib/`, `src/` |
 | `buildroot/package/ad5x-recovery/` | The recovery OS's own scripts and SWUpdate files |
 | `klipper/` | Kiln's Klipper side: `ad5x.cfg` (factory config), `ifs.cfg`, `setup.cfg`, `macros/`, `extras/` (Python modules), `plugins/` (shipped plugins), `mcu-*` (board firmware) |
 | `moonraker/` | Kiln's Moonraker components and default config |

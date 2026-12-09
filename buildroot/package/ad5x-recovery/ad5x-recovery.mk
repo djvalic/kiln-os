@@ -61,10 +61,13 @@ define AD5X_RECOVERY_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/lib/ad5x/watchdog.conf
 	$(AD5X_SYSTEM_INSTALL_VENDOR_SUPPORT)
 	$(AD5X_SYSTEM_INSTALL_ROOT_PASSWORD)
-	for s in S05ad5x-watchdog S06ad5x-modules S41ad5x-eth S42ad5x-wifi; do \
+	for s in S05ad5x-watchdog S41ad5x-eth S42ad5x-wifi; do \
 		$(INSTALL) -D -m 0755 $(AD5X_RECOVERY_MAIN)/init.d/$$s \
 			$(TARGET_DIR)/etc/init.d/$$s || exit 1; \
 	done
+	# the AD5X's own (board/ad5x/init.d): the stock driver loader
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/init.d/S06ad5x-modules \
+		$(TARGET_DIR)/etc/init.d/S06ad5x-modules
 endef
 
 $(eval $(generic-package))
