@@ -110,7 +110,7 @@ bed `smooth_time` (factory), the bed `TEMPERATURE_WAIT MINIMUM` heating
 
 `S05ad5x-data` runs `ad5x-config-templates` at every boot. The image's
 templates are `/usr/share/ad5x/defaults/macros/*.cfg` (repo
-`klipper/macros/`); `.ad5x-templates.json` records the sha256 of the
+`klipper/ad5x/macros/`); `.ad5x-templates.json` records the sha256 of the
 template each file was copied from. For each template:
 
 | Situation | What happens |

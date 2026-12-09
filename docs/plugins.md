@@ -9,12 +9,12 @@ The interface plugins may rely on is in `docs/plugin-api.md`.
 
 | What | Where | Changed by |
 |---|---|---|
-| Shipped plugins | `/usr/share/ad5x/plugins/<name>/` (read-only image; repo `klipper/plugins/`) | System updates only |
+| Shipped plugins | `/usr/share/ad5x/plugins/<name>/` (read-only image; repo `klipper/ad5x/plugins/`) | System updates only |
 | Other people's and your own plugins | `/data/ad5x/plugins/<name>/` (owned by user `klipper`); `plugins` in Fluidd's file manager | You (Fluidd, SSH), or Moonraker's update manager; never system updates |
 | Which plugins are on | `printer_data/config/plugins.cfg` | `ENABLE_PLUGIN` / `DISABLE_PLUGIN`, or you |
 | Moonraker parts of the enabled plugins | `printer_data/config/moonraker-plugins.conf` (generated) | Klipper and `S62moonraker`; don't edit |
 | Root's copies of the plugins' root scripts, and their boot scripts | `/data/ad5x/plugins-root/` (owned by root) | The update agent, when a plugin with root scripts is enabled, updated or disabled (`docs/plugin-root-hooks.md`) |
-| Plugin manager | `klipper/extras/ad5x_plugins.py`, `[ad5x_plugins]` in `ad5x.cfg` | System updates |
+| Plugin manager | `klipper/shared/extras/ad5x_plugins.py`, `[ad5x_plugins]` in `ad5x.cfg` | System updates |
 
 `printer_data/config` is `/home/klipper/printer_data/config`, the same as
 `/data/ad5x/printer_data/config`.
@@ -344,7 +344,7 @@ from Kiln OS:
 
 Community plugins in the catalog (next section) are listed there too.
 
-They are listed in the image's catalog (`klipper/plugin-catalog.json`,
+They are listed in the image's catalog (`klipper/shared/plugin-catalog.json`,
 `/usr/share/ad5x/plugin-catalog.json`), which `INSTALL_PLUGIN` and
 HelixScreen's Settings > Plugins offer, and each release is tested with
 them (`tools/test_plugin_repos.sh`): their own tests, and Moonraker
@@ -366,7 +366,7 @@ installs or updates by itself.
   one tested with 1.2 builds.
 - **Signed.** RSA (3072 bits) PKCS#1 v1.5 with SHA-256, by Kiln OS's
   catalog key; the printer has the public key
-  (`/usr/share/ad5x/catalog-key.json`, `klipper/catalog-key.json`). A list
+  (`/usr/share/ad5x/catalog-key.json`, `klipper/shared/catalog-key.json`). A list
   that isn't signed by it, is for another OS line, isn't valid or offers
   no plugins is refused and changes nothing. HTTPS already says it came
   from GitHub; the signature says Kiln OS made it, so a taken-over
@@ -401,7 +401,7 @@ Publishing a list (the owner's step, from a computer with the private
 key, never from a printer):
 
 1. Move the pins: `tools/update_community_pins.py` for community plugins,
-   the new commit in `klipper/plugin-catalog.json` for Kiln's own.
+   the new commit in `klipper/shared/plugin-catalog.json` for Kiln's own.
 2. `tools/catalog_publish.py --bump OUT_DIR` (OUT_DIR: a clone of the
    kiln-catalog repository). It checks every plugin the same way, Kiln's
    own and community ones alike, before it signs anything:
@@ -416,7 +416,7 @@ key, never from a printer):
      build of the catalog's os_line; needs bwrap: the builder container).
 
    A failure or a hold signs and writes nothing. Then it raises the serial
-   in `klipper/plugin-catalog.json` (so the next OS build carries it too),
+   in `klipper/shared/plugin-catalog.json` (so the next OS build carries it too),
    writes `<os_line>.json` and its signature and checks the signature with
    the printer's own code. The private key is
    `~/.config/ad5x/catalog-private.pem`.

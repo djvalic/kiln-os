@@ -3,7 +3,7 @@
 calibration, per printer.
 
 - The AD5X: the same output, errors and exit status as the AD5X's tool
-  before the Creator 5's part (2d64164): its default is klipper/unit.cfg,
+  before the Creator 5's part (2d64164): its default is klipper/ad5x/unit.cfg,
   and a settings file, an unreadable one and a missing one give the
   texts below, recorded from that tool.
 - The Creator 5: its default is klipper/creator5/unit.cfg; from made-up
@@ -78,8 +78,8 @@ gcode:
 
 def test_ad5x(tmp):
     rc, out, err = run()
-    check("AD5X default: klipper/unit.cfg", rc == 0 and err == ""
-          and out == read(os.path.join(ROOT, "klipper", "unit.cfg")))
+    check("AD5X default: klipper/ad5x/unit.cfg", rc == 0 and err == ""
+          and out == read(os.path.join(ROOT, "klipper", "ad5x", "unit.cfg")))
     write(os.path.join(tmp, "a.json"),
           '{"leftExtruderOffset": {"zProbeOffset": -0.125, "CutXOffset": "1.5",'
           ' "CutYOffset": null, "xOffset": 3.14159265, "yOffset": true},'
@@ -90,7 +90,7 @@ def test_ad5x(tmp):
     rc, out2, err = run("a.json", "-o", "u.cfg", cwd=tmp)
     check("AD5X -o: the same text in the file", rc == 0 and out2 == ""
           and read(os.path.join(tmp, "u.cfg")) == AD5X_A)
-    default = read(os.path.join(ROOT, "klipper", "unit.cfg"))
+    default = read(os.path.join(ROOT, "klipper", "ad5x", "unit.cfg"))
     write(os.path.join(tmp, "d.json"), "nope\n")
     rc, out, err = run("d.json", cwd=tmp)
     check("AD5X unreadable file: defaults, as before",

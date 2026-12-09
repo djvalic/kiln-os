@@ -38,6 +38,15 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG = os.path.join(ROOT, "buildroot", "package", "ad5x-system")
 INITD = os.path.join(PKG, "init.d")
+# The AD5X's own start scripts: in its image only (board/ad5x/post-build.sh)
+AD5X_INITD = os.path.join(ROOT, "buildroot", "board", "ad5x", "init.d")
+
+
+def script(name):
+    """A start script's source: the AD5X's own, or a shared one"""
+    p = os.path.join(AD5X_INITD, name)
+    return p if os.path.exists(p) else os.path.join(INITD, name)
+
 LIB = os.path.join(PKG, "lib")
 RECOVERY_MK = os.path.join(ROOT, "buildroot", "package", "ad5x-recovery",
                            "ad5x-recovery.mk")
@@ -159,23 +168,21 @@ PRE_GATE_OK = re.compile(r"^(umask 022|"
 
 def test_static():
     for name in AD5X_ONLY:
-        lines = list(code_lines(read(os.path.join(INITD, name))))
-        i = next((n for n, s in enumerate(lines)
-                  if GATE_SOURCE.match(s + "\n")), None)
+        lines = list(code_lines(read(script(name))))
+        i = next((n for n, s in enumerate(lines) if GATE_SOURCE.match(s + "\n")), None)
         ok = (i is not None and i + 1 < len(lines)
               and lines[i + 1] == 'ad5x_only %s "$1" || exit 0' % name
               and all(PRE_GATE_OK.match(s) for s in lines[:i]))
         check("static: %s gates before anything else" % name, ok,
-              "lines before the gate: %r"
-              % (lines[:i] if i is not None else lines[:5]))
-    s07 = read(os.path.join(INITD, "S07ad5x-board"))
+              "lines before the gate: %r" % (lines[:i] if i is not None else lines[:5]))
+    s07 = read(script("S07ad5x-board"))
     check("static: S07ad5x-board gates the heartbeat and stock's tools",
           GATE_S07.search(s07) is not None and GATE_CALL.search(s07) is not None
           and s07.index("ad5x_only S07ad5x-board")
           < s07.index("ad5x-vendor dir tools"))
     # every script that uses the helper is named above
-    users = sorted(n for n in os.listdir(INITD)
-                   if "printer.sh" in read(os.path.join(INITD, n)))
+    users = sorted(n for d in (INITD, AD5X_INITD) for n in os.listdir(d)
+                   if "printer.sh" in read(os.path.join(d, n)))
     check("static: the scripts that use printer.sh are the listed ones",
           users == sorted(AD5X_ONLY + PARTLY + OWN_TEST), "users: %r" % users)
     # the recovery OS: none of them, nor printer.sh (its content ID)
@@ -185,10 +192,17 @@ def test_static():
     check("static: the recovery OS installs none of the gated scripts",
           shared and not set(shared) & set(AD5X_ONLY + PARTLY + OWN_TEST),
           "shared: %r" % shared)
-    check("static: the recovery OS doesn't install printer.sh",
-          "printer.sh" not in mk)
+    check("static: the recovery OS doesn't install printer.sh", "printer.sh" not in mk)
+    # the AD5X-only scripts aren't in other images at all: board/ad5x/init.d,
+    # which only the AD5X's post-build installs
+    check("static: the AD5X-only scripts are in board/ad5x/init.d, not shared",
+          all(os.path.exists(os.path.join(AD5X_INITD, n))
+              and not os.path.exists(os.path.join(INITD, n)) for n in AD5X_ONLY))
+    own = re.findall(r"board/ad5x/init\.d/(\S+)", mk)
+    check("static: the recovery OS takes only S06ad5x-modules from board/ad5x/init.d",
+          own == ["S06ad5x-modules"], own)
     for name in AD5X_ONLY + PARTLY:
-        left = "\n".join(code_lines(degate(read(os.path.join(INITD, name)))))
+        left = "\n".join(code_lines(degate(read(script(name)))))
         check("static: %s without its gate has no printer.sh left" % name,
               not re.search(r"printer\.sh|kiln_ad5x|ad5x_only|KILN_PRINTER",
                             left))
@@ -340,7 +354,7 @@ def test_runs(shell, tmp):
         os.makedirs(os.path.join(tmp, "old"), exist_ok=True)
         new = os.path.join(tmp, "new", name)
         old = os.path.join(tmp, "old", name)
-        shutil.copy(os.path.join(INITD, name), new)
+        shutil.copy(script(name), new)
         with open(old, "w") as f:
             f.write(degate(read(new)))
         for key in ("AD5X", "none", "no file"):

@@ -147,7 +147,7 @@ on its own.
 
 Nothing of this is in the AD5X image. `kiln-model` and `S05kiln-model` are installed only by
 `board/creator5/post-build.sh`, which only `creator5_defconfig` runs
-(`BR2_ROOTFS_POST_BUILD_SCRIPT`; `ad5x_defconfig` names `board/ad5x/post-build.sh` alone). Run on
+(`BR2_ROOTFS_POST_BUILD_SCRIPT`; `ad5x_defconfig` names `board/common/post-build.sh` and `board/ad5x/post-build.sh`). Run on
 an image whose `VERSION_CODENAME` isn't `Creator5` or `Creator5Pro` anyway (read by
 `lib/printer.sh`, as the AD5X's start-up scripts read it), `kiln-model detect` writes nothing.
 

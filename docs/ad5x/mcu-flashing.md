@@ -672,7 +672,7 @@ Evidence:
   chamber fan on the *mainboard*). Stock's Flashforge firmware must drive eboard PB7 itself. We
   inferred this and did not check it in the disassembly; the zMod and xblax configs settle the fix.
 
-**Fix:** add this to `klipper/ad5x.cfg`, next to `[extruder]`. It is the zMod block, and the
+**Fix:** add this to `klipper/ad5x/ad5x.cfg`, next to `[extruder]`. It is the zMod block, and the
 leading underscore hides the pin from the UIs:
 
 ```

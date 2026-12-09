@@ -14,7 +14,7 @@ define MAINSAIL_EXTRACT_CMDS
 endef
 
 # Prebuilt static files, trimmed as Fluidd's (fluidd.mk,
-# board/ad5x/web-trim.py): assets/ gzipped only, the rest plain with a
+# board/common/web-trim.py): assets/ gzipped only, the rest plain with a
 # .gz copy; about 3.1 MiB in the image (squashfs, LZO), less than the
 # plain files alone (3.3 MiB; with .gz copies beside them 5.8 MiB).
 # Served only after the owner picks Mainsail: then ad5x-webui copies this
@@ -24,7 +24,7 @@ define MAINSAIL_INSTALL_TARGET_CMDS
 	rm -rf $(TARGET_DIR)/usr/share/mainsail
 	mkdir -p $(TARGET_DIR)/usr/share
 	cp -r $(@D)/dist $(TARGET_DIR)/usr/share/mainsail
-	python3 -I $(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/web-trim.py \
+	python3 -I $(BR2_EXTERNAL_AD5X_PATH)/board/common/web-trim.py \
 		$(TARGET_DIR)/usr/share/mainsail
 	chmod -R u=rwX,go=rX $(TARGET_DIR)/usr/share/mainsail
 endef

@@ -44,6 +44,7 @@ not yet in the public copy on GitHub.
 
 - [../CONTRIBUTING.md](../CONTRIBUTING.md): building, tests, the rules for a change, how pull requests are taken.
 - [architecture.md](architecture.md): how the pieces fit, where each lives in the repo, how a change reaches a printer.
+- [printers.md](printers.md): how the tree keeps printers apart: the per-printer folders, the printer description and its capabilities, adding a printer, the plan.
 - [glossary.md](glossary.md): the words used in the code and docs.
 - [boot-order.md](boot-order.md): every start-up script of both systems, in order, with the files each reads and writes.
 - [data-layout.md](data-layout.md): `/data/ad5x` and `/run`: writer, reader and meaning of each file.
@@ -56,7 +57,7 @@ not yet in the public copy on GitHub.
 - `kernel-ingenic66/README.md`, `kernel-ingenic66/chainload/README.md`: Kiln's 6.6 kernel and the chainload module.
 - `kernel-mainline/README.md`: the opt-in mainline 7.3 kernel.
 - `klipper/mcu-dicts/README.md`: the board firmware versions an image carries.
-- `klipper/plugins/*/README.md`: the shipped plugins.
+- `klipper/ad5x/plugins/*/README.md`: the shipped plugins.
 - `translations/ru/README.md`: the Russian translation kit.
 
 ## Printers

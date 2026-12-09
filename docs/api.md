@@ -183,11 +183,14 @@ manager's `Kiln OS` entry (`version`) there.
 | `webui` | `GET`/`POST /machine/kiln_os/webui`, `KILN_WEBUI`: the web interface on port 80, Fluidd or Mainsail. Which ones this printer has is its `available` |
 | `kiln_host` | `GET`/`POST /machine/kiln_os/kiln_host`, `KILN_HOST_ON`, `KILN_HOST_OFF`: the switch for the Rust Klipper host (a test feature, `docs/kiln-host.md`) |
 
-A feature is listed when Moonraker's side of it is there. Which printer
-the image is for is os-release's `VERSION_CODENAME` (`AD5X`, `Creator5`;
-none counts as `AD5X`): `ifs`, `soak`, `setup_wizard`, `kernel_retry`,
-`boot_recovery`, `return_stock`, `ifs_firmware`, `updates`, `lane_data`
-and `memory_mode` are listed on the AD5X only. Elsewhere `POST
+A feature is listed when Moonraker's side of it is there and the printer
+has it. `ifs`, `soak`, `setup_wizard`, `kernel_retry`, `boot_recovery`,
+`return_stock`, `ifs_firmware`, `updates`, `lane_data` and `memory_mode`
+each need a capability of the image's printer description
+(`/usr/share/kiln/printer.conf`, [printers.md](printers.md)); today only the
+AD5X has them. An image without the description goes by os-release's
+`VERSION_CODENAME` (`AD5X`, `Creator5`; none counts as `AD5X`): those
+features on the AD5X only. Elsewhere `POST
 kernel_retry`, `boot_recovery`, `return_stock`, `channel`, `memory` and
 `ifs_firmware` answer 409 `not_available` (all but `memory` before
 checking their parameters), `GET memory` and `GET ifs_firmware` say
@@ -218,7 +221,7 @@ Klipper has started (`printer.objects.list`).
 
 The first eleven are Moonraker's `kiln_os` component
 (`moonraker/components/kiln_os.py`); the last two come from Klipper
-(`klipper/extras/ad5x_setup.py`, `ad5x_soak.py`) and Moonraker passes them
+(`klipper/ad5x/extras/ad5x_setup.py`, `ad5x_soak.py`) and Moonraker passes them
 on.
 
 ### GET /machine/kiln_os/info

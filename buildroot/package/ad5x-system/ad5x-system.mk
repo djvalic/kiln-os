@@ -118,6 +118,8 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/bin/ad5x-config-templates
 	$(AD5X_SYSTEM_INSTALL_VENDOR_SUPPORT)
 	$(AD5X_SYSTEM_INSTALL_ROOT_PASSWORD)
+	# The shared start scripts; a printer's own are in board/<printer>/init.d,
+	# installed by its post-build (docs/printers.md)
 	for f in $(@D)/init.d/S*; do \
 		$(INSTALL) -D -m 0755 $$f $(TARGET_DIR)/etc/init.d/$$(basename $$f) \
 			|| exit 1; \

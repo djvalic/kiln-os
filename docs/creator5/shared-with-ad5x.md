@@ -18,8 +18,8 @@ Three words are used throughout:
 |---|---|---|
 | Buildroot defconfig | Per printer (generated) | `buildroot/configs/ad5x_defconfig`; `creator5_defconfig` = AD5X's + `buildroot/board/creator5/defconfig.fragment` (`tools/make_defconfig.py`) |
 | Printer choice | Per printer | `BR2_KILN_PRINTER` (`buildroot/Config.in`) |
-| Root overlay, users | Shared (the AD5X's) | `buildroot/board/ad5x/rootfs-overlay`, `users.table` |
-| Post-build | Shared + Creator 5 extra | `board/ad5x/post-build.sh` on both, then `board/creator5/post-build.sh` |
+| Root overlay, users | Shared | `buildroot/board/common/rootfs-overlay`, `users.table` |
+| Post-build | Shared + per printer | `board/common/post-build.sh` on both, then `board/<printer>/post-build.sh` |
 | Post-image | Separate | `board/ad5x/post-image.sh`, `board/creator5/post-image.sh` |
 | External packages | Shared | `buildroot/package/*`; three `.mk` files switch on `BR2_KILN_PRINTER` |
 | Buildroot package patches | Per printer (folders) | `buildroot/patches/{shared,ad5x,creator5}/<pkg>` |
@@ -27,12 +27,12 @@ Three words are used throughout:
 | 6.6 kernel | Per printer | `kernel-ingenic66` `BOARD=creator5`: own `.dts`, `.config` on top of `ad5x.config` |
 | Mainline 7.3 kernel | AD5X only | `kernel-mainline/patches/{shared,ad5x}`; not built for the Creator 5 |
 | U-Boot, recovery OS, updates, install | AD5X only | `u-boot/patches`, `ad5x_recovery_defconfig`, `tools/make_swu.sh`, `tools/install/ad5x-install.sh` |
-| Start-up scripts | Mostly shared; some AD5X-only (gated); three Creator 5-only | `buildroot/package/ad5x-system/init.d`, `buildroot/board/creator5/*/S*` |
+| Start-up scripts | Shared, plus each printer's own | `buildroot/package/ad5x-system/init.d` (shared), `buildroot/board/ad5x/init.d` (AD5X image only), `buildroot/board/creator5/*/S*` |
 | Runtime identity | Shared helper, per-printer value | os-release `VERSION_CODENAME`, `lib/printer.sh` (both printers' scripts), `kiln_os.py` |
 | Stock calibration import | Shared tool, per-printer sources | `tools/ad5x_unit_cfg.py` (`ad5x-unit-cfg`, `--printer creator5`), run by `S05ad5x-data` |
 | Moonraker components and API | Shared, AD5X features hidden elsewhere | `moonraker/components/kiln_os.py`, `kiln_lanes.py` |
 | HelixScreen | Shared build, per-printer define, patches and settings | `helixscreen.mk`, `patches/*/helixscreen`, `board/creator5/helixscreen-settings.json` |
-| Klipper host (config, modules) | Shared install step, per-printer modules and config | `klipper.mk`; `klipper/*.cfg`, `klipper/extras/` vs `klipper/creator5/` |
+| Klipper host (config, modules) | Shared modules, per-printer modules and config | `klipper.mk`; `klipper/shared/`, `klipper/ad5x/`, `klipper/creator5/` |
 | MCU firmware (boards) | Per printer configs and patches, shared Klipper source and toolchain lookup | `klipper/mcu-configs/`, `tools/build_mcu.sh --printer`, `tools/arm_toolchain.sh` |
 | Tests | Some on both, most on one | `tools/test_*` |
 | Docs | Per printer folders + shared pages | `docs/ad5x/`, `docs/creator5/`, `docs/*.md` |
@@ -51,7 +51,7 @@ the two defconfigs shows only the fragment:
 | `BR2_KILN_PRINTER_*` | `AD5X=y` | `CREATOR5=y` |
 | `BR2_GLOBAL_PATCH_DIR` | `patches/shared patches/ad5x` | `patches/shared patches/creator5` |
 | `BR2_TARGET_GENERIC_HOSTNAME` | `ad5x` | `creator5` |
-| `BR2_ROOTFS_POST_BUILD_SCRIPT` | `board/ad5x/post-build.sh` | `board/ad5x/post-build.sh board/creator5/post-build.sh` |
+| `BR2_ROOTFS_POST_BUILD_SCRIPT` | `board/common/post-build.sh board/ad5x/post-build.sh` | `board/common/post-build.sh board/creator5/post-build.sh` |
 | `BR2_ROOTFS_POST_IMAGE_SCRIPT` | `board/ad5x/post-image.sh` | `board/creator5/post-image.sh` |
 | `BR2_TARGET_ROOTFS_EXT2_LABEL` | `AD5XROOT` | `CREATOR5ROOT` |
 | `BR2_PACKAGE_AD5X_KERNEL_MAINLINE` | on | off |
@@ -70,14 +70,15 @@ A choice in `buildroot/Config.in` (`ad5x` or `creator5`). Its users:
 | `buildroot/package/ad5x-kernel66/ad5x-kernel66.mk` | `BOARD=` for `kernel-ingenic66/build.sh` |
 | `buildroot/package/helixscreen/helixscreen.mk` | `-DHELIX_KILN_<PRINTER>`; printer and filament-unit pictures installed |
 | `buildroot/package/klipper/klipper.mk` | a post-install step that installs `klipper/<printer>/extras/*.py` (Creator 5 only; the AD5X gets no extra step) |
-| `buildroot/board/ad5x/post-build.sh` | os-release `VERSION_CODENAME` (`AD5X` or `Creator5`) |
+| `buildroot/board/common/post-build.sh` | reads the printer description (`board/<printer>/printer.conf`, [../printers.md](../printers.md)): os-release `VERSION_CODENAME` (`AD5X` or `Creator5`) |
 
 No other package reads it. `kiln-host`, `kiln-agent`, `kiln-metadata`, Moonraker, Fluidd,
 Mainsail and `ad5x-system` build the same for both.
 
 ### Board scripts
 
-- `board/ad5x/post-build.sh`: runs in both builds. Its only printer switch is the codename.
+- `board/common/post-build.sh`: runs first in both builds. It names no printer: the codename comes from the printer description.
+- `board/ad5x/post-build.sh`: AD5X only, after it: vendor files (`bundle-stock.sh`), HelixScreen's first settings, the recovery OS image.
 - `board/creator5/post-build.sh`: Creator 5 only, after the AD5X's. It installs the device
   profile (`device.toml`), HelixScreen's first settings over the AD5X's, `kiln-model`,
   `kiln-mainboard-reset`, `kiln-boards-wake` with their start scripts, the draft Klipper config
@@ -197,7 +198,9 @@ structure: a shared Flashforge X2600 `.dtsi` and a thin board file per printer.
 
 ## Start-up
 
-All 30 scripts in `buildroot/package/ad5x-system/init.d/` are in both images. Scripts that are
+The 20 scripts in `buildroot/package/ad5x-system/init.d/` are in both images. The AD5X's own ten are in
+`buildroot/board/ad5x/init.d/`, which only `board/ad5x/post-build.sh` installs: they are not in the
+Creator 5 image at all ([../printers.md](../printers.md)). Scripts that are
 the AD5X's alone source `lib/printer.sh` and end early with `ad5x_only NAME "$1" || exit 0`. On
 the AD5X the gate returns at once and prints nothing. `docs/creator5/start-scripts.md` has the
 script-by-script reasons.
@@ -206,7 +209,7 @@ script-by-script reasons.
 |---|---|
 | AD5X-only, gated (9) | `S00ad5x-kernel`, `S01ad5x-tryboot`, `S35ad5x-sound`, `S60ad5x-eboard`, `S68ad5x-update-agent`, `S99ad5x-booted`, `S99ad5x-install-recovery`, `S99ad5x-stock-copy`, `S99ad5x-update-recovery` |
 | Partly gated (1) | `S07ad5x-board`: PC11 heartbeat and stock tools AD5X-only; logo and backlight on both |
-| AD5X-only, not gated (1) | `S06ad5x-modules`: the recovery OS installs it unchanged; does nothing on Kiln's kernel |
+| AD5X-only, not gated (1) | `S06ad5x-modules`: the recovery OS installs it unchanged (from `board/ad5x/init.d`); does nothing on Kiln's kernel |
 | Per printer (1) | `S05ad5x-data` |
 | Shared (18) | `S02ad5x-logo`, `S04ad5x-memory`, `S05ad5x-watchdog`, `S06ad5x-early-hooks`, `S40ad5x-network`, `S41ad5x-eth`, `S42ad5x-wifi`, `S46ad5x-wifi-log`, `S51ad5x-clock`, `S61ad5x-web`, `S61klipper`, `S62moonraker`, `S63nginx`, `S64ad5x-camera`, `S65ad5x-screen`, `S66ad5x-fluidd-defaults`, `S69ad5x-plugin-boot`, `S70helixscreen` |
 | Creator 5-only (3) | `S05kiln-model`, `S59kiln-mainboard-reset`, `S60kiln-boards-wake` (from `buildroot/board/creator5/*/`, installed by `board/creator5/post-build.sh`) |
@@ -232,7 +235,7 @@ An unknown codename gets the shared steps only.
 
 | Piece | What it does | Status |
 |---|---|---|
-| os-release `VERSION_CODENAME` | Written by `board/ad5x/post-build.sh`: `AD5X` or `Creator5`. None counts as the AD5X | Shared mechanism |
+| os-release `VERSION_CODENAME` | Written by `board/common/post-build.sh` from the description's `KILN_CODENAME`: `AD5X` or `Creator5`. None counts as the AD5X | Shared mechanism |
 | `lib/printer.sh` | The one printer check for shell scripts on both printers: `KILN_PRINTER` (`ad5x`, `creator5` for `Creator5` and `Creator5Pro`, or the codename), `KILN_CODENAME`, `kiln_printer`, `kiln_ad5x`, `kiln_creator5`, `ad5x_only`. Reads the first `VERSION_CODENAME` line, as `kiln_os.read_codename`. Used by the AD5X-only start scripts, `S05ad5x-data`, `kiln-model`, `kiln-mainboard-reset` and `S59kiln-mainboard-reset` | Shared |
 | `kiln-model` + `S05kiln-model` | Creator 5 only. Takes the image's codename from `lib/printer.sh`; finds the Creator 5 or 5 Pro and its extras; writes `/run/kiln/model.json`; on a Pro binds `/run/kiln/os-release` (codename `Creator5Pro`, plus `KILN_IMAGE_CODENAME`) over `/usr/lib/os-release` | Separate (uses the shared helper) |
 | `moonraker/components/kiln_os.py` | `read_codename`, `is_ad5x` (codename empty or `AD5X`), `AD5X_ONLY_FEATURES` removed from `/machine/kiln_os/info` elsewhere and answered 409 there; `model` field from `model.json`, never on the AD5X | Shared |
@@ -266,19 +269,18 @@ does not run, so the agent's requests answer 503 there.
 | | AD5X | Creator 5 |
 |---|---|---|
 | Klipper source and host patches | `patches/shared/klipper` (10) | the same 10, then `patches/creator5/klipper` (1: `0011`) |
-| Config | `klipper/ad5x.cfg`, `ifs.cfg`, `setup.cfg`, `unit.cfg`, `macros/`, `plugins/`, `plugins.cfg` | `klipper/creator5/`: `creator5.cfg`, `creator5-pro.cfg`, `printer.cfg`, `unit.cfg`, `probe-stock.cfg`, `toolchanger.cfg` (drafts; `toolchanger.cfg` is not included by `printer.cfg`) |
-| Modules | `klipper/extras/` (14: `ad5x_*`, `ifs.py`, ...) | `klipper/creator5/extras/` (6): `creator5_boot_stage`, `creator5_mainboard_guard`, `creator5_mclib`, `creator5_toolchange`, `creator5_eddy`, `creator5_stock_probe` |
-| Modules installed | `klippy/extras` (`klipper.mk`, both images) | `klippy/extras` (`klipper.mk`'s per-printer step, Creator 5 image only) |
-| Config installed | `/usr/share/ad5x/config`, `/usr/share/ad5x/defaults` (`klipper.mk`) | `/usr/share/kiln/klipper/creator5`, `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`) |
+| Config | `klipper/ad5x/ad5x.cfg`, `ifs.cfg`, `setup.cfg`, `unit.cfg`, `macros/`, `plugins/`, `plugins.cfg` | `klipper/creator5/`: `creator5.cfg`, `creator5-pro.cfg`, `printer.cfg`, `unit.cfg`, `probe-stock.cfg`, `toolchanger.cfg` (drafts; `toolchanger.cfg` is not included by `printer.cfg`) |
+| Modules | `klipper/shared/extras/` (7, both images), `klipper/ad5x/extras/` (7: `ifs.py`, `ad5x_weight`, ...) | `klipper/creator5/extras/` (6): `creator5_boot_stage`, `creator5_mainboard_guard`, `creator5_mclib`, `creator5_toolchange`, `creator5_eddy`, `creator5_stock_probe` |
+| Modules installed | `klippy/extras` (`klipper.mk`: shared, then the printer's) | `klippy/extras` (`klipper.mk`'s per-printer step, Creator 5 image only) |
+| Config installed | `/usr/share/ad5x/config`, `/usr/share/ad5x/defaults` (`board/ad5x/post-build.sh`) | `/usr/share/kiln/klipper/creator5`, `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`) |
 
-The config and modules are **per printer**; the install step is shared. Details:
+The config and modules are **per printer**, with a shared set of modules. Details:
 
-- `klipper.mk` installs `klipper/extras/*.py` into `klippy/extras` on both images, so the AD5X's
-  14 modules are also in the Creator 5 image, next to the Creator 5's six. The AD5X's configs,
-  plugins, sounds and first-boot files are in the Creator 5 image too; `S05ad5x-data` doesn't
-  read them there.
-- The AD5X image gets no per-printer step; `tools/test_klipper_mk.py` checks that `klipper.mk`
-  expands to the same install text for it.
+- `klipper.mk` installs `klipper/shared/extras/*.py` on every image and
+  `klipper/<printer>/extras/*.py` on that printer's. The AD5X's seven modules, configs, plugins,
+  sounds and first-boot files are not in the Creator 5 image.
+- `tools/test_klipper_mk.py` checks the per-printer step; `tools/test_ad5x_identity.py` that the
+  AD5X image has the same files as before the split.
 - Kiln's Klipper stays off on the Creator 5: nothing writes `/data/ad5x/klipper.enable`.
 - `creator5_toolchange` is off (`enable: False`) and a dry run (`dry_run: True`) by default.
 

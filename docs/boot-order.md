@@ -3,10 +3,10 @@
 Every start-up script of the main OS and of the recovery OS, in the order
 they run, with what each one reads and writes. The scripts are plain
 BusyBox shell. Kiln's own scripts are in
-`buildroot/package/ad5x-system/init.d/` (main OS) and
+`buildroot/package/ad5x-system/init.d/` and `buildroot/board/ad5x/init.d/` (main OS) and
 `buildroot/package/ad5x-recovery/init.d/` (recovery OS). The rest come
 from Buildroot packages or from the board overlay
-(`buildroot/board/ad5x/rootfs-overlay/etc/init.d/`).
+(`buildroot/board/common/rootfs-overlay/etc/init.d/`).
 
 For the slots and the boot flag, see [boot-slots.md](boot-slots.md). For
 what the files under `/data/ad5x` mean, see [data-layout.md](data-layout.md).

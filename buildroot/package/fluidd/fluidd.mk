@@ -13,7 +13,7 @@ define FLUIDD_EXTRACT_CMDS
 	$(UNZIP) $(FLUIDD_DL_DIR)/$(FLUIDD_SOURCE) -d $(@D)/dist
 endef
 
-# Prebuilt static files, trimmed for the image (board/ad5x/web-trim.py):
+# Prebuilt static files, trimmed for the image (board/common/web-trim.py):
 # a .woff is dropped where its .woff2 is there; the text files in assets/
 # are there gzipped only (nginx: gzip_static always, gunzip on), the
 # others plain with a gzipped copy (gzip_static on): the printer's CPU
@@ -23,7 +23,7 @@ define FLUIDD_INSTALL_TARGET_CMDS
 	rm -rf $(TARGET_DIR)/usr/share/fluidd
 	mkdir -p $(TARGET_DIR)/usr/share
 	cp -r $(@D)/dist $(TARGET_DIR)/usr/share/fluidd
-	python3 -I $(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/web-trim.py \
+	python3 -I $(BR2_EXTERNAL_AD5X_PATH)/board/common/web-trim.py \
 		$(TARGET_DIR)/usr/share/fluidd
 	chmod -R u=rwX,go=rX $(TARGET_DIR)/usr/share/fluidd
 endef

@@ -40,7 +40,7 @@ checks and the MCU clock depend on them); only the writing changes. For
 Klipper's `scripts/graphstats.py` over a whole print, use `extended`: in
 `short` it has one point a minute.
 
-Code: `klipper/extras/ad5x_log.py`, `[ad5x_log]` in `ad5x.cfg`.
+Code: `klipper/shared/extras/ad5x_log.py`, `[ad5x_log]` in `ad5x.cfg`.
 
 ### Other klippy.log changes
 

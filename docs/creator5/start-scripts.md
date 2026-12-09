@@ -1,7 +1,9 @@
 # Kiln OS's start-up scripts on the Creator 5
 
 The Creator 5 image (`creator5_defconfig`) has the same start-up scripts as the AD5X
-(`buildroot/package/ad5x-system/init.d/`). Many of them were written for the AD5X alone: its
+(`buildroot/package/ad5x-system/init.d/`), and the AD5X image has ten more of its own
+(`buildroot/board/ad5x/init.d/`, installed by `board/ad5x/post-build.sh` only: not in the
+Creator 5 image). Those were written for the AD5X alone: its
 boot slots and boot flag, the chainload from Flashforge's 5.10 kernel, the recovery OS
 installers, the update agent, its boards and pins. This page says, script by script, which ones
 run on the Creator 5, which do nothing there, and what each still needs for an installed
@@ -13,7 +15,7 @@ Creator 5.
 `VERSION_CODENAME` once, when a script sources it: `AD5X` or none gives `KILN_PRINTER=ad5x`,
 `Creator5` (and the `Creator5Pro` that `S05kiln-model` binds on a 5 Pro) gives `creator5` (as
 Moonraker's `kiln_os`, `read_codename` and `is_ad5x`). The build writes the codename
-(`board/ad5x/post-build.sh`, from `BR2_KILN_PRINTER`). The helper uses shell builtins only.
+(`board/common/post-build.sh`, from the printer description, docs/printers.md). The helper uses shell builtins only.
 `KILN_CODENAME` keeps the codename itself and `kiln_creator5` is true on the Creator 5 and the
 5 Pro: the Creator 5's own scripts (`kiln-model`, `kiln-mainboard-reset`,
 `S59kiln-mainboard-reset`) read the printer through the same helper as the AD5X's, not with a
@@ -77,8 +79,8 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S99ad5x-stock-copy` | **AD5X-only** | **Writes a copy of the stock files to `usershare`** | Return to stock for the Creator 5 |
 | `S99ad5x-update-recovery` | **AD5X-only** | **Writes slot A** (recovery OS) and `kernel2` | A Creator 5 recovery OS |
 
-Counts: 30 scripts. 9 AD5X-only and gated, 1 gated in part (`S07ad5x-board`), 1 AD5X-only but not
-gated (`S06ad5x-modules`, for the recovery image), 1 per printer (`S05ad5x-data`), 18 shared.
+Counts: 30 scripts. 9 AD5X-only and gated (in `board/ad5x/init.d`, not in the Creator 5 image), 1 gated in part (`S07ad5x-board`), 1 AD5X-only but not
+gated (`S06ad5x-modules`, for the recovery image; in `board/ad5x/init.d` too), 1 per printer (`S05ad5x-data`), 18 shared.
 
 The dangerous ones on a Creator 5, all gated: the eMMC writers `S01ad5x-tryboot`,
 `S99ad5x-booted` (boot flag, U-Boot state), `S99ad5x-install-recovery`,

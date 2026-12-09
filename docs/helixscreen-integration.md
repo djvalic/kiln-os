@@ -130,7 +130,7 @@ dialects, not one (`H include/ams_backend_ad5x_ifs.h:44-60`,
    `IFS_LOAD SLOT=` / `IFS_UNLOAD` / `IFS_EJECT` / `IFS_SET_MATERIAL` /
    `IFS_MAP_TOOL` / `T0`-`T3`.
 
-Our `klipper/extras/ifs.py` also registers an object named `ifs`. HelixScreen
+Our `klipper/ad5x/extras/ifs.py` also registers an object named `ifs`. HelixScreen
 therefore already treats our printer as an AD5X IFS, but our `ifs` status
 carries none of the fields that switch it into the module dialect, so it
 falls back to the zMod dialect, none of whose commands exist on our side.
@@ -150,7 +150,7 @@ appear in `objects/list`. The start-up `objects.query`
 | Object | Dialect | Fields read | Meaning (source) |
 |---|---|---|---|
 | `ifs` | module | `loaded_channels` (int[], 1-based), `active_channel` (int), `activity` (`polling`/`ready`/`clamped`/`loading`/`unclamping`/`unloading`/`driver_error`), `error` (str), `tool_map` (`{"0":1,..}` string tool keys, 1-based lane values) | `H ams_backend_ad5x_ifs.cpp:5044-5170`, `:1022-1060`. Producer: `FX .py/klipper/plugins/ifs.py:555-594` (also `connected`, `channel_count`, `version`, `probed`, `state`, `activity_channel`, `moving_channels`, `pending_insert_channels`, `params`) |
-| `ifs` (Kiln OS, our patches 0037-0039) | module | `operation`, `phase`, `target_channel`, `activity_channel` (action, steps, detail line, pulsing and header slot of an operation the driver runs); `auto_refill`, `refill_match`, `refill_backups` (Endless Spool, runout pop-up wait); `map_mode`, `version`, `tune` (device operations) | Producer: `klipper/extras/ifs.py` `get_status()`. Each is optional: without it the screen behaves as upstream |
+| `ifs` (Kiln OS, our patches 0037-0039) | module | `operation`, `phase`, `target_channel`, `activity_channel` (action, steps, detail line, pulsing and header slot of an operation the driver runs); `auto_refill`, `refill_match`, `refill_backups` (Endless Spool, runout pop-up wait); `map_mode`, `version`, `tune` (device operations) | Producer: `klipper/ad5x/extras/ifs.py` `get_status()`. Each is optional: without it the screen behaves as upstream |
 | `ifs_materials` | module | `slots` = `{"1": {"type": "PLA", "color": "#RRGGBB" or "#RGB", "temp": 220}, ...}` | `H :5001-5040`. Producer: `FX ifs_materials.py:206-234` (also `available`, `enabled`, `loaded`, `purge_first_mm`, `temperatures`) |
 | `save_variables` | module | `ifs_loaded` (int, 1-based, 0 = none): lane in the nozzle, written at the end of a successful `IFS_LOAD`/`IFS_UNLOAD` | `H :938-960`; `FX macros/ifs.cfg:609,791` |
 | `filament_switch_sensor toolhead` | module | `filament_detected` | Head-presence authority (`H :334-336`); `FX` registers it as `[ifs_toolhead_sensor toolhead]` |
@@ -272,7 +272,7 @@ exclude hostname `ad5x` and macros `_IFS_` / `SET_EXTRUDER_SLOT`.
 -> model "FlashForge Adventurer 5X", preset `ad5x`. Object `ifs` -> IFS type (HelixScreen's code name for it is AMS)
 AD5X IFS. Our `_IFS_STATE` macro also matches `_IFS_` (+95). The module dialect does not latch (our `ifs` has
 `connected, version, busy, channel, state, selected, inserted, silk, stall,
-colors`, `klipper/extras/ifs.py:389-403`), so the backend runs the zMod
+colors`, `klipper/ad5x/extras/ifs.py:389-403`), so the backend runs the zMod
 dialect.
 
 What follows on our stack today:
@@ -283,7 +283,7 @@ What follows on our stack today:
 | Lane presence, active lane | Unknown (no `Ports`/`Chan`/`loaded_channels`) |
 | Load, unload, select, tool change, eject, recover, cancel | "Unknown command" (`INSERT_PRUTOK_IFS`, `_IFS_REMOVE_CURRENT_PRUTOK`, `SET_EXTRUDER_SLOT`, `A_CHANGE_FILAMENT`, `IFS_F24/F11/F39`, `IFS_UNLOCK`) |
 | Edit slot | Fails: read-modify-write of a missing `Adventurer5M.json` |
-| Refresh | Every trigger (IFS screen open, sensor edges) sends `IFS_STATUS` (ours: serial F13 through `_run`, which calls `toolhead.wait_moves()`, `klipper/extras/ifs.py:591-596`) and `GET_ZCOLOR SILENT=1` (unknown command, `!!` in console; the error does not demote the query, `H :4817-4823`) |
+| Refresh | Every trigger (IFS screen open, sensor edges) sends `IFS_STATUS` (ours: serial F13 through `_run`, which calls `toolhead.wait_moves()`, `klipper/ad5x/extras/ifs.py:591-596`) and `GET_ZCOLOR SILENT=1` (unknown command, `!!` in console; the error does not demote the query, `H :4817-4823`) |
 | Head sensor | Invisible: ours is `adc_filament_sensor head`; HelixScreen only picks up `filament_switch_sensor *` / `filament_motion_sensor *` (`H printer_discovery_parse.cpp:497-498`) |
 | Preset defaults | Fans `fan_generic fanM106` / `chamber_fan`, sensor `head_switch_sensor`, macros `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `CLEAR_NOZZLE`, `AUTO_FULL_BED_LEVEL` (`H assets/config/presets/ad5x.json`): `fan_generic fanM106` as stock; the four macros in the printer's `macros/quick_actions.cfg` (zMod names, `docs/config-layout.md`) |
 
@@ -341,7 +341,7 @@ and tests (`H tests/unit/test_ams_ad5x_ifs_module.cpp`). Changes, all in
      `IFS_SET_COLOR`).
    - `IFS_MAP_TOOL TOOL= SLOT=` / `RESET=1`, `T0`-`T3` routed through the map;
      `_PRINT_START_TOOL` must route through it too (today it loads
-     `TOOL+1` directly, `klipper/ad5x.cfg:458-472`).
+     `TOOL+1` directly, `klipper/ad5x/ad5x.cfg:458-472`).
    - `IFS_STOP`, `IFS_RESET_DRIVER` -> our F15 reset.
    - **Name clash:** our `IFS_LOAD CHANNEL=` (raw feed) and `IFS_UNLOAD
      CHANNEL=` (raw retract) are primitives; `FX` uses those names for the
@@ -430,7 +430,7 @@ Separately the printer DB gives the AD5X entry
 - Print tune "save": does nothing, firmware assumed to persist
   (`H z_offset_utils.cpp:159-163`).
 
-**On our config:** the `SET_GCODE_OFFSET` wrapper in `klipper/ad5x.cfg`
+**On our config:** the `SET_GCODE_OFFSET` wrapper in `klipper/ad5x/ad5x.cfg`
 saves every Z change (`Z=` or `Z_ADJUST=`: the Z calibration panel,
 baby-steps from any UI or the console) as `save_variables.zoffset =
 {'z': ..}`, so HelixScreen picks the Helper-Script provider and reads the
@@ -457,7 +457,7 @@ nozzle into the bed at the next print (PR #107 by jolting). So:
 
 - Patch 0113: where the printer defines `_ZOFFSET_CAL_PREPARE`, the panel
   sends it between the move over the bed centre (Z5) and `G1 Z0.1`.
-- `_ZOFFSET_CAL_PREPARE` (`klipper/ad5x.cfg`) clears the live offset
+- `_ZOFFSET_CAL_PREPARE` (`klipper/ad5x/ad5x.cfg`) clears the live offset
   (`_SET_GCODE_OFFSET Z=0`, not saved), sets `_CHECK_Z_APPLY`'s `drift` to
   0 (so the accept is saved as it is) and loads the saved `default` mesh,
   as a print has them before `_APPLY_Z_OFFSET`. Z0.1 is then 0.1 mm above
@@ -506,7 +506,7 @@ fans: part `fan_generic fanM106`, aux `fan_generic chamber_fan`, board
 preset seeded `fans/aux` with the missing chamber fan (config.cpp seeds
 empty role keys), the missing fan cleared it again, and a one-step "Printer
 Setup: Fans" wizard opened (the part fan is `fan_generic fanM106` now,
-as stock, `klipper/ad5x.cfg`). The wizard has no field for aux. Fixed
+as stock, `klipper/ad5x/ad5x.cfg`). The wizard has no field for aux. Fixed
 by patch 0018: the preset's aux is empty, and HelixScreen 1.2 never seeds
 a stored empty role again (upstream #2040). (The old hand fix, setting
 `printers.<id>.fans.aux` to `fan_generic pcb_fan` in `settings.json`, is
@@ -528,7 +528,7 @@ missing after the plugin is switched off. The fan row's aux slot
 isn't the part or hotend fan: the board fan, `fan_generic pcb_fan`) shows
 `chamber_fan` while it is the aux role and present. The screen's fan
 controls send `SET_FAN_SPEED FAN=chamber_fan` themselves; the `M106 P2`
-routing in `klipper/ad5x.cfg` is for sliced G-code.
+routing in `klipper/ad5x/ad5x.cfg` is for sliced G-code.
 
 ## Setup wizard (HelixScreen patches, 2026-10-16)
 
@@ -799,7 +799,7 @@ touched.
 - **Updated printers keep it on**: a `settings.json` without the key
   reads 1, so a printer that had HelixScreen before sees every row.
 - **New installs start with it off**: the seed
-  `buildroot/board/ad5x/rootfs-overlay/usr/share/ad5x/helixscreen-settings.json`
+  `buildroot/board/ad5x/helixscreen-settings.json`
   (copied by `S70helixscreen` only when there is no `settings.json`) has
   `"advanced_settings": false`.
 - **Factory reset turns it off**: `Config::reset_to_defaults()` builds the
@@ -1042,7 +1042,7 @@ page body, which only ends a name edit.
 With Display > "light off when the screen sleeps" on, the screen sends
 `IFS_LED SLEEP=1` to Klipper when it goes to sleep and `IFS_LED SLEEP=0`
 when it wakes (only a change, and only when the printer has the `ifs`
-object). Klipper's IFS module (`klipper/extras/ifs.py`) then switches the
+object). Klipper's IFS module (`klipper/ad5x/extras/ifs.py`) then switches the
 IFS status light off while the printer is idle; during a print or IFS work
 it stays on, and red always shows. No setting of its own.
 
@@ -1119,7 +1119,7 @@ feature at run time, and the AD5X sees what it saw before:
 | Boot into recovery (0055) | `machine.kiln_os.info` lists `boot_recovery` (0120) | listed | not listed: hidden, and `POST /machine/kiln_os/boot_recovery` answers 409 `not_available` |
 | Return to Flashforge firmware (0072) | the info lists `return_stock` (0120: its own subject, `kiln_return_stock_available`) | listed | not listed: hidden, 409 `not_available` |
 | Extended memory (0074) | `GET /machine/kiln_os/memory`'s `available` | as before (512 MiB) | false whatever the RAM: no row, no notice, no announcement |
-| Nozzle-hit guard (0098, 0099) | Klipper has `ad5x_weight` (the AD5X's weighing board, `klipper/ad5x.cfg`), which the nozzle-guard plugin needs | as before | no such object: no rows |
+| Nozzle-hit guard (0098, 0099) | Klipper has `ad5x_weight` (the AD5X's weighing board, `klipper/ad5x/ad5x.cfg`), which the nozzle-guard plugin needs | as before | no such object: no rows |
 | Hold to recalibrate touch (0089-0091) | always | as before | as on the AD5X (below) |
 
 kiln_os tells the printer by os-release's `VERSION_CODENAME` (`AD5X`,

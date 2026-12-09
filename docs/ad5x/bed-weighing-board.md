@@ -151,11 +151,11 @@ the stock steps 2 to 5 above, whatever the mode.
 
 ## Open stack
 
-- `klipper/extras/ad5x_weight.py`: `[ad5x_weight]` on `/dev/ttyS7`, with
+- `klipper/ad5x/extras/ad5x_weight.py`: `[ad5x_weight]` on `/dev/ttyS7`, with
   `WEIGHT_TARE` (stock's tare check: 10 tries, |reading| < 31, same error
   text), `WEIGHT_READ` and `WEIGHT_SEND CMD=...`. Tests:
   `tools/test_ad5x_weight.py`.
-- `klipper/ad5x.cfg`: `BED_MESH_CALIBRATE` tares first, then probes the
+- `klipper/ad5x/ad5x.cfg`: `BED_MESH_CALIBRATE` tares first, then probes the
   bed centre and saves it (`ad5x_center_z`). `_CHECK_Z` (the factory
   start) does steps 2 to 5; Kiln's `macros/print_start.cfg` skips the
   front-edge probe and scrub and tares and probes the centre only (or

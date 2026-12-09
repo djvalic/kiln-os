@@ -15,7 +15,7 @@ stable branch (v1.1.x) gets no style changes, only what a fix needs.
 ```
 python3 tools/lint_baseline.py            # fails on new findings only
 python3 tools/lint_baseline.py --report   # counts per rule and folder
-ruff check klipper/extras/ad5x_log.py     # one file, all its findings
+ruff check klipper/shared/extras/ad5x_log.py     # one file, all its findings
 shellcheck buildroot/package/ad5x-system/init.d/S61klipper
 ```
 
@@ -28,8 +28,8 @@ PATH). Config: `ruff.toml`, `.shellcheckrc`, `.editorconfig`.
 |---|---|---|---|
 | UTF-8, LF line ends, a newline at the end, no trailing whitespace | any | 2 JSON files have no final newline, 1 script has trailing spaces | [tool] WS001, WS002, `.editorconfig` |
 | Patch files and `recovery-ui/i18n/*.txt` are exempt: their whitespace is data | `recovery-ui/i18n/de.txt:2` (`back<TAB>`) | | `.editorconfig` |
-| Plain English in comments, messages and docs: short sentences, no jargon a user can't look up in docs/glossary.md | `klipper/extras/pcb_fan_watch.py:1-8` | consistent | [review] |
-| `kiln_`/`ad5x_` names (modules, plugins, components, macros) belong to Kiln OS and its official plugins | `klipper/extras/ad5x_*.py`, `moonraker/components/kiln_*.py` | consistent; `tools/check_plugin.py` refuses them for others | [tool] plugin checks, [review] |
+| Plain English in comments, messages and docs: short sentences, no jargon a user can't look up in docs/glossary.md | `klipper/shared/extras/pcb_fan_watch.py:1-8` | consistent | [review] |
+| `kiln_`/`ad5x_` names (modules, plugins, components, macros) belong to Kiln OS and its official plugins | `klipper/*/extras/ad5x_*.py`, `moonraker/components/kiln_*.py` | consistent; `tools/check_plugin.py` refuses them for others | [tool] plugin checks, [review] |
 | A user-visible change has a CHANGELOG.md entry; a public macro, command or status field is in docs/plugin-api.md; the change has a `tools/test_*` next to it | `tools/test_plugin_api_doc.py` | | [tool] for the API doc, [review] for the rest |
 | No home IP addresses in anything public (`<printer-ip>`, `192.0.2.x`) | | | [tool] `tools/export_public.sh` (kiln-os only) |
 
@@ -39,17 +39,17 @@ All tracked `.py` files are Kiln's own. Upstream Python (Klipper, Moonraker)
 lives as patch files, and its style is never changed (see Patch files).
 
 Target: Python 3.13, the builder's Debian trixie Python, which runs the tools
-and imports `klipper/extras` in the tests. The printer has CPython 3.14
+and imports `klipper/*/extras` in the tests. The printer has CPython 3.14
 (Buildroot 2026.02.3). `tools/qemu/lan_print.py` runs on the stock
 firmware's Python 3.8 and is checked as 3.8.
 
-### Klipper side: `klipper/extras/*.py`, `klipper/plugins/*/extras/*.py`
+### Klipper side: `klipper/*/extras/*.py`, `klipper/ad5x/plugins/*/extras/*.py`
 
 These follow Klipper's own layout, because Klipper's CONTRIBUTING asks for
 code that matches the existing code. `ruff format` is never run on them.
 
 Plugin modules that kiln-host runs natively (kiln-config's `NATIVE_SHA256`:
-today `klipper/plugins/nozzle-guard/extras/ad5x_nozzle_guard.py`) are
+today `klipper/ad5x/plugins/nozzle-guard/extras/ad5x_nozzle_guard.py`) are
 pinned byte for byte: any change, a comment too, makes kiln-host fall back
 to Python klippy until a kiln-host pin with a new port. Leave them alone in
 a style change; `tools/test_kiln_host_native.py` (builder step
@@ -57,13 +57,13 @@ a style change; `tools/test_kiln_host_native.py` (builder step
 
 | Rule | Example | Today | Check |
 |---|---|---|---|
-| Header: what the module does, its commands, then `# This file may be distributed under the terms of the GNU GPLv3 license.` | `klipper/extras/ad5x_log.py:1-19` | 15/15 | [review] |
+| Header: what the module does, its commands, then `# This file may be distributed under the terms of the GNU GPLv3 license.` | `klipper/shared/extras/ad5x_log.py:1-19` | 15/15 | [review] |
 | At most 80 columns (Klipper's `scripts/check_whitespace.py`) | | 26 lines over, 22 of them in `ifs.py` | [tool] E501 |
-| No blank line between methods, one class per object, `load_config(config)` at the end | `klipper/extras/pcb_fan_watch.py:30,71` | 87 % of methods (418/481) | [review] |
-| `%` formatting in log and error text, not f-strings | `klipper/extras/ifs.py:697` | consistent | [review] (UP031 deliberately off) |
-| Log lines start with the module name: `logging.info("ifs: ...")` | `klipper/extras/ifs.py:697` | 115/118 | [review] |
-| Bad config raises `config.error(...)`; G-code errors raise `gcmd.error(...)` | `klipper/extras/ad5x_weight.py:31` | consistent | [review] |
-| `except Exception:` only with `logging.exception(...)` or a comment saying why it is safe; never a silent `pass` | `klipper/extras/ad5x_resume.py:193` | 2 silent ones: `ad5x_log.py:195` says why, `ad5x_nozzle_guard.py:167` doesn't (kiln-host pins that file: comment it with its next port) | [tool] S110, S112 |
+| No blank line between methods, one class per object, `load_config(config)` at the end | `klipper/shared/extras/pcb_fan_watch.py:30,71` | 87 % of methods (418/481) | [review] |
+| `%` formatting in log and error text, not f-strings | `klipper/ad5x/extras/ifs.py:697` | consistent | [review] (UP031 deliberately off) |
+| Log lines start with the module name: `logging.info("ifs: ...")` | `klipper/ad5x/extras/ifs.py:697` | 115/118 | [review] |
+| Bad config raises `config.error(...)`; G-code errors raise `gcmd.error(...)` | `klipper/ad5x/extras/ad5x_weight.py:31` | consistent | [review] |
+| `except Exception:` only with `logging.exception(...)` or a comment saying why it is safe; never a silent `pass` | `klipper/shared/extras/ad5x_resume.py:193` | 2 silent ones: `ad5x_log.py:195` says why, `ad5x_nozzle_guard.py:167` doesn't (kiln-host pins that file: comment it with its next port) | [tool] S110, S112 |
 | `import logging, os` on one line is fine here (Klipper's habit) | | | E401 off for `klipper/` |
 | Keyword arguments for `re.split`/`re.sub` counts and flags (positional ones are deprecated since 3.13) | | 3 positional, all in `ad5x_plugins.py`, `ad5x_setup.py` | [tool] B034 |
 | Quotes: either. The code mixes them (about 57 % double); keep each file's habit | | | none (formatter `preserve`) |
@@ -95,22 +95,22 @@ explained in `ruff.toml`.
 **Not checked yet:** types. ruff is not a type checker. A later step can run
 `ty` (pre-1.0, so as warnings) on `tools/` and `moonraker/`, where hints exist.
 
-## Jinja G-code macros: `klipper/*.cfg`, `klipper/macros/*.cfg`, plugin `plugin.cfg`
+## Jinja G-code macros: `klipper/*/*.cfg`, `klipper/ad5x/macros/*.cfg`, plugin `plugin.cfg`
 
 No standard linter exists for these. `tools/lint_baseline.py` checks two
 things itself. Everything else is checked in review.
 
 | Rule | Example | Today | Check |
 |---|---|---|---|
-| 2 spaces of indent inside `gcode:`, 2 more per Jinja block | `klipper/macros/system.cfg` | consistent (one file has a 7-space line) | `.editorconfig`, [review] |
-| Every public macro (no leading `_`) has `description:` | `klipper/macros/system.cfg:15` | 59/70 (missing: `BED_MESH_CALIBRATE`, `M190`, `SET_GCODE_OFFSET` overrides, `T0`-`T3` in ifs.cfg and bambufy-compat) | [tool] JM001 |
+| 2 spaces of indent inside `gcode:`, 2 more per Jinja block | `klipper/ad5x/macros/system.cfg` | consistent (one file has a 7-space line) | `.editorconfig`, [review] |
+| Every public macro (no leading `_`) has `description:` | `klipper/ad5x/macros/system.cfg:15` | 59/70 (missing: `BED_MESH_CALIBRATE`, `M190`, `SET_GCODE_OFFSET` overrides, `T0`-`T3` in ifs.cfg and bambufy-compat) | [tool] JM001 |
 | The template compiles (Jinja2 with Klipper's `{% %}` / `{ }` delimiters) | | all compile | [tool] JM002 |
-| Parameters read into `{% set %}` at the top, with `\|default(...)` and a type filter (`\|float`, `\|int`, `\|string`) | `klipper/macros/print_start.cfg:113-141` | 98/110 macros read each parameter once (the rest test `is defined` first) | [review] |
-| Values computed later may be `{% set %}` where needed (not every `set` can be at the top) | `klipper/ad5x.cfg:684` | | [review] |
+| Parameters read into `{% set %}` at the top, with `\|default(...)` and a type filter (`\|float`, `\|int`, `\|string`) | `klipper/ad5x/macros/print_start.cfg:113-141` | 98/110 macros read each parameter once (the rest test `is defined` first) | [review] |
+| Values computed later may be `{% set %}` where needed (not every `set` can be at the top) | `klipper/ad5x/ad5x.cfg:684` | | [review] |
 | `{% ... %}` with no whitespace control (`{%-`) | | 341/341 | [review] |
-| Messages: `RESPOND MSG="NAME: what happened"`, errors `{action_raise_error("NAME: what to do")}`, in plain English | `klipper/macros/system.cfg:122`, `klipper/macros/quick_actions.cfg:28` | 86/124 start with the macro name; the rest are sentences for the console (`Z before print: ...`) | [review] |
+| Messages: `RESPOND MSG="NAME: what happened"`, errors `{action_raise_error("NAME: what to do")}`, in plain English | `klipper/ad5x/macros/system.cfg:122`, `klipper/ad5x/macros/quick_actions.cfg:28` | 86/124 start with the macro name; the rest are sentences for the console (`Z before print: ...`) | [review] |
 | Public names are API: a macro, its parameters, `printer['gcode_macro X']` variables in docs/plugin-api.md never change without a deprecation path | docs/plugin-api.md "Print start helpers" | | [tool] `tools/test_plugin_api_doc.py` |
-| Internal macros: `_KILN_<AREA>_<NAME>` for new ones (see "Code that disagrees" 1) | `klipper/ad5x.cfg:584` `_KILN_START_DONE` | 2 of 40 internal macros | [review] |
+| Internal macros: `_KILN_<AREA>_<NAME>` for new ones (see "Code that disagrees" 1) | `klipper/ad5x/ad5x.cfg:584` `_KILN_START_DONE` | 2 of 40 internal macros | [review] |
 
 ## Shell
 
@@ -166,7 +166,7 @@ in `ad5x` (`buildroot/patches/README.md`).
 | The upstream code inside a patch follows the upstream's style, never ours | | | [review] |
 | Never reformatted, never touched by an editor's whitespace cleanup | | | `.editorconfig` |
 
-## JSON: `klipper/plugin-catalog.json`, `plugin.json`, overlay settings
+## JSON: `klipper/shared/plugin-catalog.json`, `plugin.json`, overlay settings
 
 2-space indent, keys in a meaningful order (not sorted), short lists on one
 line, a final newline (8/10 files). The catalog's content is checked by
@@ -195,7 +195,7 @@ change rewrites anyway.
    API since plugin API 1.13. Proposal: keep every existing name; new
    internal macros use `_KILN_<AREA>_<NAME>`, so a user's or plugin's
    `_PRINT_START_X` can't collide.
-2. **Python quotes.** Mixed in `klipper/extras` (57 % double). Proposal:
+2. **Python quotes.** Mixed in `klipper/*/extras` (57 % double). Proposal:
    no rule for existing files (`quote-style = "preserve"`), double quotes in
    new files.
 3. **Blank lines between methods in tools/.** 876 with, 844 without.

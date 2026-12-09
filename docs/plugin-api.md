@@ -14,7 +14,7 @@ Current: **1.17**.
   `LIST_PLUGINS`).
 - On the system: `AD5X_PLUGIN_API="1.17"` in `/usr/lib/os-release`
   (`/etc/os-release`), for scripts.
-- In the code: `PLUGIN_API_VERSION` in `klipper/extras/ad5x_plugins.py`
+- In the code: `PLUGIN_API_VERSION` in `klipper/shared/extras/ad5x_plugins.py`
   (the build copies it to os-release). `tools/test_plugin_api_doc.py`
   checks that every command and status field of Kiln's Klipper modules
   is listed on this page or marked internal there.
@@ -315,7 +315,7 @@ name as an error:
 | Config sections in `plugin.cfg` | `[kiln_...]`, `[ad5x_...]`, also with a name after it (`[ad5x_log]`, `[kiln_x two]`) | 1.6 |
 | Macros in `plugin.cfg` | `[gcode_macro KILN_...]`, `[gcode_macro AD5X_...]`, any case, also with leading `_` (`_AD5X_UNIT`) | 1.6 |
 
-Kiln's own plugins may use them: the shipped ones (`klipper/plugins/`)
+Kiln's own plugins may use them: the shipped ones (`klipper/ad5x/plugins/`)
 and the catalog's plugins from Kiln's own repositories (a catalog `url`
 starting with `https://github.com/djvalic/kiln-`, such as `kiln-notify`
 with its `kiln_notify` component). A catalog plugin is known by its name,
@@ -549,7 +549,7 @@ check that a variable is there before using it.
 | `z_lift` | 5 | mm the bed is lifted off the bottom Z switch before homing when it rests on it | 1.13 |
 | `box_z` | 5 | Z at the purge box | 1.13 |
 
-### IFS (`klipper/extras/ifs.py`)
+### IFS (`klipper/ad5x/extras/ifs.py`)
 
 | Command | Parameters | What | Since |
 |---|---|---|---|
@@ -603,7 +603,7 @@ to cut, and `exclude_object` lists objects with outlines, none of them
 current, the print position at least 5 mm outside each outline's
 bounding box; else at the box.
 
-### Power-loss recovery (`klipper/extras/ad5x_resume.py`)
+### Power-loss recovery (`klipper/shared/extras/ad5x_resume.py`)
 
 | Command | Parameters | What | Since |
 |---|---|---|---|

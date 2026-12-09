@@ -220,9 +220,19 @@ FEATURES = ("ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
 # An os-release without the name (none was made for another printer)
 # counts as the AD5X.
 AD5X_CODENAME = "AD5X"
-AD5X_ONLY_FEATURES = ("ifs", "soak", "setup_wizard", "kernel_retry",
-                      "boot_recovery", "return_stock", "ifs_firmware",
-                      "updates", "lane_data", "memory_mode")
+# Which of them a printer has is its printer description's (docs/
+# printers.md): the image's merged copy, written by the build
+# (board/common/post-build.sh), with a capability per feature. A feature
+# not named here is every printer's. An image without the description
+# (none before it) keeps the rule above: the AD5X has them all.
+PRINTER_DESC = pathlib.Path("/usr/share/kiln/printer.conf")
+FEATURE_CAPABILITIES = {
+    "ifs": "IFS", "soak": "LOAD_CELL_PROBE", "setup_wizard": "SETUP_WIZARD",
+    "kernel_retry": "BOOT_SLOTS", "boot_recovery": "RECOVERY_OS",
+    "return_stock": "RETURN_STOCK", "ifs_firmware": "IFS_FIRMWARE",
+    "updates": "UPDATES", "lane_data": "IFS", "memory_mode": "MEMORY_MODE"}
+# The features the AD5X alone has today (all of the above)
+AD5X_ONLY_FEATURES = tuple(FEATURE_CAPABILITIES)
 # The update channel (docs/updates.md, "Test channel"): in Moonraker's
 # database, so it survives Kiln OS updates; only POST /machine/kiln_os/channel
 # writes it (a protected namespace)
@@ -381,10 +391,37 @@ def agent_error(status: str) -> KilnError:
     return KilnError("agent_failed", f"The update agent failed: {text}", 500)
 
 
+def read_description() -> Optional[Dict[str, str]]:
+    """The image's printer description (KEY='value' lines), None when
+    there is none or it can't be read"""
+    try:
+        text = PRINTER_DESC.read_text()
+    except (OSError, ValueError):
+        return None
+    desc = {}
+    for line in text.splitlines():
+        key, sep, val = line.partition("=")
+        if sep and key.startswith("KILN_"):
+            desc[key] = val.strip().strip('"\'')
+    return desc
+
+
+def has_feature(feature: str) -> bool:
+    """This printer has the feature: its capability (FEATURE_CAPABILITIES)
+    is yes in the printer description; a feature without one, always"""
+    cap = FEATURE_CAPABILITIES.get(feature)
+    if cap is None:
+        return True
+    desc = read_description()
+    if desc is None:
+        return is_ad5x()
+    return desc.get("KILN_HAS_" + cap) == "yes"
+
+
 def not_on_this_printer(feature: str) -> None:
-    """409 not_available for an AD5X_ONLY_FEATURES name on another
-    printer"""
-    if feature in AD5X_ONLY_FEATURES and not is_ad5x():
+    """409 not_available for a feature this printer doesn't have
+    (has_feature)"""
+    if not has_feature(feature):
         raise KilnError("not_available",
                         f"Not available on this printer ({feature})", 409)
 
@@ -1982,8 +2019,7 @@ class KilnOS:
             features.append("lane_data")
         if read_memory_conf().get("HW_MEM_MIB") == "512":
             features.append("memory_mode")
-        if not ad5x:
-            features = [f for f in features if f not in AD5X_ONLY_FEATURES]
+        features = [f for f in features if has_feature(f)]
         info = {
             "os_version": read_kiln_version()["VERSION"],
             "api_version": read_api_version(),

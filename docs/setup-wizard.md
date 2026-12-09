@@ -59,7 +59,7 @@ take your finger off the screen for 3 seconds before it can open again.
 (HelixScreen patches 0089, from PR #91 by jolting, 0090 and 0091; issue
 #90.)
 
-## Klipper contract (`klipper/setup.cfg` + `klipper/extras/ad5x_setup.py`)
+## Klipper contract (`klipper/ad5x/setup.cfg` + `klipper/ad5x/extras/ad5x_setup.py`)
 
 **Changed from the first draft (2026-10-16, Klipper side). The screen side
 must follow:**
@@ -577,7 +577,7 @@ Klipper starts.
 ## IFS tuning (QuickSwap-like)
 
 Ideas from QuickSwap for zMod (MIT, ninjamida/quickswap-5x), reimplemented
-in `klipper/extras/ifs.py`, no code copied:
+in `klipper/ad5x/extras/ifs.py`, no code copied:
 
 - **Speed**: per slot, feed/retract at rising speeds (from the stock 1200 up to 3000 mm/min) and
   keep the fastest that reaches the toolhead sensor reliably (2 runs, with
@@ -598,7 +598,7 @@ in `klipper/extras/ifs.py`, no code copied:
 Values go to `variables.cfg` (`save_variables`), are read by `ifs.py` at
 start, and override the `ifs.cfg` defaults. `IFS_TUNE_RESET` drops them.
 
-### As implemented (klipper/extras/ifs.py)
+### As implemented (klipper/ad5x/extras/ifs.py)
 
 Everything is measured with the toolhead filament sensor, so it needs
 `head_sensor`. Distance = time from the feed command to the sensor change
@@ -678,7 +678,7 @@ the toolhead, and Kiln doesn't know which slot that is ("loaded" at the
 IFS, filament on the spool, is not "in the toolhead"). Unloading a guessed
 slot pulled the wrong lane for a minute and failed ("filament still in
 the toolhead"). `IFS_FIND_HEAD_SLOT [TEMP=] [SLOT=]`
-(`klipper/extras/ifs.py`):
+(`klipper/ad5x/extras/ifs.py`):
 
 - Nothing moves when the toolhead sensor sees no filament, or when Kiln
   knows the slot (it says which). Needs the toolhead sensor with a

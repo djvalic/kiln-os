@@ -13,12 +13,12 @@
 # the trees the build fetches or makes (also git-ignored).
 
 # Lowest Python that runs this code: the builder's Debian trixie Python
-# 3.13 runs the tools and imports klipper/extras in the tests. The printer
+# 3.13 runs the tools and imports klipper/*/extras in the tests. The printer
 # has Buildroot 2026.02.3's CPython 3.14 (python3.mk: 3.14.5).
 target-version = "py313"
 
 # Klipper's own limit (scripts/check_whitespace.py: "Line longer than 80
-# characters" for .py, .c, .h), which klipper/extras follows. The rest of
+# characters" for .py, .c, .h), which klipper/*/extras follows. The rest of
 # the tree keeps to it too: 98 % of lines in tools/ are within 80.
 line-length = 80
 
