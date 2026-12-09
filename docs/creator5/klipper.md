@@ -129,14 +129,14 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[mcu]`, `[mcu eboard]` (460800 baud), `[mcu eheaterboard]` | Same | None |
 | `[mcu levelboard]` | Commented out, with `[creator5_boot_stage]` | Its reset leaves it waiting in its boot stage; `creator5_boot_stage` wakes it after a firmware restart (below), untested; nothing in the draft needs the board |
 | `[board_pins mc_board]` | Left out | Pins written out instead |
-| `[printer]` corexy, 600 mm/s, 30000 mm/s² | 300 mm/s, 5000 mm/s² | Low until the motion tests pass |
+| `[printer]` corexy, 600 mm/s, 30000 mm/s² | 230 mm/s, 5000 mm/s² | Low until the motion tests pass; `max_velocity` under the open-loop speed cap until closed loop ([below](#speed-cap-until-closed-loop)) |
 | `[stepper_x]` PJ4-6, `[stepper_y]` PJ0-2, endstops PA15 and `!eboard:PA15` | Same pins, same switches | `homing_speed` 40 (stock 80) |
 | `[stepper_z]` PJ8-10, 8 mm, 2.4:1 | Same | Homing refused (below) |
 | `[mclib stepper_*]` (Flashforge module) | `[creator5_mclib stepper_*]` (ours) | See next section; the motor is picked by the stepper's port J pins |
 | `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[homing_override]` that refuses Z; Z's `endstop_pin` is the X switch (PA15, `[duplicate_pin_override]`) only to complete the section | The probe isn't mapped yet; `G28` without axes or with Z stops with an error, `G28 X Y` works |
 | `[probe] pin: ^!eboard:PG0` + `[ff_eddy eboard]` | `[probe]` in `probe-stock.cfg`, on the stock toolhead firmware only; `ff_eddy` left out | Z can't be homed, so nothing probes. PG0 is a pin only the stock toolhead firmware provides ([below](#the-probe-and-the-toolhead-firmware)) |
 | `[bed_mesh]` (`printer.mesh.cfg`), stock's mesh in `SAVE_CONFIG` | `[bed_mesh]` with stock's layout; stock's mesh as the `default` profile | Holds the mesh only: nothing can measure one yet ([below](#stock-calibration)) |
-| `[input_shaper]` values in `SAVE_CONFIG` | Carried over into Kiln's `SAVE_CONFIG` | [Below](#stock-calibration) |
+| `[input_shaper]` values in `SAVE_CONFIG` | Kept as data only in `unit.cfg`, commented out: not active | Measured under stock's motor control; [below](#stock-calibration) |
 | `[extruder]`…`[extruder3]`: one motor defined four times on the same pins, with `[duplicate_pin_override]` | The motor in `[extruder]`; `extruder1`-`3` heaters only | Tool change to use `ACTIVATE_EXTRUDER` and `SYNC_EXTRUDER_MOTION` (not written yet). No pin override needed |
 | Hotends: `min_temp: -200`, `min_extrude_temp: -200`, `max_temp: 350`, PID commented out | `min_temp: 0`, `min_extrude_temp: 170`, `max_temp: 310`, PID from the unit's SAVE_CONFIG | -200 hides an open thermistor and allows cold extrusion; the hotends are rated 300 C |
 | `[verify_heater extruder]` max_error 400, check_gain_time 4000 (others unset) | Klipper's defaults, written out for all four | Stock's values disable runaway detection in practice |
@@ -227,6 +227,8 @@ point).
 
 Where it differs from stock's host module, and why:
 
+- **Speed cap.** Stock has none (its control is closed loop); ours refuses a velocity limit
+  above the open-loop cap ([above](#speed-cap-until-closed-loop)).
 - **Current caps.** Stock's host allows up to 4 A (OpenCreator's too), and the firmware clamps
   only the hold current, to the run current: the run current is taken as sent. Ours caps run current at 2.0 A (X/Y) and 1.5 A (Z): stock runs 1.8 and 1.3 A and its
   config notes give 1.5-2 A. `MCLIB_SET_CURRENT STEPPER=… CURRENT=… HOLDCURRENT=…` applies
@@ -261,6 +263,41 @@ Where it differs from stock's host module, and why:
 - **No identify, no PID.** `mclib_identify_motor` is an empty stub in the stock firmware, and
   `mclib_set_pid_params` overwrites the current-loop gains derived from the motor constants;
   neither is sent.
+
+#### Speed cap until closed loop
+
+Kiln's own motor control drives the motors open loop in stage B, and open loop runs out of the
+24 V bus early: the back-EMF and the inductive drop add up on one axis
+([stepglue.md](stepglue.md), section 4). The motor's top speed at run current *i*, as belt
+travel:
+
+    v_top = sqrt(V_bus² − (R·i)²) / (k_e + p·L·i) · travel per motor turn / 2π
+
+with *p* = 50 pole pairs (`full_steps_per_rotation` / 4), *k_e* = `torque_constant`, *R*, *L*
+and *V_bus* from the section, and the travel per turn `rotation_distance` / `gear_ratio`. The
+toolhead's limit is 90 % of that (a 10 % margin), over √2 for X and Y on CoreXY (a 45° move
+runs one motor √2 times faster than the toolhead):
+
+| Run current (X/Y) | Motor top speed | Cap for `max_velocity` |
+|---|---|---|
+| 1.2 A | 466 mm/s | 296.9 mm/s |
+| 1.5 A | 416 mm/s | 264.9 mm/s |
+| **1.8 A (stock's, the draft's)** | **375 mm/s** | **238.9 mm/s** (Y, 40.484 mm: 239.9) |
+| 2.0 A (the cap) | 352 mm/s | 224.1 mm/s |
+
+Z (8 mm lead, 2.4:1) at 1.3 A: 37 mm/s, so `max_z_velocity` up to 33.4 mm/s (the draft: 20).
+
+The draft's `max_velocity` is 230 mm/s. `creator5_mclib` checks it at config time: a
+`max_velocity` (Z: `max_z_velocity`) above the cap for the configured `run_current` stops
+Klipper with an error that names the cap, and `MCLIB_SET_CURRENT` refuses a current whose cap
+is below the toolhead's velocity limit at that moment (so after `SET_VELOCITY_LIMIT
+VELOCITY=200`, 2.0 A is taken). `SET_VELOCITY_LIMIT` itself is not checked: raising the
+velocity at run time is the user's call. The status has `speed_cap` (mm/s, at the current run
+current). Tests: `tools/test_creator5_mclib.py`.
+
+With the stock firmware's own field-oriented control (what this module configures today) the cap
+is conservative. It rises when stage C (closed loop, [mainboard-firmware.md](mainboard-firmware.md))
+lands; stage B's host module (`creator5_motor.py`) takes the check over.
 
 The module is temporary: it configures Flashforge's closed motor control. When Kiln's own
 GD32 firmware replaces it ([README.md](README.md) step 4), its setup commands will be our
@@ -311,7 +348,8 @@ Stock keeps each unit's calibration on `userdata` (stock's `/usr/data`, Kiln's `
 | Stock | What | Kiln |
 |---|---|---|
 | `config/printer.cfg`, `SAVE_CONFIG` `[extruder]`…`[extruder3]` | Hotend PID | `unit.cfg`: `[extruder]`… `pid_Kp/Ki/Kd`, over `creator5.cfg`'s |
-| same, `[input_shaper]` | Shaper type and frequency, X and Y | `printer.cfg`'s `SAVE_CONFIG` `[input_shaper]` |
+| same, `[input_shaper]` | Shaper type and frequency, X and Y | `unit.cfg`: `[input_shaper]` **commented out** (data only, not active) |
+| same, `[heater_bed]` | Bed heater PID | `unit.cfg`: `[heater_bed]` `control: pid`, `pid_Kp/Ki/Kd` **commented out** (data only: the bed heater is off) |
 | same, `[bed_mesh MESH_DATA]` (or `default`) | 10 x 10 mesh | `printer.cfg`'s `SAVE_CONFIG` `[bed_mesh default]`, with `[bed_mesh]` in `creator5.cfg` |
 | same, `[probe] z_offset` | Probe Z offset, where stock saved one | `unit.cfg`: `variable_probe_z_offset` |
 | `firmwareRes/config/extruder.json`, `tN_offset_x/y/z`, `x/y/z_station_pos` | Each tool's nozzle position from stock's tool calibration, and its reference position | `unit.cfg`: `variable_t0_x` … `variable_t3_z`, `variable_station_x/y/z` |
@@ -319,24 +357,35 @@ Stock keeps each unit's calibration on `userdata` (stock's `/usr/data`, Kiln's `
 | `firmwareRes/config/general.json`, `zAxisOffset` | Z offset set on the screen | `unit.cfg`: `variable_z_offset` |
 
 `unit.cfg` holds `[gcode_macro _KILN_UNIT]` (the variables, for the tool change and print
-start macros still to be written) and the PID sections. It is the AD5X's `unit.cfg` mechanism
+start macros still to be written), the hotends' PID sections and, commented out, stock's input
+shaper and bed PID. It is the AD5X's `unit.cfg` mechanism
 (`ad5x-unit-cfg`, `[gcode_macro _AD5X_UNIT]` from `Adventurer5M.json`) with the Creator 5's
 sources: the same tool, the same form, the same rule (written once when missing, the image's
-default otherwise, never replaced). Not carried over: the bed heater's PID (the bed heater is
-off, main board limits), stock's widened limits, `levelData` (the same mesh in another row
+default otherwise, never replaced). Not carried over: stock's widened limits, `levelData` (the same mesh in another row
 order), and the camera calibration values in `extruder.json` (`focal_offset`,
 `pixel_distance`, `x/y_check_pos*`).
 
 Why two places: Klipper's `SAVE_CONFIG` refuses options that an included file sets, and the
 hotends' PID is in `creator5.cfg`, so the PID goes into `unit.cfg` (after `PID_CALIBRATE`, copy
-the values there). The mesh and the shaper are set nowhere else, so they go into
-`printer.cfg`'s own `SAVE_CONFIG` block, where `BED_MESH_PROFILE SAVE` and
-`SHAPER_CALIBRATE` + `SAVE_CONFIG` can replace them later.
+the values there). The mesh is set nowhere else, so it goes into `printer.cfg`'s own
+`SAVE_CONFIG` block as the `default` profile, where `BED_MESH_PROFILE SAVE` can replace it
+later. Nothing loads it on its own: `BED_MESH_PROFILE LOAD=default` does.
+
+**Data only, not active:** stock's input shaper and bed PID. Klipper applies an
+`[input_shaper]` from anywhere in its config, `SAVE_CONFIG` included, and stock's was measured
+under stock's motor control, which Kiln's own (stage B's open loop) replaces; the bed heater is
+off. So both go
+into `unit.cfg` as commented-out sections, each after a comment saying it is not active and how
+to turn it on: remove the `#` in front of the section's lines (the shaper applies from the next
+start; the bed PID only once `[heater_bed]` is configured in `creator5.cfg`, else Klipper stops
+on the incomplete section). To measure Kiln's own shaper instead, leave them commented and run
+`SHAPER_CALIBRATE` then `SAVE_CONFIG`, which writes `printer.cfg`'s block (Klipper refuses that
+while `unit.cfg` sets the shaper).
 
 Rules (`S05ad5x-data`, `ad5x-unit-cfg --printer creator5`, [start-scripts.md](start-scripts.md)):
 
-- Only numbers move, each checked for range (PID above 0, mesh points within ±10 mm and
-  the counts matching, positions within ±1000 mm, shaper frequency 1-300 Hz, the shaper
+- Only numbers move, each checked for range (PID above 0, hotends and bed, mesh points
+  within ±10 mm and the counts matching, positions within ±1000 mm, shaper frequency 1-300 Hz, the shaper
   type and mesh algorithm from Klipper's lists). Anything else is left out with a line on
   stderr. Stock's files are read, never copied, never written.
 - `unit.cfg` only when it doesn't exist. The `SAVE_CONFIG` block only into a `printer.cfg`
