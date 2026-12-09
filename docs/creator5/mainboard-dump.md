@@ -178,6 +178,7 @@ the board kept running. Raw values: [data/mainboard-dump-a-20261209.json](data/m
 | ADCs | ADC0 and ADC1 on, scan, DMA (DMA0 channels 0/1 to their data registers); channel fields seen ADC0 0, 4, 5, 8, 9, 16 and ADC1 0, 3, 7, 16, 18, 19; ADC2 clock off | Current sense on ADC0/1 confirmed; ADC2 (PC0, PC1, PC3: the thermistors) only starts when Klipper configures them, where the PC0 hang is |
 | Pins | PA9/PA10 USART0 (AF7); PA6, PA7, PB0, PB1, PC4, PC5 analog (current sense); PA15 input with pull-up (X endstop); ports D-K clock off | Confirmed; PE0 (a switch in the stock config) is not set up before Klipper configures it |
 | Reset flags | BOR, pin, power, software | The pin flag from the NRST pulse |
+| Clocks on | AHB1: DMA0, DMAMUX. AHB2: RAMECCMU1. AHB3: RAMECCMU0, CPU. AHB4: ports A-C. APB1: TIMER1-4, TIMER22. APB2: TIMER7, USART0, ADC0, ADC1, TRIGSEL. APB4: SYSCFG, PMU (bit names from GigaDevice's `gd32h7xx_rcu.h`, RT-Thread-packages/gd32-arm-series@f465b9ab) | Every set bit is a documented peripheral, so no undocumented block is running. Stock's motor control is software on timers, ADC and DMA: the chip's TMU (trigonometry), FAC (filters), HPDF (sigma-delta filters), CMP (comparators), TIMER0 and TIMER7's break input are all off |
 
 ## How the results answer the plan's unknowns
 
