@@ -12,8 +12,9 @@ stock defaults are written.
 The Creator 5 (docs/creator5/start-scripts.md): stock keeps it on userdata
 (STOCK_DIR: /data on an installed printer), in its Klipper printer.cfg's
 SAVE_CONFIG block and in firmwareRes/config/*.json. unit.cfg gets the
-numbers under Kiln's names: the tools' measured positions and Z offsets as
-variables, the hotends' PID values over creator5.cfg's, and stock's input
+numbers under Kiln's names: the tools' measured positions and Z offsets
+and the four tool docks (for creator5_toolchange) as variables, the
+hotends' PID values over creator5.cfg's, and stock's input
 shaper and bed heater PID as data only (commented-out sections: not
 active, each with how to turn it on). --save-config prints a SAVE_CONFIG
 block for Kiln's printer.cfg instead (the bed mesh as the "default"
@@ -218,6 +219,59 @@ def stock_values(stock, sc):
     return vals
 
 
+# The tool docks: stock's calibrated position of each (extruder.json; tool
+# 0's keys have no number). Imported only as a set of four that looks like
+# the docks (docs/creator5/stock-klipper.md "Tool docks": X about 297, Y
+# about 56/105/155/205, measured on a Creator 5 Pro), else left out with
+# the reason: creator5_toolchange then refuses a change.
+DOCK_KEYS = [("x_check_pos%s" % ("%d" % t if t else ""),
+              "y_check_pos%s" % ("%d" % t if t else "")) for t in range(4)]
+DOCK_X = (285., 310.)       # the docks' band in X (Kiln's X max is 310)
+DOCK_Y = (20., 250.)
+DOCK_X_SPREAD = 5.          # the four docks' X, at most this apart
+DOCK_PITCH = (40., 60.)     # Y from one dock to the next
+
+
+def stock_docks(stock):
+    """[(variable, comment, value)] of the four docks, or [] (a warning
+    says why)"""
+    ext = read_json_lead(os.path.join(stock, C5_JSON_DIR, "extruder.json"))
+    if not any(k in ext for pair in DOCK_KEYS for k in pair):
+        if ext:
+            warn("extruder.json: no dock positions; docks left out")
+        return []
+    xs, ys = [], []
+    for kx, ky in DOCK_KEYS:
+        x, y = number(ext.get(kx), *DOCK_X), number(ext.get(ky), *DOCK_Y)
+        if x is None or y is None:
+            warn("extruder.json %s, %s: %r, %r not a dock position (X %g-%g,"
+                 " Y %g-%g); docks left out" % (kx, ky, ext.get(kx),
+                                               ext.get(ky), DOCK_X[0],
+                                               DOCK_X[1], DOCK_Y[0],
+                                               DOCK_Y[1]))
+            return []
+        xs.append(x)
+        ys.append(y)
+    if max(xs) - min(xs) > DOCK_X_SPREAD:
+        warn("extruder.json docks: X %s more than %g mm apart; docks left out"
+             % (", ".join("%g" % x for x in xs), DOCK_X_SPREAD))
+        return []
+    pitch = [b - a for a, b in zip(ys, ys[1:])]
+    if not all(DOCK_PITCH[0] <= d <= DOCK_PITCH[1] for d in pitch):
+        warn("extruder.json docks: Y %s not rising %g-%g mm a dock; docks"
+             " left out" % (", ".join("%g" % y for y in ys), DOCK_PITCH[0],
+                            DOCK_PITCH[1]))
+        return []
+    rows = []
+    for t, (kx, ky) in enumerate(DOCK_KEYS):
+        for a, key, v in (("x", kx, xs[t]), ("y", ky, ys[t])):
+            rows.append(("dock_%s_t%d" % (a, t),
+                         "extruder.json %s: tool %d's dock from stock's"
+                         " calibration, %s (creator5_toolchange)"
+                         % (key, t, a.upper()), v))
+    return rows
+
+
 def stock_pid(sc, heater):
     """(kp, ki, kd) of a heater in stock's SAVE_CONFIG, or None"""
     if not sc.has_section(heater):
@@ -275,6 +329,8 @@ def render_c5(stock):
         source = "stock's files in %s" % stock
     rows = [(var, "%s %s: %s" % (fname, key, meaning), vals.get(var, 0.0))
             for var, fname, key, meaning in C5_FIELDS]
+    if stock:
+        rows += stock_docks(stock)
     extra = ""
     pids = hotend_pids(sc)
     if pids:

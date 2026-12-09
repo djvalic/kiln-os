@@ -52,6 +52,39 @@ The config has no dock positions and no pick or drop sequence: the stock app (no
 config) drives a tool change. The dock and grip switches are plain `gcode_button`s
 (`extruder_pos1-4`, `extruder_grab1-4`).
 
+### Tool docks
+
+Measured on the unit (a Creator 5 Pro) with stock 1.9.7 driving, 2026-12-09; matches
+`extruder.json`. Moonraker sampled the toolhead position and the dock and grip switches during
+stock's tool changes; the carriage stopped at the positions stock keeps per printer in
+`extruder.json` (userdata: `config/rw/extruder.json`, also `firmwareRes/config/extruder.json`)
+to within 0.1 mm.
+
+| Tool | `extruder.json` keys | X | Y |
+|---|---|---|---|
+| 0 | `x_check_pos`, `y_check_pos` | 297.394 | 55.666 |
+| 1 | `x_check_pos1`, `y_check_pos1` | 296.971 | 105.360 |
+| 2 | `x_check_pos2`, `y_check_pos2` | 296.908 | 155.457 |
+| 3 | `x_check_pos3`, `y_check_pos3` | 297.325 | 205.149 |
+
+The docks are side by side along Y, about 50 mm apart, at the far end of X; the values are
+calibrated per printer (OpenCreator's nominal ones are 1-2 mm off on this unit:
+[../borrowed.md](../borrowed.md), "Facts"). The same file holds `x/y/z_station_pos` (28.067,
+213.872, -1.808 on this unit) and the tools' `t0`-`t3_offset_x/y/z`.
+
+Stock's sequence, from the switches (`extruder_posN` pressed = tool N in its dock,
+`extruder_grabN` pressed = tool N gripped):
+
+- **Pick up:** from X 250 at the dock's Y, in along X to the dock's X; the grip switch closes
+  (dock and grip switch both pressed); out along -X to X 250. The dock switch opens about
+  20 mm out (X about 277).
+- **Put back:** the same way in; the dock switch closes (both pressed); out to X 250; the
+  grip switch opens on the way out.
+- Z during a change 8.1-10. Loading and purge at about X 273-275, Y 246-255.
+
+`ad5x-unit-cfg` imports the four docks into `unit.cfg` for Kiln's `creator5_toolchange`
+([klipper.md](klipper.md), "Stock calibration" and "Tool change").
+
 ## Modules Flashforge adds
 
 Classification as in the AD5X page:
