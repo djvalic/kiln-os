@@ -5,8 +5,10 @@ Klipper with a GD32H7 chip layer and motor control written by us. It replaces Fl
 firmware and its closed motor library (`mclib`), which drives the X, Y and Z windings directly
 from the MCU. This is step 4 of the port ([README.md](README.md), "The plan").
 
-**State: plan only.** No code is written and nothing has been flashed. Every fact below says
-where it comes from; most are not yet checked on our unit.
+**State: plan.** Nothing has been flashed. Written so far, on the host only: the stage S
+reset watchdog, the SimpleFOC study ([simplefoc.md](simplefoc.md)) and stage B's step glue in
+simulation ([stepglue.md](stepglue.md)). Every fact below says where it comes from; most are not
+yet checked on our unit.
 
 Clean-room note: this page describes hardware and behavior in our own words. Nothing here is
 taken from Flashforge's binaries or from code derived from them; facts other projects found in
@@ -327,6 +329,12 @@ step's time (both known to `stepper.c`) is added later, written so it could go u
 Names are our own, not stock's `PJ*` pins: a stock config won't load by accident on our
 firmware, and our config can't be loaded on stock's.
 
+As built for stage B ([stepglue.md](stepglue.md)): each toggle is one step (the host must step on
+both edges, `step_pulse_duration: 0.0000001`), and the glue extrapolates past the newest step by
+default instead of interpolating behind it: in the simulation, on Klipper's own step streams,
+that follows as well as the exact path without making the motor late, so the `stepper.c` hook
+isn't needed.
+
 **Commands (our design).** Units are SI-derived integers, ranges checked in the firmware, an out
 of range value is a config error (Klipper shutdown at config time), never clamped silently:
 
@@ -344,6 +352,12 @@ of range value is a config error (Klipper shutdown at config time), never clampe
 The firmware declares its limits as constants (`MOTOR_MAX_CURRENT_MA`, `MOTOR_CHANNELS`,
 `MOTOR_CONTROL_HZ`), the host reads them and checks the config against them, and the firmware
 enforces them again (section 6.2).
+
+Stage B's set as implemented ([stepglue.md](stepglue.md), section 6): `config_motor` carries the
+motor values above and the timing lead (no separate `motor_set_params`), `motor_set_current` and
+`motor_set_mode` as above, `motor_query` answers `motor_status` with the position, the peak
+current, the longest control period and how often the bus voltage limited the current. The limit
+constants are not declared yet (the firmware enforces them; `STEPGLUE=1` marks the command set).
 
 **Stock command compatibility: no.** Kiln doesn't run Flashforge's host module, so nothing needs
 `config_mclib` and friends. A shim would carry stock's unit quirks (the double-scaled stall
@@ -490,6 +504,18 @@ driver does, with a real PI current loop instead of a chopper.
 - Current loop in the commanded frame, back-EMF feed-forward from the commanded speed, voltage
   limit, run/hold current with a delay, interpolation between steps.
 - Host module `creator5_motor.py`; the draft config's X/Y/Z switched to our pins and commands.
+
+**Done in simulation** ([stepglue.md](stepglue.md)): the glue from Klipper's step pins to
+SimpleFOC (path reconstruction, velocity and back-EMF feed-forward, run/hold current, enable, the
+supervisor's faults as Klipper shutdowns, the command set), run against the motor model on step
+streams from Klipper's own `itersolve` and `stepcompress`: at 500 mm/s open loop follows to
+44 µm rms (163 max; the exact path through the same glue: 43), at 150 mm/s to 12 µm, with
+start/stop, reversals, hold and input shaping; built for the M7 (16.6 KiB, 8-15 % of the period
+for three motors, estimated). Found on the way: **open loop runs out of bus voltage early**, about
+460 mm/s at 1.2 A and 370 mm/s at 1.8 A on 24 V (back-EMF and inductive drop add up on one axis);
+the glue cuts the current above that instead of losing control, but stock's 600 mm/s needs
+stage C. Not done: the power stage driver (layer 1) and the GD32H7 side of the interface, the host
+module, anything on hardware.
 
 Exit criteria:
 
