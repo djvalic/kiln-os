@@ -1,4 +1,4 @@
-From a8e4efdf2eae219a81fec518a4056093d53c412c Mon Sep 17 00:00:00 2001
+From f3a834fac9cefb4b94b3b8911c52c4e2e90f7a3f Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Tue, 8 Dec 2026 21:00:00 +0000
 Subject: [PATCH] stm32: drive the Creator 5 main board's motors with Kiln OS's
@@ -46,7 +46,10 @@ as before.
 - 4 KiB of stack with motor control (the Kconfig default: the option
   has no prompt, so a config file can't set it).
 - Diagnostics kept over a reset in the DTCM: the longest time between
-  two control steps.
+  two control steps, and a stall capture: a 1kHz TIMER6 interrupt at
+  priority 0 watches SysTick and a main-loop heartbeat task; when
+  either stands still it records the interrupt state, the interrupted
+  frame and PCs, and copies Klipper's RAM and stack.
 - motor_probe: a fixed window on one input of a stopped channel and
   both sense readings summed, to find which inputs form a bridge,
   which sense pin reads it, the amplifier's sign and the scale
@@ -60,17 +63,19 @@ as before.
 
 On the Creator 5: motor_probe confirmed the input pairs, sense pins,
 sign and scale; X and Y held and moved under current control. Open: a
-rare hang of the board's timer system around motor switching (the
-control interrupt keeps running; the watchdog resets the board).
+rare hang, now also seen with no motor configured: the stall capture
+found Klipper's main loop stopped on a data read from flash (the
+periodic stats message's encoder), the watchdog then resets the
+board.
 ---
  src/generic/armcm_link.lds.S |  18 +
  src/stm32/Kconfig            |  17 +
  src/stm32/Makefile           |  31 ++
- src/stm32/creator5_motor.c   | 818 +++++++++++++++++++++++++++++++++++
+ src/stm32/creator5_motor.c   | 953 +++++++++++++++++++++++++++++++++++
  src/stm32/gd32h7.h           |  89 ++++
  src/stm32/internal.h         |   7 +
  src/stm32/stm32h7_gpio.c     |  38 ++
- 7 files changed, 1018 insertions(+)
+ 7 files changed, 1153 insertions(+)
  create mode 100644 src/stm32/creator5_motor.c
 
 diff --git a/src/generic/armcm_link.lds.S b/src/generic/armcm_link.lds.S
@@ -207,10 +212,10 @@ index 00b8a3d00..b80ed8872 100644
 +endif
 diff --git a/src/stm32/creator5_motor.c b/src/stm32/creator5_motor.c
 new file mode 100644
-index 000000000..5d76526e0
+index 000000000..87490dd4a
 --- /dev/null
 +++ b/src/stm32/creator5_motor.c
-@@ -0,0 +1,818 @@
+@@ -0,0 +1,953 @@
 +// Flashforge Creator 5 main board: the motor power stage and current
 +// sense under Kiln OS's step glue
 +//
@@ -1029,6 +1034,141 @@ index 000000000..5d76526e0
 +            || pin == GPIO('B', 0) || pin == GPIO('B', 1)
 +            || pin == GPIO('C', 4) || pin == GPIO('C', 5));
 +}
++
++/****************************************************************
++ * Stall capture
++ ****************************************************************/
++
++// Klipper's main loop or its timer system stopped (the open stage B hang,
++// Kiln OS docs/creator5/stepglue.md, "Diagnostics"). A 1kHz TIMER6
++// interrupt at priority 0, above everything Klipper and the motor control
++// run, watches two things: SysTick's count (Klipper always has a timer
++// pending, so it changes unless the timer system stopped) and a counter
++// the main loop's tasks advance (at least every 100ms when healthy).
++// When SysTick stood for STALL_SYSTICK_MS or the main loop for
++// STALL_LOOP_MS: once, the SysTick and interrupt state, a copy of
++// Klipper's RAM (its first 64 KiB: statics, SchedStatus, the objects and
++// their timers) and of its stack into the DTCM, then the interrupted code
++// over STALL_SAMPLES ticks, then the control steps counted meanwhile. The
++// DTCM keeps it over the watchdog's reset; the host clears `magic` before
++// a run. If nothing is captured, interrupts were off (PRIMASK) or the
++// core stopped; if the record stops after the frame (no `magic`), this
++// handler itself stalled, as it does when flash reads stall (memcpy and
++// the rest of it run from flash). Nothing else changes: the watchdog
++// still resets.
++#define STALL_SYSTICK_MS 10
++#define STALL_LOOP_MS 200
++#define STALL_SAMPLES 48
++#define STALL_MAGIC 0x57a11ed0
++#define STALL_RAM_SIZE 0x10000
++struct stall_rec {
++    uint32_t magic, count, at, why;           // why: 1 SysTick, 2 main loop
++    uint32_t syst_ctrl, syst_load, syst_val, icsr;
++    uint32_t shcsr, cfsr, basepri, heartbeat;
++    uint32_t steps_start, steps_end, ctl_last, nvic_iabr0;
++    uint32_t frame[8];                         // the first interrupted frame
++    uint32_t pc[STALL_SAMPLES], lr[STALL_SAMPLES], xpsr[STALL_SAMPLES];
++};
++#define STALL_REC (*(volatile struct stall_rec *)0x20000200)
++#define STALL_RAM_COPY ((uint32_t *)0x20008000)   // 64 KiB of 0x24000000
++#define STALL_STACK_COPY ((uint32_t *)0x20018000) // the 4 KiB stack
++#define TIMER6_IRQn 55
++#define TIMER6 ((TIMER_TypeDef *)(APB1_BUS_BASE + 0x1400UL))
++#define RCU_APB1EN_TIMER6EN (1U << 5)
++extern uint32_t _stack_start;
++static volatile uint32_t stall_heartbeat;
++static struct {
++    uint8_t state; // 0 watching, 1 sampling, 2 done
++    uint16_t systick_same, loop_same, n;
++    uint32_t last_val, last_beat;
++} stall;
++
++void
++stall_heartbeat_task(void)
++{
++    stall_heartbeat++;
++}
++DECL_TASK(stall_heartbeat_task);
++
++void __visible
++stall_tick(const uint32_t *frame)
++{
++    TIMER6->INTF = 0;
++    if (stall.state == 2)
++        return;
++    volatile struct stall_rec *r = &STALL_REC;
++    if (stall.state == 0) {
++        uint32_t v = SysTick->VAL, beat = stall_heartbeat;
++        stall.systick_same = v == stall.last_val ? stall.systick_same + 1 : 0;
++        stall.loop_same = beat == stall.last_beat ? stall.loop_same + 1 : 0;
++        stall.last_val = v;
++        stall.last_beat = beat;
++        uint32_t why = stall.systick_same >= STALL_SYSTICK_MS ? 1
++                       : stall.loop_same >= STALL_LOOP_MS ? 2 : 0;
++        if (!why)
++            return;
++        r->magic = 0;
++        r->count++;
++        r->at = timer_read_time();
++        r->why = why;
++        r->syst_ctrl = SysTick->CTRL;
++        r->syst_load = SysTick->LOAD;
++        r->syst_val = v;
++        r->icsr = SCB->ICSR;
++        r->shcsr = SCB->SHCSR;
++        r->cfsr = SCB->CFSR;
++        r->basepri = __get_BASEPRI();
++        r->heartbeat = beat;
++        r->steps_start = CONTROL_DIAG.steps;
++        r->ctl_last = CONTROL_DIAG.last;
++        r->nvic_iabr0 = NVIC->IABR[0];
++        int i;
++        for (i = 0; i < 8; i++)
++            r->frame[i] = frame[i];
++        const uint32_t *src = (const uint32_t *)0x24000000;
++        for (i = 0; i < STALL_RAM_SIZE / 4; i++)
++            STALL_RAM_COPY[i] = src[i];
++        src = &_stack_start;
++        for (i = 0; i < CONFIG_STACK_SIZE / 4; i++)
++            STALL_STACK_COPY[i] = src[i];
++        stall.state = 1;
++        stall.n = 0;
++        return;
++    }
++    r->pc[stall.n] = frame[6];
++    r->lr[stall.n] = frame[5];
++    r->xpsr[stall.n] = frame[7];
++    if (++stall.n == STALL_SAMPLES) {
++        r->steps_end = CONTROL_DIAG.steps;
++        r->magic = STALL_MAGIC;
++        stall.state = 2;
++    }
++}
++
++// The interrupted context's exception frame (Klipper runs on the main
++// stack) to stall_tick
++void __visible __attribute__((naked))
++stall_irq(void)
++{
++    asm volatile("mrs r0, msp\n"
++                 "b stall_tick\n");
++}
++
++void
++stall_init(void)
++{
++    RCU->APB1EN |= RCU_APB1EN_TIMER6EN;
++    RCU->APB1EN;
++    TIMER6->CTL0 = 0;
++    TIMER6->PSC = CONFIG_CLOCK_FREQ / 2 / 1000000 - 1; // AHB clock: 1MHz
++    TIMER6->CAR = 1000 - 1;                            // 1kHz
++    TIMER6->SWEVG = TIMER_SWEVG_UPG;
++    TIMER6->INTF = 0;
++    TIMER6->DMAINTEN = 1; // update interrupt
++    armcm_enable_irq(stall_irq, TIMER6_IRQn, 0);
++    TIMER6->CTL0 = TIMER_CTL0_CEN;
++}
++DECL_INIT(stall_init);
 diff --git a/src/stm32/gd32h7.h b/src/stm32/gd32h7.h
 index e3957dc77..99df9e78a 100644
 --- a/src/stm32/gd32h7.h

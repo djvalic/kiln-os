@@ -491,17 +491,34 @@ go to Klipper's `.ramfunc` section, and the link script (patch 0012) puts Simple
 C++ objects and libm there too, about 16 KiB copied at boot. A control step is then about 3.5 µs
 for one motor.
 
-**Diagnostics.** Two small records in the GD32H7's DTCM (0x20000000, outside Klipper's RAM and
-not cleared by a reset), read with `debug_read` after a "Motor control overrun" or a watchdog
+**Diagnostics.** Records in the GD32H7's DTCM (0x20000000, outside Klipper's RAM and not
+cleared by a reset), read with `debug_read` after a "Motor control overrun" or a watchdog
 reset:
 
 | Address | Words | Content |
 |---|---|---|
 | 0x20000100 | why, value, longest step | The overrun check that fired first: 1 control silent (ticks since the last sample, from the supervisor), 2 never started, 3 sample spacing (ticks), 4 step too long (ticks); and the longest control step since start-up (ticks of 600 MHz) |
 | 0x20000180 | steps, longest gap, when, last | Control steps since start-up, the longest time between two (ticks) and when it ended |
+| 0x20000200 | the stall capture (below) | Written when Klipper's timer system or main loop stops |
+| 0x20008000, 0x20018000 | 64 KiB, 4 KiB | The stall capture's copies of Klipper's RAM (from 0x24000000) and stack |
 
-The second is what showed that the board's hang (mainboard-firmware.md, stage B status) is not
-the control interrupt stopping: it keeps its 50 µs to the end.
+The longest-gap record cannot show a last gap that never ends, so it does not prove that the
+control interrupt keeps running in the board's hang (mainboard-firmware.md, stage B status), as
+first read.
+
+**Stall capture.** A 1 kHz TIMER6 interrupt at priority 0, above everything Klipper and the
+motor control run, watches SysTick's count (Klipper always has a timer pending, so it changes
+while the timer system runs) and a counter that a Klipper task advances (at least every 100 ms
+when the main loop runs). After 10 ms of a still SysTick (`why` 1) or 200 ms of a still main
+loop (`why` 2), before the free watchdog's 410-512 ms, it records once: the SysTick, ICSR,
+SHCSR, CFSR and BASEPRI registers, the heartbeat, the control steps, the interrupted context's
+exception frame, then copies Klipper's RAM and stack, then samples the interrupted PC, LR and
+xPSR on 48 ticks, then writes `magic` (0x57A11ED0). The host clears `magic` before a run.
+`tools/c5_stall.py ELF` (on the printer, Klipper stopped) reads and decodes it: where the main
+loop was, SchedStatus and the timer list walked in the copy, frames and code addresses on the
+copied stack. A record without `magic` but with `why` set stopped partway, and the reader says
+so: the capture itself runs from flash, so it stalls when flash reads do. No record at all after
+a watchdog reset means interrupts were off or the core stopped.
 
 **The host module** `creator5_motor.py`, one `[creator5_motor stepper_x]` section per motor:
 the channel from the stepper's `motor<N>_*` pins (step, dir and enable of one channel, enable
