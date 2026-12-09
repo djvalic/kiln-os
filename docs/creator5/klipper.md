@@ -21,7 +21,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 |---|---|
 | [`klipper/creator5/creator5.cfg`](../../klipper/creator5/creator5.cfg) | Hardware every Creator 5 has: MCUs, CoreXY X/Y, Z, the motor control setup, the extruder and four hotends, fans, docks, filament sensors, accelerometer. Bed heater present but commented out |
 | [`klipper/creator5/creator5-pro.cfg`](../../klipper/creator5/creator5-pro.cfg) | Creator 5 Pro only: doors, chamber light and fans, chamber thermistor. Chamber heater present but commented out |
-| [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | The tool grip motor; not included anywhere (see open questions) |
+| [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | The tool grip motor, `[creator5_toolchange]` (off) and `T0`-`T3`; not included anywhere ([Tool change](#tool-change)) |
 | [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`, and `creator5-pro.cfg` through `/run/kiln/klipper/*.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)); by hand for a test without it |
 | [`klipper/creator5/extras/creator5_mclib.py`](../../klipper/creator5/extras/creator5_mclib.py) | Our module for the main board's motor setup |
 | [`tools/test_creator5_mclib.py`](../../tools/test_creator5_mclib.py) | Its test (Python 3 only, stand-in printer) |
@@ -29,6 +29,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`tools/test_creator5_mainboard_guard.py`](../../tools/test_creator5_mainboard_guard.py) | Its test (Python 3 only, stand-in printer and reset command) |
 | [`klipper/creator5/extras/creator5_boot_stage.py`](../../klipper/creator5/extras/creator5_boot_stage.py) | Our module that wakes the level board after a firmware restart ([below](#the-small-boards-boot-stage)) |
 | [`tools/test_creator5_boot_stage.py`](../../tools/test_creator5_boot_stage.py) | Its test (Python 3 only, stand-in printer and waker) |
+| [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
+| [`tools/test_creator5_toolchange.py`](../../tools/test_creator5_toolchange.py) | Its test (Python 3 only, stand-in printer; nothing moves) |
 
 ### Layout
 
@@ -129,10 +131,11 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[output_pin enable_pin_tmc_x/y]` PH2/PH3 low | `[output_pin step_inhibit_1/2]`, 0, `shutdown_value: 0` | Writing them sets the motor control's step-inhibit flags; 0 lets steps through, as stock |
 | (none: stock leaves the extruder's TMC2209 on its defaults) | `[tmc2209 extruder]` commented out | Its UART (PB11/PB10, address 0) is known, its current isn't |
 | `[led chamber_led]` PB5 | `[output_pin chamber_light]` (Pro file) | Off at start |
-| Doors, docks (`gcode_button`) | Same pins; doors in the Pro file | Names `dock1-4`, `grip1-4`, `door_front`, `door_top` |
+| Doors, docks (`gcode_button`) | Same pins; doors in the Pro file | Names `dock1-4`, `grip1-4`, `door_front`, `door_top`; `creator5_toolchange` reads the docks |
 | `[filament_switch_sensor fd_exN]`, `[filament_motion_sensor fm_exN]` | Same pins, all following `extruder` | Names `filament_tN`, `motion_tN`; no pause on runout yet (as stock) |
 | `[lis2dw]`, `[resonance_tester]` | Same chip, bus and axes map | None |
-| `[manual_stepper gear_stepper]`, `[output_pin A4988_REF]` (0.25) | `toolchanger.cfg`, not included; reference starts at 0 | Grip behavior unknown |
+| `[manual_stepper gear_stepper]`, `[output_pin A4988_REF]` (0.25) | `toolchanger.cfg`, not included; reference starts at 0 | Driven by `creator5_toolchange` with stock's values; the sequence is unchecked |
+| (stock app: the tool change itself) | `[creator5_toolchange]` in `toolchanger.cfg`, off | Ours ([Tool change](#tool-change)) |
 | `[hd_home]`, `[e_stop]`, `[pa_adjust]`, `[temp_ctrl]`, `[stepper_resonance_tester]` | Left out | See below |
 | `[gcode_arcs]`, `[exclude_object]`, `[pause_resume]`, `[idle_timeout]` | Same | None |
 
@@ -141,8 +144,9 @@ firmware with this config (stock dictionaries, no hardware).
 
 ## New code vs config
 
-Two modules are new: `creator5_mclib`, below, and `creator5_boot_stage`, which runs the
-boards' waker after a firmware restart ([The small boards' boot stage](#the-small-boards-boot-stage)).
+New modules: `creator5_mclib`, below, `creator5_boot_stage`, which runs the
+boards' waker after a firmware restart ([The small boards' boot stage](#the-small-boards-boot-stage)),
+`creator5_mainboard_guard` (above) and `creator5_toolchange` ([Tool change](#tool-change)).
 Everything else is mainline Klipper config.
 
 ### `creator5_mclib`
@@ -322,6 +326,80 @@ Tests: `tools/test_kiln_boards_wake.py` (fake boards on ptys; with a `klippy/` a
 also the real identify against a fake Klipper application) and
 `tools/test_creator5_boot_stage.py`.
 
+## Tool change
+
+`klipper/creator5/extras/creator5_toolchange.py`, our own module, configured in
+`toolchanger.cfg` (not included anywhere yet). **Off, and a dry run once enabled. Not tested on
+a printer.**
+
+What it publishes (field names as HelixScreen, Mainsail and Fluidd read klipper-toolchanger's;
+an interface fact in [../borrowed.md](../borrowed.md)):
+
+| Object | Fields |
+|---|---|
+| `toolchanger` | `status` (`ready`, `changing` while a change runs, `error` after a failed one until the next command), `tool_number` (0-3, -1 none, -2 the switches disagree), `tool_numbers` [0..3], `tool_names` [`T0`..`T3`] |
+| `tool T0`..`tool T3` | `active`, `mounted` (on the carriage), `detect_state` (`present`, `absent`), `extruder` (`extruder`, `extruder1`-`3`), `fan` (`fan`, the one part fan), `dock_state` |
+| `creator5_toolchange` | `enabled`, `dry_run`, `status`, `phase` (`picking`, `dropping`), `tool_number`, `target_tool`, `docks`, `last_error`, `last_plan` |
+
+No per-tool offsets yet (no `gcode_*_offset` fields).
+
+The tool on the carriage comes from the switches, never from the last command: per tool, dock
+pressed and grip released is docked, grip pressed and dock released is on the carriage, both
+released is away (taken out, or in transit), both pressed is a disagreement.
+
+Commands: `SELECT_TOOL T=<n>` (also `T=T1`, `TOOL=1`, `TOOL="tool T1"`), `UNSELECT_TOOL`,
+`TOOLCHANGE_INFO` (switches and whether a change would be allowed now; read only). `T0`-`T3`
+in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing.
+
+**Gates.** Before anything moves, a change is refused unless all of these hold:
+
+1. `enable: True` (default False).
+2. The axes in `homed_axes` (default `xyz`) are homed. Z can't home yet, so nothing can run
+   until it can, or until `homed_axes` is lowered by hand for a test.
+3. Hotends: with `allow_hot: False` (default) every hotend is below `cold_temp` (50 C) with
+   no target. `allow_hot: True` lifts that.
+4. The switches agree (`tool_number` is not -2), and the tool to pick is in its dock.
+5. `dock_x` (four values), `dock_y` and `approach_y` are set. They are not known (stock's
+   config has none: the stock app does the change), so they have no defaults.
+6. `[manual_stepper gear_stepper]` and `[output_pin grip_motor_vref]` exist.
+
+Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` and
+`creator5_toolchange.last_plan`, and moves nothing. With `dry_run: False` the same plan runs.
+
+**The plan** (from the toolhead position at the start):
+
+1. `SAVE_GCODE_STATE`; a lift of `z_hop` (default 0) capped just below Z max, as the AD5X's IFS
+   swap lifts.
+2. Drop the mounted tool: to (dock X, `approach_y`), into `dock_y` at `dock_speed`, release,
+   check it reads docked, back out to `approach_y`.
+3. Pick the new tool: to (dock X, `approach_y`), release (open), into `dock_y`, grip, check it
+   reads on the carriage, back out; `ACTIVATE_EXTRUDER EXTRUDER=extruderN` and
+   `SYNC_EXTRUDER_MOTION EXTRUDER=extruder MOTION_QUEUE=extruderN` (the one motor follows the
+   tool's heater).
+4. Back as the IFS swap returns on the AD5X: Y, then X, then `RESTORE_GCODE_STATE MOVE=1`
+   (Z and the G-code state).
+
+Grip and release use stock's values ([stock-klipper.md](stock-klipper.md), "The tool changer"):
+grip at reference 0.25 with +0.07 mm at 0.25 mm/s; release at 0.35 with -0.1 mm at 0.5 mm/s
+stopping on the endstop, then 0.05 after 1 s (here a `G4` in the sequence). The order of the
+steps is our assumption. A failed check or step stops the change: status `error`, the G-code
+state restored without a move, nothing else moves.
+
+**Shared with the AD5X.** Nothing as code. What a tool change could share with the AD5X's IFS
+swap: the homed and printing checks (four lines each in `ifs.py`), the lift and the way back
+(the IFS swap's `before_gcode`/`after_gcode` templates, with their state in `_IFS_STATE`),
+park and purge (`_PURGE_BOX`, the brush), and heating around a change. The lift cap and the
+Y, X, Z return order follow the IFS swap. The rest doesn't fit yet: the purge box and brush
+are AD5X positions and the Creator 5 needs no purge between its four hotends; the swap
+templates keep state other templates and plugins read; temperatures around a change aren't
+handled yet; moving the checks out of `ifs.py` would change the AD5X's module without its
+tests (`test_ifs.py` is not in this tree) and add a file to its image. Once `klipper/shared/`
+exists (Layout, above), the checks are the first candidate.
+
+**Before `enable: True`:** watch a stock tool change (positions, the switch order, the grip
+motor's moves and what holds a tool unpowered), set the dock positions, then a dry run, then
+one tool, by hand, cold, a hand on the power switch.
+
 ## Deliberately not copied
 
 - **Flashforge's proprietary or unlicensed host modules**: `stepper_resonance_tester`,
@@ -340,10 +418,11 @@ also the real identify against a fake Klipper application) and
 
 ## Open questions
 
-- **Tool changer.** How stock picks up and drops a tool: the moves to the dock, the grip
-  motor's moves and driver current (0.25 gripping, 0.35 releasing, 0.05 resting), what holds
-  a tool while the motor is unpowered, and the checks on the dock and grip switches. To be
-  watched on stock (positions, switch states), then written as our own macros or module.
+- **Tool changer.** `creator5_toolchange` is written ([Tool change](#tool-change)) but off: the
+  dock positions, the order of moves and grip motor steps stock uses, what holds a tool while
+  the motor is unpowered, the switch states during a change, whether the switches mean what
+  their names say, the extruder's handover (`SYNC_EXTRUDER_MOTION`), standby temperatures and
+  per-tool offsets. To be watched on stock first.
 - **Eddy probe.** The toolhead's and the level board's probes. How the stock toolhead
   firmware turns the eddy reading into PG0, what its threshold means, whether mainline's
   `probe_eddy_current` can drive the sensor once the board runs our firmware. Until then Z
@@ -381,6 +460,13 @@ It configures all three MCUs; `G28 X Y` runs, `G28` and `G28 Z` stop with the ho
 `MCLIB_SET_CURRENT CURRENT=1.0 HOLDCURRENT=0.8` sends 1000/800, `CURRENT=3` is refused, and
 an `endstop_pin: ^PJ3` stops the config. The main board's setup ends
 `mclib_config_stalldetect … stallthrs=0` for all three motors. `toolchanger.cfg` included on top also loads.
+
+`creator5_toolchange`: `tools/test_creator5_toolchange.py` (stand-in printer: status fields,
+every refusal with nothing moved, the dry-run plans, a run against stand-ins, `T0`-`T3`, the
+draft config), and in batch mode with `toolchanger.cfg` included, `enable: True`, dock
+positions set and `homed_axes: xy`: `TOOLCHANGE_INFO` and `SELECT_TOOL T=1` refuse before
+`G28 X Y` (not homed) and after it (in batch every switch reads released, so T1 is not in its
+dock); `UNSELECT_TOOL` finds no tool mounted.
 
 `creator5_mainboard_guard`: `tools/test_creator5_mainboard_guard.py`, and in batch mode
 (a minimal config, `command:` a stand-in script) `MAINBOARD_RESET REASON=batch` shuts Klipper

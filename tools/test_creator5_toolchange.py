@@ -1,0 +1,579 @@
+#!/usr/bin/env python3
+"""creator5_toolchange (klipper/creator5/extras/creator5_toolchange.py), the
+Creator 5 tool change, with a stand-in printer: the toolchanger and tool
+T<n> status fields read off the dock and grip switches, every refusal (and
+that nothing moves or runs when refused), the dry-run plans, a run on the
+stand-in (no motor anywhere), T0-T3 and the draft config in
+toolchanger.cfg.
+
+usage: python3 tools/test_creator5_toolchange.py
+"""
+import configparser
+import logging
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "klipper", "creator5", "extras"))
+import creator5_toolchange as tc  # noqa: E402
+
+logging.disable(logging.CRITICAL)
+fails = 0
+
+
+def check(name, cond):
+    global fails
+    print("%s %s" % ("ok  " if cond else "FAIL", name))
+    fails += not cond
+
+
+class ConfigError(Exception):
+    pass
+
+
+class CommandError(Exception):
+    pass
+
+
+sentinel = object()
+
+
+class Section:
+    error = ConfigError
+
+    def __init__(self, printer, options):
+        self.printer, self.options = printer, options
+
+    def get_printer(self):
+        return self.printer
+
+    def get(self, option, default=sentinel):
+        if option in self.options:
+            return str(self.options[option])
+        if default is sentinel:
+            raise ConfigError(option)
+        return default
+
+    def getboolean(self, option, default=sentinel):
+        v = self.get(option, default)
+        if isinstance(v, str):
+            return v.lower() in ('1', 'true', 'yes')
+        return bool(v)
+
+    def getfloat(self, option, default=sentinel, minval=None, maxval=None,
+                 above=None):
+        v = self.get(option, default)
+        if v is None:
+            return None
+        v = float(v)
+        if ((minval is not None and v < minval)
+                or (maxval is not None and v > maxval)
+                or (above is not None and v <= above)):
+            raise ConfigError("%s out of range" % (option,))
+        return v
+
+
+class Reactor:
+    def __init__(self):
+        self.now = 100.
+
+    def monotonic(self):
+        return self.now
+
+    def pause(self, waketime):
+        self.now = max(self.now, waketime)
+        return self.now
+
+
+class GCode:
+    error = CommandError
+
+    def __init__(self, printer):
+        self.printer = printer
+        self.commands, self.ran, self.said = {}, [], []
+        self.hook = None
+
+    def register_command(self, cmd, func, desc=None):
+        self.commands[cmd] = func
+
+    def run_script_from_command(self, line):
+        self.ran.append(line)
+        if self.hook:
+            self.hook(line)
+
+    def respond_info(self, msg, log=True):
+        self.said.append(msg)
+
+
+class GCmd:
+    error = CommandError
+
+    def __init__(self, gcode, **params):
+        self.gcode, self.params = gcode, params
+
+    def get(self, name, default=sentinel):
+        if name in self.params:
+            return self.params[name]
+        if default is sentinel:
+            raise CommandError("missing %s" % (name,))
+        return default
+
+    def respond_info(self, msg, log=True):
+        self.gcode.said.append(msg)
+
+
+class Coord(tuple):
+    pass
+
+
+class Toolhead:
+    """Records what would move; nothing here drives anything."""
+    def __init__(self):
+        self.homed = 'xyz'
+        self.pos = [150., 100., 20., 0.]
+        self.moves, self.waits = [], 0
+
+    def get_status(self, eventtime):
+        return {'homed_axes': self.homed,
+                'axis_maximum': Coord((305., 255., 260., 0.))}
+
+    def get_position(self):
+        return list(self.pos)
+
+    def manual_move(self, coord, speed):
+        self.moves.append((tuple(coord), speed))
+        for i, v in enumerate(coord):
+            if v is not None:
+                self.pos[i] = v
+
+    def wait_moves(self):
+        self.waits += 1
+
+
+class GCodeMove:
+    def __init__(self):
+        self.resets = 0
+
+    def reset_last_position(self):
+        self.resets += 1
+
+
+class Button:
+    def __init__(self, pressed=False):
+        self.pressed = pressed
+
+    def get_status(self, eventtime):
+        return {'state': 'PRESSED' if self.pressed else 'RELEASED'}
+
+
+class Heater:
+    def __init__(self):
+        self.temperature, self.target = 25., 0.
+
+    def get_status(self, eventtime):
+        return {'temperature': self.temperature, 'target': self.target}
+
+
+class Extruder:
+    def __init__(self):
+        self.heater = Heater()
+
+    def get_heater(self):
+        return self.heater
+
+
+class Printer:
+    def __init__(self, grip=True):
+        self.reactor = Reactor()
+        self.gcode = GCode(self)
+        self.toolhead = Toolhead()
+        self.handlers = {}
+        self.objects = {'gcode': self.gcode, 'toolhead': self.toolhead,
+                        'gcode_move': GCodeMove()}
+        for n in range(4):
+            self.objects['gcode_button dock%d' % (n + 1,)] = Button(True)
+            self.objects['gcode_button grip%d' % (n + 1,)] = Button(False)
+        for name in ('extruder', 'extruder1', 'extruder2', 'extruder3'):
+            self.objects[name] = Extruder()
+        if grip:
+            self.objects['manual_stepper gear_stepper'] = object()
+            self.objects['output_pin grip_motor_vref'] = object()
+
+    def get_reactor(self):
+        return self.reactor
+
+    def lookup_object(self, name, default=sentinel):
+        if name in self.objects:
+            return self.objects[name]
+        if default is sentinel:
+            raise KeyError(name)
+        return default
+
+    def add_object(self, name, obj):
+        if name in self.objects:
+            raise ConfigError("Printer object '%s' already created" % name)
+        self.objects[name] = obj
+
+    def register_event_handler(self, event, callback):
+        self.handlers.setdefault(event, []).append(callback)
+
+    def config_error(self, msg):
+        return ConfigError(msg)
+
+    def connect(self):
+        for cb in self.handlers.get("klippy:connect", []):
+            cb()
+
+    # The switches of tool n (0-3)
+    def set_tool(self, n, dock, grip):
+        self.objects['gcode_button dock%d' % (n + 1,)].pressed = dock
+        self.objects['gcode_button grip%d' % (n + 1,)].pressed = grip
+
+    def heater(self, name):
+        return self.objects[name].heater
+
+
+GEOMETRY = {'dock_x': "20, 95, 170, 245", 'dock_y': "250",
+            'approach_y': "200"}
+
+
+def make(options=None, geometry=True, grip=True, connect=True):
+    p = Printer(grip=grip)
+    opts = dict(GEOMETRY) if geometry else {}
+    opts.update(options or {})
+    mod = tc.load_config(Section(p, opts))
+    if connect:
+        p.connect()
+    return p, mod
+
+
+def run(p, cmd, **params):
+    """Run a command; its error text, or None."""
+    try:
+        p.gcode.commands[cmd](GCmd(p.gcode, **params))
+    except CommandError as e:
+        return str(e)
+    return None
+
+
+def nothing_moved(p):
+    return not p.toolhead.moves and not p.gcode.ran
+
+
+def status(p, name):
+    return p.objects[name].get_status(p.reactor.monotonic())
+
+
+# --- Status fields --------------------------------------------------------
+p, mod = make({'enable': True})
+st = status(p, 'toolchanger')
+check("toolchanger has HelixScreen's fields",
+      set(st) >= {'status', 'tool_number', 'tool_numbers', 'tool_names'})
+check("all docked: ready, tool_number -1, T0-T3",
+      st['status'] == 'ready' and st['tool_number'] == -1
+      and st['tool_numbers'] == [0, 1, 2, 3]
+      and st['tool_names'] == ['T0', 'T1', 'T2', 'T3'])
+t0 = status(p, 'tool T0')
+check("tool T0 has HelixScreen's fields",
+      set(t0) >= {'active', 'mounted', 'detect_state', 'extruder', 'fan'})
+check("tool T0..T3 name their extruder and the part fan",
+      [status(p, 'tool T%d' % n)['extruder'] for n in range(4)]
+      == ['extruder', 'extruder1', 'extruder2', 'extruder3']
+      and t0['fan'] == 'fan')
+check("no per-tool offsets published (none measured yet)",
+      not any(k.startswith('gcode_') for k in t0))
+p.set_tool(2, False, True)
+check("T2 gripped, out of its dock: tool_number 2",
+      status(p, 'toolchanger')['tool_number'] == 2)
+t2 = status(p, 'tool T2')
+check("tool T2 mounted, active, present",
+      t2['mounted'] and t2['active'] and t2['detect_state'] == 'present'
+      and t2['dock_state'] == 'carriage')
+check("tool T0 not mounted, absent, docked",
+      not status(p, 'tool T0')['mounted']
+      and status(p, 'tool T0')['detect_state'] == 'absent'
+      and status(p, 'tool T0')['dock_state'] == 'docked')
+p.set_tool(1, True, True)
+check("a tool docked and gripped: -2",
+      status(p, 'toolchanger')['tool_number'] == -2)
+p.set_tool(1, False, True)
+check("two tools on the carriage: -2",
+      status(p, 'toolchanger')['tool_number'] == -2)
+p.set_tool(1, False, False)
+check("a tool neither docked nor gripped is away; carriage still T2",
+      status(p, 'toolchanger')['tool_number'] == 2
+      and status(p, 'tool T1')['dock_state'] == 'away')
+own = status(p, 'creator5_toolchange') if 'creator5_toolchange' in p.objects \
+    else mod.get_status(0.)
+check("own object: enabled, dry_run, docks, plan",
+      own['enabled'] and own['dry_run']
+      and own['docks'] == ['docked', 'away', 'carriage', 'docked']
+      and own['last_plan'] == [])
+
+# --- Refusals: nothing moves, nothing runs ---------------------------------
+
+
+def refused(name, options, setup, cmd, contains, **params):
+    p, mod = make(options)
+    setup(p)
+    err = run(p, cmd, **params)
+    check("refused: %s" % (name,),
+          err is not None and contains in err and nothing_moved(p)
+          and mod.last_plan == [])
+
+
+ON = {'enable': True}
+refused("enable not set (default)", {}, lambda p: None, "SELECT_TOOL",
+        "enable: False", T="1")
+refused("enable not set, UNSELECT_TOOL", {}, lambda p: p.set_tool(0, False,
+        True), "UNSELECT_TOOL", "enable: False")
+refused("enable False even with dry_run False",
+        {'dry_run': False}, lambda p: None, "SELECT_TOOL", "enable", T="1")
+
+
+def unhomed(p):
+    p.toolhead.homed = 'xy'
+
+
+refused("not homed (z missing)", ON, unhomed, "SELECT_TOOL", "z not homed",
+        T="1")
+refused("homed_axes: xy, nothing homed",
+        {'enable': True, 'homed_axes': 'xy'},
+        lambda p: setattr(p.toolhead, 'homed', ''), "SELECT_TOOL",
+        "xy not homed", T="1")
+
+
+def hot(p):
+    p.heater('extruder2').temperature = 180.
+
+
+def target(p):
+    p.heater('extruder1').target = 200.
+
+
+refused("a hotend hot (allow_hot False)", ON, hot, "SELECT_TOOL",
+        "extruder2 is at 180", T="1")
+refused("a hotend target set (allow_hot False)", ON, target, "SELECT_TOOL",
+        "extruder1 has a target", T="1")
+refused("switches disagree", ON, lambda p: p.set_tool(3, True, True),
+        "SELECT_TOOL", "disagree", T="1")
+refused("target not in its dock", ON, lambda p: p.set_tool(1, False, False),
+        "SELECT_TOOL", "T1 is not in its dock", T="1")
+p, mod = make(ON, geometry=False)
+err = run(p, "SELECT_TOOL", T="1")
+check("refused: dock positions not set",
+      err and "dock positions not set" in err and nothing_moved(p))
+p, mod = make(ON, grip=False)
+err = run(p, "SELECT_TOOL", T="1")
+check("refused: no grip motor (toolchanger.cfg)",
+      err and "manual_stepper gear_stepper" in err and nothing_moved(p))
+p, mod = make(ON)
+for bad in ("4", "-1", "x", "T9"):
+    err = run(p, "SELECT_TOOL", T=bad)
+    check("refused: SELECT_TOOL T=%s" % (bad,),
+          err is not None and nothing_moved(p))
+err = run(p, "SELECT_TOOL")
+check("refused: SELECT_TOOL without T", err and "missing" in err)
+p, mod = make({})
+run(p, "SELECT_TOOL", T="1")
+check("a refusal is in last_error",
+      mod.get_status(0.)['last_error'].startswith("SELECT_TOOL T=1 refused"))
+
+p, mod = make({'enable': True, 'allow_hot': True})
+hot(p)
+target(p)
+check("allow_hot: True lets a hot change through (dry run)",
+      run(p, "SELECT_TOOL", T="1") is None and nothing_moved(p)
+      and mod.last_plan)
+
+# --- Dry run: the plans ----------------------------------------------------
+RELEASE = ["SET_PIN PIN=grip_motor_vref VALUE=0.35",
+           "MANUAL_STEPPER STEPPER=gear_stepper ENABLE=1 SET_POSITION=0"
+           " MOVE=-0.100 SPEED=0.500 ACCEL=1.500 STOP_ON_ENDSTOP=1",
+           "G4 P1000",
+           "SET_PIN PIN=grip_motor_vref VALUE=0.05"]
+GRIP = ["SET_PIN PIN=grip_motor_vref VALUE=0.25",
+        "MANUAL_STEPPER STEPPER=gear_stepper ENABLE=1 SET_POSITION=0"
+        " MOVE=0.070 SPEED=0.250 ACCEL=1.500"]
+SAVE = "SAVE_GCODE_STATE NAME=creator5_toolchange"
+BACK = ["PHASE done", "MOVE Y=100.000 SPEED=100.0",
+        "MOVE X=150.000 SPEED=100.0",
+        "RESTORE_GCODE_STATE NAME=creator5_toolchange MOVE=1"
+        " MOVE_SPEED=10.000"]
+
+
+def pick(n, x):
+    ext = ['extruder', 'extruder1', 'extruder2', 'extruder3'][n]
+    return (["PHASE picking", "MOVE X=%.3f Y=200.000 SPEED=100.0" % x]
+            + RELEASE + ["MOVE X=%.3f Y=250.000 SPEED=20.0" % x] + GRIP
+            + ["CHECK T%d carriage" % n,
+               "MOVE X=%.3f Y=200.000 SPEED=20.0" % x,
+               "ACTIVATE_EXTRUDER EXTRUDER=%s" % ext,
+               "SYNC_EXTRUDER_MOTION EXTRUDER=extruder MOTION_QUEUE=%s" % ext])
+
+
+def drop(n, x):
+    return (["PHASE dropping", "MOVE X=%.3f Y=200.000 SPEED=100.0" % x,
+             "MOVE X=%.3f Y=250.000 SPEED=20.0" % x] + RELEASE
+            + ["CHECK T%d docked" % n, "MOVE X=%.3f Y=200.000 SPEED=20.0" % x])
+
+
+p, mod = make(ON)
+err = run(p, "SELECT_TOOL", T="1")
+check("dry run is the default", mod.dry_run and err is None)
+check("dry run: nothing moved, nothing ran", nothing_moved(p))
+check("dry run: pick T1 from an empty carriage",
+      mod.last_plan == [SAVE] + pick(1, 95.) + BACK)
+check("dry run: plan on the console and in status",
+      "dry run, nothing moved" in p.gcode.said[-1]
+      and mod.get_status(0.)['last_plan'] == mod.last_plan)
+check("dry run: status stays ready",
+      status(p, 'toolchanger')['status'] == 'ready')
+
+p, mod = make(ON)
+p.set_tool(2, False, True)
+run(p, "SELECT_TOOL", T="T0")
+check("dry run: T2 -> T0 drops T2, then picks T0 (T=T0 form)",
+      mod.last_plan == [SAVE] + drop(2, 170.) + pick(0, 20.) + BACK
+      and nothing_moved(p))
+
+p, mod = make(ON)
+p.set_tool(3, False, True)
+run(p, "SELECT_TOOL", TOOL='"tool T1"')
+check("dry run: klipper-toolchanger's TOOL=\"tool T1\" form",
+      mod.last_plan == [SAVE] + drop(3, 245.) + pick(1, 95.) + BACK)
+
+p, mod = make(ON)
+p.set_tool(3, False, True)
+run(p, "UNSELECT_TOOL")
+check("dry run: UNSELECT_TOOL docks T3",
+      mod.last_plan == [SAVE] + drop(3, 245.) + BACK and nothing_moved(p))
+
+p, mod = make({'enable': True, 'z_hop': 5})
+run(p, "SELECT_TOOL", T="2")
+check("dry run: z_hop lifts first",
+      mod.last_plan[1] == "MOVE Z=25.000 SPEED=20.0")
+p, mod = make({'enable': True, 'z_hop': 5})
+p.toolhead.pos[2] = 258.
+run(p, "SELECT_TOOL", T="2")
+check("dry run: z_hop capped just below Z max (as the AD5X's IFS lift)",
+      mod.last_plan[1] == "MOVE Z=259.999 SPEED=20.0")
+
+p, mod = make(ON)
+p.set_tool(1, False, True)
+err = run(p, "SELECT_TOOL", T="1")
+check("already mounted: nothing to do",
+      err is None and "already mounted" in p.gcode.said[-1]
+      and mod.last_plan == [] and nothing_moved(p))
+p, mod = make(ON)
+err = run(p, "UNSELECT_TOOL")
+check("UNSELECT_TOOL with nothing mounted: nothing to do",
+      err is None and "no tool mounted" in p.gcode.said[-1]
+      and nothing_moved(p))
+
+# --- dry_run: False on the stand-in (records only; no motor anywhere) ------
+
+
+def grip_hook(p, tool_of_move):
+    """Turn the stand-in's switches as the grip motor's moves would."""
+    def hook(line):
+        if not line.startswith("MANUAL_STEPPER"):
+            return
+        n = tool_of_move()
+        if n is None:
+            return
+        if "MOVE=-" in line:
+            p.set_tool(n, True, False)
+        else:
+            p.set_tool(n, False, True)
+    return hook
+
+
+p, mod = make({'enable': True, 'dry_run': False})
+p.set_tool(2, False, True)
+p.gcode.hook = grip_hook(p, lambda: {'dropping': 2, 'picking': 1}.get(
+    mod.phase))
+err = run(p, "SELECT_TOOL", T="1")
+moved = [m for m in p.toolhead.moves]
+check("run: T2 -> T1 completes on the stand-in", err is None)
+check("run: the moves are the plan's",
+      len(moved) == sum(1 for s in mod.last_plan if s.startswith("MOVE")))
+check("run: the G-code lines are the plan's",
+      p.gcode.ran == [s for s in mod.last_plan
+                      if not s.startswith(("MOVE", "CHECK", "PHASE"))])
+check("run: T1 on the carriage, status ready",
+      status(p, 'toolchanger')['tool_number'] == 1
+      and status(p, 'toolchanger')['status'] == 'ready' and mod.phase == '')
+
+p, mod = make({'enable': True, 'dry_run': False})
+p.set_tool(2, False, True)
+err = run(p, "SELECT_TOOL", T="1")     # the switches never change
+check("run: a failed check stops the change",
+      err and "T2 is carriage, expected docked" in err)
+check("run: status error, last_error set",
+      status(p, 'toolchanger')['status'] == 'error'
+      and "failed" in mod.last_error)
+check("run: after a failure, no further move, G-code state restored"
+      " without a move",
+      p.gcode.ran[-1] == "RESTORE_GCODE_STATE NAME=creator5_toolchange"
+      " MOVE=0"
+      and not any("ACTIVATE_EXTRUDER" in r for r in p.gcode.ran)
+      and p.toolhead.moves[-1][0] == (170., 250., None))
+
+# --- Config ----------------------------------------------------------------
+for name, opts in (("homed_axes: xa", {'homed_axes': 'xa'}),
+                   ("dock_x with 3 values", {'dock_x': "1, 2, 3"}),
+                   ("dock_x not numbers", {'dock_x': "a, b, c, d"}),
+                   ("extruders with 3 names", {'extruders': "e, e1, e2"})):
+    try:
+        make(opts)
+        ok = False
+    except ConfigError:
+        ok = True
+    check("config error: %s" % (name,), ok)
+p = Printer()
+del p.objects['gcode_button grip3']
+tc.load_config(Section(p, dict(GEOMETRY)))
+try:
+    p.connect()
+    ok = False
+except ConfigError as e:
+    ok = "grip3" in str(e)
+check("config error at connect: a switch missing", ok)
+p = Printer()
+p.objects['toolchanger'] = object()
+try:
+    tc.load_config(Section(p, dict(GEOMETRY)))
+    ok = False
+except ConfigError:
+    ok = True
+check("config error: a [toolchanger] already there", ok)
+
+# --- The draft config ------------------------------------------------------
+cfg = configparser.RawConfigParser(strict=False)
+cfg.read(os.path.join(ROOT, "klipper", "creator5", "toolchanger.cfg"))
+sec = cfg['creator5_toolchange']
+check("toolchanger.cfg: enable False, dry_run True",
+      sec.get('enable') == 'False' and sec.get('dry_run') == 'True')
+check("toolchanger.cfg: no dock positions set (unknown)",
+      not any(k in sec for k in ('dock_x', 'dock_y', 'approach_y')))
+for n in range(4):
+    body = cfg['gcode_macro T%d' % n].get('gcode', '').strip()
+    check("toolchanger.cfg: T%d runs SELECT_TOOL T=%d" % (n, n),
+          body == "SELECT_TOOL T=%d" % n)
+p, mod = make(ON)
+for n in range(4):
+    p.gcode.ran = []
+    run(p, "SELECT_TOOL", T=str(n))
+    check("T%d (as the macro sends it): plan picks T%d" % (n, n),
+          "CHECK T%d carriage" % n in mod.last_plan and nothing_moved(p))
+for f in ("creator5.cfg", "printer.cfg", "creator5-pro.cfg"):
+    lines = [ln.strip() for ln in
+             open(os.path.join(ROOT, "klipper", "creator5", f))
+             if not ln.lstrip().startswith('#')]
+    check("%s doesn't include toolchanger.cfg or enable a change" % (f,),
+          not any("toolchanger.cfg" in ln or "creator5_toolchange" in ln
+                  for ln in lines))
+
+print("%d failed" % (fails,) if fails else "all passed")
+sys.exit(1 if fails else 0)
