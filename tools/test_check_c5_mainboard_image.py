@@ -10,7 +10,10 @@ build directory also has a stage B build (mainboard-stageb.*, from
 tools/build_mcu.sh --printer creator5 --stage-b) it passes as stage B,
 is refused as stage A, and broken copies of it (no STEPGLUE, a motor
 command or pin missing, the sense pins not reserved, the ADC interrupt
-not on the control step) are refused.
+not on the control step) are refused. A stage A build is refused as a
+bench build (no test commands); with a bench build (mainboard-bench.*,
+--bench) it passes as bench, is refused as stage A, and without one of
+its test commands is refused as bench.
 
 usage: python3 tools/test_check_c5_mainboard_image.py [BUILD_DIR [KLIPPY]]
 
@@ -159,6 +162,38 @@ def stage_b(build, klippy):
         check("batch (stage B): PD2 output and PC3 thermistor load", rc == 0)
 
 
+def bench(build):
+    """The bench build next to the stage A one, if there is one."""
+    paths = [os.path.join(build, "mainboard-bench" + ext)
+             for ext in (".elf", ".bin", ".dict")]
+    if not all(os.path.exists(p) for p in paths):
+        print("(no mainboard-bench.* in the build: bench checks skipped;"
+              " tools/build_mcu.sh --printer creator5 --bench)")
+        return
+    with open(paths[0], "rb") as f:
+        elf = f.read()
+    with open(paths[1], "rb") as f:
+        bin_ = f.read()
+    with open(paths[2]) as f:
+        dct = json.load(f)
+    problems = chk.check(elf, bin_, dct, "bench")
+    check("bench build passes as bench (%s)"
+          % ("; ".join(problems) or "no finding"), not problems)
+    refused("bench build checked as stage A", elf, bin_, dct,
+            "test commands in a normal build")
+    d = copy.deepcopy(dct)
+    d["commands"] = {c: v for c, v in d["commands"].items()
+                     if not c.startswith("debug_test_fault")}
+    refused("bench build without debug_test_fault", elf, bin_, d,
+            "debug_test_fault", "bench")
+    d = copy.deepcopy(dct)
+    d["config"]["STEPGLUE"] = 1
+    refused("bench build with motor control", elf, bin_, d, "stage A",
+            "bench")
+    check("command line passes the bench build",
+          chk.main(["x", "--stage", "bench"] + paths) == 0)
+
+
 def main():
     build = sys.argv[1] if len(sys.argv) > 1 else None
     if build in (None, "-"):
@@ -266,8 +301,11 @@ def main():
     refused("a motor command in a stage A build", elf, bin_, d, "stage A")
     refused("stage A build checked as stage B", elf, bin_, dct, "STEPGLUE",
             "b")
+    refused("stage A build checked as bench", elf, bin_, dct,
+            "test commands missing in a bench build", "bench")
 
     stage_b(build, sys.argv[2] if len(sys.argv) > 2 else None)
+    bench(build)
 
     # The command line
     with contextlib.redirect_stderr(io.StringIO()):
