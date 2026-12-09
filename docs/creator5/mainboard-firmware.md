@@ -607,7 +607,8 @@ start/stop, reversals, hold and input shaping; built for the M7 (16.6 KiB, 8-15 
 for three motors, estimated). Found on the way: **open loop runs out of bus voltage early**, about
 460 mm/s at 1.2 A and 370 mm/s at 1.8 A on 24 V (back-EMF and inductive drop add up on one axis);
 the glue cuts the current above that instead of losing control, but stock's 600 mm/s needs
-stage C. Not done: the power stage driver (layer 1) and the GD32H7 side of the interface, the host
+stage C. Until then the config caps the speed (238.9 mm/s at 1.8 A with a 10 % margin, checked
+at config time: [klipper.md](klipper.md#speed-cap-until-closed-loop)). Not done: the power stage driver (layer 1) and the GD32H7 side of the interface, the host
 module, anything on hardware.
 
 Exit criteria:
