@@ -132,8 +132,16 @@ for board in $BOARDS; do
     # klipper.bin for stm32) and, like stock ADM_App.hex, put the reset
     # handler (vector table word 1) in the start-address record, not the
     # image start that plain objcopy writes.
+    # --gap-fill 0x00: Klipper's linker script aligns the flash copy of
+    # .data to 4 bytes outside any section (". = ALIGN(4)" after .text),
+    # so when .text ends off a 4-byte boundary (it depends on the
+    # compiler: GCC 14.2 left .text 1 byte short, GCC 10.3 happened not
+    # to) the hex had a hole of 1 to 3 bytes there that the Creator 5's
+    # check below refuses. The fill is what objcopy -O binary already
+    # writes into klipper.bin, so the hex now holds exactly klipper.bin's
+    # bytes; an image without a gap comes out the same as before.
     RESET=$(od -An -tx4 -j4 -N4 "$WORK/out-$board/klipper.bin" | tr -d ' ')
-    arm-none-eabi-objcopy -O ihex --set-start=0x$RESET \
+    arm-none-eabi-objcopy -O ihex --gap-fill 0x00 --set-start=0x$RESET \
         "$WORK/out-$board/klipper.elf" "$WORK/out-$board/klipper.hex"
     VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' \
         "$WORK/out-$board/klipper.dict")
