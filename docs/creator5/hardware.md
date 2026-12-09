@@ -248,6 +248,9 @@ board, section 2). What S carries is not known yet. Ruled out so far, from softw
   UARTs over USB and needs no extra wiring.
 Stock's X2600 has one unexplained output: PB19 (GPIO 51), held low, next to BOOT0 (PB18) and
 NRST (PB17); PC11 is `GPIO-POWER0`, an active-low regulator stock leaves off (high).
+Driving PB19 high for 5 s under stock (2026-12-09, user watching) changed nothing seen or heard
+(screen, LEDs, fans, motors) and logged nothing in the kernel: not a supply or reset line for
+anything running. A strap read only at start-up, or no connection, remain possible.
 Still possible: an X2600 pin set by the boot loader and claimed by no driver, a line set by the
 board at the other end (a detect or wake signal), or a fixed level.
 
