@@ -8,10 +8,11 @@ calibration, per printer.
   texts below, recorded from that tool.
 - The Creator 5: its default is klipper/creator5/unit.cfg; from made-up
   stock files (the format of stock's, none of their content) the numbers
-  land under Kiln's names, each checked; the SAVE_CONFIG block holds the
-  mesh ("default") and the input shaper only, in Klipper's format, and is
-  empty when nothing usable is there. More cases run through
-  S05ad5x-data in test_data_setup.py.
+  land under Kiln's names, each checked; the input shaper and the bed
+  heater's PID are in unit.cfg as data only (commented out: Klipper doesn't
+  apply them); the SAVE_CONFIG block holds the mesh ("default") only, in
+  Klipper's format, and is empty when nothing usable is there. More cases
+  run through S05ad5x-data in test_data_setup.py.
 
 usage: python3 tools/test_unit_cfg.py
 """
@@ -168,6 +169,12 @@ STOCK_CFG = """[include printer.base.cfg]
 #*# [extruder3]
 #*# control = watermark
 #*#
+#*# [heater_bed]
+#*# control = pid
+#*# pid_kp = 60.5
+#*# pid_ki = 1.25
+#*# pid_kd = 700
+#*#
 #*# [probe]
 #*# z_offset = nan
 """
@@ -227,6 +234,26 @@ def test_creator5(tmp):
           "[extruder1]\npid_Kp: 21.0\npid_Ki: 0.0\npid_Kd: 3.3333\n" in out
           and "[extruder3]" not in out and "[extruder]\n" not in out
           and out.index("[extruder1]") > out.index("gcode:"), out)
+    shaper = ("#[input_shaper]\n#shaper_type_x: 2hump_ei\n"
+              "#shaper_freq_x: 70.0\n#shaper_type_y: mzv\n"
+              "#shaper_freq_y: 50.25\n")
+    bed = ("#[heater_bed]\n#control: pid\n#pid_Kp: 60.5\n#pid_Ki: 1.25\n"
+           "#pid_Kd: 700.0\n")
+    check("Creator 5: the shaper as data only, commented out, after the"
+          " hotends (Klipper's default type where unset)",
+          shaper in out and out.index(shaper) > out.index("[extruder1]")
+          and "Stock's input shaper (its SAVE_CONFIG), kept as data only:"
+          " NOT active" in out, out)
+    check("Creator 5: the bed PID as data only, commented out",
+          bed in out and "the bed heater is off" in out, out)
+    check("Creator 5: no active input_shaper or heater_bed section",
+          not any(ln.startswith("[input_shaper") or
+                  ln.startswith("[heater_bed")
+                  for ln in out.splitlines()))
+    check("Creator 5: every data-only line is a comment",
+          all(ln.startswith("#") for ln in
+              out[out.index("# Stock's input shaper"):].splitlines()
+              if ln.strip()), out)
     rc, blk, err = run("--printer", "creator5", "--save-config", d)
     want = (
         "#*# <---------------------- SAVE_CONFIG ---------------------->\n"
@@ -241,13 +268,9 @@ def test_creator5(tmp):
         "#*# mesh_y_pps = 3\n"
         "#*# algo = bicubic\n#*# tension = 0.5\n#*# min_x = 5.0\n"
         "#*# max_x = 245.0\n"
-        "#*# min_y = 6.0\n#*# max_y = 244.0\n#*#\n"
-        "#*# [input_shaper]\n#*# shaper_type_x = 2hump_ei\n"
-        "#*# shaper_freq_x = 70.0\n"
-        "#*# shaper_type_y = mzv\n#*# shaper_freq_y = 50.25\n#*#\n")
-    check("Creator 5 SAVE_CONFIG: the default mesh first choice, the shaper"
-          " (Klipper's default type where unset)", rc == 0 and blk == want,
-          blk + err)
+        "#*# min_y = 6.0\n#*# max_y = 244.0\n#*#\n")
+    check("Creator 5 SAVE_CONFIG: the default mesh first choice, no shaper"
+          " (Klipper would apply it)", rc == 0 and blk == want, blk + err)
     # Klipper's own reading of an autosave block: every line "#*#" or "#*# ..."
     check("Creator 5 SAVE_CONFIG: Klipper's line format",
           all(ln == "#*#" or ln.startswith("#*# ") for ln in blk.splitlines()))
@@ -275,11 +298,13 @@ def test_creator5(tmp):
               and "[bed_mesh default]" in blk and "0.500000" not in blk,
               blk + err)
     d = stock(tmp,
-              STOCK_CFG.replace("shaper_freq_y = 50.25", "shaper_freq_y = 900"))
-    rc, blk, err = run("--printer", "creator5", "--save-config", d)
-    check("Creator 5 SAVE_CONFIG: a shaper out of range is left out",
-          "[input_shaper]" not in blk and "[bed_mesh default]" in blk
-          and "[input_shaper] Y: not usable" in err)
+              STOCK_CFG.replace("shaper_freq_y = 50.25", "shaper_freq_y = 900")
+              .replace("pid_kp = 60.5", "pid_kp = 0"))
+    rc, out, err = run("--printer", "creator5", d)
+    check("Creator 5: a shaper out of range and a bed PID of 0 are left out",
+          rc == 0 and "input_shaper]" not in out and "heater_bed]" not in out
+          and "[input_shaper] Y: not usable" in err
+          and "[heater_bed]: PID values not usable" in err, out + err)
     d = stock(tmp, "[printer]\n#*# [input_shaper]\n")
     rc, blk, err = run("--printer", "creator5", "--save-config", d)
     check("Creator 5 SAVE_CONFIG: no block in stock's file, nothing",
