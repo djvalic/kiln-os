@@ -568,9 +568,9 @@ for n in range(4):
     check("T%d (as the macro sends it): plan picks T%d" % (n, n),
           "CHECK T%d carriage" % n in mod.last_plan and nothing_moved(p))
 for f in ("creator5.cfg", "printer.cfg", "creator5-pro.cfg"):
-    lines = [ln.strip() for ln in
-             open(os.path.join(ROOT, "klipper", "creator5", f))
-             if not ln.lstrip().startswith('#')]
+    with open(os.path.join(ROOT, "klipper", "creator5", f)) as fh:
+        lines = [ln.strip() for ln in fh
+                 if not ln.lstrip().startswith('#')]
     check("%s doesn't include toolchanger.cfg or enable a change" % (f,),
           not any("toolchanger.cfg" in ln or "creator5_toolchange" in ln
                   for ln in lines))

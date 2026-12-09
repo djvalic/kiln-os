@@ -31,7 +31,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import test_printer_gate as gate  # noqa: E402
+import test_printer_gate as gate
 
 ROOT = gate.ROOT
 NEW = os.path.join(gate.LIB, "printer.sh")
@@ -46,11 +46,13 @@ CASES = [
     ("AD5X no newline", BASE + 'VERSION_CODENAME="AD5X"'),
     ("AD5X CRLF", BASE.replace("\n", "\r\n") + 'VERSION_CODENAME="AD5X"\r\n'),
     ("AD5X trailing blank", BASE + 'VERSION_CODENAME="AD5X" \n'),
-    ("AD5X first of two", BASE + 'VERSION_CODENAME="AD5X"\nVERSION_CODENAME="Creator5"\n'),
+    ("AD5X first of two",
+     BASE + 'VERSION_CODENAME="AD5X"\nVERSION_CODENAME="Creator5"\n'),
     ("AD5X lower case", BASE + 'VERSION_CODENAME="ad5x"\n'),
     ("Creator5", BASE + 'VERSION_CODENAME="Creator5"\n'),
     ("Creator5 bare", BASE + "VERSION_CODENAME=Creator5\n"),
-    ("Creator5 first of two", BASE + 'VERSION_CODENAME="Creator5"\nVERSION_CODENAME="AD5X"\n'),
+    ("Creator5 first of two",
+     BASE + 'VERSION_CODENAME="Creator5"\nVERSION_CODENAME="AD5X"\n'),
     ("Creator5Pro", BASE + 'VERSION_CODENAME="Creator5Pro"\n'),
     ("Creator5Pro bare", BASE + "VERSION_CODENAME=Creator5Pro\n"),
     ("Creator5Max", BASE + 'VERSION_CODENAME="Creator5Max"\n'),
@@ -90,7 +92,7 @@ def probe(shell, tmp, lib, content):
     p = subprocess.run([shell, "-c", PROBE, "sh", lib],
                        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                             "KILN_OS_RELEASE": rel},
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, check=False)
     return p.stdout.splitlines(), p.stderr, p.returncode
 
 
@@ -103,9 +105,10 @@ def new_only(shell, tmp, content):
         with open(rel, "w", newline="") as f:
             f.write(content)
     p = subprocess.run(
-        [shell, "-c", '. "$1"; echo "[$KILN_CODENAME]"; kiln_creator5; echo "c5=$?"',
+        [shell, "-c",
+         '. "$1"; echo "[$KILN_CODENAME]"; kiln_creator5; echo "c5=$?"',
          "sh", NEW], env={"PATH": "/nonexistent", "KILN_OS_RELEASE": rel},
-        capture_output=True, text=True)
+        capture_output=True, text=True, check=False)
     return p.stdout.splitlines()
 
 
@@ -119,9 +122,11 @@ def test_sourced(shell, tmp):
             def fam(lines):
                 return [ln.replace("Creator5Pro", "creator5") for ln in lines]
             ok = (fam(b[0]) == a[0] and a[1:] == b[1:]
-                  and "printer=creator5 var=creator5" in a[0] and "ad5x=1" in a[0])
+                  and "printer=creator5 var=creator5" in a[0]
+                  and "ad5x=1" in a[0])
             gate.check("sourced: %s: creator5 now (was Creator5Pro), "
-                       "the rest as before" % name, ok, "new %r\nold %r" % (a, b))
+                       "the rest as before" % name, ok,
+                       "new %r\nold %r" % (a, b))
         else:
             gate.check("sourced: %s: as before" % name, a == b,
                        "new %r\nold %r" % (a, b))
@@ -159,22 +164,27 @@ def test_scripts(shell, tmp):
             bad = []
             for slot, kernel, rc in worlds:
                 for args in (["start"], ["stop"]):
-                    a = gate.run(shell, tmp, stubs, lib_new, script, args, rels[key],
-                                 slot, kernel, rc)
-                    b = gate.run(shell, tmp, stubs, lib_old, script, args, rels[key],
-                                 slot, kernel, rc)
+                    a = gate.run(shell, tmp, stubs, lib_new, script, args,
+                                 rels[key], slot, kernel, rc)
+                    b = gate.run(shell, tmp, stubs, lib_old, script, args,
+                                 rels[key], slot, kernel, rc)
                     ta = gate.strip([ln.replace(lib_new, "L") for ln in a[3]],
                                     {ln.replace(lib_new, "L") for ln in h_new})
                     tb = gate.strip([ln.replace(lib_old, "L") for ln in b[3]],
                                     {ln.replace(lib_old, "L") for ln in h_old})
                     same = (a[0] == b[0] and a[1] == b[1] and a[2] == b[2]
-                            and (ta == tb or sorted("".join(ta).replace(" ", ""))
+                            and (ta == tb
+                                 or sorted("".join(ta).replace(" ", ""))
                                  == sorted("".join(tb).replace(" ", ""))))
                     if not same:
-                        bad.append("slot %r kernel %s rc %d %s: rc %s/%s, out %r/%r, "
-                                   "calls %r/%r" % (slot, kernel, rc, args[0], a[0], b[0],
-                                                    a[1], b[1], a[2][:6], b[2][:6]))
-            gate.check("script: %s, os-release %s: the same with either printer.sh "
+                        bad.append("slot %r kernel %s rc %d %s: rc %s/%s, out "
+                                   "%r/%r, "
+                                   "calls %r/%r" % (slot, kernel, rc, args[0],
+                                                    a[0], b[0],
+                                                    a[1], b[1], a[2][:6],
+                                                    b[2][:6]))
+            gate.check("script: %s, os-release %s: the same with either "
+                       "printer.sh "
                        "(%d runs)" % (name, key, 2 * len(worlds)), not bad,
                        "\n".join(bad[:3]))
 
