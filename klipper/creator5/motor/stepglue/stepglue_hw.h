@@ -19,7 +19,15 @@ extern "C" {
 
 #define STEPGLUE_MAX_CHANNELS 3
 
-// What the board is. Constant data, provided by the board layer.
+// Klipper compiles its C with -flto -fwhole-program and no linker plugin:
+// a C symbol used only from the C++ objects (stepglue_foc.cpp, outside the
+// LTO unit) would be dropped. Everything stepglue_foc.cpp and
+// stepglue_cxxrt.cpp reach in C carries this (Klipper's __visible).
+#define STEPGLUE_VISIBLE __attribute__((externally_visible))
+
+// What the board is. Constant data, provided by the board layer
+// (STEPGLUE_VISIBLE, as are stepglue_hw_clock(), _pwm_setup() and
+// _pwm_write(), which SimpleFOC's side calls).
 struct stepglue_board {
     uint8_t channels;           // power stages, at most STEPGLUE_MAX_CHANNELS
     uint32_t clock_freq;        // Hz of stepglue_hw_clock() (Klipper's CONFIG_CLOCK_FREQ)

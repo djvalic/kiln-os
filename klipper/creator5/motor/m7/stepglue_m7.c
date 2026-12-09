@@ -8,7 +8,7 @@
 
 #include "stepglue.h"
 
-const struct stepglue_board stepglue_board = {
+STEPGLUE_VISIBLE const struct stepglue_board stepglue_board = {
     .channels = 3,
     .clock_freq = 600000000u,
     .control_hz = 20000,
@@ -26,19 +26,19 @@ struct sg_m7_inputs {
     float duty[3][4];
     uint8_t on[3];
 };
-struct sg_m7_inputs sg_m7_in;
+STEPGLUE_VISIBLE struct sg_m7_inputs sg_m7_in;
 
-uint32_t stepglue_hw_clock(void)
+STEPGLUE_VISIBLE uint32_t stepglue_hw_clock(void)
 {
     return sg_m7_in.clock;
 }
 
-int stepglue_hw_pwm_setup(uint8_t ch)
+STEPGLUE_VISIBLE int stepglue_hw_pwm_setup(uint8_t ch)
 {
     return ch < 3 ? 0 : -1;
 }
 
-void stepglue_hw_pwm_write(uint8_t ch, const float duty[4])
+STEPGLUE_VISIBLE void stepglue_hw_pwm_write(uint8_t ch, const float duty[4])
 {
     memcpy(sg_m7_in.duty[ch], duty, sizeof(sg_m7_in.duty[ch]));
 }
@@ -64,10 +64,37 @@ static float angle0(void) { return sg_m7_in.angle[0]; }
 static float angle1(void) { return sg_m7_in.angle[1]; }
 static float angle2(void) { return sg_m7_in.angle[2]; }
 
+// The entry points count_cycles.py calls (visible: this file is compiled
+// as Klipper compiles its C, -flto -fwhole-program)
+
+// One period: what the board's ADC interrupt does
+STEPGLUE_VISIBLE void sg_m7_period(uint32_t sample_clock)
+{
+    stepglue_control(sample_clock);
+}
+
+// One step on a channel: what Klipper's step timer does
+STEPGLUE_VISIBLE void sg_m7_step(uint8_t ch)
+{
+    stepglue_pin_step(ch);
+}
+
+// The rest of what Klipper's side calls (stepglue_klipper.c), so the size
+// counts it: the supervisor timer, the status query, dir and enable pins
+STEPGLUE_VISIBLE uint8_t sg_m7_supervise(uint32_t now, uint8_t ch, struct stepglue_status *st)
+{
+    stepglue_pin_dir(ch, now & 1);
+    stepglue_pin_enable(ch, 1);
+    stepglue_get_status(ch, st);
+    if (stepglue_check(now))
+        stepglue_stop_all();
+    return stepglue_fault();
+}
+
 // Configure the three motors as the Creator 5's (stock X/Y values, 16
 // microsteps), run SimpleFOC's stepped start-up, enable. Returns 0, or the
 // first channel that failed + 1.
-int sg_m7_setup(int mode)
+STEPGLUE_VISIBLE int sg_m7_setup(int mode)
 {
     static float (*const angle[3])(void) = {angle0, angle1, angle2};
     stepglue_reset();

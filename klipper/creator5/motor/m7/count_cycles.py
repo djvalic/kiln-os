@@ -217,7 +217,7 @@ def run_glue(path, objdump, mode, periods=400):
         while next_step <= clock:
             m.uc.mem_write(base, struct.pack("<I", next_step & 0xFFFFFFFF))
             for ch in range(3):
-                m.call("stepglue_pin_step", ch)
+                m.call("sg_m7_step", ch)
             next_step += step_ticks
         th = 2 * 2 * math.pi * k * PERIOD_US * 1e-6
         the = 50 * th
@@ -228,7 +228,7 @@ def run_glue(path, objdump, mode, periods=400):
         m.uc.mem_write(base + 28, struct.pack("<3f", *([th % (2 * math.pi)] * 3)))
         counting[0] = True
         last[0] = None
-        m.call("stepglue_control", clock & 0xFFFFFFFF)
+        m.call("sg_m7_period", clock & 0xFFFFFFFF)
         counting[0] = False
     on = m.uc.mem_read(base + 4 + 36 + 48, 3)
     if list(on) != [1, 1, 1]:

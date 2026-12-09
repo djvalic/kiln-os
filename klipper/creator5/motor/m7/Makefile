@@ -35,18 +35,20 @@ $(OUT)/foc_loop.elf: foc_loop.cpp foc_loop.h backend.c m7.ld $(OUT)/libsimplefoc
 
 # The step glue (../stepglue) for three motors on a stand-in board
 # (stepglue_m7.c): its size, no static constructors (m7.ld), and with
-# count_cycles.py the cost of stepglue_control()
+# count_cycles.py the cost of stepglue_control(). Its C as Klipper compiles
+# C (Makefile line 32-36: -flto=auto -fwhole-program
+# -fno-use-linker-plugin): a C symbol the C++ objects need without
+# STEPGLUE_VISIBLE fails the link.
+LTO := -flto=auto -fwhole-program -fno-use-linker-plugin
 GLUE := ../stepglue
 GLUE_HDR := $(wildcard $(GLUE)/*.h)
 $(OUT)/stepglue.elf: $(GLUE)/stepglue.c $(GLUE)/stepglue_foc.cpp $(GLUE)/stepglue_cxxrt.cpp \
 		stepglue_m7.c $(GLUE_HDR) m7.ld $(OUT)/libsimplefoc.a
-	$(CC) $(CFLAGS) -Wextra -Werror -I$(GLUE) -c $(GLUE)/stepglue.c -o $(OUT)/stepglue.o
-	$(CC) $(CFLAGS) -Wextra -Werror -I$(GLUE) -c stepglue_m7.c -o $(OUT)/stepglue_m7.o
+	$(CC) $(CFLAGS) $(LTO) -Wextra -Werror -I$(GLUE) -c $(GLUE)/stepglue.c -o $(OUT)/stepglue.o
+	$(CC) $(CFLAGS) $(LTO) -Wextra -Werror -I$(GLUE) -c stepglue_m7.c -o $(OUT)/stepglue_m7.o
 	$(CXX) $(FLAGS) $(CXXFLAGS) -I$(GLUE) -c $(GLUE)/stepglue_foc.cpp -o $(OUT)/stepglue_foc.o
 	$(CXX) $(FLAGS) $(CXXFLAGS) -I$(GLUE) -c $(GLUE)/stepglue_cxxrt.cpp -o $(OUT)/stepglue_cxxrt.o
-	$(CC) $(CPU) -nostdlib -Wl,--gc-sections -T m7.ld -Wl,--entry=sg_m7_setup \
-		-Wl,-u,stepglue_control -Wl,-u,stepglue_pin_step -Wl,-u,stepglue_pin_dir \
-		-Wl,-u,stepglue_check -Wl,-u,stepglue_get_status -Wl,-u,stepglue_stop_all \
+	$(CC) $(CPU) -O2 $(LTO) -nostdlib -Wl,--gc-sections -T m7.ld -Wl,--entry=sg_m7_setup \
 		-Wl,-Map,$(OUT)/stepglue.map $(OUT)/stepglue.o $(OUT)/stepglue_m7.o \
 		$(OUT)/stepglue_foc.o $(OUT)/stepglue_cxxrt.o $(OUT)/libsimplefoc.a -lm -lc_nano -lgcc -o $@
 
