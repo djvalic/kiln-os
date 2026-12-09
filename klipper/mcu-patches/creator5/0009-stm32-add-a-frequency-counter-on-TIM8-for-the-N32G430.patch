@@ -1,0 +1,391 @@
+From 8cbd6ce929fb6bd935087f6497de20d836beb22e Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 12:00:00 +0000
+Subject: [PATCH] stm32: add a frequency counter on TIM8 for the N32G430
+
+The Flashforge Creator 5's level board (an N32G430) reads its bed probe,
+an LC oscillator on PA0, by counting it with TIM8. Add a reciprocal
+frequency counter for that pin: TIM8 counts the signal's edges on its
+external clock input and ends a block every n counts; the block end
+makes TIM2 capture its free running counter, which is turned into a
+system clock time. Each sample is n counts over the exact number of
+clock ticks they took; n follows the signal so that a block lasts
+about the requested sample period.
+
+Samples go to the host as sensor_bulk_data (clock and value) and to
+trigger_analog, so a host module can probe with it as probe_eddy_current
+does with an ldc1612. The value grows with the frequency (frequency
+mode) or with the period (period mode), so a probe can trigger on a
+rising value whichever way the coil goes near the bed.
+
+Register facts from Nations' N32G430 user manual V1.0 (TIM8 and TIM2
+registers, TIM2's ITR1 is TIM8, TIM8_ETR is PA0 AF8).
+---
+ src/Kconfig           |   8 +-
+ src/stm32/Kconfig     |   9 ++
+ src/stm32/Makefile    |   1 +
+ src/stm32/freqcount.c | 290 ++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 304 insertions(+), 4 deletions(-)
+ create mode 100644 src/stm32/freqcount.c
+
+diff --git a/src/Kconfig b/src/Kconfig
+index 4a872810e..01ef2e9c4 100644
+--- a/src/Kconfig
++++ b/src/Kconfig
+@@ -190,12 +190,12 @@ config NEED_SENSOR_BULK
+     bool
+     depends on WANT_ADXL345 || WANT_LIS2DW || WANT_BMI160 || WANT_MPU9250 || WANT_ICM20948 \
+         || WANT_HX71X || WANT_CS1237 || WANT_ADS1220 || WANT_ADS131M0X \
+-        || WANT_LDC1612 || WANT_SENSOR_ANGLE
++        || WANT_LDC1612 || WANT_SENSOR_ANGLE || STM32_FREQCOUNT
+     default y
+ config WANT_TRIGGER_ANALOG
+     bool
+     depends on WANT_ADC || WANT_HX71X || WANT_CS1237 || WANT_ADS1220 \
+-        || WANT_ADS131M0X || WANT_LDC1612
++        || WANT_ADS131M0X || WANT_LDC1612 || STM32_FREQCOUNT
+     default y
+ config NEED_SOS_FILTER
+     bool
+@@ -283,11 +283,11 @@ config WANT_SENSOR_ANGLE
+     depends on WANT_SPI
+ comment "Other features"
+     depends on WANT_ADC || WANT_HX71X || WANT_CS1237 || WANT_ADS1220 \
+-        || WANT_ADS131M0X || WANT_LDC1612
++        || WANT_ADS131M0X || WANT_LDC1612 || STM32_FREQCOUNT
+ config WANT_TRIGGER_ANALOG
+     bool "Support for homing/probing events using analog sensors"
+     depends on WANT_ADC || WANT_HX71X || WANT_CS1237 || WANT_ADS1220 \
+-        || WANT_ADS131M0X || WANT_LDC1612
++        || WANT_ADS131M0X || WANT_LDC1612 || STM32_FREQCOUNT
+ endmenu
+ 
+ # Generic configuration options for CANbus
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index a195fb527..1eacaa5ca 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -541,6 +541,15 @@ endchoice
+ 
+ 
+ 
++config STM32_FREQCOUNT
++    bool "Frequency counter on PA0 (TIM8 external clock)"
++    depends on MACH_N32G430
++    default y
++    help
++        Count the edges of a signal on PA0 with TIM8 and report its
++        frequency for probing (trigger_analog), as the Creator 5 level
++        board's eddy probe needs. Uses TIM8 and TIM2.
++
+ config STM32_SERIAL_RS485_DE
+     bool "Enable RS485 Transmit Enable (DE) pin"
+     depends on SERIAL
+diff --git a/src/stm32/Makefile b/src/stm32/Makefile
+index 388fd28e2..16d425ddb 100644
+--- a/src/stm32/Makefile
++++ b/src/stm32/Makefile
+@@ -91,6 +91,7 @@ src-$(CONFIG_CANSERIAL) += $(canbus-src-y) generic/canbus.c stm32/chipid.c
+ src-$(CONFIG_USBCANBUS) += $(usb-src-y) $(canbus-src-y)
+ src-$(CONFIG_USBCANBUS) += stm32/chipid.c generic/usb_canbus.c
+ src-$(CONFIG_WANT_HARD_PWM) += stm32/hard_pwm.c
++src-$(CONFIG_STM32_FREQCOUNT) += stm32/freqcount.c
+ src-$(CONFIG_HAVE_GPIO_SDIO) += stm32/sdio.c
+ 
+ # Binary output file rules
+diff --git a/src/stm32/freqcount.c b/src/stm32/freqcount.c
+new file mode 100644
+index 000000000..374e26b06
+--- /dev/null
++++ b/src/stm32/freqcount.c
+@@ -0,0 +1,290 @@
++// Frequency counter on TIM8's external clock input (N32G430, PA0)
++//
++// Copyright (C) 2026  Kiln OS contributors
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++// Measures the frequency of a signal on PA0 (an LC oscillator, the
++// Creator 5 level board's bed probe) by reciprocal counting: TIM8 counts
++// the signal's edges on its external trigger input (ETR, external clock
++// mode 2) and ends a block every "n" counts; each block end (TIM8 update,
++// sent as TRGO) makes TIM2, free running on the system clock, capture
++// its counter (CC1 on TRC = ITR1 = TIM8). The capture is turned into a
++// system clock time, so a sample is "n" counts over the exact number of
++// system clock ticks they took. "n" follows the signal so that a block
++// lasts about the requested sample period.
++//
++// Samples are sent as sensor_bulk_data (8 bytes each: the clock of the
++// block end and a 32-bit value) and fed to trigger_analog for probing.
++// The value is ((n << shift) / ticks) (frequency mode, grows with the
++// frequency) or ((ticks << shift) / n) (period mode, grows as the
++// frequency drops), so that a probe can trigger on a rising value
++// whichever way the coil goes near the bed. Values with the top 16 bits
++// all set are errors (the low byte is the code).
++//
++// Register facts: Nations N32G430 user manual V1.0, chapters 9 and 10
++// (TIMx_SMCTRL, TIMx_CTRL2, TIMx_CCMOD1, the internal trigger table) and
++// 5 (TIM8_ETR on PA0 is AF8).
++
++#include <string.h> // memcpy
++#include "autoconf.h" // CONFIG_CLOCK_FREQ
++#include "basecmd.h" // oid_alloc
++#include "board/armcm_boot.h" // armcm_enable_irq
++#include "board/irq.h" // irq_disable
++#include "board/misc.h" // timer_read_time
++#include "command.h" // DECL_COMMAND
++#include "internal.h" // TIM8
++#include "sched.h" // DECL_TASK
++#include "sensor_bulk.h" // sensor_bulk_report
++#include "trigger_analog.h" // trigger_analog_update
++
++#define FC_GPIO GPIO('A', 0)
++#define FC_GPIO_AF 8
++#define FC_ITR 1 // TIM2's ITR1 is TIM8's TRGO
++
++// TIM2 runs at 2 * PCLK1 (APB1 prescaler 4 at 128MHz): half the
++// system clock
++#if CONFIG_CLOCK_FREQ != 128000000
++  #error "freqcount: TIM2 rate assumed to be half of a 128MHz clock"
++#endif
++#define TIM2_TICK 2 // system clock ticks per TIM2 tick
++
++DECL_CONSTANT_STR("RESERVE_PINS_freqcount", "PA0");
++
++// Errors reported in place of a value (and to trigger_analog)
++enum {
++    FE_OVERRUN, FE_RATE,
++};
++DECL_ENUMERATION("freqcount_error:", "OVERRUN", FE_OVERRUN);
++DECL_ENUMERATION("freqcount_error:", "RATE_TOO_HIGH", FE_RATE);
++
++#define MIN_N 2
++#define MAX_N 65536
++#define MIN_TICKS (CONFIG_CLOCK_FREQ / 20000) // 50us: shortest sample period
++#define START_N 256
++
++struct fc_sample {
++    uint32_t time, ticks, n;
++};
++
++struct freqcount {
++    struct sensor_bulk sb;
++    struct trigger_analog *ta;
++    uint32_t target_ticks;
++    uint8_t flags, shift;
++    // Written by the irq handler
++    uint32_t last_time, n_cur, n_next;
++    uint8_t have_last, errors;
++    struct fc_sample ring[4];
++    uint8_t head, tail;
++};
++
++enum { FF_FREQ = 1 << 0 };
++
++static struct freqcount *fc_active;
++static struct task_wake freqcount_wake;
++
++static void
++fc_stop_hw(void)
++{
++    if (!is_enabled_pclock(TIM2_BASE))
++        return;
++    TIM8->CR1 = 0;
++    TIM2->CR1 = 0;
++    TIM2->DIER = 0;
++    NVIC_DisableIRQ(TIM2_IRQn);
++}
++
++// TIM2 capture: a block of n_cur counts ended
++void
++TIM2_IRQHandler(void)
++{
++    struct freqcount *fc = fc_active;
++    uint32_t sr = TIM2->SR;
++    if (!(sr & TIM_SR_CC1IF) || !fc) {
++        TIM2->SR = 0;
++        return;
++    }
++    // Turn the capture into a system clock time
++    irqstatus_t flag = irq_save();
++    uint32_t cap = TIM2->CCR1, cnt = TIM2->CNT, now = timer_read_time();
++    irq_restore(flag);
++    uint32_t time = now - ((cnt - cap) & 0xffff) * TIM2_TICK;
++    uint32_t n = fc->n_cur, ticks = time - fc->last_time;
++    fc->last_time = time;
++    // The update that ended this block loaded n_next (the preloaded
++    // auto-reload) for the block now running; choose the one after it
++    fc->n_cur = fc->n_next;
++    uint32_t next = fc->n_next;
++    if (sr & TIM_SR_CC1OF) {
++        // A block end was missed (blocks too short for the irq latency):
++        // counts and times no longer match; restart with longer blocks
++        TIM2->SR = ~TIM_SR_CC1OF;
++        fc->errors |= 1 << FE_OVERRUN;
++        fc->have_last = 0;
++        next = next * 16 > MAX_N ? MAX_N : next * 16;
++    } else if (fc->have_last) {
++        // Blocks of about the requested sample period at this rate
++        next = ((uint64_t)n * fc->target_ticks) / ticks;
++        next = next < MIN_N ? MIN_N : (next > MAX_N ? MAX_N : next);
++    }
++    fc->n_next = next;
++    TIM8->ARR = next - 1;
++    if (!fc->have_last || sr & TIM_SR_CC1OF) {
++        fc->have_last = 1;
++        sched_wake_task(&freqcount_wake);
++        return;
++    }
++    if (ticks < MIN_TICKS && n == MAX_N) {
++        // Too fast even with the longest block: stop
++        fc_stop_hw();
++        fc->errors |= 1 << FE_RATE;
++    } else {
++        uint8_t head = fc->head, nhead = (head + 1) % ARRAY_SIZE(fc->ring);
++        if (nhead == fc->tail) {
++            fc->errors |= 1 << FE_OVERRUN;
++        } else {
++            fc->ring[head] = (struct fc_sample){ time, ticks, n };
++            fc->head = nhead;
++        }
++    }
++    sched_wake_task(&freqcount_wake);
++}
++
++static void
++fc_start_hw(struct freqcount *fc, uint32_t filter, uint32_t prescale)
++{
++    gpio_peripheral(FC_GPIO, GPIO_FUNCTION(FC_GPIO_AF), 0);
++    enable_pclock(TIM8_BASE);
++    enable_pclock(TIM2_BASE);
++
++    // TIM8: count ETR edges, end a block (update, TRGO) every n counts
++    TIM8->SMCR = (TIM_SMCR_ECE | (prescale << TIM_SMCR_ETPS_Pos)
++                  | (filter << TIM_SMCR_ETF_Pos));
++    TIM8->CR2 = TIM_CR2_MMS_UPDATE;
++    TIM8->PSC = 0;
++    TIM8->ARR = START_N - 1;
++    TIM8->EGR = TIM_EGR_UG;
++
++    // TIM2: free running, capture CC1 on TRC (TIM8's TRGO)
++    TIM2->PSC = 0;
++    TIM2->ARR = 0xffff;
++    TIM2->SMCR = FC_ITR << TIM_SMCR_TS_Pos;
++    TIM2->CCMR1 = TIM_CCMR1_CC1S_TRC;
++    TIM2->CCER = TIM_CCER_CC1E;
++    TIM2->EGR = TIM_EGR_UG;
++    TIM2->SR = 0;
++    TIM2->DIER = TIM_DIER_CC1IE;
++
++    irq_disable();
++    fc->n_cur = fc->n_next = START_N;
++    fc->have_last = 0;
++    fc->head = fc->tail = 0;
++    fc_active = fc;
++    irq_enable();
++
++    armcm_enable_irq(TIM2_IRQHandler, TIM2_IRQn, 2);
++    TIM2->CR1 = TIM_CR1_CEN;
++    TIM8->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
++}
++
++static void
++fc_add_value(struct freqcount *fc, uint8_t oid, uint32_t time, uint32_t value)
++{
++    uint8_t *d = &fc->sb.data[fc->sb.data_count];
++    memcpy(&d[0], &time, sizeof(time));
++    memcpy(&d[4], &value, sizeof(value));
++    fc->sb.data_count += 8;
++    if (fc->sb.data_count + 8 > ARRAY_SIZE(fc->sb.data))
++        sensor_bulk_report(&fc->sb, oid);
++}
++
++void
++command_config_freqcount(uint32_t *args)
++{
++    struct freqcount *fc = oid_alloc(args[0], command_config_freqcount
++                                     , sizeof(*fc));
++    (void)fc;
++}
++DECL_COMMAND(command_config_freqcount, "config_freqcount oid=%c");
++
++void
++freqcount_attach_trigger_analog(uint32_t *args)
++{
++    struct freqcount *fc = oid_lookup(args[0], command_config_freqcount);
++    fc->ta = trigger_analog_oid_lookup(args[1]);
++}
++DECL_COMMAND(freqcount_attach_trigger_analog,
++             "freqcount_attach_trigger_analog oid=%c trigger_analog_oid=%c");
++
++// Start (rest_ticks: the sample period) or stop (rest_ticks=0)
++void
++command_query_freqcount(uint32_t *args)
++{
++    struct freqcount *fc = oid_lookup(args[0], command_config_freqcount);
++    fc_stop_hw();
++    irq_disable();
++    fc_active = NULL;
++    irq_enable();
++    if (!args[1])
++        return;
++    if (args[1] < MIN_TICKS || args[3] > 31 || args[4] > 15 || args[5] > 3)
++        shutdown("Invalid freqcount parameters");
++    fc->target_ticks = args[1];
++    fc->flags = args[2];
++    fc->shift = args[3];
++    fc->errors = 0;
++    sensor_bulk_reset(&fc->sb);
++    fc_start_hw(fc, args[4], args[5]);
++}
++DECL_COMMAND(command_query_freqcount,
++             "query_freqcount oid=%c rest_ticks=%u flags=%c shift=%c"
++             " filter=%c prescale=%c");
++
++void
++freqcount_task(void)
++{
++    if (!sched_check_wake(&freqcount_wake))
++        return;
++    uint8_t oid;
++    struct freqcount *fc;
++    foreach_oid(oid, fc, command_config_freqcount) {
++        for (;;) {
++            irq_disable();
++            uint8_t errors = fc->errors;
++            fc->errors = 0;
++            struct fc_sample s;
++            int have = fc->tail != fc->head;
++            if (have) {
++                s = fc->ring[fc->tail];
++                fc->tail = (fc->tail + 1) % ARRAY_SIZE(fc->ring);
++            }
++            uint32_t now = timer_read_time();
++            irq_enable();
++            uint_fast8_t code;
++            for (code = 0; errors; code++, errors >>= 1) {
++                if (!(errors & 1))
++                    continue;
++                trigger_analog_note_error(fc->ta, code);
++                fc_add_value(fc, oid, now, 0xffff0000 | code);
++            }
++            if (!have)
++                break;
++            uint64_t v = ((fc->flags & FF_FREQ)
++                          ? ((uint64_t)s.n << fc->shift) / s.ticks
++                          : ((uint64_t)s.ticks << fc->shift) / s.n);
++            uint32_t value = v > 0x7fffffff ? 0x7fffffff : v;
++            trigger_analog_update(fc->ta, value);
++            fc_add_value(fc, oid, s.time, value);
++        }
++    }
++}
++DECL_TASK(freqcount_task);
++
++void
++freqcount_shutdown(void)
++{
++    fc_stop_hw();
++    fc_active = NULL;
++}
++DECL_SHUTDOWN(freqcount_shutdown);

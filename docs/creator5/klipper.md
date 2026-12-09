@@ -43,6 +43,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`tools/test_creator5_stock_probe.py`](../../tools/test_creator5_stock_probe.py) | Its test (Python 3 only, stand-in printer), and that only `probe-stock.cfg` has the probe |
 | [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
 | [`tools/test_creator5_toolchange.py`](../../tools/test_creator5_toolchange.py) | Its test (Python 3 only, stand-in printer; nothing moves) |
+| [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's probe counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet ([board-firmware.md](board-firmware.md) section 6) |
+| [`tools/test_creator5_eddy.py`](../../tools/test_creator5_eddy.py) | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
 
 ### Layout
 
@@ -546,7 +548,10 @@ one tool, by hand, cold, a hand on the power switch.
   `z_offset_t1`-`t4` as tools 0-3; both are our reading of one unit's files, to be checked
   against stock's behavior before a tool change uses them.
 - **Level board.** `kiln-boards-wake` and `creator5_boot_stage` on the printer (above). Its probe is reported to be a timer-counted LC oscillator read as the virtual
-  endstop PD0, the same pin stock's `e_stop` uses to check X/Y/Z positions.
+  endstop PD0, the same pin stock's `e_stop` uses to check X/Y/Z positions. Kiln's level
+  board firmware counts it and offers it to `probe_eddy_current` (`creator5_eddy`); what it
+  senses and which way its frequency moves are open ([board-firmware.md](board-firmware.md)
+  section 6.4).
 - **The small boards' waker** on the printer: the ack values, how long the banner's period
   really is, and whether closing a port with HUPCL set does reset a board.
 - **Main board: hang or shutdown?** The open question in [bring-up.md](bring-up.md), and
