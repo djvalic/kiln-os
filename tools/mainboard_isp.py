@@ -117,10 +117,15 @@ class SerialPort:
 
     even_parity: 8E1 instead of 8N1. lock: flock the port, as pyserial's
     exclusive open (Klipper's) does; BlockingIOError when another holds it.
+    strict: also allow 460800 baud, and refuse a rate not in the table
+    (ValueError) instead of falling back to 9600. Off by default, so the
+    AD5X's ad5x-flash-n32 behaves as before; the Creator 5's flasher sets it.
     """
 
     def __init__(self, port: str, baudrate: int = 9600,
-                 even_parity: bool = False, lock: bool = False):
+                 even_parity: bool = False, lock: bool = False,
+                 strict: bool = False):
+        self.strict = strict
         self.port = port
         self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         if lock:
@@ -141,6 +146,10 @@ class SerialPort:
             115200: termios.B115200,
             230400: termios.B230400,
         }
+        if self.strict:
+            baud_map[460800] = termios.B460800
+            if baudrate not in baud_map:
+                raise ValueError(f"unsupported baud rate {baudrate}")
         b = baud_map.get(baudrate, termios.B9600)
         attr = termios.tcgetattr(self.fd)
         attr[0] = 0                      # iflag: raw

@@ -37,8 +37,9 @@ starts. This is the only Kiln tool that drives BOOT0 high
 
 The protocol (sources in docs/borrowed.md, "Facts"):
   - Sync: 0x7F, answered with ACK 0x79 (NACK is 0x1F). 8 data bits, even
-    parity, 1 stop bit. GigaDevice's AN027 (GD32F4) uses 57600 baud: the
-    default here.
+    parity, 1 stop bit. GigaDevice's AN027 (GD32F4) uses 57600 baud; the
+    boot loader takes its speed from the 0x7F. The default here, 230400, is
+    past ST's AN3155 (115200) and was measured on the board (BAUD below).
   - A command is its code and the code's complement; ACK or NACK. An
     address is 4 bytes, MSB first, plus their XOR. Get 0x00, Get Version
     0x01, Get ID 0x02, Read Memory 0x11 (N-1 and its complement, then N
@@ -105,8 +106,10 @@ from mainboard_isp import (  # noqa: E402
 )
 
 PORT = "/dev/ttyS2"
-BAUD = 57600
-BAUDS = (9600, 19200, 38400, 57600, 115200)
+# 230400: 460800 verified the whole flash on a 5 Pro (2026-12-08), 921600
+# NACKed; the default is one step below the fastest that passed.
+BAUD = 230400
+BAUDS = (9600, 19200, 38400, 57600, 115200, 230400, 460800)
 
 ACK, NACK, SYNC = 0x79, 0x1F, 0x7F
 CMD_GET, CMD_GET_VERSION, CMD_GET_ID = 0x00, 0x01, 0x02
@@ -619,7 +622,7 @@ def run(args, mode, image):
     try:
         try:
             ser = SerialPort(args.port, args.baud, even_parity=True,
-                             lock=True)
+                             lock=True, strict=True)
         except BlockingIOError:
             print(f"Busy: another program holds {args.port} (Klipper: stop "
                   "it first). Nothing done.")
