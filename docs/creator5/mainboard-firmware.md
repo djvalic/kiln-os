@@ -689,8 +689,26 @@ The option bytes read through the boot loader don't match what stock's firmware 
 
 Apart from `OBSTAT0_EFT`, only each value's low byte agrees. So the tool reported "Writing
 would be REFUSED" (a pending change, write protection, `BTADDR_EFT` unreadable), as its rules
-say. The cause isn't known; it has to be found before `--write` can pass its checks. `--read`
-of the main flash doesn't depend on it.
+say. `--read` of the main flash doesn't depend on it.
+
+**The probe** (2026-12-09, read only, 230400, raw results in
+[data/ob-probe-20261209.json](data/ob-probe-20261209.json)): the flash controller block read
+through the boot loader with 4-, 2- and 1-byte reads, in a different order, as one block, and
+twice. `KEY` and `OBKEY` (+0x04, +0x08) were not read.
+- The boot loader answers Read Memory at only five addresses of the block: +0x1C, +0x20, +0x28,
+  +0x30 and +0x38. It NACKs `CTL`, `STAT`, `OBCTL`, `BTADDR_EFT`, `OBSTAT1_EFT`, `NODEC`,
+  `PID0/1` and a read of the whole block.
+- The answers are the same every time, whatever the size, start or order: +0x1C 0x01C6AAD0,
+  +0x20 0x000000D0, +0x28 and +0x30 0x000000FF, +0x38 0x000000FF. Single-byte reads give
+  `D0 00 00 00` at +0x20 and `FF 00 00 00` at +0x38. Not noise on the link.
+- So what the boot loader returns at +0x20 and +0x38 is not the live register the application
+  reads (0x01C6AAD0 and 0x3FFFFFFF). What it does return there isn't documented; `OBSTAT0_EFT`
+  is the only one of the six that agrees in full.
+
+For the write checks this means: the security level and SCR (`OBSTAT0_EFT`) can be checked
+through the boot loader; write protection, a pending change and the boot addresses can't. The
+application can read all of them: stock's and mainline Klipper both have `debug_read`, which
+the register dump used (`mainboard-dump.md`).
 
 **The backup of stock** (2026-12-08, `--read` at 57600, 13.5 min): 3,932,160 bytes, sha256
 `a5d39fde713ad817887b090093dd8588196f0db6da953424e8bbb41fdb63ca62`, kept off the printer and
