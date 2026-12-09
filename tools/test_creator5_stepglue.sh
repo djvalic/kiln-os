@@ -108,6 +108,22 @@ else
     echo "(no arm-none-eabi toolchain: Cortex-M7 build skipped; see tools/arm_toolchain.sh)"
 fi
 
+if [ -n "$KLIPPER" ]; then
+    # The Klipper side's timers against a stand-in scheduler that refuses
+    # a timer added while it is already on the list
+    GLUE=$OUT/host/klipper-glue
+    mkdir -p "$GLUE"
+    ln -sfn "$KLIPPER/src/generic" "$GLUE/board"
+    printf '#define CONFIG_CLOCK_FREQ 600000000\n' > "$GLUE/autoconf.h"
+    if gcc -O1 -std=gnu11 -Wall -Werror -I"$GLUE" -I"$KLIPPER/src" -I"$MOTOR/stepglue" \
+            -DSTEPGLUE_VPIN_BASE=200 "$MOTOR/sim/test_klipper_glue.c" -o "$GLUE/test_klipper_glue" &&
+        "$GLUE/test_klipper_glue"; then :; else
+        echo "FAIL: the Klipper side's timers"
+        FAIL=1
+    fi
+    echo
+fi
+
 ARGS=()
 if [ -n "$KLIPPER" ]; then
     mkdir -p "$OUT/host/steps"

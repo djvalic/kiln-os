@@ -888,6 +888,16 @@ ESP32-C6 that halts the board when Klipper's timers stop, is ready to wire
 ([swd-probe.md](swd-probe.md)). Until then stage B is for the
 bench, with someone watching.
 
+**2026-12-09: a latent timer bug fixed.** Looking for the hang, the glue's own Klipper timers
+were checked for the bug class the timer list showed (a timer added while it is still on the
+list: nodes lost, a list out of order). One was there: a `motor_set_mode` arriving while a
+start-up step waited on its timer added that timer again. The host sends the command once per
+configuration, so this is not likely the hang. Fixed (the glue tracks whether the timer is on the
+list; a shutdown clears that) and tested on the host against a stand-in scheduler that refuses
+such an add (`klipper/creator5/motor/sim/test_klipper_glue.c`, run by
+`tools/test_creator5_stepglue.sh`; the old code fails it). Build with the fix:
+`mainboard-stageb.bin` 47,924 bytes, sha256 `c77c0f63222f…`; not yet on the board.
+
 **2026-12-09: the drive fitted to the AT8236 bridges.** The first driver treated the four
 inputs of a motor as half-bridge legs; the bridges turned out to be AT8236s (two inputs per
 winding, 0/0 open, a sense resistor that reads only while the bridge drives). The driver now
