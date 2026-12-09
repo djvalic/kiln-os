@@ -34,7 +34,8 @@ problems below (section 6); re-pin to the release that carries them.
 | `klipper/creator5/motor/sim/` | Motor model, scenarios, plot script, Makefile | GPLv3 (ours) |
 | `klipper/creator5/motor/m7/` | Cortex-M7 build of the loop, a stand-in backend, link script, emulated instruction count (section 7) | GPLv3 (ours) |
 | `tools/arm_toolchain.sh` | Finds the arm-none-eabi toolchain (shared with `tools/build_mcu.sh`) | GPLv3 (ours) |
-| `tools/test_creator5_simplefoc.sh` | Fetch, patch, build, run | GPLv3 (ours) |
+| `tools/test_creator5_simplefoc.sh` | Fetch, patch, build, run; then the step glue's test | GPLv3 (ours) |
+| `klipper/creator5/motor/stepglue/`, `tools/test_creator5_stepglue.sh` | The step glue: Klipper's steps to SimpleFOC ([stepglue.md](stepglue.md), section 9 here) | GPLv3 (ours) |
 
 Why `klipper/mcu-deps/`: SimpleFOC is a dependency of the MCU firmware, not a Buildroot package,
 so it sits next to `klipper/mcu-patches/` rather than under `buildroot/patches/`. It is used by
@@ -373,11 +374,32 @@ wait states (if the code is not in ITCM) and the ADC reads added.
 - Build: a GD32H7 target with hard float and CPACR set at start-up, `-lm`, no static
   constructors, `__visible` backend functions (section 4).
 - Stage B: SimpleFOC's open-loop angle mode with `foc_current` (cross-coupling off) and the
-  circular voltage limit, the glue interpolating Klipper's steps and starting the motors with
-  `initStep()`/`initFOCStep()`. Then measure the loop time on the chip.
+  circular voltage limit, the glue rebuilding Klipper's path from its steps and starting the
+  motors with `initStep()`/`initFOCStep()`: done in simulation (section 9). Then measure the loop
+  time on the chip.
 - Stage C: with the applied voltage and dead-time compensation the MXLEMMING observer is good
   to about 1 rev/s (40 mm/s) in the model, and holds lower with exact parameters. On a real
   motor its low end depends on how well R and the dead-time loss are known (2-6 mm/s with 20-50 %
   errors). Sensorless closed loop at rest and at the low end still needs a method SimpleFOC
   doesn't have: that, not the framework, is the main open work, and what we offer back to
   SimpleFOC.
+
+## 9. The step glue (stage B)
+
+[stepglue.md](stepglue.md): our C glue from Klipper's step pins to the SimpleFOC objects above,
+with its command set and the interface to the board layer. It rebuilds the path from the step
+crossings (Klipper steps where the path crosses the middle between two positions), extrapolates
+1.5 periods ahead for the PWM delay, feeds the velocity, back-EMF and inductive drop forward,
+and runs SimpleFOC with fixed `Ts`, the stepped start-up and no static constructors.
+
+Against section 5.2, on step streams from Klipper's own `itersolve` and `stepcompress`: open loop
+at 500 mm/s 44 µm rms (was 122 without feed-forward), at 150 mm/s 12 (was 17); the angle loop on
+the model's angle 16 and 3.8 (was 29 and 7.9 on the exact path). The reconstruction itself costs
+1-2 µm rms against the exact path through the same glue (5 with input shaping). Open loop at speed hits the bus
+voltage (stepglue.md, section 4): above about 460 mm/s at 1.2 A the glue cuts the current to what
+24 V can hold, and the current PIs get only the headroom the feed-forward leaves (without that,
+2.5 A peaks at 1.2 A set).
+
+M7: 16.6 KiB of text and 7.4 KiB of bss for three motors with the glue (13.1 and 2.4 for the loop
+alone, section 7); 3,379 instructions per period for three motors in open loop, 8-15 % of the
+period (estimate).
