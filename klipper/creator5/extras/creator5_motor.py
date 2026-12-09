@@ -58,7 +58,8 @@
 # MOTOR_PROBE STEPPER=... checks the board's bridge and sense wiring on a
 # stopped motor (docs/creator5/stepglue.md, section 11): a fixed low
 # voltage on one bridge input at a time, the current limited by the
-# winding's resistance, both sense readings back.
+# winding's resistance, both sense readings back. It works in mode off
+# too, where nothing else can energize the motor.
 #
 # Untested on a printer: the firmware side has not run on the hardware.
 #
@@ -89,8 +90,9 @@ PWM_TICKS = 15000
 PWM_PERIOD = 0.00005
 PROBE_WINDOW_MIN, PROBE_WINDOW_MAX = 600, 1875
 SENSE_AMPS_PER_COUNT = 1.1 / 4096.
-PROBE_STATUS = {0: 'ok', 1: 'not ready (no zero measured: is the motor'
-                ' configured, and its sense zero in range?)',
+PROBE_NOT_READY = 1
+PROBE_STATUS = {0: 'ok', 1: 'not ready (no zero measured: is the sense'
+                ' zero in range?)',
                 2: 'busy (the motor is energized: M84 first)',
                 3: 'refused (arguments)', 4: 'stopped: a sense reading at a'
                 ' rail'}
@@ -109,9 +111,9 @@ CMD_CURRENT = ("motor_set_current oid=%c run_ma=%hu hold_ma=%hu"
                " hold_delay_ms=%hu")
 CMD_MODE = "motor_set_mode oid=%c mode=%c"
 CMD_QUERY = "motor_query oid=%c"
-CMD_PROBE = ("motor_probe channel=%c pin=%c window=%hu settle=%hu"
+CMD_PROBE = ("motor_probe channel=%c input=%c window=%hu settle=%hu"
              " periods=%hu")
-RESP_PROBE = ("motor_probe_result channel=%c pin=%c status=%c used=%hu"
+RESP_PROBE = ("motor_probe_result channel=%c input=%c status=%c used=%hu"
               " sum_a=%i sum_b=%i zero_a=%hu zero_b=%hu")
 RESP_STATUS = ("motor_status oid=%c flags=%c fault=%c position=%i"
                " peak_ma=%hu loop_ticks=%u extrapolated=%hu saturated=%hu")
@@ -617,6 +619,11 @@ class Creator5Motor:
         results = {}
         for pin in pins:
             res = self._probe_one(pin, window, settle, periods)
+            if res['status'] == PROBE_NOT_READY and not results:
+                # The first probe started the power stage (no motor set
+                # up, mode off): its zeros take 51 ms
+                self.reactor.pause(self.reactor.monotonic() + 0.2)
+                res = self._probe_one(pin, window, settle, periods)
             if res['status']:
                 raise gcmd.error("MOTOR_PROBE %s input %d: %s" % (
                     self.stepper_name, pin,

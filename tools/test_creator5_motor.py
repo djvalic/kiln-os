@@ -254,7 +254,7 @@ class ProbeCmd(Cmd):
         Cmd.send(self, data)
         res = self.mcu.board(*data)
         if res is not None:
-            params = {'channel': data[0], 'pin': data[1], 'zero_a': 8190,
+            params = {'channel': data[0], 'input': data[1], 'zero_a': 8190,
                       'zero_b': 8201}
             params.update(res)
             self.mcu.responses[creator5_motor.RESP_PROBE](params)
@@ -329,6 +329,9 @@ class Reactor:
     def async_complete(self, completion, result):
         self.async_completed += 1
         completion.result = result
+
+    def pause(self, waketime):
+        self.paused = getattr(self, 'paused', 0) + 1
 
     def register_timer(self, cb, waketime):
         self.timers.append((cb, waketime))
@@ -725,6 +728,24 @@ check("MOTOR_PROBE VOLTAGE=3.0 on X: 1.76 A, above hold 1.5 A: refused,"
       and not mcu.probes)
 err, gcmd, mcu, printer = probe_cmd(wired(2800, 2790), PIN='4')
 check("MOTOR_PROBE PIN=4 refused", err and "PIN" in err and not mcu.probes)
+calls = []
+
+
+def first_not_ready(channel, pin, window, settle, periods):
+    calls.append(pin)
+    if len(calls) == 1:
+        return {'status': 1, 'used': 0, 'sum_a': 0, 'sum_b': 0}
+    return wired(2800, 2790)(channel, pin, window, settle, periods)
+
+
+err, gcmd, mcu, printer = probe_cmd(first_not_ready)
+check("MOTOR_PROBE: power stage started by the first probe: asks again once"
+      " after 0.2 s", err is None and calls == [0, 0, 1, 2, 3]
+      and printer.reactor.paused == 1)
+err, gcmd, mcu, printer = probe_cmd(
+    lambda *a: {'status': 1, 'used': 0, 'sum_a': 0, 'sum_b': 0})
+check("MOTOR_PROBE: still not ready: error, two tries (%s)" % err,
+      err and "not ready" in err and len(mcu.probes) == 2)
 err, gcmd, mcu, printer = probe_cmd(lambda *a: None)
 check("MOTOR_PROBE: no answer: error", err and "no result" in err)
 obj, printer, mcu, st = make()

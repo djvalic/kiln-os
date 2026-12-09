@@ -856,9 +856,10 @@ its start, never open, with a forward window of at least 2 µs for the sense to 
 leaves 22.08 V of the 24 V as the highest winding voltage, and the speed cap is computed on that.
 A `motor_probe` command and `MOTOR_PROBE` find the input pairs, sense pins, sign and scale on the
 printer without a scope. Details and the simulation's numbers: [stepglue.md](stepglue.md),
-section 11. Build `v0.13.0-811-g9ba16c6c3`: `mainboard-stageb.bin` 47,260 bytes, sha256
-`828755418b2f…`; stage A's `mainboard.bin` 24,664 bytes, `715ee45fb715…` (its code unchanged,
-the version string new). Still not flashed.
+section 11. Build `v0.13.0-811-gc7efe737f`: `mainboard-stageb.bin` 47,308 bytes, sha256
+`9230153793dd…`; stage A's `mainboard.bin` 24,664 bytes, `ce30c0ade65c…` (its code unchanged,
+the version string new). Still not flashed. The first session's config:
+`klipper/creator5/stageb-bench.cfg` (main board alone, every motor in mode off).
 
 **Built as an option, not flashed, not the default.** `tools/build_mcu.sh --printer creator5
 --stage-b` builds `mainboard-stageb.bin` (and `.elf`, `.dict`) next to stage A's
