@@ -54,8 +54,9 @@
 # State: /run/kiln/mainboard/last, "UPTIME KIND REASON" of the last pulse.
 #
 # Only on a Creator 5 (os-release VERSION_CODENAME Creator5, or the
-# Creator5Pro S05kiln-model binds on a 5 Pro; lib/printer.sh). The AD5X
-# image doesn't have this file: board/creator5/post-build.sh installs it.
+# Creator5Pro S05kiln-model binds on a 5 Pro; lib/printer.sh's
+# kiln_creator5). The AD5X image doesn't have this file:
+# board/creator5/post-build.sh installs it.
 #
 # Tests (tools/test_mainboard_reset.sh): KILN_SYS (/sys), KILN_RUN
 # (/run/kiln), AD5X_DATA (/data), KILN_UPTIME (/proc/uptime), KILN_MB_GROUP
@@ -100,12 +101,10 @@ reason=$(printf '%s' "${reason:-by hand}" | tr -c '[:print:]' ' ' | cut -c1-200)
 
 # The Creator 5's only
 . ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
-case $KILN_PRINTER in
-creator5 | Creator5*) ;;
-*)
+if ! kiln_creator5; then
 	echo "$ME: the Creator 5's only, nothing to do on this printer ($KILN_PRINTER)" >&2
-	exit 2 ;;
-esac
+	exit 2
+fi
 
 say() {
 	echo "$ME: $*"

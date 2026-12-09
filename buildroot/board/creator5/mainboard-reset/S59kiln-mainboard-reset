@@ -21,10 +21,7 @@
 umask 022
 
 . ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
-case $KILN_PRINTER in
-creator5 | Creator5*) ;;
-*) exit 0 ;;
-esac
+kiln_creator5 || exit 0
 
 D=${AD5X_DATA:-/data}/ad5x
 

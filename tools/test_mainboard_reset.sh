@@ -102,8 +102,10 @@ check "the AD5X's post-build doesn't" no grep -q "mainboard-reset" \
 check "the AD5X defconfig runs only the AD5X's post-build" no grep -q "board/creator5" \
 	"$ROOT/buildroot/configs/ad5x_defconfig"
 
-# 2. The printer gate: AD5X, no codename, another printer: nothing at all
-for cn in AD5X "" Other; do
+# 2. The printer gate (lib/printer.sh kiln_creator5): AD5X, no codename,
+# another printer, a codename that only starts like the Creator 5's: nothing
+# at all
+for cn in AD5X "" Other Creator5Max; do
 	r=$(newroot "$cn" 1 0)
 	run "$r" --reason test
 	check "gate '$cn': refused (2)" rc_is 2

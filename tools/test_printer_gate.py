@@ -3,7 +3,8 @@
 docs/creator5/start-scripts.md).
 
 - lib/printer.sh: KILN_PRINTER from os-release's VERSION_CODENAME (AD5X,
-  Creator5, quoted or not, empty, no line, no file, another name).
+  Creator5, Creator5Pro, quoted or not, empty, no line, no file, another
+  name). Against its earlier copy: tools/test_printer_sh.py.
 - Static: each AD5X-only script sources printer.sh and calls ad5x_only
   before anything but umask and plain assignments; the recovery OS installs
   none of them (its image, and so its content ID, stays as it was).
@@ -127,6 +128,8 @@ def test_helper(shell, tmp):
         ("Creator5 quoted", base + 'VERSION_CODENAME="Creator5"\n', "creator5"),
         ("Creator5 single quotes", base + "VERSION_CODENAME='Creator5'\n", "creator5"),
         ("Creator5 no newline", base + 'VERSION_CODENAME="Creator5"', "creator5"),
+        ("Creator5Pro (kiln-model's on a 5 Pro)",
+         base + 'VERSION_CODENAME="Creator5Pro"\n', "creator5"),
         ("empty codename", base + 'VERSION_CODENAME=""\n', "ad5x"),
         ("no codename", base, "ad5x"),
         ("no file", None, "ad5x"),

@@ -37,7 +37,8 @@
 #
 # Tests (tools/test_kiln_model.sh): KILN_MODEL_ROOT prefixes every path
 # above, KILN_MODEL_USERSHARE is a folder standing in for the usershare
-# partition (no mount), KILN_C5_KLIPPER_DIR the Creator 5's Klipper files.
+# partition (no mount), KILN_C5_KLIPPER_DIR the Creator 5's Klipper files,
+# AD5X_LIB lib/printer.sh's folder (/usr/lib/ad5x).
 
 umask 022
 
@@ -49,6 +50,7 @@ OS_RELEASE=$R/usr/lib/os-release
 STOCK_CFG=$R/data/config
 SYS=$R/sys
 KLIPPER_DIR=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}
+LIB=${AD5X_LIB:-/usr/lib/ad5x}
 EXTRAS="enclosure chamber_heater chamber_fans"
 
 say() { echo "kiln-model: $*"; }
@@ -69,9 +71,12 @@ model_name() {
 	esac
 }
 
-# The image's printer (os-release VERSION_CODENAME): Creator5 on this image.
-image_codename() {
-	value_of VERSION_CODENAME "$OS_RELEASE"
+# The image's printer, from os-release's VERSION_CODENAME as every start-up
+# script reads it (lib/printer.sh, the AD5X's too): KILN_PRINTER creator5
+# and KILN_CODENAME Creator5 on this image
+image_printer() {
+	KILN_OS_RELEASE=$OS_RELEASE
+	. "$LIB/printer.sh"
 }
 
 find_part() {	# GPT name -> device name
@@ -128,12 +133,12 @@ put() {	# FILE
 }
 
 detect() {
-	codename=$(image_codename)
-	case "$codename" in
-	Creator5*) ;;
-	*)	say "not a Creator 5 image (VERSION_CODENAME '${codename:-}'), nothing to do"
-		return 0 ;;
-	esac
+	image_printer
+	codename=$KILN_CODENAME
+	if ! kiln_creator5; then
+		say "not a Creator 5 image (VERSION_CODENAME '$codename'), nothing to do"
+		return 0
+	fi
 	mkdir -p "$RUN" || return 1
 	model= source=
 	# 1. the owner's choice
