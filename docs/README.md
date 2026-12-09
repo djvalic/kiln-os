@@ -44,6 +44,7 @@ not yet in the public copy on GitHub.
 
 - [../CONTRIBUTING.md](../CONTRIBUTING.md): building, tests, the rules for a change, how pull requests are taken.
 - [architecture.md](architecture.md): how the pieces fit, where each lives in the repo, how a change reaches a printer.
+- [printers.md](printers.md): how the tree keeps printers apart: the per-printer folders, the printer description and its capabilities, adding a printer, the plan.
 - [glossary.md](glossary.md): the words used in the code and docs.
 - [boot-order.md](boot-order.md): every start-up script of both systems, in order, with the files each reads and writes.
 - [data-layout.md](data-layout.md): `/data/ad5x` and `/run`: writer, reader and meaning of each file.
