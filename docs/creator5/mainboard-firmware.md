@@ -466,6 +466,12 @@ pins are left alone.
 4. On a scope: the motor phases and the bed and chamber heater gates while NRST is low, to confirm
    the outputs are off during the reset (unknown 3 in section 2.4: what the power stage does with
    the GD32's pins floating).
+   Without a scope, the thermistors give a coarse answer (2026-12-08, the 5 Pro, stock main-board
+   firmware, Kiln's Klipper reading PC3/PC1 every 2 s between the steps): idle 2.5 h, bed
+   26.6 °C, chamber 26.2 °C; after NRST held low for 60 s (BOOT0 low), bed 26.5-26.7 °C; after
+   `kiln-flash-gd32 --identify` (a few seconds in the ROM boot loader), bed 26.5-26.6 °C, chamber
+   26.0-26.2 °C. No heater stayed on for long enough to warm its thermistor. That doesn't rule
+   out short pulses, and the gates themselves aren't measured, so step 4 stays open.
 
 **Exit criteria.** Steps 1-4 pass; 20 forced hangs in a row recovered; no false trigger in 24 h of
 normal running. Until then, and until step 4 shows the heater gates off during a reset, the rule
@@ -599,8 +605,8 @@ criteria above with the user present, on the bench supply.
 (`board/creator5/post-build.sh`). It talks to the GD32's ROM boot loader on USART0, which the
 X2600 reaches as `/dev/ttyS2`. By hand only; nothing in the image runs it.
 
-**State: written and tested against a fake boot loader (`tools/test_flash_gd32.py`); not yet run
-on the board.** The tool is provided as is; running it on a printer is at your own risk. This
+**State: tested against a fake boot loader (`tools/test_flash_gd32.py`); `--identify` run once
+on the 5 Pro (2026-12-08, below); `--read`, `--verify` and `--write` not yet run on the board.** The tool is provided as is; running it on a printer is at your own risk. This
 section describes what it does, not a promise about what it can't do to a particular board.
 
 | Mode | What it does | Writes to the chip |
@@ -662,6 +668,29 @@ present, motors disabled, no heater configured, the supply current watched (M3 i
    `--length 0x10000` reads only the first 64 KiB, stock's image is 45.5 KB). Copy it off the
    printer; its first 45.5 KB should match the control package's `mainBoardGD.bin`
    (`kiln-flash-gd32 --verify mainBoardGD.bin`).
+
+**First run of `--identify`** (2026-12-08, the 5 Pro, user present, motors and heaters
+unconfigured): synced at 57600 8E1 on the first try. Boot loader protocol 0x30, commands
+00 01 02 11 21 22 31 44 63 73 82 92; Get Version 0x30; Get ID 0x0000 (no ID given, the expected
+answer is not known yet); density word 3840 KiB; stock's vector table (stack 0x2400B340, reset
+0x080003B9). Afterwards BOOT0 read 0, NRST 1, and Klipper's `identify` answered again with
+stock's `gd32h757zg` dictionary at 600 MHz. No heater warmed (stage S step 4).
+
+The option bytes read through the boot loader don't match what stock's firmware read
+(`mainboard-dump.md`, state (a)):
+
+| Register | Stock's firmware read | The boot loader's Read Memory |
+|---|---|---|
+| `OBSTAT0_EFT` | 0x01C6AAD0 | 0x01C6AAD0 |
+| `OBSTAT0_MDF` | 0x01C6AAD0 | 0x000000D0 |
+| `DCRPADDR_EFT`, `SCRADDR_EFT` | 0x000000FF | 0x000000FF |
+| `WP_EFT` | 0x3FFFFFFF (no sector protected) | 0x000000FF |
+| `BTADDR_EFT` | 0x1FF00800 (factory) | NACK |
+
+Apart from `OBSTAT0_EFT`, only each value's low byte agrees. So the tool reported "Writing
+would be REFUSED" (a pending change, write protection, `BTADDR_EFT` unreadable), as its rules
+say. The cause isn't known; it has to be found before `--write` can pass its checks. `--read`
+of the main flash doesn't depend on it.
 
 Exit status: 0 done, 1 failed, 2 usage or not a Creator 5, 3 refused, 4 lock or port held,
 128 + the signal when interrupted.
