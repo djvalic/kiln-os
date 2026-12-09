@@ -21,6 +21,8 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 # TEST_BUSYBOX=ROOTFS: run the tools as the image's BusyBox under qemu
 # (qemu-mipsel-static), the way the printer runs them; the shell too
+# Not yet clean: 7 checks fail under this wrapper (the same before and
+# after the tr fix), from the wrapper rather than the script; slow (>15 min).
 if [ -n "${TEST_BUSYBOX:-}" ]; then
 	BB=$TEST_BUSYBOX/bin/busybox
 	Q=$(command -v qemu-mipsel-static) || { echo "TEST_BUSYBOX needs qemu-mipsel-static" >&2; exit 1; }
