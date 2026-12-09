@@ -513,7 +513,12 @@ with the user present: `kiln-flash-gd32 --write` of `v0.13.0-811-gd32fb8aba` (24
 (`mainBoardGD.bin`, 45,552 bytes, 12 sectors) written back the same way, the write check
 reading the option bytes through stage A's `debug_read`; stock answered again (its 2018
 compiler string, 69 messages). The way back: done once of the two the exit criteria ask for.
-Every other exit criterion is still open.
+
+**Second cycle** (2026-12-09, Kiln on the MCU kernel): `v0.13.0-811-g672f7a713` (patch 0010 for the
+LQFP100 part, 24,664 bytes, 7 sectors) written and verified; Klipper configured it (bed 24.0 °C,
+chamber 24.1 °C); the toolhead, heater and level boards answered Klipper's identify while stage A
+ran, so they need nothing stock's main board drives; stock written back, verified, and answering.
+**The first exit criterion (the way back, twice) is met.** The others are still open.
 
 Holding the motor pins low before the power stage is known rests on: stock's idle state in the
 register dump (every motor channel at 0 % with its output off), OpenCreator's firmware treating
