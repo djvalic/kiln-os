@@ -12,20 +12,40 @@
 # their application (a restart without a power cycle) are found running,
 # after the full 24 s. Always exits 0: Klipper reports a board it can't
 # reach. Its log: /run/kiln/boards-wake.log.
+#
+# The toolhead's probe: /run/kiln/klipper/probe.cfg (which printer.cfg
+# includes) includes probe-stock.cfg only when the toolhead board answered
+# identify at this start with the stock firmware's probe commands
+# (kiln-boards-wake --state); otherwise, and when it didn't answer, no
+# probe is configured. Its pin is one only the stock firmware fakes
+# (docs/creator5/klipper.md, "The probe and the toolhead firmware").
 
 umask 022
 
 LOG=/run/kiln/boards-wake.log
+STATE=/run/kiln/boards
+PROBE=/run/kiln/klipper/probe.cfg
+STOCK_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/probe-stock.cfg
 
 case "$1" in
 start | restart)
+	rm -rf "$STATE"
+	rm -f "$PROBE"
 	[ -f /data/ad5x/klipper.enable ] || exit 0
 	mkdir -p /run/kiln
 	echo "kiln-boards-wake: waking the heater, toolhead and level boards"
-	kiln-boards-wake -v > "$LOG" 2>&1
+	kiln-boards-wake -v --state "$STATE" > "$LOG" 2>&1
 	rc=$?
 	grep -v '^kiln-boards-wake:' "$LOG"
 	[ "$rc" -eq 0 ] || echo "kiln-boards-wake: exit $rc, see $LOG"
+	if grep -qx 'firmware=flashforge' "$STATE/eboard" 2>/dev/null &&
+			[ -f "$STOCK_PROBE" ]; then
+		mkdir -p "${PROBE%/*}"
+		echo "[include $STOCK_PROBE]" > "$PROBE"
+		echo "kiln-boards-wake: toolhead on stock firmware: its probe configured"
+	else
+		echo "kiln-boards-wake: toolhead firmware not stock (or no answer): no probe"
+	fi
 	;;
 esac
 exit 0
