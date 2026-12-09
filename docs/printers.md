@@ -80,8 +80,8 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
 | Reader | When | What |
 |---|---|---|
 | `board/common/post-build.sh` | build | `KILN_CODENAME` into os-release; the merged description into the image (`/usr/share/kiln/printer.conf`) |
-| `lib/printer.sh` | run time | `kiln_has CAP` from `/usr/share/kiln/printer.conf` |
-| `kiln_os.py` | run time | the feature list: a feature whose capability the image's description says `no` is left out and answers 409 |
+| `lib/printer.sh` | run time | `kiln_has CAP` from `/usr/share/kiln/printer.conf` (no caller in the AD5X image yet; new code uses it instead of a printer name) |
+| `kiln_os.py` | run time | `has_feature`: a feature tied to a capability (`FEATURE_CAPABILITIES`) is listed and answers only when the description says `yes`; an image without the description keeps the codename rule |
 | `tools/check_printers.py` | test | every declared printer has its pieces, and the description agrees with `Config.in`, the defconfigs, `printer.sh`, `kiln_os.py`, `kiln-model`, `device.toml` and the device trees |
 | `helixscreen.mk`, `klipper.mk`, `ad5x-kernel66.mk` | build | `BR2_KILN_PRINTER` (= `KILN_PRINTER`) only: they switch on the folder name, which the description names |
 
@@ -103,8 +103,14 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
   the device tree is checked against `KILN_DT_COMPATIBLE` (`check_printers.py` now; at run
   time, backlog).
 - **The variant level is run time only.** The build makes one image per printer; a variant
-  (the 5 Pro) is what `kiln-model` finds. Its file is installed next to the printer's
-  description (`/usr/share/kiln/variants/`), for `kiln-model` to apply.
+  (the 5 Pro) is what `kiln-model` finds, and its file says what such a variant can have
+  (`kiln-model` still checks each extra). It is checked (`check_printers.py`) but not yet in
+  the image: applying it at run time (a merged copy bound over `/usr/share/kiln/printer.conf`
+  by `kiln-model`, as it binds os-release) is the first backlog item.
+- **The kernel's device tree has the same shape.** A separate change splits
+  `kernel-ingenic66` into a shared `flashforge-x2600.dtsi` with thin per-printer `.dts` files;
+  the description's family level (`flashforge-x2600`) is its userland counterpart, and
+  `KILN_DT_COMPATIBLE` ties the two.
 - **The AD5X's `ad5x_only` gate stays a name test.** It guards scripts that write the boot
   flag and the eMMC. Its behavior is proven by `test_printer_gate.py`; its scripts no longer
   reach other images at all (below), so the gate is belt and braces.
@@ -121,7 +127,8 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
 | Start scripts | `buildroot/package/ad5x-system/init.d/` | `buildroot/board/<printer>/init.d/` (the Creator 5's sit next to their tools for now) |
 | Klipper host | `klipper/shared/` (modules, plugin catalog) | `klipper/<printer>/`: config, modules (`extras/`), macros, plugins, sounds |
 | MCU firmware | `klipper/mcu-patches/shared/`, `tools/build_mcu.sh` | `klipper/mcu-patches/<printer>/`, `klipper/mcu-configs/<printer>-*.config` |
-| Kernel | `kernel-ingenic66/patches/shared`, the X2600 base | `kernel-ingenic66/<printer>.dts`, `<printer>.config`; `kernel-mainline/patches/<printer>` |
+| Kernel | `kernel-ingenic66/patches/shared`, the X2600 base (a shared `.dtsi` for the family) | `kernel-ingenic66/<printer>.dts`, `<printer>.config`; `kernel-mainline/patches/<printer>` |
+| Installer | `tools/install/install-lib.sh` (disk helpers both installers source) | `tools/install/ad5x-install.sh`, `tools/install/<printer>/` |
 | Tests | `tools/test_*` | `tools/test_printer.sh <printer>` runs the ones for that printer |
 | Docs | `docs/*.md` | `docs/<printer>/` |
 
@@ -140,7 +147,8 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
    `klipper/mcu-patches/<printer>/` and `klipper/mcu-configs/<printer>-*.config` when Kiln
    builds its boards' firmware.
 6. Kernel: its device tree (outside this page's scope: `kernel-ingenic66/`).
-7. `docs/<printer>/`, and its tests in `tools/test_printer.sh`.
+7. `docs/<printer>/`; its tests in `tools/tests.list` (`tools/test_printer.sh <printer>` runs
+   them); an installer in `tools/install/<printer>/` when it can be installed.
 8. `python3 tools/check_printers.py` lists anything missing.
 
 ## Names
@@ -155,7 +163,7 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
 
 ## Path map
 
-Repository paths that move (file contents unchanged). Tests outside this tree that open
+Repository paths that moved (file contents unchanged). Tests outside this tree that open
 these files need the same change.
 
 | Before | After |
@@ -174,14 +182,14 @@ these files need the same change.
 | Step | Status |
 |---|---|
 | Side-by-side image check (`tools/test_ad5x_identity.py`) | done |
-| The description hierarchy, `check_printers.py` | planned |
-| `board/common/` and the post-build split | planned |
-| The AD5X's own start scripts in `board/ad5x/init.d/` (no longer in other images) | planned |
-| `klipper/shared/` and `klipper/ad5x/` (the AD5X's modules no longer in other images) | planned |
-| `tools/test_printer.sh <printer>` | planned |
-| The description in the image; `kiln_has`; `kiln_os` features from it | planned |
-| The dead `Creator5Pro` arms in `S05ad5x-data` | planned |
-| The Creator 5's start scripts into `board/creator5/init.d/` | planned |
+| The description hierarchy, `check_printers.py` | done |
+| `board/common/` and the post-build split | done |
+| The AD5X's own start scripts in `board/ad5x/init.d/` (no longer in other images) | done |
+| `klipper/shared/` and `klipper/ad5x/` (the AD5X's modules and config no longer in other images) | done |
+| `tools/test_printer.sh <printer>`, `tools/tests.list` | done |
+| The description in the image; `kiln_has`; `kiln_os` features from it | done: the AD5X image gains `/usr/share/kiln/printer.conf` and `printer.sh`, `kiln_os.py` change; behavior the same (`test_kiln_os_features.py`, `test_printer_sh.py`) |
+| The dead `Creator5Pro` arms in `S05ad5x-data` | done: text change in the AD5X image, behavior the same (`test_data_setup.py`); `check_printers.py` keeps them out |
+| The Creator 5's start scripts into `board/creator5/init.d/`, its Klipper config install next to them | after the parallel Creator 5 branches merge (they edit those folders) |
 
 ## Backlog
 
@@ -189,7 +197,9 @@ Ordered by value for many printers against cost. None of it is built.
 
 | Item | Value | Cost |
 |---|---|---|
-| Replace the remaining `is_ad5x()` uses in `kiln_os` (Extended memory, IFS image, kernel notice, model) and `case $KILN_PRINTER` in `S05ad5x-data` with capabilities | The last printer names in shared run-time code | Each changes an AD5X file: one side-by-side test per site; `test_kiln_os.py` is not in this tree |
+| Variants at run time: `kiln-model` binds the merged variant description over `/usr/share/kiln/printer.conf` (as it binds os-release) | `kiln_has ENCLOSURE` and friends answer per unit | Small; Creator 5 only, after its branches merge |
+| HelixScreen capability defines (`HELIX_KILN_HAS_IFS`, ...) from the description in `helixscreen.mk`, in place of `#ifdef HELIX_KILN_AD5X` in shared patches | Shared patches stop naming the AD5X | Large: 13 shared and 6 AD5X patches; the AD5X binary must stay the same (a define rename only) |
+| Replace the remaining `is_ad5x()` uses in `kiln_os` (Extended memory, IFS image, kernel notice, model), `case $KILN_PRINTER` in `S05ad5x-data` and `ad5x_only` in the AD5X's own scripts with capabilities | The last printer names in shared run-time code | Each changes an AD5X file: one side-by-side test per site; `test_kiln_os.py` is not in this tree |
 | Run-time device-tree check in `lib/printer.sh` (`KILN_DT_COMPATIBLE` against `/proc/device-tree/compatible`, Kiln's kernel only) | Stops an image on the wrong printer before it touches the eMMC | Small; must skip under 5.10 and in USB test mode |
 | Split `ad5x-system` into shared and AD5X parts (MCU firmware, `ad5x-mcu`, flash tools, `slot.sh`, `uboot.sh`, `bootloader.sh`) | The AD5X's tools and firmware stop reaching other images | Medium: the recovery OS installs some of them; same proof as the start scripts |
 | Generate `device.toml` from the description | One source for the port kit too | Small once the kit's fields are mapped; needs djvalic's agreement on the format |
