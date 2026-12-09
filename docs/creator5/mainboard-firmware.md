@@ -883,7 +883,9 @@ apart). Seen without current (outputs held off) and without SimpleFOC's step, no
 motor in mode off or with host traffic alone. The evidence so far points at Klipper's timer list
 getting corrupted; the culprit is not found. A rarer second form: a "Motor control overrun"
 (silent control) shutdown while the steps were in fact regular. Next: an SWD debugger on J9 to
-stop the core in the hang ([hardware.md](hardware.md), section 12). Until then stage B is for the
+stop the core in the hang ([hardware.md](hardware.md), section 12): the probe for it, a XIAO
+ESP32-C6 that halts the board when Klipper's timers stop, is ready to wire
+([swd-probe.md](swd-probe.md)). Until then stage B is for the
 bench, with someone watching.
 
 **2026-12-09: the drive fitted to the AT8236 bridges.** The first driver treated the four
