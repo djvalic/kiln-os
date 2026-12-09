@@ -55,8 +55,10 @@ SOURCES = {
     "lib:syscfg": "GD32H7xx firmware library V1.2.0, gd32h7xx_syscfg.h",
     "lib:trigsel": "GD32H7xx firmware library V1.2.0, gd32h7xx_trigsel.h",
     "lib:dma": "GD32H7xx firmware library V1.2.0, gd32h7xx_dma.h",
-    "armv7m": "ARMv7-M Architecture Reference Manual, B3.2 System control block",
-    "uncertain": "not confirmed for the GD32H7; read only with --include-uncertain",
+    "armv7m": "ARMv7-M Architecture Reference Manual, B3.2 System control "
+              "block",
+    "uncertain": "not confirmed for the GD32H7; read only with "
+                 "--include-uncertain",
 }
 
 # The only commands this tool sends after the identify handshake.
@@ -77,8 +79,10 @@ RCU_REGS = [
     ("AHB2EN", 0x34, "clock enables: AHB2"),
     ("AHB3EN", 0x38, "clock enables: EXMC, MDMA, OSPI, CPU"),
     ("AHB4EN", 0x3C, "clock enables: GPIO A-K, CRC, HWSEM"),
-    ("APB1EN", 0x40, "clock enables: TIMER1-6, 22, 23, 30, 31, 50, 51, USART1-7, I2C"),
-    ("APB2EN", 0x44, "clock enables: TIMER0, 7, 14-16, 40-44, USART0, ADC0-2, SPI, TRIGSEL"),
+    ("APB1EN", 0x40,
+     "clock enables: TIMER1-6, 22, 23, 30, 31, 50, 51, USART1-7, I2C"),
+    ("APB2EN", 0x44,
+     "clock enables: TIMER0, 7, 14-16, 40-44, USART0, ADC0-2, SPI, TRIGSEL"),
     ("APB3EN", 0x48, "clock enables: APB3"),
     ("APB4EN", 0x4C, "clock enables: SYSCFG, CMP, VREF, LPDTS, PMU"),
     ("BDCTL", 0x70, "backup domain: LXTAL, RTC clock"),
@@ -149,7 +153,8 @@ TIMER_REGS_CPWM = [
 TIMER_REGS_ADVANCED = [
     ("CREP0", 0x30, "repetition counter"),
     ("CCHP", 0x44, "primary output enable, dead time, break inputs"),
-    ("MCHCTL0", 0x48, "multi-mode channel 0/1 control (complementary pins as channels)"),
+    ("MCHCTL0", 0x48,
+     "multi-mode channel 0/1 control (complementary pins as channels)"),
     ("MCHCTL1", 0x4C, "multi-mode channel 2/3 control"),
     ("MCHCTL2", 0x50, "multi-mode channel enables and polarity"),
     ("FCCHP0", 0x7C, "free complementary channel protection 0"),
@@ -163,11 +168,13 @@ TIMER_REGS_ADVANCED = [
 ]
 # Channel compare values: read only when the channel is an output (see
 # EXCLUDED: in input capture mode the value register is a capture result).
-TIMER_CV = [("CH0CV", 0x34, 0), ("CH1CV", 0x38, 1), ("CH2CV", 0x3C, 2), ("CH3CV", 0x40, 3)]
+TIMER_CV = [("CH0CV", 0x34, 0), ("CH1CV", 0x38, 1), ("CH2CV", 0x3C, 2),
+            ("CH3CV", 0x40, 3)]
 TIMER_ADDCV = [("CH0COMV_ADD", 0x64, 0), ("CH1COMV_ADD", 0x68, 1),
                ("CH2COMV_ADD", 0x6C, 2), ("CH3COMV_ADD", 0x70, 3)]
 
-ADC_BASES = [("ADC0", 0x40012400, 8), ("ADC1", 0x40012800, 9), ("ADC2", 0x40012C00, 10)]
+ADC_BASES = [("ADC0", 0x40012400, 8), ("ADC1", 0x40012800, 9),
+             ("ADC2", 0x40012C00, 10)]
 ADC_REGS = [
     ("CTL0", 0x04, "scan, discontinuous, resolution, interrupt enables"),
     ("CTL1", 0x08, "ADC on, DMA, external trigger modes, internal channels"),
@@ -177,7 +184,8 @@ ADC_REGS = [
     ("IOFF3", 0x18, "inserted channel offset 3"),
     ("WDHT0", 0x1C, "watchdog 0 high threshold"),
     ("WDLT0", 0x20, "watchdog 0 low threshold"),
-] + [("RSQ%d" % i, 0x24 + 4 * i, "regular sequence %d" % i) for i in range(9)] + [
+] + [("RSQ%d" % i, 0x24 + 4 * i, "regular sequence %d" % i)
+     for i in range(9)] + [
     ("ISQ0", 0x48, "inserted sequence 0 and length"),
     ("ISQ1", 0x4C, "inserted sequence 1"),
     ("ISQ2", 0x50, "inserted sequence 2"),
@@ -189,15 +197,17 @@ ADC_REGS = [
 
 SYSCFG_BASE = 0x58000400
 # SYSCFG_TIMERCFGx index per timer (gd32h7xx_syscfg.h SYSCFG_TIMERx).
-SYSCFG_TIMER_INDEX = [("TIMER0", 0), ("TIMER1", 1), ("TIMER2", 2), ("TIMER3", 3),
-                      ("TIMER4", 4), ("TIMER7", 5), ("TIMER22", 7)]
+SYSCFG_TIMER_INDEX = [("TIMER0", 0), ("TIMER1", 1), ("TIMER2", 2),
+                      ("TIMER3", 3), ("TIMER4", 4), ("TIMER7", 5),
+                      ("TIMER22", 7)]
 
 TRIGSEL_BASE = 0x40018400
 TRIGSEL_REGS = [
     ("EXTOUT0", 0x00), ("EXTOUT1", 0x04), ("EXTOUT2", 0x08), ("EXTOUT3", 0x0C),
     ("ADC0", 0x10), ("ADC1", 0x14), ("ADC2", 0x18),
     ("TIMER0BRKIN", 0x24), ("TIMER7BRKIN", 0x28),
-    ("TIMER0ETI", 0x5C), ("TIMER1ETI", 0x60), ("TIMER2ETI", 0x64), ("TIMER3ETI", 0x68),
+    ("TIMER0ETI", 0x5C), ("TIMER1ETI", 0x60), ("TIMER2ETI", 0x64),
+    ("TIMER3ETI", 0x68),
     ("TIMER4ETI", 0x6C), ("TIMER7ETI", 0x70), ("TIMER22ETI", 0x74),
     ("TIMER0ITI14", 0x8C), ("TIMER1ITI14", 0x90), ("TIMER2ITI14", 0x94),
     ("TIMER3ITI14", 0x98), ("TIMER4ITI14", 0x9C), ("TIMER7ITI14", 0xA0),
@@ -238,23 +248,31 @@ def build_registers(include_uncertain=False):
         regs.append(Reg(*a, **k))
 
     # Core identity, always readable.
-    add("SCB", "CPUID", SCB_CPUID, None, "armv7m", "Cortex-M core part and revision")
-    add("DBG", "ID", DBG_BASE + 0x00, None, "lib:dbg", "DBG_ID code (device family/revision)")
-    add("DBG", "CTL0", DBG_BASE + 0x04, None, "lib:dbg", "debug hold bits, trace pin assignment")
+    add("SCB", "CPUID", SCB_CPUID, None, "armv7m",
+        "Cortex-M core part and revision")
+    add("DBG", "ID", DBG_BASE + 0x00, None, "lib:dbg",
+        "DBG_ID code (device family/revision)")
+    add("DBG", "CTL0", DBG_BASE + 0x04, None, "lib:dbg",
+        "debug hold bits, trace pin assignment")
     add("SIG", "DENSITY", FLASH_DENSITY, None, "lib:fmc",
-        "memory density information; main flash size in KB = value >> 16 (fmc.c)")
+        "memory density information; main flash size in KB = value >> 16 "
+        "(fmc.c)")
     # Flash controller: no RCU enable bit (it serves the running firmware).
     for name, off, note in [
         ("CTL", 0x0C, "flash lock and operation bits (lock state)"),
-        ("STAT", 0x10, "busy and error flags (cleared by writing, not by reading)"),
+        ("STAT", 0x10,
+         "busy and error flags (cleared by writing, not by reading)"),
         ("OBCTL", 0x18, "option byte lock state"),
-        ("OBSTAT0_EFT", 0x1C, "effective option bytes: security level (SPC), BOR, watchdog"),
+        ("OBSTAT0_EFT", 0x1C,
+         "effective option bytes: security level (SPC), BOR, watchdog"),
         ("OBSTAT0_MDF", 0x20, "pending (modified) option bytes"),
         ("DCRPADDR_EFT", 0x28, "effective code read protection area"),
         ("SCRADDR_EFT", 0x30, "effective secure access area"),
         ("WP_EFT", 0x38, "effective erase/program protection per sector group"),
-        ("BTADDR_EFT", 0x40, "effective boot addresses (BOOT0 low/high), address >> 16"),
-        ("OBSTAT1_EFT", 0x50, "effective shared RAM split (ITCM/DTCM), user data"),
+        ("BTADDR_EFT", 0x40,
+         "effective boot addresses (BOOT0 low/high), address >> 16"),
+        ("OBSTAT1_EFT", 0x50,
+         "effective shared RAM split (ITCM/DTCM), user data"),
         ("NODEC", 0x60, "NO-RTDEC area"),
         ("PID0", 0x100, "product ID 0"),
         ("PID1", 0x104, "product ID 1"),
@@ -273,7 +291,8 @@ def build_registers(include_uncertain=False):
     # GPIO.
     for port, off, bit in GPIO_PORTS:
         for name, roff, note in GPIO_REGS:
-            add("GPIO" + port, name, GPIO_BASE + off + roff, ("AHB4EN", bit), "lib:gpio", note)
+            add("GPIO" + port, name, GPIO_BASE + off + roff, ("AHB4EN", bit),
+                "lib:gpio", note)
     # Timers.
     for tname, base, gate, kind in TIMERS:
         for name, off, note in TIMER_REGS_COMMON:
@@ -286,7 +305,8 @@ def build_registers(include_uncertain=False):
         for name, off, ch in TIMER_CV:
             chctl = "CHCTL0" if ch < 2 else "CHCTL1"
             add(tname, name, base + off, gate, "lib:timer",
-                "channel %d compare value (output mode only)" % ch, cond=(chctl, ch))
+                "channel %d compare value (output mode only)" % ch,
+                cond=(chctl, ch))
         for name, off, ch in TIMER_ADDCV:
             chctl = "CHCTL0" if ch < 2 else "CHCTL1"
             add(tname, name, base + off, gate, "lib:timer",
@@ -304,23 +324,26 @@ def build_registers(include_uncertain=False):
     add("SYSCFG", "PMCFG", SYSCFG_BASE + 0x04, ("APB4EN", 0), "lib:syscfg",
         "peripheral mode configuration")
     for i in range(7):
-        add("SYSCFG", "TIMERCISEL%d" % i, SYSCFG_BASE + 0x34 + 4 * i, ("APB4EN", 0),
-            "lib:syscfg", "timer input selection %d" % i)
+        add("SYSCFG", "TIMERCISEL%d" % i, SYSCFG_BASE + 0x34 + 4 * i,
+            ("APB4EN", 0), "lib:syscfg", "timer input selection %d" % i)
     for tname, idx in SYSCFG_TIMER_INDEX:
         for j in range(3):
-            add("SYSCFG", "%s_CFG%d" % (tname, j), SYSCFG_BASE + 0x100 + idx * 0x0C + 4 * j,
-                ("APB4EN", 0), "lib:syscfg", "%s trigger/slave mode configuration %d" % (tname, j))
+            add("SYSCFG", "%s_CFG%d" % (tname, j),
+                SYSCFG_BASE + 0x100 + idx * 0x0C + 4 * j,
+                ("APB4EN", 0), "lib:syscfg",
+                "%s trigger/slave mode configuration %d" % (tname, j))
     for name, off in TRIGSEL_REGS:
         add("TRIGSEL", name, TRIGSEL_BASE + off, ("APB2EN", 31), "lib:trigsel",
             "trigger source for " + name)
     for i in range(16):
-        add("DMAMUX", "RM_CH%dCFG" % i, DMAMUX_BASE + 4 * i, ("AHB1EN", 23), "lib:dma",
-            "DMA request multiplexer channel %d: request ID" % i)
+        add("DMAMUX", "RM_CH%dCFG" % i, DMAMUX_BASE + 4 * i, ("AHB1EN", 23),
+            "lib:dma", "DMA request multiplexer channel %d: request ID" % i)
     for dname, base, bit in DMA_BASES:
         for ch in range(8):
-            add(dname, "CH%dCTL" % ch, base + 0x10 + 0x18 * ch, ("AHB1EN", bit), "lib:dma",
-                "channel %d control" % ch)
-            add(dname, "CH%dPADDR" % ch, base + 0x18 + 0x18 * ch, ("AHB1EN", bit), "lib:dma",
+            add(dname, "CH%dCTL" % ch, base + 0x10 + 0x18 * ch, ("AHB1EN", bit),
+                "lib:dma", "channel %d control" % ch)
+            add(dname, "CH%dPADDR" % ch, base + 0x18 + 0x18 * ch,
+                ("AHB1EN", bit), "lib:dma",
                 "channel %d peripheral address" % ch)
     if include_uncertain:
         regs.extend(build_uncertain())
@@ -332,9 +355,12 @@ def build_uncertain():
     the GD32H7. Not read unless --include-uncertain."""
     return [
         Reg("SIG", "UID0", 0x1FF0F7E8, None, "uncertain",
-            "unique ID word 0: address assumed by analogy (density + 8); not in the library"),
-        Reg("SIG", "UID1", 0x1FF0F7EC, None, "uncertain", "unique ID word 1 (assumed)"),
-        Reg("SIG", "UID2", 0x1FF0F7F0, None, "uncertain", "unique ID word 2 (assumed)"),
+            "unique ID word 0: address assumed by analogy (density + 8); not "
+            "in the library"),
+        Reg("SIG", "UID1", 0x1FF0F7EC, None, "uncertain",
+            "unique ID word 1 (assumed)"),
+        Reg("SIG", "UID2", 0x1FF0F7F0, None, "uncertain",
+            "unique ID word 2 (assumed)"),
     ]
 
 
@@ -344,46 +370,61 @@ def build_excluded():
     ex = []
     for aname, base, _ in ADC_BASES:
         ex.append((base + 0x00, aname + "_STAT",
-                   "status flags stock's ADC code polls; not needed for configuration"))
+                   "status flags stock's ADC code polls; not needed for "
+                   "configuration"))
         for i in range(4):
             ex.append((base + 0x54 + 4 * i, "%s_IDATA%d" % (aname, i),
-                       "inserted data: the motor current samples; data registers are never read"))
+                       "inserted data: the motor current samples; data "
+                       "registers are never read"))
         ex.append((base + 0x64, aname + "_RDATA",
-                   "regular data: reading clears the end-of-conversion flag and could take a "
+                   "regular data: reading clears the end-of-conversion flag "
+                   "and could take a "
                    "sample from stock's analog_in or motor loop"))
-    ex.append((0x40012400 + 0x308, "ADC_SYNCDATA0", "sync data register: as RDATA"))
-    ex.append((0x40012400 + 0x30C, "ADC_SYNCDATA1", "sync data register: as RDATA"))
+    ex.append((0x40012400 + 0x308, "ADC_SYNCDATA0",
+               "sync data register: as RDATA"))
+    ex.append((0x40012400 + 0x30C, "ADC_SYNCDATA1",
+               "sync data register: as RDATA"))
     for tname, base, _, kind in TIMERS:
         ex.append((base + 0x10, tname + "_INTF",
                    "interrupt flags (cleared by writing 0); not needed"))
-        ex.append((base + 0x14, tname + "_SWEVG", "write-only event generation"))
-        ex.append((base + 0x24, tname + "_CNT", "counter: changes every tick, no information"))
+        ex.append((base + 0x14, tname + "_SWEVG",
+                   "write-only event generation"))
+        ex.append((base + 0x24, tname + "_CNT",
+                   "counter: changes every tick, no information"))
         ex.append((base + 0xE4, tname + "_DMATB",
-                   "DMA transfer buffer: an access drives the timer's DMA burst"))
+                   "DMA transfer buffer: an access drives the timer's DMA "
+                   "burst"))
         if kind == "advanced":
             for i in range(4):
                 ex.append((base + 0x54 + 4 * i, "%s_MCH%dCV" % (tname, i),
-                           "multi-mode channel value: a capture register when its channel "
-                           "is an input; not needed"))
+                           "multi-mode channel value: a capture register when "
+                           "its channel is an input; not needed"))
     for port, off, _ in GPIO_PORTS:
         b = GPIO_BASE + off
         ex.append((b + 0x18, "GPIO%s_BOP" % port, "write-only bit set/reset"))
-        ex.append((b + 0x1C, "GPIO%s_LOCK" % port, "reads are part of the lock key sequence"))
+        ex.append((b + 0x1C, "GPIO%s_LOCK" % port,
+                   "reads are part of the lock key sequence"))
         ex.append((b + 0x28, "GPIO%s_BC" % port, "write-only bit clear"))
         ex.append((b + 0x2C, "GPIO%s_TG" % port, "write-only bit toggle"))
-    ex.append((FMC_BASE + 0x04, "FMC_KEY", "flash unlock key register: never touched"))
-    ex.append((FMC_BASE + 0x08, "FMC_OBKEY", "option byte unlock key register: never touched"))
-    ex.append((RCU_BASE + 0x0C, "RCU_INT", "clock interrupt flags and clear bits; not needed"))
+    ex.append((FMC_BASE + 0x04, "FMC_KEY",
+               "flash unlock key register: never touched"))
+    ex.append((FMC_BASE + 0x08, "FMC_OBKEY",
+               "option byte unlock key register: never touched"))
+    ex.append((RCU_BASE + 0x0C, "RCU_INT",
+               "clock interrupt flags and clear bits; not needed"))
     for dname, base, _ in DMA_BASES:
-        for off, n in ((0x00, "INTF0"), (0x04, "INTF1"), (0x08, "INTC0"), (0x0C, "INTC1")):
-            ex.append((base + off, "%s_%s" % (dname, n), "interrupt flags / flag clear"))
+        for off, n in ((0x00, "INTF0"), (0x04, "INTF1"), (0x08, "INTC0"),
+                       (0x0C, "INTC1")):
+            ex.append((base + off, "%s_%s" % (dname, n),
+                       "interrupt flags / flag clear"))
     ex.append((DMAMUX_BASE + 0x80, "DMAMUX_RM_INTF", "interrupt flags"))
     ex.append((DMAMUX_BASE + 0x84, "DMAMUX_RM_INTC", "interrupt flag clear"))
     # USART0 is the host link: its data register belongs to Klipper's receive
     # path. None of its registers is read.
     for off in range(0, 0x30, 4):
         ex.append((0x40011000 + off, "USART0+0x%02X" % off,
-                   "host link USART: data and status registers belong to the running link"))
+                   "host link USART: data and status registers belong to the "
+                   "running link"))
     return ex
 
 
@@ -397,7 +438,8 @@ def check_tables(regs):
         assert r.addr % 4 == 0, "unaligned " + r.full
         assert r.addr not in seen, "duplicate address %08x: %s, %s" % (
             r.addr, seen[r.addr], r.full)
-        assert r.addr not in EXCLUDED_ADDRS, "excluded register in list: " + r.full
+        assert r.addr not in EXCLUDED_ADDRS, \
+            "excluded register in list: " + r.full
         seen[r.addr] = r.full
 
 
@@ -445,7 +487,8 @@ class FakeTransport:
     def __init__(self, values, constants=None):
         self.values = values
         self.reads = []
-        self.constants = constants or {"MCU": "gd32h757zg", "CLOCK_FREQ": 600000000}
+        self.constants = constants or {"MCU": "gd32h757zg",
+                                       "CLOCK_FREQ": 600000000}
 
     def identify(self):
         return {"version": "fake", "constants": self.constants,
@@ -460,7 +503,8 @@ class FakeTransport:
         if int(args["order"]) != ORDER_32BIT:
             raise DumpError("fake: unexpected order")
         if addr not in self.values:
-            raise DumpError("fake: read of %08x, which the fake board does not expect" % addr)
+            raise DumpError("fake: read of %08x, which the fake board does not "
+                            "expect" % addr)
         self.reads.append(addr)
         return {"val": self.values[addr]}
 
@@ -504,7 +548,8 @@ def run_on_board(port, baud, job):
             try:
                 mp.lookup_command(DEBUG_READ_FORMAT)
             except Exception as e:
-                out["error"] = "firmware has no '%s': %s" % (DEBUG_READ_FORMAT, e)
+                out["error"] = "firmware has no '%s': %s" % (
+                    DEBUG_READ_FORMAT, e)
                 return
             info = {"version": mp.get_version_info()[0],
                     "constants": mp.get_constants(),
@@ -552,7 +597,8 @@ def dump(transport, info, regs, state):
               "values": values, "skipped": skipped}
     try:
         cfg = reader.get_config()
-        result["get_config"] = {k: cfg.get(k) for k in ("is_config", "is_shutdown", "move_count")}
+        result["get_config"] = {k: cfg.get(k) for k in (
+            "is_config", "is_shutdown", "move_count")}
         # Ungated first (core, flash controller, RCU); the RCU decides the rest.
         for r in regs:
             if r.gate is None:
@@ -567,11 +613,13 @@ def dump(transport, info, regs, state):
             if r.cond is not None:
                 chctl = values.get("%s_%s" % (r.group, r.cond[0]))
                 if chctl is None or not channel_is_output(chctl, r.cond[1]):
-                    skipped[r.full] = "channel %d not in output mode" % r.cond[1]
+                    skipped[r.full] = ("channel %d not in output mode"
+                                       % r.cond[1])
                     continue
             values[r.full] = reader.read32(r.addr)
     except Exception as e:
-        result["error"] = "%s: %s (dump stopped; partial results kept)" % (type(e).__name__, e)
+        result["error"] = "%s: %s (dump stopped; partial results kept)" % (
+            type(e).__name__, e)
     result["addresses"] = {r.full: "0x%08X" % r.addr for r in regs}
     return result
 
@@ -587,14 +635,16 @@ PLLSRC_NAMES = {0: "IRC64MDIV", 1: "LPIRC4M", 2: "HXTAL", 3: "reserved"}
 ENABLE_BITS = {
     "AHB1EN": {21: "DMA0", 22: "DMA1", 23: "DMAMUX", 14: "USBHS0", 29: "USBHS1",
                25: "ENET0", 0: "ENET1"},
-    "AHB3EN": {0: "EXMC", 1: "IPA", 2: "SDIO0", 3: "MDMA", 4: "OSPIM", 5: "OSPI0",
-               6: "OSPI1", 10: "RAMECCMU0", 15: "CPU"},
-    "AHB4EN": {0: "GPIOA", 1: "GPIOB", 2: "GPIOC", 3: "GPIOD", 4: "GPIOE", 5: "GPIOF",
-               6: "GPIOG", 7: "GPIOH", 8: "GPIOJ", 9: "GPIOK", 13: "BKPSRAM", 14: "CRC",
-               15: "HWSEM"},
+    "AHB3EN": {0: "EXMC", 1: "IPA", 2: "SDIO0", 3: "MDMA", 4: "OSPIM",
+               5: "OSPI0", 6: "OSPI1", 10: "RAMECCMU0", 15: "CPU"},
+    "AHB4EN": {0: "GPIOA", 1: "GPIOB", 2: "GPIOC", 3: "GPIOD", 4: "GPIOE",
+               5: "GPIOF", 6: "GPIOG", 7: "GPIOH", 8: "GPIOJ", 9: "GPIOK",
+               13: "BKPSRAM", 14: "CRC", 15: "HWSEM"},
     "APB1EN": {0: "TIMER1", 1: "TIMER2", 2: "TIMER3", 3: "TIMER4", 4: "TIMER5",
-               5: "TIMER6", 6: "TIMER22", 7: "TIMER23", 8: "TIMER30", 9: "TIMER31",
-               10: "TIMER50", 11: "TIMER51", 13: "RSPDIF", 14: "SPI1", 15: "SPI2",
+               5: "TIMER6", 6: "TIMER22", 7: "TIMER23", 8: "TIMER30",
+               9: "TIMER31",
+               10: "TIMER50", 11: "TIMER51", 13: "RSPDIF", 14: "SPI1",
+               15: "SPI2",
                16: "MDIO", 17: "USART1", 18: "USART2", 19: "UART3", 20: "UART4",
                21: "I2C0", 22: "I2C1", 23: "I2C2", 24: "I2C3", 27: "CTC",
                28: "DACHOLD", 29: "DAC", 30: "UART6", 31: "UART7"},
@@ -602,7 +652,8 @@ ENABLE_BITS = {
                9: "ADC1", 10: "ADC2", 12: "SPI0", 13: "SPI3", 16: "TIMER14",
                17: "TIMER15", 18: "TIMER16", 19: "HPDF", 20: "SPI4", 21: "SPI5",
                22: "SAI0", 23: "SAI1", 24: "SAI2", 25: "TIMER40", 26: "TIMER41",
-               27: "TIMER42", 28: "TIMER43", 29: "TIMER44", 30: "EDOUT", 31: "TRIGSEL"},
+               27: "TIMER42", 28: "TIMER43", 29: "TIMER44", 30: "EDOUT",
+               31: "TRIGSEL"},
     "APB4EN": {0: "SYSCFG", 1: "CMP", 2: "VREF", 3: "LPDTS", 4: "PMU"},
 }
 
@@ -614,7 +665,8 @@ KNOWN_PINS = {
     "PA2": "TIMER1_CH2 motor PWM? (OC)",
     "PA3": "TIMER1_CH3 motor PWM? (OC)",
     "PA6": "current sense (OC)", "PA7": "current sense (OC)",
-    "PA9": "USART0 TX, host link (stock dict)", "PA10": "USART0 RX, host link (stock dict)",
+    "PA9": "USART0 TX, host link (stock dict)",
+    "PA10": "USART0 RX, host link (stock dict)",
     "PA13": "SWDIO by default", "PA14": "SWCLK by default",
     "PA15": "X endstop (stock config)",
     "PB0": "current sense (OC)", "PB1": "current sense (OC)",
@@ -624,14 +676,16 @@ KNOWN_PINS = {
     "PB10": "chamber fan (stock config)",
     "PC0": "PTC heater thermistor, ADC2 ch10 (stock config, MF)",
     "PC1": "chamber thermistor, ADC2 ch11 (stock config, MF)",
-    "PC2": "ADC2 ch0 (MF)", "PC3": "bed thermistor, ADC2 ch1 (stock config, MF)",
+    "PC2": "ADC2 ch0 (MF)",
+    "PC3": "bed thermistor, ADC2 ch1 (stock config, MF)",
     "PC4": "current sense (OC)", "PC5": "current sense (OC)",
     "PC6": "TIMER7_CH0 motor PWM (OC)", "PC7": "TIMER7_CH1 motor PWM (OC)",
     "PC8": "TIMER7_CH2 motor PWM (OC)", "PC9": "TIMER7_CH3 motor PWM (OC)",
     "PD2": "BED HEATER (stock config)", "PD12": "chamber fan (stock config)",
     "PD14": "board fan (stock config)",
     "PE0": "front door (stock config)", "PE5": "chamber fan (stock config)",
-    "PE11": "chamber fan (stock config)", "PE13": "CHAMBER HEATER (stock config)",
+    "PE11": "chamber fan (stock config)",
+    "PE13": "CHAMBER HEATER (stock config)",
     "PE14": "heater controller fan (stock config)",
     "PF3": "ADC2 ch5 (MF)", "PF4": "ADC2 ch9 (MF)", "PF5": "ADC2 ch4 (MF)",
     "PF6": "ADC2 ch8 (MF)", "PF7": "ADC2 ch3 (MF)", "PF8": "ADC2 ch7 (MF)",
@@ -655,12 +709,15 @@ def decode_identity(v, out):
             " (Cortex-M7)" if bits(cpuid, 4, 15) == 0xC27 else "",
             bits(cpuid, 20, 23), bits(cpuid, 0, 3)))
     if "DBG_ID" in v:
-        out.append("DBG_ID 0x%08X (compare with GigaDevice's table for H737/H757)" % v["DBG_ID"])
+        out.append("DBG_ID 0x%08X (compare with GigaDevice's table for "
+                   "H737/H757)" % v["DBG_ID"])
     if "FMC_PID0" in v:
-        out.append("FMC_PID0/1 0x%08X 0x%08X" % (v["FMC_PID0"], v.get("FMC_PID1", 0)))
+        out.append("FMC_PID0/1 0x%08X 0x%08X" % (v["FMC_PID0"],
+                                                 v.get("FMC_PID1", 0)))
     d = v.get("SIG_DENSITY")
     if d is not None:
-        out.append("Density word 0x%08X: main flash %d KB (high half); low half %d "
+        out.append("Density word 0x%08X: main flash %d KB (high half); "
+                   "low half %d "
                    "(SRAM size in KB on other GD32 families, unconfirmed here)"
                    % (d, d >> 16, d & 0xFFFF))
     for k in ("SIG_UID0", "SIG_UID1", "SIG_UID2"):
@@ -673,10 +730,11 @@ def decode_clocks(v, constants, out):
     if ctl is None or cfg0 is None:
         return None
     oscs = []
-    for name, en, stb in (("HXTAL", 16, 17), ("IRC64M", 30, 31), ("PLL0", 24, 25),
-                          ("PLL1", 26, 27), ("PLL2", 28, 29)):
+    for name, en, stb in (("HXTAL", 16, 17), ("IRC64M", 30, 31),
+                          ("PLL0", 24, 25), ("PLL1", 26, 27), ("PLL2", 28, 29)):
         if (ctl >> en) & 1:
-            oscs.append("%s on%s" % (name, ", stable" if (ctl >> stb) & 1 else ", NOT stable"))
+            oscs.append("%s on%s" % (
+                name, ", stable" if (ctl >> stb) & 1 else ", NOT stable"))
     if (ctl >> 18) & 1:
         oscs.append("HXTAL bypass (external clock, not a crystal)")
     if (ctl >> 19) & 1:
@@ -685,9 +743,11 @@ def decode_clocks(v, constants, out):
     scss = bits(cfg0, 2, 3)
     ahb_div = AHB_DIV.get(bits(cfg0, 4, 7), 1)
     apb = {n: APB_DIV[bits(cfg0, lo, lo + 2)]
-           for n, lo in (("APB1", 10), ("APB2", 13), ("APB4", 24), ("APB3", 27))}
+           for n, lo in (("APB1", 10), ("APB2", 13), ("APB4", 24),
+                         ("APB3", 27))}
     out.append("System clock source (SCSS): %s; AHB /%d; %s" % (
-        SCS_NAMES[scss], ahb_div, ", ".join("%s /%d" % kv for kv in sorted(apb.items()))))
+        SCS_NAMES[scss], ahb_div,
+        ", ".join("%s /%d" % kv for kv in sorted(apb.items()))))
     res = {"scss": SCS_NAMES[scss], "ahb_div": ahb_div, "apb_div": apb}
     pll0, pllall = v.get("RCU_PLL0"), v.get("RCU_PLLALL")
     if pll0 is not None and pllall is not None:
@@ -696,14 +756,15 @@ def decode_clocks(v, constants, out):
         p = bits(pll0, 16, 22) + 1
         rr = bits(pll0, 24, 30) + 1
         src = PLLSRC_NAMES[bits(pllall, 16, 17)]
-        out.append("PLL0: source %s, PSC %d, N %d, P %d, R %d, input range code %d" % (
-            src, psc, n, p, rr, bits(pllall, 0, 1)))
+        out.append("PLL0: source %s, PSC %d, N %d, P %d, R %d, input range "
+                   "code %d" % (src, psc, n, p, rr, bits(pllall, 0, 1)))
         res["pll0"] = {"src": src, "psc": psc, "n": n, "p": p, "r": rr}
         sysclk = constants.get("CLOCK_FREQ")
         if scss == 3 and sysclk and psc:
             fin = float(sysclk) * p * psc / n
-            out.append("  -> if CK_SYS = %.0f MHz (dictionary CLOCK_FREQ), the PLL input "
-                       "(%s) is %.3f MHz" % (sysclk / 1e6, src, fin / 1e6))
+            out.append("  -> if CK_SYS = %.0f MHz (dictionary CLOCK_FREQ), the "
+                       "PLL input (%s) is %.3f MHz"
+                       % (sysclk / 1e6, src, fin / 1e6))
             res["pll_source_hz"] = fin
         if sysclk:
             ahb = float(sysclk) / ahb_div
@@ -717,15 +778,18 @@ def decode_clocks(v, constants, out):
                 else:
                     tclk[bus] = ahb / d * (4 if mul4 else 2)
             res["timer_clock_hz"] = tclk
-            out.append("  -> derived: AHB %.0f MHz, timer clock APB1 %.0f MHz, APB2 %.0f MHz "
-                       "(TIMERSEL %d; derived, check)" % (
-                           ahb / 1e6, tclk["APB1"] / 1e6, tclk["APB2"] / 1e6, mul4))
+            out.append("  -> derived: AHB %.0f MHz, timer clock APB1 %.0f MHz, "
+                       "APB2 %.0f MHz (TIMERSEL %d; derived, check)" % (
+                           ahb / 1e6, tclk["APB1"] / 1e6, tclk["APB2"] / 1e6,
+                           mul4))
     rst = v.get("RCU_RSTSCK")
     if rst is not None:
-        flags = [n for b, n in ((25, "BOR"), (26, "pin"), (27, "power"), (28, "software"),
+        flags = [n for b, n in ((25, "BOR"), (26, "pin"), (27, "power"),
+                                (28, "software"),
                                 (29, "FWDGT"), (30, "WWDGT"), (31, "low-power"))
                  if (rst >> b) & 1]
-        out.append("Reset flags: %s; IRC32K %s (the free watchdog runs on it)" % (
+        out.append("Reset flags: %s; IRC32K %s (the free watchdog runs on "
+                   "it)" % (
             ", ".join(flags) or "none", "on" if rst & 1 else "off"))
     return res
 
@@ -746,7 +810,8 @@ def decode_power(v, out):
     if c2 is None:
         out.append("PMU: not read (clock off)")
         return
-    out.append("PMU_CTL2 0x%08X: BYPASS %d, LDOEN %d, DVSEN (DC-DC) %d, DVSRF %d" % (
+    out.append("PMU_CTL2 0x%08X: BYPASS %d, LDOEN %d, DVSEN (DC-DC) %d, "
+               "DVSRF %d" % (
         c2, c2 & 1, (c2 >> 1) & 1, (c2 >> 2) & 1, (c2 >> 16) & 1))
     if c3 is not None:
         out.append("PMU_CTL3 0x%08X: LDOVS (voltage scaling) %d, VOVRF %d" % (
@@ -760,37 +825,42 @@ def decode_gpio(v, out):
         if g + "_CTL" not in v:
             out.append("Port %s: not read (clock off)" % port)
             continue
-        ctl, om, sp, pud = (v[g + "_" + n] for n in ("CTL", "OMODE", "OSPD", "PUD"))
+        ctl, om, sp, pud = (v[g + "_" + n] for n in ("CTL", "OMODE", "OSPD",
+                                                     "PUD"))
         ist, oct_ = v[g + "_ISTAT"], v[g + "_OCTL"]
         af = v[g + "_AFSEL0"] | (v[g + "_AFSEL1"] << 32)
         rows = []
         out.append("Port %s:" % port)
-        out.append("  pin   mode   type speed pull AF  out in  known use (claims)")
+        out.append("  pin   mode   type speed pull AF  out in  known use "
+                   "(claims)")
         for pin in range(16):
             mode = bits(ctl, 2 * pin, 2 * pin + 1)
-            row = {"mode": MODE_NAMES[mode], "type": "od" if (om >> pin) & 1 else "pp",
+            row = {"mode": MODE_NAMES[mode],
+                   "type": "od" if (om >> pin) & 1 else "pp",
                    "speed": SPEED_NAMES[bits(sp, 2 * pin, 2 * pin + 1)],
                    "pull": PULL_NAMES[bits(pud, 2 * pin, 2 * pin + 1)],
-                   "af": bits(af, 4 * pin, 4 * pin + 3), "out": (oct_ >> pin) & 1,
-                   "in": (ist >> pin) & 1}
+                   "af": bits(af, 4 * pin, 4 * pin + 3),
+                   "out": (oct_ >> pin) & 1, "in": (ist >> pin) & 1}
             name = "P%s%d" % (port, pin)
             rows.append(row)
             out.append("  %-5s %-6s %-4s %-5s %-4s %-3s %-3s %-3s %s" % (
                 name, row["mode"], row["type"] if mode in (1, 2) else "",
                 row["speed"] if mode in (1, 2) else "", row["pull"],
                 "AF%d" % row["af"] if mode == 2 else "",
-                row["out"] if mode == 1 else "", row["in"], KNOWN_PINS.get(name, "")))
+                row["out"] if mode == 1 else "", row["in"],
+                KNOWN_PINS.get(name, "")))
         ports[port] = rows
     return ports
 
 
 def decode_timers(v, timer_clock, out):
     res = {}
-    for tname, _, gate, kind in TIMERS:
+    for tname, _, gate, _kind in TIMERS:
         if tname + "_CTL0" not in v:
             out.append("%s: not read (clock off)" % tname)
             continue
-        ctl0, psc, car = v[tname + "_CTL0"], v[tname + "_PSC"], v[tname + "_CAR"]
+        ctl0, psc, car = (v[tname + "_CTL0"], v[tname + "_PSC"],
+                          v[tname + "_CAR"])
         cam = bits(ctl0, 5, 6)
         align = "edge" if cam == 0 else "center %d" % cam
         line = "%s: %s, %s-aligned%s, PSC %d, CAR %d" % (
@@ -812,7 +882,8 @@ def decode_timers(v, timer_clock, out):
             if not channel_is_output(chctl, ch):
                 desc = "input/capture"
             else:
-                ocm = bits(chctl, 4 + sh, 6 + sh) | (bits(chctl, 16 + sh, 16 + sh) << 3)
+                ocm = (bits(chctl, 4 + sh, 6 + sh)
+                       | (bits(chctl, 16 + sh, 16 + sh) << 3))
                 desc = OC_MODES.get(ocm, "mode %d" % ocm)
                 cv = v.get("%s_CH%dCV" % (tname, ch))
                 if cv is not None:
@@ -822,7 +893,8 @@ def decode_timers(v, timer_clock, out):
             en = (chctl2 >> (4 * ch)) & 1
             pol = (chctl2 >> (4 * ch + 1)) & 1
             nen = (chctl2 >> (4 * ch + 2)) & 1
-            desc += ", out %s%s%s" % ("on" if en else "off", " inverted" if pol else "",
+            desc += ", out %s%s%s" % ("on" if en else "off",
+                                      " inverted" if pol else "",
                                       ", CH%dN on" % ch if nen else "")
             if (ctl2 >> (28 + ch)) & 1:
                 desc += ", composite PWM"
@@ -830,16 +902,20 @@ def decode_timers(v, timer_clock, out):
             out.append("  CH%d: %s" % (ch, desc))
         cchp = v.get(tname + "_CCHP")
         if cchp is not None:
-            out.append("  CCHP 0x%08X: POEN %d, OAEN %d, dead time code %d, BRK0EN %d "
-                       "(polarity %d), BRK1EN %d, ROS %d, IOS %d, PROT %d" % (
-                           cchp, (cchp >> 15) & 1, (cchp >> 14) & 1, cchp & 0xFF,
-                           (cchp >> 12) & 1, (cchp >> 13) & 1, (cchp >> 24) & 1,
-                           (cchp >> 11) & 1, (cchp >> 10) & 1, bits(cchp, 8, 9)))
-            out.append("  CTL1 idle states 0x%02X, AFCTL0 0x%08X, AFCTL1 0x%08X" % (
-                bits(v[tname + "_CTL1"], 8, 15), v.get(tname + "_AFCTL0", 0),
-                v.get(tname + "_AFCTL1", 0)))
-        res[tname] = {"running": ctl0 & 1, "align": align, "psc": psc, "car": car,
-                      "channels": chans}
+            out.append("  CCHP 0x%08X: POEN %d, OAEN %d, dead time code %d, "
+                       "BRK0EN %d (polarity %d), BRK1EN %d, ROS %d, IOS %d, "
+                       "PROT %d" % (
+                           cchp, (cchp >> 15) & 1, (cchp >> 14) & 1,
+                           cchp & 0xFF, (cchp >> 12) & 1, (cchp >> 13) & 1,
+                           (cchp >> 24) & 1, (cchp >> 11) & 1,
+                           (cchp >> 10) & 1, bits(cchp, 8, 9)))
+            out.append("  CTL1 idle states 0x%02X, AFCTL0 0x%08X, AFCTL1 "
+                       "0x%08X" % (
+                           bits(v[tname + "_CTL1"], 8, 15),
+                           v.get(tname + "_AFCTL0", 0),
+                           v.get(tname + "_AFCTL1", 0)))
+        res[tname] = {"running": ctl0 & 1, "align": align, "psc": psc,
+                      "car": car, "channels": chans}
     return res
 
 
@@ -856,16 +932,20 @@ def decode_adcs(v, out):
             val = v[aname + "_" + name]
             chans.add(bits(val, 0, 4))
             chans.add(bits(val, 16, 20))
-        out.append("%s: %s, DMA %d, scan %d, regular trigger mode %d, inserted trigger mode "
-                   "%d, resolution code %d, regular length %d, inserted length %d, "
-                   "channel fields seen %s (ranks not decoded)" % (
-                       aname, "ON" if c1 & 1 else "off", (c1 >> 8) & 1, (c0 >> 8) & 1,
-                       bits(c1, 28, 29), bits(c1, 20, 21), bits(c0, 24, 25), rl, il,
-                       sorted(chans)))
+        out.append("%s: %s, DMA %d, scan %d, regular trigger mode %d, "
+                   "inserted trigger mode %d, resolution code %d, regular "
+                   "length %d, inserted length %d, channel fields seen %s "
+                   "(ranks not decoded)" % (
+                       aname, "ON" if c1 & 1 else "off", (c1 >> 8) & 1,
+                       (c0 >> 8) & 1,
+                       bits(c1, 28, 29), bits(c1, 20, 21), bits(c0, 24, 25), rl,
+                       il, sorted(chans)))
     for k in ("ADC0_SYNCCTL", "ADC2_SYNCCTL"):
         if k in v:
-            out.append("%s 0x%08X: sync mode %d, clock prescaler %d, sync clock %d" % (
-                k, v[k], bits(v[k], 0, 3), bits(v[k], 20, 23), bits(v[k], 16, 19)))
+            out.append("%s 0x%08X: sync mode %d, clock prescaler %d, "
+                       "sync clock %d" % (
+                           k, v[k], bits(v[k], 0, 3), bits(v[k], 20, 23),
+                           bits(v[k], 16, 19)))
 
 
 def decode_routing(v, out):
@@ -873,13 +953,16 @@ def decode_routing(v, out):
         val = v.get("TRIGSEL_" + name)
         if val:
             out.append("TRIGSEL %s 0x%08X (input IDs per byte: %s)" % (
-                name, val, ", ".join("%d" % bits(val, 8 * i, 8 * i + 7) for i in range(4))))
+                name, val,
+                ", ".join("%d" % bits(val, 8 * i, 8 * i + 7)
+                          for i in range(4))))
     if "TRIGSEL_ADC0" not in v:
         out.append("TRIGSEL: not read (clock off)")
     for i in range(16):
         val = v.get("DMAMUX_RM_CH%dCFG" % i)
         if val:
-            out.append("DMAMUX channel %d: request ID %d (raw 0x%08X)" % (i, val & 0xFF, val))
+            out.append("DMAMUX channel %d: request ID %d (raw 0x%08X)"
+                       % (i, val & 0xFF, val))
     names = {r.addr: r.full for r in build_registers()}
     adc_data = {}
     for aname, base, _ in ADC_BASES:
@@ -892,7 +975,8 @@ def decode_routing(v, out):
             if ctl is None or not ctl & 1:
                 continue
             pa = v.get("%s_CH%dPADDR" % (dname, ch), 0)
-            out.append("%s channel %d ENABLED: CTL 0x%08X, peripheral 0x%08X %s" % (
+            out.append("%s channel %d ENABLED: CTL 0x%08X, peripheral 0x%08X "
+                       "%s" % (
                 dname, ch, ctl, pa, adc_data.get(pa, names.get(pa, ""))))
 
 
@@ -902,8 +986,8 @@ def decode_fmc(v, out):
         return
     spc = bits(ob, 8, 15)
     level = {0xAA: "no protection", 0xCC: "HIGH (permanent)"}.get(spc, "low")
-    out.append("Option bytes (effective): SPC 0x%02X = %s; BOR threshold %d; NWDG_HW %d "
-               "(1 = software watchdog); SCR %d" % (
+    out.append("Option bytes (effective): SPC 0x%02X = %s; BOR threshold %d; "
+               "NWDG_HW %d (1 = software watchdog); SCR %d" % (
                    spc, level, bits(ob, 2, 3), (ob >> 4) & 1, (ob >> 21) & 1))
     if v.get("FMC_OBSTAT0_MDF") not in (None, ob):
         out.append("  pending option byte changes: OBSTAT0_MDF 0x%08X differs"
@@ -915,8 +999,8 @@ def decode_fmc(v, out):
                        (bt & 0xFFFF) << 16, (bt >> 16) << 16))
     wp = v.get("FMC_WP_EFT")
     if wp is not None:
-        out.append("Erase/program protection WP_EFT 0x%08X (bits 0-29; check the manual "
-                   "for which value means protected)" % wp)
+        out.append("Erase/program protection WP_EFT 0x%08X (bits 0-29; check "
+                   "the manual for which value means protected)" % wp)
     for k in ("FMC_DCRPADDR_EFT", "FMC_SCRADDR_EFT"):
         if k in v:
             out.append("%s 0x%08X" % (k, v[k]))
@@ -925,7 +1009,8 @@ def decode_fmc(v, out):
 def summarize(result):
     v = result["values"]
     out = []
-    out.append("== Main board dump, state %s, %s ==" % (result.get("state"), result.get("time")))
+    out.append("== Main board dump, state %s, %s ==" % (
+        result.get("state"), result.get("time")))
     if "get_config" in result:
         out.append("get_config: %s" % result["get_config"])
     if result.get("error"):
@@ -948,8 +1033,9 @@ def summarize(result):
     decode_routing(v, out)
     out.append("-- GPIO")
     decoded["gpio"] = decode_gpio(v, out)
-    out.append("-- Skipped: %d registers (clock off or channel not an output); read: %d" % (
-        len(result.get("skipped", {})), len(v)))
+    out.append("-- Skipped: %d registers (clock off or channel not an "
+               "output); read: %d" % (
+                   len(result.get("skipped", {})), len(v)))
     return "\n".join(out), decoded
 
 
@@ -973,20 +1059,24 @@ def fake_values(regs):
     put("FMC_OBSTAT0_EFT", 0x0000AA00 | (1 << 4))
     put("FMC_OBSTAT0_MDF", 0x0000AA00 | (1 << 4))
     put("FMC_BTADDR_EFT", 0x1FF00800)
-    put("RCU_CTL", (1 << 16) | (1 << 17) | (1 << 24) | (1 << 25) | (1 << 30) | (1 << 31))
-    put("RCU_CFG0", 3 | (3 << 2) | (8 << 4) | (4 << 10) | (4 << 13) | (4 << 24) | (4 << 27))
+    put("RCU_CTL",
+        (1 << 16) | (1 << 17) | (1 << 24) | (1 << 25) | (1 << 30) | (1 << 31))
+    put("RCU_CFG0",
+        3 | (3 << 2) | (8 << 4) | (4 << 10) | (4 << 13) | (4 << 24) | (4 << 27))
     # 25 MHz / 5 = 5 MHz, x 120 = 600 MHz VCO, P = 1
     put("RCU_PLL0", 5 | ((120 - 1) << 6) | (0 << 16) | ((2 - 1) << 24))
     put("RCU_PLLALL", (2 << 16) | 2)
     put("RCU_AHB4EN", 0b0010011111)
     put("RCU_APB1EN", (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6))
-    put("RCU_APB2EN", (1 << 1) | (1 << 4) | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 31))
+    put("RCU_APB2EN",
+        (1 << 1) | (1 << 4) | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 31))
     put("RCU_AHB1EN", (1 << 21) | (1 << 23))
     put("RCU_APB4EN", 1)
     put("RCU_RSTSCK", (1 << 26) | (1 << 27))
     enabled = {"AHB4EN": 0b0010011111,
                "APB1EN": (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6),
-               "APB2EN": (1 << 1) | (1 << 4) | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 31),
+               "APB2EN": (1 << 1) | (1 << 4) | (1 << 8) | (1 << 9) | (1 << 10)
+               | (1 << 31),
                "AHB1EN": (1 << 21) | (1 << 23), "APB4EN": 1}
     for r in regs:
         if r.gate and (enabled.get(r.gate[0], 0) >> r.gate[1]) & 1:
@@ -994,13 +1084,15 @@ def fake_values(regs):
     # TIMER2 channels 0 and 1 in input capture: their value registers must
     # not be read, so the fake board doesn't answer for them.
     put("TIMER2_CHCTL0", 1 | (1 << 8))
-    for name in ("TIMER2_CH0CV", "TIMER2_CH1CV", "TIMER2_CH0COMV_ADD", "TIMER2_CH1COMV_ADD"):
+    for name in ("TIMER2_CH0CV", "TIMER2_CH1CV", "TIMER2_CH0COMV_ADD",
+                 "TIMER2_CH1COMV_ADD"):
         del v[addr_of[name]]
     # PB6-PB9 AF2 (TIMER3), PC6-PC9 AF3 (TIMER7), PA9/PA10 AF7, PD2 output low.
     put("GPIOB_CTL", sum(2 << (2 * p) for p in (6, 7, 8, 9)))
     put("GPIOB_AFSEL0", (2 << 24) | (2 << 28))
     put("GPIOB_AFSEL1", 2 | (2 << 4))
-    put("GPIOC_CTL", sum(2 << (2 * p) for p in (6, 7, 8, 9)) | (3 << 0) | (3 << 2))
+    put("GPIOC_CTL",
+        sum(2 << (2 * p) for p in (6, 7, 8, 9)) | (3 << 0) | (3 << 2))
     put("GPIOC_AFSEL0", (3 << 24) | (3 << 28))
     put("GPIOC_AFSEL1", 3 | (3 << 4))
     put("GPIOA_CTL", (2 << 18) | (2 << 20) | (2 << 26) | (2 << 28))
@@ -1036,10 +1128,11 @@ def self_test():
     text, decoded = summarize(result)
     # Gating: nothing of TIMER1, TIMER0, GPIOF or PMU was read.
     read_names = {r.full for r in regs if r.addr in set(fake.reads)}
-    for bad in ("TIMER1_CTL0", "TIMER0_CCHP", "GPIOF_CTL", "PMU_CTL2", "TIMER2_CH0CV",
-                "TIMER2_CH1COMV_ADD"):
+    for bad in ("TIMER1_CTL0", "TIMER0_CCHP", "GPIOF_CTL", "PMU_CTL2",
+                "TIMER2_CH0CV", "TIMER2_CH1COMV_ADD"):
         assert bad not in read_names, bad + " was read"
-    for good in ("TIMER3_CH0CV", "TIMER2_CH2CV", "GPIOH_CTL", "FMC_OBSTAT0_EFT"):
+    for good in ("TIMER3_CH0CV", "TIMER2_CH2CV", "GPIOH_CTL",
+                 "FMC_OBSTAT0_EFT"):
         assert good in read_names, good + " was not read"
     # Refusals: an unknown address, an excluded register, a write command.
     reader = Reader(fake, regs)
@@ -1083,11 +1176,14 @@ def self_test():
 
 
 def print_list(regs):
-    print("%-26s %-10s %-14s %-9s %s" % ("register", "address", "clock gate", "source", "note"))
+    print("%-26s %-10s %-14s %-9s %s" % ("register", "address", "clock gate",
+                                         "source", "note"))
     for r in regs:
         gate = "RCU_%s.%d" % r.gate if r.gate else "always"
-        note = r.note + (" [only if %s says output]" % r.cond[0] if r.cond else "")
-        print("%-26s 0x%08X %-14s %-9s %s" % (r.full, r.addr, gate, r.src, note))
+        note = r.note + (" [only if %s says output]" % r.cond[0]
+                         if r.cond else "")
+        print("%-26s 0x%08X %-14s %-9s %s" % (r.full, r.addr, gate, r.src,
+                                              note))
     print()
     print("Never read (%d addresses):" % len(EXCLUDED))
     for a, n, why in EXCLUDED:
@@ -1116,13 +1212,18 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--port", default=DEFAULT_PORT)
     ap.add_argument("--baud", type=int, default=DEFAULT_BAUD)
-    ap.add_argument("--state", default="a", help="label for the board state (a, b, ...)")
-    ap.add_argument("--out", help="JSON output (default /tmp/mainboard-dump-STATE.json)")
-    ap.add_argument("--list", action="store_true", help="print the register list and exit")
+    ap.add_argument("--state", default="a",
+                    help="label for the board state (a, b, ...)")
+    ap.add_argument("--out",
+                    help="JSON output (default /tmp/mainboard-dump-STATE.json)")
+    ap.add_argument("--list", action="store_true",
+                    help="print the register list and exit")
     ap.add_argument("--include-uncertain", action="store_true",
-                    help="also read registers whose address is not confirmed (UID)")
+                    help="also read registers whose address is not confirmed "
+                         "(UID)")
     ap.add_argument("--fake", metavar="VALUES.json",
-                    help="dry run against a fake board: JSON {\"0xADDR\": value}")
+                    help="dry run against a fake board: JSON {\"0xADDR\": "
+                         "value}")
     ap.add_argument("--self-test", action="store_true",
                     help="dry run against a built-in fake board, with checks")
     ap.add_argument("--diff", nargs=2, metavar=("A.json", "B.json"))
