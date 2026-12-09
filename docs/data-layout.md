@@ -34,22 +34,30 @@ The Creator 5 image's `S05ad5x-data` follows the printer (`lib/printer.sh`,
 before (`tools/test_data_setup.py`). On a Creator 5:
 
 - `usershare` is mounted read-only with `noload` (no journal replay), as
-  `kiln-model` does. It has no `Adventurer5M.json`: no `unit.cfg` is made
-  (the Creator 5's stock keeps its calibration in its own `printer.cfg` on
-  `userdata`, `/data/config`, which Kiln OS only reads, through
-  `kiln-model`).
+  `kiln-model` does. It has no `Adventurer5M.json`.
+- Stock's calibration is on `userdata`: its Klipper `printer.cfg`
+  (`/data/config`) and `/data/firmwareRes/config/*.json`, only read. In USB
+  test mode `userdata` is mounted read-only with `noload` at
+  `/tmp/userdata` for this. `unit.cfg` is made from it when missing
+  (`ad5x-unit-cfg --printer creator5`: the tools' positions and Z offsets,
+  the hotends' PID), and its bed mesh and input shaper go into
+  `printer.cfg`'s `SAVE_CONFIG` block once, while `printer.cfg` is still the
+  untouched first-boot copy ([creator5/klipper.md](creator5/klipper.md),
+  "Stock calibration").
 - The first-boot files come from `/usr/share/kiln/defaults/creator5`:
   `printer.cfg` (`klipper/creator5/printer.cfg`, which includes
-  `/usr/share/kiln/klipper/creator5/creator5.cfg` and `kiln-model`'s
-  `/run/kiln/klipper/*.cfg`) and the image's `moonraker.conf`. None of the
-  AD5X's: no `unit.cfg`, `local.cfg`, `plugins.cfg` or `macros/`, and no
-  zMod plugin counterparts.
+  `/usr/share/kiln/klipper/creator5/creator5.cfg`, `/run/kiln/klipper/*.cfg`
+  and `unit.cfg`), `unit.cfg` (the default without stock's calibration) and
+  the image's `moonraker.conf`. None of the AD5X's: no `local.cfg`,
+  `plugins.cfg` or `macros/`, and no zMod plugin counterparts.
 - A `printer.cfg` that doesn't include `creator5.cfg` (from the image, or
   next to it in a hand copy) is moved into `backup-full-config-N` and
   replaced by the default, without its `SAVE_CONFIG` block: it is another
   printer's (the AD5X's default on a bring-up `data.img`).
 - Kiln's Klipper stays off: nothing writes `klipper.enable` on the Creator 5
-  (on the AD5X `ad5x-mcu` does, `S60ad5x-eboard`).
+  (on the AD5X `ad5x-mcu` does, `S60ad5x-eboard`). The owner creates it to
+  turn Kiln's Klipper on; the image has the config, the modules and the
+  boards' waker ready for it.
 - Another printer's image (a codename the script doesn't know) gets the
   shared steps only and no Klipper config.
 
@@ -61,7 +69,7 @@ boot or the next start of the service.
 
 | File | Effect | Default | Read by | Written by |
 |---|---|---|---|---|
-| `klipper.enable` | Klipper starts at boot. Created once the boards run Kiln's Klipper firmware. | created by the first start | `S61klipper` | `ad5x-mcu boot` (`S60ad5x-eboard`) |
+| `klipper.enable` | Klipper starts at boot. Created once the boards run Kiln's Klipper firmware. On the Creator 5 also the boards' waker (`S60kiln-boards-wake`). | created by the first start (AD5X); absent (Creator 5) | `S61klipper`, `S60kiln-boards-wake` (Creator 5) | `ad5x-mcu boot` (`S60ad5x-eboard`, AD5X); you (Creator 5) |
 | `ifs-klipper.enable` | The IFS runs Klipper firmware: `ad5x-mcu` flashes it and keeps it current, `S61klipper` adds its `[mcu ifs]` config. Without it the IFS keeps Flashforge's firmware and `ifs.py` talks to that. | absent | `S61klipper`, `ad5x-mcu`, `ad5x_plugins.py` | you; the IFS firmware switch (`S68ad5x-update-agent`) creates it for a switch to Klipper; `ad5x-mcu flash-ifs` with Flashforge's `ifs.hex` (or `stock`) removes it |
 | `ifs-switch.enable` | The owner allows the IFS firmware switch (Settings > Devices > IFS firmware, `POST /machine/kiln_os/ifs_firmware`): without it (and without `ifs-klipper.enable`, which counts too) a switch to Klipper is refused and the screen hides the row. The way back to stock needs none. `docs/ad5x/mcu-flashing.md`, "IFS firmware switch". | absent | `S68ad5x-update-agent`, Moonraker `kiln_os` | you, as root (or a plugin's root script you allowed); the switch keeps it when it puts stock back on an IFS that had `ifs-klipper.enable` |
 | `kiln-host.enable` | Klipper runs on the Rust host kiln-host instead of Python klippy when it can (a test feature, `docs/kiln-host.md`). May hold `bin=` and `ready_timeout=` lines. Read at each start of Klipper. | absent | `S61klipper` (`ad5x_plugins.py host`), Moonraker `kiln_os` | you, as root; `KILN_HOST_ON` / `POST /machine/kiln_os/kiln_host` through `S68ad5x-update-agent` (renames `kiln-host.enable.off` back, else creates it empty) |
@@ -206,6 +214,8 @@ Main OS:
 | `/run/ad5x/remote-touch` | Main OS: the last touch from the browser's screen view, `STATE SECONDS` (`down` or `up`, seconds since boot), 26 bytes; the agent refuses the touch screen's password reset while a browser holds the screen or touched it in the last 30 s | `ad5x-fbstream` (`S65ad5x-screen`) | `S68ad5x-update-agent` |
 | `/run/dropbear` | Bind mount of `/data/ad5x/ssh/hostkeys` (`/etc/dropbear` points here) | `S05ad5x-data` | dropbear |
 | `/run/kiln/model`, `model.env`, `model.json`, `klipper/*.cfg`, `os-release` | Creator 5 image only: the model and the Pro's extras found at this start; Klipper's include for the extras; on a 5 Pro the image's os-release with `VERSION_CODENAME="Creator5Pro"`, bound over `/usr/lib/os-release` | `kiln-model` (`S05kiln-model`) | Klipper (`printer.cfg` include), `kiln_os` (`info` `model`), HelixScreen (the codename) |
+| `/run/kiln/boards/eboard`, `eheaterboard`, `levelboard` | Creator 5 image only, when Klipper is on: each small board's state at this start (`status=`, and after an answer to identify `version=` and `firmware=flashforge` or `other`) | `kiln-boards-wake --state` (`S60kiln-boards-wake`) | `S60kiln-boards-wake` |
+| `/run/kiln/klipper/probe.cfg` | Creator 5 image only: includes `probe-stock.cfg` (the toolhead's probe) when the toolhead runs the stock firmware; absent otherwise ([creator5/klipper.md](creator5/klipper.md), "The probe and the toolhead firmware") | `S60kiln-boards-wake` | Klipper (`printer.cfg` include) |
 | `/run/kiln/mainboard/` | Creator 5 image only, root's with group `klipper` (0770): `lock`, the main board's lock (`flock`; held during a pulse, and by a main-board flasher for as long as it drives BOOT0 or NRST); `last`, the last pulse as `UPTIME KIND REASON` (seconds since boot, `auto` or `manual`; automatic pulses are refused under 30 s after any pulse); `log`, this start's resets | `kiln-mainboard-reset` (`S59kiln-mainboard-reset`, Klipper's `creator5_mainboard_guard`) | the same |
 | `/run/ad5x-sound.conf`, `/run/ad5x-sound/` | `PWM=pwmchip0/pwm13`: where the speaker is (only on Kiln's kernels); the player's pid | `S35ad5x-sound`, `ad5x-sound` | Klipper's `ad5x_sound`, `S70helixscreen` |
 | `/run/ad5x-memory.conf` | `MEM_KB=` (MemTotal), `LOW_MEM=1` under 300000 kB (a 256 MiB board, or a 512 MiB one in standard memory) else `0`, `HW_MEM_MIB=256\|512` (the board's RAM: `ad5x.ram=` from the boot loader, else the bank at 0x30000000, else MemTotal >= 400000 kB), `MEM_MODE=standard\|extended` (`ad5x.memmode=`, else whether that bank is on the command line), `MEM_MODE_FIXED=0\|1` (1: an older Kiln U-Boot started this, `ad5x.uboot=1` without `ad5x.memmode=`; it can't choose the mode, only a boot loader update changes it) (docs/memory.md, `lib/memory.sh`) | `S04ad5x-memory` | `S64ad5x-camera`, Moonraker `kiln_os`, plugins |
