@@ -29,6 +29,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`tools/test_creator5_mainboard_guard.py`](../../tools/test_creator5_mainboard_guard.py) | Its test (Python 3 only, stand-in printer and reset command) |
 | [`klipper/creator5/extras/creator5_boot_stage.py`](../../klipper/creator5/extras/creator5_boot_stage.py) | Our module that wakes the level board after a firmware restart ([below](#the-small-boards-boot-stage)) |
 | [`tools/test_creator5_boot_stage.py`](../../tools/test_creator5_boot_stage.py) | Its test (Python 3 only, stand-in printer and waker) |
+| [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's probe counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet ([board-firmware.md](board-firmware.md) section 6) |
+| [`tools/test_creator5_eddy.py`](../../tools/test_creator5_eddy.py) | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
 
 ### Layout
 
@@ -349,7 +351,10 @@ also the real identify against a fake Klipper application) and
   `probe_eddy_current` can drive the sensor once the board runs our firmware. Until then Z
   can't home.
 - **Level board.** `kiln-boards-wake` and `creator5_boot_stage` on the printer (above). Its probe is reported to be a timer-counted LC oscillator read as the virtual
-  endstop PD0, the same pin stock's `e_stop` uses to check X/Y/Z positions.
+  endstop PD0, the same pin stock's `e_stop` uses to check X/Y/Z positions. Kiln's level
+  board firmware counts it and offers it to `probe_eddy_current` (`creator5_eddy`); what it
+  senses and which way its frequency moves are open ([board-firmware.md](board-firmware.md)
+  section 6.4).
 - **The small boards' waker** on the printer: the ack values, how long the banner's period
   really is, and whether closing a port with HUPCL set does reset a board.
 - **Main board: hang or shutdown?** The open question in [bring-up.md](bring-up.md), and
