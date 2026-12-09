@@ -56,6 +56,12 @@
 : "${AD5X_USERDATA:=/usr/data}" "${AD5X_ROOT:=}" "${AD5X_TMP:=/tmp/ad5x-install}"
 : "${AD5X_APP_STARTUP:=/usr/prog/app_startup.sh}" "${AD5X_MEMINFO:=/proc/meminfo}"
 export AD5X_SYS AD5X_DEV AD5X_CMDLINE
+# the helpers shared with the Creator 5's installer (part, sha, hexat,
+# check_layout ...): install-lib.sh next to this script
+INST_SYS=$AD5X_SYS INST_DEV=$AD5X_DEV INST_MOUNTS=$AD5X_MOUNTS
+_lib=$(dirname "$0")/install-lib.sh
+[ -f "$_lib" ] || { echo "ad5x-install.sh: $_lib is missing (copy the whole install folder)" >&2; exit 1; }
+. "$_lib"
 
 check= yes= reboot_after= retry= usb= DIR= RECOVERY= MAIN= SUMS= EMMC= XLOG=
 while [ $# -gt 0 ]; do
@@ -142,38 +148,7 @@ refuse() {
 }
 step() { STEP=$1; log "== step $1/6: $2"; show "step$1"; }
 
-part() {	# GPT name -> device
-	for u in "$AD5X_SYS"/class/block/*/uevent; do
-		grep -qx "PARTNAME=$1" "$u" 2>/dev/null || continue
-		echo "$AD5X_DEV/$(sed -n 's/^DEVNAME=//p' "$u")"; return 0
-	done
-	return 1
-}
-part_sys() {
-	for u in "$AD5X_SYS"/class/block/*/uevent; do
-		grep -qx "PARTNAME=$1" "$u" 2>/dev/null && { echo "${u%/uevent}"; return 0; }
-	done
-	return 1
-}
-part_bytes() { s=$(part_sys "$1") && echo $(( $(cat "$s/size") * 512 )); }
-sha() { sha256sum "$1" | cut -d' ' -f1; }
-sha_n() { head -c "$2" "$1" | sha256sum | cut -d' ' -f1; }
-fsize() { wc -c < "$1" | tr -d ' '; }
-mounted() { grep -q "^$1 " "$AD5X_MOUNTS"; }
-drop_caches() { sync; { echo 3 > /proc/sys/vm/drop_caches; } 2>/dev/null; true; }
-# hex of COUNT bytes at OFFSET (stock's BusyBox od has no -t/-A: hexdump)
-hexat() { hexdump -v -s "$2" -n "$3" -e '1/1 "%02x"' "$1" 2>/dev/null; }
-uimage_len() {
-	[ "$(hexat "$1" 0 4)" = 27051956 ] || return 1
-	echo $(( 0x$(hexat "$1" 12 4) + 64 ))
-}
-squashfs_used() {	# superblock bytes_used, 64-bit little endian at 40 (< 4 GiB here)
-	h=$(hexat "$1" 40 8)
-	[ ${#h} = 16 ] && [ "${h#????????}" = 00000000 ] || { echo 0; return 1; }
-	echo $(( 0x$(echo "$h" | cut -c7-8)$(echo "$h" | cut -c5-6)$(echo "$h" | cut -c3-4)$(echo "$h" | cut -c1-2) ))
-}
 read_flag() { head -c 11 "$(part ota)" 2>/dev/null | tr -d '\0\n'; }
-free_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
 
 # Partition table compiled into the boot loader (docs/boot-slots.md)
 SPL="kernel:2048:16384 rootfs:18432:204800 kernel2:223232:16384
@@ -253,28 +228,15 @@ restart() {
 step 1 "checking the printer and the files"
 [ "$(id -u)" = 0 ] || refuse "run as root"
 # Not inside zMod's chroot (its own SSH): the stock root must be / here
-if [ -z "$AD5X_ROOT" ] && [ -d /proc/1/root ]; then
-	[ "$(ls -id / | awk '{print $1}')" = "$(ls -id /proc/1/root/ | awk '{print $1}')" ] ||
+if [ -z "$AD5X_ROOT" ]; then
+	not_chrooted /proc ||
 		refuse "this shell is inside a chroot (zMod's SSH?); log in to stock's SSH (port 22, root) instead"
 fi
 compat=$(tr '\0' ' ' < "$AD5X_DT/compatible" 2>/dev/null)
 case "$compat" in *x2600*) ;; *) refuse "not an AD5X: device tree '$compat' (expected ingenic,x2600)" ;; esac
 machine=${MACHINE_ARG:-$(sed -n 's/^MACHINE=//p' "$AD5X_APP_STARTUP" 2>/dev/null | head -1)}
 [ "$machine" = AD5X ] || refuse "not an AD5X: stock's machine name is '${machine:-unknown}'"
-for e in $SPL; do
-	n=${e%%:*} r=${e#*:}
-	s=$(part_sys "$n") || refuse "no eMMC partition '$n' (layout differs from the AD5X's)"
-	# userdata is the last partition and is found through the GPT, not the
-	# boot loader: a different size (stock 3.1.6 printers) is only logged.
-	# Its start, and every other partition, must match exactly.
-	if [ "$(cat "$s/start"):$(cat "$s/size")" != "$r" ]; then
-		if [ "$n" = userdata ] && [ "$(cat "$s/start")" = "${r%%:*}" ]; then
-			log "note: userdata is $(cat "$s/start"):$(cat "$s/size") (expected $r); the boot loader does not read it, so continuing"
-		else
-			refuse "partition $n at $(cat "$s/start"):$(cat "$s/size"), the boot loader expects $r (docs/boot-slots.md)"
-		fi
-	fi
-done
+check_layout "$SPL" "AD5X's" docs/boot-slots.md
 log "AD5X: device tree '$compat', eMMC layout matches the boot loader"
 # The chip, for the log only (nothing depends on it here): as the recovery
 # OS's lib/bootloader.sh bl_variant tells it. ad5x.ram=256|512 on the

@@ -6,11 +6,12 @@ AD5X's installer and slot design ([../install.md](../install.md), [../boot-slots
 [../recovery-os.md](../recovery-os.md)) are the model; this page says what carries over, what
 doesn't, and what is still unknown.
 
-**State: design only.** Nothing here installs anything yet. Today the Creator 5 runs Kiln OS only
-from a USB stick, chainloaded from the stock kernel ([bring-up.md](bring-up.md)), and nothing
-writes its eMMC. The only code so far is a read-only inspector of the eMMC (below, "The
-inspector"). The Creator 5 build still makes no install or update files, and
-`tools/make_swu.sh` still refuses a Creator 5 root; both stay so until the steps below are done.
+**State: phase 1's installer written and tested on image files only; never run on a printer.**
+Today the Creator 5 runs Kiln OS only from a USB stick, chainloaded from the stock kernel
+([bring-up.md](bring-up.md)), and nothing has written its eMMC. The code: a read-only inspector of
+the eMMC and the phase 1 installer (below, "The inspector" and "The installer"). The Creator 5
+build still makes no install or update files, and `tools/make_swu.sh` still refuses a Creator 5
+root; both stay so until the steps below have been done on a printer (E7).
 
 ## What is known (checked offline, 2026-12-08)
 
@@ -301,3 +302,55 @@ made-up contents (no Flashforge bytes) and checks every key: the flag rule (elev
 SPL table, Kiln's SPL, kernel kinds and bad CRCs, roots, `--full`, the exit codes, that the
 image is the same after every run, and that the script has no `of=`, no `mount` and no
 redirection but to `/dev/null` and stderr.
+
+## The installer
+
+`tools/install/creator5/c5-install.sh` is phase 1 (section 2), for stock's SSH first. It runs on
+stock's BusyBox 1.31 and needs the inspector and `tools/install/install-lib.sh` next to it (or,
+in the source tree, one folder up). Status: tested on image files only (below); not yet run on a
+printer, not in any image or bundle.
+
+| Command | What it does |
+|---|---|
+| `c5-install.sh --check` | The checks of section 2 (as root, on stock); then, per step, what it would write, or that it is done. Writes nothing |
+| `c5-install.sh` | The checks, then steps 1-4 (asks for `YES`, or `--yes`), step 5 printed as instructions; the flag stays on stock |
+| `c5-install.sh --set-flag --accept-risk` | Step 6: p3 and p4 checked again against step 4's record, then `ota:kernel2` and a newline, read back. Without `--accept-risk` refused with section 5's rule |
+| `c5-install.sh --undo [--purge]` | The flag back on slot A (when it names B), the saved root back into p4 and `kernel2.img` into p3 (first 4 KiB last), read back; `--purge` also removes `/usr/data/ad5x/stock` and `install` |
+| `c5-install.sh --stock` | Back to stock: `ota:kernel` and a newline over the flag (the rest of the sector kept, so stock's `ota:kernel` and two newlines come back byte for byte), read back. Also from Kiln OS in slot B |
+
+How it differs from the table in section 2, where the table left it open:
+
+- The slots are written through the whole disk (`/dev/mmcblk0`) at the sectors the SPL reads, as
+  the inspector reads them; the GPT, sysfs (each partition's start, size and device on that disk)
+  and the SPL's table are checked to agree first. Every write is `dd conv=fsync` (refused when
+  `dd` lacks it) and every read-back follows a cache drop.
+- The SPL must be the one examined (`U-Boot SPL 2013.07-00437-g6b5883518-dirty (Nov 11 2025 -
+  18:29:19)`): another build is refused until someone has looked at it.
+- Step 1 saves p1 and p3 whole (8 MiB each) and p4's root on its own only when it differs from
+  p2's (`p4_from=` in `MANIFEST.txt`). A saved copy that doesn't verify, or isn't of this
+  printer's slot A, is refused, never moved aside: its `kernel2.img` can't be saved again once
+  p3 holds p1's kernel.
+- Step 4 writes p4 first-4-KiB-last as step 3 does: a cut write leaves no squashfs magic.
+- The image is checked before any write: listed in `SHA256SUMS`, and mounted read-only (loop)
+  for `VERSION_CODENAME="Creator5"`, `/etc/ad5x-release` and `/linuxrc`.
+- The undo restores the bytes the inspector hashes (p4's root up to its used bytes, p3 whole), not
+  p4's slack after the stock root's end.
+- State in `/usr/data/ad5x/install/state` (`state=` as the AD5X's: `prepared`,
+  `kernel2-written`, `root-written`, `flag-set`, `stock`, `undone`; and `root_size`, `root_sha`,
+  `root_image` for `--set-flag`). After `flag-set`, a printer back on stock is refused without
+  `--retry`, as on the AD5X; after `--stock` the install runs again (the update path, section 4).
+
+The step-5 command it prints (`chainload-c5.sh stage root=/dev/mmcblk0p4 ad5x.noslot`) follows
+this page; the bring-up kit's `/init` takes its root from `c5.root=` on the stick, so how it
+starts a root from p4 is still to be settled with E4.
+
+`tools/test_c5_install.py [--shell SH] [--busybox ROOTFS]` builds made-up printers (an image
+file of the eMMC's start with the Creator 5's layout and the known SPL banner, made-up kernels and
+roots, a sysfs tree, stock's files; no Flashforge bytes) and runs the installer on them as a
+normal user (`mount` is a stand-in that unpacks the made-up images). It covers `--check`, every
+refusal, each step's write and read-back, a second run, a stop (kill) at every point of steps
+1-4 and of the undo followed by the install or the undo, `--set-flag`, `--stock`, the update
+path, and in every run that the first MiB, p1 and p2 are never written. With `--busybox` it runs
+again under the Creator 5 image's BusyBox with qemu (Kiln's BusyBox, not stock's 1.31).
+`tools/test_install_lib.py` runs the AD5X's installer, which now takes the shared helpers from
+`install-lib.sh`, side by side with its copy from before, case by case.
