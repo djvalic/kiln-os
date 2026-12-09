@@ -302,7 +302,7 @@ The config and modules are **per printer**, with a shared set of modules. Detail
 
 The level board's chip support (`0008`, `0009`) stays in `creator5/`; `board-firmware.md` §6.5
 gives the reasons. Motor control for the main board uses SimpleFOC
-(`klipper/mcu-deps/simplefoc`, MIT, pinned, with six MIT patches: four to Arduino-FOC, two to
+(`klipper/mcu-deps/simplefoc`, MIT, pinned, with eight MIT patches: four to Arduino-FOC, four to
 Arduino-FOC-drivers), a host simulation and a Cortex-M7 build in `klipper/creator5/motor/`:
 Creator 5 only. `tools/test_creator5_simplefoc.sh` finds the Arm toolchain with the same
 `tools/arm_toolchain.sh` as `tools/build_mcu.sh`.
