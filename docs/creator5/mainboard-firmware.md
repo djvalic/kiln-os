@@ -518,7 +518,26 @@ compiler string, 69 messages). The way back: done once of the two the exit crite
 LQFP100 part, 24,664 bytes, 7 sectors) written and verified; Klipper configured it (bed 24.0 °C,
 chamber 24.1 °C); the toolhead, heater and level boards answered Klipper's identify while stage A
 ran, so they need nothing stock's main board drives; stock written back, verified, and answering.
-**The first exit criterion (the way back, twice) is met.** The others are still open.
+**The first exit criterion (the way back, twice) is met.**
+
+**Short checks** (2026-12-09, same build, thermistors only):
+- Thermistors read like stock's: one minute apart, stock bed 24.1-24.3 °C, chamber 24.2-24.3 °C;
+  stage A bed 24.2-24.3 °C, chamber 24.2-24.4 °C.
+- `FIRMWARE_RESTART`: the board reset by Klipper's command, reloaded, configured, ready.
+- An NRST pulse from the X2600 with Klipper connected: twice. Once Klipper reported "Lost
+  communication with MCU 'mcu'" after 5.6 s and shut down. Once it did not: the board answered
+  `get_clock` again within moments, Klipper took the restarted clock for drift ("Resetting
+  prediction variance", its frequency estimate falling from 600 MHz towards 558 MHz) and stayed
+  "ready" with the sensors frozen, for at least 8 s until `FIRMWARE_RESTART` by hand. Both times
+  `FIRMWARE_RESTART` brought the board back. **Mainline Klipper doesn't reliably notice a board that
+  restarts and answers at once.** Until a check closes it (asking `get_config` every few seconds
+  and shutting down when `is_config` is 0), no heater is configured on stage A either.
+- The open PC0 input as a sensor: "MCU 'mcu' shutdown: ADC out of range", a clean shutdown; the
+  board answered `FIRMWARE_RESTART` and shut down again for the same reason. Stock hung on it
+  (bring-up); this criterion is met.
+
+Still open: the 24-hour connection, the watchdog and fault tests, heaters, fans, and the motor pins
+measured.
 
 Holding the motor pins low before the power stage is known rests on: stock's idle state in the
 register dump (every motor channel at 0 % with its output off), OpenCreator's firmware treating
