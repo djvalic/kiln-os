@@ -68,7 +68,7 @@ Either way the piece gets a row here and a line in the published sources' third-
 
 | Kiln OS file | Printer | From (repository, path, commit) | License | Changes |
 |---|---|---|---|---|
-| None: fetched at the pins in `klipper/mcu-deps/simplefoc/simplefoc.pins`, built as it is ([creator5/simplefoc.md](creator5/simplefoc.md)) | Creator 5 | SimpleFOC (above) | MIT | MIT patches in `klipper/mcu-deps/simplefoc/patches/` (Arduino-FOC 0001: `_atan2` NaN at 0/0; Arduino-FOC-drivers 0001: MXLEMMING flux linkage for two-phase motors), offered upstream |
+| None: fetched at the pins in `klipper/mcu-deps/simplefoc/simplefoc.pins`, built as it is ([creator5/simplefoc.md](creator5/simplefoc.md)) | Creator 5 | SimpleFOC (above) | MIT | MIT patches in `klipper/mcu-deps/simplefoc/patches/` (Arduino-FOC 0001: `_atan2` NaN at 0/0, 0002: applied voltage for observers; Arduino-FOC-drivers 0001: MXLEMMING flux linkage for two-phase motors, 0002: MXLEMMING on the applied voltage with dead-time compensation), offered upstream |
 
 ## Facts
 

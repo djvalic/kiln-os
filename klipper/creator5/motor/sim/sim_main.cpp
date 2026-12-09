@@ -62,6 +62,27 @@ void simplefoc_platform_digital_write(int, int) {}
 
 // ---- the rig: plant, SimpleFOC objects, sampled currents ----
 
+// What the observers are told about the voltage (Arduino-FOC 0002 and
+// Arduino-FOC-drivers 0002): the PWM update delay and the dead-time loss.
+// The defaults match the model (one period, 0.24 V); the patch test in
+// section P varies them.
+struct ObserverVoltage {
+    uint8_t pwm_update_delay = 1;
+    float dead_time_voltage = 0.24f;
+};
+static ObserverVoltage g_obs_voltage;
+
+// How the real motor differs from the parameters SimpleFOC is given (the
+// patch tests): winding resistance (warmer than measured) and the driver's
+// dead-time loss. Also a scale for the KV-derived flux linkage, to show the
+// three-phase formula's error (Arduino-FOC-drivers 0001).
+struct PlantError {
+    double R_scale = 1.0;
+    double Vdt = 0.24;
+    double kv_flux_scale = 1.0;
+};
+static PlantError g_plant_error;
+
 struct Rig;
 static Rig *g_rig;
 static PhaseCurrent_s read_currents();
@@ -97,12 +118,19 @@ struct Rig {
         // Ld given too: v2.4.0 leaves Ld NOT_SET when only Lq is given and
         // tuneCurrentController() then sets PID_current_d.P = -12345 * L * 2 pi
         // * bandwidth (fixed on SimpleFOC's dev branch, 05c2935)
-        : plant(p), motor(p.pole_pairs, (float)p.R, kv_for(p), (float)p.L, (float)p.L)
+        : plant(actual(p)), motor(p.pole_pairs, (float)p.R, kv_for(p), (float)p.L, (float)p.L)
     {
         g_rig = this;
         g_t_us = 0;
         memset(g_pending, 0, sizeof(g_pending));
         obs_psi.flux_linkage = (float)plant.psi();
+    }
+
+    static HybridStepperParams actual(HybridStepperParams p)
+    {
+        p.R *= g_plant_error.R_scale;
+        p.Vdt = g_plant_error.Vdt;
+        return p;
     }
 
     double quantize(double i) { return std::round((i + noise(rng)) / SENSE_LSB) * SENSE_LSB; }
@@ -127,9 +155,12 @@ struct Rig {
         // the angle is known (model or observer): no alignment moves
         motor.sensor_direction = Direction::CW;
         motor.zero_electric_angle = 0;
+        motor.pwm_update_delay = g_obs_voltage.pwm_update_delay;
+        obs_kv.dead_time_voltage = obs_psi.dead_time_voltage = g_obs_voltage.dead_time_voltage;
         motor.init();
         ideal.init();
         obs_kv.init();
+        obs_kv.flux_linkage *= (float)g_plant_error.kv_flux_scale;
         obs_psi.init();
         motor.initFOC();
         motor.tuneCurrentController(current_bw_hz);
@@ -174,6 +205,8 @@ typedef std::unique_ptr<Rig, RigFree> RigPtr;
 static RigPtr make_rig(const HybridStepperParams &p)
 {
     void *m = calloc(1, sizeof(Rig));
+    // the clock starts at 0 before the members (whose constructors read it)
+    g_t_us = 0;
     return RigPtr(new (m) Rig(p));
 }
 
@@ -365,6 +398,9 @@ static FollowResult run_follow(const std::string &dir, const char *name, Follow 
             pr.at(t + TS, pn, vn);
             r.motor.feed_forward_current.q = (float)(p.J * (vn - vc) / TS / p.Kt);
         }
+        // the observers see the currents sampled now: compare their angle
+        // with the rotor's at this instant, not after the period
+        const double the_sample = r.plant.th_e();
         r.tick([&] {
             r.obs_kv.update();
             r.obs_psi.update();
@@ -380,9 +416,8 @@ static FollowResult run_follow(const std::string &dir, const char *name, Follow 
         }
         double mag = std::hypot(r.plant.s.ia, r.plant.s.ib);
         if (mag > peak) peak = mag;
-        double the = r.plant.th_e();
-        double ekv = wrap_pi(r.obs_kv.electrical_angle - the) * 180 / M_PI;
-        double epsi = wrap_pi(r.obs_psi.electrical_angle - the) * 180 / M_PI;
+        double ekv = wrap_pi(r.obs_kv.electrical_angle - the_sample) * 180 / M_PI;
+        double epsi = wrap_pi(r.obs_psi.electrical_angle - the_sample) * 180 / M_PI;
         double revs = std::fabs(r.plant.s.w) / (2 * M_PI);
         if (revs > 1 && t > 0.05) { okv.add(ekv); opsi.add(epsi); }
         for (int b = 0; b < 7; b++)
@@ -438,13 +473,14 @@ static ObserverLoopResult run_observer_loop(const std::string &dir, const char *
         } else {
             target = std::min(1.0, t / 0.5) * 2 * 2 * M_PI; // 0 -> 2 rev/s
         }
+        const double the_sample = r.plant.th_e(); // as in run_follow()
         r.tick([&] {
             if (start_with_ideal && !switched)
                 obs.update(); // shadow until the hand-over
             r.motor.loopFOC();
             r.motor.move((float)target);
         });
-        double err = wrap_pi(obs.electrical_angle - r.plant.th_e()) * 180 / M_PI;
+        double err = wrap_pi(obs.electrical_angle - the_sample) * 180 / M_PI;
         double speed = r.plant.s.w;
         if (start_with_ideal && switched && !lost) {
             if (std::fabs(err) > 90 || std::fabs(speed - target) > 0.25 * std::fabs(target) + 2) {
@@ -507,7 +543,51 @@ static int patch_flux_linkage()
     printf("   flux linkage from KV (drivers 0001): %.4g Wb, model %.4g Wb (%+.1f %%); "
            "three-phase formula %.4g Wb (%+.1f %%)\n",
            kv, psi, (kv / psi - 1) * 100, three, (three / psi - 1) * 100);
+    // the shadow observers on the medium move, above 1 rev/s
+    FollowResult now = run_follow("", "", INTERP_FFA, 50, 150, 5000);
+    const double keep = g_plant_error.kv_flux_scale;
+    g_plant_error.kv_flux_scale = std::sqrt(2.0 / 3.0);
+    FollowResult before = run_follow("", "", INTERP_FFA, 50, 150, 5000);
+    g_plant_error.kv_flux_scale = keep;
+    printf("     angle error above 1 rev/s, medium move: from KV %.1f deg rms "
+           "(three-phase formula %.1f), set %.1f\n",
+           now.obs_kv_rms_deg, before.obs_kv_rms_deg, now.obs_psi_rms_deg);
     return std::fabs(kv / psi - 1) > 0.01;
+}
+
+// Arduino-FOC 0002 + Arduino-FOC-drivers 0002: the observer integrates the
+// voltage applied in the last period instead of the last command. Before,
+// it used motor.Ualpha/Ubeta (the command of the previous loopFOC(), which
+// the PWM applies one period later, before the driver's limits and without
+// dead time): pwm_update_delay 0 and no dead time reproduce that here.
+static void patch_applied_voltage()
+{
+    const ObserverVoltage keep = g_obs_voltage;
+    const PlantError keep_plant = g_plant_error;
+    struct { const char *name; ObserverVoltage v; double R_scale, Vdt; } variants[] = {
+        {"last command (as before)", {0, 0.0f}, 1, 0.24},
+        {"applied, 1 period late", {1, 0.0f}, 1, 0.24},
+        {"applied + dead time", {1, 0.24f}, 1, 0.24},
+        {"same, winding R +20 %", {1, 0.24f}, 1.2, 0.24},
+        {"same, dead time 0.36 V", {1, 0.24f}, 1, 0.36},
+    };
+    printf("   observer voltage (Arduino-FOC 0002, drivers 0002), flux set: shadow angle error on the\n"
+           "   medium move by speed (rev/s <: deg rms), and the hand-over ramp (as in D):\n");
+    for (auto &v : variants) {
+        g_obs_voltage = v.v;
+        g_plant_error.R_scale = v.R_scale;
+        g_plant_error.Vdt = v.Vdt;
+        FollowResult f = run_follow("", "", INTERP_FFA, 50, 150, 5000);
+        ObserverLoopResult d = run_observer_loop("", "", true, true);
+        printf("     %-26s", v.name);
+        for (auto &b : f.obs_bins) printf(" %g:%.1f", b.first, b.second);
+        if (d.lost_at_revs > 0)
+            printf(" | lost at %.2f rev/s (%.0f mm/s)\n", d.lost_at_revs, d.lost_at_revs * 40);
+        else
+            printf(" | held to standstill\n");
+    }
+    g_obs_voltage = keep;
+    g_plant_error = keep_plant;
 }
 
 int main(int argc, char **argv)
@@ -572,6 +652,7 @@ int main(int argc, char **argv)
 
     printf("\nP. Kiln's MIT patches to SimpleFOC (klipper/mcu-deps/simplefoc/patches/)\n");
     fail |= patch_flux_linkage();
+    patch_applied_voltage();
 
     double ns_i, ns_o;
     time_loop(ns_i, ns_o);

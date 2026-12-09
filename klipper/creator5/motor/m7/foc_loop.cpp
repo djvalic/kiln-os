@@ -73,7 +73,9 @@ static void setup(Axis &a, int flags)
     a.motor.zero_electric_angle = 0;
     a.motor.init();
     a.ideal.init();
+    a.motor.pwm_update_delay = 1; // duty cycles preloaded, as on the board
     a.obs.flux_linkage = 0.1729f / POLE_PAIRS;
+    a.obs.dead_time_voltage = 0.24f;
     a.obs.init();
     a.motor.initFOC();
     a.motor.tuneCurrentController(1000.0f);
