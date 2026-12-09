@@ -166,7 +166,9 @@ Five modules are new: `creator5_mclib`, below; `creator5_mainboard_guard` (above
 ([The small boards' boot stage](#the-small-boards-boot-stage)); `creator5_stock_probe`
 ([The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware)); and
 `creator5_toolchange` ([Tool change](#tool-change)). Everything else
-is mainline Klipper config.
+is mainline Klipper config. A sixth, `creator5_motor`, sets up the motors on Kiln's own main
+board firmware instead of `creator5_mclib` ([stepglue.md](stepglue.md) section 11); the draft
+doesn't use it yet (it runs on the stock firmware), and it refuses the stock firmware.
 
 ### How the image installs the modules
 
@@ -297,7 +299,9 @@ current). Tests: `tools/test_creator5_mclib.py`.
 
 With the stock firmware's own field-oriented control (what this module configures today) the cap
 is conservative. It rises when stage C (closed loop, [mainboard-firmware.md](mainboard-firmware.md))
-lands; stage B's host module (`creator5_motor.py`) takes the check over.
+lands. On Kiln's own firmware the check is `creator5_motor`'s (the same formula and margin, at
+config time and for `MOTOR_SET_CURRENT`; [stepglue.md](stepglue.md) section 11), where open loop
+is the motor's real limit; `creator5_mclib` keeps its copy for the stock firmware.
 
 The module is temporary: it configures Flashforge's closed motor control. When Kiln's own
 GD32 firmware replaces it ([README.md](README.md) step 4), its setup commands will be our

@@ -145,9 +145,9 @@ tool change module as a tool changer of its own).
 order**, as `git am` commits with fixed author and committer data. The firmware's version string
 comes from that commit chain, so it must stay what the flat folder gave for the AD5X (the
 dictionaries in `klipper/mcu-dicts/` and the files in `klipper/mcu-firmware/` are keyed by it).
-The Creator 5 gets the six shared patches without `0005`, then its own (`0008`-`0011`), so its
+The Creator 5 gets the six shared patches without `0005`, then its own (`0008`-`0012`), so its
 chain and version differ from the AD5X's: `v0.13.0-807-gf3371004a` for the AD5X,
-`v0.13.0-810-gb9ab7bb9e` for the Creator 5 ([board-firmware.md](board-firmware.md)).
+`v0.13.0-811-gd32fb8aba` for the Creator 5 ([board-firmware.md](board-firmware.md)).
 
 ### Other series
 
@@ -288,11 +288,11 @@ The config and modules are **per printer**, with a shared set of modules. Detail
 
 | | AD5X | Creator 5 |
 |---|---|---|
-| Boards built | mainboard, eboard, IFS | heater board, eboard (toolhead), level board |
-| Configs (`klipper/mcu-configs/`) | `ad5x-{mainboard,eboard,ifs}.mainline.config` (+ xblax variants) | `creator5-{heaterboard,eboard,levelboard}.mainline.config` |
+| Boards built | mainboard, eboard, IFS | heater board, eboard (toolhead), level board, main board (stage A; with `--stage-b` also stage B) |
+| Configs (`klipper/mcu-configs/`) | `ad5x-{mainboard,eboard,ifs}.mainline.config` (+ xblax variants) | `creator5-{heaterboard,eboard,levelboard,mainboard,mainboard-stageb}.mainline.config` |
 | Patches | `shared/` + `ad5x/` | `shared/` + `creator5/` |
 | Klipper commit | `9cb99754c` (mainline) | the same |
-| Version string | `v0.13.0-807-gf3371004a` | `v0.13.0-810-gb9ab7bb9e` |
+| Version string | `v0.13.0-807-gf3371004a` | `v0.13.0-811-gd32fb8aba` |
 | Toolchain | `tools/arm_toolchain.sh` | the same |
 | Output | `firmware/builds/<version>/` | `firmware/builds/creator5/<version>/` |
 | Image checks | | as stock's boot stage expects: start 0x08010000, stack 0x20020000 (heater board, toolhead); 0x08004000, 0x20004000 (level board); no gaps |
