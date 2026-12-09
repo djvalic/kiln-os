@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 12:00:00 +0000
+Subject: [PATCH] probe_eddy_current: take a sensor from another module
+
+sensor_type names a built-in sensor (ldc1612) or, for anything else, a
+module in klippy/extras whose printer object makes the sensor helper
+(create_eddy_sensor(config, calibration)). The helper has the interface
+of the ldc1612 one: get_mcu(), get_samples_per_second(), add_client(),
+setup_trigger_analog(), lookup_sensor_error() and the raw/frequency
+conversions.
+
+Kiln's Creator 5 level board probe (klipper/creator5/extras/
+creator5_eddy.py, a frequency counter on the board's MCU) plugs in this
+way, so probing, calibration and bed meshes are mainline's.
+---
+ klippy/extras/probe_eddy_current.py | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/klippy/extras/probe_eddy_current.py b/klippy/extras/probe_eddy_current.py
+index b329a0d3e..9bf9d4c12 100644
+--- a/klippy/extras/probe_eddy_current.py
++++ b/klippy/extras/probe_eddy_current.py
+@@ -1028,8 +1028,18 @@ class PrinterEddyProbe:
+         EddyCalibrationTool(config, self.calibration)
+         # Sensor type
+         sensors = { "ldc1612": ldc1612.LDC1612 }
+-        sensor_type = config.getchoice('sensor_type', {s: s for s in sensors})
+-        self.sensor_helper = sensors[sensor_type](config, self.calibration)
++        sensor_type = config.get('sensor_type')
++        if sensor_type in sensors:
++            self.sensor_helper = sensors[sensor_type](config, self.calibration)
++        else:
++            # A sensor from another module (klippy/extras/<sensor_type>.py)
++            # whose printer object has create_eddy_sensor()
++            mod = self.printer.load_object(config, sensor_type, None)
++            if not hasattr(mod, 'create_eddy_sensor'):
++                raise config.error("Unknown sensor_type '%s' in section '%s'"
++                                   % (sensor_type, config.get_name()))
++            self.sensor_helper = mod.create_eddy_sensor(config,
++                                                        self.calibration)
+         # Create trigger_analog interface
+         trig_analog = trigger_analog.MCU_trigger_analog(self.sensor_helper)
+         probe.LookupZSteppers(config, trig_analog.get_dispatch().add_stepper)
