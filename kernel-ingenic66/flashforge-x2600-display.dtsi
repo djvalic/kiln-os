@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Flashforge X2600 main boards' display: X2600 DPU -> LVDS (DSI/LVDS combo
+ * PHY) -> a "KX070" panel, driven by panel-kx070.c. Included by the board's
+ * display file (ad5x-display.dtsi, creator5-display.dtsi), which first
+ * defines:
+ *   KX070_COMPATIBLE   the panel driver's compatible (its timings)
+ *   KX070_SIZE         the framebuffer, <width height> as the panel scans
+ *
+ * DEVIATION: stock keeps the dpu node disabled and drives the screen with
+ * the out-of-tree soc_fb.ko and its panel module (lcd_kx070.ko,
+ * lcd_kx070_u1.ko). No panel power/reset GPIOs are described; the
+ * backlight is PC14 (gpio-backlight in flashforge-x2600.dtsi).
+ */
+
+&dpu {
+	status = "okay";
+	/* stock soc_fb: srdma_enable=1 srdma_frames=2, mixer/rot off */
+	ingenic,disable-rdma-fb = <0>;
+	ingenic,rot_angle = <0>;
+	/* composer fb export state (layout as SDK x2660 KD050 RGB example) */
+	ingenic,layer-exported = <1 0 0 0>;
+	ingenic,layer-frames   = <2 2 2 2>;
+	ingenic,layer-framesize = KX070_SIZE, KX070_SIZE, KX070_SIZE, KX070_SIZE;
+	layer,color_mode        = <0 0 0 0>;
+	layer,src-size          = KX070_SIZE, KX070_SIZE, KX070_SIZE, KX070_SIZE;
+	layer,target-size       = KX070_SIZE, KX070_SIZE, KX070_SIZE, KX070_SIZE;
+	layer,target-pos        = <0 0>, <0 0>, <0 0>, <0 0>;
+	layer,enable            = <1 0 0 0>;
+	ingenic,logo-pan-layer  = <0>;
+
+	port {
+		dpu_out_ep: endpoint {
+			remote-endpoint = <&panel_kx070_ep>;
+		};
+	};
+};
+
+/ {
+	display-dpi {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		panel_kx070: panel-kx070 {
+			compatible = KX070_COMPATIBLE;
+			status = "okay";
+			/* no ingenic,rst-gpio / vdd-en-gpio / lcd-pwm-gpio: stock has none */
+
+			port {
+				panel_kx070_ep: endpoint {
+					remote-endpoint = <&dpu_out_ep>;
+				};
+			};
+		};
+	};
+};

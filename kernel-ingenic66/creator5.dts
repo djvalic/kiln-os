@@ -3,87 +3,32 @@
  * Flashforge Creator 5 main board, Ingenic X2600 - for the Ingenic X2600
  * SDK Linux 6.6 kernel (module_drivers/ vendor drivers). Bring-up tree.
  *
- * Based on ad5x.dts: the Creator 5's main board uses the same X2600 pins
- * for its serial ports, backlight (PC14), power key (PB11), Wi-Fi power (PB7),
- * eMMC and USB, and stock loads the same lcd_kx070 panel driver. Source of
- * truth for the differences: the device tree built into the Creator 5's
- * stock 5.10 kernel (/sys/firmware/fdt) and the stock module parameters
- * (app_startup.sh, /usr/prog/module/lcd.sh), see docs/creator5/hardware.md.
- * Every deviation from that stock tree is marked "DEVIATION".
+ * The Creator 5's main board uses the same X2600 pins as the AD5X for its
+ * serial ports, backlight (PC14), power key (PB11), Wi-Fi power (PB7), eMMC
+ * and USB, and stock loads the same lcd_kx070 panel driver: that is in
+ * flashforge-x2600.dtsi (with the boot contract with the stock SPL), and this
+ * file has the Creator 5's differences only. Source of truth for them: the
+ * device tree built into the Creator 5's stock 5.10 kernel (/sys/firmware/fdt)
+ * and the stock module parameters (app_startup.sh, /usr/prog/module/lcd.sh),
+ * see docs/creator5/hardware.md. Every deviation from that stock tree is
+ * marked "DEVIATION".
  *
  * BRING-UP SAFETY: the serial ports of the four MCUs (UART2 main board, UART4
  * heater board, UART5 toolhead, UART7 level board) and the RS-485 port (UART3)
  * are disabled. Nothing running on this kernel can reach a motor or a heater.
- * Enable them only in a build meant to talk to the boards.
+ * creator5-mcu.dts (build.sh BOARD=creator5 MCU=1) turns the MCU ports on,
+ * for a build meant to talk to the boards.
  *
- * Boot contract with the stock SPL as in ad5x.dts: no /chosen bootargs, uart0 =
- * ttyS0, msc0 = mmc0, no /memory node (the SPL's or chainload's mem= describes
- * RAM). This unit has 256 MiB (stock: mem=236M@0x0 rmem=16M@0xec00000
+ * This unit has 256 MiB (stock: mem=236M@0x0 rmem=16M@0xec00000
  * rtos_size=4M@0xfc00000).
  */
 /dts-v1/;
 
-#include <dt-bindings/input/input.h>
-#include <dt-bindings/interrupt-controller/irq.h>
-#include "x2600.dtsi"		/* also pulls in x2600-pinctrl.dtsi */
+#include "flashforge-x2600.dtsi"
 
 / {
 	compatible = "flashforge,creator5", "ingenic,x2600";
 	model = "Flashforge Creator 5";
-
-	/* As ad5x.dts: keep the RISC-V RTOS's 4 MiB out of Linux' hands, and a
-	 * crash log at the end of mem=252M. */
-	reserved-memory {
-		#address-cells = <1>;
-		#size-cells = <1>;
-		ranges;
-
-		rtos@fc00000 {
-			reg = <0x0fc00000 0x00400000>;
-			no-map;
-		};
-
-		ramoops@fbc0000 {
-			compatible = "ramoops";
-			reg = <0x0fbc0000 0x00040000>;
-			no-map;
-			record-size = <0x10000>;
-			console-size = <0x20000>;
-		};
-	};
-
-	/* Stock: gpio_backlight backlight_gpio=PC14, active high (kernel GPIO
-	 * table: backlight_gpio0 out hi). DEVIATION: a DT node, as on the AD5X. */
-	backlight: backlight {
-		compatible = "gpio-backlight";
-		gpios = <&gpc 14 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
-		default-on;
-	};
-
-	/* Stock: KEY_POWER2 on PB11 (kernel GPIO table, input lo, IRQ). */
-	gpio-keys {
-		compatible = "gpio-keys";
-
-		key-power2 {
-			label = "KEY_POWER2";
-			gpios = <&gpb 11 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
-			linux,code = <KEY_POWER2>;
-			debounce-interval = <20>;
-		};
-	};
-
-	/* Stock: "insmod 8821cu.ko power_on=PB07", as on the AD5X; held on here
-	 * for the in-tree rtw88_8821cu. */
-	wifi_pwr: regulator-wifi {
-		compatible = "regulator-fixed";
-		regulator-name = "wifi-power";
-		regulator-min-microvolt = <3300000>;
-		regulator-max-microvolt = <3300000>;
-		gpio = <&gpb 7 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
-		enable-active-high;
-		regulator-always-on;
-		regulator-boot-on;
-	};
 
 	/*
 	 * Not described (left to userspace, as stock): PC11 (reg_gpio0, the
@@ -92,26 +37,20 @@
 	 */
 };
 
-&pinctrl {
-	/* As stock and the AD5X: port A and the port E/MSC0 domain at 1.8 V. */
-	ingenic,gpa_voltage = <GPIO_VOLTAGE_1V8>;
-	ingenic,gpe_msc_voltage = <GPIO_VOLTAGE_1V8>;
+/* Stock: the backlight on (kernel GPIO table: backlight_gpio0 out hi). */
+&backlight {
+	default-on;
 };
 
 /* ---- UARTs ---- */
 
-&uart0 {	/* ttyS0 console, PE9-PE12 f1 */
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart0_pe>;
-};
-
 /*
  * DEVIATION (bring-up safety): stock enables these; here they are off so
- * that nothing can talk to the MCUs. Stock's pin groups, for when they are
- * turned on: uart2 PD12/PD13 f0 (main MCU), uart3 PB22/PB23 f1 (RS-485,
- * driver enable PC3), uart4 PB24/PB25 f1 (heater board), uart5 PB26/PB27 f1
- * (toolhead), uart7 PC4/PC5 f1 (level board).
+ * that nothing can talk to the MCUs (creator5-mcu.dts turns uart2/4/5/7 on).
+ * Stock's pin groups, for when they are turned on: uart2 PD12/PD13 f0 (main
+ * MCU), uart3 PB22/PB23 f1 (RS-485, driver enable PC3), uart4 PB24/PB25 f1
+ * (heater board), uart5 PB26/PB27 f1 (toolhead), uart7 PC4/PC5 f1 (level
+ * board).
  */
 &uart2 { status = "disabled"; };
 &uart3 { status = "disabled"; };
@@ -122,18 +61,12 @@
 /* ---- I2C: touch ---- */
 
 /*
- * DEVIATION: stock drives i2c0 (PC0/PC1) from soc_i2c.ko and the touch
- * controller from the out-of-tree gt9xx_touch.ko (gtp_i2c_bus_num=0, address
- * 0x14, 800x480, irq PC07, reset PC08, two touch points; its 800x480 is the
- * mounted screen's, the controller reports the panel's 480x800). Here: the
- * in-tree ingenic I2C driver and the mainline Goodix driver.
+ * DEVIATION: stock drives the touch controller from the out-of-tree
+ * gt9xx_touch.ko (gtp_i2c_bus_num=0, address 0x14, 800x480, irq PC07, reset
+ * PC08, two touch points; its 800x480 is the mounted screen's, the controller
+ * reports the panel's 480x800). Here: the mainline Goodix driver.
  */
 &i2c0 {
-	status = "okay";
-	clock-frequency = <400000>;
-	pinctrl-names = "default";
-	pinctrl-0 = <&i2c0_pc>;
-
 	touchscreen@14 {
 		compatible = "goodix,gt911";
 		reg = <0x14>;
@@ -149,77 +82,10 @@
 	};
 };
 
-&i2c3 {
-	status = "disabled";
-};
-
-/* ---- eMMC: as stock (25 MHz, HS200 at 1.8 V, 8 bit) ---- */
-
-&msc0 {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&msc0_8bit_low>, <&msc0_8bit_high>;
-	pinctrl-1 = <&msc0_8bit_high>;
-	mmc-hs200-1_8v;
-	non-removable;
-	max-frequency = <25000000>;
-	bus-width = <8>;
-	voltage-ranges = <1800 3300>;
-	ingenic,rst-gpios = <0>;
-};
-
-/* ---- USB: as stock (OTG port + host port with the hub: USB stick, camera,
- * RTL8821CU) ---- */
-
-&otg_phy {
-	status = "okay";
-	external-vbus-detect;
-};
-
-&usb_phy {
-	status = "okay";
-};
-
-&otg {
-	status = "okay";
-	dr_mode = "otg";
-};
-
-&usb {
-	status = "okay";
-	dr_mode = "host";
-};
-
 /* ---- Not fitted or not used ---- */
 
 /* No Ethernet on this board: the stock tree enables no MAC. */
 &mac0 {
-	status = "disabled";
-};
-
-&sfc {
-	status = "disabled";
-};
-
-/* ---- DMA, media blocks: as ad5x.dts ---- */
-
-&pdma {
-	status = "okay";
-};
-
-&pdma1 {
-	status = "okay";
-};
-
-&jpegd {
-	status = "okay";
-};
-
-&jpege {
-	status = "okay";
-};
-
-&felix {
 	status = "disabled";
 };
 

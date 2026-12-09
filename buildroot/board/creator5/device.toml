@@ -175,7 +175,7 @@ default = true
 # In every line kernel-ingenic66/creator5/chainload-c5.sh passes (bring-up);
 # an installed image adds the AD5X's ad5x.kernel=own (S00ad5x-kernel)
 cmdline_expect = ["fbcon=rotate:3"]
-notes = "Bring-up kernel: MCU and RS-485 ports off unless built with MCU=1 (creator5-mcu.dtsi); no 7.3 mainline kernel for this printer yet"
+notes = "Bring-up kernel: MCU and RS-485 ports off unless built with MCU=1 (creator5-mcu.dts); no 7.3 mainline kernel for this printer yet"
 
 # The boards: docs/creator5/hardware.md sections 1-2, 7-10;
 # docs/creator5/stock-klipper.md "MCU firmware". All four run Flashforge's
