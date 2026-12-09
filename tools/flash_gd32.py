@@ -60,9 +60,14 @@ never sent (read-only modes: Get, Get Version, Get ID, Read Memory;
 --write adds Write Memory and the erase); Go, Write/Readout
 Protect/Unprotect and the special (mass) erase codes are in no list;
 Write Memory only to the main flash, never to the option bytes. --write
-is refused unless the option bytes read back as no protection (SPC 0xAA,
-no SCR, no DCRP or secure area, no write protection, no pending change)
-and the boot addresses are the factory ones (0x08000000 / 0x1FF00000).
+is refused unless the option bytes show no protection (SPC 0xAA, no SCR,
+no DCRP or secure area, no write protection, no pending change) and the
+boot addresses are the factory ones (0x08000000 / 0x1FF00000). The boot
+loader returns only OBSTAT0_EFT as the chip holds it, so all six are read
+first from the running application (Klipper's debug_read, before BOOT0 is
+touched), and OBSTAT0_EFT again through the boot loader, which must match.
+--no-app-check skips the application's read, for a board whose
+application doesn't run: then only OBSTAT0_EFT is checked.
 The vector table (the first 256 bytes) is written last: an interrupted
 write leaves sector 0 starting erased, so the chip doesn't run half an
 image.
@@ -75,6 +80,7 @@ when interrupted. Nothing runs without one of the four modes.
 """
 
 import argparse
+import json
 import os
 import signal
 import struct
@@ -135,6 +141,14 @@ SPC_NONE, SPC_HIGH = 0xAA, 0xCC
 WP_ALL = 0x3FFFFFFF                     # bits 0-29, 1 = not protected
 BTADDR_FACTORY = 0x1FF00800             # BOOT0 low 0x0800, high 0x1FF0
 ERASE_GROUP = 8                         # sectors per erase command
+# The running application's view of the option bytes: Klipper's debug_read
+# (stock's firmware and mainline both have it) on the application's link.
+# The ROM boot loader doesn't return the live registers except OBSTAT0_EFT
+# (docs/creator5/mainboard-firmware.md, "The probe").
+APP_BAUD = 230400
+KLIPPY_DIR = "/usr/lib/klipper/klippy"
+DEBUG_READ = "debug_read order=%c addr=%u"
+APP_FAKE_ENV = "KILN_FLASH_GD32_APP"    # tests: a JSON file, not the board
 
 OK, FAILED, USAGE, REFUSED, BUSY = 0, 1, 2, 3, 4
 
@@ -296,12 +310,90 @@ def read_word(rom, addr):
         return None, "NACK"
 
 
-def option_bytes(rom):
-    """{name: value or None}, each read with Read Memory on its own"""
-    ob = {}
-    for name, off in OB_REGS:
-        ob[name], _ = read_word(rom, FMC + off)
-    return ob
+def rom_eft(rom):
+    """OBSTAT0_EFT through the boot loader (None: NACKed): the one option
+    byte register it returns as the application reads it"""
+    return read_word(rom, FMC + dict(OB_REGS)["OBSTAT0_EFT"])[0]
+
+
+def check_rom_eft(eft, app):
+    """Lines and refusals for the boot loader's OBSTAT0_EFT, against the
+    application's when there is one"""
+    if eft is None:
+        return (["  OBSTAT0_EFT   not readable (NACK)"],
+                ["OBSTAT0_EFT not readable through the boot loader"])
+    lines, refuse = describe_option_bytes({"OBSTAT0_EFT": eft})
+    if app is not None and app["OBSTAT0_EFT"] != eft:
+        refuse.append(f"OBSTAT0_EFT differs: application "
+                      f"0x{app['OBSTAT0_EFT']:08X}, boot loader 0x{eft:08X}")
+    return lines, refuse
+
+
+class AppError(Exception):
+    """The running application didn't give the option bytes"""
+
+
+def app_option_bytes(port):
+    """{name: value} of OB_REGS, read by the running application with
+    debug_read (32 bit), after Klipper's identify handshake. Sends nothing
+    else, and only these six addresses. AppError when it can't."""
+    fake = os.environ.get(APP_FAKE_ENV)
+    if fake:
+        with open(fake) as f:
+            d = json.load(f)
+        if "error" in d:
+            raise AppError(d["error"])
+        return {name: d[name] for name, _ in OB_REGS}
+    if KLIPPY_DIR not in sys.path:
+        sys.path.insert(0, KLIPPY_DIR)
+    try:
+        import reactor
+        import serial
+        import serialhdl
+    except ImportError as e:
+        raise AppError(
+            f"Klipper's host code isn't in {KLIPPY_DIR} ({e})") from e
+    r = reactor.Reactor()
+    ser = serialhdl.SerialReader(r)
+    out = {}
+
+    def job(eventtime):
+        try:
+            dev = serial.Serial(baudrate=APP_BAUD, timeout=0, exclusive=True)
+            dev.port = port
+            dev.rts = False
+            dev.open()
+        except (OSError, serial.SerialException) as e:
+            out["error"] = f"can't open {port}: {e}"
+            r.end()
+            return
+        try:
+            if not ser._start_session(dev):
+                out["error"] = "no answer to Klipper's identify"
+                return
+            try:
+                ser.get_msgparser().lookup_command(DEBUG_READ)
+            except Exception:
+                out["error"] = "the firmware has no debug_read"
+                return
+            vals = {}
+            for name, off in OB_REGS:
+                res = ser.send_with_response(
+                    f"debug_read order=2 addr={FMC + off}", "debug_result")
+                vals[name] = res["val"] & 0xFFFFFFFF
+            out["values"] = vals
+        except Exception as e:
+            out["error"] = f"{type(e).__name__}: {e}"
+        finally:
+            ser.disconnect()
+            r.end()
+
+    r.register_callback(job)
+    r.run()
+    r.finalize()
+    if "values" not in out:
+        raise AppError(out.get("error", "no answer"))
+    return out["values"]
 
 
 def area(v):
@@ -532,10 +624,27 @@ def session(args, ser, mode, image):
     else:
         print(f"Density word 0x{DENSITY:08X}: not readable, assuming "
               f"{rom.flash_size // 1024} KiB")
-    print("Option bytes (FMC, effective):")
-    lines, refuse = describe_option_bytes(option_bytes(rom))
+    app, app_err = getattr(args, "app_ob", None), getattr(args, "app_err",
+                                                          None)
+    refuse = []
+    if app is not None:
+        print("Option bytes, read by the running application (debug_read):")
+        lines, r = describe_option_bytes(app)
+        for line in lines:
+            print(line)
+        refuse += r
+    elif mode in ("identify", "write"):
+        print(f"Option bytes from the running application: not read "
+              f"({app_err}).")
+        if not getattr(args, "no_app_check", False):
+            refuse.append(f"option bytes not read from the application "
+                          f"({app_err})")
+    print("Through the boot loader (OBSTAT0_EFT, the one it returns as the "
+          "chip holds it):")
+    lines, r = check_rom_eft(rom_eft(rom), app)
     for line in lines:
         print(line)
+    refuse += r
     print("Writing would be " + ("REFUSED: " + "; ".join(refuse) if refuse
                                  else "allowed (no protection)"))
 
@@ -630,6 +739,40 @@ def run(args, mode, image):
         except OSError as e:
             print(f"Error: {args.port}: {e}", file=sys.stderr)
             return FAILED
+        if mode in ("identify", "write") and not args.no_app_check:
+            # Before BOOT0 is touched: the application's own view of the
+            # option bytes, on the same port (ours closed meanwhile)
+            ser.close()
+            print("Reading the option bytes from the running application "
+                  f"(Klipper's debug_read, {APP_BAUD} baud)...", flush=True)
+            try:
+                args.app_ob = app_option_bytes(args.port)
+            except AppError as e:
+                args.app_err = str(e)
+            if mode == "write":
+                why = ([f"option bytes not read from the application "
+                        f"({args.app_err}); --no-app-check skips this for a "
+                        "board whose application doesn't run"]
+                       if args.app_ob is None else
+                       describe_option_bytes(args.app_ob)[1])
+                if why:
+                    print("Error: writing refused: " + "; ".join(why) +
+                          ". Nothing done; BOOT0 not touched.",
+                          file=sys.stderr)
+                    return REFUSED
+            try:
+                ser = SerialPort(args.port, args.baud, even_parity=True,
+                                 lock=True, strict=True)
+            except BlockingIOError:
+                print(f"Busy: another program took {args.port}. Nothing "
+                      "done.")
+                return BUSY
+        elif args.no_app_check:
+            args.app_err = "skipped (--no-app-check)"
+            print("Warning: --no-app-check: write protection, a pending "
+                  "option byte change and the boot addresses are not "
+                  "checked; the boot loader can't show them. The write is "
+                  "still read back.", file=sys.stderr)
         rc, ok = FAILED, False
         try:
             # BOOT0 may go high from here: every way out puts it low
@@ -687,9 +830,16 @@ def main(argv=None):
                     help="(default: %(default)s, 8E1)")
     ap.add_argument("--lock", default=MAINBOARD_LOCK, metavar="PATH",
                     help="the main board's lock (%(default)s)")
+    ap.add_argument("--no-app-check", action="store_true",
+                    help="--write: don't read the option bytes from the "
+                    "running application first (for a board whose "
+                    "application doesn't run); only OBSTAT0_EFT is checked")
     args = ap.parse_args(argv)
+    args.app_ob, args.app_err = None, None
     if args.length and not args.read:
         ap.error("--length goes with --read")
+    if args.no_app_check and not args.write:
+        ap.error("--no-app-check goes with --write")
 
     codename = os_release_codename()
     if codename not in ("Creator5", "Creator5Pro"):

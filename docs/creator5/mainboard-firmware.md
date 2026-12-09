@@ -503,12 +503,23 @@ Exit criteria:
 - Motor PWM pins measured at their safe level in every state: running, shutdown, watchdog reset,
   ROM boot loader. Bench supply current with motors "off" equals the board's idle current.
 
-### Stage A status (2026-12-08)
+### Stage A status (2026-12-09)
 
-**Built, not flashed.** The chip layer and the board's safe state are written and build; nothing
-has run on a GD32H7. The flasher is written and tested against a fake boot loader ("The flasher"
-below), not yet run on the board. The heater and fan config and every exit criterion above are
-still open.
+**First run on the board.** On the 5 Pro, in the printer (motors connected, no bench supply),
+with the user present: `kiln-flash-gd32 --write` of `v0.13.0-811-gd32fb8aba` (24,504 bytes,
+6 sectors), read back and verified. Klipper connected with a config of the two thermistors only
+(no heater, no stepper): `MCU=gd32h757zg`, `CLOCK_FREQ=600000000`, the 12 motor pins in
+`RESERVE_PINS_motor`, configured; bed 25.1 °C, chamber 24.7 °C. Then stock's application
+(`mainBoardGD.bin`, 45,552 bytes, 12 sectors) written back the same way, the write check
+reading the option bytes through stage A's `debug_read`; stock answered again (its 2018
+compiler string, 69 messages). The way back: done once of the two the exit criteria ask for.
+Every other exit criterion is still open.
+
+Holding the motor pins low before the power stage is known rests on: stock's idle state in the
+register dump (every motor channel at 0 % with its output off), OpenCreator's firmware treating
+the pins as active high with 0 as idle (no part numbers published), and the pins floating for
+about 15 minutes in the ROM boot loader with no sign of current. The power stage's parts are
+still to be read off the board (M1).
 
 What is in the tree:
 
@@ -625,9 +636,13 @@ Every mode, in this order:
 2. Takes the main board's lock (`/run/kiln/mainboard/lock`, the one `kiln-mainboard-reset`
    takes) and then the port with `flock`, as Klipper's exclusive open does. Either one held:
    nothing is done (exit 4). Stop Klipper first.
+   For `--identify` and `--write`, still before BOOT0 is touched: the six option byte registers
+   read from the running application with Klipper's identify handshake and `debug_read`
+   (32 bit, only those addresses; stock's firmware and mainline both have it). `--write` stops
+   here (exit 3) if the application doesn't answer or its values fail a rule below.
 3. BOOT0 (GPIO 50) high, NRST (GPIO 49) low for 200 ms, then high; 300 ms later 0x7F at 8E1
    (230400 baud unless `--baud`; see "Speed" below). Three tries.
-4. Get, Get Version, Get ID, the option bytes; then the mode.
+4. Get, Get Version, Get ID, `OBSTAT0_EFT` through the boot loader; then the mode.
 5. On every way out, also after an error, a NACK, a timeout and SIGINT, SIGTERM or SIGHUP:
    BOOT0 low, an NRST pulse (the application starts), and a check that BOOT0 reads low.
    Signals are blocked while the pins are put back.
@@ -646,8 +661,13 @@ Unprotect and the special (mass) erase codes are in no list. Write Memory goes o
 flash; option bytes are never written. `--write` is refused (exit 3) unless the option bytes
 read back and show: SPC 0xAA (no protection), SCR off, no DCRP or secure area, no sector write
 protected, no pending option byte change, and the factory boot addresses (BOOT0 low 0x08000000,
-high 0x1FF00000). If the boot loader won't read the flash controller's registers, writing is
-refused too, and `--identify` says so.
+high 0x1FF00000). The boot loader doesn't return those registers as the chip holds them ("The
+probe" below), so they are read from the running application (step 2). `OBSTAT0_EFT`, which
+the boot loader does return as it is, is read again in the boot loader and must match the
+application's. `--identify` shows both and says whether a write would be allowed.
+`--no-app-check` (with `--write` only) is for a board whose application no longer runs: the
+application isn't asked, a warning says what goes unchecked, and only `OBSTAT0_EFT` (security
+level and SCR) is checked. The full read-back after the write stays either way.
 
 Why these rules: with the high protection level (SPC 0xCC) the chip no longer starts the ROM
 boot loader (GigaDevice AN111 table 2-1), and with SCR on it starts from BOOT_ADDR0 whatever
@@ -655,6 +675,11 @@ BOOT0 says (AN126 2.2); either would close the way back. A boot loader of this f
 report a write or erase on a protected sector as an error (ST AN3155 3.6-3.8), so every write is
 read back. The vector table goes last so that an interrupted write leaves sector 0 starting
 erased: the core then doesn't run half an image.
+
+**Checked on the board** (2026-12-09, `--identify` with stock's firmware running): the
+application's six values are the register dump's (SPC 0xAA, SCR 0, no DCRP or secure area,
+`WP_EFT` 0x3FFFFFFF, no pending change, boot addresses 0x08000000 / 0x1FF00000), the boot
+loader's `OBSTAT0_EFT` matches, and the tool says "Writing would be allowed".
 
 **The first hardware step: identify, then a backup of stock.** Both read only. With the user
 present, motors disabled, no heater configured, the supply current watched (M3 in section 3):
