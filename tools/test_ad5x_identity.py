@@ -42,6 +42,9 @@ BASE = "99bf1f6"
 # purpose: path in the image -> why. Keep this empty unless a change says
 # so in its commit message.
 AD5X_ALLOWED = {
+    "usr/bin/ad5x-flash-iap":
+        "flash_iap.py with the Creator 5's boards; the AD5X's path is proven "
+        "the same side by side by test_flash_iap.py",
     # The printer description at run time (docs/printers.md): the AD5X
     # behaves the same, tools/test_printer_sh.py (printer.sh against its
     # frozen copy, every AD5X-only script the same) and
