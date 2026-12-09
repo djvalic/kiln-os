@@ -3,7 +3,9 @@
 main board's motor setup, with a stand-in printer: the commands it sends and
 their units, the current limits (config and MCLIB_SET_CURRENT), the stall
 threshold, the motor picked by its port J pins, the refused stall-flag
-endstops and the firmware check.
+endstops, the firmware check, and the open-loop speed cap (max_velocity
+against the run current, at config time and for MCLIB_SET_CURRENT;
+docs/creator5/stepglue.md, section 4).
 
 usage: python3 tools/test_creator5_mclib.py
 """
@@ -128,6 +130,10 @@ class GCmd:
 class Toolhead:
     def __init__(self):
         self.waits = 0
+        self.max_velocity = 230.
+
+    def get_max_velocity(self):
+        return self.max_velocity, 5000.
 
     def wait_moves(self):
         self.waits += 1
@@ -223,11 +229,16 @@ STOCK_XY = {'phase_resistance': '1.7', 'phase_inductance': '0.0026',
 PINS = {'stepper_x': ('PJ4', 'PJ5', '!PJ6'),
         'stepper_y': ('PJ0', '!PJ1', '!PJ2'),
         'stepper_z': ('PJ8', 'PJ9', '!PJ10')}
-STEPPER = {'microsteps': '16', 'endstop_pin': 'PA15'}
+STEPPER = {'microsteps': '16', 'endstop_pin': 'PA15',
+           'rotation_distance': '40.318'}
+Z_STEPPER = {'rotation_distance': '8', 'gear_ratio': '2.4:1'}
+# The draft config's [printer]
+PRINTER = {'kinematics': 'corexy', 'max_velocity': '230',
+           'max_z_velocity': '20'}
 
 
 def make(stepper='stepper_x', options=None, stepper_opts=None, mcu=None,
-         extra_options=None):
+         extra_options=None, printer_opts=None):
     mcu = mcu or MCU()
     printer = Printer(mcu)
     opts = dict(STOCK_XY if options is None else options)
@@ -235,8 +246,13 @@ def make(stepper='stepper_x', options=None, stepper_opts=None, mcu=None,
     sopts = dict(STEPPER)
     step, dirp, enable = PINS.get(stepper, PINS['stepper_x'])
     sopts.update({'step_pin': step, 'dir_pin': dirp, 'enable_pin': enable})
+    if step == 'PJ8':
+        sopts.update(Z_STEPPER)
     sopts.update(stepper_opts or {})
-    sections = {stepper: sopts}
+    popts = dict(PRINTER)
+    popts.update(printer_opts or {})
+    popts = dict((k, v) for k, v in popts.items() if v is not None)
+    sections = {stepper: sopts, 'printer': popts}
     config = Section(printer, "creator5_mclib " + stepper, opts, sections)
     obj = creator5_mclib.load_config_prefix(config)
     return obj, printer, mcu
@@ -271,7 +287,7 @@ check("setup: stock X values in mOhm, uH, 1e-6, mA; stall off; no damping",
           "mclib_set_resonance_damp oid=5 tdx=4 amp=0 phase1=0 phase2=0"])
 check("status", obj.get_status() == {'motor': 'stepper_x',
                                      'run_current': 1.8, 'hold_current': 1.5,
-                                     'max_current': 2.0})
+                                     'max_current': 2.0, 'speed_cap': 238.9})
 
 # Rounded, not cut: 0.0029 H * 1e6 is 2899.999... in floating point
 obj, printer, mcu = make(extra_options={'phase_inductance': '0.0029',
@@ -299,8 +315,9 @@ check("microsteps 3 refused",
       raises(ConfigError, make, stepper_opts={'microsteps': '3'}))
 
 # ---- Current limits in the config ----
-check("X run current 2.0 A (cap) taken",
-      make(extra_options={'run_current': '2.0'})[0].run_current == 2.0)
+check("X run current 2.0 A (cap) taken (at 200 mm/s: speed cap 224.1)",
+      make(extra_options={'run_current': '2.0'},
+           printer_opts={'max_velocity': '200'})[0].run_current == 2.0)
 check("X run current 2.1 A refused",
       raises(ConfigError, make, extra_options={'run_current': '2.1'}))
 check("stock's 4 A refused",
@@ -389,6 +406,75 @@ mcu.sent[:] = []
 g = GCmd()
 mux(g)
 check("no parameters: report only", mcu.sent == [] and len(g.said) == 1)
+
+# ---- Open-loop speed cap (stepglue.md, section 4) ----
+top = creator5_mclib.open_loop_top_speed(1.7, 0.0026, 0.1729, 24., 1.8, 200,
+                                         40.318)
+check("top speed at 1.8 A: about 370 mm/s, as stepglue.md (375.4)",
+      abs(top - 375.4) < 0.1)
+top = creator5_mclib.open_loop_top_speed(1.7, 0.0026, 0.1729, 24., 1.2, 200,
+                                         40.318)
+check("top speed at 1.2 A: about 460 mm/s, as stepglue.md (466.5)",
+      abs(top - 466.5) < 0.1)
+check("no speed at all when R i reaches the bus",
+      creator5_mclib.open_loop_top_speed(20., 0.0026, 0.1729, 24., 1.2, 200,
+                                         40.) == 0.)
+for text, want in (("2.4:1", 2.4), ("80:16, 48:16", 15.), (None, 1.),
+                   ("", 1.), ("2.4", None), ("0:1", None), ("a:1", None)):
+    check("gear_ratio %r -> %r" % (text, want),
+          creator5_mclib.parse_gear_ratio(text) == want)
+obj = make()[0]
+check("X cap at 1.8 A: 375.4 / sqrt(2) * 0.9 = 238.9 mm/s",
+      abs(obj.speed_cap(1.8) - 238.9) < 0.05)
+check("Y (rotation_distance 40.484) cap 239.9 mm/s",
+      abs(make('stepper_y', stepper_opts={'rotation_distance': '40.484'})[0]
+          .speed_cap(1.8) - 239.9) < 0.05)
+check("the draft's max_velocity 230 at 1.8 A: taken", bool(obj))
+e = raises(ConfigError, make, printer_opts={'max_velocity': '300'})
+check("max_velocity 300 at 1.8 A: refused, the error names the cap",
+      "max_velocity 300.0 mm/s is above the open-loop speed cap at run"
+      " current 1.800 A: 238.9 mm/s" in str(e) and "stepglue.md" in str(e)
+      and "[creator5_mclib stepper_x]" in str(e))
+check("max_velocity 290 at 1.2 A: taken (cap 296.9)",
+      bool(make(printer_opts={'max_velocity': '290'},
+                extra_options={'run_current': '1.2', 'hold_current': '1.0'})))
+check("max_velocity 230 at 2.0 A: refused (cap 224.1)",
+      raises(ConfigError, make, extra_options={'run_current': '2.0'}))
+check("not CoreXY: no sqrt(2) (cartesian 330 at 1.8 A taken, cap 337.9)",
+      bool(make(printer_opts={'kinematics': 'cartesian',
+                              'max_velocity': '330'})))
+check("a gear ratio that doesn't parse: refused",
+      raises(ConfigError, make, stepper_opts={'gear_ratio': 'x'}))
+ZOPTS = {'run_current': '1.3', 'hold_current': '1.1'}
+z = make('stepper_z', extra_options=ZOPTS)[0]
+check("Z (8 mm, 2.4:1) at 1.3 A: cap 33.4 mm/s, no sqrt(2)",
+      abs(z.speed_cap(1.3) - 33.4) < 0.05)
+check("Z checks max_z_velocity: 40 refused, max_velocity not used",
+      raises(ConfigError, make, 'stepper_z', extra_options=ZOPTS,
+             printer_opts={'max_z_velocity': '40'}))
+check("Z without max_z_velocity: max_velocity is the limit (refused)",
+      "max_z_velocity" in str(raises(
+          ConfigError, make, 'stepper_z', extra_options=ZOPTS,
+          printer_opts={'max_z_velocity': None})))
+
+# MCLIB_SET_CURRENT against the toolhead's velocity limit now
+obj, printer, mcu = make()
+connect(printer, mcu)
+mux = printer.gcode.mux[("MCLIB_SET_CURRENT", "STEPPER", "stepper_x")]
+check("MCLIB_SET_CURRENT CURRENT=2.0 at 230 mm/s: refused, nothing sent",
+      "open-loop speed cap" in str(raises(CommandError, mux,
+                                          GCmd(CURRENT='2.0')))
+      and mcu.sent == [] and obj.run_current == 1.8)
+printer.toolhead.max_velocity = 200.
+mux(GCmd(CURRENT='2.0'))
+check("... taken after SET_VELOCITY_LIMIT VELOCITY=200 (cap 224.1)",
+      mcu.sent == [[5, 2000, 1500]])
+printer.toolhead.max_velocity = 250.
+mcu.sent[:] = []
+check("250 mm/s at 1.8 A: refused",
+      raises(CommandError, mux, GCmd(CURRENT='1.8')) and mcu.sent == [])
+mux(GCmd(CURRENT='1.5'))
+check("250 mm/s at 1.5 A: taken (cap 264.9)", mcu.sent == [[5, 1500, 1500]])
 
 print("%d failed" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)

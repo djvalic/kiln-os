@@ -129,7 +129,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[mcu]`, `[mcu eboard]` (460800 baud), `[mcu eheaterboard]` | Same | None |
 | `[mcu levelboard]` | Commented out, with `[creator5_boot_stage]` | Its reset leaves it waiting in its boot stage; `creator5_boot_stage` wakes it after a firmware restart (below), untested; nothing in the draft needs the board |
 | `[board_pins mc_board]` | Left out | Pins written out instead |
-| `[printer]` corexy, 600 mm/s, 30000 mm/s² | 300 mm/s, 5000 mm/s² | Low until the motion tests pass |
+| `[printer]` corexy, 600 mm/s, 30000 mm/s² | 230 mm/s, 5000 mm/s² | Low until the motion tests pass; `max_velocity` under the open-loop speed cap until closed loop ([below](#speed-cap-until-closed-loop)) |
 | `[stepper_x]` PJ4-6, `[stepper_y]` PJ0-2, endstops PA15 and `!eboard:PA15` | Same pins, same switches | `homing_speed` 40 (stock 80) |
 | `[stepper_z]` PJ8-10, 8 mm, 2.4:1 | Same | Homing refused (below) |
 | `[mclib stepper_*]` (Flashforge module) | `[creator5_mclib stepper_*]` (ours) | See next section; the motor is picked by the stepper's port J pins |
@@ -227,6 +227,8 @@ point).
 
 Where it differs from stock's host module, and why:
 
+- **Speed cap.** Stock has none (its control is closed loop); ours refuses a velocity limit
+  above the open-loop cap ([above](#speed-cap-until-closed-loop)).
 - **Current caps.** Stock's host allows up to 4 A (OpenCreator's too), and the firmware clamps
   only the hold current, to the run current: the run current is taken as sent. Ours caps run current at 2.0 A (X/Y) and 1.5 A (Z): stock runs 1.8 and 1.3 A and its
   config notes give 1.5-2 A. `MCLIB_SET_CURRENT STEPPER=… CURRENT=… HOLDCURRENT=…` applies
@@ -261,6 +263,41 @@ Where it differs from stock's host module, and why:
 - **No identify, no PID.** `mclib_identify_motor` is an empty stub in the stock firmware, and
   `mclib_set_pid_params` overwrites the current-loop gains derived from the motor constants;
   neither is sent.
+
+#### Speed cap until closed loop
+
+Kiln's own motor control drives the motors open loop in stage B, and open loop runs out of the
+24 V bus early: the back-EMF and the inductive drop add up on one axis
+([stepglue.md](stepglue.md), section 4). The motor's top speed at run current *i*, as belt
+travel:
+
+    v_top = sqrt(V_bus² − (R·i)²) / (k_e + p·L·i) · travel per motor turn / 2π
+
+with *p* = 50 pole pairs (`full_steps_per_rotation` / 4), *k_e* = `torque_constant`, *R*, *L*
+and *V_bus* from the section, and the travel per turn `rotation_distance` / `gear_ratio`. The
+toolhead's limit is 90 % of that (a 10 % margin), over √2 for X and Y on CoreXY (a 45° move
+runs one motor √2 times faster than the toolhead):
+
+| Run current (X/Y) | Motor top speed | Cap for `max_velocity` |
+|---|---|---|
+| 1.2 A | 466 mm/s | 296.9 mm/s |
+| 1.5 A | 416 mm/s | 264.9 mm/s |
+| **1.8 A (stock's, the draft's)** | **375 mm/s** | **238.9 mm/s** (Y, 40.484 mm: 239.9) |
+| 2.0 A (the cap) | 352 mm/s | 224.1 mm/s |
+
+Z (8 mm lead, 2.4:1) at 1.3 A: 37 mm/s, so `max_z_velocity` up to 33.4 mm/s (the draft: 20).
+
+The draft's `max_velocity` is 230 mm/s. `creator5_mclib` checks it at config time: a
+`max_velocity` (Z: `max_z_velocity`) above the cap for the configured `run_current` stops
+Klipper with an error that names the cap, and `MCLIB_SET_CURRENT` refuses a current whose cap
+is below the toolhead's velocity limit at that moment (so after `SET_VELOCITY_LIMIT
+VELOCITY=200`, 2.0 A is taken). `SET_VELOCITY_LIMIT` itself is not checked: raising the
+velocity at run time is the user's call. The status has `speed_cap` (mm/s, at the current run
+current). Tests: `tools/test_creator5_mclib.py`.
+
+With the stock firmware's own field-oriented control (what this module configures today) the cap
+is conservative. It rises when stage C (closed loop, [mainboard-firmware.md](mainboard-firmware.md))
+lands; stage B's host module (`creator5_motor.py`) takes the check over.
 
 The module is temporary: it configures Flashforge's closed motor control. When Kiln's own
 GD32 firmware replaces it ([README.md](README.md) step 4), its setup commands will be our

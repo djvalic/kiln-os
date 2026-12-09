@@ -100,7 +100,10 @@ at the time `t = sample + lead` from the queued crossings:
   85 % of the bus can hold at the commanded speed (never less than the hold current), gives the
   feed-forward at most 90 % of the bus and the current PIs only what it leaves (their output and
   integrator clamp there: no windup). The 500 mm/s move then peaks at 1.6 A. Periods where the
-  current is cut this way are counted (`saturated` in the status) for the host to warn about. At
+  current is cut this way are counted (`saturated` in the status) for the host to warn about.
+  Until stage C the config caps the speed below this point: `max_velocity` at most 90 % of the
+  top speed at the run current, over √2 for CoreXY (238.9 mm/s at 1.8 A), checked by
+  `creator5_mclib` at config time ([klipper.md](klipper.md#speed-cap-until-closed-loop)). At
   speed the motor has less torque in open loop than stock's field-oriented control: stock speeds
   (600 mm/s) on 24 V need stage C (FOC puts the back-EMF on q, about 20 V at 500 mm/s, 1.2 A).
 - **Angle loop (mode 2, simulation only).** SimpleFOC's angle cascade on a rotor angle sensor,
@@ -293,8 +296,10 @@ statistics, 66 instructions per motor) could go.
 ## 10. Open questions
 
 1. **Open loop's top speed on 24 V** (section 4): about 460 mm/s at 1.2 A, 370 mm/s at 1.8 A
-   before the current has to be cut; stock reaches 600 mm/s with FOC. Stage B on the printer
-   should cap speeds (or the host module warn from `saturated`) until stage C.
+   before the current has to be cut; stock reaches 600 mm/s with FOC. Decided: cap the speed
+   until stage C (`max_velocity` 230 mm/s at 1.8 A, checked against the run current at config
+   time: [klipper.md](klipper.md#speed-cap-until-closed-loop)); a host warning from
+   `saturated` can come with stage B's host module.
 2. **Lead on the hardware**: +75 µs assumes one period of PWM delay and the model's current loop;
    measure on the bench (step response against the commanded angle) and adjust `lead_us`.
 3. **The step timer's priority against the control interrupt**: the 10 µs stamp case costs 11 µm
