@@ -21,7 +21,9 @@ For each one it checks:
   - device.toml (kiln-port-kit's profile), where there is one: the id and
     the device tree compatible;
   - Moonraker's kiln_os: the AD5X's codename; the feature names every
-    printer offers; each capability-tied feature exists.
+    printer offers; each capability-tied feature exists;
+  - tools/tests.list (tools/test_printer.sh): every tools/test_* file,
+    each for "all" or declared printers.
 
 usage: python3 tools/check_printers.py [--list]
   --list  print the printers' ids, one per line, and nothing else
@@ -277,6 +279,22 @@ def main():
               all("KILN_HAS_" + c in vocab for c in caps.values()), caps)
         check("kiln_os: no feature is both everyone's and a capability's",
               not every & set(caps))
+    # tools/tests.list: every test in tools/ is there, for declared printers
+    listed = {}
+    with open(os.path.join(ROOT, "tools", "tests.list")) as f:
+        for line in f:
+            w = line.split("--")[0].split()
+            if w and not w[0].startswith("#"):
+                listed[w[0]] = w[1:]
+    tests = sorted(f for f in os.listdir(os.path.join(ROOT, "tools"))
+                   if f.startswith("test_") and os.path.isfile(os.path.join(ROOT, "tools", f))
+                   and f.endswith((".py", ".sh")))
+    check("tools/tests.list lists every tools/test_* (tools/test_printer.sh)",
+          all(t in listed for t in tests if t != "test_printer.sh"),
+          [t for t in tests if t not in listed and t != "test_printer.sh"])
+    check("tools/tests.list: each test for all or declared printers",
+          all(ps and all(p == "all" or p in ids for p in ps) for ps in listed.values()),
+          {t: ps for t, ps in listed.items() if not ps or any(p != "all" and p not in ids for p in ps)})
     print("%d failed" % fails if fails else "all passed")
     return 1 if fails else 0
 
