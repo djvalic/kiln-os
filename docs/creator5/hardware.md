@@ -54,7 +54,7 @@ On the AD5X the RS-485 port (with the same PC3 enable) is UART4 and carries the 
 | PC7 | Touch interrupt | `gt9xx_touch.ko gtp_irq_gpio=PC07` |
 | PC8 | Touch reset | `gt9xx_touch.ko gtp_reset_gpio=PC08` |
 | PC10 | Display reset | `lcd_kx070_u1.ko gpio_lcd_rst=PC10` |
-| PC11 | A GPIO regulator (`reg_gpio0`), held low | kernel GPIO table |
+| PC11 | A GPIO regulator, `GPIO-POWER0`, **active low**; stock leaves it off (PC11 high). No driver uses it; what it feeds is unknown | stock's `gpio_regulator.sh` (`regulator_gpio0=PC11 active_gpio0=0`), `/sys/class/regulator` (disabled, no users), GPIO registers (2026-12-09) |
 | PC14 | Backlight enable, active high | kernel GPIO table (`backlight_gpio0`) |
 | PE17 | Speaker amplifier enable | kernel GPIO table (`spk_gpio`) |
 

@@ -181,4 +181,8 @@ first (the first 218 MiB, GPT to `ota`, identical to the printer).
   the test unit (PC11 held low); Creator5 images skip the script (`lib/printer.sh`), and
   `kiln-pre-init.sh` now stubs `S07` and `S35` for older images. What `reg_gpio0` powers is an
   open question for the main-board survey.
+  **Correction (2026-12-09):** the regulator is active low (`active_gpio0=0` in stock's
+  `gpio_regulator.sh`), and stock leaves it off: PC11 high. "Held low" by hand therefore left it
+  on until the next power cycle. Since then PC11 has read high under stock and under Kiln, which
+  doesn't drive it ([hardware.md](hardware.md) section 3).
 
