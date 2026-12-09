@@ -8,7 +8,8 @@ calibration, per printer.
   texts below, recorded from that tool.
 - The Creator 5: its default is klipper/creator5/unit.cfg; from made-up
   stock files (the format of stock's, none of their content) the numbers
-  land under Kiln's names, each checked; the input shaper and the bed
+  land under Kiln's names, each checked (the four tool docks only as a
+  plausible set, else none, with the reason); the input shaper and the bed
   heater's PID are in unit.cfg as data only (commented out: Klipper doesn't
   apply them); the SAVE_CONFIG block holds the mesh ("default") only, in
   Klipper's format, and is empty when nothing usable is there. More cases
@@ -317,7 +318,78 @@ def test_creator5(tmp):
     rc, out, err = run("--printer", "creator5", d)
     check("Creator 5: a folder without stock's files: zeros, its path named",
           rc == 0 and "Source: stock's files in %s\n" % d in out
-          and "[extruder" not in out)
+          and "[extruder" not in out and "dock" not in out)
+    test_creator5_docks(tmp)
+
+
+# The four docks, as stock's extruder.json keeps them (tool 0's keys have no
+# number); the values measured on a Creator 5 Pro, 2026-12-09
+DOCKS = {"x_check_pos": 297.394287109375, "y_check_pos": 55.666126251220703,
+         "x_check_pos1": 296.97134399414062,
+         "y_check_pos1": 105.36000061035156,
+         "x_check_pos2": 296.90823364257812,
+         "y_check_pos2": 155.45716857910156,
+         "x_check_pos3": 297.32485961914062,
+         "y_check_pos3": 205.14933776855469}
+
+
+def ext_json(values):
+    return ("{\n" + ",\n".join('   "%s" : %s' % (k, v)
+                                for k, v in values.items())
+            + "\n}\n/* Printer Extruder Offset Config */\n")
+
+
+def test_creator5_docks(tmp):
+    d = stock(tmp, None, {"extruder.json": ext_json(
+        dict(DOCKS, t0_offset_x=1.5))})
+    rc, out, err = run("--printer", "creator5", d)
+    want = "".join(
+        "# extruder.json %s_check_pos%s: tool %d's dock from stock's"
+        " calibration, %s (creator5_toolchange)\nvariable_dock_%s_t%d: %s\n"
+        % (a, "%d" % t if t else "", t, a.upper(), a, t, v)
+        for t, (x, y) in enumerate(((297.3943, 55.6661), (296.9713, 105.36),
+                                    (296.9082, 155.4572),
+                                    (297.3249, 205.1493)))
+        for a, v in (("x", x), ("y", y)))
+    check("Creator 5 docks: the four, under dock_x_t<n>/dock_y_t<n>, after"
+          " the other values",
+          rc == 0 and "variable_probe_z_offset: 0.0\n" + want + "gcode:\n"
+          in out and "variable_t0_x: 1.5\n" in out and err == "", out + err)
+    check("Creator 5 docks: printed by the macro too",
+          ", dock_x_t0={dock_x_t0}, dock_y_t0={dock_y_t0}," in out
+          and out.count("variable_") == 29)
+    d = stock(tmp, None, {"extruder.json": ext_json({"t0_offset_x": 1.5})})
+    rc, out, err = run("--printer", "creator5", d)
+    check("Creator 5 docks: none in extruder.json, left out with a note",
+          rc == 0 and "variable_dock" not in out
+          and "extruder.json: no dock positions; docks left out" in err,
+          out + err)
+    for name, change, reason in (
+            ("a Y out of the band", {"y_check_pos3": 300.5},
+             "y_check_pos3: 297.3248596191406, 300.5 not a dock position"),
+            ("an X out of the band", {"x_check_pos1": 250.0},
+             "x_check_pos1, y_check_pos1: 250.0,"),
+            ("a value missing", {"y_check_pos": None},
+             "x_check_pos, y_check_pos: 297.394287109375, None"),
+            ("a bool", {"x_check_pos2": "true"}, "True,"),
+            ("NaN", {"x_check_pos2": '"nan"'}, "'nan',"),
+            ("X more than 5 mm apart", {"x_check_pos3": 303.0},
+             "X 297.394, 296.971, 296.908, 303 more than 5 mm apart"),
+            ("Y not rising", {"y_check_pos1": 155.0, "y_check_pos2": 105.0},
+             "not rising 40-60 mm a dock"),
+            ("Y too close", {"y_check_pos1": 60.0},
+             "not rising 40-60 mm a dock"),
+            ("Y too far apart", {"y_check_pos3": 230.0},
+             "not rising 40-60 mm a dock")):
+        vals = dict(DOCKS, **change)
+        if vals.get("y_check_pos", 0) is None:
+            del vals["y_check_pos"]
+        d = stock(tmp, None, {"extruder.json": ext_json(vals)})
+        rc, out, err = run("--printer", "creator5", d)
+        check("Creator 5 docks: %s: all four left out, the reason logged"
+              % name,
+              rc == 0 and "variable_dock" not in out
+              and "docks left out" in err and reason in err, out + err)
 
 
 def main():

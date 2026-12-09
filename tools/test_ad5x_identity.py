@@ -61,12 +61,14 @@ AD5X_ALLOWED = {
         "dead Creator5Pro case arms removed; a Creator 5-only comment (stock's"
         " input shaper no longer in the SAVE_CONFIG block)",
     # ad5x_unit_cfg.py: only its Creator 5 part changed (stock's input
-    # shaper and bed PID as data only in unit.cfg, not in SAVE_CONFIG).
+    # shaper and bed PID as data only in unit.cfg, not in SAVE_CONFIG; the
+    # tool docks from extruder.json).
     # tools/test_unit_cfg.py: the AD5X's output, errors and exit status as
     # recorded from the tool before the Creator 5's part, unchanged.
     "usr/bin/ad5x-unit-cfg":
-        "Creator 5 import only (shaper and bed PID as data); the AD5X's path "
-        "is proven the same by test_unit_cfg.py's recorded AD5X cases",
+        "Creator 5 import only (shaper and bed PID as data, tool docks); the"
+        " AD5X's path is proven the same by test_unit_cfg.py's recorded AD5X"
+        " cases",
 }
 
 fails = 0
