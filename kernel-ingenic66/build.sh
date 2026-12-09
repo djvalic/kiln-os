@@ -17,7 +17,8 @@
 # touched only by (idempotently):
 #   - copying ad5x.dts + ad5x-display.dtsi into module_drivers/dts/x2600/
 #   - copying panel-kx070.c into module_drivers/.../ingenic/displays/
-#   - applying patches/shared/*.patch, then patches/$BOARD (the panel hook, display, serial, Wi-Fi fixes)
+#   - applying patches/shared/*.patch (the panel hook, display, serial, Wi-Fi fixes), then
+#     patches/$BOARD/*.patch if that folder exists (none does yet: every patch is shared)
 #   SDK=DIR                   Ingenic SDK checkout (default ~/workspace/ingenic-sdk-6.6,
 #                             github.com/Llixuma/ingenic-linux-kernel6.6-x2000-v1.0-20250221)
 # Output: $SDK/out-ad5x/xImage-ad5x-6.6 (legacy uImage, load=entry=0x80f00000)
