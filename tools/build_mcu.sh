@@ -1,18 +1,21 @@
 #!/bin/bash
 # Build Klipper MCU firmware for the boards around the SoC (Nations N32G455;
-# the Creator 5 level board: N32G430).
+# the Creator 5 level board: N32G430; the Creator 5 main board: GD32H757).
 #
 # usage: tools/build_mcu.sh [--printer ad5x|creator5] [mainline|xblax] [klipper checkout]
 #   --printer ad5x (default): the AD5X's mainboard, eboard and IFS
-#   --printer creator5: the Creator 5's heater board, toolhead (eboard) and
-#                       level board, mainline only (docs/creator5/board-firmware.md)
+#   --printer creator5: the Creator 5's heater board, toolhead (eboard),
+#                       level board and main board, mainline only
+#                       (docs/creator5/board-firmware.md,
+#                       docs/creator5/mainboard-firmware.md "Stage A status")
 #   mainline (default): upstream Klipper plus klipper/mcu-patches (eboard
 #                       restart and bootloader request, from xblax/klipper),
 #                       klipper/mcu-configs/<printer>-<board>.mainline.config
 #   xblax:              xblax/klipper (AD5M mod fork), klipper/mcu-configs/ad5x-<board>.config
 #   The checkout defaults to firmware/builds/klipper-<source>.
 # Output: firmware/builds/<version>/{mainboard.bin,eboard.hex,*.dict} (AD5X),
-#         firmware/builds/creator5/<version>/{heaterboard,eboard,levelboard}.hex, *.dict
+#         firmware/builds/creator5/<version>/{heaterboard,eboard,levelboard}.hex,
+#         mainboard.bin (and mainboard.elf), *.dict
 # Needs arm-none-eabi-gcc and arm-none-eabi-newlib (found as in
 # tools/arm_toolchain.sh: KILN_ARM_TOOLCHAIN, PATH, ~/.local/arm-toolchain).
 set -euo pipefail
@@ -77,7 +80,8 @@ trap 'rm -rf "$WORK"' EXIT
 VERSION=""
 if [ "$PRINTER" = creator5 ]; then
     # The level board is an N32G430: creator5/ patches 0008 and 0009.
-    BOARDS="heaterboard eboard levelboard"
+    # The main board is a GD32H757: 0010 and 0011 (motor outputs held off).
+    BOARDS="heaterboard eboard levelboard mainboard"
 else
     BOARDS="mainboard eboard"
     # The IFS (filament unit) firmware is built for the mainline source only.
@@ -107,8 +111,17 @@ if [ "$PRINTER" = creator5 ]; then
     # 64 KiB of flash). Refuse an image that differs from stock in any of
     # these: what the boot stage checks before it starts an application is
     # not known (the AD5X's IFS boot loader refused a stack it didn't
-    # expect).
+    # expect). The main board has no Flashforge boot stage (the chip's ROM
+    # boot loader takes a raw image at 0x08000000); its own checker looks
+    # at the image, the ELF and the data dictionary.
     for board in $BOARDS; do
+        if [ "$board" = mainboard ]; then
+            python3 "$REPO/tools/check_c5_mainboard_image.py" \
+                "$WORK/out-$board/klipper.elf" "$WORK/out-$board/klipper.bin" \
+                "$WORK/out-$board/klipper.dict" ||
+                { echo "mainboard: not writing it" >&2; exit 1; }
+            continue
+        fi
         python3 - "$WORK/out-$board/klipper.hex" "$board" <<'PY'
 import sys
 path, board = sys.argv[1:]
@@ -151,10 +164,16 @@ PY
     DEST="$REPO/firmware/builds/creator5/$VERSION"
     mkdir -p "$DEST"
     for board in $BOARDS; do
-        cp "$WORK/out-$board/klipper.hex"  "$DEST/$board.hex"
+        if [ "$board" = mainboard ]; then
+            # Written raw by the ROM boot loader; the ELF for debugging
+            cp "$WORK/out-$board/klipper.bin" "$DEST/$board.bin"
+            cp "$WORK/out-$board/klipper.elf" "$DEST/$board.elf"
+        else
+            cp "$WORK/out-$board/klipper.hex" "$DEST/$board.hex"
+        fi
         cp "$WORK/out-$board/klipper.dict" "$DEST/$board.dict"
     done
-    (cd "$DEST" && sha256sum heaterboard.hex eboard.hex levelboard.hex > SHA256SUMS)
+    (cd "$DEST" && sha256sum heaterboard.hex eboard.hex levelboard.hex mainboard.bin > SHA256SUMS)
     echo "Built $VERSION in $DEST"
     exit 0
 fi
