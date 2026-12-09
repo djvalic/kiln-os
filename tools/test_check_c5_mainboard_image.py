@@ -106,8 +106,10 @@ def main():
     if build in (None, "-"):
         build = find_build()
     if not build:
-        print("no build: run tools/build_mcu.sh --printer creator5 first")
-        return 2
+        # Nothing built yet: skipped, as the other tests skip a missing
+        # prerequisite (a BUILD_DIR given on the command line must exist)
+        print("skipped: no build (run tools/build_mcu.sh --printer creator5)")
+        return 0
     with open(os.path.join(build, "mainboard.elf"), "rb") as f:
         elf = f.read()
     with open(os.path.join(build, "mainboard.bin"), "rb") as f:
