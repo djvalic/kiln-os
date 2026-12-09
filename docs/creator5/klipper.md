@@ -239,7 +239,9 @@ own and this module will follow them.
 The toolhead, heater and level boards start in a Flashforge boot stage after every reset and
 power-on. It runs at 115200 baud, 8N1, sends the banner `Ready`, and starts the application
 (Klipper) when the host sends `A`, answering with one byte: 0x06 on the heater board, **0x01
-on the level board** (stock's own tool ignores the value). The banner repeats at intervals
+on the level board** (stock's own tool ignores the value). The application may start talking
+at once: on the printer the level board's ack came as `01 ef dc` in one read (2026-12-08), the
+ack and then the application's output at the boot stage's speed. The banner repeats at intervals
 longer than 5 s, so a waker must listen for longer than that (one published tool waits up
 to 24 s). `A` must not be sent unless the banner was seen: a running application would read it
 as garbage. A port nobody has open loses the banners. Closing the port with HUPCL set drops
@@ -269,8 +271,11 @@ all three at once:
    `flock` as pyserial's exclusive open: a port Klipper holds is reported `busy` and left alone.
 2. Listens up to 24 s (`--listen`) for `Ready`.
 3. Only after a banner, once the line has been quiet 50 ms, sends `A`, and takes any single byte
-   as the ack, logging its value (0x06, 0x01). An answer of more than one byte is not an ack:
-   it waits for the next banner. Without an ack after a banner, `A` is sent again after the
+   as the ack, logging its value (0x06, 0x01). A longer answer is the ack when its first byte is
+   the board's own (0x06 heater and toolhead, 0x01 level board): the rest is the started
+   application's output, logged. Any other longer answer is not an ack: it waits for the next
+   banner. The answer is judged once the line is quiet 50 ms, or 2 s after `A` if it keeps
+   talking. Without an ack after a banner, `A` is sent again after the
    next banner, at most three times.
 4. Checks that the application answers Klipper's identify at its own speed (230400, the
    toolhead board 460800), with klippy's `serialhdl` as
