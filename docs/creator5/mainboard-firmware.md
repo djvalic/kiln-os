@@ -898,6 +898,26 @@ such an add (`klipper/creator5/motor/sim/test_klipper_glue.c`, run by
 `tools/test_creator5_stepglue.sh`; the old code fails it). Build with the fix:
 `mainboard-stageb.bin` 47,924 bytes, sha256 `c77c0f63222f…`; not yet on the board.
 
+**2026-12-09, evening: the hang without motors, and two board facts.** Without a debugger, the
+firmware got a stall capture (a priority-0 TIMER6 interrupt, [stepglue.md](stepglue.md),
+"Diagnostics"). What it and the tests around it showed:
+
+- The hang does not need motor control. It happened on a freshly reset board with no
+  configuration, while a host opened a session, and twice the capture fired at the same cycle,
+  about 5.2 s after start-up: Klipper's main loop had stood for 200 ms in `console_sendf`, from
+  `stats_update`, on `READP(ce->max_size)`, a byte read from flash (the `stats` message's
+  encoder). The capture then stopped at its first call into flash (`memcpy`) and the free
+  watchdog reset the board. So flash reads stalled, with no fault raised. Not found yet: why. Next
+  to read: the flash controller's ECC flags and error address (`FMC_STAT`, `FMC_ECCADDR`).
+- A read of RAM not written since power-on stops the board too (the GD32H7's RAM has ECC; the
+  free watchdog resets it): five such addresses tried, each did, while reads of written words
+  never did. Klipper's start-up writes `.data` and `.bss` only, so the cache lines across their
+  ends held such words. The Klipper patch
+  `0013-armcm_boot-give-the-GD32H7-s-ECC-RAM-valid-ECC-at-re.patch` now zeroes all of the RAM
+  at reset; with it those reads return zero. It did not stop the hang above.
+- Build: `v0.13.0-812-gad3224796` (the stall capture and patch 0013), not on the board (the
+  board ran the same code with a temporary SysTick test command, since dropped).
+
 **2026-12-09: the drive fitted to the AT8236 bridges.** The first driver treated the four
 inputs of a motor as half-bridge legs; the bridges turned out to be AT8236s (two inputs per
 winding, 0/0 open, a sense resistor that reads only while the bridge drives). The driver now
