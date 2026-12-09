@@ -168,7 +168,7 @@ every AD5X an update with nothing changed. The Creator 5 boots its stock boot lo
 | | AD5X | Creator 5 |
 |---|---|---|
 | Config | `ad5x.config` | `ad5x.config`, then `creator5.config` (33 lines: dts name, `-c5`, Goodix touch, bring-up initramfs, sound) |
-| Device tree | `ad5x.dts`, `ad5x-display.dtsi` | `creator5.dts`, `creator5-display.dtsi`, `creator5-mcu.dtsi` (with `MCU=1`) |
+| Device tree | `ad5x.dts`, `ad5x-display.dtsi` | `creator5.dts`, `creator5-display.dtsi`; `creator5-mcu.dts` with `MCU=1` |
 | Patches | `patches/shared` (19) | the same 19; there is no `patches/creator5` folder |
 | Release tag | `6.6.18-rt23-ad5x` | `6.6.18-rt23-c5` |
 | Extra | `chainload/` | `creator5/` (bring-up: `c5-init.c`, `kiln-pre-init.sh`, `chainload-c5.sh`, MCU probes) |
@@ -177,11 +177,23 @@ So the 6.6 kernel is **per printer**: the source, patches and base config are sh
 tree and a short config fragment are the Creator 5's. `ad5x.config` is in practice the X2600 base
 config for both.
 
+The device trees are hierarchical. What both main boards have (reserved memory and the crash log,
+backlight, power key, Wi-Fi power, console, I2C0, eMMC, USB, DMA and media blocks) is described
+once in `flashforge-x2600.dtsi`; the MCU boards' serial ports (same pins on both) in
+`flashforge-x2600-mcu-uarts.dtsi`; the DPU-LVDS-panel chain in `flashforge-x2600-display.dtsi`,
+with the panel's compatible and size set by each printer's display file. The board files state only
+their differences, by label. The rule: **shared hardware in the `.dtsi`, board differences only in
+the board file**; nothing is copied from one board file to the other. `tools/test_kernel66_dts.sh`
+compiles all three variants (`REV` as the argument: byte-identical to that revision's), see
+`kernel-ingenic66/README.md`, "Device trees".
+
 ### `kernel-mainline` (7.3, AD5X only)
 
 `kernel-mainline/build.sh` takes `BOARD=` and applies `patches/shared` (64, X2600 support) then
 `patches/$BOARD` (24 for `ad5x`: device tree and defconfig). There is no Creator 5 device tree,
-so `creator5_defconfig` turns `BR2_PACKAGE_AD5X_KERNEL_MAINLINE` off.
+so `creator5_defconfig` turns `BR2_PACKAGE_AD5X_KERNEL_MAINLINE` off. Its device tree exists only
+as patches (`ad5x.dts` on the series' `x2600.dtsi`); a Creator 5 tree there would take the same
+structure: a shared Flashforge X2600 `.dtsi` and a thin board file per printer.
 
 ## Start-up
 
