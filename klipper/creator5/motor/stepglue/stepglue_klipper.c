@@ -162,6 +162,9 @@ command_config_motor(uint32_t *args)
         .l_uh = args[5], .ke_uvs = args[6], .lead_us = (int16_t)args[7],
     };
     check(stepglue_configure(m->ch, &cfg));
+    // The dir pin was set up with the stepper (config_stepper comes first)
+    // and is only toggled from here on: take its level now
+    stepglue_pin_dir(m->ch, dir_level[m->ch]);
     if (!supervisor.func) {
         irq_disable();
         supervisor.func = supervisor_event;
