@@ -130,6 +130,7 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
 | Kernel | `kernel-ingenic66/patches/shared`, the X2600 base (a shared `.dtsi` for the family) | `kernel-ingenic66/<printer>.dts`, `<printer>.config`; `kernel-mainline/patches/<printer>` |
 | Installer | `tools/install/install-lib.sh` (disk helpers both installers source) | `tools/install/ad5x-install.sh`, `tools/install/<printer>/` |
 | Tests | `tools/test_*` | `tools/test_printer.sh <printer>` runs the ones for that printer |
+| Stock files | `tools/extract-stock-files.sh` | `buildroot/board/<printer>/stock-files.txt`: every Flashforge file Kiln reads, restores or depends on, with its place, size and hash; never the files ([stock-files.md](stock-files.md)) |
 | Docs | `docs/*.md` | `docs/<printer>/` |
 
 ## Adding a printer
@@ -143,13 +144,16 @@ Capabilities declared now (`common` says `no` for each; the printer or family sa
    `board/common/post-build.sh board/<printer>/post-build.sh`.
 4. `buildroot/board/<printer>/post-build.sh` and `post-image.sh`; its own start scripts in
    `init.d/`.
-5. `buildroot/patches/<printer>/` (may be empty), `klipper/<printer>/` (config, `extras/`),
+5. `buildroot/board/<printer>/stock-files.txt`: the stock files Kiln OS reads or restores
+   on it ([stock-files.md](stock-files.md)); `tools/extract-stock-files.sh` copies them from
+   a stock unit for the port work.
+6. `buildroot/patches/<printer>/` (may be empty), `klipper/<printer>/` (config, `extras/`),
    `klipper/mcu-patches/<printer>/` and `klipper/mcu-configs/<printer>-*.config` when Kiln
    builds its boards' firmware.
-6. Kernel: its device tree (outside this page's scope: `kernel-ingenic66/`).
-7. `docs/<printer>/`; its tests in `tools/tests.list` (`tools/test_printer.sh <printer>` runs
+7. Kernel: its device tree (outside this page's scope: `kernel-ingenic66/`).
+8. `docs/<printer>/`; its tests in `tools/tests.list` (`tools/test_printer.sh <printer>` runs
    them); an installer in `tools/install/<printer>/` when it can be installed.
-8. `python3 tools/check_printers.py` lists anything missing.
+9. `python3 tools/check_printers.py` lists anything missing.
 
 ## Names
 
@@ -189,6 +193,7 @@ these files need the same change.
 | `tools/test_printer.sh <printer>`, `tools/tests.list` | done |
 | The description in the image; `kiln_has`; `kiln_os` features from it | done: the AD5X image gains `/usr/share/kiln/printer.conf` and `printer.sh`, `kiln_os.py` change; behavior the same (`test_kiln_os_features.py`, `test_printer_sh.py`) |
 | The dead `Creator5Pro` arms in `S05ad5x-data` | done: text change in the AD5X image, behavior the same (`test_data_setup.py`); `check_printers.py` keeps them out |
+| Stock-files manifests (LineageOS's `proprietary-files.txt` and `extract-files.sh`; from the backlog): `board/<printer>/stock-files.txt`, `tools/extract-stock-files.sh` (a printer over SSH, a backup, an eMMC image or an update package), checked by `check_printers.py` | done ([stock-files.md](stock-files.md)): the Creator 5's hashed from its backup (12 of 20), the AD5X's mostly still to hash (1 of 31); no image changes |
 | The Creator 5's start scripts into `board/creator5/init.d/`, its Klipper config install next to them | after the parallel Creator 5 branches merge (they edit those folders) |
 
 ## Backlog
@@ -213,7 +218,7 @@ Ordered by value for many printers against cost. None of it is built.
 | Fleet management (remote status, staged rollouts) | Hundreds of printers in one place | Large: a server side and an agent protocol |
 | A multi-printer docs site (per-printer sections generated from `docs/<printer>/`) | Users find their printer's pages | Small with the VitePress site |
 | Image compatibility strings (OpenWrt's `sysupgrade` metadata): every image and update package declares the description's `KILN_DT_COMPATIBLE` list; the updater and installers refuse an image whose list doesn't match the running board | A wrong image on a printer becomes impossible, not just unlikely; generalizes `make_swu.sh`'s codename check | Small, with the run-time device-tree check above |
-| Stock-files manifest per printer (LineageOS's `proprietary-files.txt` + `extract-files.sh`): each stock file Kiln reads or restores (board firmware, `IAPCommand`, calibration, kernels) with its source and SHA-256; a script pulls them from a printer or a stock package | Reproducible "back to stock" and port work; nothing of Flashforge's committed | Small |
+| The AD5X's stock-file hashes (`board/ad5x/stock-files.txt`, [stock-files.md](stock-files.md)): one extraction from a stock unit and from a Flashforge `AD5X-*.tgz` fills them in | Its way back checked like the Creator 5's | Small; needs a unit on stock |
 | `MAINTAINERS`/`CODEOWNERS` by printer folder and support tiers (LineageOS's charter): official, experimental, community, each with a written checklist of what must work and a named maintainer | Printers can be added without one person owning all of them; clear what "supported" means | Almost none in code; a policy for djvalic to decide |
 | Hardware-in-the-loop lab (KernelCI/LAVA): boot each image on each printer from a stick through the HA plugs and ESP32 serial bridges, check the serial log and the API, power-cycle on a hang | Every image tested on real hardware without hand work; scales with printers | Medium; the plugs and bridges exist (printer 2, the Creator 5) |
 | Supported-printers page and per-printer feature lists generated from the descriptions' capabilities (LineageOS's device wiki from YAML) | Docs can't drift from the code | Small |

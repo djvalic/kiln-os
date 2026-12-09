@@ -11,6 +11,8 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- **Stock-files manifests** (for people building or porting Kiln OS): `buildroot/board/<printer>/stock-files.txt` lists every Flashforge file Kiln OS reads or restores (board firmware, flash tools, kernels, calibration, vendor drivers) with its place, size and hash, never the file itself; `tools/extract-stock-files.sh` copies them from a printer on stock, a backup, an eMMC image or an update package into the git-ignored `stock/` and checks them (`docs/stock-files.md`). No image changes.
+
 - **Board firmware toolchain** (for people building Kiln OS): `tools/build_mcu.sh` also finds an Arm GNU toolchain unpacked in `~/.local/arm-toolchain` or named by `KILN_ARM_TOOLCHAIN` (`tools/arm_toolchain.sh`). The AD5X firmware it builds is unchanged.
 
 ## v1.3.0-rc3 (2026-12-12)

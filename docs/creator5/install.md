@@ -188,6 +188,8 @@ of the backup:
 | `flag_hex` | `6f74613a6b65726e656c0a0a00000000` |
 
 `userdata` and `usershare` are not part of that: both were mounted while the backup was made.
+The same kernel and root hashes are in `buildroot/board/creator5/stock-files.txt`, which
+`tools/extract-stock-files.sh` checks a unit or a backup against ([../stock-files.md](../stock-files.md)).
 
 **Phase 2** follows the AD5X's Return to Flashforge firmware (`ad5x-return-stock`): stock's root
 and kernel from `/data/ad5x/stock` (or `usershare`'s copy) into slot B, the flag last. Its

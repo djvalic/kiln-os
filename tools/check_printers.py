@@ -23,7 +23,10 @@ For each one it checks:
   - Moonraker's kiln_os: the AD5X's codename; the feature names every
     printer offers; each capability-tied feature exists;
   - tools/tests.list (tools/test_printer.sh): every tools/test_* file,
-    each for "all" or declared printers.
+    each for "all" or declared printers;
+  - its stock-files manifest (buildroot/board/<printer>/stock-files.txt,
+    docs/stock-files.md): there, and in the format its header gives
+    (lint_stock_files); stock/ (tools/extract-stock-files.sh) git-ignored.
 
 usage: python3 tools/check_printers.py [--list]
   --list  print the printers' ids, one per line, and nothing else
@@ -148,6 +151,63 @@ def kiln_os_consts():
     return out
 
 
+# The stock-files manifest (docs/stock-files.md): LOCATION SIZE SHA256
+# PACKAGE USED-BY PURPOSE...
+STOCK_FORMAT = "LOCATION  SIZE  SHA256  PACKAGE  USED-BY  PURPOSE"
+_SHA = r'[0-9a-f]{64}'
+_STOCK_LOC = re.compile(
+    r'^(?:(?:usershare|userdata|rootfs):/'
+    r'[A-Za-z0-9._+@,*-]+(?:/[A-Za-z0-9._+@,*-]+)*'
+    r'|part:[a-z0-9]+:(?:uimage|squashfs|[1-9][0-9]*)'
+    r'|disk:[0-9]+:[1-9][0-9]*)$')
+
+
+def lint_stock_files(text):
+    """Problems in a stock-files.txt's text, as "LINE: what" strings"""
+    bad = []
+    if STOCK_FORMAT not in text:
+        bad.append("0: the header doesn't give the format (%s)"
+                   % STOCK_FORMAT)
+    seen = {}
+    entries = 0
+    for n, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        entries += 1
+        f = s.split(None, 5)
+        if len(f) < 6:
+            bad.append("%d: %d fields, 6 wanted (%s)" % (n, len(f), s))
+            continue
+        loc, size, sha, pkg, users, _purpose = f
+        if not _STOCK_LOC.match(loc) or any(
+                c in (".", "..") for c in loc.split(":", 1)[1].split("/")):
+            bad.append("%d: location %s" % (n, loc))
+        if loc in seen:
+            bad.append("%d: %s again (line %d)" % (n, loc, seen[loc]))
+        seen.setdefault(loc, n)
+        if not re.match(r'^(?:[0-9]+|-|varies)$', size):
+            bad.append("%d: size %s" % (n, size))
+        if not re.match(r'^(?:%s(?:,%s)*|-|varies)$' % (_SHA, _SHA), sha):
+            bad.append("%d: sha256 %s" % (n, sha))
+        elif len(set(sha.split(","))) != len(sha.split(",")):
+            bad.append("%d: a hash twice" % n)
+        if (sha == "varies") != (size == "varies"):
+            bad.append("%d: size and sha256 vary per unit together" % n)
+        if pkg != "-":
+            if not re.match(r'^[A-Za-z0-9._*+-]+:[A-Za-z0-9._+-]+$', pkg):
+                bad.append("%d: package member %s" % (n, pkg))
+            if sha == "varies" or not loc.startswith(
+                    ("usershare:", "userdata:", "rootfs:")):
+                bad.append("%d: a package carries no per-unit file and no"
+                           " raw partition data" % n)
+        if not re.match(r'^[A-Za-z0-9._-]+(?:,[A-Za-z0-9._-]+)*$', users):
+            bad.append("%d: used-by %s" % (n, users))
+    if not entries:
+        bad.append("0: no entries")
+    return bad
+
+
 def main():
     ids = printers()
     if "--list" in sys.argv:
@@ -231,6 +291,13 @@ def main():
                     "klipper/%s" % p,
                     "docs/%s" % p):
             check("%s: %s" % (p, rel), os.path.exists(os.path.join(ROOT, rel)))
+        sf = os.path.join(BOARD, p, "stock-files.txt")
+        check("%s: board/%s/stock-files.txt (docs/stock-files.md)" % (p, p),
+              os.path.exists(sf))
+        if os.path.exists(sf):
+            with open(sf) as fh:
+                bad = lint_stock_files(fh.read())
+            check("%s: stock-files.txt in its format" % p, not bad, bad)
         dtc = dt_compatible(p)
         check("%s: kernel-ingenic66/%s.dts compatible %s" % (p, p, d["KILN_DT_COMPATIBLE"]),
               dtc == d["KILN_DT_COMPATIBLE"], dtc)
@@ -293,8 +360,14 @@ def main():
           all(t in listed for t in tests if t != "test_printer.sh"),
           [t for t in tests if t not in listed and t != "test_printer.sh"])
     check("tools/tests.list: each test for all or declared printers",
-          all(ps and all(p == "all" or p in ids for p in ps) for ps in listed.values()),
-          {t: ps for t, ps in listed.items() if not ps or any(p != "all" and p not in ids for p in ps)})
+          all(ps and all(p == "all" or p in ids for p in ps)
+              for ps in listed.values()),
+          {t: ps for t, ps in listed.items()
+           if not ps or any(p != "all" and p not in ids for p in ps)})
+    with open(os.path.join(ROOT, ".gitignore")) as f:
+        ignored = f.read().split()
+    check(".gitignore: stock/ (tools/extract-stock-files.sh: Flashforge's"
+          " files stay local)", "/stock/" in ignored)
     print("%d failed" % fails if fails else "all passed")
     return 1 if fails else 0
 
