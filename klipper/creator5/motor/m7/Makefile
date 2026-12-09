@@ -22,7 +22,7 @@ COMMON := $(CPU) -O2 -g -ffunction-sections -fdata-sections -DSIMPLEFOC_DISABLE_
 CXXFLAGS := $(COMMON) -fno-threadsafe-statics -fno-use-cxa-atexit
 CFLAGS := $(COMMON) -std=gnu11 -Wall
 
-all: $(OUT)/foc_loop.elf $(OUT)/stepglue.elf
+all: $(OUT)/foc_loop.elf $(OUT)/stepglue.elf $(OUT)/stagec.elf
 
 include ../simplefoc.mk
 
@@ -53,3 +53,24 @@ $(OUT)/stepglue.elf: $(GLUE)/stepglue.c $(GLUE)/stepglue_foc.cpp $(GLUE)/stepglu
 		$(OUT)/stepglue_foc.o $(OUT)/stepglue_cxxrt.o $(OUT)/libsimplefoc.a -lm -lc_nano -lgcc -o $@
 
 .PHONY: all
+
+# The same with stage C (../stagec, docs/creator5/stagec.md): the glue
+# built with STEPGLUE_STAGEC, the hybrid's C as Klipper compiles C, its
+# SimpleFOC side with SimpleFOC
+STAGEC := ../stagec
+STAGEC_HDR := $(wildcard $(STAGEC)/*.h)
+$(OUT)/stagec.elf: $(GLUE)/stepglue.c $(GLUE)/stepglue_foc.cpp $(GLUE)/stepglue_cxxrt.cpp \
+		$(STAGEC)/stagec.c $(STAGEC)/stagec_foc.cpp stepglue_m7.c $(GLUE_HDR) $(STAGEC_HDR) m7.ld \
+		$(OUT)/libsimplefoc.a
+	$(CC) $(CFLAGS) $(LTO) -Wextra -Werror -DSTEPGLUE_STAGEC=1 -I$(GLUE) -I$(STAGEC) \
+		-c $(GLUE)/stepglue.c -o $(OUT)/stepglue_c.o
+	$(CC) $(CFLAGS) $(LTO) -Wextra -Werror -I$(GLUE) -c $(STAGEC)/stagec.c -o $(OUT)/stagec.o
+	$(CC) $(CFLAGS) $(LTO) -Wextra -Werror -DSTEPGLUE_STAGEC=1 -I$(GLUE) -I$(STAGEC) \
+		-c stepglue_m7.c -o $(OUT)/stepglue_m7_c.o
+	$(CXX) $(FLAGS) $(CXXFLAGS) -I$(GLUE) -c $(GLUE)/stepglue_foc.cpp -o $(OUT)/stepglue_foc.o
+	$(CXX) $(FLAGS) $(CXXFLAGS) -I$(GLUE) -c $(GLUE)/stepglue_cxxrt.cpp -o $(OUT)/stepglue_cxxrt.o
+	$(CXX) $(FLAGS) $(CXXFLAGS) -I$(GLUE) -I$(STAGEC) -c $(STAGEC)/stagec_foc.cpp -o $(OUT)/stagec_foc.o
+	$(CC) $(CPU) -O2 $(LTO) -nostdlib -Wl,--gc-sections -T m7.ld -Wl,--entry=sg_m7_setup \
+		-Wl,-Map,$(OUT)/stagec.map $(OUT)/stepglue_c.o $(OUT)/stagec.o $(OUT)/stepglue_m7_c.o \
+		$(OUT)/stepglue_foc.o $(OUT)/stepglue_cxxrt.o $(OUT)/stagec_foc.o $(OUT)/libsimplefoc.a \
+		-lm -lc_nano -lgcc -o $@
