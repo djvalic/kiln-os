@@ -11,9 +11,13 @@ Creator 5.
 
 `lib/printer.sh` (installed as `/usr/lib/ad5x/printer.sh`, main image only) reads os-release's
 `VERSION_CODENAME` once, when a script sources it: `AD5X` or none gives `KILN_PRINTER=ad5x`,
-`Creator5` gives `creator5` (as Moonraker's `kiln_os`, `read_codename` and `is_ad5x`). The build
-writes the codename (`board/ad5x/post-build.sh`, from `BR2_KILN_PRINTER`). The helper uses shell
-builtins only.
+`Creator5` (and the `Creator5Pro` that `S05kiln-model` binds on a 5 Pro) gives `creator5` (as
+Moonraker's `kiln_os`, `read_codename` and `is_ad5x`). The build writes the codename
+(`board/ad5x/post-build.sh`, from `BR2_KILN_PRINTER`). The helper uses shell builtins only.
+`KILN_CODENAME` keeps the codename itself and `kiln_creator5` is true on the Creator 5 and the
+5 Pro: the Creator 5's own scripts (`kiln-model`, `kiln-mainboard-reset`,
+`S59kiln-mainboard-reset`) read the printer through the same helper as the AD5X's, not with a
+parser of their own.
 
 A script that is the AD5X's alone starts with
 
@@ -152,6 +156,13 @@ the gate lets everything through. Those images also run `S07ad5x-board`'s heartb
   (`sh -x`, but for `printer.sh`'s own lines), through slot none/A/B, kernel own/stock and stub
   exit status 0/1, for `start` and `stop`. Under Creator5 each AD5X-only script runs no program
   and prints its one line; `S07ad5x-board` never touches PC11 or stock's tools.
+
+`tools/test_printer_sh.py` (Python 3 and a POSIX shell; not as root) checks `printer.sh`
+against its copy from before `KILN_CODENAME` and `kiln_creator5`
+(`tools/test_printer_gate/printer.sh.ca24253`): sourced on 22 kinds of os-release, everything
+it sets and prints is the same, but for the two new names and `Creator5Pro`, now the `creator5`
+family; every AD5X-only script runs, prints and traces the same with either copy; no AD5X file
+uses the new names.
 
 `tools/test_data_setup.py` (Python 3 and a POSIX shell; not as root) runs `S05ad5x-data` and
 the libraries it sources on fixture roots (`mount`, `umount`, `chown` stubbed; the image's

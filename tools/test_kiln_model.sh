@@ -9,6 +9,7 @@
 # usage: sh tools/test_kiln_model.sh   (any POSIX shell; also bash, dash)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 KM=$ROOT/buildroot/board/creator5/kiln-model/kiln-model
+LIB=$ROOT/buildroot/package/ad5x-system/lib
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 fails=0
@@ -32,7 +33,7 @@ newroot() {
 km() {	# ROOT args...
 	r=$1; shift
 	KILN_MODEL_ROOT=$r KILN_MODEL_USERSHARE=$r/us KILN_C5_KLIPPER_DIR=/klipper \
-		sh "$KM" "$@"
+		AD5X_LIB=$LIB sh "$KM" "$@"
 }
 stock_startup() {	# ROOT MACHINE-line
 	printf '#!/bin/sh\n\nWORK_DIR=/usr/prog\n%s\nPID=0029\n' "$2" > "$1/us/app_startup.sh"
@@ -177,11 +178,32 @@ check "AD5X image: no /run/kiln" test ! -e "$r/run/kiln"
 check "AD5X image: no cache" test ! -e "$r/data/ad5x/model.last"
 check "show without a model fails" sh -c "! KILN_MODEL_ROOT=$r sh $KM show"
 
+# 9b. The image's printer as lib/printer.sh reads it (the AD5X's start-up
+# scripts read it the same way): no codename, another printer, the first
+# VERSION_CODENAME line, the 5 Pro's own os-release still bound
+for cn in "" Other; do
+	r=$(newroot "$cn")
+	[ -n "$cn" ] || sed -i '/^VERSION_CODENAME=/d' "$r/usr/lib/os-release"
+	stock_startup "$r" "MACHINE=Creator5Pro"
+	km "$r" detect > "$T/out"
+	check "codename '$cn': not a Creator 5 image" grep -q "not a Creator 5 image (VERSION_CODENAME '$cn')" "$T/out"
+	check "codename '$cn': no /run/kiln" test ! -e "$r/run/kiln"
+done
+r=$(newroot AD5X)
+printf 'VERSION_CODENAME="Creator5"\n' >> "$r/usr/lib/os-release"
+km "$r" detect > "$T/out"
+check "the first codename line counts" test ! -e "$r/run/kiln"
+r=$(newroot Creator5Pro)
+stock_startup "$r" "MACHINE=Creator5Pro"
+km "$r" detect > "$T/out"
+check "codename Creator5Pro: a Creator 5" has Creator5Pro "$r/run/kiln/model"
+check "codename Creator5Pro: no os-release of its own" test ! -e "$r/run/kiln/os-release"
+
 # 10. USB test mode: usershare bound at /tmp/usershare by the stick
 r=$(newroot)
 mkdir -p "$r/tmp/usershare"
 printf 'MACHINE=Creator5Pro\n' > "$r/tmp/usershare/app_startup.sh"
-KILN_MODEL_ROOT=$r KILN_C5_KLIPPER_DIR=/klipper sh "$KM" detect > /dev/null
+KILN_MODEL_ROOT=$r KILN_C5_KLIPPER_DIR=/klipper AD5X_LIB=$LIB sh "$KM" detect > /dev/null
 check "USB test mode: /tmp/usershare read" env_is "$r" KILN_MODEL_SOURCE=stock
 
 echo
