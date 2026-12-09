@@ -16,7 +16,10 @@ loses the banners), with HUPCL cleared (closing a port with HUPCL set drops
 DTR, which may reset the board) and an flock as pyserial's exclusive open
 takes (so a running Klipper's port is left alone); listen up to --listen
 seconds (24) for the banner; only after a banner send "A" (at most 3 times,
-each after a banner); take any single byte as the ack. Then check that the
+each after a banner); take any single byte as the ack, or an answer whose
+first byte is the board's own ack (the rest is the started application's
+output, read at the boot stage's speed: logged, nothing more; the level
+board's 0x01 came with two such bytes in one read). Then check that the
 application answers Klipper's identify at its own speed (klippy's
 serialhdl, as kernel-ingenic66/creator5/mcu-identify.py). A board that sent
 no banner is checked the same way: it may already run its application
@@ -27,7 +30,7 @@ boot stage. Nothing else is ever sent.
 One line per board on stdout: NAME PORT STATUS [details], STATUS one of
   started   acked, and the application answers identify
   running   no banner, and the application answers identify
-  no-ack    banners, but no single-byte answer to "A"
+  no-ack    banners, but no ack to "A" (one byte, or the board's ack first)
   no-app    acked (or answered), but no answer to identify
   silent    no banner, no answer to identify (no power, or another firmware)
   busy      another program holds the port (Klipper)
@@ -56,6 +59,8 @@ BOARDS = {
     "eboard": ("/dev/ttyS5", 460800, 2, ("toolhead",)),
     "levelboard": ("/dev/ttyS7", 230400, 4, ("level",)),
 }
+# The ack each board's boot stage sends after "A"
+ACKS = {"eheaterboard": 0x06, "eboard": 0x06, "levelboard": 0x01}
 KLIPPY = "/usr/lib/klipper/klippy"
 BOOT_BAUD = termios.B115200
 BANNER = b"Ready"
@@ -97,6 +102,7 @@ class Board:
     def __init__(self, name, port, log):
         self.name, self.port = name, port
         self.baud, self.bit = BOARDS[name][1], BOARDS[name][2]
+        self.ack_byte = ACKS[name]
         self.log = lambda m: log("%s: %s" % (name, m))
         self.fd = None
         self.phase = "listen"       # listen, banner, ack, done
@@ -165,13 +171,15 @@ class Board:
             self.phase = "ack"
             self.ack_deadline = now + ACK_WAIT
         elif self.phase == "ack":
-            self.buf += data
+            self.buf = (self.buf + data)[:256]
             if not self.buf:
                 if now >= self.ack_deadline:
                     self.log("no answer to 'A'")
                     self._relisten(now, listen)
                 return
-            if now - self.last_rx < QUIET:
+            # Decided once the line is quiet, or at the deadline when the
+            # started application keeps talking
+            if now - self.last_rx < QUIET and now < self.ack_deadline:
                 return
             if len(self.buf) == 1:
                 self.ack, self.last = self.buf[0], "ack"
@@ -179,6 +187,11 @@ class Board:
                 self.phase = "done"
             elif BANNER in self.buf:
                 self._banner()
+            elif self.buf[0] == self.ack_byte:
+                self.ack, self.last = self.buf[0], "ack"
+                self.log("ack 0x%02x, then the application's output %r"
+                         % (self.ack, self.buf[1:]))
+                self.phase = "done"
             else:
                 self.log("answer %r is not one byte" % (self.buf,))
                 self.last = "garbage"

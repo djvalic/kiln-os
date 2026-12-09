@@ -114,7 +114,8 @@ bound at all. The cost: `VERSION_CODENAME`
 then names the model, not the image. Today's readers only compare it with `AD5X` (Moonraker's
 `kiln_os`, `ad5x-touch-units`) or read the image file itself (`tools/make_swu.sh`), so none
 changes behavior. A reader that wants the image's printer takes `KILN_IMAGE_CODENAME` when
-present, or matches the prefix `Creator5`.
+present, or matches the prefix `Creator5`; a shell script sources `lib/printer.sh`, which
+gives `KILN_PRINTER=creator5` for both.
 
 **Klipper**: `klipper/creator5/printer.cfg` has `[include /run/kiln/klipper/*.cfg]`. Klipper
 accepts a pattern that matches nothing, so on a Creator 5 it includes nothing and on a Pro
@@ -147,12 +148,14 @@ on its own.
 Nothing of this is in the AD5X image. `kiln-model` and `S05kiln-model` are installed only by
 `board/creator5/post-build.sh`, which only `creator5_defconfig` runs
 (`BR2_ROOTFS_POST_BUILD_SCRIPT`; `ad5x_defconfig` names `board/ad5x/post-build.sh` alone). Run on
-an image whose `VERSION_CODENAME` isn't `Creator5*` anyway, `kiln-model detect` writes nothing.
+an image whose `VERSION_CODENAME` isn't `Creator5` or `Creator5Pro` anyway (read by
+`lib/printer.sh`, as the AD5X's start-up scripts read it), `kiln-model detect` writes nothing.
 
 ## Tests
 
 `tools/test_kiln_model.sh` runs `kiln-model` on fixture roots (`KILN_MODEL_ROOT`; a folder for
 `usershare`, `KILN_MODEL_USERSHARE`, so nothing is mounted): every layer, the extras and their
 overrides, the files in `/run/kiln`, the `os-release` copy, the Klipper include, `set`, a
-`model.conf` with shell in it, USB test mode, and the AD5X image. It runs with any POSIX shell,
+`model.conf` with shell in it, USB test mode, the AD5X image, and the image's printer as
+`lib/printer.sh` reads it (no codename, another one, the first line, `Creator5Pro`). It runs with any POSIX shell,
 also with the image's BusyBox.

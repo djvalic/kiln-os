@@ -427,7 +427,7 @@ How it works:
   (trimmed to 64 KiB at start), `/run/kiln/mainboard/log`, syslog, the boot trace (root on an
   installed slot), and `klippy.log` plus the console for the guard's.
 - **Only on a Creator 5.** Both scripts refuse on any image whose os-release codename isn't
-  `Creator5` or `Creator5Pro` (`lib/printer.sh`).
+  `Creator5` or `Creator5Pro` (`lib/printer.sh`, `kiln_creator5`).
 
 **Before it is trusted: the checklist** (each step with the user present, motors disabled, no
 heater configured). The image pulses at every start, so the first boot of a stick with it is made
