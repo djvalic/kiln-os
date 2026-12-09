@@ -58,9 +58,11 @@
 export AD5X_SYS AD5X_DEV AD5X_CMDLINE
 # the helpers shared with the Creator 5's installer (part, sha, hexat,
 # check_layout ...): install-lib.sh next to this script
+# shellcheck disable=SC2034 # read by install-lib.sh
 INST_SYS=$AD5X_SYS INST_DEV=$AD5X_DEV INST_MOUNTS=$AD5X_MOUNTS
 _lib=$(dirname "$0")/install-lib.sh
 [ -f "$_lib" ] || { echo "ad5x-install.sh: $_lib is missing (copy the whole install folder)" >&2; exit 1; }
+# shellcheck source=install-lib.sh
 . "$_lib"
 
 check= yes= reboot_after= retry= usb= DIR= RECOVERY= MAIN= SUMS= EMMC= XLOG=
