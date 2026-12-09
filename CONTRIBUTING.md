@@ -115,7 +115,10 @@ them before every release. Each script's header says exactly what it covers.
 Run them from the repository root. `tools/test_printer.sh PRINTER` runs
 every test for one printer (`ad5x`, `creator5`: the ones in
 `tools/tests.list` for it or for all), so a loop over
-`tools/check_printers.py --list` covers every printer. What they need:
+`tools/check_printers.py --list` covers every printer. Started as root
+(a builder container), it runs each test as an unprivileged user instead
+(`KILN_TEST_USER`, else the tree's owner, else `nobody`; needs `setpriv`
+from util-linux): some tests refuse root. What they need:
 
 | Needs | Tests |
 |---|---|
