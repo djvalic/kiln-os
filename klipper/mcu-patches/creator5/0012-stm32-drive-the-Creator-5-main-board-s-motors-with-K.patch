@@ -1,29 +1,43 @@
-From d32fb8aba98441f0d0287ea565bdcda4bd93ee49 Mon Sep 17 00:00:00 2001
+From 470622390faabd406787d8fb925e7b4df6a70df8 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Tue, 8 Dec 2026 21:00:00 +0000
 Subject: [PATCH] stm32: drive the Creator 5 main board's motors with Kiln OS's
  step glue
 
-Kiln OS's step glue turns Klipper's step stream into duty cycles for
-the four half-bridge legs of each X, Y and Z motor, on SimpleFOC
-(open-loop current control). Add the board side it needs, off by
-default (GD32H7_CREATOR5_MOTORS): without it the motor outputs stay
-held off as before.
+Kiln OS's step glue turns Klipper's step stream into a voltage per
+winding of each X, Y and Z motor, on SimpleFOC (open-loop current
+control). Add the board side it needs, off by default
+(GD32H7_CREATOR5_MOTORS): without it the motor outputs stay held off
+as before.
 
-- Power stage: the three PWM timers (TIMER3 PB6-PB9, TIMER7 PC6-PC9,
-  TIMER1 PA0-PA3) edge aligned at 20kHz, compare values preloaded.
-  A channel's pins stay plain outputs driven low until the glue
-  energizes it, and go back to that on every stop and shutdown.
-- Current sense as Flashforge's firmware samples it (register dump of
-  the board, decoded with GigaDevice's headers): TIMER4's compare
-  events through TRIGSEL start ADC1's regular (PA7/PA6), ADC0's
-  regular (PC5/PC4) and ADC0's inserted (PB1/PB0) sequences, the
-  regular ones moved by DMA. The end of ADC0's inserted conversion,
-  the period's last sample, interrupts, checks the DMA results of the
-  same period and runs the glue's control step. The zero is measured
-  at start with the outputs off and must be near mid-scale; a reading
-  at a rail, a missing or misaligned DMA result, or a bad zero is a
+- Power stage: one AT8236 H-bridge per winding, two inputs each. The
+  three PWM timers (TIMER3 PB6-PB9, TIMER7 PC6-PC9, TIMER1 PA0-PA3)
+  run edge aligned at 20kHz, compare values preloaded. A winding's
+  voltage is made with a forward window at the end of the period
+  (input A low, PWM mode 0) and a reverse one at its start (input B
+  low, PWM mode 1), braked between, never both low (open); the
+  forward window is never shorter than 2us, so the sense always has
+  one to read in. That leaves 92% of the supply as the highest
+  winding voltage (stepglue_board.vlimit_mv). A channel's pins stay
+  plain outputs driven low until the glue energizes it, and go back
+  to that on every stop and shutdown.
+- Current sense: the bridges' low-side resistors carry the current
+  only while they drive. TIMER4's compare events through TRIGSEL
+  start ADC1's regular (PA7/PA6), ADC0's regular (PC5/PC4) and ADC0's
+  inserted (PB1/PB0) sequences, as Flashforge's firmware routes them
+  (register dump of the board, decoded with GigaDevice's headers),
+  each in its motor's forward window shortly before its PWM timer's
+  period ends; the PWM timers start with their counters set for
+  that. The end of ADC0's inserted conversion, the period's last
+  sample, interrupts, checks the DMA results of the same period and
+  runs the glue's control step. The zero is measured at
+  start with the outputs off and must be near mid-scale; a reading at
+  a rail, a missing or misaligned DMA result, or a bad zero is a
   sense fault, which the glue turns into a shutdown.
+- motor_probe: a fixed window on one input of a stopped channel and
+  both sense readings summed, to find which inputs form a bridge,
+  which sense pin reads it, the amplifier's sign and the scale
+  without a scope.
 - The sense pins are reserved like the PWM pins.
 - motor<N>_step/_dir/_enable are virtual pins (STEPGLUE_VPIN_BASE) that
   the GPIO code hands to the glue.
@@ -31,16 +45,16 @@ held off as before.
   its C++ side and SimpleFOC (SIMPLEFOC_DIR) are built by the glue's
   firmware.mk with this build's CPU flags and linked in.
 
-Which leg is which, which sense pin is phase A, the sense sign and
-scale are assumptions to check on a bench before any motor runs.
+Which inputs form a bridge, which sense pin is phase A, the sense sign
+and scale are assumptions until motor_probe has checked them.
 ---
  src/stm32/Kconfig          |  12 +
  src/stm32/Makefile         |  31 ++
- src/stm32/creator5_motor.c | 577 +++++++++++++++++++++++++++++++++++++
- src/stm32/gd32h7.h         |  89 ++++++
+ src/stm32/creator5_motor.c | 758 +++++++++++++++++++++++++++++++++++++
+ src/stm32/gd32h7.h         |  89 +++++
  src/stm32/internal.h       |   7 +
- src/stm32/stm32h7_gpio.c   |  38 +++
- 6 files changed, 754 insertions(+)
+ src/stm32/stm32h7_gpio.c   |  38 ++
+ 6 files changed, 935 insertions(+)
  create mode 100644 src/stm32/creator5_motor.c
 
 diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
@@ -121,10 +135,10 @@ index 00b8a3d00..b80ed8872 100644
 +endif
 diff --git a/src/stm32/creator5_motor.c b/src/stm32/creator5_motor.c
 new file mode 100644
-index 000000000..3c7d691c2
+index 000000000..1857c083b
 --- /dev/null
 +++ b/src/stm32/creator5_motor.c
-@@ -0,0 +1,577 @@
+@@ -0,0 +1,758 @@
 +// Flashforge Creator 5 main board: the motor power stage and current
 +// sense under Kiln OS's step glue
 +//
@@ -143,47 +157,62 @@ index 000000000..3c7d691c2
 +#include "stepglue_hw.h" // stepglue_board
 +
 +// The hardware interface of Kiln OS's step glue (stepglue_hw.h; Kiln OS
-+// docs/creator5/stepglue.md): the glue turns Klipper's steps into duty
-+// cycles for the four half-bridge legs of each motor, this file puts
-+// them on the timers and measures the phase currents.
++// docs/creator5/stepglue.md): the glue turns Klipper's steps into a
++// voltage per winding, this file makes it with the board's bridges and
++// measures the phase currents.
 +//
 +// Register values are those a dump of the board running Flashforge's
 +// firmware read (Kiln OS docs/creator5/mainboard-dump.md, state (a)),
 +// decoded with GigaDevice's GD32H7xx user manual and library V1.2.0
-+// headers (register and bit facts only). Nothing here has run on the
-+// board yet: every assumption is named where it is made, and the
-+// motors are refused (a "Motor current sense fault" shutdown) whenever
-+// a check fails.
++// headers (register and bit facts only). The bridges are AT8236s
++// (Kiln OS docs/creator5/hardware.md, section 12). Every assumption is
++// named where it is made, and the motors are refused (a "Motor current
++// sense fault" shutdown) whenever a check fails.
 +//
-+// - PWM: four outputs per motor, one per half-bridge leg, edge aligned
-+//   at 20kHz (period 15000 ticks of the 300MHz timer clock, as stock):
-+//   channel 0 on TIMER3 (PB6-PB9, AF2), channel 1 on TIMER7 (PC6-PC9,
-+//   AF3), channel 2 on TIMER1 (PA0-PA3, AF1). Timer channel n drives
-+//   leg n of the glue (1A, 1B, 2A, 2B): assumed, not traced. High is
-+//   assumed to turn a leg's high side on. Until the glue energizes a
-+//   channel its pins stay plain outputs, driven low (the state
-+//   creator5_mainboard.c holds them in), and they go back to it on
-+//   stepglue_hw_pwm_off() and on every shutdown.
-+// - Current sense: as stock samples it. ADC0 and ADC1 (14 bit, HCLK/6)
-+//   are started through TRIGSEL by TIMER4's compare events, TIMER4
-+//   running with the PWM timers at the same period: channel 2 on ADC1's
-+//   regular sequence (PA7, PA6) at TIMER4 CH0 (7.5% into the period),
-+//   channel 1 on ADC0's regular sequence (PC5, PC4) at CH2 (57.5%), both
-+//   moved by DMA0 channels 0 and 1, and channel 0 on ADC0's inserted
-+//   sequence (PB1, PB0) at CH3 (82.5%), read here. Stock places its PWM
-+//   pulses with composite PWM, which this file doesn't (edge aligned):
-+//   where in the period each sample is quiet is for the scope (Kiln OS
-+//   mainboard-firmware.md M5). The first pin of each pair is taken as
-+//   phase A (stock's rank order); the sign, the scale (4096 counts =
-+//   1.1A, a figure other projects report) and the bias at mid-scale
-+//   are not measured. The zero is measured at start with the outputs
-+//   off and must be within SENSE_ZERO_WINDOW of mid-scale: a sense
-+//   that isn't biased there (unipolar) refuses the motors.
++// - Bridges: one AT8236 per winding, two inputs each: 1/0 and 0/1 drive
++//   the winding one way or the other, 1/1 brakes (both low sides on),
++//   0/0 leaves the outputs open (and the chip asleep after 0.7ms). Four
++//   timer outputs per motor, edge aligned at 20kHz (15000 ticks of the
++//   300MHz timer clock, as stock): channel 0 on TIMER3 (PB6-PB9, AF2),
++//   channel 1 on TIMER7 (PC6-PC9, AF3), channel 2 on TIMER1 (PA0-PA3,
++//   AF1). Timer channels 0 and 1 are taken as one winding's inputs
++//   (phase A), 2 and 3 as the other's: assumed, not traced; the
++//   motor_probe command below finds out. Until the glue energizes a
++//   channel its pins stay plain outputs, driven low (0/0: open), and
++//   they go back to it on stepglue_hw_pwm_off() and on every shutdown.
++// - Drive: slow decay with a minimum forward pulse. Input A (timer
++//   channel 0 or 2, PWM mode 0) goes low for a window at the end of the
++//   period: the bridge drives forward (A low, B high). Input B (channel
++//   1 or 3, PWM mode 1) goes low for a window at the start: reverse. The
++//   rest of the period both are high: brake. Never both low (open). The
++//   forward window is never shorter than WINDOW_MIN; a smaller or
++//   negative voltage gets a reverse window making up the difference. So
++//   the average voltage is the glue's whatever the current does, up to
++//   vlimit_mv (two minimum windows less than the supply).
++// - Current sense: a 0.1 ohm resistor in each bridge's low-side return
++//   (ISEN), read by ADC0 and ADC1 (14 bit, HCLK/6) through an amplifier
++//   biased at mid-scale (Kalico's figure, checked at start). The
++//   resistor carries the winding's current only while the bridge
++//   drives, positive when the current flows the way the bridge drives
++//   it. Every phase is sampled in its forward window, after it has had
++//   SETTLE_TICKS to settle: one sign, every period. The extra pulse
++//   pair costs a ripple of 24V x 2us / 2.6mH, under 20mA. Each motor's
++//   sample comes SAMPLE_LEAD ticks before its timer's period ends,
++//   TIMER4's compare events starting the ADCs through TRIGSEL as stock
++//   routes them: channel 2
++//   (Z) on ADC1's regular sequence (PA7, PA6), channel 1 (Y) on ADC0's
++//   regular sequence (PC5, PC4), both moved by DMA0 channels 0 and 1,
++//   channel 0 (X) on ADC0's inserted sequence (PB1, PB0), read here.
++//   The three are staggered by 10us; the PWM timers start with their
++//   counters set so their periods end where the samples need them. The
++//   first pin of each pair is taken as phase A (stock's rank order), the
++//   amplifier as not inverting, the scale as 4096 counts = 1.1A (a
++//   figure other projects report): motor_probe checks all three.
 +// - The end of ADC0's inserted conversion (the period's last sample)
 +//   interrupts, above Klipper's timer, checks that both DMA results of
 +//   the period are in, and calls stepglue_control() with its own time
-+//   as the sampling instant (channels 1 and 2 were sampled up to 0.75
-+//   periods earlier).
++//   as the sampling instant. The duties it writes are preloaded: each
++//   timer takes them when its period ends.
 +
 +// The power stage's sense pins: the host may not use them
 +DECL_CONSTANT_STR("RESERVE_PINS_motor_sense", "PA6,PA7,PB0,PB1,PC4,PC5");
@@ -200,6 +229,7 @@ index 000000000..3c7d691c2
 +    // X, Y 2.0A; Z 1.5A (Kiln OS docs/creator5/mainboard-firmware.md 6.2)
 +    .max_run_ma = {2000, 2000, 1500},
 +    .trip_ma = {2500, 2500, 2000},
++    .vlimit_mv = 22080, // 24V x (1 - 2 x WINDOW_MIN / PWM_PERIOD)
 +};
 +
 +struct power_stage {
@@ -220,16 +250,33 @@ index 000000000..3c7d691c2
 +#define MODE_OUTPUT 0x55555555U
 +#define MODE_AF 0xaaaaaaaaU
 +
++// Timing within the period (timer ticks). Sample instants in TIMER4's
++// count, per channel: X last (its interrupt runs the control step).
++static const uint16_t sample_at[3] = { 7500, 4500, 1500 };
++#define SAMPLE_LEAD 150      // from a sample to its timer's period end
++#define SETTLE_TICKS 450     // a window's start to the earliest good sample
++#define WINDOW_MIN (SAMPLE_LEAD + SETTLE_TICKS) // 2us, 4% of the supply
++#define DRIVE_MAX (PWM_PERIOD - 2 * WINDOW_MIN) // the largest net window
++#define CV_HIGH PWM_PERIOD   // PWM mode 0: above the period, always high
++// Timer channel modes: A inputs (0, 2) PWM mode 0, low for a window at
++// the period's end; B inputs (1, 3) PWM mode 1, low for one at its start.
++// The probe uses mode 0 on all four.
++#define MODES_DRIVE { TIMER_CHCTL_PWM0, TIMER_CHCTL_PWM1, \
++                      TIMER_CHCTL_PWM0, TIMER_CHCTL_PWM1 }
++#define MODES_PROBE { TIMER_CHCTL_PWM0, TIMER_CHCTL_PWM0, \
++                      TIMER_CHCTL_PWM0, TIMER_CHCTL_PWM0 }
++
 +
 +/****************************************************************
 + * Current sense
 + ****************************************************************/
 +
 +#define SENSE_MAX 16383          // 14 bit
-+#define SENSE_ZERO 8192          // the bias: mid-scale (assumed)
++#define SENSE_ZERO 8192          // the bias: mid-scale (checked at start)
 +#define SENSE_ZERO_WINDOW 1638   // offset accepted at start: 10% of scale
 +#define SENSE_RAIL 64            // a reading this close to a rail: a fault
 +#define SENSE_AMPS (1.1f / 4096.0f)
++#define SENSE_POLARITY 1         // the amplifier: not inverting (assumed)
 +#define CAL_SAMPLES 1024         // periods averaged for the zero (51ms)
 +#define DMA_WAIT_US 5            // the DMA results, should they be late
 +#define DMA_EMPTY 0xffffffffU    // marks a result not yet written
@@ -326,9 +373,11 @@ index 000000000..3c7d691c2
 +            sense.cal_sum[ch][1] += raw[ch][1];
 +            continue;
 +        }
++        // Off: the pins are open, nothing flows through the resistors
++        int on = stage_is_on(&stages[ch]);
 +        for (ph = 0; ph < 2; ph++)
-+            sense.amps[ch][ph] = ((int32_t)raw[ch][ph] - sense.offset[ch][ph])
-+                                 * SENSE_AMPS;
++            sense.amps[ch][ph] = !on ? 0.0f : (float)SENSE_POLARITY
++                * ((int32_t)raw[ch][ph] - sense.offset[ch][ph]) * SENSE_AMPS;
 +    }
 +    if (sense.cal_count < CAL_SAMPLES && ++sense.cal_count == CAL_SAMPLES) {
 +        for (ch = 0; ch < 3; ch++) {
@@ -347,8 +396,127 @@ index 000000000..3c7d691c2
 +    }
 +}
 +
++
++/****************************************************************
++ * The bench probe: one input's window, the sense read back
++ ****************************************************************/
++
++// motor_probe puts a fixed drive window at the end of the period on one
++// input of a stopped channel (the other three high: that winding
++// drives, the other brakes), waits `settle` periods for the current,
++// then sums both sense readings (raw minus zero) over `periods` periods,
++// and reports them. The current is limited by the winding's resistance:
++// window / period x supply / R, and flows the way the bridge drives, so
++// a non-inverting amplifier reads it positive whichever input is low.
++// That shows which inputs form a bridge, which sense pin reads it, the
++// amplifier's sign and the scale, without a scope (Kiln OS
++// docs/creator5/stepglue.md section 11).
++#define PROBE_WINDOW_MAX (PWM_PERIOD / 8)   // 3V on 24V
++#define PROBE_PERIODS_MAX 40000             // 2s
++#define PROBE_SETTLE_MAX 20000              // 1s
++enum { PROBE_IDLE, PROBE_RUN, PROBE_DONE };
++enum { PROBE_OK, PROBE_NOT_READY, PROBE_BUSY, PROBE_BAD_ARGS, PROBE_RAIL };
++
++static struct {
++    volatile uint8_t state;
++    uint8_t ch, pin, status;
++    uint16_t settle, periods, count, used;
++    int32_t sum[2];
++} probe;
++static struct task_wake probe_wake;
++
++static void
++probe_finish(uint8_t status)
++{
++    if (probe.state == PROBE_RUN)
++        stepglue_hw_pwm_off(probe.ch);
++    probe.status = status;
++    probe.state = PROBE_DONE;
++    sched_wake_task(&probe_wake);
++}
++
++static void
++probe_step(uint32_t raw[3][2])
++{
++    uint8_t ch = probe.ch;
++    if (!sense.valid[ch]) {
++        probe_finish(PROBE_RAIL);
++        return;
++    }
++    probe.count++;
++    if (probe.count > probe.settle) {
++        probe.sum[0] += (int32_t)raw[ch][0] - sense.offset[ch][0];
++        probe.sum[1] += (int32_t)raw[ch][1] - sense.offset[ch][1];
++        probe.used++;
++    }
++    if (probe.count >= (uint32_t)probe.settle + probe.periods)
++        probe_finish(PROBE_OK);
++}
++
++static void stage_to_timer(uint8_t ch, const uint32_t cv[4],
++                           const uint8_t mode[4]);
++
++void
++command_motor_probe(uint32_t *args)
++{
++    uint8_t ch = args[0], pin = args[1];
++    uint32_t window = args[2], settle = args[3], periods = args[4];
++    if (probe.state != PROBE_IDLE)
++        return; // one at a time; the host waits for the result
++    probe.ch = ch < 3 ? ch : 0;
++    probe.pin = pin;
++    probe.sum[0] = probe.sum[1] = 0;
++    probe.count = probe.used = 0;
++    // settle: at least the period the window is written in, and the next
++    if (ch >= 3 || pin >= 4 || window < WINDOW_MIN
++        || window > PROBE_WINDOW_MAX || !periods
++        || periods > PROBE_PERIODS_MAX || settle < 2
++        || settle > PROBE_SETTLE_MAX) {
++        probe_finish(PROBE_BAD_ARGS);
++        return;
++    }
++    if (!sense.running || sense.cal_state[ch] != CAL_OK) {
++        probe_finish(PROBE_NOT_READY);
++        return;
++    }
++    if (want_on[ch] || stage_is_on(&stages[ch])) {
++        probe_finish(PROBE_BUSY);
++        return;
++    }
++    probe.settle = settle;
++    probe.periods = periods;
++    static const uint8_t modes[4] = MODES_PROBE;
++    uint32_t cv[4] = { CV_HIGH, CV_HIGH, CV_HIGH, CV_HIGH };
++    cv[pin] = PWM_PERIOD - window;
++    irqstatus_t flag = irq_save();
++    probe.state = PROBE_RUN;
++    stage_to_timer(ch, cv, modes);
++    irq_restore(flag);
++}
++DECL_COMMAND(command_motor_probe, "motor_probe channel=%c pin=%c window=%hu"
++             " settle=%hu periods=%hu");
++
++void
++creator5_probe_task(void)
++{
++    if (!sched_check_wake(&probe_wake) || probe.state != PROBE_DONE)
++        return;
++    uint8_t ch = probe.ch;
++    sendf("motor_probe_result channel=%c pin=%c status=%c used=%hu"
++          " sum_a=%i sum_b=%i zero_a=%hu zero_b=%hu", ch, probe.pin,
++          probe.status, probe.used, probe.sum[0], probe.sum[1],
++          (uint16_t)sense.offset[ch][0], (uint16_t)sense.offset[ch][1]);
++    probe.state = PROBE_IDLE;
++}
++DECL_TASK(creator5_probe_task);
++
++
++/****************************************************************
++ * The control interrupt
++ ****************************************************************/
++
 +// ADC0's inserted sequence done: channel 0 sampled, channels 1 and 2
-+// (DMA) due within DMA_WAIT_US
++// (DMA) earlier in the period
 +void
 +creator5_sense_irq(void)
 +{
@@ -376,6 +544,8 @@ index 000000000..3c7d691c2
 +        dma_ok = 0;
 +    dma_mark_empty();
 +    sense_process(raw, dma_ok);
++    if (probe.state == PROBE_RUN)
++        probe_step(raw);
 +    stepglue_control(now);
 +}
 +
@@ -442,9 +612,10 @@ index 000000000..3c7d691c2
 +    t->DMAINTEN = 0;
 +    t->PSC = 0;
 +    t->CAR = PWM_PERIOD - 1;
-+    uint32_t mode = TIMER_CHCTL_PWM0 | TIMER_CHCTL_SHADOW;
-+    t->CHCTL0 = mode | (mode << 8);
-+    t->CHCTL1 = mode | (mode << 8);
++    uint32_t a = TIMER_CHCTL_PWM0 | TIMER_CHCTL_SHADOW;
++    uint32_t b = TIMER_CHCTL_PWM1 | TIMER_CHCTL_SHADOW;
++    t->CHCTL0 = a | (b << 8);
++    t->CHCTL1 = a | (b << 8);
 +    t->CHCTL2 = 0;
 +    int i;
 +    for (i = 0; i < 4; i++)
@@ -467,15 +638,16 @@ index 000000000..3c7d691c2
 +    }
 +}
 +
-+// Stock's sample timing: TIMER4 at the PWM period, its four compare
-+// channels in PWM mode 1 with outputs on and no pins, at 1120, 4870,
-+// 8620 and 12370 ticks; their events are TRIGSEL's inputs 0x38-0x3B.
-+// (Stock runs TIMER2 the same way, 120 ticks earlier; no ADC trigger
-+// uses it, so it isn't started here.)
++// The sample timer: TIMER4 at the PWM period, its four compare channels
++// in PWM mode 1 with outputs on and no pins; their events are TRIGSEL's
++// inputs 0x38-0x3B (CH0: ADC1 regular, channel 2; CH1: ADC1 inserted,
++// not triggered; CH2: ADC0 regular, channel 1; CH3: ADC0 inserted,
++// channel 0). Stock samples at 1120, 8620 and 12370 with its own PWM
++// placement; here each instant is SAMPLE_LEAD before a period end.
 +static void
 +trigger_timer_setup(TIMER_TypeDef *t)
 +{
-+    static const uint16_t cv[4] = { 1120, 4870, 8620, 12370 };
++    const uint16_t cv[4] = { sample_at[2], 3000, sample_at[1], sample_at[0] };
 +    t->CTL0 = 0;
 +    t->CTL1 = 0;
 +    t->SMCFG = 0;
@@ -579,12 +751,13 @@ index 000000000..3c7d691c2
 +    // port (0)
 +    armcm_enable_irq(creator5_sense_irq, ADC0_1_IRQn, 1);
 +
-+    // Start the four timers together: same clock and period, so their
-+    // phase stays as set here (a few bus cycles apart)
++    // Start the four timers together (same clock and period, a few bus
++    // cycles apart), each PWM timer's counter set so its period ends
++    // SAMPLE_LEAD after its channel's sample
 +    irqstatus_t flag = irq_save();
 +    TIMER4->CNT = 0;
 +    for (ch = 0; ch < 3; ch++)
-+        stages[ch].tim->CNT = 0;
++        stages[ch].tim->CNT = PWM_PERIOD - (sample_at[ch] + SAMPLE_LEAD);
 +    TIMER4->CTL0 |= TIMER_CTL0_CEN;
 +    for (ch = 0; ch < 3; ch++)
 +        stages[ch].tim->CTL0 |= TIMER_CTL0_CEN;
@@ -613,6 +786,7 @@ index 000000000..3c7d691c2
 +        ADC1->CTL1 = 0;
 +    }
 +    sense.running = 0;
++    probe.state = PROBE_IDLE;
 +}
 +DECL_SHUTDOWN(creator5_motor_shutdown);
 +
@@ -652,25 +826,20 @@ index 000000000..3c7d691c2
 +    want_on[ch] = 0;
 +}
 +
-+// Energize: every leg at 50% (no voltage across the windings), then the
-+// four pins to the timer in one write. Not before the zero is measured:
-+// then the pins stay off and stepglue_hw_sense() reports a fault.
-+void
-+stepglue_hw_pwm_on(uint8_t ch)
++// The channel modes, the compare values written straight through (not
++// at the period end), the four outputs enabled, then the pins to the
++// timer in one write
++static void
++stage_to_timer(uint8_t ch, const uint32_t cv[4], const uint8_t mode[4])
 +{
-+    if (ch >= 3)
-+        return;
-+    want_on[ch] = 1;
-+    if (!sense.running || sense.cal_state[ch] != CAL_OK)
-+        return;
 +    const struct power_stage *s = &stages[ch];
 +    TIMER_TypeDef *t = s->tim;
-+    uint32_t sh = TIMER_CHCTL_SHADOW | (TIMER_CHCTL_SHADOW << 8);
-+    t->CHCTL0 &= ~sh; // compare values written straight through
-+    t->CHCTL1 &= ~sh;
++    t->CHCTL0 = mode[0] | (mode[1] << 8);
++    t->CHCTL1 = mode[2] | (mode[3] << 8);
 +    int i;
 +    for (i = 0; i < 4; i++)
-+        t->CHCV[i] = PWM_PERIOD / 2;
++        t->CHCV[i] = cv[i];
++    uint32_t sh = TIMER_CHCTL_SHADOW | (TIMER_CHCTL_SHADOW << 8);
 +    t->CHCTL0 |= sh;
 +    t->CHCTL1 |= sh;
 +    t->CHCTL2 = 0x1111; // the four outputs, active high
@@ -679,18 +848,44 @@ index 000000000..3c7d691c2
 +                  | (MODE_AF & STAGE_MODE_MASK(s));
 +}
 +
++// Energize at no voltage (each winding a minimum forward and reverse
++// window, braked between), then the four pins to the timer in one write.
++// Not before the zero is measured: then the pins stay off and
++// stepglue_hw_sense() reports a fault. A probe of the channel ends first.
++void
++stepglue_hw_pwm_on(uint8_t ch)
++{
++    if (ch >= 3)
++        return;
++    if (probe.state == PROBE_RUN && probe.ch == ch)
++        probe_finish(PROBE_BUSY);
++    want_on[ch] = 1;
++    if (!sense.running || sense.cal_state[ch] != CAL_OK)
++        return;
++    static const uint8_t modes[4] = MODES_DRIVE;
++    static const uint32_t zero[4] = { PWM_PERIOD - WINDOW_MIN, WINDOW_MIN,
++                                      PWM_PERIOD - WINDOW_MIN, WINDOW_MIN };
++    sense.amps[ch][0] = sense.amps[ch][1] = 0.0f;
++    stage_to_timer(ch, zero, modes);
++}
++
++// SimpleFOC's duties (1B - 1A: phase A's voltage) as windows: the net
++// forward window (forward minus reverse) is the voltage, the forward one
++// never below WINDOW_MIN
 +STEPGLUE_VISIBLE void
 +stepglue_hw_pwm_write(uint8_t ch, const float duty[4])
 +{
 +    if (ch >= 3 || !want_on[ch] || !stage_is_on(&stages[ch]))
 +        return;
 +    TIMER_TypeDef *t = stages[ch].tim;
-+    int i;
-+    for (i = 0; i < 4; i++) {
-+        float d = duty[i];
-+        uint32_t cv = d <= 0.0f ? 0 : d >= 1.0f ? PWM_PERIOD
-+                      : (uint32_t)(d * PWM_PERIOD + 0.5f);
-+        t->CHCV[i] = cv;
++    int ph;
++    for (ph = 0; ph < 2; ph++) {
++        float u = (duty[2 * ph + 1] - duty[2 * ph]) * PWM_PERIOD;
++        int32_t net = u >= DRIVE_MAX ? DRIVE_MAX : u <= -DRIVE_MAX ? -DRIVE_MAX
++                      : (int32_t)(u + (u < 0.0f ? -0.5f : 0.5f));
++        uint32_t fwd = net > WINDOW_MIN ? net : WINDOW_MIN;
++        t->CHCV[2 * ph] = PWM_PERIOD - fwd;  // A: low for fwd at the end
++        t->CHCV[2 * ph + 1] = fwd - net;     // B: low for the rest at the start
 +    }
 +}
 +
@@ -703,7 +898,7 @@ index 000000000..3c7d691c2
 +            || pin == GPIO('C', 4) || pin == GPIO('C', 5));
 +}
 diff --git a/src/stm32/gd32h7.h b/src/stm32/gd32h7.h
-index 2da10b320..0afca683a 100644
+index e3957dc77..99df9e78a 100644
 --- a/src/stm32/gd32h7.h
 +++ b/src/stm32/gd32h7.h
 @@ -24,6 +24,7 @@ typedef enum IRQn {
@@ -745,7 +940,7 @@ index 2da10b320..0afca683a 100644
  #define RCU_APB4EN_SYSCFGEN     (1U << 0)
  #define RCU_APB4EN_PMUEN        (1U << 4)
  
-@@ -270,11 +281,19 @@ typedef struct {
+@@ -269,11 +280,19 @@ typedef struct {
      uint32_t RESERVED0[6];        // 0x0C (IOFF0-3, WDHT0, WDLT0)
      volatile uint32_t RSQ[9];     // 0x24 RSQ0-RSQ8
  } ADC_TypeDef;
@@ -765,7 +960,7 @@ index 2da10b320..0afca683a 100644
  #define ADC_STAT_STRC           (1U << 4)
  #define ADC_CTL0_DRES_Pos       24  // ADC2: 0 = 12 bit
  #define ADC_CTL1_ADCON          (1U << 0)
-@@ -289,4 +308,74 @@ typedef struct {
+@@ -288,4 +307,74 @@ typedef struct {
  #define ADC_SYNCCTL_CLK_Msk     (0xffU << 16)
  #define ADC_SYNCCTL_HCLK_DIV16  (15U << 16)
  

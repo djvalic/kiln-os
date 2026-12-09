@@ -143,10 +143,17 @@ class GCmd:
     def __init__(self, **params):
         self.params, self.said = params, []
 
-    def get_float(self, name, default=sentinel):
-        if name in self.params:
-            return float(self.params[name])
-        return default
+    def get_float(self, name, default=sentinel, minval=None, maxval=None):
+        if name not in self.params:
+            return default
+        v = float(self.params[name])
+        if (minval is not None and v < minval
+                or maxval is not None and v > maxval):
+            raise CommandError("%s out of range" % (name,))
+        return v
+
+    def get(self, name, default=sentinel):
+        return self.params.get(name, default)
 
     def respond_info(self, msg):
         self.said.append(msg)
@@ -155,7 +162,7 @@ class GCmd:
 class Toolhead:
     def __init__(self):
         self.waits = 0
-        self.max_velocity = 230.
+        self.max_velocity = 210.
 
     def get_max_velocity(self):
         return self.max_velocity, 5000.
@@ -228,6 +235,41 @@ class MCU:
     def is_fileoutput(self):
         return self.fileoutput
 
+    def register_serial_response(self, cb, msg, oid=None):
+        self.responses = getattr(self, 'responses', {})
+        self.responses[msg] = cb
+
+
+class ProbeCmd(Cmd):
+    """motor_probe on a stand-in board: BOARD(channel, pin, window,
+    settle, periods) gives the result's fields (None: no answer), sent
+    back through the registered response handler, as the serial thread
+    would"""
+
+    def __init__(self, mcu):
+        Cmd.__init__(self, mcu.probes)
+        self.mcu = mcu
+
+    def send(self, data=(), minclock=0, reqclock=0):
+        Cmd.send(self, data)
+        res = self.mcu.board(*data)
+        if res is not None:
+            params = {'channel': data[0], 'pin': data[1], 'zero_a': 8190,
+                      'zero_b': 8201}
+            params.update(res)
+            self.mcu.responses[creator5_motor.RESP_PROBE](params)
+
+
+class ProbeMCU(MCU):
+    def __init__(self, board):
+        MCU.__init__(self, cmds=KILN_CMDS | {creator5_motor.CMD_PROBE})
+        self.board, self.probes = board, []
+
+    def lookup_command(self, fmt):
+        if fmt == creator5_motor.CMD_PROBE:
+            return ProbeCmd(self)
+        return MCU.lookup_command(self, fmt)
+
 
 class Stepper:
     def __init__(self, mcu, pulse=None):
@@ -266,12 +308,27 @@ class ForceMove:
         return self.stepper
 
 
+class Completion:
+    result = None
+
+    def wait(self, waketime=None):
+        return self.result
+
+
 class Reactor:
     def __init__(self):
         self.timers = []
+        self.async_completed = 0
 
     def monotonic(self):
         return 100.
+
+    def completion(self):
+        return Completion()
+
+    def async_complete(self, completion, result):
+        self.async_completed += 1
+        completion.result = result
 
     def register_timer(self, cb, waketime):
         self.timers.append((cb, waketime))
@@ -312,7 +369,7 @@ PINS = {'stepper_x': ('motor0_step', 'motor0_dir', 'motor0_enable'),
 STEPPER = {'microsteps': '16', 'endstop_pin': 'PA15',
            'rotation_distance': '40.318'}
 Z_STEPPER = {'rotation_distance': '8', 'gear_ratio': '2.4:1'}
-PRINTER = {'kinematics': 'corexy', 'max_velocity': '230',
+PRINTER = {'kinematics': 'corexy', 'max_velocity': '210',
            'max_z_velocity': '20'}
 
 
@@ -372,7 +429,7 @@ check("both edges asked for, at 100 ns", st.req_both and st.pulse == 1e-7)
 check("status before a query",
       obj.get_status() == {'channel': 0, 'mode': 'open_loop',
                            'run_current': 1.8, 'hold_current': 1.5,
-                           'max_current': 2.0, 'speed_cap': 238.9})
+                           'max_current': 2.0, 'speed_cap': 219.5})
 
 # Rounded, not cut: 0.0029 H * 1e6 is 2899.999... in floating point
 obj = make(extra_options={'phase_inductance': '0.0029',
@@ -449,7 +506,7 @@ check("no [stepper_x] section refused",
                      STOCK_XY, {'printer': PRINTER})))
 
 # ---- Current limits in the config ----
-check("X run current 2.0 A (limit) taken (at 200 mm/s: cap 224.1)",
+check("X run current 2.0 A (limit) taken (at 200 mm/s: cap 205.8)",
       make(extra_options={'run_current': '2.0'},
            printer_opts={'max_velocity': '200'})[0].run_current == 2.0)
 check("X run current 2.1 A refused",
@@ -518,10 +575,10 @@ check("HOLDCURRENT above run refused",
       raises(CommandError, cmd, GCmd(HOLDCURRENT='1.5')) and not mcu.sent)
 check("HOLDCURRENT 0 refused",
       raises(CommandError, cmd, GCmd(HOLDCURRENT='0')) and not mcu.sent)
-printer.toolhead.max_velocity = 230.
+printer.toolhead.max_velocity = 210.
 err = raises(CommandError, cmd, GCmd(CURRENT='2.0'))
-check("CURRENT 2.0 refused at 230 mm/s (cap 224.1): %s" % err,
-      err and "224.1" in err and not mcu.sent)
+check("CURRENT 2.0 refused at 210 mm/s (cap 205.8): %s" % err,
+      err and "205.8" in err and not mcu.sent)
 printer.toolhead.max_velocity = 200.
 cmd(GCmd(CURRENT='2.0'))
 check("CURRENT 2.0 taken after SET_VELOCITY_LIMIT 200",
@@ -575,24 +632,24 @@ check("no polling in batch mode", not printer.reactor.timers)
 
 # ---- Speed cap (stepglue.md section 4; klipper.md, the same table) ----
 cap = make()[0].speed_cap
-check("cap at 1.8 A: 238.9 mm/s", round(cap(1.8), 1) == 238.9)
-check("cap at 1.2 A: 296.9 mm/s", round(cap(1.2), 1) == 296.9)
-check("cap at 2.0 A: 224.1 mm/s", round(cap(2.0), 1) == 224.1)
+check("cap at 1.8 A: 219.5 mm/s (22.08 V)", round(cap(1.8), 1) == 219.5)
+check("cap at 1.2 A: 273.0 mm/s", round(cap(1.2), 1) == 273.0)
+check("cap at 2.0 A: 205.8 mm/s", round(cap(2.0), 1) == 205.8)
 err = raises(ConfigError, make, printer_opts={'max_velocity': '300'})
 check("max_velocity 300 at 1.8 A refused (%s)" % err,
-      err and "238.9" in err)
-check("max_velocity 300 at 1.2 A refused (cap 296.9)",
+      err and "219.5" in err and "22.08 V" in err)
+check("max_velocity 280 at 1.2 A refused (cap 273.0)",
       raises(ConfigError, make, extra_options={'run_current': '1.2',
                                                'hold_current': '1.0'},
-             printer_opts={'max_velocity': '300'}))
-check("cartesian: no sqrt(2), 300 at 1.8 A taken (cap 337.9)",
+             printer_opts={'max_velocity': '280'}))
+check("cartesian: no sqrt(2), 300 at 1.8 A taken (cap 310.4)",
       round(make(printer_opts={'max_velocity': '300',
                                'kinematics': 'cartesian'})[0]
-            .speed_cap(1.8), 1) == 337.9)
+            .speed_cap(1.8), 1) == 310.4)
 z = make('stepper_z', extra_options={'run_current': '1.3',
                                      'hold_current': '1.1'})[0]
-check("Z at 1.3 A: max_z_velocity cap 33.4 mm/s",
-      round(z.speed_cap(1.3), 1) == 33.4)
+check("Z at 1.3 A: max_z_velocity cap 30.7 mm/s",
+      round(z.speed_cap(1.3), 1) == 30.7)
 err = raises(ConfigError, make, 'stepper_z', extra_options={
     'run_current': '1.3', 'hold_current': '1.1'},
     printer_opts={'max_z_velocity': '40'})
@@ -602,6 +659,103 @@ check("no max_velocity: nothing to check",
       make(printer_opts={'max_velocity': None})[0].run_current == 1.8)
 check("unusable gear_ratio refused",
       raises(ConfigError, make, stepper_opts={'gear_ratio': 'x'}))
+
+# ---- MOTOR_PROBE (stepglue.md section 11) ----
+def wired(mean_a, mean_b):
+    """A board whose inputs 0, 1 drive sense A and 2, 3 sense B, with
+    MEAN_A / MEAN_B counts per period on the driven winding's pin"""
+    def board(channel, pin, window, settle, periods):
+        used = periods
+        a, b = (mean_a, 3) if pin < 2 else (-4, mean_b)
+        return {'status': 0, 'used': used, 'sum_a': int(a * used),
+                'sum_b': int(b * used)}
+    return board
+
+
+def probe_cmd(board, **params):
+    obj, printer, mcu, st = make(mcu=ProbeMCU(board))
+    connect(printer, mcu, st)
+    gcmd = GCmd(**params)
+    cmd = printer.gcode.mux[("MOTOR_PROBE", "STEPPER", "stepper_x")]
+    try:
+        cmd(gcmd)
+        err = None
+    except CommandError as e:
+        err = str(e)
+    return err, gcmd, mcu, printer
+
+
+err, gcmd, mcu, printer = probe_cmd(wired(2800, 2790))
+check("MOTOR_PROBE: four inputs, 1.5 V = 938 of 15000 ticks, settle 5 L/R"
+      " (153 periods), 0.1 s (2000 periods), on channel 0",
+      err is None and mcu.probes == [[0, p, 938, 153, 2000]
+                                     for p in range(4)])
+check("MOTOR_PROBE: waits for the moves first", printer.toolhead.waits == 1)
+check("MOTOR_PROBE: result through the reactor, as the firmware assumes",
+      printer.reactor.async_completed == 4 and gcmd.said
+      and "as the firmware assumes" in gcmd.said[0]
+      and "sense A: inputs 0, 1" in gcmd.said[0]
+      and "zeros 8190 / 8201" in gcmd.said[0])
+
+
+def swapped(channel, pin, window, settle, periods):
+    a, b = (3, 2800) if pin in (0, 2) else (2800, 3)
+    return {'status': 0, 'used': periods, 'sum_a': a * periods,
+            'sum_b': b * periods}
+
+
+err, gcmd, mcu, printer = probe_cmd(swapped)
+check("MOTOR_PROBE: other pairs reported, NOT as assumed",
+      err is None and "NOT as the firmware assumes" in gcmd.said[0]
+      and "sense B: inputs 0, 2" in gcmd.said[0])
+err, gcmd, mcu, printer = probe_cmd(wired(-2800, -2790))
+check("MOTOR_PROBE: negative readings: the amplifier inverts, NOT as"
+      " assumed", "inverts" in gcmd.said[0]
+      and "NOT as the firmware assumes" in gcmd.said[0])
+err, gcmd, mcu, printer = probe_cmd(wired(2800, 2790), PIN='2', TIME='0.5')
+check("MOTOR_PROBE PIN=2 TIME=0.5: one input, 10000 periods",
+      mcu.probes == [[0, 2, 938, 153, 10000]])
+err, gcmd, mcu, printer = probe_cmd(
+    lambda *a: {'status': 2, 'used': 0, 'sum_a': 0, 'sum_b': 0})
+check("MOTOR_PROBE: an energized motor: error, M84 named (%s)" % err,
+      err and "M84" in err and len(mcu.probes) == 1)
+err, gcmd, mcu, printer = probe_cmd(wired(2800, 2790), VOLTAGE='3.0')
+check("MOTOR_PROBE VOLTAGE=3.0 on X: 1.76 A, above hold 1.5 A: refused,"
+      " nothing sent", err and "above the hold current" in err
+      and not mcu.probes)
+err, gcmd, mcu, printer = probe_cmd(wired(2800, 2790), PIN='4')
+check("MOTOR_PROBE PIN=4 refused", err and "PIN" in err and not mcu.probes)
+err, gcmd, mcu, printer = probe_cmd(lambda *a: None)
+check("MOTOR_PROBE: no answer: error", err and "no result" in err)
+obj, printer, mcu, st = make()
+connect(printer, mcu, st)
+gcmd = GCmd()
+check("MOTOR_PROBE on a firmware without it: error",
+      "motor_probe" in str(raises(
+          CommandError, printer.gcode.mux[("MOTOR_PROBE", "STEPPER",
+                                           "stepper_x")], gcmd)))
+
+# Two motors on one MCU: one handler, each result to its own section
+pmcu = ProbeMCU(wired(2800, 2790))
+x, xprinter, _, xst = make(mcu=pmcu)
+connect(xprinter, pmcu, xst)
+pmcu.callbacks = []
+y, yprinter, _, yst = make('stepper_y', mcu=pmcu)
+connect(yprinter, pmcu, yst)
+gcmd = GCmd(PIN='0')
+yprinter.gcode.mux[("MOTOR_PROBE", "STEPPER", "stepper_y")](gcmd)
+check("two motors, one MCU: one handler; Y's result to Y",
+      len(pmcu.responses) == 1 and pmcu.probes[-1][0] == 1
+      and yprinter.reactor.async_completed == 1
+      and xprinter.reactor.async_completed == 0)
+pmcu2 = ProbeMCU(wired(2800, 2790))
+x2, p2, _, st2 = make(mcu=pmcu2)
+connect(p2, pmcu2, st2)
+check("a new MCU object (RESTART): its own handler",
+      len(pmcu2.responses) == 1)
+check("probe findings: a reading under 3x the other pin's is unclear",
+      "neither clearly" in creator5_motor.probe_findings(
+          {0: (100, 60)}, 1.5, 1.7)[0][0])
 
 BATCH_MOTOR = """
 [creator5_motor %s]
@@ -617,7 +771,7 @@ serial: /dev/null
 enable_force_move: True
 [printer]
 kinematics: corexy
-max_velocity: 230
+max_velocity: 210
 max_accel: 5000
 max_z_velocity: 20
 max_z_accel: 100

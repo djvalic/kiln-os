@@ -39,6 +39,9 @@ struct stepglue_board {
     // current)
     uint16_t max_run_ma[STEPGLUE_MAX_CHANNELS];
     uint16_t trip_ma[STEPGLUE_MAX_CHANNELS];
+    // The highest winding voltage the board's drive scheme makes, if
+    // below vbus_mv (0: vbus_mv). Duties stay scaled to vbus_mv.
+    uint16_t vlimit_mv;
 };
 extern const struct stepglue_board stepglue_board;
 
@@ -48,7 +51,10 @@ uint32_t stepglue_hw_clock(void);
 // Set channel ch's four PWM outputs up, left in the safe state. Returns 0,
 // or -1 for a channel the board doesn't have.
 int stepglue_hw_pwm_setup(uint8_t ch);
-// Duty cycles 0..1 in the order 1A, 1B, 2A, 2B (phase A = 1A - 1B). Taken
+// Duty cycles 0..1 in the order 1A, 1B, 2A, 2B, as SimpleFOC's
+// StepperDriver4PWM gives them: phase A's voltage is (1B - 1A) x Vbus,
+// one of the two always 0. The board decides how its bridges make that
+// voltage (the Creator 5's: stepglue.md section 11). Taken
 // at the next PWM period (preloaded); ignored while the channel is off.
 void stepglue_hw_pwm_write(uint8_t ch, const float duty[4]);
 // Hand the outputs to the timer, duties at 0.5 (no voltage across the
@@ -67,6 +73,7 @@ int stepglue_hw_sense(uint8_t ch, float *ia, float *ib);
 // end-of-conversion interrupt, after every channel's currents are sampled.
 // sample_clock: stepglue_hw_clock() at the sampling instant.
 void stepglue_control(uint32_t sample_clock);
+
 
 #ifdef __cplusplus
 }

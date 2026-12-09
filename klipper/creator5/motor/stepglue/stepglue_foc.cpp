@@ -50,7 +50,7 @@ struct Axis {
     GenericSensor sensor;
     uint8_t mode;
     uint8_t init_phase; // 0 initStep(), 1 initFOCStep(), 2 done
-    float vbus, current_bw;
+    float vbus, current_bw; // vbus: the usable winding voltage (vlimit)
 
     Axis(uint8_t ch, const stepglue_foc_params &p)
         : driver(ch * PINS_PER_CHANNEL, ch * PINS_PER_CHANNEL + 1, ch * PINS_PER_CHANNEL + 2,
@@ -58,7 +58,7 @@ struct Axis {
           // KV as StepperMotor::estimateBEMF() needs it for a back-EMF of
           // ke * w (two phases: peak = KV-derived value * sqrt 2)
           motor(p.pole_pairs, p.r, 1.0f / (p.ke * _SQRT2 * _RPM_TO_RADS), p.l, p.l),
-          cs(current_cb[ch]), sensor(angle_cb[ch]), mode(p.mode), init_phase(0), vbus(p.vbus),
+          cs(current_cb[ch]), sensor(angle_cb[ch]), mode(p.mode), init_phase(0), vbus(p.vlimit),
           current_bw(p.current_bw)
     {
     }
@@ -82,7 +82,7 @@ extern "C" int stepglue_foc_create(uint8_t ch, const struct stepglue_foc_params 
     Axis &a = *(axes[ch] = new (axis_mem[ch]) Axis(ch, *p));
 
     a.driver.voltage_power_supply = p->vbus;
-    a.driver.voltage_limit = p->vbus;
+    a.driver.voltage_limit = p->vlimit;
     a.driver.pwm_frequency = (long)(1.0f / p->period + 0.5f);
     if (!a.driver.init()) {
         stepglue_foc_destroy(ch);
@@ -97,7 +97,7 @@ extern "C" int stepglue_foc_create(uint8_t ch, const struct stepglue_foc_params 
     StepperMotor &m = a.motor;
     m.linkDriver(&a.driver);
     m.linkCurrentSense(&a.cs);
-    m.voltage_limit = p->vbus;
+    m.voltage_limit = p->vlimit;
     m.current_limit = 0;
     m.torque_controller = TorqueControlType::foc_current;
     m.circular_voltage_limit = true; // Arduino-FOC 0003

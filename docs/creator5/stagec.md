@@ -177,7 +177,8 @@ A quieter velocity estimate (a mechanical model with the moving mass) is open (s
 | 750 mm/s, 30,000 | overcurrent | **ok, 19.8 / 107** | overcurrent | **ok, 16.6 / 62** |
 | 800 mm/s, 30,000 | overcurrent | overcurrent | overcurrent | overcurrent |
 
-- **Closed loop removes stage B's speed cap** (238.9 mm/s at 1.8 A,
+- **Closed loop removes stage B's speed cap** (238.9 mm/s at 1.8 A on 24 V, 219.5 on the
+  22.08 V the board's drive makes,
   [klipper.md](klipper.md#speed-cap-until-closed-loop)): the motors follow to 850 mm/s
   (21 rev/s) at 20,000 mm/s² and 750 mm/s at 30,000, at 1.2 A and at 1.8 A alike. The limit is
   the back-EMF against the bus (0.1729 V·s/rad × 2π × 22.5 rev/s = 24.4 V at 900 mm/s), not the

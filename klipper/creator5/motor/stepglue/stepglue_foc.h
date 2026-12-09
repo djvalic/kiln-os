@@ -17,7 +17,8 @@ struct stepglue_foc_params {
     uint8_t mode;          // STEPGLUE_MODE_OPEN_LOOP or STEPGLUE_MODE_ANGLE
     uint8_t pwm_delay;     // periods (stepglue_board.pwm_delay)
     float r, l, ke;        // ohm, henry, V s/rad
-    float vbus;            // V
+    float vbus;            // V, the supply the duties are scaled to
+    float vlimit;          // V, the highest winding voltage (at most vbus)
     float period;          // s, the control period
     float current_bw;      // Hz, current loop bandwidth
     float (*angle_read)(void); // STEPGLUE_MODE_ANGLE: rotor angle, rad
