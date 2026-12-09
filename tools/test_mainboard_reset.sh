@@ -82,7 +82,7 @@ pin() {	# ROOT PIN DIRECTION VALUE
 run() {	# ROOT args... (exit status in $rc, output in $T/out)
 	r=$1; shift
 	PATH=$r/bin:$PATH KILN_SYS=$r/sys KILN_RUN=$r/run/kiln AD5X_DATA=$r/data \
-		KILN_UPTIME=$r/uptime KILN_MB_GROUP=$(id -gn) KILN_GPIO_TRACE=$r/trace \
+		KILN_UPTIME=$r/uptime KILN_MB_GROUP=$(id -g) KILN_GPIO_TRACE=$r/trace \
 		AD5X_LIB=$LIB KILN_OS_RELEASE=$r/usr/lib/os-release \
 		$SH "$MR" "$@" > "$T/out" 2>&1
 	rc=$?
@@ -254,7 +254,7 @@ check "lock: logged" hasin "lock is held" "$r/run/kiln/mainboard/log"
 check "lock: no state" test ! -s "$r/run/kiln/mainboard/last"
 # The start script: lock held, no pulse, ends well
 PATH=$r/bin:$PATH KILN_SYS=$r/sys KILN_RUN=$r/run/kiln AD5X_DATA=$r/data KILN_UPTIME=$r/uptime \
-	KILN_MB_GROUP=$(id -gn) KILN_GPIO_TRACE=$r/trace AD5X_LIB=$LIB \
+	KILN_MB_GROUP=$(id -g) KILN_GPIO_TRACE=$r/trace AD5X_LIB=$LIB \
 	KILN_OS_RELEASE=$r/usr/lib/os-release $SH "$S59" start > "$T/out" 2>&1
 check "S59 lock: exit 0" test $? = 0
 check "S59 lock: says so" hasin "being flashed" "$T/out"
@@ -303,7 +303,7 @@ check "status: no pin write" test ! -s "$r/trace"
 r=$(newroot Creator5Pro 1 1)
 s59() {
 	PATH=$r/bin:$PATH KILN_SYS=$r/sys KILN_RUN=$r/run/kiln AD5X_DATA=$r/data KILN_UPTIME=$r/uptime \
-		KILN_MB_GROUP=$(id -gn) KILN_GPIO_TRACE=$r/trace AD5X_LIB=$LIB \
+		KILN_MB_GROUP=$(id -g) KILN_GPIO_TRACE=$r/trace AD5X_LIB=$LIB \
 		KILN_OS_RELEASE=$r/usr/lib/os-release $SH "$S59" "$@" > "$T/out" 2>&1
 }
 touch "$r/data/ad5x/mainboard-reset.disable"
