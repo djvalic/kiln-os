@@ -160,6 +160,14 @@ new file under `/data/ad5x` goes into
 [index](docs/README.md), and onto the `ALLOW` list in
 `tools/export_public.sh` if it should be public.
 
+Two pages compare Kiln OS with other projects and go stale quietly:
+[docs/zmod-and-kiln-os.md](docs/zmod-and-kiln-os.md) (zMod, the AD5X) and
+[docs/creator5/opencreator-and-kiln-os.md](docs/creator5/opencreator-and-kiln-os.md)
+(OpenCreator, the Creator 5). When a change alters a topic one of them
+lists, update that page in the same commit (for the OpenCreator page, its
+"As of" line too). When the other project has a new release, check its rows
+again; the OpenCreator page says which commit it was read at.
+
 ### Names
 
 - **Kiln OS** is the product name: use it in anything a person reads
