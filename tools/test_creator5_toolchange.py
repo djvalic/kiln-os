@@ -2,8 +2,10 @@
 """creator5_toolchange (klipper/creator5/extras/creator5_toolchange.py), the
 Creator 5 tool change, with a stand-in printer: the toolchanger and tool
 T<n> status fields read off the dock and grip switches, every refusal (and
-that nothing moves or runs when refused), the dry-run plans, a run on the
-stand-in (no motor anywhere), T0-T3 and the draft config in
+that nothing moves or runs when refused), the dock positions (this
+section's, or unit.cfg's imported from stock), the dry-run plans in stock's
+observed order, a run on the stand-in (no motor anywhere; the switches
+follow the carriage as they did on stock), T0-T3 and the draft config in
 toolchanger.cfg.
 
 usage: python3 tools/test_creator5_toolchange.py
@@ -233,12 +235,34 @@ class Printer:
         return self.objects[name].heater
 
 
-GEOMETRY = {'dock_x': "20, 95, 170, 245", 'dock_y': "250",
-            'approach_y': "200"}
+# The docks as measured on a Creator 5 Pro with stock driving (2026-12-09;
+# stock's extruder.json, rounded as ad5x-unit-cfg writes them)
+DOCK_X = [297.3943, 296.9713, 296.9082, 297.3249]
+DOCK_Y = [55.6661, 105.36, 155.4572, 205.1493]
+GEOMETRY = {'dock_x': ", ".join(map(str, DOCK_X)),
+            'dock_y': ", ".join(map(str, DOCK_Y))}
 
 
-def make(options=None, geometry=True, grip=True, connect=True):
+class Macro:
+    """[gcode_macro _KILN_UNIT]: its status is its variables"""
+    def __init__(self, variables):
+        self.variables = variables
+
+    def get_status(self, eventtime):
+        return dict(self.variables)
+
+
+def unit_docks(xs=DOCK_X, ys=DOCK_Y):
+    v = {'z_offset': 0.0, 't0_x': 0.0}
+    for n in range(4):
+        v['dock_x_t%d' % n], v['dock_y_t%d' % n] = xs[n], ys[n]
+    return Macro(v)
+
+
+def make(options=None, geometry=True, grip=True, connect=True, unit=None):
     p = Printer(grip=grip)
+    if unit is not None:
+        p.objects['gcode_macro _KILN_UNIT'] = unit
     opts = dict(GEOMETRY) if geometry else {}
     opts.update(options or {})
     mod = tc.load_config(Section(p, opts))
@@ -361,8 +385,23 @@ refused("target not in its dock", ON, lambda p: p.set_tool(1, False, False),
         "SELECT_TOOL", "T1 is not in its dock", T="1")
 p, mod = make(ON, geometry=False)
 err = run(p, "SELECT_TOOL", T="1")
-check("refused: dock positions not set",
+check("refused: dock positions not set (none here, no unit macro)",
       err and "dock positions not set" in err and nothing_moved(p))
+p, mod = make(ON, geometry=False, unit=Macro({'z_offset': 0.0}))
+err = run(p, "SELECT_TOOL", T="1")
+check("refused: dock positions not set (unit.cfg without imported docks)",
+      err and "dock positions not set" in err and "_KILN_UNIT" in err
+      and nothing_moved(p))
+v = unit_docks().variables
+del v['dock_y_t3']
+p, mod = make(ON, geometry=False, unit=Macro(v))
+err = run(p, "SELECT_TOOL", T="1")
+check("refused: dock positions not set (unit.cfg with three of four)",
+      err and "dock positions not set" in err and nothing_moved(p))
+p, mod = make({'enable': True, 'approach_x': 290})
+err = run(p, "SELECT_TOOL", T="1")
+check("refused: approach_x not clear of the docks",
+      err and "approach_x 290.0" in err and nothing_moved(p))
 p, mod = make(ON, grip=False)
 err = run(p, "SELECT_TOOL", T="1")
 check("refused: no grip motor (toolchanger.cfg)",
@@ -396,26 +435,45 @@ GRIP = ["SET_PIN PIN=grip_motor_vref VALUE=0.25",
         "MANUAL_STEPPER STEPPER=gear_stepper ENABLE=1 SET_POSITION=0"
         " MOVE=0.070 SPEED=0.250 ACCEL=1.500"]
 SAVE = "SAVE_GCODE_STATE NAME=creator5_toolchange"
+IN_DOCK = tc.IN_DOCK
 BACK = ["PHASE done", "MOVE Y=100.000 SPEED=100.0",
         "MOVE X=150.000 SPEED=100.0",
         "RESTORE_GCODE_STATE NAME=creator5_toolchange MOVE=1"
         " MOVE_SPEED=10.000"]
 
 
-def pick(n, x):
+# Stock's order, observed (docs/creator5/stock-klipper.md "Tool docks"):
+# from X 250 at the dock's Y in along X to the dock, grip (dock and grip
+# switch both closed), out along X to X 250 (the dock switch opens); put
+# back: in (the dock switch closes), release, out (the grip switch opens)
+
+
+def front(n):
+    return ["MOVE X=250.000 SPEED=100.0",
+            "MOVE X=250.000 Y=%.3f SPEED=100.0" % DOCK_Y[n]]
+
+
+def inside(n):
+    return "MOVE X=%.3f Y=%.3f SPEED=20.0" % (DOCK_X[n], DOCK_Y[n])
+
+
+def out(n):
+    return "MOVE X=250.000 Y=%.3f SPEED=20.0" % DOCK_Y[n]
+
+
+def pick(n):
     ext = ['extruder', 'extruder1', 'extruder2', 'extruder3'][n]
-    return (["PHASE picking", "MOVE X=%.3f Y=200.000 SPEED=100.0" % x]
-            + RELEASE + ["MOVE X=%.3f Y=250.000 SPEED=20.0" % x] + GRIP
-            + ["CHECK T%d carriage" % n,
-               "MOVE X=%.3f Y=200.000 SPEED=20.0" % x,
+    return (["PHASE picking"] + front(n) + RELEASE + [inside(n)] + GRIP
+            + ["CHECK T%d %s" % (n, IN_DOCK), out(n),
+               "CHECK T%d carriage" % n,
                "ACTIVATE_EXTRUDER EXTRUDER=%s" % ext,
                "SYNC_EXTRUDER_MOTION EXTRUDER=extruder MOTION_QUEUE=%s" % ext])
 
 
-def drop(n, x):
-    return (["PHASE dropping", "MOVE X=%.3f Y=200.000 SPEED=100.0" % x,
-             "MOVE X=%.3f Y=250.000 SPEED=20.0" % x] + RELEASE
-            + ["CHECK T%d docked" % n, "MOVE X=%.3f Y=200.000 SPEED=20.0" % x])
+def drop(n):
+    return (["PHASE dropping"] + front(n) + [inside(n)]
+            + ["CHECK T%d %s" % (n, IN_DOCK)] + RELEASE
+            + [out(n), "CHECK T%d docked" % n])
 
 
 p, mod = make(ON)
@@ -423,7 +481,7 @@ err = run(p, "SELECT_TOOL", T="1")
 check("dry run is the default", mod.dry_run and err is None)
 check("dry run: nothing moved, nothing ran", nothing_moved(p))
 check("dry run: pick T1 from an empty carriage",
-      mod.last_plan == [SAVE] + pick(1, 95.) + BACK)
+      mod.last_plan == [SAVE] + pick(1) + BACK)
 check("dry run: plan on the console and in status",
       "dry run, nothing moved" in p.gcode.said[-1]
       and mod.get_status(0.)['last_plan'] == mod.last_plan)
@@ -434,20 +492,47 @@ p, mod = make(ON)
 p.set_tool(2, False, True)
 run(p, "SELECT_TOOL", T="T0")
 check("dry run: T2 -> T0 drops T2, then picks T0 (T=T0 form)",
-      mod.last_plan == [SAVE] + drop(2, 170.) + pick(0, 20.) + BACK
+      mod.last_plan == [SAVE] + drop(2) + pick(0) + BACK
       and nothing_moved(p))
 
 p, mod = make(ON)
 p.set_tool(3, False, True)
 run(p, "SELECT_TOOL", TOOL='"tool T1"')
 check("dry run: klipper-toolchanger's TOOL=\"tool T1\" form",
-      mod.last_plan == [SAVE] + drop(3, 245.) + pick(1, 95.) + BACK)
+      mod.last_plan == [SAVE] + drop(3) + pick(1) + BACK)
 
 p, mod = make(ON)
 p.set_tool(3, False, True)
 run(p, "UNSELECT_TOOL")
 check("dry run: UNSELECT_TOOL docks T3",
-      mod.last_plan == [SAVE] + drop(3, 245.) + BACK and nothing_moved(p))
+      mod.last_plan == [SAVE] + drop(3) + BACK and nothing_moved(p))
+
+# The imported docks: unit.cfg's [gcode_macro _KILN_UNIT] variables lift
+# the refusal; the defaults stay off and a dry run
+p, mod = make({}, geometry=False, unit=unit_docks())
+check("unit.cfg's docks: enable still False, dry_run still True",
+      not mod.enable and mod.dry_run
+      and "enable: False" in (run(p, "SELECT_TOOL", T="1") or "")
+      and nothing_moved(p))
+p, mod = make(ON, geometry=False, unit=unit_docks())
+run(p, "TOOLCHANGE_INFO")
+check("unit.cfg's docks: TOOLCHANGE_INFO says a change is allowed",
+      "a change now: allowed" in p.gcode.said[-1])
+p.set_tool(2, False, True)
+err = run(p, "SELECT_TOOL", T="1")
+check("unit.cfg's docks: dry run T2 -> T1 in stock's order, nothing moved",
+      err is None and mod.last_plan == [SAVE] + drop(2) + pick(1) + BACK
+      and nothing_moved(p))
+p, mod = make(ON, unit=unit_docks([280.] * 4, [10., 20., 30., 40.]))
+run(p, "SELECT_TOOL", T="1")
+check("dock_x/dock_y here win over unit.cfg's",
+      mod.last_plan == [SAVE] + pick(1) + BACK)
+p, mod = make({'enable': True, 'approach_x': 240}, geometry=False,
+              unit=unit_docks())
+run(p, "SELECT_TOOL", T="0")
+check("approach_x moves the lane in front of the docks",
+      "MOVE X=240.000 Y=%.3f SPEED=20.0" % DOCK_Y[0] in mod.last_plan
+      and "MOVE X=250.000 SPEED=100.0" not in mod.last_plan)
 
 p, mod = make({'enable': True, 'z_hop': 5})
 run(p, "SELECT_TOOL", T="2")
@@ -474,25 +559,57 @@ check("UNSELECT_TOOL with nothing mounted: nothing to do",
 # --- dry_run: False on the stand-in (records only; no motor anywhere) ------
 
 
-def grip_hook(p, tool_of_move):
-    """Turn the stand-in's switches as the grip motor's moves would."""
-    def hook(line):
-        if not line.startswith("MANUAL_STEPPER"):
-            return
-        n = tool_of_move()
-        if n is None:
-            return
-        if "MOVE=-" in line:
-            p.set_tool(n, True, False)
-        else:
-            p.set_tool(n, False, True)
-    return hook
+class Docks:
+    """The stand-in's switches following the carriage and the grip motor,
+    as they did on stock: a tool's dock switch is closed while the tool is
+    in its dock (left there, or on the carriage at the dock); its grip
+    switch while the tool is on the carriage, or gripped at its dock. The
+    tool goes along with the carriage out of its dock only when gripped."""
+    def __init__(self, p, carrying):
+        self.p, self.carrying, self.held = p, carrying, carrying
+        self.at = None
+        th = p.toolhead
+        move = th.manual_move
+
+        def manual_move(coord, speed):
+            move(coord, speed)
+            self.moved()
+        th.manual_move = manual_move
+        p.gcode.hook = self.gcode
+        self.update()
+
+    def dock_at(self):
+        x, y = self.p.toolhead.pos[:2]
+        for n in range(4):
+            if abs(y - DOCK_Y[n]) < 0.01 and x >= DOCK_X[n] - 0.5:
+                return n
+        return None
+
+    def moved(self):
+        was, self.at = self.at, self.dock_at()
+        if was is not None and self.at != was:
+            if self.held == was:
+                self.carrying = was
+            elif self.carrying == was:
+                self.carrying = None
+        self.update()
+
+    def gcode(self, line):
+        if line.startswith("MANUAL_STEPPER"):
+            self.held = None if "MOVE=-" in line else self.at
+            self.update()
+
+    def update(self):
+        for n in range(4):
+            here = self.at == n
+            dock = self.carrying != n or here
+            grip = self.carrying == n or (here and self.held == n)
+            self.p.set_tool(n, dock, grip)
 
 
 p, mod = make({'enable': True, 'dry_run': False})
 p.set_tool(2, False, True)
-p.gcode.hook = grip_hook(p, lambda: {'dropping': 2, 'picking': 1}.get(
-    mod.phase))
+Docks(p, 2)
 err = run(p, "SELECT_TOOL", T="1")
 moved = [m for m in p.toolhead.moves]
 check("run: T2 -> T1 completes on the stand-in", err is None)
@@ -508,8 +625,10 @@ check("run: T1 on the carriage, status ready",
 p, mod = make({'enable': True, 'dry_run': False})
 p.set_tool(2, False, True)
 err = run(p, "SELECT_TOOL", T="1")     # the switches never change
-check("run: a failed check stops the change",
-      err and "T2 is carriage, expected docked" in err)
+check("run: a failed check stops the change (no dock switch at the dock:"
+      " no release)",
+      err and "T2 is carriage, expected %s" % (IN_DOCK,) in err
+      and not any(r.startswith("MANUAL_STEPPER") for r in p.gcode.ran))
 check("run: status error, last_error set",
       status(p, 'toolchanger')['status'] == 'error'
       and "failed" in mod.last_error)
@@ -518,12 +637,22 @@ check("run: after a failure, no further move, G-code state restored"
       p.gcode.ran[-1] == "RESTORE_GCODE_STATE NAME=creator5_toolchange"
       " MOVE=0"
       and not any("ACTIVATE_EXTRUDER" in r for r in p.gcode.ran)
-      and p.toolhead.moves[-1][0] == (170., 250., None))
+      and p.toolhead.moves[-1][0] == (DOCK_X[2], DOCK_Y[2], None))
+
+p, mod = make({'enable': True, 'dry_run': False})
+d = Docks(p, None)
+p.gcode.hook = None       # the grip motor does nothing
+err = run(p, "SELECT_TOOL", T="0")
+check("run: a grip that doesn't close stops the change at the dock",
+      err and "T0 is docked, expected %s" % (IN_DOCK,) in err
+      and p.toolhead.moves[-1][0] == (DOCK_X[0], DOCK_Y[0], None))
 
 # --- Config ----------------------------------------------------------------
 for name, opts in (("homed_axes: xa", {'homed_axes': 'xa'}),
                    ("dock_x with 3 values", {'dock_x': "1, 2, 3"}),
                    ("dock_x not numbers", {'dock_x': "a, b, c, d"}),
+                   ("dock_y with 1 value", {'dock_y': "250"}),
+                   ("approach_x out of range", {'approach_x': 400}),
                    ("extruders with 3 names", {'extruders': "e, e1, e2"})):
     try:
         make(opts)
@@ -555,8 +684,8 @@ cfg.read(os.path.join(ROOT, "klipper", "creator5", "toolchanger.cfg"))
 sec = cfg['creator5_toolchange']
 check("toolchanger.cfg: enable False, dry_run True",
       sec.get('enable') == 'False' and sec.get('dry_run') == 'True')
-check("toolchanger.cfg: no dock positions set (unknown)",
-      not any(k in sec for k in ('dock_x', 'dock_y', 'approach_y')))
+check("toolchanger.cfg: no dock positions set (unit.cfg's apply)",
+      not any(k in sec for k in ('dock_x', 'dock_y', 'approach_x')))
 for n in range(4):
     body = cfg['gcode_macro T%d' % n].get('gcode', '').strip()
     check("toolchanger.cfg: T%d runs SELECT_TOOL T=%d" % (n, n),
