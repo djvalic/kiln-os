@@ -60,7 +60,11 @@ status"):
 
 ```
 tools/build_mcu.sh --printer creator5        # mainline only
-# -> firmware/builds/creator5/<version>/{heaterboard,eboard,levelboard}.hex, *.dict, SHA256SUMS
+# -> firmware/builds/creator5/<version>/{heaterboard,eboard,levelboard}.hex, mainboard.bin,
+#    mainboard.elf, *.dict, SHA256SUMS
+tools/build_mcu.sh --printer creator5 --stage-b
+# -> the same, plus mainboard-stageb.bin, .elf, .dict: the main board with motor control
+#    (not bench-tested; mainboard-firmware.md "Stage B status")
 ```
 
 It applies `klipper/mcu-patches/shared/` and `creator5/` in number order, like
@@ -124,6 +128,13 @@ no code of these boards. With the real version only the compressed data dictiona
 heater and toolhead images are 4 bytes longer, so the code after it moves); the dictionaries
 differ in `version` only. The table below is the 808 build's.
 
+**Since the main board's motor control patch** (`creator5/` 0012) the Creator 5 build is
+`v0.13.0-811-gd32fb8aba`: sha256 `a9124fbd…` (`heaterboard.hex`), `ba564779…` (`eboard.hex`),
+`ea4fccfb…` (`levelboard.hex`), the same on a second build. Patch 0012 changes only GD32H7 code,
+and only with `GD32H7_CREATOR5_MOTORS` (`--stage-b`): built from the 0011 and the 0012 tree with
+the same version string, all three images and the stage A main board are byte-identical, the
+dictionaries too; with the real version the dictionaries differ in `version` only.
+
 | Image | Range | Size | Gaps | SP | Reset vector | 1 KiB frames |
 |---|---|---|---|---|---|---|
 | ours `heaterboard.hex` | 0x08010000-0x0801A574 | 42356 | 0 | 0x20020000 | 0x08016EA9 | 42 |
@@ -167,7 +178,7 @@ is used by the draft.
 
 ## 4. What changes for the user
 
-- The boards' firmware version is Kiln's (`identify` reports `v0.13.0-810-g…`).
+- The boards' firmware version is Kiln's (`identify` reports `v0.13.0-811-g…`).
 - After power-on the boards wait in Flashforge's boot stage, as with stock: something must
   send `A` (stock's app does; Kiln needs its Creator 5 waker, [klipper.md](klipper.md)).
   `FIRMWARE_RESTART` brings them back without it (patch 0001).
@@ -284,12 +295,21 @@ Both boards carry the same boot stage, so recovery doesn't decide the order.
    `buildroot/board/creator5/stock-files.txt` (control 1.2.9's hashes,
    [../stock-files.md](../stock-files.md)).
 3. Power the printer off and on (the unit's remote plug) so the board sits in its boot stage.
-4. Listen for `Ready` on the board's port (at least 24 s). No banner: stop.
-5. Dry run (`C` → 0x06), power-cycle, listen again.
-6. Write our `heaterboard.hex` (or `eboard.hex`), check every frame's 0x06 and the 0x06 after
-   EOT, send `A`.
-7. `identify` at 230400 (460800): version `v0.13.0-810-gb9ab7bb9e`, 144 MHz (level board:
-   128 MHz, `MCU` `n32g430`).
+4. Listen for `Ready` on the board's port (at least 24 s): `kiln-boards-flash detect heater`
+   (all three boards: `kiln-boards-flash detect`). No banner: stop.
+5. Sync test (`C` → 0x06): `kiln-boards-flash sync-test heater`; power-cycle, listen again.
+6. Write our `heaterboard.hex` (or `eboard.hex`): `kiln-boards-flash kiln --bundle DIR heater`.
+   It checks every frame's 0x06 and the 0x06 after EOT, sends `A` and takes the board's ack.
+7. `identify` at 230400 (460800): version `v0.13.0-811-gd32fb8aba`, 144 MHz (level board:
+   128 MHz, `MCU` `n32g430`). `kiln-boards-flash` does this with `kiln-boards-wake` after each
+   write and compares the version with the bundle's.
+
+On a system without the Creator 5 image's files (the bring-up's root), `tools/flash_iap.py`
+runs alone (Python 3 only): `flash_iap.py --printer creator5 --board heater --detect`, then
+`--sync-test`, then `--write heaterboard.hex`, with `--lock` pointing at a writable path if
+`/run/kiln` doesn't exist. `kiln-boards-flash` needs the image (`lib/printer.sh`,
+`kiln-boards-wake`).
+
 8. Klipper by hand with the small boards only (no heater on the main board), the test order in
    [klipper.md](klipper.md): sensors first, then an out-of-range reading to see a shutdown
    reported, then `FIRMWARE_RESTART` (board back without a power cycle), then one hotend.

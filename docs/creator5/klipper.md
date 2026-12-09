@@ -285,7 +285,9 @@ current). Tests: `tools/test_creator5_mclib.py`.
 
 With the stock firmware's own field-oriented control (what this module configures today) the cap
 is conservative. It rises when stage C (closed loop, [mainboard-firmware.md](mainboard-firmware.md))
-lands; stage B's host module (`creator5_motor.py`) takes the check over.
+lands. On Kiln's own firmware the check is `creator5_motor`'s (the same formula and margin, at
+config time and for `MOTOR_SET_CURRENT`; [stepglue.md](stepglue.md) section 11), where open loop
+is the motor's real limit; `creator5_mclib` keeps its copy for the stock firmware.
 
 The module is temporary: it configures Flashforge's closed motor control. When Kiln's own
 GD32 firmware replaces it ([README.md](README.md) step 4), its setup commands will be our
