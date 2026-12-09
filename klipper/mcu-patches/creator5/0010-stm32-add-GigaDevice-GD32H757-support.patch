@@ -1,4 +1,4 @@
-From 4e424916dc98034779d18af4efc8e34634dee697 Mon Sep 17 00:00:00 2001
+From fac06aae2758dd737d31b7798ef85807a1116366 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Tue, 8 Dec 2026 18:00:00 +0000
 Subject: [PATCH] stm32: add GigaDevice GD32H757 support
@@ -28,8 +28,11 @@ and clock line code builds unchanged.
 - Serial on USART0 (PA10/PA9, AF7), named USART1 here: it has the
   STM32H7 USART1's address and interrupt number.
 - ADC on ADC2 (12 bit, software triggered, synchronous HCLK/16 clock)
-  for PC0-PC3, PF3-PF10 and the internal temperature sensor.
-- Ports A-G only: the LQFP144 part has PH0/PH1 (the crystal) only.
+  for PC0-PC3 and the internal temperature sensor.
+- Ports A-E only: the board's chip is the LQFP100 GD32H757VMT6 (its
+  marking), without ports F, G, J or K, and with PH0/PH1 (the crystal)
+  only. The MCU name stays gd32h757zg, the name Flashforge's firmware
+  reports.
 - A bootloader request is a plain reset; BOOT0 decides what starts.
 - Hard float (fpv5-d16): ResetHandler enables the FPU first in
   hard-float builds, libm is linked, and the linker refuses static
@@ -41,8 +44,8 @@ and clock line code builds unchanged.
  src/stm32/Kconfig            |  28 +++-
  src/stm32/Makefile           |   9 +-
  src/stm32/gd32h7.c           | 191 +++++++++++++++++++++++
- src/stm32/gd32h7.h           | 292 +++++++++++++++++++++++++++++++++++
- src/stm32/gd32h7_adc.c       | 145 +++++++++++++++++
+ src/stm32/gd32h7.h           | 291 +++++++++++++++++++++++++++++++++++
+ src/stm32/gd32h7_adc.c       | 146 ++++++++++++++++++
  src/stm32/internal.h         |   2 +
  src/stm32/stm32f0_serial.c   |   3 +-
  9 files changed, 680 insertions(+), 10 deletions(-)
@@ -470,10 +473,10 @@ index 000000000..1a0bf1a37
 +}
 diff --git a/src/stm32/gd32h7.h b/src/stm32/gd32h7.h
 new file mode 100644
-index 000000000..2da10b320
+index 000000000..e3957dc77
 --- /dev/null
 +++ b/src/stm32/gd32h7.h
-@@ -0,0 +1,292 @@
+@@ -0,0 +1,291 @@
 +#ifndef __STM32_GD32H7_H
 +#define __STM32_GD32H7_H
 +// Register definitions for the GigaDevice GD32H7 (GD32H757)
@@ -682,16 +685,15 @@ index 000000000..2da10b320
 +    volatile uint32_t AFR[2];     // 0x20 AFSEL0/1
 +    volatile uint32_t BRR;        // 0x28 BC
 +} GPIO_TypeDef;
-+// Ports H, J and K are not offered: the LQFP144 GD32H757ZG brings out
-+// PH0/PH1 (the crystal) only, and the stock firmware's step and stall
-+// pins are virtual pins on port J.
++// Ports A-E only. The Creator 5's chip is the LQFP100 GD32H757VMT6
++// (its marking): ports F, G, J and K aren't brought out, and port H only
++// as PH0/PH1 (the crystal). The stock firmware's step and stall pins are
++// virtual pins on port J.
 +#define GPIOA ((GPIO_TypeDef *)GPIOA_BASE)
 +#define GPIOB ((GPIO_TypeDef *)GPIOB_BASE)
 +#define GPIOC ((GPIO_TypeDef *)GPIOC_BASE)
 +#define GPIOD ((GPIO_TypeDef *)GPIOD_BASE)
 +#define GPIOE ((GPIO_TypeDef *)GPIOE_BASE)
-+#define GPIOF ((GPIO_TypeDef *)GPIOF_BASE)
-+#define GPIOG ((GPIO_TypeDef *)GPIOG_BASE)
 +
 +// USART: CTL0, CTL1, CTL2, BAUD, GP, RT, CMD, STAT, INTC, RDATA, TDATA
 +// (gd32h7xx_usart.h), the STM32H7's CR1...TDR. GigaDevice's USART0
@@ -768,10 +770,10 @@ index 000000000..2da10b320
 +#endif // gd32h7.h
 diff --git a/src/stm32/gd32h7_adc.c b/src/stm32/gd32h7_adc.c
 new file mode 100644
-index 000000000..fb6451a77
+index 000000000..e525c214e
 --- /dev/null
 +++ b/src/stm32/gd32h7_adc.c
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,146 @@
 +// ADC functions on the GigaDevice GD32H7 (ADC2)
 +//
 +// Copyright (C) 2026  Kiln OS contributors
@@ -803,12 +805,13 @@ index 000000000..fb6451a77
 +// and 1 are the PC2_C/PC3_C pads (mainline's stm32h7_adc.c). PC2 and
 +// PC3 are read on channels 0 and 1 with the PC2/PC3 analog switches as
 +// the chip resets them (open, SYSCFG_PMCFG 0x0f000000 read under
-+// stock), as Flashforge's firmware reads them. Channel 12 (PA0 in
-+// Flashforge's table) is left out: PA0 is a motor PWM pin here.
++// stock), as Flashforge's firmware reads them. Channels 2-9 (PF3-PF10)
++// are left out: the LQFP100 part has no port F. Channel 12 (PA0 in
++// Flashforge's table) is left out too: PA0 is a motor PWM pin here.
 +static const uint8_t adc_pins[] = {
-+    GPIO('C', 2), GPIO('C', 3), GPIO('F', 9), GPIO('F', 7),
-+    GPIO('F', 5), GPIO('F', 3), GPIO('F', 10), GPIO('F', 8),
-+    GPIO('F', 6), GPIO('F', 4), GPIO('C', 0), GPIO('C', 1),
++    GPIO('C', 2), GPIO('C', 3), ADC_INVALID_PIN, ADC_INVALID_PIN,
++    ADC_INVALID_PIN, ADC_INVALID_PIN, ADC_INVALID_PIN, ADC_INVALID_PIN,
++    ADC_INVALID_PIN, ADC_INVALID_PIN, GPIO('C', 0), GPIO('C', 1),
 +    ADC_INVALID_PIN, ADC_INVALID_PIN, ADC_INVALID_PIN, ADC_INVALID_PIN,
 +    ADC_INVALID_PIN, ADC_INVALID_PIN, ADC_TEMPERATURE_PIN,
 +};

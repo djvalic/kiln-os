@@ -75,7 +75,7 @@ Confidence levels used below:
 
 | Fact | Value | Source | Confidence |
 |---|---|---|---|
-| Chip | GD32H7, Cortex-M7, 600 MHz. Stock calls it `gd32h757zg` (LQFP144); OpenCreator says GD32H737VGT6 (LQFP100). Unresolved | stock dict; OC code `src/stm32/Kconfig` | conflicting |
+| Chip | GD32H757VMT6: Cortex-M7, 600 MHz, LQFP100 (ports A-E, PH0/PH1), 3840 KB flash. Stock's build calls it `gd32h757zg`, OpenCreator says GD32H737VGT6; neither is the part fitted | chip marking (photo, 2026-12-09); ROM boot loader's flash size | measured |
 | Crystal | 25 MHz HXTAL, PLL0 to 600 MHz (5 MHz reference x 120) | OC code `gd32h7.c` | OC code |
 | Image | 45.5 KB at 0x08000000, no Flashforge boot stage; initial SP 0x2400B340 (AXI SRAM), reset vector 0x080003B9; the fault vectors point into ITCM (below 0x400), about 28 KB of code runs from ITCM | our read of the vector table in `mainBoardGD.bin`; MF | ours / binary-derived |
 | Host link | USART0, PA9/PA10, 230400 baud, to the X2600's UART2 (`ttyS2`) | stock dict; measured (identify) | measured |
@@ -133,7 +133,7 @@ stepping.
 
 ### 2.4 Not known (what this plan needs answered)
 
-1. **Chip and package**: GD32H737VG or GD32H757ZG (pins, ports F/G, flash size).
+1. **Chip and package**: done, GD32H757VMT6 (LQFP100) from the marking ([hardware.md](hardware.md) §12); patch 0010 offers ports A-E only.
 2. **Clock and power configuration** the board needs: crystal frequency, the GD32H7's supply mode
    (LDO or DC-DC, set once per board design; a wrong setting is a known way to make an H7-class
    part refuse to run until the ROM boot loader is used), voltage scaling, wait states.
@@ -1027,8 +1027,8 @@ Main risks across stages:
   A, the bench supply, current trips in firmware, a spare board.
 - **The one unit.** Without a spare board every mistake is on the only printer. Buying one
   changes the risk more than any software measure.
-- **Chip unknowns.** If the part is a GD32H757ZG, OpenCreator's working values for a H737 may not
-  all hold; M1/M3 decide before code is written.
+- **Chip unknowns.** Settled: the part is a GD32H757VMT6, not the H737 OpenCreator's values are
+  for, so those values are checked against the GD32H757 before they are used.
 - **Scope creep in C/D.** Stage B is a complete, safe product on its own; C and D are not needed to
   print.
 

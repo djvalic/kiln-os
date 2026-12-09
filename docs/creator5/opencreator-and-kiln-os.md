@@ -37,8 +37,8 @@ What Kiln OS uses, each listed with its source in [../borrowed.md](../borrowed.m
 - **Which chip is where.** The main board's GD32H737VGT6 (OC `src/stm32/Kconfig`,
   `MACH_GD32H737VGT6`), the N32G455 on the toolhead and heater boards, and the N32G430 on the level
   board, from OpenCreator's hardware page. Kiln's [hardware.md](hardware.md) names each chip
-  after OpenCreator. (Stock's own firmware calls the main board chip `gd32h757zg`; Kiln hasn't
-  read the chip marking yet, so [mainboard-firmware.md](mainboard-firmware.md) §2.1 keeps both.)
+  after OpenCreator, except the main board chip: its marking on our unit reads GD32H757VMT6
+  (LQFP100), and Kiln names it so ([hardware.md](hardware.md) §12).
 - **How the main board is reset and flashed.** The ROM boot loader, BOOT0 on X2600 GPIO 50 and
   NRST on GPIO 49. Kiln's main board reset guard and its planned flasher are built on these
   numbers ([mainboard-firmware.md](mainboard-firmware.md), "Stage S").
