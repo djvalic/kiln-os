@@ -7,6 +7,9 @@
 #include <string.h>
 
 #include "stepglue.h"
+#if STEPGLUE_STAGEC
+#include "stagec.h"
+#endif
 
 STEPGLUE_VISIBLE const struct stepglue_board stepglue_board = {
     .channels = 3,
@@ -113,3 +116,18 @@ STEPGLUE_VISIBLE int sg_m7_setup(int mode)
     }
     return 0;
 }
+
+#if STEPGLUE_STAGEC
+// Stage C (mode STEPGLUE_MODE_HYBRID) in closed loop whatever the speed, for
+// the cost count: the stand-in's currents don't make the observer confident
+STEPGLUE_VISIBLE void sg_m7_stagec_closed(int on)
+{
+    for (uint8_t ch = 0; ch < 3; ch++) {
+        struct stagec_config cfg;
+        stagec_default_config(&cfg);
+        cfg.test_closed = (uint8_t)on;
+        cfg.stall_fault = 0; // the stand-in rotor doesn't follow
+        stagec_set_config(ch, &cfg);
+    }
+}
+#endif

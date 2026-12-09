@@ -28,6 +28,9 @@ enum stepglue_mode {
     STEPGLUE_MODE_OPEN_LOOP = 1, // stage B: current vector at the commanded angle
     STEPGLUE_MODE_ANGLE = 2,     // angle loop on a rotor angle sensor (simulation
                                  // only until stage C provides one)
+    STEPGLUE_MODE_HYBRID = 3,    // stage C: open loop at low speed, the observer's
+                                 // closed loop above (../stagec/; refused unless
+                                 // built with STEPGLUE_STAGEC)
     STEPGLUE_MODE_COUNT
 };
 
@@ -41,6 +44,7 @@ enum stepglue_fault {
     STEPGLUE_FAULT_STEP_OVERFLOW, // steps faster than the control loop consumes
     STEPGLUE_FAULT_STEP_RATE,     // two steps closer than any real move makes
     STEPGLUE_FAULT_FOC,           // SimpleFOC refused (init failed)
+    STEPGLUE_FAULT_STALL,         // stage C: the rotor stopped following (stagec.h)
     STEPGLUE_FAULT_COUNT
 };
 

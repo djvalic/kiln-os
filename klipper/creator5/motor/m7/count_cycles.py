@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Count the instructions one control period of foc_loop.elf executes.
 
-usage: count_cycles.py <foc_loop.elf | stepglue.elf> [objdump]
+usage: count_cycles.py <foc_loop.elf | stepglue.elf | stagec.elf> [objdump]
   Needs the unicorn and pyelftools Python packages (pip install unicorn
   pyelftools). Runs the Cortex-M7 build (m7/foc_loop.cpp) in Unicorn's
   Cortex-M7 emulation: foc_m7_init(), then 400 periods of foc_m7_step() on
@@ -12,7 +12,8 @@ usage: count_cycles.py <foc_loop.elf | stepglue.elf> [objdump]
 With stepglue.elf (the step glue for three motors on a stand-in board,
 stepglue_m7.c): sg_m7_setup(), then 400 periods of stepglue_control(), all
 three motors stepping (the step pin calls are not counted: they run in
-Klipper's step timer), per period and per motor.
+Klipper's step timer), per period and per motor. With stagec.elf (the same
+with stage C built in) also the hybrid mode, in open loop and held closed.
 
 The cycle range is an estimate (docs/creator5/simplefoc.md, "Cortex-M7"):
 no pipeline, cache or memory model; code and data assumed in TCM.
@@ -179,10 +180,15 @@ def cost(counts, periods, funcs):
     return total, n, lo, hi, {f: c / periods for f, c in funcs.most_common(12)}
 
 
-GLUE_MODES = {"open loop (stage B)": 1, "angle loop on a sensor": 2}
+GLUE_MODES = {"open loop (stage B)": (1, False),
+              "angle loop on a sensor": (2, False)}
+# stagec.elf (stage C built in): the hybrid, in open loop with the observer
+# running, and held in closed loop
+STAGEC_MODES = {"hybrid, open loop + observer (stage C)": (3, False),
+                "hybrid, closed loop (stage C)": (3, True)}
 
 
-def run_glue(path, objdump, mode, periods=400):
+def run_glue(path, objdump, mode, periods=400, closed=False):
     """Instructions per stepglue_control() call, three motors."""
     ins = disassemble(path, objdump)
     m = Machine(path)
@@ -207,6 +213,8 @@ def run_glue(path, objdump, mode, periods=400):
     m.call("sg_m7_setup", mode)
     if m.uc.reg_read(A.UC_ARM_REG_R0):
         raise SystemExit("sg_m7_setup failed")
+    if closed:
+        m.call("sg_m7_stagec_closed", 1)
     clock = struct.unpack("<I", m.uc.mem_read(base, 4))[0]
     per = 600 * PERIOD_US
     # 2 rev/s on every motor: 6400 steps/s at 16 microsteps, 1 A
@@ -242,12 +250,17 @@ def main():
     objdump = sys.argv[2] if len(sys.argv) > 2 else "arm-none-eabi-objdump"
     with open(path, "rb") as f:
         symtab = ELFFile(f).get_section_by_name(".symtab")
-        glue = any(s.name == "sg_m7_setup" for s in symtab.iter_symbols())
+        names = {s.name for s in symtab.iter_symbols()}
+    glue = "sg_m7_setup" in names
     if glue:
         print("Cortex-M7 step glue cost, emulated (instructions per"
               " stepglue_control(), three motors; cycles: a coarse estimate)")
-        for name, mode in GLUE_MODES.items():
-            total, n, lo, hi, funcs = run_glue(path, objdump, mode)
+        modes = dict(GLUE_MODES)
+        if "sg_m7_stagec_closed" in names:
+            modes.update(STAGEC_MODES)
+        for name, (mode, closed) in modes.items():
+            total, n, lo, hi, funcs = run_glue(path, objdump, mode,
+                                               closed=closed)
             share = [c / 600 / PERIOD_US * 100 for c in (lo, hi)]
             print(f"  {name}: {total:.0f} instructions"
                   f" ({total / 3:.0f} per motor;"

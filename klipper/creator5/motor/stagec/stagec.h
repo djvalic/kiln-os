@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Stage C of the Creator 5 main board's motor control
+// (docs/creator5/stagec.md): open loop (stage B) at low speed, the
+// observer-driven closed loop above a crossover speed, with a blended
+// handover both ways; the step position stays the reference in both.
+// Parameter identification at start and online, loss-of-tracking fallback
+// and stall detection. Plain C; its SimpleFOC side is stagec_foc.cpp.
+//
+// Called by the step glue (stepglue.c, mode STEPGLUE_MODE_HYBRID, behind
+// STEPGLUE_STAGEC) from the control interrupt and the command context, as
+// the glue calls its own SimpleFOC side.
+#ifndef KILN_STAGEC_H
+#define KILN_STAGEC_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// The hybrid's state
+enum stagec_state {
+    STAGEC_OPEN = 0,   // stage B: the current vector at the commanded angle
+    STAGEC_TO_CLOSED,  // blending into the closed loop
+    STAGEC_CLOSED,     // the current vector on the observer's q axis
+    STAGEC_TO_OPEN,    // blending back
+    STAGEC_IDENTIFY,   // the start-up identification (at rest)
+};
+
+// Tunables, in units a host module can pass as integers (docs/creator5/stagec.md)
+struct stagec_config {
+    float up_rps, down_rps;    // crossover with hysteresis, motor rev/s
+    float blend_ms;            // handover blend, each way
+    float lost_blend_ms;       // the blend back after a loss of tracking
+    float pll_hz;              // the angle tracker's bandwidth
+    float pos_kp;              // 1/s: velocity set point per position error
+    float vel_kp, vel_ki;      // A s/rad, A/rad: the velocity PI
+    float flux_tol;            // observer confidence: |flux| within this share of the nominal
+    float pll_tol_deg;         // ... and the tracker within this of the observer (el. degrees)
+    float lost_deg, lost_ms;   // loss of tracking: |load angle| above, for this long
+    float stall_deg, stall_ms; // stall: |load angle| above, for this long
+    float stall_min_rps;       // no stall detection below this commanded speed
+    uint8_t stall_fault;       // 1: a stall is a glue fault (Klipper shutdown); 0: reported only
+    uint8_t online;            // STAGEC_ONLINE_* bits
+    float flux_gain;           // 1/s, the observer's flux correction (0: the clamp only)
+    float ff_advance;          // periods the closed loop's feed-forward voltage is advanced
+    float primed_ms;           // closed loop from a move's start for this long (the observer
+                               // set to the commanded angle at rest), whatever the speed; 0: off
+    uint8_t test_closed;       // tests only (the M7 cost count): closed loop whatever the speed
+};
+#define STAGEC_ONLINE_R  0x01 // R and the dead-time loss at rest / low speed
+#define STAGEC_ONLINE_KE 0x02 // the flux linkage at cruise
+void stagec_default_config(struct stagec_config *cfg);
+
+// Set-up, from stepglue_set_mode() (STEPGLUE_MODE_HYBRID)
+struct stagec_setup {
+    uint8_t pole_pairs;
+    uint16_t microsteps;
+    uint8_t pwm_delay;
+    float r, l, ke, vdt; // configured motor values; vdt: the driver's dead-time loss (V)
+    float vbus, period, current_bw;
+    float lead_s;        // the glue's path lead
+};
+int stagec_create(uint8_t ch, const struct stagec_setup *s);
+void stagec_destroy(uint8_t ch);
+uint32_t stagec_init_step(uint8_t ch);
+int stagec_ready(uint8_t ch);
+void stagec_enable(uint8_t ch, int on);
+// Tunables: any time (the defaults until then)
+void stagec_set_config(uint8_t ch, const struct stagec_config *cfg);
+// Start the identification (R, dead-time loss, L) at the next energized
+// periods with no steps; it aborts if steps come. 0 or -1 (not ready).
+int stagec_identify(uint8_t ch);
+// Motor values to use from now on (a saved identification; the
+// simulation's "known" case); the estimators go on from them
+void stagec_set_motor(uint8_t ch, float r, float l, float ke, float vdt);
+
+// One control period (from the glue's control interrupt)
+struct stagec_in {
+    float ia, ib;        // A, this period's sample
+    int32_t base;        // the commanded position at sample + lead, base + off steps
+    float off;
+    float vel;           // steps/s, the commanded velocity
+    float cur;           // A, run or hold current now (the glue's)
+    float run, hold;     // A, the run and hold currents
+    uint8_t stepping;    // steps came within the hold delay
+};
+#define STAGEC_EV_STALL     0x01 // a new stall (latched)
+#define STAGEC_EV_SATURATED 0x02 // open loop's current cut by the bus voltage
+#define STAGEC_EV_FAULT     0x04 // the stall is a fault (stall_fault): the glue shuts down
+int stagec_run(uint8_t ch, const struct stagec_in *in);
+
+// Status
+#define STAGEC_ST_CLOSED      0x01 // closed loop (blend complete)
+#define STAGEC_ST_BLENDING    0x02
+#define STAGEC_ST_CONFIDENT   0x04 // observer confident this period
+#define STAGEC_ST_STALLED     0x08 // a stall was detected (latched until reset)
+#define STAGEC_ST_IDENT_RUN   0x10
+#define STAGEC_ST_IDENT_DONE  0x20
+#define STAGEC_ST_IDENT_FAIL  0x40
+struct stagec_status {
+    uint8_t state, flags;
+    float load_angle;    // el. rad, commanded minus estimated, this period
+    float max_load_angle;// el. rad, largest |load angle| since the last query (observer confident)
+    float alpha;         // blend, 0 open .. 1 closed
+    float r, l, ke, vdt; // the estimates in use
+    float ident_r, ident_l, ident_vdt; // the identification's results (0: none)
+    uint16_t handovers, fallbacks, stalls; // since the last query
+    float est_angle;     // el. rad, the tracker's angle (simulation)
+    float est_vel;       // el. rad/s
+    float id_sp, iq_sp;  // A, in the frame
+    float frame;         // el. rad
+};
+void stagec_get_status(uint8_t ch, struct stagec_status *st);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // KILN_STAGEC_H

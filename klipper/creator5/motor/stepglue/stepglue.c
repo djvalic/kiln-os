@@ -17,6 +17,12 @@
 
 #include "stepglue.h"
 #include "stepglue_foc.h"
+#if STEPGLUE_STAGEC
+// Stage C hook (docs/creator5/stagec.md, "Merge notes"): mode
+// STEPGLUE_MODE_HYBRID runs ../stagec/ instead of the glue's own SimpleFOC
+// side. Without STEPGLUE_STAGEC the glue is stage B's, unchanged.
+#include "stagec.h"
+#endif
 
 #define barrier() __asm__ __volatile__("" : : : "memory")
 
@@ -42,6 +48,9 @@ struct knot {
 struct channel {
     // configuration
     uint8_t configured, mode, foc_created;
+#if STEPGLUE_STAGEC
+    uint8_t stagec; // stage C hook: the SimpleFOC side is ../stagec/'s
+#endif
     int8_t ready; // stepglue_foc_ready()
     uint16_t microsteps;
     uint8_t pole_pairs;
@@ -159,8 +168,15 @@ void stepglue_reset(void)
 {
     all_off();
     for (uint8_t ch = 0; ch < STEPGLUE_MAX_CHANNELS; ch++)
-        if (chans[ch].foc_created)
+        if (chans[ch].foc_created) {
+#if STEPGLUE_STAGEC
+            if (chans[ch].stagec) {
+                stagec_destroy(ch);
+                continue;
+            }
+#endif
             stepglue_foc_destroy(ch);
+        }
     memset(chans, 0, sizeof(chans));
     fault = stopped = control_running = 0;
     last_sample_clock = loop_ticks_max = 0;
@@ -263,6 +279,29 @@ int stepglue_set_mode(uint8_t ch, uint8_t mode)
         return STEPGLUE_E_STATE; // currents first
     if (mode == STEPGLUE_MODE_ANGLE && !c->angle_read)
         return STEPGLUE_E_STATE;
+#if STEPGLUE_STAGEC
+    if (mode == STEPGLUE_MODE_HYBRID) {
+        struct stagec_setup s = {
+            .pole_pairs = c->pole_pairs,
+            .microsteps = c->microsteps,
+            .pwm_delay = stepglue_board.pwm_delay,
+            .r = c->r, .l = c->l, .ke = c->ke,
+            .vdt = 0, // not known until identified or estimated at rest
+            .vbus = stepglue_board.vbus_mv * 1e-3f,
+            .period = 1.0f / (float)stepglue_board.control_hz,
+            .current_bw = CURRENT_BW_HZ,
+            .lead_s = (float)c->lead_ticks / (float)stepglue_board.clock_freq,
+        };
+        if (stagec_create(ch, &s))
+            return STEPGLUE_E_CHANNEL;
+        c->foc_created = c->stagec = 1;
+        c->mode = mode;
+        return STEPGLUE_OK;
+    }
+#else
+    if (mode == STEPGLUE_MODE_HYBRID)
+        return STEPGLUE_E_PARAM;
+#endif
     struct stepglue_foc_params p = {
         .pole_pairs = c->pole_pairs,
         .mode = mode,
@@ -285,6 +324,17 @@ uint32_t stepglue_init_step(uint8_t ch)
     struct channel *c = lookup(ch);
     if (!c || !c->foc_created || c->ready)
         return 0;
+#if STEPGLUE_STAGEC
+    if (c->stagec) {
+        uint32_t wait = stagec_init_step(ch);
+        if (!wait) {
+            c->ready = (int8_t)stagec_ready(ch);
+            if (c->ready < 0)
+                raise_fault(STEPGLUE_FAULT_FOC);
+        }
+        return wait;
+    }
+#endif
     uint32_t wait = stepglue_foc_init_step(ch);
     if (!wait) {
         c->ready = (int8_t)stepglue_foc_ready(ch);
@@ -468,6 +518,21 @@ static void set_energized(uint8_t ch, struct channel *c, uint8_t on)
 {
     if (on == c->energized)
         return;
+#if STEPGLUE_STAGEC
+    // Stage C hook
+    if (c->stagec) {
+        if (on) {
+            stagec_enable(ch, 1);
+            stepglue_hw_pwm_on(ch);
+            c->cur_a = c->run_a;
+        } else {
+            stepglue_hw_pwm_off(ch);
+            stagec_enable(ch, 0);
+        }
+        c->energized = on;
+        return;
+    }
+#endif
     if (on) {
         stepglue_foc_enable(ch, 1);
         stepglue_hw_pwm_on(ch);
@@ -534,6 +599,26 @@ static void control_channel(uint8_t ch, struct channel *c, uint32_t sample_clock
             c->cur_a = c->hold_a;
     }
 
+#if STEPGLUE_STAGEC
+    if (c->stagec) {
+        // Stage C hook: the hybrid does the rest of the period
+        struct stagec_in si = {
+            .ia = ia, .ib = ib, .base = base, .off = off, .vel = vel,
+            .cur = c->cur_a, .run = c->run_a, .hold = c->hold_a,
+            .stepping = c->have_step && since < c->hold_delay_ticks,
+        };
+        int ev = stagec_run(ch, &si);
+        if (ev & STAGEC_EV_SATURATED)
+            c->saturated++;
+        if (ev & STAGEC_EV_FAULT)
+            raise_fault(STEPGLUE_FAULT_STALL);
+        c->dbg.pos_int = base;
+        c->dbg.pos_frac = off;
+        c->dbg.velocity = vel;
+        c->dbg.current = c->cur_a;
+        return;
+    }
+#endif
     struct stepglue_foc_in in;
     in.ia = ia;
     in.ib = ib;

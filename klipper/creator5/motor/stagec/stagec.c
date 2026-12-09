@@ -1,0 +1,741 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Stage C: the hybrid of open loop and the observer-driven closed loop
+// (stagec.h, docs/creator5/stagec.md).
+//
+// Every period:
+//  1. The observer (SimpleFOC's MXLEMMING, stagec_foc.cpp) integrates the
+//     applied voltage; a tracker (a second-order PLL) smooths its angle
+//     and gives the speed.
+//  2. The load angle: the commanded electrical angle (the step position,
+//     taken back to the sampling instant) minus the tracker's. Klipper's
+//     steps stay the reference: the closed loop drives the load angle to
+//     zero, it never has a position of its own.
+//  3. The supervisor: open loop below the crossover, closed loop above it
+//     when the observer is confident, a blend between the two each way;
+//     back to open loop when tracking is lost; a stall when the load angle
+//     stays above a step.
+//  4. The current set point: a blend of open loop's vector (run current at
+//     the commanded angle) and closed loop's (q current from the position
+//     and velocity loops, on the tracker's angle), in a frame that slides
+//     from the commanded angle to the tracker's with the blend; the d/q
+//     voltage fed forward (resistance, inductance, back-EMF).
+//  5. The estimators: R and the dead-time loss at rest and at low speed,
+//     the flux linkage at cruise; and on request the identification at
+//     rest (R and the dead-time loss from two current levels, L from a
+//     voltage square wave), all through SimpleFOC's current loop.
+#include <math.h>
+#include <string.h>
+
+#include "stepglue_hw.h"
+#include "stagec.h"
+#include "stagec_foc.h"
+
+#define TWO_PI 6.28318531f
+#define PI_F 3.14159265f
+#define DEG (PI_F / 180.0f)
+#define DT_RAMP_A 0.02f     // the observer's dead-time ramp (dead_time_current)
+#define REST_PERIODS 400    // at rest this long: the observer gets the commanded angle
+#define HOLDOFF_PERIODS 400 // no new handover this long after a loss of tracking
+#define CONF_PERIODS 40     // confident this long before a handover
+#define VEL_LPF_S 0.0005f   // the tracker's speed, filtered for the velocity loop
+#define RPS_LPF_S 0.002f    // the commanded speed, filtered for the handover decisions
+#define WE_LPF_S 0.0005f    // ... and for the closed loop's feed-forward
+#define R_TAU_S 2.0f        // online R: memory of the weighted sums
+#define R_SOLVE_PERIODS 20
+#define R_MAX_RPS 0.1f      // online R: below this commanded speed only
+#define KE_MIN_RPS 2.5f     // online flux linkage: above this commanded speed only
+#define KE_LPF_S 0.005f
+#define KE_TAU_S 0.1f
+#define KE_SETTLE 100       // periods of steady cruise before it counts
+#define VFF_SHARE 0.85f     // as the glue's open loop
+// identification, in seconds
+#define ID_SETTLE_S 0.1f
+#define ID_MEASURE_S 0.05f
+#define ID_INJECT_S 0.08f
+#define ID_HALF 4           // periods per half of the square wave
+#define ID_VOLT 3.0f        // V, its amplitude
+
+struct sc_chan {
+    uint8_t created, ready, enabled;
+    struct stagec_setup s;
+    struct stagec_config cfg;
+    float ts, pp, el_per_step;
+    int32_t steps_per_eturn;
+    // estimates in use, and the configured values (bounds)
+    float r, l, ke, vdt;
+    float r0, l0, ke0;
+
+    // hybrid
+    uint8_t state;
+    float alpha;
+    float pll_th, pll_w, wf;
+    float pll_a, pll_b, wf_k;
+    float rps_f, rps_k; // the commanded speed, filtered for the supervisor
+    float we_f, wef_k;  // the commanded speed, filtered for the closed loop
+    float vel_int;
+    uint16_t conf_cnt, lost_cnt, stall_cnt, holdoff, rest_cnt;
+    uint16_t primed;    // periods the observer's angle from rest is still good for
+    uint8_t stalled, confident;
+    float load_angle, max_load;
+    uint16_t handovers, fallbacks, stalls;
+    float prev_ia, prev_ib;
+    float we_s; // the commanded speed through a 5 ms filter: cruising when it agrees with we_f
+    float id_sp, iq_sp, frame;
+
+    // online R and dead-time loss: exponentially weighted sums
+    float s11, s12, s22, s1y, s2y;
+    uint16_t r_cnt;
+    // online flux linkage
+    float ke_d, ke_q;
+    uint16_t ke_cnt;
+
+    // identification
+    uint8_t ident_req, ident_flags;
+    uint8_t id_phase;
+    uint32_t id_t;
+    float id_frame, id_level[2];
+    float id_sum[2][5]; // ua, ub, ia, ib, n
+    float id_zy, id_zx;
+    int8_t id_s[3];      // the square wave's sign, this and the two periods before
+    float ident_r, ident_l, ident_vdt;
+};
+
+static struct sc_chan sc[STEPGLUE_MAX_CHANNELS];
+
+static float wrap_pi(float x)
+{
+    return x - TWO_PI * floorf((x + PI_F) * (1.0f / TWO_PI));
+}
+
+static float wrap_2pi(float x)
+{
+    return x - TWO_PI * floorf(x * (1.0f / TWO_PI));
+}
+
+// sin and cos to about 4e-6, any angle
+static void sincos_f(float x, float *s, float *c)
+{
+    x = wrap_pi(x);
+    float xs = x > 0.5f * PI_F ? PI_F - x : (x < -0.5f * PI_F ? -PI_F - x : x);
+    float xc = wrap_pi(x + 0.5f * PI_F);
+    xc = xc > 0.5f * PI_F ? PI_F - xc : (xc < -0.5f * PI_F ? -PI_F - xc : xc);
+    float x2 = xs * xs;
+    *s = xs * (1.0f + x2 * (-1.0f / 6 + x2 * (1.0f / 120 + x2 * (-1.0f / 5040 + x2 * (1.0f / 362880)))));
+    x2 = xc * xc;
+    *c = xc * (1.0f + x2 * (-1.0f / 6 + x2 * (1.0f / 120 + x2 * (-1.0f / 5040 + x2 * (1.0f / 362880)))));
+}
+
+static float clampf(float x, float lo, float hi)
+{
+    return x < lo ? lo : (x > hi ? hi : x);
+}
+
+static float sat1(float x)
+{
+    return clampf(x * (1.0f / DT_RAMP_A), -1.0f, 1.0f);
+}
+
+void stagec_default_config(struct stagec_config *cfg)
+{
+    memset(cfg, 0, sizeof(*cfg));
+    cfg->up_rps = 2.5f;      // 100 mm/s on a 40 mm pulley
+    cfg->down_rps = 1.5f;    // 60 mm/s
+    cfg->blend_ms = 10.0f;
+    cfg->lost_blend_ms = 1.0f;
+    cfg->pll_hz = 1500.0f;
+    cfg->pos_kp = 250.0f;
+    cfg->vel_kp = 0.2f;
+    cfg->vel_ki = 20.0f;
+    cfg->flux_tol = 0.3f;
+    cfg->pll_tol_deg = 30.0f;
+    cfg->lost_deg = 60.0f;
+    cfg->lost_ms = 0.5f;
+    cfg->stall_deg = 75.0f;  // 5/6 of a full step
+    cfg->stall_ms = 0.5f;
+    cfg->stall_min_rps = 1.0f;
+    cfg->stall_fault = 1;
+    cfg->online = STAGEC_ONLINE_R | STAGEC_ONLINE_KE;
+    cfg->flux_gain = 300.0f;
+    cfg->ff_advance = 0.0f;
+    cfg->primed_ms = 20.0f;
+}
+
+static void push_params(uint8_t ch, struct sc_chan *c)
+{
+    stagec_foc_set_params(ch, c->r, c->l, c->ke, c->vdt, c->cfg.flux_gain);
+}
+
+static void apply_config(struct sc_chan *c)
+{
+    float wn = TWO_PI * c->cfg.pll_hz * c->ts;
+    c->pll_a = clampf(1.4f * wn, 0.0f, 1.0f);
+    c->pll_b = wn * wn;
+    c->wf_k = c->ts / (VEL_LPF_S + c->ts);
+    c->rps_k = c->ts / (RPS_LPF_S + c->ts);
+    c->wef_k = c->ts / (WE_LPF_S + c->ts);
+}
+
+int stagec_create(uint8_t ch, const struct stagec_setup *s)
+{
+    if (ch >= STEPGLUE_MAX_CHANNELS || sc[ch].created)
+        return -1;
+    struct sc_chan *c = &sc[ch];
+    memset(c, 0, sizeof(*c));
+    c->s = *s;
+    stagec_default_config(&c->cfg);
+    c->ts = s->period;
+    c->pp = s->pole_pairs;
+    c->steps_per_eturn = 4 * (int32_t)s->microsteps;
+    c->el_per_step = TWO_PI / (float)c->steps_per_eturn;
+    c->r = c->r0 = s->r;
+    c->l = c->l0 = s->l;
+    c->ke = c->ke0 = s->ke;
+    c->vdt = s->vdt;
+    apply_config(c);
+    struct stagec_foc_params p = {
+        .pole_pairs = s->pole_pairs, .pwm_delay = s->pwm_delay,
+        .r = s->r, .l = s->l, .ke = s->ke, .vdt = s->vdt,
+        .vbus = s->vbus, .period = s->period, .current_bw = s->current_bw,
+        .flux_gain = c->cfg.flux_gain,
+    };
+    if (stagec_foc_create(ch, &p))
+        return -1;
+    c->created = 1;
+    return 0;
+}
+
+void stagec_destroy(uint8_t ch)
+{
+    if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
+        return;
+    stagec_foc_destroy(ch);
+    memset(&sc[ch], 0, sizeof(sc[ch]));
+}
+
+uint32_t stagec_init_step(uint8_t ch)
+{
+    struct sc_chan *c = &sc[ch];
+    uint32_t w = stagec_foc_init_step(ch);
+    if (!w)
+        c->ready = stagec_foc_ready(ch) == 1;
+    return w;
+}
+
+int stagec_ready(uint8_t ch)
+{
+    return stagec_foc_ready(ch);
+}
+
+void stagec_set_config(uint8_t ch, const struct stagec_config *cfg)
+{
+    if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
+        return;
+    struct sc_chan *c = &sc[ch];
+    c->cfg = *cfg;
+    apply_config(c);
+    push_params(ch, c);
+}
+
+void stagec_set_motor(uint8_t ch, float r, float l, float ke, float vdt)
+{
+    if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
+        return;
+    struct sc_chan *c = &sc[ch];
+    c->r = r;
+    c->l = l;
+    c->ke = ke;
+    c->vdt = vdt;
+    push_params(ch, c);
+}
+
+int stagec_identify(uint8_t ch)
+{
+    if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created || !sc[ch].ready)
+        return -1;
+    sc[ch].ident_req = 1;
+    sc[ch].ident_flags = 0;
+    return 0;
+}
+
+void stagec_enable(uint8_t ch, int on)
+{
+    struct sc_chan *c = &sc[ch];
+    stagec_foc_enable(ch, on);
+    c->enabled = on ? 1 : 0;
+    c->state = STAGEC_OPEN;
+    c->alpha = 0;
+    c->vel_int = 0;
+    c->conf_cnt = c->lost_cnt = c->stall_cnt = c->holdoff = c->rest_cnt = 0;
+    c->id_phase = 0;
+}
+
+/****************************************************************
+ * Identification at rest (state STAGEC_IDENTIFY)
+ ****************************************************************/
+
+static uint32_t periods(struct sc_chan *c, float s)
+{
+    return (uint32_t)(s / c->ts + 0.5f);
+}
+
+// Returns 1 while running. Sets the frame and set points.
+static int identify(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
+                    const struct stagec_obs *o, struct stagec_foc_in *f)
+{
+    const uint32_t settle = periods(c, ID_SETTLE_S), meas = periods(c, ID_MEASURE_S);
+    const uint32_t inject = periods(c, ID_INJECT_S);
+    if (in->stepping && in->vel != 0) {
+        // steps came: abandon it
+        c->ident_flags = STAGEC_ST_IDENT_FAIL;
+        c->id_phase = 0;
+        return 0;
+    }
+    uint32_t t = c->id_t++;
+    int level = c->id_phase - 1; // phases 1, 2: the two current levels; 3: injection
+    if (c->id_phase <= 2) {
+        if (t >= settle) {
+            float *sum = c->id_sum[level];
+            sum[0] += o->ua;
+            sum[1] += o->ub;
+            sum[2] += in->ia;
+            sum[3] += in->ib;
+            sum[4] += 1.0f;
+        }
+        if (t + 1 >= settle + meas) {
+            c->id_phase++;
+            c->id_t = 0;
+        }
+    } else {
+        // the square wave on d: the instrument is the sign that made the
+        // voltage just applied (computed two periods ago)
+        int8_t z = c->id_s[2];
+        if (t > 2 && z) {
+            float cs, sn;
+            sincos_f(c->id_frame, &sn, &cs);
+            float ya = c->ts * (o->ua - c->r * 0.5f * (in->ia + c->prev_ia));
+            float yb = c->ts * (o->ub - c->r * 0.5f * (in->ib + c->prev_ib));
+            float xa = in->ia - c->prev_ia, xb = in->ib - c->prev_ib;
+            // phases whose current stays away from zero only (the dead
+            // time is not linear there)
+            float wa = fabsf(c->id_level[1] * cs) > 0.25f ? z * cs : 0;
+            float wb = fabsf(c->id_level[1] * sn) > 0.25f ? z * sn : 0;
+            c->id_zy += wa * ya + wb * yb;
+            c->id_zx += wa * xa + wb * xb;
+        }
+        if (t + 1 >= inject) {
+            // the results
+            float v[2][2], i[2][2];
+            for (int k = 0; k < 2; k++) {
+                float n = c->id_sum[k][4];
+                v[k][0] = c->id_sum[k][0] / n;
+                v[k][1] = c->id_sum[k][1] / n;
+                i[k][0] = c->id_sum[k][2] / n;
+                i[k][1] = c->id_sum[k][3] / n;
+            }
+            float dva = v[1][0] - v[0][0], dvb = v[1][1] - v[0][1];
+            float dia = i[1][0] - i[0][0], dib = i[1][1] - i[0][1];
+            float den = dia * dia + dib * dib;
+            float r = den > 0.01f ? (dva * dia + dvb * dib) / den : 0;
+            // the dead-time loss: what is left of the voltage, per phase
+            float vdt = 0, wsum = 0;
+            for (int ph = 0; ph < 2; ph++) {
+                float cur = i[1][ph];
+                if (fabsf(cur) > 0.1f) {
+                    vdt += fabsf(cur) * (v[1][ph] - r * cur) * (cur > 0 ? 1.0f : -1.0f);
+                    wsum += fabsf(cur);
+                }
+            }
+            vdt = wsum > 0 ? vdt / wsum : 0;
+            float l = fabsf(c->id_zx) > 1e-6f ? c->id_zy / c->id_zx : 0;
+            c->ident_r = r;
+            c->ident_l = l;
+            c->ident_vdt = vdt;
+            if (r > c->r0 / 3 && r < 3 * c->r0 && l > c->l0 / 3 && l < 3 * c->l0
+                && vdt > -0.1f && vdt < 3.0f) {
+                c->r = r;
+                c->l = l;
+                c->vdt = vdt < 0 ? 0 : vdt;
+                push_params(ch, c);
+                c->ident_flags = STAGEC_ST_IDENT_DONE;
+                // the online sums restart from these
+                c->s11 = c->s12 = c->s22 = c->s1y = c->s2y = 0;
+            } else {
+                c->ident_flags = STAGEC_ST_IDENT_FAIL;
+            }
+            c->id_phase = 0;
+            return 0;
+        }
+    }
+    // set points: d current at the frame where the rotor rests, the
+    // resistive drop fed forward; the square wave in the last phase
+    f->frame = c->id_frame;
+    f->id = c->id_level[c->id_phase <= 2 ? c->id_phase - 1 : 1];
+    f->iq = 0;
+    f->vd_ff = c->r * f->id;
+    f->vq_ff = 0;
+    int8_t s = 0;
+    if (c->id_phase == 3)
+        s = ((c->id_t / ID_HALF) & 1) ? -1 : 1;
+    c->id_s[2] = c->id_s[1];
+    c->id_s[1] = c->id_s[0];
+    c->id_s[0] = s;
+    f->vd_ff += ID_VOLT * s;
+    f->i_limit = in->run;
+    return 1;
+}
+
+/****************************************************************
+ * Online estimators
+ ****************************************************************/
+
+// R and the dead-time loss, from the voltage along the current at rest
+// and at low speed in open loop: v = R i + vdt g, g the dead-time's
+// projection. Weighted least squares with a pull towards the values in use.
+static void online_r(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
+                     const struct stagec_obs *o, float frame)
+{
+    float sn, cs;
+    sincos_f(frame, &sn, &cs);
+    float y = o->ua * cs + o->ub * sn;
+    float x1 = in->ia * cs + in->ib * sn;
+    float x2 = sat1(in->ia) * cs + sat1(in->ib) * sn;
+    if (x1 < 0.2f)
+        return;
+    float lam = 1.0f - c->ts / R_TAU_S;
+    c->s11 = lam * c->s11 + x1 * x1;
+    c->s12 = lam * c->s12 + x1 * x2;
+    c->s22 = lam * c->s22 + x2 * x2;
+    c->s1y = lam * c->s1y + x1 * y;
+    c->s2y = lam * c->s2y + x2 * y;
+    if (++c->r_cnt < R_SOLVE_PERIODS)
+        return;
+    c->r_cnt = 0;
+    // enough data: 0.1 s of it at 1 A
+    if (c->s11 < 0.1f / c->ts)
+        return;
+    // ridge towards the current values, about 1 % of the data's weight
+    float mu = 0.01f * c->s11;
+    float a = c->s11 + mu, b = c->s12, d = c->s22 + mu;
+    float ry = c->s1y + mu * c->r, vy = c->s2y + mu * c->vdt;
+    float det = a * d - b * b;
+    if (det <= 0)
+        return;
+    float r = (d * ry - b * vy) / det;
+    float v = (a * vy - b * ry) / det;
+    c->r = clampf(r, 0.5f * c->r0, 2.0f * c->r0);
+    c->vdt = clampf(v, 0.0f, 2.0f);
+    push_params(ch, c);
+}
+
+// The flux linkage at cruise: the back-EMF's length from the voltage
+// equation, in the commanded frame (whatever the rotor's angle)
+static void online_ke(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
+                      const struct stagec_obs *o, float th_mid, float w_mech, int gate)
+{
+    float ia = 0.5f * (in->ia + c->prev_ia), ib = 0.5f * (in->ib + c->prev_ib);
+    float ea = o->ua - c->r * ia - c->l * (in->ia - c->prev_ia) / c->ts - c->vdt * sat1(ia);
+    float eb = o->ub - c->r * ib - c->l * (in->ib - c->prev_ib) / c->ts - c->vdt * sat1(ib);
+    float sn, cs;
+    sincos_f(th_mid, &sn, &cs);
+    float ed = ea * cs + eb * sn, eq = -ea * sn + eb * cs;
+    float k = c->ts / (KE_LPF_S + c->ts);
+    c->ke_d += k * (ed - c->ke_d);
+    c->ke_q += k * (eq - c->ke_q);
+    if (!gate) {
+        c->ke_cnt = 0;
+        return;
+    }
+    if (c->ke_cnt < KE_SETTLE) {
+        c->ke_cnt++;
+        return;
+    }
+    float ke = sqrtf(c->ke_d * c->ke_d + c->ke_q * c->ke_q) / fabsf(w_mech);
+    c->ke += (ke - c->ke) * c->ts / KE_TAU_S;
+    c->ke = clampf(c->ke, 0.7f * c->ke0, 1.3f * c->ke0);
+    push_params(ch, c);
+}
+
+/****************************************************************
+ * One period
+ ****************************************************************/
+
+int stagec_run(uint8_t ch, const struct stagec_in *in)
+{
+    struct sc_chan *c = &sc[ch];
+    int ev = 0;
+    struct stagec_obs o;
+    stagec_foc_observe(ch, in->ia, in->ib, &o);
+
+    // The command: electrical angle at sample + lead, and the speed
+    int32_t b = in->base % c->steps_per_eturn;
+    if (b < 0)
+        b += c->steps_per_eturn;
+    const float th_cmd = ((float)b + in->off) * c->el_per_step; // 0..2 pi (+ a step)
+    const float we = in->vel * c->el_per_step;                  // el. rad/s
+    const float w_mech = we / c->pp;
+    // the speed the handover decisions use: filtered (the glue's velocity
+    // jitters by a quarter between steps at low step rates)
+    c->rps_f += c->rps_k * (fabsf(w_mech) * (1.0f / TWO_PI) - c->rps_f);
+    const float rps = c->rps_f;
+    c->we_f += c->wef_k * (we - c->we_f);
+    // back to the sampling instant: the observer's time
+    const float th_ref = th_cmd - we * c->s.lead_s;
+
+    // The tracker on the observer's angle
+    float th_pred = c->pll_th + c->pll_w * c->ts;
+    float e = wrap_pi(o.angle - th_pred);
+    c->pll_th = wrap_2pi(th_pred + c->pll_a * e);
+    c->pll_w += c->pll_b / c->ts * e;
+    c->wf += c->wf_k * (c->pll_w / c->pp - c->wf);
+    const float delta = wrap_pi(th_ref - c->pll_th);
+    c->load_angle = delta;
+
+    // Confidence
+    const float psi = c->ke / c->pp;
+    const float mag = sqrtf(o.flux_a * o.flux_a + o.flux_b * o.flux_b);
+    const int flux_ok = fabsf(mag - psi) < c->cfg.flux_tol * psi;
+    // the tracker's speed near the commanded one (not while primed: the
+    // rotor only starts to follow)
+    const int agree = c->primed || fabsf(c->pll_w - we) < 0.3f * fabsf(we) + 0.2f * TWO_PI * c->pp;
+    c->confident = flux_ok && fabsf(e) < c->cfg.pll_tol_deg * DEG && agree;
+
+    struct stagec_foc_in f;
+    memset(&f, 0, sizeof(f));
+    f.i_limit = in->run;
+
+    // The identification, when asked for, at rest
+    if (c->ident_req && c->state == STAGEC_OPEN && !in->stepping && in->vel == 0) {
+        c->ident_req = 0;
+        c->state = STAGEC_IDENTIFY;
+        c->id_phase = 1;
+        c->id_t = 0;
+        c->id_frame = wrap_2pi(th_cmd);
+        c->id_level[0] = 0.4f * in->run;
+        c->id_level[1] = 0.8f * in->run;
+        memset(c->id_sum, 0, sizeof(c->id_sum));
+        c->id_zy = c->id_zx = 0;
+        memset(c->id_s, 0, sizeof(c->id_s));
+    }
+    if (c->state == STAGEC_IDENTIFY) {
+        if (identify(ch, c, in, &o, &f)) {
+            struct stagec_foc_out out;
+            stagec_foc_run(ch, &f, &out);
+            c->frame = f.frame;
+            c->id_sp = f.id;
+            c->iq_sp = 0;
+            c->prev_ia = in->ia;
+            c->prev_ib = in->ib;
+            return 0;
+        }
+        c->state = STAGEC_OPEN;
+        c->rest_cnt = 0;
+    }
+
+    // At rest in open loop the rotor sits at the commanded angle: the
+    // observer and the tracker start from there
+    if (c->state == STAGEC_OPEN && in->vel == 0) {
+        if (c->rest_cnt < REST_PERIODS) {
+            c->rest_cnt++;
+        } else {
+            stagec_foc_set_flux(ch, wrap_2pi(th_ref), in->ia, in->ib);
+            c->pll_th = wrap_2pi(th_ref);
+            c->pll_w = 0;
+            c->wf = 0;
+            c->primed = (uint16_t)(c->cfg.primed_ms * 1e-3f / c->ts + 0.5f);
+        }
+    } else {
+        c->rest_cnt = 0;
+        if (c->primed && in->vel != 0)
+            c->primed--;
+    }
+
+    // The supervisor
+    if (c->holdoff)
+        c->holdoff--;
+    const float lost = c->cfg.lost_deg * DEG;
+    const int lost_periods = (int)(c->cfg.lost_ms * 1e-3f / c->ts + 0.5f);
+    const float blend_step = c->ts / (c->cfg.blend_ms * 1e-3f + c->ts);
+    // Above the crossover; or, starting from rest, at once: the observer
+    // starts from the commanded angle and holds it for a while (primed_ms),
+    // so a move's acceleration is closed loop from its first step
+    int up = rps > c->cfg.up_rps || (c->primed && in->vel != 0);
+    int down = rps < c->cfg.down_rps && !c->primed;
+    if (c->cfg.test_closed)
+        up = 1, down = 0, c->confident = 1;
+    c->conf_cnt = c->confident ? (c->conf_cnt < 0xffff ? c->conf_cnt + 1 : c->conf_cnt) : 0;
+    switch (c->state) {
+    case STAGEC_OPEN:
+        if (up && (c->conf_cnt >= CONF_PERIODS || (c->primed && c->confident)) && !c->holdoff) {
+            c->state = STAGEC_TO_CLOSED;
+            c->handovers++;
+            // bumpless: the velocity loop starts from the torque open loop
+            // makes now (the q share of its vector on the tracker's axis)
+            float s1, c1;
+            sincos_f(th_cmd - c->pll_th, &s1, &c1);
+            c->vel_int = in->cur * s1;
+            c->lost_cnt = 0;
+        }
+        break;
+    case STAGEC_TO_CLOSED:
+    case STAGEC_CLOSED:
+        // Lost: the observer no longer confident, or, once closed, the load
+        // angle beyond what the closed loop should ever let it reach (open
+        // loop may hand over with a large one: closing the loop is what
+        // brings it back)
+        if (!c->confident || (c->state == STAGEC_CLOSED && fabsf(delta) > lost)) {
+            if (++c->lost_cnt >= lost_periods) {
+                c->state = STAGEC_TO_OPEN;
+                c->fallbacks++;
+                c->holdoff = HOLDOFF_PERIODS;
+                break;
+            }
+        } else {
+            c->lost_cnt = 0;
+        }
+        if (down) {
+            c->state = STAGEC_TO_OPEN;
+        } else if (c->state == STAGEC_TO_CLOSED) {
+            // from rest (primed) the rotor sits at the commanded angle and the
+            // open loop makes no torque: the short blend
+            c->alpha += c->primed ? c->ts / (c->cfg.lost_blend_ms * 1e-3f + c->ts) : blend_step;
+            if (c->alpha >= 1.0f) {
+                c->alpha = 1.0f;
+                c->state = STAGEC_CLOSED;
+            }
+        }
+        break;
+    case STAGEC_TO_OPEN:
+        c->alpha -= c->holdoff ? c->ts / (c->cfg.lost_blend_ms * 1e-3f + c->ts) : blend_step;
+        if (c->alpha <= 0) {
+            c->alpha = 0;
+            c->state = STAGEC_OPEN;
+        } else if (up && c->confident && !c->holdoff) {
+            c->state = STAGEC_TO_CLOSED;
+        }
+        break;
+    }
+    const float al = c->alpha;
+
+    // Open loop's current: the glue's, cut to what the bus can hold at
+    // this speed (as the glue's open loop does)
+    float i_ol = in->cur;
+    float aw = fabsf(w_mech);
+    float vmax = VFF_SHARE * c->s.vbus;
+    if ((c->ke + c->pp * c->l * i_ol) * aw > vmax) {
+        float fit = (vmax / aw - c->ke) / (c->pp * c->l);
+        i_ol = fit > in->hold ? fit : in->hold;
+        if (al < 1.0f)
+            ev |= STAGEC_EV_SATURATED;
+    }
+
+    // Closed loop's q current: position (the load angle) and velocity
+    float iq_cl = 0;
+    const float iq_max = in->run;
+    if (al > 0 || c->state == STAGEC_TO_CLOSED) {
+        float w_sp = c->we_f / c->pp + c->cfg.pos_kp * delta / c->pp;
+        float ev_w = w_sp - c->wf;
+        c->vel_int = clampf(c->vel_int + c->cfg.vel_ki * ev_w * c->ts, -iq_max, iq_max);
+        iq_cl = clampf(c->cfg.vel_kp * ev_w + c->vel_int, -iq_max, iq_max);
+    }
+
+    // The current vector: the blend of both, in a frame sliding from the
+    // commanded angle to the tracker's
+    float so, co, st, ct, sf, cf;
+    sincos_f(th_cmd, &so, &co);
+    sincos_f(c->pll_th, &st, &ct);
+    const float frame = wrap_2pi(th_cmd + al * wrap_pi(c->pll_th - th_cmd));
+    sincos_f(frame, &sf, &cf);
+    float ia_sp = (1.0f - al) * i_ol * co - al * iq_cl * st;
+    float ib_sp = (1.0f - al) * i_ol * so + al * iq_cl * ct;
+    f.frame = frame;
+    f.id = ia_sp * cf + ib_sp * sf;
+    f.iq = -ia_sp * sf + ib_sp * cf;
+    // Feed-forward: R i, the inductive drop of a vector turning at the
+    // commanded speed, and the back-EMF on the frame's q axis
+    // (closed loop: the filtered speed; the glue's jitters between steps)
+    const float wff = we + al * (c->we_f - we);
+    float vd = c->r * f.id - wff * c->l * f.iq;
+    float vq = c->r * f.iq + wff * c->l * f.id + c->ke * wff / c->pp;
+    if (c->cfg.ff_advance > 0 && al > 0) {
+        float sa, ca;
+        sincos_f(al * c->cfg.ff_advance * we * c->ts, &sa, &ca);
+        float t = vd * ca - vq * sa;
+        vq = vd * sa + vq * ca;
+        vd = t;
+    }
+    f.vd_ff = vd;
+    f.vq_ff = vq;
+    struct stagec_foc_out out;
+    stagec_foc_run(ch, &f, &out);
+    c->frame = frame;
+    c->id_sp = f.id;
+    c->iq_sp = f.iq;
+
+    // Stall: the load angle above a step for long enough, wherever the
+    // observer can be trusted (commanded speed above the minimum, flux
+    // length right)
+    if (rps > c->cfg.stall_min_rps && flux_ok) {
+        if (fabsf(delta) > c->max_load)
+            c->max_load = fabsf(delta);
+        if (fabsf(delta) > c->cfg.stall_deg * DEG) {
+            if (++c->stall_cnt >= (uint16_t)(c->cfg.stall_ms * 1e-3f / c->ts + 0.5f) && !c->stalled) {
+                c->stalled = 1;
+                c->stalls++;
+                ev |= STAGEC_EV_STALL | (c->cfg.stall_fault ? STAGEC_EV_FAULT : 0);
+            }
+        } else {
+            c->stall_cnt = 0;
+        }
+    } else {
+        c->stall_cnt = 0;
+    }
+
+    // The estimators
+    if ((c->cfg.online & STAGEC_ONLINE_R) && c->state == STAGEC_OPEN && rps < R_MAX_RPS)
+        online_r(ch, c, in, &o, frame);
+    if (c->cfg.online & STAGEC_ONLINE_KE) {
+        // cruising: the commanded speed through 0.5 and 5 ms filters within 2 %
+        c->we_s += c->ts / (0.005f + c->ts) * (c->we_f - c->we_s);
+        int steady = fabsf(c->we_f - c->we_s) < 0.02f * fabsf(c->we_f);
+        int gate = rps > KE_MIN_RPS && steady
+                   && (c->state == STAGEC_CLOSED || (c->ident_flags & STAGEC_ST_IDENT_DONE));
+        online_ke(ch, c, in, &o, th_ref - 0.5f * we * c->ts, w_mech, gate);
+    }
+    c->prev_ia = in->ia;
+    c->prev_ib = in->ib;
+    return ev;
+}
+
+void stagec_get_status(uint8_t ch, struct stagec_status *st)
+{
+    memset(st, 0, sizeof(*st));
+    if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
+        return;
+    struct sc_chan *c = &sc[ch];
+    st->state = c->state;
+    st->flags = (c->state == STAGEC_CLOSED ? STAGEC_ST_CLOSED : 0)
+                | (c->state == STAGEC_TO_CLOSED || c->state == STAGEC_TO_OPEN ? STAGEC_ST_BLENDING : 0)
+                | (c->confident ? STAGEC_ST_CONFIDENT : 0) | (c->stalled ? STAGEC_ST_STALLED : 0)
+                | (c->state == STAGEC_IDENTIFY ? STAGEC_ST_IDENT_RUN : 0) | c->ident_flags;
+    st->load_angle = c->load_angle;
+    st->max_load_angle = c->max_load;
+    st->alpha = c->alpha;
+    st->r = c->r;
+    st->l = c->l;
+    st->ke = c->ke;
+    st->vdt = c->vdt;
+    st->ident_r = c->ident_r;
+    st->ident_l = c->ident_l;
+    st->ident_vdt = c->ident_vdt;
+    st->handovers = c->handovers;
+    st->fallbacks = c->fallbacks;
+    st->stalls = c->stalls;
+    st->est_angle = c->pll_th;
+    st->est_vel = c->pll_w;
+    st->id_sp = c->id_sp;
+    st->iq_sp = c->iq_sp;
+    st->frame = c->frame;
+    c->handovers = c->fallbacks = c->stalls = 0;
+    c->max_load = 0;
+}
