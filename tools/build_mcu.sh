@@ -2,7 +2,7 @@
 # Build Klipper MCU firmware for the boards around the SoC (Nations N32G455;
 # the Creator 5 level board: N32G430; the Creator 5 main board: GD32H757).
 #
-# usage: tools/build_mcu.sh [--printer ad5x|creator5 [--stage-b]] [mainline|xblax] [klipper checkout]
+# usage: tools/build_mcu.sh [--printer ad5x|creator5 [--stage-b] [--bench]] [mainline|xblax] [klipper checkout]
 #   --printer ad5x (default): the AD5X's mainboard, eboard and IFS
 #   --printer creator5: the Creator 5's heater board, toolhead (eboard),
 #                       level board and main board, mainline only
@@ -14,6 +14,11 @@
 #                       firmware/builds/simplefoc), as mainboard-stageb.*;
 #                       not bench-tested, never the default
 #                       (docs/creator5/stepglue.md, "Wiring")
+#   --bench:            also the main board's bench build, stage A with the
+#                       watchdog and fault test commands (debug_test_hang,
+#                       debug_test_fault), as mainboard-bench.*; for the
+#                       stage A exit tests only, never installed
+#                       (docs/creator5/mainboard-firmware.md, "Stage A")
 #   mainline (default): upstream Klipper plus klipper/mcu-patches (eboard
 #                       restart and bootloader request, from xblax/klipper),
 #                       klipper/mcu-configs/<printer>-<board>.mainline.config
@@ -22,7 +27,8 @@
 # Output: firmware/builds/<version>/{mainboard.bin,eboard.hex,*.dict} (AD5X),
 #         firmware/builds/creator5/<version>/{heaterboard,eboard,levelboard}.hex,
 #         mainboard.bin (and mainboard.elf), *.dict; with --stage-b also
-#         mainboard-stageb.bin, .elf and .dict
+#         mainboard-stageb.bin, .elf and .dict; with --bench
+#         mainboard-bench.bin, .elf and .dict
 # Needs arm-none-eabi-gcc and arm-none-eabi-newlib (found as in
 # tools/arm_toolchain.sh: KILN_ARM_TOOLCHAIN, PATH, ~/.local/arm-toolchain).
 set -euo pipefail
@@ -46,6 +52,12 @@ STAGE_B=0
 if [ "${1:-}" = --stage-b ]; then
     [ "$PRINTER" = creator5 ] || { echo "--stage-b: Creator 5 only" >&2; exit 1; }
     STAGE_B=1
+    shift
+fi
+BENCH=0
+if [ "${1:-}" = --bench ]; then
+    [ "$PRINTER" = creator5 ] || { echo "--bench: Creator 5 only" >&2; exit 1; }
+    BENCH=1
     shift
 fi
 SOURCE=${1:-mainline}
@@ -102,6 +114,7 @@ if [ "$PRINTER" = creator5 ]; then
         SIMPLEFOC=${SIMPLEFOC_SRC:-$REPO/firmware/builds/simplefoc}
         SIMPLEFOC_SRC=$SIMPLEFOC "$REPO/tools/test_creator5_simplefoc.sh" --fetch-only
     fi
+    [ "$BENCH" = 1 ] && BOARDS="$BOARDS mainboard-bench"
 else
     BOARDS="mainboard eboard"
     # The IFS (filament unit) firmware is built for the mainline source only.
@@ -139,10 +152,12 @@ if [ "$PRINTER" = creator5 ]; then
     # boot loader takes a raw image at 0x08000000); its own checker looks
     # at the image, the ELF and the data dictionary.
     for board in $BOARDS; do
-        if [ "${board%-stageb}" = mainboard ]; then
-            # Stage A must have no motor control, stage B must have it
+        if [ "${board%%-*}" = mainboard ]; then
+            # Stage A must have no motor control, stage B must have it,
+            # the bench build is stage A with its test commands
             STAGE=a
             [ "$board" = mainboard-stageb ] && STAGE=b
+            [ "$board" = mainboard-bench ] && STAGE=bench
             python3 "$REPO/tools/check_c5_mainboard_image.py" --stage "$STAGE" \
                 "$WORK/out-$board/klipper.elf" "$WORK/out-$board/klipper.bin" \
                 "$WORK/out-$board/klipper.dict" ||
@@ -193,8 +208,9 @@ PY
     # A stage B image from an earlier run has the same version but maybe
     # other glue sources: only keep the one built now
     [ "$STAGE_B" = 1 ] || rm -f "$DEST"/mainboard-stageb.*
+    [ "$BENCH" = 1 ] || rm -f "$DEST"/mainboard-bench.*
     for board in $BOARDS; do
-        if [ "${board%-stageb}" = mainboard ]; then
+        if [ "${board%%-*}" = mainboard ]; then
             # Written raw by the ROM boot loader; the ELF for debugging
             cp "$WORK/out-$board/klipper.bin" "$DEST/$board.bin"
             cp "$WORK/out-$board/klipper.elf" "$DEST/$board.elf"
@@ -205,6 +221,7 @@ PY
     done
     SUMS=(heaterboard.hex eboard.hex levelboard.hex mainboard.bin)
     [ "$STAGE_B" = 1 ] && SUMS+=(mainboard-stageb.bin)
+    [ "$BENCH" = 1 ] && SUMS+=(mainboard-bench.bin)
     (cd "$DEST" && sha256sum "${SUMS[@]}" > SHA256SUMS)
     echo "Built $VERSION in $DEST"
     exit 0

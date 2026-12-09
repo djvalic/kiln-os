@@ -539,7 +539,16 @@ ran, so they need nothing stock's main board drives; stock written back, verifie
   board answered `FIRMWARE_RESTART` and shut down again for the same reason. Stock hung on it
   (bring-up); this criterion is met.
 
-Still open: the 24-hour connection (`tools/klippy_soak_report.py` sums it up), the watchdog and fault tests, heaters, fans, and the motor pins
+**The watchdog and fault tests, prepared (2026-12-09):** `tools/build_mcu.sh --printer creator5 --bench`
+builds `mainboard-bench.bin` (stage A plus `debug_test_hang` and `debug_test_fault`).
+`tools/c5_mainboard_bench.py` (copied to the printer, Klipper stopped) refuses anything but
+`--status` unless the board answers with both test commands; `--hang` and `--fault` clear the
+reset flags (one `debug_write` of `RCU_RSTSCK`'s `RSTFC` bit), send the command, reconnect, time
+the gap and read the flags: good is the free watchdog flag (`FWDGTRSTF`) alone. The steps: write
+`mainboard-bench.bin`, `--status`, `--hang`, `--fault`, then stage A or stock back. What the motor
+and heater outputs do meanwhile still needs a scope.
+
+Still open: the 24-hour connection (`tools/klippy_soak_report.py` sums it up), the watchdog and fault tests (above), heaters, fans, and the motor pins
 measured.
 
 Holding the motor pins low before the power stage is known rests on: stock's idle state in the
@@ -1013,8 +1022,12 @@ message, but is not relied on.
 
 - Never halt or single-step the core with a motor enabled; motor timers set to stop on debug
   halt where the chip allows it, and the bench supply's current limit as the backstop.
-- Debug builds (the test commands for the watchdog and fault paths) have their own version string
-  and are refused by `creator5-mcu`.
+- Bench builds (the test commands for the watchdog and fault paths, `tools/build_mcu.sh --printer
+  creator5 --bench`, `mainboard-bench.*`) are told apart by their `debug_test_hang` and
+  `debug_test_fault` commands, in the data dictionary and in the board's identify answer: the
+  build check refuses them in a normal build, `tools/c5_mainboard_bench.py` refuses to run without
+  them, and `creator5-mcu` (stage E) is to refuse them on a printer. They share the normal build's
+  version string (Klipper's build has no version suffix without a Makefile change).
 
 ### 6.4 Test rig
 

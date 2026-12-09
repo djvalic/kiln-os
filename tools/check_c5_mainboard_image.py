@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check a Creator 5 main board (GD32H757) firmware build before it is kept.
 
-usage: check_c5_mainboard_image.py [--stage a|b] ELF BIN DICT
+usage: check_c5_mainboard_image.py [--stage a|b|bench] ELF BIN DICT
 
 tools/build_mcu.sh --printer creator5 runs this on klipper.elf,
 klipper.bin and klipper.dict of the main board build and refuses to keep
@@ -16,7 +16,10 @@ constant, no motor commands). --stage b (mainboard-stageb, built with
 describes it: STEPGLUE 1, config_motor, motor_set_current,
 motor_set_mode and motor_query, the nine motor<N>_step/_dir/_enable
 pins, the sense pins reserved as well, and the ADC0/1 interrupt on
-creator5_sense_irq (the control step).
+creator5_sense_irq (the control step). --stage bench (mainboard-bench,
+built with --bench): stage A with the watchdog and fault test commands,
+debug_test_hang and debug_test_fault, both required; a bench build is
+told apart from a normal one by these commands.
 
 Layout (the chip's ROM boot loader writes the raw image at 0x08000000;
 Flashforge's image has no boot stage of its own):
@@ -59,6 +62,7 @@ DICT_CONFIG = {
 CONSTRUCTOR_SECTIONS = (".init_array", ".ctors", ".preinit_array")
 # Stage B (patch 0012, the step glue)
 SENSE_PINS = "PA6,PA7,PB0,PB1,PC4,PC5"
+BENCH_COMMANDS = ("debug_test_hang", "debug_test_fault")
 MOTOR_COMMANDS = ("config_motor", "motor_set_current", "motor_set_mode",
                   "motor_query")
 MOTOR_VPINS = ["motor%d_%s" % (ch, kind) for ch in range(3)
@@ -183,9 +187,15 @@ def check(elf_data, bin_data, dictionary, stage="a"):
         if config.get(key) != want:
             problems.append("dictionary %s is %r, not %r"
                             % (key, config.get(key), want))
-    tests = sorted(c for c in dictionary.get("commands", {})
+    tests = sorted(c.split()[0] for c in dictionary.get("commands", {})
                    if c.startswith("debug_test_"))
-    if tests:
+    if stage == "bench":
+        missing = [c for c in BENCH_COMMANDS if c not in tests]
+        if missing:
+            problems.append("test commands missing in a bench build: %s"
+                            % ", ".join(missing))
+        stage = "a"
+    elif tests:
         problems.append("test commands in a normal build: %s"
                         % ", ".join(tests))
 
@@ -227,7 +237,7 @@ def main(argv):
     if len(argv) > 2 and argv[1] == "--stage":
         stage = argv[2]
         argv = argv[:1] + argv[3:]
-    if len(argv) != 4 or stage not in ("a", "b"):
+    if len(argv) != 4 or stage not in ("a", "b", "bench"):
         sys.stderr.write(__doc__)
         return 2
     with open(argv[1], "rb") as f:
@@ -237,7 +247,8 @@ def main(argv):
     with open(argv[3]) as f:
         dictionary = json.load(f)
     problems = check(elf_data, bin_data, dictionary, stage)
-    what = "mainboard" if stage == "a" else "mainboard (stage B)"
+    what = {"a": "mainboard", "b": "mainboard (stage B)",
+            "bench": "mainboard (bench)"}[stage]
     for p in problems:
         print("%s: %s" % (what, p), file=sys.stderr)
     if problems:
