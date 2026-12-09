@@ -45,8 +45,9 @@
 #
 # Lock: /run/kiln/mainboard/lock (flock). A pulse holds it; when another
 # holds it (a flasher of the main board, which must take it for as long
-# as it drives BOOT0 or NRST) nothing is pulsed. Kiln has no Creator 5
-# main-board flasher yet; the GD32 flasher of stage A takes this lock.
+# as it drives BOOT0 or NRST) nothing is pulsed. kiln-flash-gd32
+# (tools/flash_gd32.py) takes it; it is the one tool that drives BOOT0
+# high, and puts it back low before it lets go of the lock.
 #
 # Logs: each pulse and each refusal, with its reason, to stdout,
 # /data/ad5x/kiln-log/mainboard-reset.log, /run/kiln/mainboard/log, syslog

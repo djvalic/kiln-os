@@ -88,8 +88,9 @@ always there **as long as nobody writes the option bytes**. Stock's updates use 
 unit it works. Our tools never send option byte, write-protect or read-protect commands, and the
 first ROM session (section 3) only reads, including the option bytes, to confirm the state. The
 X2600 drives BOOT0 and NRST on its own, so no firmware on the GD32, however broken, can lock us
-out. (To check in the GD32H7 user manual: the boot address option bytes, the protection levels,
-and which boot loader commands exist.)
+out. (Checked in GigaDevice's documents: the boot addresses and protection levels, AN111 table
+2-1 and AN126; the boot loader's command list is read from the chip by `kiln-flash-gd32
+--identify`.)
 
 ### 2.2 Motor drive
 
@@ -256,7 +257,7 @@ safe state of every motor and heater pin (section 6.1).
 | Register definitions | Our own `src/stm32/gd32h7.h` (in patch 0010), written from GigaDevice's user manual and library headers (addresses and bit positions only; no library file is copied) |
 | Host module | `klipper/creator5/extras/creator5_motor.py` (successor of `creator5_mclib.py`), with its test `tools/test_creator5_motor.py` |
 | Firmware build | `tools/build_mcu.sh` with a Creator 5 main board config |
-| Flasher | `tools/flash_gd32.py`: our own ROM boot loader client (the STM32-style USART protocol GigaDevice documents for its boot loader), BOOT0/NRST on GPIO 50/49 like `tools/flash_n32.py`; a `--read-only` mode for M3; refuses option byte and protection commands in every mode |
+| Flasher | `tools/flash_gd32.py` (`kiln-flash-gd32` on the Creator 5 image): our own ROM boot loader client (the USART protocol GigaDevice's boot loader speaks, STM32 AN3155's command set), BOOT0/NRST on GPIO 50/49 with the AD5X's `tools/flash_n32.py` through the shared `tools/mainboard_isp.py`; `--identify`, `--read` and `--verify` read only (M3); never sends option byte or protection commands ("The flasher" in section 5) |
 | Control math tests | Plain C, compiled and run on the build machine by a `tools/test_*` script, against a motor model of our own |
 
 ### 4.2 The chip layer: OpenCreator's port or our own
@@ -433,9 +434,9 @@ How it works:
   `lock_held`, `failed`) and `resets`.
 - **Rate limit.** An automatic pulse is refused when the last pulse of any kind (in
   `/run/kiln/mainboard/last`, seconds since boot) was under 30 s ago; by hand there is no limit.
-- **Lock.** `/run/kiln/mainboard/lock`, taken with `flock`. No Kiln tool flashes the Creator 5's
-  main board yet; the GD32 flasher of stage A must hold this lock for as long as it drives BOOT0
-  or NRST.
+- **Lock.** `/run/kiln/mainboard/lock`, taken with `flock`. The main board's flasher,
+  `kiln-flash-gd32` ("The flasher" below), holds it from before it touches BOOT0 or NRST until
+  BOOT0 is low again; no pulse happens in between.
 - **Logs.** Each pulse and each refusal with its reason: `/data/ad5x/kiln-log/mainboard-reset.log`
   (trimmed to 64 KiB at start), `/run/kiln/mainboard/log`, syslog, the boot trace (root on an
   installed slot), and `klippy.log` plus the console for the guard's.
@@ -496,7 +497,8 @@ Exit criteria:
 ### Stage A status (2026-12-08)
 
 **Built, not flashed.** The chip layer and the board's safe state are written and build; nothing
-has run on a GD32H7. The flasher, the heater and fan config, and every exit criterion above are
+has run on a GD32H7. The flasher is written and tested against a fake boot loader ("The flasher"
+below), not yet run on the board. The heater and fan config and every exit criterion above are
 still open.
 
 What is in the tree:
@@ -584,8 +586,99 @@ build's ([board-firmware.md](board-firmware.md) section 2).
 - That the free watchdog resets the chip after 512 ms and that the fault handlers run.
 - That low on the motor pins is the safe level of the power stage.
 
-Next: the read-only ROM boot loader session (M3), then `flash_gd32.py` and the stage A exit
+Next: the read-only ROM boot loader session (M3) with `kiln-flash-gd32 --identify` and a backup
+of stock's firmware with `--read` (both read only, "The flasher" below), then the stage A exit
 criteria above with the user present, on the bench supply.
+
+### The flasher
+
+`tools/flash_gd32.py`, installed on the Creator 5 image only as `/usr/bin/kiln-flash-gd32`
+(`board/creator5/post-build.sh`). It talks to the GD32's ROM boot loader on USART0, which the
+X2600 reaches as `/dev/ttyS2`. By hand only; nothing in the image runs it.
+
+**State: written and tested against a fake boot loader (`tools/test_flash_gd32.py`); not yet run
+on the board.** The tool is provided as is; running it on a printer is at your own risk. This
+section describes what it does, not a promise about what it can't do to a particular board.
+
+| Mode | What it does | Writes to the chip |
+|---|---|---|
+| `--identify` | Get (the boot loader's version and command list), Get Version, Get ID, the flash size word (0x1FF0F7E0), the option bytes (the flash controller's `OBSTAT0_EFT/MDF`, `DCRPADDR_EFT`, `SCRADDR_EFT`, `WP_EFT`, `BTADDR_EFT`, each a 4-byte Read Memory), the application's vector table; says whether a write would be allowed | No |
+| `--read FILE` | The main flash from 0x08000000 into a new FILE (all of it by default, `--length` for less); never over an existing file | No |
+| `--verify BIN` | Reads back as much flash as BIN has and compares | No |
+| `--write BIN` | Erases the 4 KiB sectors BIN covers (in groups of 8), writes 256-byte blocks (blocks that are all 0xFF are skipped, the first block, the vector table, last), reads all of it back and compares | Main flash only |
+
+Every mode, in this order:
+
+1. Refuses unless the image is a Creator 5's (os-release codename `Creator5` or `Creator5Pro`;
+   exit 2). `--write` also refuses a file that isn't an image for 0x08000000 (stack pointer in
+   DTCM or AXI SRAM, reset vector a Thumb address inside it) or is larger than the flash, before
+   anything is touched (exit 3).
+2. Takes the main board's lock (`/run/kiln/mainboard/lock`, the one `kiln-mainboard-reset`
+   takes) and then the port with `flock`, as Klipper's exclusive open does. Either one held:
+   nothing is done (exit 4). Stop Klipper first.
+3. BOOT0 (GPIO 50) high, NRST (GPIO 49) low for 200 ms, then high; 300 ms later 0x7F at 8E1
+   (57600 baud unless `--baud`). Three tries.
+4. Get, Get Version, Get ID, the option bytes; then the mode.
+5. On every way out, also after an error, a NACK, a timeout and SIGINT, SIGTERM or SIGHUP:
+   BOOT0 low, an NRST pulse (the application starts), and a check that BOOT0 reads low.
+   Signals are blocked while the pins are put back.
+
+BOOT0 high is written in one place in Kiln: the shared ROM entry (`tools/mainboard_isp.py`)
+that this tool and the AD5X's `ad5x-flash-n32` call, under this lock on the Creator 5.
+`kiln-mainboard-reset` still refuses any write that would drive it high. If the tool is killed
+with SIGKILL while BOOT0 is high, the start script (`S59kiln-mainboard-reset`) drives it low at
+the next start, or `kiln-mainboard-reset --setup` does it by hand.
+
+What it doesn't do, by construction: every command is checked against an allowlist before a
+byte of it is sent. The read-only modes allow Get, Get Version, Get ID and Read Memory only;
+`--write` adds Write Memory and the erase (Extended Erase, or the one-byte Erase if that is the
+one the boot loader lists). Go, Write Protect, Write Unprotect, Readout Protect, Readout
+Unprotect and the special (mass) erase codes are in no list. Write Memory goes only to the main
+flash; option bytes are never written. `--write` is refused (exit 3) unless the option bytes
+read back and show: SPC 0xAA (no protection), SCR off, no DCRP or secure area, no sector write
+protected, no pending option byte change, and the factory boot addresses (BOOT0 low 0x08000000,
+high 0x1FF00000). If the boot loader won't read the flash controller's registers, writing is
+refused too, and `--identify` says so.
+
+Why these rules: with the high protection level (SPC 0xCC) the chip no longer starts the ROM
+boot loader (GigaDevice AN111 table 2-1), and with SCR on it starts from BOOT_ADDR0 whatever
+BOOT0 says (AN126 2.2); either would close the way back. A boot loader of this family doesn't
+report a write or erase on a protected sector as an error (ST AN3155 3.6-3.8), so every write is
+read back. The vector table goes last so that an interrupted write leaves sector 0 starting
+erased: the core then doesn't run half an image.
+
+**The first hardware step: identify, then a backup of stock.** Both read only. With the user
+present, motors disabled, no heater configured, the supply current watched (M3 in section 3):
+
+1. `kiln-flash-gd32 --identify`. Expect the commands listed, a chip ID, SPC 0xAA, boot addresses
+   0x08000000 / 0x1FF00000, stock's vector table (stack 0x2400B340, reset 0x080003B9), and
+   "Writing would be allowed". Klipper's `identify` answers again afterwards (stock runs). While
+   the chip is in the boot loader its pins float: watch the supply current and the heater
+   outputs (unknown 3 in 2.4).
+2. `kiln-flash-gd32 --read /data/mainboard-stock.bin` (about 12 minutes for 3840 KiB at 57600;
+   `--length 0x10000` reads only the first 64 KiB, stock's image is 45.5 KB). Copy it off the
+   printer; its first 45.5 KB should match the control package's `mainBoardGD.bin`
+   (`kiln-flash-gd32 --verify mainBoardGD.bin`).
+
+Exit status: 0 done, 1 failed, 2 usage or not a Creator 5, 3 refused, 4 lock or port held,
+128 + the signal when interrupted.
+
+What the tests check (`tools/test_flash_gd32.py`, a fake boot loader on a pty that answers only
+after an NRST release with BOOT0 high, and a fake `/sys/class/gpio`): sync on the first and a
+later try, a NACKed sync, no answer; each command NACKed; a timeout in the middle of a read; the
+four modes; write round trips with Extended Erase and with Erase; a write the chip doesn't take;
+each protection refused before any erase or write; an image that isn't one; the lock and the
+port held by another (nothing done) and held by the flasher while it works; not a Creator 5;
+usage errors; BOOT0 low and an NRST pulse at the end of every run that raised it, also after
+SIGINT, SIGTERM and SIGHUP. `tools/test_flash_n32.py` runs the AD5X's `ad5x-flash-n32` side by
+side with its copy from before the shared code moved out (30 cases: the same pin writes, sleeps,
+serial bytes, output and exit status).
+
+Open until the board answers: whether the GD32H7's boot loader reads the flash controller's
+registers with Read Memory (if not, writing stays refused until we decide what else proves the
+protection state); its chip ID; which erase command it lists and whether its page numbers are
+the 4 KiB sectors (the read-back catches a mismatch); the fastest reliable baud rate; whether it
+accepts 256-byte writes (GigaDevice's GD32F4 example sends 252).
 
 ### Stage B: open-loop current-controlled stepping
 
@@ -767,7 +860,9 @@ Main risks across stages:
 1. Photograph the main board (M1) and read the GD32's marking. Nothing is powered.
 2. The `debug_read` dump (M2), state (a) only, from the bring-up system: our script
    ([mainboard-dump.md](mainboard-dump.md)), allowlist reviewed first.
-3. The read-only ROM boot loader session (M3), with the supply current watched.
+3. The read-only ROM boot loader session (M3), with the supply current watched:
+   `kiln-flash-gd32 --identify`, then `--read` for a backup of stock ("The flasher" in
+   section 5).
 4. State (b) of M2 and the scope measurements (M5), once a scope is at hand.
 5. Write the answers into [hardware.md](hardware.md) and decide the safe pin states (6.1); then
    stage A.
