@@ -237,7 +237,14 @@ under the heatsinks. Stock's config drives the bed heater on PD2 active high (no
 
 **Toolhead and heater board links:** each goes through a "FFP0331_Extruder_EXP_Switch_Board_V2.0.2"
 with 5 pins: GND, S, RX, TX, 24V: a UART and 24 V (UART5 to the toolhead, UART4 to the heater
-board, section 2). What S carries is not known yet.
+board, section 2). What S carries is not known yet. Ruled out so far, from software:
+- Not a GD32 output stock holds: at start (register dump state (a)) ports A-C have no plain
+  output (analog, alternate function or pulled inputs only) and ports D-K are unclocked.
+- Not an X2600 pin stock's drivers claim: only I2C0, the RS-485 enable, touch, LCD reset,
+  backlight and speaker enable are (`/sys/kernel/debug/gpio` under stock).
+- Nothing in stock's four firmware dictionaries or its config names it.
+Still possible: an X2600 pin set by the boot loader and claimed by no driver, a line set by the
+board at the other end (a detect or wake signal), or a fixed level.
 
 **Power supply:** ATAZ AM150-B24, 24 V 6.5 A.
 
