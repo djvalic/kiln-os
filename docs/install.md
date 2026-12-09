@@ -584,7 +584,8 @@ tools/test_install.sh                          # vendor files + installer under 
 
 `make_install_stick.sh` refuses images that contain vendor files unless
 `--private` (your own stick, never to be shared). Sources: installer
-`tools/install/ad5x-install.sh`, stick entry `tools/install/flashforge_init.sh`,
+`tools/install/ad5x-install.sh` (with `tools/install/install-lib.sh`, the helpers it
+shares with the Creator 5's installer), stick entry `tools/install/flashforge_init.sh`,
 screens `tools/make_install_screens.py`, vendor helper
 `buildroot/package/ad5x-system/bin/ad5x-vendor`.
 
