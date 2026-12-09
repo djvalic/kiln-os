@@ -69,6 +69,16 @@ AD5X_ALLOWED = {
         "Creator 5 import only (shaper and bed PID as data, tool docks); the"
         " AD5X's path is proven the same by test_unit_cfg.py's recorded AD5X"
         " cases",
+    # flash_n32.py's GPIO, ROM entry and serial code moved to
+    # mainboard_isp.py, shared with the Creator 5's flash_gd32.py.
+    # tools/test_flash_n32.py: the AD5X's pin writes, sleeps, serial bytes,
+    # output and exit status the same as its copy from 144f012.
+    "usr/bin/ad5x-flash-n32":
+        "imports mainboard_isp.py; proven the same side by side by"
+        " test_flash_n32.py",
+    "usr/lib/ad5x/mainboard_isp.py":
+        "new: the main boards' BOOT0/NRST, ROM entry and serial code,"
+        " moved out of flash_n32.py",
 }
 
 fails = 0
