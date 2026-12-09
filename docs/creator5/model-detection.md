@@ -91,6 +91,7 @@ kiln-model set chamber_heater no   # a Pro without its heater; auto: follow the 
 | `/run/kiln/model.env` | `KILN_PRINTER=creator5`, `KILN_MODEL=`, `KILN_MODEL_SOURCE=override\|stock\|stock-config\|cache\|default`, per extra `KILN_ENCLOSURE=yes\|no` and `KILN_ENCLOSURE_SOURCE=override\|model` (likewise `KILN_CHAMBER_HEATER`, `KILN_CHAMBER_FANS`) |
 | `/run/kiln/model.json` | The same for Moonraker: `{"printer": "creator5", "model": "Creator5Pro", "source": "stock", "extras": {"enclosure": {"present": true, "source": "model"}, ...}}` |
 | `/run/kiln/os-release` | Only when the model isn't the image's codename (the Pro): the image's `os-release` with `VERSION_CODENAME="Creator5Pro"` and `KILN_IMAGE_CODENAME="Creator5"` added. `S05kiln-model` binds it over `/usr/lib/os-release` |
+| `/run/kiln/printer.conf` | This unit's printer description ([../printers.md](../printers.md), "Variants"): the model's variant (`/usr/share/kiln/variants/creator5-pro.conf`, the build's merged `creator5-pro.conf` over the Creator 5's, chosen by its `KILN_CODENAME`) or, for the image's own model, the image's `/usr/share/kiln/printer.conf`; then `KILN_HAS_ENCLOSURE`, `KILN_HAS_CHAMBER_HEATER` and `KILN_HAS_CHAMBER_FANS` set to the extras as found (overrides included). Written only when it differs from the image's (a Pro, or a Creator 5 with an extra set); none on an image without a description. `S05kiln-model` binds it over `/usr/share/kiln/printer.conf` |
 | `/run/kiln/klipper/enclosure.cfg` | With the enclosure, and only when the image has the file: `[include /usr/share/kiln/klipper/creator5/creator5-pro.cfg]` |
 | `/data/ad5x/model.conf` | The owner's settings (`MODEL=`, `ENCLOSURE=`, `CHAMBER_HEATER=`, `CHAMBER_FANS=`); written by `kiln-model set` |
 | `/data/ad5x/model.last` | The cache (`MODEL=`, `SOURCE=`), rewritten when a stock answer changes |
@@ -125,6 +126,17 @@ config in `/usr/share/kiln/klipper/creator5/` (`board/creator5/post-build.sh`; t
 Kiln's Klipper itself stays off on a Creator 5. The chamber heater has no Klipper
 file yet: it stays off on the stock main board ([klipper.md](klipper.md)).
 
+**`kiln_has` and Moonraker's capability features**: `lib/printer.sh`'s `kiln_has` and `kiln_os`'s
+`has_feature` read `/usr/share/kiln/printer.conf` at each call. With `/run/kiln/printer.conf`
+bound over it, `kiln_has ENCLOSURE`, `CHAMBER_HEATER` and `CHAMBER_FANS` answer for this unit
+(a Pro without its heater says no to `CHAMBER_HEATER`; a Creator 5 with an enclosure set in
+`model.conf` says yes to `ENCLOSURE`), and the rest of the description is the variant's (its
+`KILN_NAME` and `KILN_CODENAME`). On a Creator 5 with no extras nothing is bound. The image's
+own file stays in the read-only root; a restart of `S05kiln-model` takes the bind off before it
+looks again. Nothing reads these three capabilities yet; new code asks `kiln_has` rather than
+`/run/kiln/model.env`, so it works the same on a printer whose description says yes at build
+time.
+
 **Moonraker's `kiln_os`** (to be added): a `model` field in `machine.kiln_os.info`, the contents
 of `/run/kiln/model.json` (`printer`, `model`, `source`, `extras`), null where the file is
 missing (the AD5X, or a start before `S05kiln-model`). Clients show the Pro's chamber controls
@@ -156,6 +168,8 @@ an image whose `VERSION_CODENAME` isn't `Creator5` or `Creator5Pro` anyway (read
 `tools/test_kiln_model.sh` runs `kiln-model` on fixture roots (`KILN_MODEL_ROOT`; a folder for
 `usershare`, `KILN_MODEL_USERSHARE`, so nothing is mounted): every layer, the extras and their
 overrides, the files in `/run/kiln`, the `os-release` copy, the Klipper include, `set`, a
-`model.conf` with shell in it, USB test mode, the AD5X image, and the image's printer as
+`model.conf` with shell in it, USB test mode, the AD5X image, the unit's printer description (`kiln_has` on it per
+case, from the tree's real descriptions; none written on a Creator 5 without extras or on an
+image without a description), and the image's printer as
 `lib/printer.sh` reads it (no codename, another one, the first line, `Creator5Pro`). It runs with any POSIX shell,
 also with the image's BusyBox.

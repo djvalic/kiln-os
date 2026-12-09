@@ -32,6 +32,12 @@
 #   os-release    the image's, VERSION_CODENAME set to the model; only when
 #                 the model differs from the image's codename.
 #                 S05kiln-model binds it over /usr/lib/os-release
+#   printer.conf  this unit's printer description: the model's variant
+#                 (/usr/share/kiln/variants/*.conf whose KILN_CODENAME is
+#                 the model) or the image's, with KILN_HAS_ENCLOSURE,
+#                 _CHAMBER_HEATER and _CHAMBER_FANS as found here; only when
+#                 it differs from the image's. S05kiln-model binds it over
+#                 /usr/share/kiln/printer.conf (kiln_has, kiln_os)
 #   klipper/*.cfg an [include] of the extras' Klipper file, per extra
 #                 present and installed (printer.cfg includes the glob)
 #
@@ -47,6 +53,8 @@ RUN=$R/run/kiln
 CONF=$R/data/ad5x/model.conf
 CACHE=$R/data/ad5x/model.last
 OS_RELEASE=$R/usr/lib/os-release
+DESC=$R/usr/share/kiln/printer.conf
+VARIANTS=$R/usr/share/kiln/variants
 STOCK_CFG=$R/data/config
 SYS=$R/sys
 KLIPPER_DIR=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}
@@ -133,6 +141,37 @@ put() {	# FILE
 	cat > "$1.tmp" && mv -f "$1.tmp" "$1"
 }
 
+# This unit's printer description (docs/printers.md, "Variants"): the
+# merged description of the model's variant, or the image's for its own
+# model, with each extra's capability as found (CAPS: KEY=yes|no words).
+# Written to $RUN/printer.conf only when it differs from the image's;
+# nothing without an image description (older images).
+unit_description() {	# MODEL SOURCE CAPS
+	rm -f "$RUN/printer.conf"
+	[ -f "$DESC" ] || return 0
+	base=$DESC
+	for f in "$VARIANTS"/*.conf; do
+		[ -f "$f" ] || continue
+		if [ "$(value_of KILN_CODENAME "$f")" = "$1" ]; then
+			base=$f
+			break
+		fi
+	done
+	body=$(grep -v '^#' "$base")
+	for kv in $3; do
+		k=KILN_HAS_${kv%%=*}
+		if echo "$body" | grep -q "^$k="; then
+			body=$(echo "$body" | sed "s/^$k=.*/$k='${kv#*=}'/")
+		else
+			body="$body
+$k='${kv#*=}'"
+		fi
+	done
+	[ "$body" = "$(grep -v '^#' "$DESC")" ] && return 0
+	printf '# kiln-model: %s (%s), from %s and the extras found\n%s\n' \
+		"$1" "$2" "${base#"$R"}" "$body" | put "$RUN/printer.conf"
+}
+
 detect() {
 	image_printer
 	codename=$KILN_CODENAME
@@ -187,7 +226,7 @@ detect() {
 		echo "KILN_MODEL=$model"
 		echo "KILN_MODEL_SOURCE=$source"
 	} > "$RUN/model.env.tmp"
-	json_extras=
+	json_extras= caps=
 	rm -rf "$RUN/klipper.tmp"
 	mkdir -p "$RUN/klipper.tmp"
 	for e in $EXTRAS; do
@@ -204,6 +243,7 @@ detect() {
 		esac
 		echo "KILN_$key=$v" >> "$RUN/model.env.tmp"
 		echo "KILN_${key}_SOURCE=$from" >> "$RUN/model.env.tmp"
+		caps="$caps $key=$v"
 		if [ "$v" = yes ]; then b=true; else b=false; fi
 		json_extras="$json_extras${json_extras:+, }\"$e\": {\"present\": $b, \"source\": \"$from\"}"
 		# The extra's Klipper file, when the image has one: the enclosure's
@@ -232,6 +272,7 @@ detect() {
 	else
 		rm -f "$RUN/os-release"
 	fi
+	unit_description "$model" "$source" "$caps"
 	line="$model ($source)"
 	for e in $EXTRAS; do
 		key=$(echo "$e" | tr a-z A-Z)

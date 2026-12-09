@@ -17,7 +17,8 @@ For each one it checks:
     only);
   - lib/printer.sh maps each of its codenames (and its variants') to it;
   - kiln-model knows exactly the codenames of the printer that has
-    MODEL_DETECTION and its variants;
+    MODEL_DETECTION and its variants; its extras are declared
+    capabilities (the unit description it binds sets them);
   - device.toml (kiln-port-kit's profile), where there is one: the id and
     the device tree compatible;
   - Moonraker's kiln_os: the AD5X's codename; the feature names every
@@ -284,6 +285,18 @@ def main():
                   if d["KILN_HAS_MODEL_DETECTION"] == "yes")
     check("kiln-model: the model names are the description's codenames",
           known == want, (known, want))
+    # its extras are capabilities (the unit description it binds sets
+    # KILN_HAS_<EXTRA>), each one a variant of that printer can have
+    with open(km) as f:
+        m = re.search(r'^EXTRAS="([^"]*)"', f.read(), re.M)
+    extras = m.group(1).split() if m else []
+    check("kiln-model: its extras are declared capabilities",
+          extras and all("KILN_HAS_" + e.upper() in vocab for e in extras),
+          extras)
+    for n, d in sorted(descs.items()):
+        if "/" in n and d["KILN_HAS_MODEL_DETECTION"] == "yes":
+            check("%s: a variant has some of kiln-model's extras" % n,
+                  any(d["KILN_HAS_" + e.upper()] == "yes" for e in extras))
 
     k = kiln_os_consts()
     check("kiln_os: AD5X_CODENAME is the AD5X's",
