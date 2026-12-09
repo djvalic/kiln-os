@@ -128,13 +128,15 @@ The draft config (`klipper/creator5/`) uses none of the stock-only commands: Kli
 mode (mainline at `klipper.mk`'s `29d4ec2d6`, `creator5_mclib` added) configures all three MCUs
 with the stock main board dictionary and our two dictionaries, as it does with stock's.
 
-**One trap: the probe pin.** The draft keeps `[probe] pin: ^!eboard:PG0`, a pin stock's
-toolhead firmware fakes for its eddy probe. Our firmware's pin list (mainline's) includes
-port G, so Klipper configures it without error, as a real GPIO on a chip believed to have no
-port G; what that does is not known. **Remove or comment out the `[probe]` section before
-Klipper connects to a toolhead running our firmware.** The probe then has to be mapped on our
-firmware (the open question in [klipper.md](klipper.md)); until then Z can't home, as with the
-draft today.
+**One trap: the probe pin.** Stock's `[probe] pin: ^!eboard:PG0` is a pin stock's toolhead
+firmware fakes for its eddy probe. Our firmware's pin list (mainline's) includes port G, so
+Klipper would configure it without error, as a real GPIO on a chip believed to have no port G;
+what that does is not known. The config keeps it out: `[probe]` is in `probe-stock.cfg`, which
+is included only when the toolhead answered identify with the stock firmware's probe commands
+at this start, and `[creator5_stock_probe]` stops Klipper before anything is sent if it meets
+our firmware anyway ([klipper.md](klipper.md), "The probe and the toolhead firmware"). On our
+firmware there is no probe until it is mapped there (the open question in
+[klipper.md](klipper.md)); Z can't home, as with the draft today.
 
 Lost with stock: the toolhead's eddy probe and Flashforge's pressure-advance helper. Neither
 is used by the draft.

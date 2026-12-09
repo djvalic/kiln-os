@@ -103,6 +103,17 @@ DICT = zlib.compress(json.dumps({
 }).encode())
 
 
+# The same with the stock toolhead firmware's probe commands
+DICT_FF = zlib.compress(json.dumps({
+    "version": "v0.0-fake-ff", "build_versions": "",
+    "commands": {"identify offset=%u count=%c": 1,
+                 "set_trigger_threshold threshold=%i": 2,
+                 "endstop_recover_state oid=%c": 3},
+    "responses": {"identify_response offset=%u data=%.*s": 0},
+    "config": {"MCU": "fake", "CLOCK_FREQ": 72000000, "SERIAL_BAUD": 230400},
+}).encode())
+
+
 class FakeBoard(threading.Thread):
     """A small board on a pty master: banners from `first` every `period`
     seconds (`banner`, or `garbage` instead), answers each 'A' with the next
@@ -113,7 +124,7 @@ class FakeBoard(threading.Thread):
 
     def __init__(self, first=0.2, period=0.5, banner=b"Ready\r\n",
                  replies=(b"\x06",), garbage=None, app=False, running=False,
-                 split=False, ack_first=None):
+                 split=False, ack_first=None, dictionary=DICT):
         super().__init__(daemon=True)
         self.master, self.slave = os.openpty()
         tty.setraw(self.slave)
@@ -132,6 +143,7 @@ class FakeBoard(threading.Thread):
         self.a_since_banner = 0
         self.app_rx = b""
         self.identifies = 0
+        self.dictionary = dictionary
         self.stop = threading.Event()
         self.t0 = time.monotonic()
 
@@ -207,7 +219,7 @@ class FakeBoard(threading.Thread):
                 offset, pos = parse_vlq(payload, pos)
                 count, pos = parse_vlq(payload, pos)
                 self.identifies += 1
-                chunk = DICT[offset:offset + count]
+                chunk = self.dictionary[offset:offset + count]
                 msg = vlq(0) + vlq(offset) + bytes([len(chunk)]) + chunk
                 head = bytes([len(msg) + 5, 0x10 | ((seq + 1) & 0x0f)]) + msg
                 self.send(head + crc16(head) + b"\x7e")
@@ -418,6 +430,90 @@ rc, out, took = run(["--board", "heater", "--port", "/nonexistent/tty",
                      "--listen", "1"], Stub({}))
 check("missing port: error, exit 1", rc == 1 and " error " in out)
 
+# 15b. --state: one file per board, the firmware from identify's answer
+for answer, want in (((True, "v1 x", "flashforge"),
+                      "status=running\nversion=v1 x\nfirmware=flashforge\n"),
+                     ((True, "v2"), "status=running\nversion=v2\n"),
+                     (None, "status=silent\n")):
+    st = tempfile.mkdtemp()
+    fb = FakeBoard(running=True)
+    fb.start()
+    stub = Stub({fb.path: answer} if answer else {})
+    rc, out, took = run(["--board", "eboard", "--port", fb.path,
+                         "--listen", "0.5", "--state", st + "/boards"], stub)
+    fb.close()
+    with open(os.path.join(st, "boards", "eboard")) as f:
+        got = f.read()
+    check("--state, %r: %r" % (answer, want.replace("\n", " ")), got == want or print(got))
+    check("--state, %r: one file, no temporary left" % (answer,),
+          os.listdir(os.path.join(st, "boards")) == ["eboard"])
+    shutil.rmtree(st)
+check("firmware_kind: stock's probe commands or not",
+      wake.firmware_kind(type("MP", (), {"lookup_command": lambda self, f: f})())
+      == "flashforge" and wake.firmware_kind(type("MP", (), {
+          "lookup_command": lambda self, f: 1 / 0})()) == "other")
+
+# 15c. S60kiln-boards-wake: the probe include from the toolhead's firmware
+S60 = os.path.join(os.path.dirname(WAKER), "S60kiln-boards-wake")
+
+
+def s60(state, enable=True, probe_file=True, stale=False):
+    """Runs S60 on a fixture root with a kiln-boards-wake stand-in that
+    writes STATE (the toolhead's file) or nothing; returns (root, stdout)"""
+    r = tempfile.mkdtemp()
+    k5 = os.path.join(r, "usr/share/kiln/klipper/creator5")
+    os.makedirs(k5)
+    if probe_file:
+        open(os.path.join(k5, "probe-stock.cfg"), "w").close()
+    os.makedirs(os.path.join(r, "data/ad5x"))
+    if enable:
+        open(os.path.join(r, "data/ad5x/klipper.enable"), "w").close()
+    if stale:
+        os.makedirs(os.path.join(r, "run/kiln/klipper"))
+        with open(os.path.join(r, "run/kiln/klipper/probe.cfg"), "w") as f:
+            f.write("[include old]\n")
+    bins = os.path.join(r, "bin")
+    os.makedirs(bins)
+    with open(os.path.join(bins, "kiln-boards-wake"), "w") as f:
+        f.write('#!/bin/sh\nwhile [ "$1" != --state ]; do shift; done\n'
+                'mkdir -p "$2"\n%s\necho "eboard /dev/ttyS5 running"\n'
+                % ('printf "%%s" "%s" > "$2/eboard"' % state if state else ":"))
+    os.chmod(os.path.join(bins, "kiln-boards-wake"), 0o755)
+    with open(S60) as f:
+        text = f.read().replace("/run/", r + "/run/").replace(
+            "/data/", r + "/data/")
+    script = os.path.join(r, "S60")
+    with open(script, "w") as f:
+        f.write(text)
+    p = subprocess.run(["sh", script, "start"], capture_output=True, text=True,
+                       check=False, env={"PATH": bins + ":/usr/bin:/bin",
+                                         "KILN_C5_KLIPPER_DIR": k5})
+    return r, p.returncode, p.stdout
+
+
+for name, kw, want in (
+        ("stock toolhead", dict(state="status=running\nfirmware=flashforge\n"), True),
+        ("mainline toolhead", dict(state="status=running\nfirmware=other\n"), False),
+        ("no answer", dict(state="status=silent\n"), False),
+        ("no state file", dict(state=None), False),
+        ("stale include, mainline now",
+         dict(state="status=running\nfirmware=other\n", stale=True), False),
+        ("stock, but no probe-stock.cfg in the image",
+         dict(state="status=running\nfirmware=flashforge\n", probe_file=False), False),
+        ("Klipper off: nothing runs, a stale include goes",
+         dict(state="status=running\nfirmware=flashforge\n", enable=False,
+              stale=True), False)):
+    r, rc, out = s60(**kw)
+    inc = os.path.join(r, "run/kiln/klipper/probe.cfg")
+    got = os.path.exists(inc)
+    ok = rc == 0 and got == want
+    if want and got:
+        with open(inc) as f:
+            ok = ok and f.read() == "[include %s/usr/share/kiln/klipper/creator5/probe-stock.cfg]\n" % r
+    check("S60, %s: probe include %s" % (name, "written" if want else "absent"),
+          ok or print(rc, out))
+    shutil.rmtree(r)
+
 # 16. the real identify (klippy's serialhdl), separate process
 klippy = sys.argv[1] if len(sys.argv) > 1 else None
 if klippy:
@@ -434,14 +530,25 @@ if klippy:
                 ("level, no ack, real identify not sent",
                  dict(replies=(), app=True, period=0.3), "no-ack", 4),
                 ("running, real identify",
-                 dict(running=True, app=True), "running", 0)):
+                 dict(running=True, app=True), "running", 0),
+                ("running, stock probe commands, real identify",
+                 dict(running=True, app=True, dictionary=DICT_FF), "running", 0)):
             fb = FakeBoard(**kw)
             fb.start()
             p = subprocess.run(
                 [sys.executable, WAKER, "--board", "levelboard",
-                 "--port", fb.path, "--listen", "1.5", "--klippy", copy, "-v"],
+                 "--port", fb.path, "--listen", "1.5", "--klippy", copy, "-v",
+                 "--state", os.path.join(tmp, "state")],
                 check=False, capture_output=True, text=True, timeout=120)
             fb.close()
+            with open(os.path.join(tmp, "state", "levelboard")) as f:
+                state = f.read()
+            check("%s: state file says %s" % (case, want),
+                  ("status=%s\n" % want) in state or print(state))
+            if want in ("started", "running"):
+                kind = "flashforge" if "stock" in case else "other"
+                check("%s: firmware=%s" % (case, kind),
+                      ("firmware=%s\n" % kind) in state or print(state))
             check("%s: %s, exit %d" % (case, want, rcw),
                   p.returncode == rcw and (" %s " % want) in p.stdout)
             if want in ("started", "running"):
