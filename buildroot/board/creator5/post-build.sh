@@ -21,14 +21,15 @@
 #   S60kiln-boards-wake starts the heater, toolhead and level boards from
 #   Flashforge's boot stage before S61klipper, when Klipper is on.
 # - The Creator 5's Klipper config (klipper/creator5/*.cfg, a draft):
-#   read-only in /usr/share/kiln/klipper/creator5, where printer.cfg and
-#   kiln-model's enclosure include find it. Its modules (extras/*.py) are
-#   not installed yet.
+#   read-only in /usr/share/kiln/klipper/creator5, where printer.cfg,
+#   kiln-model's enclosure include and S60kiln-boards-wake's probe include
+#   find it. Its modules (extras/*.py) go into klippy/extras with
+#   klipper.mk's per-printer step, not here.
 # - First-boot files for the Creator 5's printer_data/config
 #   (S05ad5x-data copies each one that is missing, never replaces it):
-#   /usr/share/kiln/defaults/creator5, its printer.cfg and the image's
-#   moonraker.conf. Kiln's Klipper stays off all the same (no
-#   klipper.enable). The AD5X's /usr/share/ad5x/defaults stay in the image
+#   /usr/share/kiln/defaults/creator5, its printer.cfg, unit.cfg (the
+#   default without stock's calibration) and the image's moonraker.conf.
+#   Kiln's Klipper stays off all the same (no klipper.enable). The AD5X's /usr/share/ad5x/defaults stay in the image
 #   untouched; S05ad5x-data doesn't read them on the Creator 5.
 # The Creator 5 build's alone: the AD5X build never runs this script.
 set -e
@@ -54,5 +55,6 @@ install -d -m 0755 "$1/usr/share/kiln/klipper/creator5" \
 	"$1/usr/share/kiln/defaults/creator5"
 install -m 0644 "$K5"/*.cfg "$1/usr/share/kiln/klipper/creator5/"
 install -m 0644 "$K5/printer.cfg" "$1/usr/share/kiln/defaults/creator5/printer.cfg"
+install -m 0644 "$K5/unit.cfg" "$1/usr/share/kiln/defaults/creator5/unit.cfg"
 install -m 0644 "$1/usr/share/ad5x/defaults/moonraker.conf" \
 	"$1/usr/share/kiln/defaults/creator5/moonraker.conf"

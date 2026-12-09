@@ -104,13 +104,15 @@ alone. `S05ad5x-data` reads `printer.sh` once (without it: the AD5X) and, step b
 | Mount `userdata` (or keep the stick's, or tmpfs), `ad5x-clock restore`, pstore, `printer_data/` folders | Shared | As on the AD5X |
 | Mount `usershare` read-only | Per printer | `-o ro,noload` (no journal replay, as `kiln-model`); the AD5X keeps `-o ro` |
 | Root password (`lib/rootpw.sh`: Kiln's, else stock's `/etc/shadow` on `usershare`) | Shared | As on the AD5X |
-| `unit.cfg` from `Adventurer5M.json` | AD5X-only | Skipped: the Creator 5 has no such file. Its stock keeps the calibration (bed mesh, PID, input shaper) in the `SAVE_CONFIG` block of its own `printer.cfg` on `userdata`, which isn't carried over (yet) |
+| Stock's files on `userdata` | Per printer | The Creator 5 only: `/data` itself when this script mounted `userdata` there; in USB test mode (`/data` is the stick's) `userdata` read-only with `-o ro,noload` at `/tmp/userdata`, unmounted at the end. Used when it has `config/printer.cfg` or `firmwareRes/config/` |
+| `unit.cfg` from stock's calibration, when missing | Per printer, shared tool | `ad5x-unit-cfg` for both (`tools/ad5x_unit_cfg.py`). The AD5X: `Adventurer5M.json`, as before. The Creator 5: `ad5x-unit-cfg --printer creator5 STOCK -o unit.cfg` (tool positions, Z offsets, the hotends' PID: [klipper.md](klipper.md), "Stock calibration") |
 | SSH host keys on `/data` | Shared | As on the AD5X |
 | Old full `printer.cfg` to a backup | Per printer | Current means "includes `creator5.cfg`": the image's `/usr/share/kiln/klipper/creator5/creator5.cfg`, or a hand copy's `creator5.cfg` next to it. Anything else (the AD5X's default on a bring-up `data.img`) is moved into `backup-full-config-N` with `ifs.cfg`, and the default written **without** its `SAVE_CONFIG` block: it is another printer's calibration |
 | `plugins.cfg` (zmod-compat, nopoop; bambufy-compat from zMod's files) | AD5X-only | None: those plugins are the AD5X's, and the Creator 5's `printer.cfg` includes no plugin list yet; `S61klipper` and `S62moonraker` take a missing `plugins.cfg` as no plugins |
 | `/data/ad5x/plugins` | Shared | As on the AD5X |
-| First-boot files (copied when missing, never replaced) | Per printer | From `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`): `printer.cfg` (`klipper/creator5/printer.cfg`) and the image's `moonraker.conf`. The AD5X's `/usr/share/ad5x/defaults` stay in the image, unread |
+| First-boot files (copied when missing, never replaced) | Per printer | From `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`): `printer.cfg` (`klipper/creator5/printer.cfg`), `unit.cfg` (the default, when stock's wasn't made) and the image's `moonraker.conf`. The AD5X's `/usr/share/ad5x/defaults` stay in the image, unread |
 | `macros/` templates (`ad5x-config-templates`) | Per printer | Run on the Creator 5's defaults, which have no `macros/`: nothing |
+| Stock's mesh and input shaper into `printer.cfg`'s `SAVE_CONFIG` | Creator 5 only | Once, and only while `printer.cfg` is byte for byte the image's first-boot copy (`cmp`): `ad5x-unit-cfg --printer creator5 --save-config STOCK` appended. A changed `printer.cfg` is left alone |
 | `moonraker.conf` migration, `chown`, log trimming | Shared | As on the AD5X |
 
 A printer the script doesn't know (another codename) gets the shared steps only: no first-boot
@@ -126,9 +128,8 @@ and nothing writes on the Creator 5. Stock's files on `userdata` (`/data/config`
 
 Still open for an installed Creator 5:
 
-- The calibration from stock's `printer.cfg` (`SAVE_CONFIG`: bed mesh, PID per hotend, input
-  shaper) and its tool offsets, once the Klipper config is tested.
-- `creator5_mclib.py` into Klipper's `extras` (the image doesn't install it yet).
+- Stock's calibration under Kiln (done: [klipper.md](klipper.md), "Stock calibration") is
+  only a start: recalibrate once Z can home.
 - The Creator 5's own macros and plugin list, then `plugins.cfg` and `macros/` for it.
 - `userdata`'s own mount: read-write as on the AD5X; check stock's journal and free space
   first.
@@ -175,4 +176,14 @@ first-boot files from the repository and `board/creator5/post-build.sh`):
   unchanged since v1.0.1-rc3);
 - the Creator 5 (and `Creator5Pro`): the first-boot files, `ro,noload`, no `klipper.enable`, no
   AD5X files, stock's files unchanged, the old-config test both ways and a second boot that
-  changes nothing; another printer: no Klipper config.
+  changes nothing; another printer: no Klipper config;
+- stock's calibration (made-up stock files in stock's format, on `/data` and in USB test
+  mode at `/tmp/userdata`): the values in `unit.cfg` under Kiln's names, unusable ones left
+  out, the `SAVE_CONFIG` block with the mesh and the shaper only, nothing at a second boot,
+  nothing into a `printer.cfg` the owner changed, the owner's `unit.cfg` kept, and the AD5X
+  side-by-side check on the same fixtures (the AD5X ignores them).
+
+`tools/test_unit_cfg.py` tests `ad5x-unit-cfg` itself: the AD5X's output, errors and exit
+status as recorded from the tool before the Creator 5's part (the same checks pass on that
+tool), and the Creator 5's parsing and checks. `tools/test_kiln_boards_wake.py` covers
+`S60kiln-boards-wake`'s probe include.
