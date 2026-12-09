@@ -35,11 +35,13 @@ kiln_desc_merge() {
 	_kd_chain=$(kiln_desc_chain "$1" "$2") || return 1
 	(
 		for _kd_f in $_kd_chain; do
+			# shellcheck source=/dev/null
 			. "$_kd_f" || exit 1
 		done
 		_kd_root=$(echo "$_kd_chain" | head -1)
 		for _kd_k in $(sed -n 's/^\(KILN_[A-Z0-9_]*\)=.*/\1/p' "$_kd_root"); do
 			eval "_kd_v=\${$_kd_k}"
+			# shellcheck disable=SC2154 # set by the eval above
 			printf "%s='%s'\n" "$_kd_k" "$_kd_v"
 		done
 	)
