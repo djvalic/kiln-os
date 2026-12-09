@@ -47,3 +47,4 @@ test_c5_install.py          creator5
 test_check_c5_mainboard_image.py creator5
 test_flash_gd32.py          creator5
 test_creator5_stepglue.sh   creator5
+test_creator5_stagec.sh     creator5

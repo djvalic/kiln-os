@@ -12,7 +12,7 @@ CC ?= gcc
 CXXFLAGS ?= -O2 -g
 CFLAGS ?= -O2 -g
 
-all: $(OUT)/simplefoc_sim $(OUT)/stepglue_sim $(if $(KLIPPER),$(OUT)/stepgen)
+all: $(OUT)/simplefoc_sim $(OUT)/stepglue_sim $(OUT)/stagec_sim $(if $(KLIPPER),$(OUT)/stepgen)
 
 include ../simplefoc.mk
 
@@ -32,6 +32,23 @@ $(OUT)/stepglue_sim: stepglue_sim.cpp hybrid_stepper.cpp hybrid_stepper.h stepgl
 		$(GLUE)/stepglue_foc.cpp $(GLUE_HDR) $(OUT)/stepglue.o $(OUT)/libsimplefoc.a
 	$(CXX) $(FLAGS) $(CXXFLAGS) -I$(GLUE) stepglue_sim.cpp hybrid_stepper.cpp \
 		$(GLUE)/stepglue_foc.cpp $(OUT)/stepglue.o $(OUT)/libsimplefoc.a -o $@
+
+# Stage C (../stagec, docs/creator5/stagec.md): the glue built with
+# STEPGLUE_STAGEC, the hybrid and its SimpleFOC side
+STAGEC := ../stagec
+STAGEC_HDR := $(wildcard $(STAGEC)/*.h)
+$(OUT)/stepglue_stagec.o: $(GLUE)/stepglue.c $(GLUE_HDR) $(STAGEC_HDR)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror -DSTEPGLUE_STAGEC=1 -I$(STAGEC) -c $< -o $@
+$(OUT)/stagec.o: $(STAGEC)/stagec.c $(STAGEC_HDR) $(GLUE_HDR)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror -I$(GLUE) -c $< -o $@
+$(OUT)/stagec_sim: stagec_sim.cpp hybrid_stepper.cpp hybrid_stepper.h stepglue_scenarios.h \
+		$(GLUE)/stepglue_foc.cpp $(STAGEC)/stagec_foc.cpp $(GLUE_HDR) $(STAGEC_HDR) \
+		$(OUT)/stepglue_stagec.o $(OUT)/stagec.o $(OUT)/libsimplefoc.a
+	$(CXX) $(FLAGS) $(CXXFLAGS) -I$(GLUE) -I$(STAGEC) stagec_sim.cpp hybrid_stepper.cpp \
+		$(GLUE)/stepglue_foc.cpp $(STAGEC)/stagec_foc.cpp $(OUT)/stepglue_stagec.o $(OUT)/stagec.o \
+		$(OUT)/libsimplefoc.a -lm -o $@
 
 # Klipper's host step generation, as built for klippy (klippy/chelper)
 CHELPER = $(KLIPPER)/klippy/chelper

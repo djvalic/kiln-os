@@ -9,8 +9,9 @@ from the MCU. This is step 4 of the port ([README.md](README.md), "The plan").
 build option and builds; nothing has been flashed** ("Stage A status" and "Stage B status"
 below). The default main board build is stage A (no motor control). Written so far on the host
 only: the stage S reset watchdog, the SimpleFOC study ([simplefoc.md](simplefoc.md)), stage B's
-step glue in simulation ([stepglue.md](stepglue.md)) and its host module. Every fact below says
-where it comes from; most are not yet checked on our unit.
+step glue in simulation ([stepglue.md](stepglue.md)) and its host module, and stage C's
+sensorless closed loop in simulation ([stagec.md](stagec.md)). Every fact below says where it
+comes from; most are not yet checked on our unit.
 
 Clean-room note: this page describes hardware and behavior in our own words. Nothing here is
 taken from Flashforge's binaries or from code derived from them; facts other projects found in
@@ -814,6 +815,30 @@ Exit criteria:
 - On the printer: higher acceleration than stage B at 400-600 mm/s before lost steps, or the same
   with less current (both measured); motor and bridge temperature at a 2-hour print no higher than
   stock's on the same print.
+
+### Stage C status (2026-12-08, simulation only)
+
+[stagec.md](stagec.md): a hybrid on the step glue (mode 3, behind `STEPGLUE_STAGEC`), not yet the
+plan's own observer: SimpleFOC's MXLEMMING flux observer with two more MIT patches (fixed sample
+time; the Ortega-style nonlinear flux correction the plan names) and our PLL on it. Open loop at
+rest and below 1.5 rev/s, closed loop above 2.5 rev/s and from the first step of a move that
+starts from rest (the observer is set to the commanded angle at rest), blended both ways; the step
+position stays the reference (the closed loop drives the load angle, commanded minus estimated, to
+zero). Start-up identification of R, L and the dead-time loss through the current loop, R and the
+dead-time loss estimated online at rest, the flux linkage at cruise; fallback to open loop on lost
+confidence; stall detection (load angle above 5/6 of a full step for 0.5 ms, above 1 rev/s) as a
+glue fault.
+
+In the motor model, on Klipper's step streams: the 500 mm/s move at 14 µm rms / 48 max (open loop
+44 / 163); the motors follow to 850 mm/s at 20,000 mm/s² and 750 mm/s at 30,000, at 1.2 and
+1.8 A alike, so the stage B cap goes, but a cap stays (about 530 mm/s `max_velocity` on CoreXY,
+24 V). Against the exit criteria above: the angle error above the crossover is 0.6-0.8° rms with
+±30 % R and ±20 % L once identified (maximum 2.1-3.5°), no false handovers or stalls in any
+parameter case; a blocked carriage is detected with the rotor about one full step behind (0.9-1.8)
+from 1 rev/s up. Not met or not known: current sense offsets above about 20 mA degrade it, the
+torque noise in closed loop is higher than open loop's, the M7 cost is estimated (20-35 % of the
+period for three motors), and the model has no saliency or saturation. The bench comparison with
+stock is planned in [stagec.md](stagec.md), section 9.
 
 ### Stage D: stall detection and resonance damping
 

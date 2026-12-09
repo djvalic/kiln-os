@@ -300,11 +300,13 @@ within one step (none for `GenericCurrentSense`).
 | `Arduino-FOC/0004` | Arduino-FOC | Non-blocking `initStep()`/`initFOCStep()`; `init()`/`initFOC()` become them with waits; the three motor classes' copies of `init()` merged into `FOCMotor::initDriverStep()` | **written**, 5.7; applies after 0002 (context only) | Offer |
 | `Arduino-FOC-drivers/0001` | Arduino-FOC-drivers | MXLEMMING: flux linkage from KV for two-phase motors | **written**, 5.5 item 2 | Offer |
 | `Arduino-FOC-drivers/0002` | Arduino-FOC-drivers | MXLEMMING: integrate the applied voltage, optional dead-time compensation; David Molony's attribution note unchanged | **written**, 5.3-5.5; needs Arduino-FOC 0002 | Offer, with Arduino-FOC 0002 |
+| `Arduino-FOC-drivers/0003` | Arduino-FOC-drivers | MXLEMMING: optional fixed sample time `Ts` (no `_micros()` read and division per update) | **written**, stage C ([stagec.md](stagec.md), section 3) | Offer |
+| `Arduino-FOC-drivers/0004` | Arduino-FOC-drivers | MXLEMMING: optional nonlinear flux correction `flux_gain` (Lee, Hong, Nam, Ortega, Praly, Astolfi 2010), written from the paper; the attribution note unchanged | **written**, stage C ([stagec.md](stagec.md), section 3) | Offer |
 | - | Arduino-FOC | `FOCMotor`: zero-initialize all state (`shaft_angle`, `shaft_velocity`, `electrical_angle`, the set points, `feed_forward_current/voltage`, `open_loop_timestamp`). On the stack they are garbage (Arduino sketches get away with it because their objects are globals, zeroed at start) | Not needed if the pin moves: dev `7ae4248` initializes the feed-forward members; the rest is offered then. Our glue builds objects in zeroed memory either way | Offer the remainder |
 | - | Arduino-FOC | Single inductance → both axes: with `StepperMotor(pp, R, KV, L)` v2.4.0 leaves Ld `NOT_SET` and `tuneCurrentController()` sets the d gain to -12345 × L × 2π × bandwidth (d current at the voltage limit, 14 A in the model) | Fixed on dev (`05c2935`); until the re-pin we pass Ld = Lq | Already upstream |
 | - | Arduino-FOC | `foc_current` cross-coupling uses `shaft_velocity`, which open loop sets to `velocity_limit` while the angle moves: garbage d/q voltages in open loop | dev disables the coupling (`b3e14ab`); for stage B we unset `axis_inductance` | Already upstream; a correct version (commanded velocity) to offer later |
 | - | Arduino-FOC | `absoluteZeroSearch()` calls `angleOpenloop()`, which in v2.4.0 only moves `shaft_angle` and no longer sets a voltage: the index search doesn't turn the motor (read in the code, not tested; 0004 keeps the behavior) | To check on dev | Report |
-| later | Arduino-FOC-drivers | A low-speed sensorless observer for steppers (5.5, item 4) | Stage C/D | Offer |
+| later | Arduino-FOC-drivers | A low-speed sensorless observer for steppers (5.5, item 4). Stage C ([stagec.md](stagec.md)) works around the low end in our own code (open loop below the crossover, the observer set to the commanded angle at rest); a standstill method (injection) is still open | Stage D | Offer |
 | later | Arduino-FOC | A GD32H7 hardware driver | Only if it is generic; the board layer stays ours (GPLv3) | Maybe |
 
 Patches are numbered per repository in writing order and applied with `git am` in that order.
@@ -325,8 +327,9 @@ script with Klipper's sections that refuses `.init_array`). `tools/test_creator5
 builds it when it finds the toolchain (`tools/arm_toolchain.sh`, shared with
 `tools/build_mcu.sh`).
 
-**Size, three motors** (with Kiln's patches): text 13,136 bytes, data 100 (newlib's
-`impure_data`), bss 2,420 (about 770 bytes per motor's objects, the inputs). About 6 KiB of the
+**Size, three motors** (with Kiln's patches): text 13,208 bytes, data 100 (newlib's
+`impure_data`), bss 2,444 (about 780 bytes per motor's objects, the inputs; with drivers 0003 and
+0004, 72 bytes of text and two floats per observer more than before them). About 6 KiB of the
 text is construction, init and calibration (`characteriseMotor()` alone 1.3 KiB, pulled in by
 `tuneCurrentController()`; the init state machine), about 4.5 KiB the loop with the observer,
 the rest open loop, helpers and libm. Without the patches: 11,976 bytes text, 2,204 bss.
@@ -369,7 +372,7 @@ wait states (if the code is not in ITCM) and the ADC reads added.
   two-phase `StepperMotor` + `foc_current` path works on a 50-pole-pair stepper model (1 kHz
   current loop, about 7 mA rms tracking), it builds and links for the M7 the way Klipper links
   (13 KiB for three motors), and the emulated cost fits three motors on the GD32H7 (section 7).
-- Pin v2.4.0 with Kiln's six MIT patches and the workarounds above; re-pin to the next release
+- Pin v2.4.0 with Kiln's eight MIT patches (six, plus stage C's two to the observer) and the workarounds above; re-pin to the next release
   (dev already has three fixes we hit). Send the patches upstream (section 6).
 - Build: a GD32H7 target with hard float and CPACR set at start-up, `-lm`, no static
   constructors, `__visible` backend functions (section 4).
@@ -377,8 +380,11 @@ wait states (if the code is not in ITCM) and the ADC reads added.
   circular voltage limit, the glue rebuilding Klipper's path from its steps and starting the
   motors with `initStep()`/`initFOCStep()`: done in simulation (section 9). Then measure the loop
   time on the chip.
-- Stage C: with the applied voltage and dead-time compensation the MXLEMMING observer is good
-  to about 1 rev/s (40 mm/s) in the model, and holds lower with exact parameters. On a real
+- Stage C ([stagec.md](stagec.md), done in simulation): a hybrid with stage B's open loop, the
+  observer with two more MIT patches, our PLL, identification and online estimation; it follows
+  to 850 mm/s on 24 V in the model. What follows here was the starting point.
+- Stage C's starting point: with the applied voltage and dead-time compensation the MXLEMMING
+  observer is good to about 1 rev/s (40 mm/s) in the model, and holds lower with exact parameters. On a real
   motor its low end depends on how well R and the dead-time loss are known (2-6 mm/s with 20-50 %
   errors). Sensorless closed loop at rest and at the low end still needs a method SimpleFOC
   doesn't have: that, not the framework, is the main open work, and what we offer back to
@@ -403,3 +409,11 @@ voltage (stepglue.md, section 4): above about 460 mm/s at 1.2 A the glue cuts th
 M7: 16.6 KiB of text and 7.4 KiB of bss for three motors with the glue (13.1 and 2.4 for the loop
 alone, section 7); 3,379 instructions per period for three motors in open loop, 8-15 % of the
 period (estimate).
+
+## 10. Stage C
+
+[stagec.md](stagec.md): the observer (with Arduino-FOC-drivers 0003 and 0004) driving SimpleFOC's
+current loop in torque mode on a frame our hybrid chooses, blended with stage B's open loop;
+identification, online estimation, fallback and stall detection; results against open loop and
+against a real angle sensor, the speed limits on 24 V, the robustness to parameter errors, the
+M7 build, and the bench comparison with stock.

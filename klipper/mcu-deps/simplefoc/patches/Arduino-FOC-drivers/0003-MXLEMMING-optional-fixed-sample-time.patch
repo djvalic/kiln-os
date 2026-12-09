@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 00:00:00 +0000
+Subject: [PATCH] MXLEMMING: optional fixed sample time
+
+update() measured the time since its last call with _micros() and
+divided by it. Called from the PWM or ADC interrupt at a fixed rate, as
+the current loop is, the period is known: Ts (seconds; 0, the default,
+keeps the measured time) skips the timer read, and the integration no
+longer depends on where in the period the call happens (interrupt
+latency jitter becomes an integration error otherwise).
+
+Tested in a host simulation of a 50-pole-pair hybrid stepper at 20 kHz
+(Kiln OS, docs/creator5/stagec.md): the same angle as with the measured
+time, which is exact in the simulation.
+
+Upstream: not yet sent
+SPDX-License-Identifier: MIT
+---
+ .../MXLEMMINGObserverSensor.cpp                   | 15 +++++++++------
+ .../MXLEMMING_observer/MXLEMMINGObserverSensor.h  |  4 ++++
+ src/encoders/MXLEMMING_observer/README.md         |  6 ++++++
+ 3 files changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
+index 846e71e..ec7043e 100644
+--- a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
++++ b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
+@@ -42,12 +42,15 @@ void MXLEMMINGObserverSensor::update() {
+   // calculate clarke transform
+   ABCurrent_s ABcurrent = _motor.current_sense->getABCurrents(current);
+ 
+-  // get current timestamp
+-  long now_us = _micros();
+-  // calculate the sample time from last call
+-  float dt = (now_us - angle_prev_ts) * 1e-6f;
+-  // quick fix for strange cases (micros overflow + timestamp not defined)
+-  if(dt <= 0 || dt > 0.5f) dt = 1e-3f;
++  // the sample time: fixed, or measured from the last call
++  float dt = Ts;
++  long now_us = angle_prev_ts;
++  if (dt <= 0) {
++    now_us = _micros();
++    dt = (now_us - angle_prev_ts) * 1e-6f;
++    // quick fix for strange cases (micros overflow + timestamp not defined)
++    if(dt <= 0 || dt > 0.5f) dt = 1e-3f;
++  }
+ 
+   // This work deviates slightly from the BSD 3 clause licence.
+   // The work here is entirely original to the MESC FOC project, and not based
+diff --git a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
+index 1ef246b..a542633 100644
+--- a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
++++ b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
+@@ -42,6 +42,10 @@ class MXLEMMINGObserverSensor : public Sensor
+     // current over which it ramps in (0 = off)
+     float dead_time_voltage = 0;
+     float dead_time_current = 0.02f;
++    // Fixed sample time in seconds: update() is called at this rate (from the
++    // PWM interrupt, say) and doesn't read the time; 0 (default): measured
++    // with _micros() between calls
++    float Ts = 0;
+     
+   protected:    
+     const FOCMotor& _motor;
+diff --git a/src/encoders/MXLEMMING_observer/README.md b/src/encoders/MXLEMMING_observer/README.md
+index b416698..f362aa7 100644
+--- a/src/encoders/MXLEMMING_observer/README.md
++++ b/src/encoders/MXLEMMING_observer/README.md
+@@ -33,6 +33,12 @@ periods late). Set `motor.pwm_update_delay = 1` if new duty cycles take effect a
+ period (shadow registers). `dead_time_voltage` subtracts the driver's dead-time loss against the
+ current's direction (ramped in over `dead_time_current`); 0 (default) turns it off.
+ 
++### Sample time
++By default `update()` measures the time since its last call with `_micros()`. When it is called at
++a fixed rate (from the PWM or ADC interrupt, as the current loop is), set `Ts` to that period in
++seconds: no time read, and the integration doesn't depend on when the call happens within the
++period.
++
+ ### Current Sense
+ The current sense is required as this flux observer only relies on phase currents.
+ 
