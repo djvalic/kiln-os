@@ -530,13 +530,16 @@ ran, so they need nothing stock's main board drives; stock written back, verifie
   prediction variance", its frequency estimate falling from 600 MHz towards 558 MHz) and stayed
   "ready" with the sensors frozen, for at least 8 s until `FIRMWARE_RESTART` by hand. Both times
   `FIRMWARE_RESTART` brought the board back. **Mainline Klipper doesn't reliably notice a board that
-  restarts and answers at once.** Until a check closes it (asking `get_config` every few seconds
-  and shutting down when `is_config` is 0), no heater is configured on stage A either.
+  restarts and answers at once.** `creator5_restart_check` now closes it: it asks each board
+  `get_config` every 2 s while Klipper is ready and shuts down with "MCU 'mcu' restarted: no
+  longer configured" when one isn't (tested with a stand-in; on the board it ran against stock's
+  firmware, 7 answers in 14 s; its shutdown on a real restart is to be seen on stage A, whose
+  board answers again before Klipper's timeout).
 - The open PC0 input as a sensor: "MCU 'mcu' shutdown: ADC out of range", a clean shutdown; the
   board answered `FIRMWARE_RESTART` and shut down again for the same reason. Stock hung on it
   (bring-up); this criterion is met.
 
-Still open: the 24-hour connection, the watchdog and fault tests, heaters, fans, and the motor pins
+Still open: the 24-hour connection (`tools/klippy_soak_report.py` sums it up), the watchdog and fault tests, heaters, fans, and the motor pins
 measured.
 
 Holding the motor pins low before the power stage is known rests on: stock's idle state in the
