@@ -67,6 +67,13 @@ tools/build_mcu.sh --printer creator5 --stage-b
 #    (not bench-tested; mainboard-firmware.md "Stage B status")
 ```
 
+Compilers: the Arm GNU Toolchain 10.3-2021.10, or Debian's `gcc-arm-none-eabi` 14.2 with
+`libnewlib-arm-none-eabi` and, for `--stage-b`, `libstdc++-arm-none-eabi-newlib`
+([CONTRIBUTING.md](../../CONTRIBUTING.md), "What a build needs"). The boards' hex files hold
+exactly their `klipper.bin` bytes: `objcopy --gap-fill 0x00` fills the 1 to 3 bytes Klipper's
+linker script can leave between `.text` and the flash copy of `.data` (GCC 14.2 left one in the
+heater board's image, which the start-address check refused).
+
 It applies `klipper/mcu-patches/shared/` and `creator5/` in number order, like
 the AD5X build with `ad5x/` (`buildroot/patches/README.md`). Without `--printer` the script
 does what it did. Before writing anything, it refuses a Creator 5 image unless it starts at
