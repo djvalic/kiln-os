@@ -50,6 +50,10 @@ AD5X_ALLOWED = {
     "usr/lib/ad5x/printer.sh": "kiln_has added; nothing in the AD5X image calls it",
     "usr/share/kiln": "new: the printer description's folder",
     "usr/share/kiln/printer.conf": "new: the merged printer description",
+    # Two dead "Creator5Pro" case arms: lib/printer.sh maps that codename
+    # to creator5, so KILN_PRINTER is never Creator5Pro.
+    # tools/test_data_setup.py: the AD5X runs as v1.2.1's script.
+    "etc/init.d/S05ad5x-data": "dead Creator5Pro case arms removed",
 }
 
 fails = 0

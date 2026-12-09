@@ -22,6 +22,8 @@ For each one it checks:
     the device tree compatible;
   - Moonraker's kiln_os: the AD5X's codename; the feature names every
     printer offers; each capability-tied feature exists;
+  - every case $KILN_PRINTER in the start scripts and board scripts names
+    declared printers (or *), never a codename;
   - tools/tests.list (tools/test_printer.sh): every tools/test_* file,
     each for "all" or declared printers.
 
@@ -279,6 +281,31 @@ def main():
               all("KILN_HAS_" + c in vocab for c in caps.values()), caps)
         check("kiln_os: no feature is both everyone's and a capability's",
               not every & set(caps))
+    # case $KILN_PRINTER arms name printers (lib/printer.sh's ids), never a
+    # codename: Creator5Pro is the creator5 family there
+    arms = []
+    dirs = [os.path.join(ROOT, "buildroot", "package", "ad5x-system"), BOARD]
+    for d in dirs:
+        for r, _, fs in os.walk(d):
+            if "rootfs-overlay" in r:
+                continue
+            for fn in fs:
+                path = os.path.join(r, fn)
+                try:
+                    with open(path) as fh:
+                        text = fh.read()
+                except (UnicodeDecodeError, OSError):
+                    continue
+                for m in re.finditer(r'case "?\$\{?KILN_PRINTER\}?"? in\n(.*?)\besac\b',
+                                     text, re.S):
+                    for line in m.group(1).splitlines():
+                        a = re.match(r'^\s*([^()#\s][^()#]*?)\)', line)
+                        if a:
+                            for alt in a.group(1).split("|"):
+                                arms.append((os.path.relpath(path, ROOT), alt.strip()))
+    bad = [a for a in arms if a[1] not in ids and a[1] != "*"]
+    check("case $KILN_PRINTER arms name declared printers only (%d arms)" % len(arms),
+          arms and not bad, bad)
     # tools/tests.list: every test in tools/ is there, for declared printers
     listed = {}
     with open(os.path.join(ROOT, "tools", "tests.list")) as f:

@@ -20,7 +20,7 @@ case $KILN_PRINTER in
 ad5x)
 	defaults=/usr/share/ad5x/defaults
 	ro_opts=ro ;;
-creator5 | Creator5Pro)
+creator5)
 	defaults=/usr/share/kiln/defaults/creator5
 	ro_opts=ro,noload ;;
 *)
@@ -112,7 +112,7 @@ start)
 	# a journal replay at /tmp/userdata. Only read.
 	stock= ud_mounted=
 	case $KILN_PRINTER in
-	creator5 | Creator5Pro)
+	creator5)
 		if [ -z "$stock_data" ] && [ -n "$dev" ]; then
 			mkdir -p /tmp/userdata
 			mount -t ext4 -o ro,noload "/dev/$dev" /tmp/userdata \
