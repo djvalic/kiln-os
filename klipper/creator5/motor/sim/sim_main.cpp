@@ -43,10 +43,19 @@ static uint64_t g_t_us;
 static float g_pending[4];
 static int g_pwm_handle;
 static bool g_verbose;
+// While set, SimpleFOC's blocking waits run the plant (the init test);
+// otherwise they only advance the clock.
+static void (*g_delay_runs)(uint32_t us);
 
 extern "C" {
 uint32_t simplefoc_platform_micros(void) { return (uint32_t)g_t_us; }
-void simplefoc_platform_delay_us(uint32_t us) { g_t_us += us; }
+void simplefoc_platform_delay_us(uint32_t us)
+{
+    if (g_delay_runs)
+        g_delay_runs(us);
+    else
+        g_t_us += us;
+}
 void simplefoc_platform_write(const char *buf, size_t len)
 {
     if (g_verbose)
@@ -61,6 +70,27 @@ void simplefoc_platform_digital_write(int, int) {}
 }
 
 // ---- the rig: plant, SimpleFOC objects, sampled currents ----
+
+// What the observers are told about the voltage (Arduino-FOC 0002 and
+// Arduino-FOC-drivers 0002): the PWM update delay and the dead-time loss.
+// The defaults match the model (one period, 0.24 V); the patch test in
+// section P varies them.
+struct ObserverVoltage {
+    uint8_t pwm_update_delay = 1;
+    float dead_time_voltage = 0.24f;
+};
+static ObserverVoltage g_obs_voltage;
+
+// How the real motor differs from the parameters SimpleFOC is given (the
+// patch tests): winding resistance (warmer than measured) and the driver's
+// dead-time loss. Also a scale for the KV-derived flux linkage, to show the
+// three-phase formula's error (Arduino-FOC-drivers 0001).
+struct PlantError {
+    double R_scale = 1.0;
+    double Vdt = 0.24;
+    double kv_flux_scale = 1.0;
+};
+static PlantError g_plant_error;
 
 struct Rig;
 static Rig *g_rig;
@@ -97,12 +127,19 @@ struct Rig {
         // Ld given too: v2.4.0 leaves Ld NOT_SET when only Lq is given and
         // tuneCurrentController() then sets PID_current_d.P = -12345 * L * 2 pi
         // * bandwidth (fixed on SimpleFOC's dev branch, 05c2935)
-        : plant(p), motor(p.pole_pairs, (float)p.R, kv_for(p), (float)p.L, (float)p.L)
+        : plant(actual(p)), motor(p.pole_pairs, (float)p.R, kv_for(p), (float)p.L, (float)p.L)
     {
         g_rig = this;
         g_t_us = 0;
         memset(g_pending, 0, sizeof(g_pending));
         obs_psi.flux_linkage = (float)plant.psi();
+    }
+
+    static HybridStepperParams actual(HybridStepperParams p)
+    {
+        p.R *= g_plant_error.R_scale;
+        p.Vdt = g_plant_error.Vdt;
+        return p;
     }
 
     double quantize(double i) { return std::round((i + noise(rng)) / SENSE_LSB) * SENSE_LSB; }
@@ -127,9 +164,12 @@ struct Rig {
         // the angle is known (model or observer): no alignment moves
         motor.sensor_direction = Direction::CW;
         motor.zero_electric_angle = 0;
+        motor.pwm_update_delay = g_obs_voltage.pwm_update_delay;
+        obs_kv.dead_time_voltage = obs_psi.dead_time_voltage = g_obs_voltage.dead_time_voltage;
         motor.init();
         ideal.init();
         obs_kv.init();
+        obs_kv.flux_linkage *= (float)g_plant_error.kv_flux_scale;
         obs_psi.init();
         motor.initFOC();
         motor.tuneCurrentController(current_bw_hz);
@@ -174,13 +214,16 @@ typedef std::unique_ptr<Rig, RigFree> RigPtr;
 static RigPtr make_rig(const HybridStepperParams &p)
 {
     void *m = calloc(1, sizeof(Rig));
+    // the clock starts at 0 before the members (whose constructors read it)
+    g_t_us = 0;
     return RigPtr(new (m) Rig(p));
 }
 
 static PhaseCurrent_s read_currents() { return g_rig->sample; }
+static double g_sensor_offset; // rad, the sensor's zero against the model's
 static float read_angle()
 {
-    double a = std::fmod(g_rig->plant.s.th, 2 * M_PI);
+    double a = std::fmod(g_rig->plant.s.th + g_sensor_offset, 2 * M_PI);
     return (float)(a < 0 ? a + 2 * M_PI : a);
 }
 
@@ -365,6 +408,9 @@ static FollowResult run_follow(const std::string &dir, const char *name, Follow 
             pr.at(t + TS, pn, vn);
             r.motor.feed_forward_current.q = (float)(p.J * (vn - vc) / TS / p.Kt);
         }
+        // the observers see the currents sampled now: compare their angle
+        // with the rotor's at this instant, not after the period
+        const double the_sample = r.plant.th_e();
         r.tick([&] {
             r.obs_kv.update();
             r.obs_psi.update();
@@ -380,9 +426,8 @@ static FollowResult run_follow(const std::string &dir, const char *name, Follow 
         }
         double mag = std::hypot(r.plant.s.ia, r.plant.s.ib);
         if (mag > peak) peak = mag;
-        double the = r.plant.th_e();
-        double ekv = wrap_pi(r.obs_kv.electrical_angle - the) * 180 / M_PI;
-        double epsi = wrap_pi(r.obs_psi.electrical_angle - the) * 180 / M_PI;
+        double ekv = wrap_pi(r.obs_kv.electrical_angle - the_sample) * 180 / M_PI;
+        double epsi = wrap_pi(r.obs_psi.electrical_angle - the_sample) * 180 / M_PI;
         double revs = std::fabs(r.plant.s.w) / (2 * M_PI);
         if (revs > 1 && t > 0.05) { okv.add(ekv); opsi.add(epsi); }
         for (int b = 0; b < 7; b++)
@@ -438,13 +483,14 @@ static ObserverLoopResult run_observer_loop(const std::string &dir, const char *
         } else {
             target = std::min(1.0, t / 0.5) * 2 * 2 * M_PI; // 0 -> 2 rev/s
         }
+        const double the_sample = r.plant.th_e(); // as in run_follow()
         r.tick([&] {
             if (start_with_ideal && !switched)
                 obs.update(); // shadow until the hand-over
             r.motor.loopFOC();
             r.motor.move((float)target);
         });
-        double err = wrap_pi(obs.electrical_angle - r.plant.th_e()) * 180 / M_PI;
+        double err = wrap_pi(obs.electrical_angle - the_sample) * 180 / M_PI;
         double speed = r.plant.s.w;
         if (start_with_ideal && switched && !lost) {
             if (std::fabs(err) > 90 || std::fabs(speed - target) > 0.25 * std::fabs(target) + 2) {
@@ -488,6 +534,258 @@ static void time_loop(double &ns_ideal, double &ns_obs)
         }
         (pass ? ns_obs : ns_ideal) = total / N;
     }
+}
+
+// ---- the patches' effects ----
+
+// Arduino-FOC-drivers 0001: the observer's flux linkage from KV, for a
+// two-phase motor. Before it, the three-phase formula gave sqrt(2/3) of the
+// true value (section 5.5); the follow runs above show the angle error with
+// it ("flux from KV") next to the hand-set value's.
+static int patch_flux_linkage()
+{
+    HybridStepperParams p = stock_motor();
+    RigPtr rp = make_rig(p);
+    Rig &r = *rp;
+    r.setup(&r.ideal, MotionControlType::angle, CURRENT_BW);
+    const double kv = r.obs_kv.flux_linkage, psi = r.plant.psi();
+    const double three = psi * std::sqrt(2.0 / 3.0);
+    printf("   flux linkage from KV (drivers 0001): %.4g Wb, model %.4g Wb (%+.1f %%); "
+           "three-phase formula %.4g Wb (%+.1f %%)\n",
+           kv, psi, (kv / psi - 1) * 100, three, (three / psi - 1) * 100);
+    // the shadow observers on the medium move, above 1 rev/s
+    FollowResult now = run_follow("", "", INTERP_FFA, 50, 150, 5000);
+    const double keep = g_plant_error.kv_flux_scale;
+    g_plant_error.kv_flux_scale = std::sqrt(2.0 / 3.0);
+    FollowResult before = run_follow("", "", INTERP_FFA, 50, 150, 5000);
+    g_plant_error.kv_flux_scale = keep;
+    printf("     angle error above 1 rev/s, medium move: from KV %.1f deg rms "
+           "(three-phase formula %.1f), set %.1f\n",
+           now.obs_kv_rms_deg, before.obs_kv_rms_deg, now.obs_psi_rms_deg);
+    return std::fabs(kv / psi - 1) > 0.01;
+}
+
+// Arduino-FOC 0002 + Arduino-FOC-drivers 0002: the observer integrates the
+// voltage applied in the last period instead of the last command. Before,
+// it used motor.Ualpha/Ubeta (the command of the previous loopFOC(), which
+// the PWM applies one period later, before the driver's limits and without
+// dead time): pwm_update_delay 0 and no dead time reproduce that here.
+static void patch_applied_voltage()
+{
+    const ObserverVoltage keep = g_obs_voltage;
+    const PlantError keep_plant = g_plant_error;
+    struct { const char *name; ObserverVoltage v; double R_scale, Vdt; } variants[] = {
+        {"last command (as before)", {0, 0.0f}, 1, 0.24},
+        {"applied, 1 period late", {1, 0.0f}, 1, 0.24},
+        {"applied + dead time", {1, 0.24f}, 1, 0.24},
+        {"same, winding R +20 %", {1, 0.24f}, 1.2, 0.24},
+        {"same, dead time 0.36 V", {1, 0.24f}, 1, 0.36},
+    };
+    printf("   observer voltage (Arduino-FOC 0002, drivers 0002), flux set: shadow angle error on the\n"
+           "   medium move by speed (rev/s <: deg rms), and the hand-over ramp (as in D):\n");
+    for (auto &v : variants) {
+        g_obs_voltage = v.v;
+        g_plant_error.R_scale = v.R_scale;
+        g_plant_error.Vdt = v.Vdt;
+        FollowResult f = run_follow("", "", INTERP_FFA, 50, 150, 5000);
+        ObserverLoopResult d = run_observer_loop("", "", true, true);
+        printf("     %-26s", v.name);
+        for (auto &b : f.obs_bins) printf(" %g:%.1f", b.first, b.second);
+        if (d.lost_at_revs > 0)
+            printf(" | lost at %.2f rev/s (%.0f mm/s)\n", d.lost_at_revs, d.lost_at_revs * 40);
+        else
+            printf(" | held to standstill\n");
+    }
+    g_obs_voltage = keep;
+    g_plant_error = keep_plant;
+}
+
+// Arduino-FOC 0003: the voltage limit as a circle. Velocity mode with the
+// model's angle, the target ramped to 30 rev/s (1200 mm/s), beyond what
+// 24 V can drive: the voltage saturates. Per axis (as before) the dq
+// vector reaches sqrt(2) x 24 V and the driver clips each phase; as a
+// circle it stays at 24 V.
+struct CircleResult { double speed_revs, iq_ripple_ma, id_rms_ma, torque_ripple_mnm, vmax, peak_a; };
+
+static CircleResult run_saturated(const std::string &dir, bool circular)
+{
+    HybridStepperParams p = stock_motor();
+    RigPtr rp = make_rig(p);
+    Rig &r = *rp;
+    r.setup(&r.ideal, MotionControlType::velocity, CURRENT_BW);
+    r.motor.circular_voltage_limit = circular;
+    r.motor.velocity_limit = 1e3f;
+    Csv csv(dir, circular ? "saturated_circle" : "saturated_per_axis", "t,speed_revs,iq,id,torque,vd,vq");
+    const double v_top = 30 * 2 * M_PI, T = 0.8;
+    Stats iq, id, tq, vmag;
+    double peak = 0;
+    double iq_mean = 0, tq_mean = 0, sp_mean = 0;
+    std::vector<double> iqs, tqs;
+    const int N = (int)(T / TS);
+    for (int k = 0; k < N; k++) {
+        double t = k * TS;
+        float target = (float)(v_top * std::min(1.0, t / 0.4));
+        r.tick([&] { r.motor.loopFOC(); r.motor.move(target); });
+        double vm = std::hypot(r.motor.voltage.d, r.motor.voltage.q);
+        if (t > 0.1) vmag.add(vm);
+        peak = std::max(peak, std::hypot(r.plant.s.ia, r.plant.s.ib));
+        if (t > 0.6) {
+            iqs.push_back(r.plant.iq());
+            tqs.push_back(r.plant.torque());
+            id.add(r.plant.id());
+            sp_mean += r.plant.s.w / (2 * M_PI);
+        }
+        if (csv.f && k % 4 == 0)
+            fprintf(csv.f, "%.5f,%.4f,%.4f,%.4f,%.5f,%.3f,%.3f\n", t, r.plant.s.w / (2 * M_PI),
+                    r.plant.iq(), r.plant.id(), r.plant.torque(), r.motor.voltage.d, r.motor.voltage.q);
+    }
+    for (double x : iqs) iq_mean += x / iqs.size();
+    for (double x : tqs) tq_mean += x / tqs.size();
+    for (double x : iqs) iq.add(x - iq_mean);
+    for (double x : tqs) tq.add(x - tq_mean);
+    return {sp_mean / iqs.size(), iq.rms() * 1e3, id.rms() * 1e3, tq.rms() * 1e3, vmag.maxabs, peak};
+}
+
+static int patch_circular_limit(const std::string &dir)
+{
+    printf("   voltage limit (Arduino-FOC 0003), velocity target 30 rev/s, saturated at 24 V,\n"
+           "   last 0.2 s:\n");
+    CircleResult res[2];
+    for (int c = 0; c < 2; c++) {
+        CircleResult &x = res[c] = run_saturated(dir, c);
+        printf("     %-10s speed %5.2f rev/s | iq ripple %5.1f mA rms | id %6.1f mA rms | "
+               "torque ripple %5.2f mN m rms | |Vdq| max %.1f V | peak %.2f A (limit 2)\n",
+               c ? "circle" : "per axis", x.speed_revs, x.iq_ripple_ma, x.id_rms_ma,
+               x.torque_ripple_mnm, x.vmax, x.peak_a);
+    }
+    // the circle keeps the commanded vector within the limit
+    return res[1].vmax > 24.0 * 1.001;
+}
+
+// Arduino-FOC 0004: non-blocking init()/initFOC(). The full start-up with
+// sensor alignment (direction and zero electric angle unknown, the model's
+// angle as the sensor), once blocking, with the plant running during
+// SimpleFOC's waits, and once with initStep()/initFOCStep(), the caller
+// running the plant for the wait each step returns (as a Klipper timer
+// would). Same calibration, but no wait inside SimpleFOC.
+struct InitResult {
+    double total_s, longest_ms;
+    int steps;
+    Direction dir;
+    float zero;
+    double el_err_deg, hold_um;
+    FOCMotorStatus status;
+};
+
+static Rig *g_init_rig;
+static void run_plant(uint32_t us)
+{
+    for (; us >= 50; us -= 50)
+        g_init_rig->tick([] {});
+    g_t_us += us;
+}
+
+static InitResult run_init(bool stepped)
+{
+    HybridStepperParams p = stock_motor();
+    RigPtr rp = make_rig(p);
+    Rig &r = *rp;
+    Rig &rr = r;
+    g_init_rig = &r;
+    r.driver.voltage_power_supply = (float)p.Vbus;
+    r.driver.voltage_limit = (float)p.Vbus;
+    r.driver.pwm_frequency = 20000;
+    r.driver.init();
+    r.cs.linkDriver(&r.driver);
+    r.cs.init();
+    r.motor.linkDriver(&r.driver);
+    r.motor.linkCurrentSense(&r.cs);
+    r.motor.linkSensor(&r.ideal);
+    r.motor.voltage_limit = (float)p.Vbus;
+    r.motor.voltage_sensor_align = 3.0f; // 1.8 A
+    r.motor.current_limit = 2.0f;
+    r.motor.torque_controller = TorqueControlType::foc_current;
+    r.motor.controller = MotionControlType::angle;
+    r.ideal.init();
+    // the rotor away from the alignment angle, and the sensor's zero
+    // somewhere else, so the alignment has something to find
+    r.plant.s.th = 0.4 / p.pole_pairs;
+    g_sensor_offset = 0.0123;
+
+    InitResult res{};
+    const uint64_t t0 = g_t_us;
+    uint64_t longest = 0;
+    auto call = [&](const std::function<unsigned long()> &f) {
+        uint64_t a = g_t_us;
+        unsigned long w = f();
+        longest = std::max(longest, g_t_us - a);
+        res.steps++;
+        return w;
+    };
+    if (stepped) {
+        unsigned long wait;
+        for (int foc = 0; foc < 2; foc++) {
+            do {
+                wait = call([&] { return foc ? r.motor.initFOCStep() : r.motor.initStep(); });
+                run_plant((uint32_t)wait);
+            } while (wait);
+        }
+    } else {
+        g_delay_runs = run_plant;
+        call([&] { return (unsigned long)r.motor.init(); });
+        call([&] { return (unsigned long)r.motor.initFOC(); });
+        g_delay_runs = nullptr;
+    }
+    res.total_s = (g_t_us - t0) * 1e-6;
+    res.longest_ms = longest * 1e-3;
+    res.status = r.motor.motor_status;
+    res.dir = r.motor.sensor_direction;
+    res.zero = r.motor.zero_electric_angle;
+    res.el_err_deg = wrap_pi(r.motor.electricalAngle() - r.plant.th_e()) * 180 / M_PI;
+    // then hold the position in closed loop for 0.2 s with the found alignment
+    r.motor.tuneCurrentController(CURRENT_BW);
+    r.motor.PID_velocity.P = 0.2f;
+    r.motor.PID_velocity.I = 20.0f;
+    r.motor.PID_velocity.D = 0;
+    r.motor.PID_velocity.output_ramp = 0;
+    r.motor.LPF_velocity.Tf = 0.0005f;
+    r.motor.P_angle.P = 250.0f;
+    r.motor.LPF_angle.Tf = 0;
+    const float hold = r.motor.shaftAngle();
+    const double th0 = r.plant.s.th;
+    Stats e;
+    for (int k = 0; k < 4000; k++) {
+        rr.tick([&] { rr.motor.loopFOC(); rr.motor.move(hold); });
+        if (k > 1000)
+            e.add((r.plant.s.th - th0) * MM_PER_RAD * 1e3);
+    }
+    res.hold_um = e.rms();
+    g_init_rig = nullptr;
+    g_sensor_offset = 0;
+    return res;
+}
+
+static int p_pole_pairs() { return stock_motor().pole_pairs; }
+
+static int patch_nonblocking_init()
+{
+    printf("   start-up with alignment (Arduino-FOC 0004), blocking vs initStep()/initFOCStep():\n");
+    InitResult res[2];
+    for (int st = 0; st < 2; st++) {
+        InitResult &x = res[st] = run_init(st);
+        printf("     %-9s %.2f s in all, longest call %6.1f ms, %4d calls | "
+               "status %d, direction %s, zero %.3f rad (expected %.3f), el. angle error %.2f deg, "
+               "then holding %.2f um rms\n",
+               st ? "stepped" : "blocking", x.total_s, x.longest_ms, x.steps, (int)x.status,
+               x.dir == Direction::CW ? "CW" : x.dir == Direction::CCW ? "CCW" : "?", x.zero,
+               std::fmod(0.0123 * p_pole_pairs(), 2 * M_PI),
+               x.el_err_deg, x.hold_um);
+    }
+    // stepped: no wait inside SimpleFOC, the same calibration, ready
+    bool ok = res[1].longest_ms == 0 && res[0].status == FOCMotorStatus::motor_ready && res[1].status == FOCMotorStatus::motor_ready &&
+              res[1].dir == res[0].dir && std::fabs(res[1].zero - res[0].zero) < 1e-3f &&
+              std::fabs(res[1].el_err_deg) < 5;
+    return !ok;
 }
 
 int main(int argc, char **argv)
@@ -549,6 +847,12 @@ int main(int argc, char **argv)
         else
             printf("held to standstill, %.1f deg rms\n", d.rms_deg_above);
     }
+
+    printf("\nP. Kiln's MIT patches to SimpleFOC (klipper/mcu-deps/simplefoc/patches/)\n");
+    fail |= patch_flux_linkage();
+    patch_applied_voltage();
+    fail |= patch_circular_limit(dir);
+    fail |= patch_nonblocking_init();
 
     double ns_i, ns_o;
     time_loop(ns_i, ns_o);

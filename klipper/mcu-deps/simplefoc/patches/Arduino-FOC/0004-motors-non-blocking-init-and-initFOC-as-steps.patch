@@ -1,0 +1,866 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 00:00:00 +0000
+Subject: [PATCH] motors: non-blocking init() and initFOC() as steps
+
+init() waits 1 s and initFOC() up to about 3 s (the direction sweeps,
+the zero angle alignment) in _delay(). A program that must keep doing
+other work, such as an MCU firmware serving a host, cannot call them.
+
+initStep() and initFOCStep() do the same work in steps: each call does
+one part and returns the time to wait before the next call in
+microseconds, or 0 when it has finished; motor_status then holds the
+result. init() and initFOC() are now these steps with blocking waits in
+between, so they behave as before: the same calls in the same order
+with the same waits (the index search loop now waits 1 us between
+iterations).
+
+- FOCMotor::initDriverStep(): the init() sequence BLDCMotor,
+  StepperMotor and HybridStepperMotor each had a copy of, on their
+  driver; their initStep() calls it. The default FOCMotor::initStep()
+  calls init() in one step, for motor classes that don't provide one.
+- FOCMotor::initFOCStep() and alignSensorStep(): initFOC(),
+  alignSensor() and absoluteZeroSearch() as a state machine.
+  alignSensor() and absoluteZeroSearch() run it with blocking waits.
+- _delayMicroseconds(): a wait of any length (delayMicroseconds() is
+  limited to about 16 ms on some cores).
+
+The current sense alignment (CurrentSense::driverAlign()) still runs
+within one step; skip_align avoids it.
+
+In a simulation of a hybrid stepper with the sensor's zero and the
+direction unknown, the stepped start-up (1010 calls, none waiting)
+finds the same direction and zero angle as the blocking one (calls of
+1.0 and 3.1 s).
+
+Upstream: not yet sent
+SPDX-License-Identifier: MIT
+---
+ src/BLDCMotor.cpp                    |  49 +--
+ src/BLDCMotor.h                      |   2 +
+ src/HybridStepperMotor.cpp           |  55 +---
+ src/HybridStepperMotor.h             |   2 +
+ src/StepperMotor.cpp                 |  50 +--
+ src/StepperMotor.h                   |   2 +
+ src/common/base_classes/FOCMotor.cpp | 467 ++++++++++++++++++---------
+ src/common/base_classes/FOCMotor.h   |  32 ++
+ src/common/time_utils.cpp            |   6 +
+ src/common/time_utils.h              |   7 +
+ 10 files changed, 400 insertions(+), 272 deletions(-)
+
+diff --git a/src/BLDCMotor.cpp b/src/BLDCMotor.cpp
+index bf7245c..dbca903 100644
+--- a/src/BLDCMotor.cpp
++++ b/src/BLDCMotor.cpp
+@@ -62,48 +62,17 @@ void BLDCMotor::linkDriver(BLDCDriver* _driver) {
+   driver = _driver;
+ }
+ 
+-// init hardware pins
++// init hardware pins: initStep() with blocking waits
+ int BLDCMotor::init() {
+-  if (!driver || !driver->initialized) {
+-    motor_status = FOCMotorStatus::motor_init_failed;
+-    SIMPLEFOC_MOTOR_ERROR("Init not possible, driver not init");
+-    return 0;
+-  }
+-  motor_status = FOCMotorStatus::motor_initializing;
+-  SIMPLEFOC_MOTOR_DEBUG("Init");
+-
+-  // sanity check for the voltage limit configuration
+-  if(voltage_limit > driver->voltage_limit) voltage_limit =  driver->voltage_limit;
+-  // constrain voltage for sensor alignment
+-  if(voltage_sensor_align > voltage_limit) voltage_sensor_align = voltage_limit;
+-
+-  // update limits in the motor controllers
+-  updateCurrentLimit(current_limit);
+-  updateVoltageLimit(voltage_limit);
+-  updateVelocityLimit(velocity_limit);
+-  
+-  if(_isset(phase_inductance) && !(_isset(axis_inductance.q))) {
+-    // if only single inductance value is set, use it for both d and q axis
+-    axis_inductance = {phase_inductance, phase_inductance};
+-  } 
+-  
+-  // if using open loop control, set a CW as the default direction if not already set
+-  // only if no sensor is used
+-  if(!sensor){
+-    if ((controller==MotionControlType::angle_openloop
+-      ||controller==MotionControlType::velocity_openloop)
+-      && (sensor_direction == Direction::UNKNOWN)) {
+-        sensor_direction = Direction::CW;
+-    }
+-  }
++  init_stage = 0;
++  unsigned long wait_us;
++  while((wait_us = initStep())) _delayMicroseconds(wait_us);
++  return motor_status == FOCMotorStatus::motor_uncalibrated;
++}
+ 
+-  _delay(500);
+-  // enable motor
+-  SIMPLEFOC_MOTOR_DEBUG("Enable driver.");
+-  enable();
+-  _delay(500);
+-  motor_status = FOCMotorStatus::motor_uncalibrated;
+-  return 1;
++// init() in steps (FOCMotor.h)
++unsigned long BLDCMotor::initStep() {
++  return initDriverStep(driver);
+ }
+ 
+ 
+diff --git a/src/BLDCMotor.h b/src/BLDCMotor.h
+index 2776336..e5b2230 100644
+--- a/src/BLDCMotor.h
++++ b/src/BLDCMotor.h
+@@ -41,6 +41,8 @@ class BLDCMotor: public FOCMotor
+     
+     /**  Motor hardware init function */
+     int init() override;
++    /**  init() in steps, see FOCMotor::initStep() */
++    unsigned long initStep() override;
+     /** Motor disable function */
+   	void disable() override;
+     /** Motor enable function */
+diff --git a/src/HybridStepperMotor.cpp b/src/HybridStepperMotor.cpp
+index a0a543c..39bfe84 100644
+--- a/src/HybridStepperMotor.cpp
++++ b/src/HybridStepperMotor.cpp
+@@ -43,52 +43,17 @@ void HybridStepperMotor::linkCurrentSense(CurrentSense* _cs){
+   current_sense->driver_type = DriverType::Hybrid;
+ }
+ 
+-// init hardware pins
+-int HybridStepperMotor::init()
+-{
+-  if (!driver || !driver->initialized)
+-  {
+-    motor_status = FOCMotorStatus::motor_init_failed;
+-    SIMPLEFOC_MOTOR_ERROR("Init not possible, driver not init");
+-    return 0;
+-  }
+-  motor_status = FOCMotorStatus::motor_initializing;
+-  SIMPLEFOC_MOTOR_DEBUG("Init");
+-  // sanity check for the voltage limit configuration
+-  if (voltage_limit > driver->voltage_limit)
+-    voltage_limit = driver->voltage_limit;
+-  // constrain voltage for sensor alignment
+-  if (voltage_sensor_align > voltage_limit)
+-    voltage_sensor_align = voltage_limit;
+-
+-  // update limits in the motor controllers
+-  updateCurrentLimit(current_limit);
+-  updateVoltageLimit(voltage_limit);
+-  updateVelocityLimit(velocity_limit);
+-
+-  if(_isset(phase_inductance) && !(_isset(axis_inductance.q))) {
+-    // if only single inductance value is set, use it for both d and q axis
+-    axis_inductance = {phase_inductance, phase_inductance};
+-  } 
+-
+-  // if using open loop control, set a CW as the default direction if not already set
+-  // only if no sensor is used
+-  if(!sensor){
+-    if ((controller==MotionControlType::angle_openloop
+-      ||controller==MotionControlType::velocity_openloop)
+-      && (sensor_direction == Direction::UNKNOWN)) {
+-        sensor_direction = Direction::CW;
+-    }
+-  }
+-
+-  _delay(500);
+-  // enable motor
+-  SIMPLEFOC_MOTOR_DEBUG("Enable driver.");
+-  enable();
+-  _delay(500);
++// init hardware pins: initStep() with blocking waits
++int HybridStepperMotor::init() {
++  init_stage = 0;
++  unsigned long wait_us;
++  while((wait_us = initStep())) _delayMicroseconds(wait_us);
++  return motor_status == FOCMotorStatus::motor_uncalibrated;
++}
+ 
+-  motor_status = FOCMotorStatus::motor_uncalibrated;
+-  return 1;
++// init() in steps (FOCMotor.h)
++unsigned long HybridStepperMotor::initStep() {
++  return initDriverStep(driver);
+ }
+ 
+ // disable motor driver
+diff --git a/src/HybridStepperMotor.h b/src/HybridStepperMotor.h
+index de3ef1a..d50fe2d 100644
+--- a/src/HybridStepperMotor.h
++++ b/src/HybridStepperMotor.h
+@@ -45,6 +45,8 @@ public:
+ 
+     /**  Motor hardware init function */
+     int init() override;
++    /**  init() in steps, see FOCMotor::initStep() */
++    unsigned long initStep() override;
+     /** Motor disable function */
+     void disable() override;
+     /** Motor enable function */
+diff --git a/src/StepperMotor.cpp b/src/StepperMotor.cpp
+index e430e10..ed2479c 100644
+--- a/src/StepperMotor.cpp
++++ b/src/StepperMotor.cpp
+@@ -34,49 +34,17 @@ void StepperMotor::linkDriver(StepperDriver* _driver) {
+   driver = _driver;
+ }
+ 
+-// init hardware pins
++// init hardware pins: initStep() with blocking waits
+ int StepperMotor::init() {
+-  if (!driver || !driver->initialized) {
+-    motor_status = FOCMotorStatus::motor_init_failed;
+-    SIMPLEFOC_MOTOR_ERROR("Init not possible, driver not init");
+-    return 0;
+-  }
+-  motor_status = FOCMotorStatus::motor_initializing;
+-  SIMPLEFOC_MOTOR_DEBUG("Init");
+-
+-  // sanity check for the voltage limit configuration
+-  if(voltage_limit > driver->voltage_limit) voltage_limit =  driver->voltage_limit;
+-  // constrain voltage for sensor alignment
+-  if(voltage_sensor_align > voltage_limit) voltage_sensor_align = voltage_limit;
+-
+-  // update limits in the motor controllers
+-  updateCurrentLimit(current_limit);
+-  updateVoltageLimit(voltage_limit);
+-  updateVelocityLimit(velocity_limit);
+-
+-  if(_isset(phase_inductance) && !(_isset(axis_inductance.q))) {
+-    // if only single inductance value is set, use it for both d and q axis
+-    axis_inductance = {phase_inductance, phase_inductance};
+-  } 
+-
+-  
+-  // if using open loop control, set a CW as the default direction if not already set
+-  // only if no sensor is used
+-  if(!sensor){
+-    if ((controller==MotionControlType::angle_openloop
+-      ||controller==MotionControlType::velocity_openloop)
+-      && (sensor_direction == Direction::UNKNOWN)) {
+-        sensor_direction = Direction::CW;
+-    }
+-  }
++  init_stage = 0;
++  unsigned long wait_us;
++  while((wait_us = initStep())) _delayMicroseconds(wait_us);
++  return motor_status == FOCMotorStatus::motor_uncalibrated;
++}
+ 
+-  _delay(500);
+-  // enable motor
+-  SIMPLEFOC_MOTOR_DEBUG("Enable driver.");
+-  enable();
+-  _delay(500);
+-  motor_status = FOCMotorStatus::motor_uncalibrated;
+-  return 1;
++// init() in steps (FOCMotor.h)
++unsigned long StepperMotor::initStep() {
++  return initDriverStep(driver);
+ }
+ 
+ 
+diff --git a/src/StepperMotor.h b/src/StepperMotor.h
+index a510c4a..6fa0701 100644
+--- a/src/StepperMotor.h
++++ b/src/StepperMotor.h
+@@ -48,6 +48,8 @@ class StepperMotor: public FOCMotor
+ 
+     /**  Motor hardware init function */
+     int init() override;
++    /**  init() in steps, see FOCMotor::initStep() */
++    unsigned long initStep() override;
+     /** Motor disable function */
+   	void disable() override;
+     /** Motor enable function */
+diff --git a/src/common/base_classes/FOCMotor.cpp b/src/common/base_classes/FOCMotor.cpp
+index 7ea8a14..622ac6a 100644
+--- a/src/common/base_classes/FOCMotor.cpp
++++ b/src/common/base_classes/FOCMotor.cpp
+@@ -782,57 +782,104 @@ void FOCMotor::move(float new_target) {
+ }
+ 
+ 
+-// FOC initialization function
++// FOC initialization function: initFOCStep() with blocking waits
+ int  FOCMotor::initFOC() {
+-  int exit_flag = 1;
+-
+-  motor_status = FOCMotorStatus::motor_calibrating;
+-
+-  // align motor if necessary
+-  // alignment necessary for encoders!
+-  // sensor and motor alignment - can be skipped
+-  // by setting motor.sensor_direction and motor.zero_electric_angle
+-  if(sensor){
+-    exit_flag *= alignSensor();
+-    // added the shaft_angle update
+-    sensor->update();
+-    shaft_angle = shaftAngle();
+-  } else {
+-    SIMPLEFOC_MOTOR_DEBUG("No sensor.");
+-    if ((controller == MotionControlType::angle_openloop || controller == MotionControlType::velocity_openloop)){
+-      exit_flag = 1;    
+-    }else{
+-      SIMPLEFOC_MOTOR_ERROR("Only openloop allowed!");
+-      exit_flag = 0; // no FOC without sensor
+-    }
+-  }
+-  
+-  // aligning the current sensor - can be skipped
+-  // checks if driver phases are the same as current sense phases
+-  // and checks the direction of measuremnt.
+-  if(exit_flag){
+-    if(current_sense){ 
+-      if (!current_sense->initialized) {
+-        motor_status = FOCMotorStatus::motor_calib_failed;
+-        SIMPLEFOC_MOTOR_ERROR("Current sense not init!");
+-        exit_flag = 0;
++  init_foc_stage = 0;
++  unsigned long wait_us;
++  while((wait_us = initFOCStep())) _delayMicroseconds(wait_us);
++  return init_foc_flag;
++}
++
++// initFOCStep() stages
++enum {
++  FOC_START = 0,
++  FOC_ALIGN,              // alignSensorStep() until FOC_ALIGNED
++  FOC_ALIGNED = 40,
++  FOC_CURRENT_SENSE,
++};
++
++// alignSensorStep() stages, within FOC_ALIGN..FOC_ALIGNED
++enum {
++  ALIGN_START = 1,
++  ALIGN_SEARCH_START,
++  ALIGN_SEARCH,
++  ALIGN_DIRECTION,
++  ALIGN_DIR_FORWARD,
++  ALIGN_DIR_BACKWARD,
++  ALIGN_DIR_DECIDE,
++  ALIGN_ZERO,
++  ALIGN_ZERO_READ,
++  ALIGN_ZERO_STOP,
++  ALIGN_DONE = FOC_ALIGNED,
++};
++
++// initFOC() in steps (see FOCMotor.h)
++unsigned long FOCMotor::initFOCStep() {
++  unsigned long wait_us;
++  switch(init_foc_stage){
++    case FOC_START:
++      init_foc_flag = 1;
++      motor_status = FOCMotorStatus::motor_calibrating;
++      // align motor if necessary
++      // alignment necessary for encoders!
++      // sensor and motor alignment - can be skipped
++      // by setting motor.sensor_direction and motor.zero_electric_angle
++      if(sensor){
++        init_foc_stage = ALIGN_START;
++        return initFOCStep();
++      }
++      SIMPLEFOC_MOTOR_DEBUG("No sensor.");
++      if ((controller == MotionControlType::angle_openloop || controller == MotionControlType::velocity_openloop)){
++        init_foc_flag = 1;
+       }else{
+-        exit_flag *= alignCurrentSense();
++        SIMPLEFOC_MOTOR_ERROR("Only openloop allowed!");
++        init_foc_flag = 0; // no FOC without sensor
+       }
+-    }
+-    else { SIMPLEFOC_MOTOR_ERROR("No current sense."); }
+-  }
++      init_foc_stage = FOC_CURRENT_SENSE;
++      return initFOCStep();
++
++    case FOC_ALIGNED:
++      // added the shaft_angle update
++      sensor->update();
++      shaft_angle = shaftAngle();
++      init_foc_stage = FOC_CURRENT_SENSE;
++      return initFOCStep();
++
++    case FOC_CURRENT_SENSE:
++      // aligning the current sensor - can be skipped
++      // checks if driver phases are the same as current sense phases
++      // and checks the direction of measuremnt.
++      if(init_foc_flag){
++        if(current_sense){
++          if (!current_sense->initialized) {
++            motor_status = FOCMotorStatus::motor_calib_failed;
++            SIMPLEFOC_MOTOR_ERROR("Current sense not init!");
++            init_foc_flag = 0;
++          }else{
++            init_foc_flag *= alignCurrentSense();
++          }
++        }
++        else { SIMPLEFOC_MOTOR_ERROR("No current sense."); }
++      }
++      if(init_foc_flag){
++        SIMPLEFOC_MOTOR_DEBUG("Ready.");
++        motor_status = FOCMotorStatus::motor_ready;
++      }else{
++        SIMPLEFOC_MOTOR_ERROR("Init FOC fail");
++        motor_status = FOCMotorStatus::motor_calib_failed;
++        disable();
++      }
++      init_foc_stage = FOC_START;
++      return 0;
+ 
+-  if(exit_flag){
+-    SIMPLEFOC_MOTOR_DEBUG("Ready.");
+-    motor_status = FOCMotorStatus::motor_ready;
+-  }else{
+-    SIMPLEFOC_MOTOR_ERROR("Init FOC fail");
+-    motor_status = FOCMotorStatus::motor_calib_failed;
+-    disable();
++    default:
++      // sensor alignment
++      wait_us = alignSensorStep();
++      if(wait_us) return wait_us;
++      // finished: init_foc_flag is its result
++      init_foc_stage = FOC_ALIGNED;
++      return initFOCStep();
+   }
+-
+-  return exit_flag;
+ }
+ 
+ // Calibarthe the motor and current sense phases
+@@ -855,115 +902,243 @@ int FOCMotor::alignCurrentSense() {
+   return exit_flag > 0;
+ }
+ 
+-// Encoder alignment to electrical 0 angle
++// Encoder alignment to electrical 0 angle: alignSensorStep() with blocking waits
+ int FOCMotor::alignSensor() {
+-  int exit_flag = 1; // success
+-  SIMPLEFOC_MOTOR_DEBUG("Align sensor.");
++  init_foc_flag = 1;
++  init_foc_stage = ALIGN_START;
++  unsigned long wait_us;
++  while((wait_us = alignSensorStep())) _delayMicroseconds(wait_us);
++  init_foc_stage = FOC_START;
++  return init_foc_flag;
++}
+ 
+-  // check if sensor needs zero search
+-  if(sensor->needsSearch()) exit_flag = absoluteZeroSearch();
+-  // stop init if not found index
+-  if(!exit_flag) return exit_flag;
++// Encoder alignment the absolute zero angle - to the index:
++// alignSensorStep()'s search stages with blocking waits
++int FOCMotor::absoluteZeroSearch() {
++  init_foc_flag = 1;
++  init_foc_stage = ALIGN_SEARCH_START;
++  unsigned long wait_us;
++  while(init_foc_stage == ALIGN_SEARCH_START || init_foc_stage == ALIGN_SEARCH){
++    wait_us = alignSensorStep();
++    if(!wait_us) break;
++    _delayMicroseconds(wait_us);
++  }
++  init_foc_stage = FOC_START;
++  return init_foc_flag;
++}
+ 
++// Sensor alignment (direction, zero electric angle) and index search in
++// steps: returns the wait before the next call in microseconds, or 0 when
++// finished (the result multiplied into init_foc_flag)
++unsigned long FOCMotor::alignSensorStep() {
++  float angle;
+   // v2.3.3 fix for R_AVR_7_PCREL against symbol" bug for AVR boards
+   // TODO figure out why this works
+   float voltage_align = voltage_sensor_align;
+-
+-  // if unknown natural direction
+-  if(sensor_direction == Direction::UNKNOWN){
+-
+-    // find natural direction
+-    // move one electrical revolution forward
+-    for (int i = 0; i <=500; i++ ) {
+-      float angle = _3PI_2 + _2PI * i / 500.0f;
+-      setPhaseVoltage(voltage_align, 0,  angle);
+-	    sensor->update();
+-      _delay(2);
+-    }
+-    // take and angle in the middle
+-    sensor->update();
+-    float mid_angle = sensor->getAngle();
+-    // move one electrical revolution backwards
+-    for (int i = 500; i >=0; i-- ) {
+-      float angle = _3PI_2 + _2PI * i / 500.0f ;
+-      setPhaseVoltage(voltage_align, 0,  angle);
+-	    sensor->update();
+-      _delay(2);
+-    }
+-    sensor->update();
+-    float end_angle = sensor->getAngle();
+-    // setPhaseVoltage(0, 0, 0);
+-    _delay(200);
+-    // determine the direction the sensor moved
+-    float moved =  fabs(mid_angle - end_angle);
+-    if (moved<MIN_ANGLE_DETECT_MOVEMENT) { // minimum angle to detect movement
+-      SIMPLEFOC_MOTOR_ERROR("Failed to notice movement");
+-      return 0; // failed calibration
+-    } else if (mid_angle < end_angle) {
+-      SIMPLEFOC_MOTOR_DEBUG("sensor dir: CCW");
+-      sensor_direction = Direction::CCW;
+-    } else{
+-      SIMPLEFOC_MOTOR_DEBUG("sensor dir: CW");
+-      sensor_direction = Direction::CW;
+-    }
+-    // check pole pair number
+-    pp_check_result = !(fabs(moved*pole_pairs - _2PI) > 0.5f);  // 0.5f is arbitrary number it can be lower or higher!
+-    if( pp_check_result==false ) {
+-      SIMPLEFOC_MOTOR_WARN("PP check: fail - est. pp: ", _2PI/moved);
+-    } else {
+-      SIMPLEFOC_MOTOR_DEBUG("PP check: OK!");
++  switch(init_foc_stage){
++    case ALIGN_START:
++      SIMPLEFOC_MOTOR_DEBUG("Align sensor.");
++      // check if sensor needs zero search
++      init_foc_stage = sensor->needsSearch() ? ALIGN_SEARCH_START : ALIGN_DIRECTION;
++      return alignSensorStep();
++
++    case ALIGN_SEARCH_START:
++      // sensor precision: this is all ok, as the search happens near the 0-angle, where the precision
++      //                    of float is sufficient.
++      SIMPLEFOC_MOTOR_DEBUG("Index search...");
++      // search the absolute zero with small velocity
++      init_saved_velocity_limit = velocity_limit;
++      init_saved_voltage_limit = voltage_limit;
++      velocity_limit = velocity_index_search;
++      voltage_limit = voltage_sensor_align;
++      shaft_angle = 0;
++      init_foc_stage = ALIGN_SEARCH;
++      return alignSensorStep();
++
++    case ALIGN_SEARCH:
++      if(sensor->needsSearch() && shaft_angle < _2PI){
++        angleOpenloop(1.5f*_2PI);
++        // call important for some sensors not to loose count
++        // not needed for the search
++        sensor->update();
++        return 1; // again, as soon as possible
++      }
++      // disable motor
++      setPhaseVoltage(0, 0, 0);
++      // reinit the limits
++      velocity_limit = init_saved_velocity_limit;
++      voltage_limit = init_saved_voltage_limit;
++      // check if the zero found
++      if(monitor_port){
++        if(sensor->needsSearch()) { SIMPLEFOC_MOTOR_ERROR("Not found!"); }
++        else { SIMPLEFOC_MOTOR_DEBUG("Success!"); }
++      }
++      // stop init if not found index
++      if(sensor->needsSearch()){
++        init_foc_flag = 0;
++        init_foc_stage = ALIGN_DONE;
++        return 0;
++      }
++      init_foc_stage = ALIGN_DIRECTION;
++      return alignSensorStep();
++
++    case ALIGN_DIRECTION:
++      // if unknown natural direction
++      if(sensor_direction == Direction::UNKNOWN){
++        // find natural direction
++        // move one electrical revolution forward
++        init_i = 0;
++        init_foc_stage = ALIGN_DIR_FORWARD;
++      }else{
++        SIMPLEFOC_MOTOR_DEBUG("Skip dir calib.");
++        init_foc_stage = ALIGN_ZERO;
++      }
++      return alignSensorStep();
++
++    case ALIGN_DIR_FORWARD:
++      if(init_i <= 500){
++        angle = _3PI_2 + _2PI * init_i / 500.0f;
++        setPhaseVoltage(voltage_align, 0,  angle);
++        sensor->update();
++        init_i++;
++        return 2000;
++      }
++      // take and angle in the middle
++      sensor->update();
++      init_angle = sensor->getAngle();
++      // move one electrical revolution backwards
++      init_i = 500;
++      init_foc_stage = ALIGN_DIR_BACKWARD;
++      return alignSensorStep();
++
++    case ALIGN_DIR_BACKWARD:
++      if(init_i >= 0){
++        angle = _3PI_2 + _2PI * init_i / 500.0f;
++        setPhaseVoltage(voltage_align, 0,  angle);
++        sensor->update();
++        init_i--;
++        return 2000;
++      }
++      sensor->update();
++      init_angle_end = sensor->getAngle();
++      init_foc_stage = ALIGN_DIR_DECIDE;
++      return 200000;
++
++    case ALIGN_DIR_DECIDE: {
++      float end_angle = init_angle_end;
++      // determine the direction the sensor moved
++      float moved =  fabs(init_angle - end_angle);
++      if (moved<MIN_ANGLE_DETECT_MOVEMENT) { // minimum angle to detect movement
++        SIMPLEFOC_MOTOR_ERROR("Failed to notice movement");
++        init_foc_flag = 0; // failed calibration
++        init_foc_stage = ALIGN_DONE;
++        return 0;
++      } else if (init_angle < end_angle) {
++        SIMPLEFOC_MOTOR_DEBUG("sensor dir: CCW");
++        sensor_direction = Direction::CCW;
++      } else{
++        SIMPLEFOC_MOTOR_DEBUG("sensor dir: CW");
++        sensor_direction = Direction::CW;
++      }
++      // check pole pair number
++      pp_check_result = !(fabs(moved*pole_pairs - _2PI) > 0.5f);  // 0.5f is arbitrary number it can be lower or higher!
++      if( pp_check_result==false ) {
++        SIMPLEFOC_MOTOR_WARN("PP check: fail - est. pp: ", _2PI/moved);
++      } else {
++        SIMPLEFOC_MOTOR_DEBUG("PP check: OK!");
++      }
++      init_foc_stage = ALIGN_ZERO;
++      return alignSensorStep();
+     }
+ 
+-  } else SIMPLEFOC_MOTOR_DEBUG("Skip dir calib."); 
+-
+-  // zero electric angle not known
+-  if(!_isset(zero_electric_angle)){
+-    // align the electrical phases of the motor and sensor
+-    // set angle -90(270 = 3PI/2) degrees
+-    setPhaseVoltage(voltage_align, 0,  _3PI_2);
+-    _delay(700);
+-    // read the sensor
+-    sensor->update();
+-    // get the current zero electric angle
+-    zero_electric_angle = 0;
+-    zero_electric_angle = electricalAngle();
+-    _delay(20);
+-    SIMPLEFOC_MOTOR_DEBUG("Zero elec. angle: ", zero_electric_angle);
+-    // stop everything
+-    setPhaseVoltage(0, 0, 0);
+-    _delay(200);
+-  } else { SIMPLEFOC_MOTOR_DEBUG("Skip offset calib."); }
+-  return exit_flag;
++    case ALIGN_ZERO:
++      // zero electric angle not known
++      if(!_isset(zero_electric_angle)){
++        // align the electrical phases of the motor and sensor
++        // set angle -90(270 = 3PI/2) degrees
++        setPhaseVoltage(voltage_align, 0,  _3PI_2);
++        init_foc_stage = ALIGN_ZERO_READ;
++        return 700000;
++      }
++      SIMPLEFOC_MOTOR_DEBUG("Skip offset calib.");
++      init_foc_stage = ALIGN_DONE;
++      return 0;
++
++    case ALIGN_ZERO_READ:
++      // read the sensor
++      sensor->update();
++      // get the current zero electric angle
++      zero_electric_angle = 0;
++      zero_electric_angle = electricalAngle();
++      init_foc_stage = ALIGN_ZERO_STOP;
++      return 20000;
++
++    case ALIGN_ZERO_STOP:
++      SIMPLEFOC_MOTOR_DEBUG("Zero elec. angle: ", zero_electric_angle);
++      // stop everything
++      setPhaseVoltage(0, 0, 0);
++      init_foc_stage = ALIGN_DONE;
++      return 200000;
++
++    default:
++      init_foc_stage = ALIGN_DONE;
++      return 0;
++  }
+ }
+ 
++// The init() sequence of the motor classes on their driver, in steps
++unsigned long FOCMotor::initDriverStep(FOCDriver* driver) {
++  switch(init_stage){
++    case 0:
++      if (!driver || !driver->initialized) {
++        motor_status = FOCMotorStatus::motor_init_failed;
++        SIMPLEFOC_MOTOR_ERROR("Init not possible, driver not init");
++        return 0;
++      }
++      motor_status = FOCMotorStatus::motor_initializing;
++      SIMPLEFOC_MOTOR_DEBUG("Init");
++
++      // sanity check for the voltage limit configuration
++      if(voltage_limit > driver->voltage_limit) voltage_limit =  driver->voltage_limit;
++      // constrain voltage for sensor alignment
++      if(voltage_sensor_align > voltage_limit) voltage_sensor_align = voltage_limit;
++
++      // update limits in the motor controllers
++      updateCurrentLimit(current_limit);
++      updateVoltageLimit(voltage_limit);
++      updateVelocityLimit(velocity_limit);
++
++      if(_isset(phase_inductance) && !(_isset(axis_inductance.q))) {
++        // if only single inductance value is set, use it for both d and q axis
++        axis_inductance = {phase_inductance, phase_inductance};
++      }
+ 
+-// Encoder alignment the absolute zero angle
+-// - to the index
+-int FOCMotor::absoluteZeroSearch() {
+-  // sensor precision: this is all ok, as the search happens near the 0-angle, where the precision
+-  //                    of float is sufficient.
+-  SIMPLEFOC_MOTOR_DEBUG("Index search...");
+-  // search the absolute zero with small velocity
+-  float limit_vel = velocity_limit;
+-  float limit_volt = voltage_limit;
+-  velocity_limit = velocity_index_search;
+-  voltage_limit = voltage_sensor_align;
+-  shaft_angle = 0;
+-  while(sensor->needsSearch() && shaft_angle < _2PI){
+-    angleOpenloop(1.5f*_2PI);
+-    // call important for some sensors not to loose count
+-    // not needed for the search
+-    sensor->update();
+-  }
+-  // disable motor
+-  setPhaseVoltage(0, 0, 0);
+-  // reinit the limits
+-  velocity_limit = limit_vel;
+-  voltage_limit = limit_volt;
+-  // check if the zero found
+-  if(monitor_port){
+-    if(sensor->needsSearch()) { SIMPLEFOC_MOTOR_ERROR("Not found!"); }
+-    else { SIMPLEFOC_MOTOR_DEBUG("Success!"); }
++      // if using open loop control, set a CW as the default direction if not already set
++      // only if no sensor is used
++      if(!sensor){
++        if ((controller==MotionControlType::angle_openloop
++          ||controller==MotionControlType::velocity_openloop)
++          && (sensor_direction == Direction::UNKNOWN)) {
++            sensor_direction = Direction::CW;
++        }
++      }
++      init_stage = 1;
++      return 500000;
++    case 1:
++      // enable motor
++      SIMPLEFOC_MOTOR_DEBUG("Enable driver.");
++      enable();
++      init_stage = 2;
++      return 500000;
++    default:
++      motor_status = FOCMotorStatus::motor_uncalibrated;
++      init_stage = 0;
++      return 0;
+   }
+-  return !sensor->needsSearch();
+-}
+\ No newline at end of file
++}
++
++// motor classes without their own initStep(): init() in one step
++unsigned long FOCMotor::initStep() {
++  init();
++  return 0;
++}
+diff --git a/src/common/base_classes/FOCMotor.h b/src/common/base_classes/FOCMotor.h
+index a2b02ef..b9ff3be 100644
+--- a/src/common/base_classes/FOCMotor.h
++++ b/src/common/base_classes/FOCMotor.h
+@@ -139,6 +139,25 @@ class FOCMotor
+      */  
+     virtual int initFOC();
+ 
++    /**
++     * Non-blocking initialisation, for programs that cannot stop for the
++     * seconds init() and initFOC() wait (motors settling, sensor alignment).
++     * Each call does one part of init() or initFOC() and returns how long to
++     * wait before the next call, in microseconds, or 0 when it has finished;
++     * motor_status then holds the result (motor_uncalibrated after
++     * initStep(), motor_ready after initFOCStep(), or a failure).
++     * init() and initFOC() are these steps with blocking waits in between.
++     *
++     *   while (unsigned long wait_us = motor.initFOCStep()) { ...do other work for wait_us... }
++     *
++     * The current sense alignment in initFOC() (CurrentSense::driverAlign())
++     * still runs within one step; set current_sense->skip_align to avoid it.
++     * The default initStep() calls init() (blocking) for motor classes that
++     * don't provide one.
++     */
++    virtual unsigned long initStep();
++    unsigned long initFOCStep();
++
+     /**
+      * Function running FOC algorithm in real-time
+      * it calculates the gets motor angle and sets the appropriate voltages 
+@@ -434,6 +453,19 @@ class FOCMotor
+       }
+     }
+     float Ualpha_next = 0.0f, Ubeta_next = 0.0f; //!< set, not yet in effect (pwm_update_delay)
++    /** initStep() of the motor classes: the init() sequence on their driver */
++    unsigned long initDriverStep(FOCDriver* driver);
++    /** The sensor alignment and index search part of initFOCStep() */
++    unsigned long alignSensorStep();
++    uint8_t init_stage = 0; //!< position in initStep(), 0 = not started
++    uint8_t init_foc_stage = 0; //!< position in initFOCStep(), 0 = not started
++    int init_foc_flag = 1; //!< initFOCStep()'s result so far
++    int init_i = 0; //!< loop counter within a stage
++    float init_angle = 0; //!< alignment: the angle between the two sweeps
++    float init_angle_end = 0; //!< alignment: the angle after the second sweep
++    float init_saved_velocity_limit = 0; //!< index search: velocity_limit to restore
++    float init_saved_voltage_limit = 0; //!< index search: voltage_limit to restore
++
+     /** Sensor alignment to electrical 0 angle of the motor */
+     int alignSensor();
+     /** Current sense and motor phase alignment */
+diff --git a/src/common/time_utils.cpp b/src/common/time_utils.cpp
+index 2acb47a..ae6c399 100644
+--- a/src/common/time_utils.cpp
++++ b/src/common/time_utils.cpp
+@@ -16,6 +16,12 @@ void _delay(unsigned long ms){
+ }
+ 
+ 
++// wait any number of microseconds
++void _delayMicroseconds(unsigned long us){
++  if(us >= 1000) _delay(us / 1000);
++  if(us % 1000) delayMicroseconds(us % 1000);
++}
++
+ // function buffering _micros() 
+ // arduino function doesn't work well with interrupts
+ unsigned long _micros(){
+diff --git a/src/common/time_utils.h b/src/common/time_utils.h
+index 143d485..a46cbdd 100644
+--- a/src/common/time_utils.h
++++ b/src/common/time_utils.h
+@@ -18,5 +18,12 @@ void _delay(unsigned long ms);
+  */
+ unsigned long _micros();
+ 
++/**
++ * Wait us microseconds, any length (delayMicroseconds() alone is limited to
++ * about 16 ms on some cores)
++ * - blocking function
++ */
++void _delayMicroseconds(unsigned long us);
++
+ 
+ #endif
+\ No newline at end of file

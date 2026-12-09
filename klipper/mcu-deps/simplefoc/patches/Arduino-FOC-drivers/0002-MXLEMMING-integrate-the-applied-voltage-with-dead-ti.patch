@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 00:00:00 +0000
+Subject: [PATCH] MXLEMMING: integrate the applied voltage, with dead-time
+ compensation
+
+The observer integrated motor.Ualpha/Ubeta, the last command. It now
+integrates motor.Ualpha_applied/Ubeta_applied (Arduino-FOC: the voltage
+the driver applied during the last period, after its limits and the PWM
+update delay), less an optional dead-time loss against each current's
+direction (dead_time_voltage, ramped in over dead_time_current; 0 = off,
+the default).
+
+In a simulation of a 50-pole-pair hybrid stepper with a one-period PWM
+delay and 0.24 V of dead-time loss, the angle error between 0.5 and 4
+rev/s drops from 9-17 to 0.7-2 degrees rms, and a speed ramp from 4 rev/s
+down to 0 no longer loses the angle at 0.3 rev/s (with the model's own
+parameters; with the winding resistance 20 % above the parameter it
+holds to 0.06 rev/s, with the dead time 50 % above it to 0.15 rev/s).
+
+Needs Arduino-FOC with FOCMotor::Ualpha_applied (motors: report the
+voltage applied during the last PWM period).
+
+Upstream: not yet sent
+SPDX-License-Identifier: MIT
+---
+ .../MXLEMMING_observer/MXLEMMINGObserverSensor.cpp | 14 ++++++++++++--
+ .../MXLEMMING_observer/MXLEMMINGObserverSensor.h   |  5 +++++
+ src/encoders/MXLEMMING_observer/README.md          |  7 +++++++
+ 3 files changed, 24 insertions(+), 2 deletions(-)
+
+diff --git a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
+index f2ebdaa..846e71e 100644
+--- a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
++++ b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
+@@ -64,8 +64,18 @@ void MXLEMMINGObserverSensor::update() {
+   float inductive_term_a = _motor.phase_inductance * (ABcurrent.alpha - i_alpha_prev);
+   float inductive_term_b = _motor.phase_inductance * (ABcurrent.beta  - i_beta_prev);
+ 
+-  flux_alpha = _constrain( flux_alpha + (_motor.Ualpha - resistive_term_a) * dt - inductive_term_a ,-flux_linkage, flux_linkage);
+-  flux_beta  = _constrain( flux_beta  + (_motor.Ubeta  - resistive_term_b) * dt - inductive_term_b ,-flux_linkage, flux_linkage);
++  // The voltage that drove these currents: what the driver applied during
++  // the last period (after its limits and the PWM update delay), less the
++  // dead-time loss against each current's direction
++  float u_alpha = _motor.Ualpha_applied;
++  float u_beta  = _motor.Ubeta_applied;
++  if (dead_time_voltage > 0) {
++    u_alpha -= dead_time_voltage * _constrain(ABcurrent.alpha / dead_time_current, -1.0f, 1.0f);
++    u_beta  -= dead_time_voltage * _constrain(ABcurrent.beta / dead_time_current, -1.0f, 1.0f);
++  }
++
++  flux_alpha = _constrain( flux_alpha + (u_alpha - resistive_term_a) * dt - inductive_term_a ,-flux_linkage, flux_linkage);
++  flux_beta  = _constrain( flux_beta  + (u_beta  - resistive_term_b) * dt - inductive_term_b ,-flux_linkage, flux_linkage);
+   
+   // Calculate electrical angle
+   electrical_angle = _normalizeAngle(_atan2(flux_beta,flux_alpha));
+diff --git a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
+index 7ac8906..1ef246b 100644
+--- a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
++++ b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
+@@ -37,6 +37,11 @@ class MXLEMMINGObserverSensor : public Sensor
+     float electrical_angle = 0; // Electrical angle
+     float electrical_angle_prev = 0; // Previous electrical angle
+     float angle_track = 0; // Total Electrical angle
++    // Dead-time compensation (two-phase alpha/beta = coil voltages): the
++    // driver's average voltage loss against the current's direction, and the
++    // current over which it ramps in (0 = off)
++    float dead_time_voltage = 0;
++    float dead_time_current = 0.02f;
+     
+   protected:    
+     const FOCMotor& _motor;
+diff --git a/src/encoders/MXLEMMING_observer/README.md b/src/encoders/MXLEMMING_observer/README.md
+index 8b4dece..b416698 100644
+--- a/src/encoders/MXLEMMING_observer/README.md
++++ b/src/encoders/MXLEMMING_observer/README.md
+@@ -26,6 +26,13 @@ MXLEMMINGObserverSensor sensor = MXLEMMINGObserverSensor(motor);
+ ```
+ flux_linkage parameter can be adjusted from the code.
+ 
++### Voltage
++The observer integrates the voltage the driver applied during the last PWM period
++(`motor.Ualpha_applied/Ubeta_applied`: after the driver's limits, `motor.pwm_update_delay`
++periods late). Set `motor.pwm_update_delay = 1` if new duty cycles take effect at the next PWM
++period (shadow registers). `dead_time_voltage` subtracts the driver's dead-time loss against the
++current's direction (ramped in over `dead_time_current`); 0 (default) turns it off.
++
+ ### Current Sense
+ The current sense is required as this flux observer only relies on phase currents.
+ 
