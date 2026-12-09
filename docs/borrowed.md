@@ -3,7 +3,8 @@
 Kiln OS runs mainline Klipper and builds its own version from the best of three projects: zMod,
 Kalico and OpenCreator (OpenCreator's Klipper fork is built on Kalico). We don't switch to any of
 them; we cherry-pick what we need on top of mainline, adapt it, and record it here. Kiln OS's
-general debt to zMod is described in [zmod-and-kiln-os.md](zmod-and-kiln-os.md).
+general debt to zMod is described in [zmod-and-kiln-os.md](zmod-and-kiln-os.md), its debt to
+OpenCreator in [creator5/opencreator-and-kiln-os.md](creator5/opencreator-and-kiln-os.md).
 
 This page lists every piece taken: code, configuration, and facts we rely on without having
 checked them ourselves. Each entry says where it came from (repository, path and commit, or

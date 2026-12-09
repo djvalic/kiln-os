@@ -21,6 +21,7 @@ not yet in the public copy on GitHub.
 - [plugins.md](plugins.md): switching plugins on and off, installing them.
 - [zmod-compat.md](zmod-compat.md): printing G-code made for zMod and Bambufy.
 - [zmod-and-kiln-os.md](zmod-and-kiln-os.md): how Kiln OS differs from zMod, and what it owes to it.
+- [creator5/opencreator-and-kiln-os.md](creator5/opencreator-and-kiln-os.md): how Kiln OS on the Creator 5 differs from OpenCreator, and what it owes to it.
 - [borrowed.md](borrowed.md): every piece Kiln OS takes from zMod, Kalico and OpenCreator, with source, license and changes.
 - [orcaslicer.md](orcaslicer.md): OrcaSlicer with Kiln OS.
 - [sound.md](sound.md): the speaker, chimes, `M300` and MIDI files.
