@@ -331,6 +331,13 @@ runs alone (Python 3 only): `flash_iap.py --printer creator5 --board heater --de
   writes the toolhead, heater and level boards with `IAPCommand` (`/dev/ttyS5`, `ttyS4`,
   `ttyS7`) and the main board's `mainBoardGD.hex` with `ISPCommand`, and touches `Update`
   again when a write fails; not yet run on the unit.
+  **Stock's images checked (2026-12-09, offline):** `flash_iap.py --printer creator5
+  --check-image` accepts all three (`eBoard.hex` 0x08010000-0x0801AA3C, 43,580 bytes, 43 frames;
+  `heaterBoard.hex` 0x08010000-0x080187BC, 34,748 bytes, 34 frames; `levelBoard.hex`
+  0x08004000-0x0800A850, 26,704 bytes, 27 frames), as it does Kiln's builds. Each `.hex` holds the
+  same firmware as the package's `.bin` of the same name: they differ only in the 8 or 12 padding
+  bytes after the vector table, which the `.hex` leaves out (erased, 0xFF) and the `.bin` fills with
+  zeros.
 - **The boot stage itself**: whether an application write can damage it is not proven (no dump
   of it; the boot stage, not the tool, decides where blocks go, and on the AD5X it has
   survived every Kiln write). If it were lost, only SWD is left, and the small boards' debug
