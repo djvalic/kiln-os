@@ -1,13 +1,19 @@
 # Kiln OS: which printer this image is for (sourced).
 # The build writes it into os-release as VERSION_CODENAME (board/ad5x/
 # post-build.sh, from BR2_KILN_PRINTER): "AD5X", or "Creator5" for the
-# Creator 5 / 5 Pro. None counts as the AD5X, as in Moonraker's kiln_os
-# (read_codename, is_ad5x): every image before the Creator 5's.
-# Sets KILN_PRINTER once, when sourced:
-#   ad5x      VERSION_CODENAME AD5X, or none (no file, no line, empty)
-#   creator5  VERSION_CODENAME Creator5
-#   other     another codename, as os-release spells it
-# kiln_printer prints it, kiln_ad5x is true on the AD5X.
+# Creator 5 / 5 Pro ("Creator5Pro" where S05kiln-model found a 5 Pro and
+# bound its own os-release over the image's). None counts as the AD5X, as
+# in Moonraker's kiln_os (read_codename, is_ad5x): every image before the
+# Creator 5's.
+# Sets, once, when sourced:
+#   KILN_PRINTER   the printer family:
+#     ad5x      VERSION_CODENAME AD5X, or none (no file, no line, empty)
+#     creator5  VERSION_CODENAME Creator5 or Creator5Pro
+#     other     another codename, as os-release spells it
+#   KILN_CODENAME  the codename itself, quotes taken off ("" for none):
+#                  the model, for kiln-model (board/creator5/kiln-model)
+# kiln_printer prints KILN_PRINTER; kiln_ad5x is true on the AD5X,
+# kiln_creator5 on the Creator 5 and the 5 Pro.
 # ad5x_only NAME ACTION: for the start-up scripts that are the AD5X's
 # alone (its boot slots and flag, the chainload, its boards and pins;
 # docs/creator5/start-scripts.md): true on the AD5X; on another printer
@@ -18,6 +24,7 @@
 # KILN_OS_RELEASE overrides /usr/lib/os-release (tools/test_printer_gate.py).
 
 KILN_PRINTER=ad5x
+KILN_CODENAME=
 if [ -r "${KILN_OS_RELEASE:-/usr/lib/os-release}" ]; then
 	while IFS= read -r kiln_l || [ -n "$kiln_l" ]; do
 		case $kiln_l in
@@ -25,9 +32,10 @@ if [ -r "${KILN_OS_RELEASE:-/usr/lib/os-release}" ]; then
 			kiln_l=${kiln_l#VERSION_CODENAME=}
 			kiln_l=${kiln_l#[\"\']}
 			kiln_l=${kiln_l%[\"\']}
+			KILN_CODENAME=$kiln_l
 			case $kiln_l in
 			''|AD5X) KILN_PRINTER=ad5x ;;
-			Creator5) KILN_PRINTER=creator5 ;;
+			Creator5|Creator5Pro) KILN_PRINTER=creator5 ;;
 			*) KILN_PRINTER=$kiln_l ;;
 			esac
 			break ;;	# the first one, as kiln_os
@@ -38,6 +46,7 @@ fi
 
 kiln_printer() { echo "$KILN_PRINTER"; }
 kiln_ad5x() { [ "$KILN_PRINTER" = ad5x ]; }
+kiln_creator5() { [ "$KILN_PRINTER" = creator5 ]; }
 ad5x_only() {
 	kiln_ad5x && return 0
 	[ "$2" = start ] && echo "$1: the AD5X's only, nothing to do on this printer ($KILN_PRINTER)"

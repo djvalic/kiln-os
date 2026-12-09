@@ -106,12 +106,14 @@ DICT = zlib.compress(json.dumps({
 class FakeBoard(threading.Thread):
     """A small board on a pty master: banners from `first` every `period`
     seconds (`banner`, or `garbage` instead), answers each 'A' with the next
-    of `replies` (a single byte acks and starts the application), and the
-    application answers Klipper's identify when `app`."""
+    of `replies` (a single byte acks and starts the application, as does a
+    longer reply that starts with `ack_first`: the ack and the application's
+    first output in one write), and the application answers Klipper's
+    identify when `app`."""
 
     def __init__(self, first=0.2, period=0.5, banner=b"Ready\r\n",
                  replies=(b"\x06",), garbage=None, app=False, running=False,
-                 split=False):
+                 split=False, ack_first=None):
         super().__init__(daemon=True)
         self.master, self.slave = os.openpty()
         tty.setraw(self.slave)
@@ -121,7 +123,7 @@ class FakeBoard(threading.Thread):
         self.path = os.ttyname(self.slave)
         self.first, self.period, self.banner = first, period, banner
         self.replies, self.garbage, self.app = list(replies), garbage, app
-        self.split = split
+        self.split, self.ack_first = split, ack_first
         self.state = "app" if running else "boot"
         self.banners = 0
         self.boot_rx = b""        # what the host wrote to the boot stage
@@ -182,7 +184,8 @@ class FakeBoard(threading.Thread):
                         if b"Ready" in reply:
                             self.banners += 1
                             self.a_since_banner = 0
-                        if len(reply) == 1:
+                        if len(reply) == 1 or (self.ack_first is not None
+                                               and reply[:1] == self.ack_first):
                             self.state = "app"
                 continue
             self.app_rx += data
@@ -322,6 +325,29 @@ fb, stub, rc, out, took = one("levelboard", ["--listen", "2"],
                               replies=(b"\x13\x37", b"\x01"), period=0.4)
 common("multi-byte answer", fb)
 check("multi-byte answer: no ack; 'A' again after a banner, then started",
+      fb.boot_rx == b"AA" and rc == 0 and "ack 0x01" in out)
+
+# 9b. the level board's ack and the started application's first bytes in
+# one read (as on the printer: b'\x01\xef\xdc'): started, the bytes logged
+fb, stub, rc, out, took = one("levelboard", ["--listen", "2"],
+                              replies=(b"\x01\xef\xdc",), ack_first=b"\x01")
+common("ack then app output", fb)
+check("ack then app output: one 'A', started with ack 0x01, exit 0",
+      fb.boot_rx == b"A" and rc == 0 and " started " in out and "ack 0x01" in out)
+check("ack then app output: the extra bytes logged",
+      "application's output b'\\xef\\xdc'" in last)
+check("ack then app output: identify asked", stub.calls == [(fb.path, 230400)])
+
+# 9c. the same on the heater board, 0x06 first
+fb, stub, rc, out, took = one("eheaterboard", ["--listen", "2"],
+                              replies=(b"\x06\x00\x7e",), ack_first=b"\x06")
+check("heater ack then app output: started with ack 0x06",
+      fb.boot_rx == b"A" and rc == 0 and " started " in out and "ack 0x06" in out)
+
+# 9d. another board's ack first (0x06 to the level board) is no ack
+fb, stub, rc, out, took = one("levelboard", ["--listen", "2"],
+                              replies=(b"\x06\xef", b"\x01"), period=0.4)
+check("wrong ack first: no ack; 'A' again after a banner, then started",
       fb.boot_rx == b"AA" and rc == 0 and "ack 0x01" in out)
 
 # 10. a board that banners but never acks: 3 'A's, no identify
