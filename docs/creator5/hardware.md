@@ -243,6 +243,11 @@ board, section 2). What S carries is not known yet. Ruled out so far, from softw
 - Not an X2600 pin stock's drivers claim: only I2C0, the RS-485 enable, touch, LCD reset,
   backlight and speaker enable are (`/sys/kernel/debug/gpio` under stock).
 - Nothing in stock's four firmware dictionaries or its config names it.
+- OpenCreator and its Kalico fork don't mention it, PB19 or PC11 either (docs, configs and Creator 5
+  sources read at oc@708b509d and kalico@d6ac2b4b). Their Raspberry Pi mode tunnels the boards'
+  UARTs over USB and needs no extra wiring.
+Stock's X2600 has one unexplained output: PB19 (GPIO 51), held low, next to BOOT0 (PB18) and
+NRST (PB17); PC11 is `GPIO-POWER0`, an active-low regulator stock leaves off (high).
 Still possible: an X2600 pin set by the boot loader and claimed by no driver, a line set by the
 board at the other end (a detect or wake signal), or a fixed level.
 
