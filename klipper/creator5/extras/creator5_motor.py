@@ -300,6 +300,11 @@ class Creator5Motor:
         self.status = {}
         self.last_warned = None
         self.query_timer = None
+        # One motor_query at a time: Klipper's query helper registers its
+        # response handler by name and oid, and a second query running at
+        # the same time (the status timer and MOTOR_STATUS) removed the
+        # first one's handler (KeyError, a shutdown)
+        self.query_mutex = self.reactor.mutex()
         self.printer.load_object(config, 'force_move')
         self.printer.register_event_handler("klippy:mcu_identify",
                                             self._handle_mcu_identify)
@@ -500,7 +505,8 @@ class Creator5Motor:
     def query(self):
         """Ask the firmware for the motor's status; returns the decoded
         dict (also kept for get_status)."""
-        params = self.query_cmd.send([self.oid])
+        with self.query_mutex:
+            params = self.query_cmd.send([self.oid])
         self.status = decode_status(params, self.clock_freq)
         return self.status
 

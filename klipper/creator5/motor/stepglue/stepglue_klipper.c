@@ -48,7 +48,7 @@ static uint8_t need_reset;
  * Virtual pins (called by the chip layer's gpio functions)
  ****************************************************************/
 
-void
+STEPGLUE_RAM void
 stepglue_vpin_write(uint32_t vpin, uint8_t val)
 {
     uint32_t n = vpin - STEPGLUE_VPIN_BASE;
@@ -69,7 +69,7 @@ stepglue_vpin_write(uint32_t vpin, uint8_t val)
     }
 }
 
-void
+STEPGLUE_RAM void
 stepglue_vpin_toggle(uint32_t vpin)
 {
     uint32_t n = vpin - STEPGLUE_VPIN_BASE;
@@ -95,7 +95,7 @@ stepglue_vpin_toggle(uint32_t vpin)
 
 // Every millisecond: the control interrupt still running, and a fault it
 // latched (the outputs are already off) reported as Klipper's shutdown
-static uint_fast8_t
+STEPGLUE_RAM static uint_fast8_t
 supervisor_event(struct timer *t)
 {
     switch (stepglue_check(t->waketime)) {
@@ -253,3 +253,4 @@ command_motor_query(uint32_t *args)
           , st.loop_ticks, st.extrapolated, st.saturated);
 }
 DECL_COMMAND_FLAGS(command_motor_query, HF_IN_SHUTDOWN, "motor_query oid=%c");
+

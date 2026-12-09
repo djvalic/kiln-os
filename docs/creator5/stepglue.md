@@ -483,6 +483,26 @@ In order, on the printer, motors stopped (`mode: off` or after `M84`):
 4. Then stage B's exit criteria ([mainboard-firmware.md](mainboard-firmware.md), stage B), the
    bench ones on the printer with the reduced current and speed it names.
 
+**Where the code runs.** From flash, the first run of the energized control path fetched every
+instruction anew and took 180 µs of the 50 µs period (the GD32H7's flash at 600 MHz, the
+instruction cache cold). So the control path runs from RAM: the functions marked `STEPGLUE_RAM`
+(the glue's control step, step path and switching, the board's interrupt, sense and PWM writes)
+go to Klipper's `.ramfunc` section, and the link script (patch 0012) puts SimpleFOC, the glue's
+C++ objects and libm there too, about 16 KiB copied at boot. A control step is then about 3.5 µs
+for one motor.
+
+**Diagnostics.** Two small records in the GD32H7's DTCM (0x20000000, outside Klipper's RAM and
+not cleared by a reset), read with `debug_read` after a "Motor control overrun" or a watchdog
+reset:
+
+| Address | Words | Content |
+|---|---|---|
+| 0x20000100 | why, value, longest step | The overrun check that fired first: 1 control silent (ticks since the last sample, from the supervisor), 2 never started, 3 sample spacing (ticks), 4 step too long (ticks); and the longest control step since start-up (ticks of 600 MHz) |
+| 0x20000180 | steps, longest gap, when, last | Control steps since start-up, the longest time between two (ticks) and when it ended |
+
+The second is what showed that the board's hang (mainboard-firmware.md, stage B status) is not
+the control interrupt stopping: it keeps its 50 µs to the end.
+
 **The host module** `creator5_motor.py`, one `[creator5_motor stepper_x]` section per motor:
 the channel from the stepper's `motor<N>_*` pins (step, dir and enable of one channel, enable
 not inverted), `run_current`, `hold_current` (above 0, at most run), `hold_delay`, `mode`
