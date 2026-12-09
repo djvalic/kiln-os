@@ -47,7 +47,8 @@ AD5X_ALLOWED = {
     # frozen copy, every AD5X-only script the same) and
     # tools/test_kiln_os_features.py (kiln_os's features and 409s against
     # the base commit's; kiln_os.py is moonraker.mk's, not staged here)
-    "usr/lib/ad5x/printer.sh": "kiln_has added; nothing in the AD5X image calls it",
+    "usr/lib/ad5x/printer.sh":
+        "kiln_has added; nothing in the AD5X image calls it",
     "usr/share/kiln": "new: the printer description's folder",
     "usr/share/kiln/printer.conf": "new: the merged printer description",
     # Two dead "Creator5Pro" case arms: lib/printer.sh maps that codename
@@ -71,14 +72,15 @@ def run(cmd, **kw):
     p = subprocess.run(cmd, capture_output=True, text=True, check=False, **kw)
     if p.returncode != 0:
         raise RuntimeError("%s failed (%d):\n%s%s" % (
-            " ".join(cmd)[:300], p.returncode, p.stdout[-3000:], p.stderr[-3000:]))
+            " ".join(cmd)[:300], p.returncode, p.stdout[-3000:],
+            p.stderr[-3000:]))
     return p.stdout
 
 
 def export_base(base, dst):
     os.makedirs(dst)
-    tar = subprocess.run(["git", "-C", ROOT, "archive", base], capture_output=True,
-                         check=True).stdout
+    tar = subprocess.run(["git", "-C", ROOT, "archive", base],
+                         capture_output=True, check=True).stdout
     subprocess.run(["tar", "-x", "-C", dst], input=tar, check=True)
 
 
@@ -104,7 +106,8 @@ def export_tree(dst):
 
 def defconfig(tree, name):
     cfg = {}
-    with open(os.path.join(tree, "buildroot", "configs", name + "_defconfig")) as f:
+    with open(os.path.join(tree, "buildroot", "configs",
+                           name + "_defconfig")) as f:
         for line in f:
             m = re.match(r'^(BR2_\w+)=(.*)$', line.strip())
             if m:
@@ -136,7 +139,8 @@ hook-%: ; $($*)
 """
 
 
-def make_pkg(tree, tmp, target, printer, pkg, mks, build, system="y", recovery=""):
+def make_pkg(tree, tmp, target, printer, pkg, mks, build, system="y",
+             recovery=""):
     """Run PKG's install commands and hooks as Buildroot would; returns the
     target-finalize hooks it adds (run later, after every package)."""
     ext = os.path.join(tree, "buildroot")
@@ -156,8 +160,10 @@ def make_pkg(tree, tmp, target, printer, pkg, mks, build, system="y", recovery="
             system=system, recovery=recovery,
             mks=" ".join(copies)))
     out = run(["make", "-s", "-f", mf, "all"])
-    hooks = out[out.index("HOOKS<<") + 7:out.index(">>", out.index("HOOKS<<"))].split()
-    final = out[out.index("FINAL<<") + 7:out.index(">>", out.index("FINAL<<"))].split()
+    hooks = out[out.index("HOOKS<<") + 7:
+                out.index(">>", out.index("HOOKS<<"))].split()
+    final = out[out.index("FINAL<<") + 7:
+                out.index(">>", out.index("FINAL<<"))].split()
     run(["make", "-s", "-f", mf, "install"])
     for h in hooks:
         run(["make", "-s", "-f", mf, "hook-" + h])
@@ -178,8 +184,9 @@ def fake_klipper(d):
 
 
 def overlay(src, target):
-    run(["rsync", "-a", "--ignore-times", "--exclude", ".git", "--chmod=u=rwX,go=rX",
-         "--exclude", ".empty", "--exclude", "*~", src + "/", target + "/"])
+    run(["rsync", "-a", "--ignore-times", "--exclude", ".git",
+         "--chmod=u=rwX,go=rX", "--exclude", ".empty", "--exclude", "*~",
+         src + "/", target + "/"])
 
 
 def post_build(tree, tmp, target, cfg, printer, recovery_image):
@@ -221,14 +228,16 @@ def skeleton(target):
 
 def stage_main(tree, tmp, printer, recovery_image):
     """What Kiln's steps put into PRINTER's main root, from TREE."""
-    tag = "%s-%s-%s" % (os.path.basename(tree), printer, "rec" if recovery_image else "norec")
+    tag = "%s-%s-%s" % (os.path.basename(tree), printer,
+                        "rec" if recovery_image else "norec")
     # One build path for both trees, as in a real build: compiled bytecode
     # records it. Moved to its own name when done.
     target = os.path.join(tmp, "target")
     skeleton(target)
     kb = os.path.join(tmp, "klipper-src-" + tag)
     fake_klipper(kb)
-    finals = make_pkg(tree, tmp, target, printer, "KLIPPER", ["klipper/klipper.mk"], kb)
+    finals = make_pkg(tree, tmp, target, printer, "KLIPPER",
+                      ["klipper/klipper.mk"], kb)
     sb = os.path.join(tmp, "system-src-" + tag)
     shutil.copytree(os.path.join(tree, "buildroot/package/ad5x-system"), sb)
     with open(os.path.join(sb, "ad5x-fbstream"), "w") as f:
@@ -253,7 +262,8 @@ def stage_recovery(tree, tmp):
     with open(os.path.join(rb, "ad5x-ff-decrypt"), "w") as f:
         f.write("binary\n")
     finals = make_pkg(tree, tmp, target, "ad5x", "AD5X_RECOVERY",
-                      ["ad5x-system/ad5x-system.mk", "ad5x-recovery/ad5x-recovery.mk"],
+                      ["ad5x-system/ad5x-system.mk",
+                       "ad5x-recovery/ad5x-recovery.mk"],
                       rb, system="", recovery="y")
     for mf, h in finals:
         run(["make", "-s", "-f", mf, "hook-" + h])
@@ -288,7 +298,8 @@ def diff(a, b):
     lines = []
     for k in sorted(set(a) | set(b)):
         if a.get(k) != b.get(k):
-            lines.append("%s: %s -> %s" % (k, a.get(k, "missing"), b.get(k, "missing")))
+            lines.append("%s: %s -> %s" % (k, a.get(k, "missing"),
+                                           b.get(k, "missing")))
     return lines
 
 
@@ -330,13 +341,16 @@ def main():
                     f.write(b"hsqs" + b"\0" * 60)
                 with open(os.path.join(d, "rootfs.id"), "w") as f:
                     f.write("0123abcd\n")
-            label = "with a recovery OS image" if rec else "without a recovery OS image"
+            label = ("with a recovery OS image" if rec
+                     else "without a recovery OS image")
             ta, ca = stage_main(old, tmp, "ad5x", img)
             tb, cb = stage_main(new, tmp, "ad5x", img)
             la, lb = listing(ta), listing(tb)
-            d = [x for x in diff(la, lb) if x.split(":")[0] not in AD5X_ALLOWED]
-            check("AD5X main image, %s: %d paths, the same list, modes and contents"
-                  % (label, len(lb)), not d and len(lb) > 100, "\n".join(d[:60]))
+            d = [x for x in diff(la, lb)
+                 if x.split(":")[0] not in AD5X_ALLOWED]
+            check("AD5X main image, %s: %d paths, the same list, modes and "
+                  "contents" % (label, len(lb)),
+                  not d and len(lb) > 100, "\n".join(d[:60]))
             for k in sorted(AD5X_ALLOWED):
                 if la.get(k) != lb.get(k):
                     print("     allowed: %s (%s)" % (k, AD5X_ALLOWED[k]))
@@ -345,25 +359,31 @@ def main():
                         "BR2_GLOBAL_PATCH_DIR"):
                 check("AD5X defconfig %s: the same contents" % key,
                       file_contents(ca, key) == file_contents(cb, key))
-            same = {k: v for k, v in ca.items() if os.path.join(old, "") not in v}
-            samb = {k: v for k, v in cb.items() if os.path.join(new, "") not in v}
+            same = {k: v for k, v in ca.items()
+                    if os.path.join(old, "") not in v}
+            samb = {k: v for k, v in cb.items()
+                    if os.path.join(new, "") not in v}
             check("AD5X defconfig: every other line the same",
-                  same == samb, "%r" % ({k: (same.get(k), samb.get(k)) for k in
-                                         set(same) | set(samb) if same.get(k) != samb.get(k)}))
+                  same == samb, "%r" % ({k: (same.get(k), samb.get(k))
+                                         for k in set(same) | set(samb)
+                                         if same.get(k) != samb.get(k)}))
             ta, _ = stage_main(old, tmp, "creator5", img)
             tb, _ = stage_main(new, tmp, "creator5", img)
             d = diff(listing(ta), listing(tb))
             if strict_c5:
-                check("Creator 5 image, %s: identical" % label, not d, "\n".join(d[:80]))
+                check("Creator 5 image, %s: identical" % label, not d,
+                      "\n".join(d[:80]))
             else:
-                print("info Creator 5 image, %s: %d differences" % (label, len(d)))
+                print("info Creator 5 image, %s: %d differences"
+                      % (label, len(d)))
                 for x in d:
                     print("     " + x)
         ra, _ = stage_recovery(old, tmp)
         rb, _ = stage_recovery(new, tmp)
         d = diff(listing(ra), listing(rb))
         check("recovery OS: %d paths, the same list, modes and contents"
-              % len(listing(rb)), not d and len(listing(rb)) > 20, "\n".join(d[:60]))
+              % len(listing(rb)), not d and len(listing(rb)) > 20,
+              "\n".join(d[:60]))
     finally:
         shutil.rmtree(tmp)
     print("%d failed" % fails if fails else "all passed")

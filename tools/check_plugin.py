@@ -14,8 +14,9 @@ Exit 0 when there are no errors (warnings allowed), 1 otherwise.
 
 Names starting with kiln_ or ad5x_ (modules, components, sections,
 macros) are errors, as on the printer, unless the plugin is official:
-shipped (klipper/ad5x/plugins/) or in klipper/shared/plugin-catalog.json from Kiln's
-own repositories (by plugin.json's name), or checked with --official.
+shipped (klipper/ad5x/plugins/) or in klipper/shared/plugin-catalog.json
+from Kiln's own repositories (by plugin.json's name), or checked with
+--official.
 
 usage: check_plugin.py [--no-tests] [--official] [--klippy DIR] PLUGIN_DIR...
   --klippy DIR  a Klipper klippy/ folder: also check module names against

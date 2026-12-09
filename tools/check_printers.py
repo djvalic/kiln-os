@@ -96,7 +96,8 @@ def plain_assignments(path):
             s = line.strip()
             if not s or s.startswith("#"):
                 continue
-            if not re.match(r'^KILN_[A-Z0-9_]+=("[^"$`\\]*"|\'[^\']*\'|[^\s"\'$`\\;&|]*)$', s):
+            if not re.match(r'^KILN_[A-Z0-9_]+='
+                            r'("[^"$`\\]*"|\'[^\']*\'|[^\s"\'$`\\;&|]*)$', s):
                 bad.append("%d: %s" % (n, s))
     return bad
 
@@ -121,17 +122,20 @@ def dt_compatible(printer):
     with open(p) as f:
         text = f.read()
     # the root node's compatible: the first one after "/ {"
-    m = re.search(r'^/\s*\{(.*?)^\s*compatible\s*=\s*"([^"]+)"', text, re.M | re.S)
+    m = re.search(r'^/\s*\{(.*?)^\s*compatible\s*=\s*"([^"]+)"', text,
+                  re.M | re.S)
     return m.group(2) if m else None
 
 
 def printer_sh_family(codename):
-    with tempfile.NamedTemporaryFile("w", suffix=".os-release", delete=False) as f:
+    with tempfile.NamedTemporaryFile("w", suffix=".os-release",
+                                     delete=False) as f:
         f.write('NAME=Buildroot\nVERSION_CODENAME="%s"\n' % codename)
         osr = f.name
     try:
         rc, out, _ = sh('KILN_OS_RELEASE="$2"; . "$1"; kiln_printer',
-                        os.path.join(ROOT, "buildroot/package/ad5x-system/lib/printer.sh"), osr)
+                        os.path.join(ROOT, "buildroot/package/ad5x-system/"
+                                     "lib/printer.sh"), osr)
         return out.strip()
     finally:
         os.unlink(osr)
@@ -158,8 +162,8 @@ def main():
     check("buildroot/Config.in declares printers", len(ids) >= 2, ids)
     root = os.path.join(BOARD, "common", "printer.conf")
     vocab = keys_of(root)
-    check("board/common/printer.conf: plain assignments", not plain_assignments(root),
-          plain_assignments(root))
+    check("board/common/printer.conf: plain assignments",
+          not plain_assignments(root), plain_assignments(root))
     codenames = {}
     descs = {}
     for p in ids:
@@ -174,33 +178,39 @@ def main():
             bad = plain_assignments(f)
             check("%s: %s: plain assignments" % (p, rel), not bad, bad)
             extra = [k for k in keys_of(f) if k not in vocab]
-            check("%s: %s: only keys board/common/printer.conf declares" % (p, rel),
-                  not extra, extra)
+            check("%s: %s: only keys board/common/printer.conf declares"
+                  % (p, rel), not extra, extra)
         check("%s: the chain starts at board/common" % p,
               files[0] == root, files)
-        check("%s: KILN_PRINTER is the folder's name" % p, d["KILN_PRINTER"] == p,
-              d["KILN_PRINTER"])
+        check("%s: KILN_PRINTER is the folder's name" % p,
+              d["KILN_PRINTER"] == p, d["KILN_PRINTER"])
         for k, v in d.items():
             if k.startswith("KILN_HAS_"):
-                check("%s: %s is yes or no" % (p, k), v in ("yes", "no"), v)
-        check("%s: a codename and a name" % p, d["KILN_CODENAME"] and d["KILN_NAME"])
+                check("%s: %s is yes or no" % (p, k),
+                      v in ("yes", "no"), v)
+        check("%s: a codename and a name" % p,
+              d["KILN_CODENAME"] and d["KILN_NAME"])
         codenames.setdefault(d["KILN_CODENAME"], []).append(p)
         vdir = os.path.join(BOARD, p, "variants")
-        have = sorted(f[:-5] for f in os.listdir(vdir) if f.endswith(".conf")) \
+        have = sorted(f[:-5] for f in os.listdir(vdir)
+                      if f.endswith(".conf")) \
             if os.path.isdir(vdir) else []
         check("%s: KILN_VARIANTS lists the files in variants/" % p,
-              sorted(d["KILN_VARIANTS"].split()) == have, (d["KILN_VARIANTS"], have))
+              sorted(d["KILN_VARIANTS"].split()) == have,
+              (d["KILN_VARIANTS"], have))
         for v in have:
             vd, err = merged(p + "/" + v)
             vf = os.path.join(vdir, v + ".conf")
             check("%s/%s: merges, with %s as its parent" % (p, v, p),
-                  vd is not None and chain(p + "/" + v)[-2] == os.path.join(BOARD, p, "printer.conf"),
+                  vd is not None and chain(p + "/" + v)[-2]
+                  == os.path.join(BOARD, p, "printer.conf"),
                   err)
             if vd is None:
                 continue
             extra = [k for k in keys_of(vf) if k not in vocab]
             check("%s/%s: only declared keys, plain assignments" % (p, v),
-                  not extra and not plain_assignments(vf), extra + plain_assignments(vf))
+                  not extra and not plain_assignments(vf),
+                  extra + plain_assignments(vf))
             check("%s/%s: the printer's id" % (p, v), vd["KILN_PRINTER"] == p)
             codenames.setdefault(vd["KILN_CODENAME"], []).append(p + "/" + v)
             descs[p + "/" + v] = vd
@@ -211,12 +221,14 @@ def main():
         if cfg is not None:
             check("%s: the defconfig picks it" % p,
                   cfg.get("BR2_KILN_PRINTER_" + p.upper()) == "y")
-            check("%s: hostname %s" % (p, p), cfg.get("BR2_TARGET_GENERIC_HOSTNAME") == p)
+            check("%s: hostname %s" % (p, p),
+                  cfg.get("BR2_TARGET_GENERIC_HOSTNAME") == p)
             ext = "$(BR2_EXTERNAL_AD5X_PATH)"
             check("%s: patch folders shared, then %s" % (p, p),
                   cfg.get("BR2_GLOBAL_PATCH_DIR", "").split() ==
                   ["%s/patches/shared" % ext, "%s/patches/%s" % (ext, p)])
-            check("%s: post-build scripts board/common's, then board/%s's" % (p, p),
+            check("%s: post-build scripts board/common's, then board/%s's"
+                  % (p, p),
                   cfg.get("BR2_ROOTFS_POST_BUILD_SCRIPT", "").split() ==
                   ["%s/board/common/post-build.sh" % ext,
                    "%s/board/%s/post-build.sh" % (ext, p)],
@@ -234,7 +246,8 @@ def main():
                     "docs/%s" % p):
             check("%s: %s" % (p, rel), os.path.exists(os.path.join(ROOT, rel)))
         dtc = dt_compatible(p)
-        check("%s: kernel-ingenic66/%s.dts compatible %s" % (p, p, d["KILN_DT_COMPATIBLE"]),
+        check("%s: kernel-ingenic66/%s.dts compatible %s"
+              % (p, p, d["KILN_DT_COMPATIBLE"]),
               dtc == d["KILN_DT_COMPATIBLE"], dtc)
         toml = os.path.join(BOARD, p, "device.toml")
         if os.path.exists(toml):
@@ -247,14 +260,16 @@ def main():
                     t = tomllib.load(f)
                 check("%s: device.toml id and dt_compatible" % p,
                       t["device"]["id"] == p and
-                      t["device"]["dt_compatible"][0] == d["KILN_DT_COMPATIBLE"],
+                      t["device"]["dt_compatible"][0]
+                      == d["KILN_DT_COMPATIBLE"],
                       t["device"])
 
     for c, who in sorted(codenames.items()):
         check("codename %s: one printer or variant" % c, len(who) == 1, who)
-    for name, d in sorted(descs.items()):
+    for _name, d in sorted(descs.items()):
         fam = printer_sh_family(d["KILN_CODENAME"])
-        check("lib/printer.sh: codename %s is %s" % (d["KILN_CODENAME"], d["KILN_PRINTER"]),
+        check("lib/printer.sh: codename %s is %s"
+              % (d["KILN_CODENAME"], d["KILN_PRINTER"]),
               fam == d["KILN_PRINTER"], fam)
     check("lib/printer.sh: no codename is ad5x (images before the codename)",
           printer_sh_family("") == "ad5x")
@@ -262,7 +277,8 @@ def main():
     # kiln-model: the codenames of the printer with MODEL_DETECTION
     km = os.path.join(BOARD, "creator5", "kiln-model", "kiln-model")
     with open(km) as f:
-        m = re.search(r'model_name\(\) \{\s*case "\$1" in\s*([^)]*)\)', f.read())
+        m = re.search(r'model_name\(\) \{\s*case "\$1" in\s*([^)]*)\)',
+                      f.read())
     known = sorted(x.strip() for x in m.group(1).split("|")) if m else None
     want = sorted(d["KILN_CODENAME"] for n, d in descs.items()
                   if d["KILN_HAS_MODEL_DETECTION"] == "yes")
@@ -274,7 +290,8 @@ def main():
           k.get("AD5X_CODENAME") == descs.get("ad5x", {}).get("KILN_CODENAME"))
     every = set(descs[ids[0]]["KILN_FEATURES_ALL"].split())
     check("kiln_os: every printer's features are in FEATURES",
-          every <= set(k.get("FEATURES", ())), every - set(k.get("FEATURES", ())))
+          every <= set(k.get("FEATURES", ())),
+          every - set(k.get("FEATURES", ())))
     caps = k.get("FEATURE_CAPABILITIES")
     if caps is not None:
         check("kiln_os: FEATURE_CAPABILITIES names declared capabilities",
@@ -296,16 +313,17 @@ def main():
                         text = fh.read()
                 except (UnicodeDecodeError, OSError):
                     continue
-                for m in re.finditer(r'case "?\$\{?KILN_PRINTER\}?"? in\n(.*?)\besac\b',
-                                     text, re.S):
+                for m in re.finditer(r'case "?\$\{?KILN_PRINTER\}?"? in\n'
+                                     r'(.*?)\besac\b', text, re.S):
                     for line in m.group(1).splitlines():
                         a = re.match(r'^\s*([^()#\s][^()#]*?)\)', line)
                         if a:
                             for alt in a.group(1).split("|"):
-                                arms.append((os.path.relpath(path, ROOT), alt.strip()))
+                                arms.append((os.path.relpath(path, ROOT),
+                                             alt.strip()))
     bad = [a for a in arms if a[1] not in ids and a[1] != "*"]
-    check("case $KILN_PRINTER arms name declared printers only (%d arms)" % len(arms),
-          arms and not bad, bad)
+    check("case $KILN_PRINTER arms name declared printers only (%d arms)"
+          % len(arms), arms and not bad, bad)
     # tools/tests.list: every test in tools/ is there, for declared printers
     listed = {}
     with open(os.path.join(ROOT, "tools", "tests.list")) as f:
@@ -314,14 +332,17 @@ def main():
             if w and not w[0].startswith("#"):
                 listed[w[0]] = w[1:]
     tests = sorted(f for f in os.listdir(os.path.join(ROOT, "tools"))
-                   if f.startswith("test_") and os.path.isfile(os.path.join(ROOT, "tools", f))
+                   if f.startswith("test_")
+                   and os.path.isfile(os.path.join(ROOT, "tools", f))
                    and f.endswith((".py", ".sh")))
     check("tools/tests.list lists every tools/test_* (tools/test_printer.sh)",
           all(t in listed for t in tests if t != "test_printer.sh"),
           [t for t in tests if t not in listed and t != "test_printer.sh"])
     check("tools/tests.list: each test for all or declared printers",
-          all(ps and all(p == "all" or p in ids for p in ps) for ps in listed.values()),
-          {t: ps for t, ps in listed.items() if not ps or any(p != "all" and p not in ids for p in ps)})
+          all(ps and all(p == "all" or p in ids for p in ps)
+              for ps in listed.values()),
+          {t: ps for t, ps in listed.items()
+           if not ps or any(p != "all" and p not in ids for p in ps)})
     print("%d failed" % fails if fails else "all passed")
     return 1 if fails else 0
 
