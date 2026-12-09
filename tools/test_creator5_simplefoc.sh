@@ -5,16 +5,25 @@
 # core, on Kiln's shim, and run the two-phase hybrid stepper simulation
 # (docs/creator5/simplefoc.md).
 #
-# usage: tools/test_creator5_simplefoc.sh [csv output dir]
+# usage: tools/test_creator5_simplefoc.sh [--fetch-only] [csv output dir]
 #   SimpleFOC is fetched into firmware/builds/simplefoc/ (not in git).
+#   --fetch-only: fetch and patch, nothing else (tools/test_creator5_stepglue.sh).
+#   Then runs tools/test_creator5_stepglue.sh (the step glue on SimpleFOC;
+#   STEPGLUE=0 skips it).
 #   With the arm-none-eabi toolchain (found as tools/arm_toolchain.sh
 #   says) the library and the loop are also built for the Cortex-M7 (the
 #   GD32H7's core) and their size printed; with Python's unicorn and
 #   pyelftools (KILN_PYTHON= picks the interpreter) also the instructions
 #   one control period executes.
-# Exit status: the simulation's (1 if an ideal-sensor scenario misses its
-# limit).
+# Exit status: 1 if the simulation (an ideal-sensor scenario missing its
+# limit) or the step glue's test fails.
 set -euo pipefail
+
+FETCH_ONLY=0
+if [ "${1:-}" = --fetch-only ]; then
+    FETCH_ONLY=1
+    shift
+fi
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 DEPS=$REPO/klipper/mcu-deps/simplefoc
@@ -42,6 +51,7 @@ fetch() { # name url rev
 mkdir -p "$SRC"
 fetch Arduino-FOC "$ARDUINO_FOC_URL" "$ARDUINO_FOC_REV"
 fetch Arduino-FOC-drivers "$ARDUINO_FOC_DRIVERS_URL" "$ARDUINO_FOC_DRIVERS_REV"
+[ "$FETCH_ONLY" = 0 ] || exit 0
 
 SIM=$REPO/klipper/creator5/motor/sim
 make -s -C "$SIM" SIMPLEFOC="$SRC" OUT="$OUT/host"
@@ -72,4 +82,12 @@ if [ $# -gt 0 ]; then
     mkdir -p "$1"
     ARGS=("$1")
 fi
-"$OUT/host/simplefoc_sim" "${ARGS[@]}"
+FAIL=0
+"$OUT/host/simplefoc_sim" "${ARGS[@]}" || FAIL=1
+
+if [ "${STEPGLUE:-1}" != 0 ]; then
+    echo
+    echo "== the step glue (tools/test_creator5_stepglue.sh) =="
+    SIMPLEFOC_SRC=$SRC SIMPLEFOC_OUT=$OUT "$REPO/tools/test_creator5_stepglue.sh" "${ARGS[@]}" || FAIL=1
+fi
+exit $FAIL
