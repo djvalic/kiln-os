@@ -43,10 +43,19 @@ static uint64_t g_t_us;
 static float g_pending[4];
 static int g_pwm_handle;
 static bool g_verbose;
+// While set, SimpleFOC's blocking waits run the plant (the init test);
+// otherwise they only advance the clock.
+static void (*g_delay_runs)(uint32_t us);
 
 extern "C" {
 uint32_t simplefoc_platform_micros(void) { return (uint32_t)g_t_us; }
-void simplefoc_platform_delay_us(uint32_t us) { g_t_us += us; }
+void simplefoc_platform_delay_us(uint32_t us)
+{
+    if (g_delay_runs)
+        g_delay_runs(us);
+    else
+        g_t_us += us;
+}
 void simplefoc_platform_write(const char *buf, size_t len)
 {
     if (g_verbose)
@@ -211,9 +220,10 @@ static RigPtr make_rig(const HybridStepperParams &p)
 }
 
 static PhaseCurrent_s read_currents() { return g_rig->sample; }
+static double g_sensor_offset; // rad, the sensor's zero against the model's
 static float read_angle()
 {
-    double a = std::fmod(g_rig->plant.s.th, 2 * M_PI);
+    double a = std::fmod(g_rig->plant.s.th + g_sensor_offset, 2 * M_PI);
     return (float)(a < 0 ? a + 2 * M_PI : a);
 }
 
@@ -652,6 +662,132 @@ static int patch_circular_limit(const std::string &dir)
     return res[1].vmax > 24.0 * 1.001;
 }
 
+// Arduino-FOC 0004: non-blocking init()/initFOC(). The full start-up with
+// sensor alignment (direction and zero electric angle unknown, the model's
+// angle as the sensor), once blocking, with the plant running during
+// SimpleFOC's waits, and once with initStep()/initFOCStep(), the caller
+// running the plant for the wait each step returns (as a Klipper timer
+// would). Same calibration, but no wait inside SimpleFOC.
+struct InitResult {
+    double total_s, longest_ms;
+    int steps;
+    Direction dir;
+    float zero;
+    double el_err_deg, hold_um;
+    FOCMotorStatus status;
+};
+
+static Rig *g_init_rig;
+static void run_plant(uint32_t us)
+{
+    for (; us >= 50; us -= 50)
+        g_init_rig->tick([] {});
+    g_t_us += us;
+}
+
+static InitResult run_init(bool stepped)
+{
+    HybridStepperParams p = stock_motor();
+    RigPtr rp = make_rig(p);
+    Rig &r = *rp;
+    Rig &rr = r;
+    g_init_rig = &r;
+    r.driver.voltage_power_supply = (float)p.Vbus;
+    r.driver.voltage_limit = (float)p.Vbus;
+    r.driver.pwm_frequency = 20000;
+    r.driver.init();
+    r.cs.linkDriver(&r.driver);
+    r.cs.init();
+    r.motor.linkDriver(&r.driver);
+    r.motor.linkCurrentSense(&r.cs);
+    r.motor.linkSensor(&r.ideal);
+    r.motor.voltage_limit = (float)p.Vbus;
+    r.motor.voltage_sensor_align = 3.0f; // 1.8 A
+    r.motor.current_limit = 2.0f;
+    r.motor.torque_controller = TorqueControlType::foc_current;
+    r.motor.controller = MotionControlType::angle;
+    r.ideal.init();
+    // the rotor away from the alignment angle, and the sensor's zero
+    // somewhere else, so the alignment has something to find
+    r.plant.s.th = 0.4 / p.pole_pairs;
+    g_sensor_offset = 0.0123;
+
+    InitResult res{};
+    const uint64_t t0 = g_t_us;
+    uint64_t longest = 0;
+    auto call = [&](const std::function<unsigned long()> &f) {
+        uint64_t a = g_t_us;
+        unsigned long w = f();
+        longest = std::max(longest, g_t_us - a);
+        res.steps++;
+        return w;
+    };
+    if (stepped) {
+        unsigned long wait;
+        for (int foc = 0; foc < 2; foc++) {
+            do {
+                wait = call([&] { return foc ? r.motor.initFOCStep() : r.motor.initStep(); });
+                run_plant((uint32_t)wait);
+            } while (wait);
+        }
+    } else {
+        g_delay_runs = run_plant;
+        call([&] { return (unsigned long)r.motor.init(); });
+        call([&] { return (unsigned long)r.motor.initFOC(); });
+        g_delay_runs = nullptr;
+    }
+    res.total_s = (g_t_us - t0) * 1e-6;
+    res.longest_ms = longest * 1e-3;
+    res.status = r.motor.motor_status;
+    res.dir = r.motor.sensor_direction;
+    res.zero = r.motor.zero_electric_angle;
+    res.el_err_deg = wrap_pi(r.motor.electricalAngle() - r.plant.th_e()) * 180 / M_PI;
+    // then hold the position in closed loop for 0.2 s with the found alignment
+    r.motor.tuneCurrentController(CURRENT_BW);
+    r.motor.PID_velocity.P = 0.2f;
+    r.motor.PID_velocity.I = 20.0f;
+    r.motor.PID_velocity.D = 0;
+    r.motor.PID_velocity.output_ramp = 0;
+    r.motor.LPF_velocity.Tf = 0.0005f;
+    r.motor.P_angle.P = 250.0f;
+    r.motor.LPF_angle.Tf = 0;
+    const float hold = r.motor.shaftAngle();
+    const double th0 = r.plant.s.th;
+    Stats e;
+    for (int k = 0; k < 4000; k++) {
+        rr.tick([&] { rr.motor.loopFOC(); rr.motor.move(hold); });
+        if (k > 1000)
+            e.add((r.plant.s.th - th0) * MM_PER_RAD * 1e3);
+    }
+    res.hold_um = e.rms();
+    g_init_rig = nullptr;
+    g_sensor_offset = 0;
+    return res;
+}
+
+static int p_pole_pairs() { return stock_motor().pole_pairs; }
+
+static int patch_nonblocking_init()
+{
+    printf("   start-up with alignment (Arduino-FOC 0004), blocking vs initStep()/initFOCStep():\n");
+    InitResult res[2];
+    for (int st = 0; st < 2; st++) {
+        InitResult &x = res[st] = run_init(st);
+        printf("     %-9s %.2f s in all, longest call %6.1f ms, %4d calls | "
+               "status %d, direction %s, zero %.3f rad (expected %.3f), el. angle error %.2f deg, "
+               "then holding %.2f um rms\n",
+               st ? "stepped" : "blocking", x.total_s, x.longest_ms, x.steps, (int)x.status,
+               x.dir == Direction::CW ? "CW" : x.dir == Direction::CCW ? "CCW" : "?", x.zero,
+               std::fmod(0.0123 * p_pole_pairs(), 2 * M_PI),
+               x.el_err_deg, x.hold_um);
+    }
+    // stepped: no wait inside SimpleFOC, the same calibration, ready
+    bool ok = res[1].longest_ms == 0 && res[0].status == FOCMotorStatus::motor_ready && res[1].status == FOCMotorStatus::motor_ready &&
+              res[1].dir == res[0].dir && std::fabs(res[1].zero - res[0].zero) < 1e-3f &&
+              std::fabs(res[1].el_err_deg) < 5;
+    return !ok;
+}
+
 int main(int argc, char **argv)
 {
     std::string dir = argc > 1 ? argv[1] : "";
@@ -716,6 +852,7 @@ int main(int argc, char **argv)
     fail |= patch_flux_linkage();
     patch_applied_voltage();
     fail |= patch_circular_limit(dir);
+    fail |= patch_nonblocking_init();
 
     double ns_i, ns_o;
     time_loop(ns_i, ns_o);
