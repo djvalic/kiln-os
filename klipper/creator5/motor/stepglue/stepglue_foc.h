@@ -43,6 +43,8 @@ int stepglue_foc_ready(uint8_t ch);
 void stepglue_foc_enable(uint8_t ch, int on);
 // One period: loopFOC() and move(), which write the PWM duties
 void stepglue_foc_run(uint8_t ch, const struct stepglue_foc_in *in);
+// The alpha/beta voltages the last stepglue_foc_run() set, V
+void stepglue_foc_voltage(uint8_t ch, float *ua, float *ub);
 
 // Calls of SimpleFOC's blocking delay (none expected: the glue only uses
 // the stepped init), for the tests

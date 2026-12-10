@@ -224,6 +224,12 @@ extern "C" void stepglue_foc_run(uint8_t ch, const struct stepglue_foc_in *in)
     m.move(in->angle);
 }
 
+extern "C" void stepglue_foc_voltage(uint8_t ch, float *ua, float *ub)
+{
+    *ua = axes[ch]->motor.Ualpha;
+    *ub = axes[ch]->motor.Ubeta;
+}
+
 // ---- SimpleFOC's backend (shim/simplefoc_platform.h) ----
 
 uint32_t stepglue_foc_blocking_calls;

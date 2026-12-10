@@ -66,6 +66,7 @@ struct sc_chan {
     int32_t steps_per_eturn;
     // estimates in use, and the configured values (bounds)
     float r, l, ke, vdt;
+    float u_last[2]; // V, the voltage applied during the last period
     float r0, l0, ke0;
 
     // hybrid
@@ -468,6 +469,8 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     int ev = 0;
     struct stagec_obs o;
     stagec_foc_observe(ch, in->ia, in->ib, &o);
+    c->u_last[0] = o.ua;
+    c->u_last[1] = o.ub;
 
     // The command: electrical angle at sample + lead, and the speed
     int32_t b = in->base % c->steps_per_eturn;
@@ -708,6 +711,12 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     c->prev_ia = in->ia;
     c->prev_ib = in->ib;
     return ev;
+}
+
+void stagec_voltage(uint8_t ch, float *ua, float *ub)
+{
+    *ua = sc[ch].u_last[0];
+    *ub = sc[ch].u_last[1];
 }
 
 void stagec_get_status(uint8_t ch, struct stagec_status *st)

@@ -125,6 +125,19 @@ at the time `t = sample + lead` from the queued crossings:
   time from a Klipper task, 1 s in all (SimpleFOC's settling waits), never blocking. Nothing in the
   glue calls a blocking SimpleFOC function; the tests count calls of the shim's delay and fail on
   any. The current sense offsets are the board layer's (it measures them with the stage off).
+- **Sense offset learning.** While the bridge switches, the sense reads higher than the offset
+  measured with the stage off: +72 mA (A) and +81 mA (B) on the X motor (2026-12-10, a run at
+  100 mm/s with the current loop off). The loop cancels that reading with a real DC current of
+  about −80 mA, which makes a torque ripple at the electrical frequency: the toolhead's
+  accelerometer showed 5,000–11,000 mm/s² at that frequency against 220–450 under stock's firmware.
+  Over a whole electrical turn at speed, the phase voltage of a symmetric drive averages to zero,
+  so its mean is R times that DC current. The glue sums each phase's voltage over every turn run
+  above 10 Hz electrical in one direction, and moves the offset against the turn's mean voltage
+  over R, with a 2 s time constant (a turn that slows down or reverses is dropped). The learned
+  offset (within ±0.2 A) is subtracted from the samples while the channel is energized, in open
+  loop and in stage C's hybrid. It starts from 0 at every configuration. On the printer, after it
+  the toolhead's vibration over 60–200 mm/s in open loop was 1,850–2,670 mm/s² rms, against
+  1,770–2,310 under stock's firmware and 5,350–12,440 before.
 
 ## 5. Faults
 
@@ -228,6 +241,10 @@ is the board.
   2 mm at 5 mm/s and 1,000 (slow); a reversal test (1 mm zigzag at 100 mm/s, then 4-step and
   1-step zigzags, no dwell); a hold test (10 mm, 1.2 s at rest, back); the fast move through
   Klipper's ZV input shaper at 50 Hz. Run 1.2 A, hold 0.6 A after 500 ms.
+- **Sense offset:** four 240 mm passes at 150 mm/s with the sense 75 mA high while the bridge
+  is on; the motor model's mean phase current over the last pass must be within 15 mA (without
+  the learning it is about −70 mA), and within 15 mA with no offset too. `stagec_sim.cpp` runs
+  the same check on the hybrid (without the learning: −400 / +250 mA there).
 
 ### Results
 
