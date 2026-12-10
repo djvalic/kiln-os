@@ -93,6 +93,7 @@ struct channel {
 static struct channel chans[STEPGLUE_MAX_CHANNELS];
 static volatile uint8_t fault, stopped;
 static volatile uint8_t control_running;
+static volatile uint8_t overrun_why; // STEPGLUE_OVERRUN_*, the first one
 static volatile uint32_t last_sample_clock, loop_ticks_max;
 static uint32_t period_ticks;
 // The time constants above in clock ticks (set by stepglue_configure(),
@@ -125,9 +126,16 @@ STEPGLUE_RAM static void all_off(void)
 static void raise_fault(uint8_t code);
 
 // The control interrupt didn't run, or not in time: outputs off
-STEPGLUE_RAM static void overrun(void)
+STEPGLUE_RAM static void overrun(uint8_t why)
 {
+    if (!fault)
+        overrun_why = why;
     raise_fault(STEPGLUE_FAULT_OVERRUN);
+}
+
+uint8_t stepglue_overrun_reason(void)
+{
+    return overrun_why;
 }
 
 STEPGLUE_RAM static void raise_fault(uint8_t code)
@@ -162,7 +170,7 @@ STEPGLUE_RAM uint8_t stepglue_check(uint32_t now)
     if (control_running) {
         int32_t since = (int32_t)(now - last_sample_clock);
         if (since > (int32_t)(2 * period_ticks))
-            overrun();
+            overrun(STEPGLUE_OVERRUN_SILENT);
         silent = 0;
         return fault;
     }
@@ -175,7 +183,7 @@ STEPGLUE_RAM uint8_t stepglue_check(uint32_t now)
     if (!waiting)
         silent = 0;
     else if (++silent >= 3)
-        overrun();
+        overrun(STEPGLUE_OVERRUN_NEVER);
     return fault;
 }
 
@@ -193,7 +201,7 @@ void stepglue_reset(void)
             stepglue_foc_destroy(ch);
         }
     memset(chans, 0, sizeof(chans));
-    fault = stopped = control_running = 0;
+    fault = stopped = control_running = overrun_why = 0;
     last_sample_clock = loop_ticks_max = 0;
 }
 
@@ -688,7 +696,7 @@ STEPGLUE_RAM void stepglue_control(uint32_t sample_clock)
     if (control_running) {
         int32_t d = (int32_t)(sample_clock - last_sample_clock);
         if (d > (int32_t)(period_ticks + period_ticks / 2) || d < (int32_t)(period_ticks / 2)) {
-            overrun();
+            overrun(d > 0 ? STEPGLUE_OVERRUN_GAP : STEPGLUE_OVERRUN_EARLY);
             return;
         }
     }
@@ -707,7 +715,7 @@ STEPGLUE_RAM void stepglue_control(uint32_t sample_clock)
         loop_ticks_max = took;
     // The next period's samples are due: taking longer is an overrun
     if (took > period_ticks)
-        overrun();
+        overrun(STEPGLUE_OVERRUN_LONG);
 }
 
 /****************************************************************

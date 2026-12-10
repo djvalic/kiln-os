@@ -478,12 +478,14 @@ static void unit_checks()
     clk += 30000; // one period skipped
     tick(clk);
     CHECK(stepglue_fault() == STEPGLUE_FAULT_OVERRUN && !g_hw[0].on, "a skipped period: overrun fault, off");
+    CHECK(stepglue_overrun_reason() == STEPGLUE_OVERRUN_GAP, "a skipped period: reason, a period late");
     setup_bare();
     clk = g_clock;
     stepglue_pin_enable(0, 1);
     tick(clk, 3);
     CHECK(stepglue_check(clk + 50000) == STEPGLUE_FAULT_NONE, "timer check within two periods: fine");
     CHECK(stepglue_check(clk + 70000) == STEPGLUE_FAULT_OVERRUN, "timer check, control silent for 2.3 periods: overrun");
+    CHECK(stepglue_overrun_reason() == STEPGLUE_OVERRUN_SILENT, "timer check: reason, no period for 2 periods");
 
     // steps: both-edge misconfiguration, overflow
     setup_bare();

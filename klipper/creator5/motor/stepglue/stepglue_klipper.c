@@ -117,7 +117,20 @@ supervisor_event(struct timer *t)
     case STEPGLUE_FAULT_SENSE:
         shutdown("Motor current sense fault");
     case STEPGLUE_FAULT_OVERRUN:
-        shutdown("Motor control overrun");
+        switch (stepglue_overrun_reason()) {
+        case STEPGLUE_OVERRUN_SILENT:
+            shutdown("Motor control overrun (no period for 2 periods)");
+        case STEPGLUE_OVERRUN_NEVER:
+            shutdown("Motor control overrun (control never started)");
+        case STEPGLUE_OVERRUN_GAP:
+            shutdown("Motor control overrun (a period late)");
+        case STEPGLUE_OVERRUN_EARLY:
+            shutdown("Motor control overrun (a period early)");
+        case STEPGLUE_OVERRUN_LONG:
+            shutdown("Motor control overrun (control too long)");
+        default:
+            shutdown("Motor control overrun");
+        }
     case STEPGLUE_FAULT_STEP_OVERFLOW:
         shutdown("Motor step queue overflow");
     case STEPGLUE_FAULT_STEP_RATE:

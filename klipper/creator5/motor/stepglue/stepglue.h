@@ -112,6 +112,16 @@ void stepglue_pin_enable(uint8_t ch, uint8_t value);
 uint8_t stepglue_check(uint32_t now);
 // The latched fault, STEPGLUE_FAULT_NONE if none.
 uint8_t stepglue_fault(void);
+// Which check raised STEPGLUE_FAULT_OVERRUN
+enum {
+    STEPGLUE_OVERRUN_NONE = 0,
+    STEPGLUE_OVERRUN_SILENT, // the 1 ms check: no control period for 2 periods
+    STEPGLUE_OVERRUN_NEVER,  // the control interrupt never started
+    STEPGLUE_OVERRUN_GAP,    // a period's sample later than 1.5 periods after the last
+    STEPGLUE_OVERRUN_EARLY,  // ... or earlier than half a period
+    STEPGLUE_OVERRUN_LONG,   // a period's control took longer than the period
+};
+uint8_t stepglue_overrun_reason(void);
 // Every channel to the safe state now (Klipper's shutdown, a fault).
 void stepglue_stop_all(void);
 // Clear everything (Klipper's reset after a shutdown, the simulation).
