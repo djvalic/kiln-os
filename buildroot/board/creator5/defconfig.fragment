@@ -1,0 +1,40 @@
+# Kiln OS for the Flashforge Creator 5 and Creator 5 Pro: WORK IN PROGRESS.
+#
+# The AD5X's image (ad5x_defconfig) with the Creator 5's printer choice,
+# patches (patches/shared, then patches/creator5) and 6.6 kernel
+# (kernel-ingenic66 BOARD=creator5). Its own on top: model detection, the
+# main board's reset, the small boards' waker, the Klipper config and
+# modules (board/creator5/post-build.sh, board/creator5/README.md); the
+# root overlay and the shared start scripts are the AD5X's, the AD5X-only
+# ones skipped (lib/printer.sh). No mainline 7.3 kernel (only the AD5X's
+# device tree exists there). Not for installing on a printer: the build
+# makes no update or install files (board/creator5/post-image.sh), the
+# bring-up runs from a USB stick (docs/creator5/bring-up.md).
+# Build: make -C buildroot/src O=$PWD/buildroot/output-creator5 \
+#   BR2_EXTERNAL=$PWD/buildroot creator5_defconfig all
+# base: ad5x_defconfig
+
+# Only what differs from ad5x_defconfig (tools/make_defconfig.py).
+
+# BR2_KILN_PRINTER_AD5X is not set
+BR2_KILN_PRINTER_CREATOR5=y
+
+# Patches to the packages (Buildroot's and Kiln's own), patches/<folder>/<package>/:
+# shared (every printer), then the Creator 5's (buildroot/patches/README.md)
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared $(BR2_EXTERNAL_AD5X_PATH)/patches/creator5"
+
+BR2_TARGET_GENERIC_HOSTNAME="creator5"
+
+# board/common's post-build, then the Creator 5's (docs/printers.md)
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/creator5/post-build.sh"
+
+# The root images only: no USB test stick, stock kernel or update files
+# until an image can be installed on a Creator 5
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/creator5/post-image.sh"
+
+# ext4 copy of the root (the AD5X's goes on its USB test stick)
+BR2_TARGET_ROOTFS_EXT2=y
+BR2_TARGET_ROOTFS_EXT2_LABEL="CREATOR5ROOT"
+
+# No mainline 7.3 kernel: only the AD5X's device tree exists there
+# BR2_PACKAGE_AD5X_KERNEL_MAINLINE is not set

@@ -2,10 +2,41 @@
 # Mount the printer's data partition at /data and lay out printer_data.
 # The partition is found by its GPT name ("userdata", stock's /usr/data;
 # stock files there are left alone). No partition: tmpfs, nothing is kept.
+# The steps that are a printer's own follow lib/printer.sh
+# (docs/creator5/start-scripts.md); on the AD5X they are as before it.
 
 # Files this creates are readable by klipper and www-data, whoever started
 # it (a root SSH session may run with umask 077; issue #31)
 umask 022
+
+# Which printer; without the helper (it shouldn't happen), the AD5X
+KILN_PRINTER=ad5x
+[ -f /usr/lib/ad5x/printer.sh ] && . /usr/lib/ad5x/printer.sh
+# Per printer: its first-boot files (none on a printer this doesn't
+# know: then no Klipper config is written at all), and the options for
+# stock's read-only partitions (on the Creator 5 without a journal
+# replay, as kiln-model; docs/creator5/model-detection.md)
+case $KILN_PRINTER in
+ad5x)
+	defaults=/usr/share/ad5x/defaults
+	ro_opts=ro ;;
+creator5)
+	defaults=/usr/share/kiln/defaults/creator5
+	ro_opts=ro,noload ;;
+*)
+	defaults=
+	ro_opts=ro,noload ;;
+esac
+
+# A current printer.cfg: it includes the printer's config from the image
+# (the AD5X: ad5x.cfg; the Creator 5: creator5.cfg, also a hand copy's
+# "[include creator5.cfg]" next to it)
+current_cfg() {
+	case $KILN_PRINTER in
+	ad5x) grep -q '/usr/share/ad5x/config/ad5x.cfg' "$1" ;;
+	*) grep -Eq '^[[:space:]]*\[include[[:space:]]+(/usr/share/kiln/klipper/creator5/)?creator5\.cfg[[:space:]]*\]' "$1" ;;
+	esac
+}
 
 find_part() {
 	for u in /sys/class/block/*/uevent; do
@@ -19,10 +50,12 @@ find_part() {
 case "$1" in
 start)
 	dev=$(find_part userdata)
+	stock_data=
 	if grep -q ' /data ' /proc/mounts; then
 		echo "ad5x-data: /data already mounted (USB test mode)"
 	elif [ -n "$dev" ] && mount -t ext4 -o noatime "/dev/$dev" /data; then
 		echo "ad5x-data: /dev/$dev on /data"
+		stock_data=/data
 	else
 		echo "ad5x-data: no userdata partition, using tmpfs (not kept)"
 		mount -t tmpfs -o mode=0755 tmpfs /data
@@ -42,7 +75,7 @@ start)
 	if [ ! -d /tmp/usershare/etc ]; then
 		us=$(find_part usershare)
 		mkdir -p /tmp/usershare
-		[ -n "$us" ] && mount -t ext4 -o ro "/dev/$us" /tmp/usershare \
+		[ -n "$us" ] && mount -t ext4 -o $ro_opts "/dev/$us" /tmp/usershare \
 			&& us_mounted=1
 	fi
 	# Root login: the password set with ad5x-passwd (its hash in
@@ -73,11 +106,38 @@ start)
 			mount --bind /run/ad5x/shadow /etc/shadow
 		fi
 	fi
-	# Per-printer calibration from the stock settings file, once; stock
-	# defaults without it.
-	if [ ! -e $pd/config/unit.cfg ] && [ -f /tmp/usershare/config/Adventurer5M.json ]; then
-		ad5x-unit-cfg /tmp/usershare/config/Adventurer5M.json \
-			-o $pd/config/unit.cfg
+	# The Creator 5's stock calibration is on userdata (its Klipper
+	# printer.cfg, firmwareRes/config/*.json): /data itself, or in USB
+	# test mode (/data is the stick's) userdata mounted read-only without
+	# a journal replay at /tmp/userdata. Only read.
+	stock= ud_mounted=
+	case $KILN_PRINTER in
+	creator5)
+		if [ -z "$stock_data" ] && [ -n "$dev" ]; then
+			mkdir -p /tmp/userdata
+			mount -t ext4 -o ro,noload "/dev/$dev" /tmp/userdata \
+				&& ud_mounted=1 && stock_data=/tmp/userdata
+		fi
+		if [ -f "$stock_data/config/printer.cfg" ] ||
+				[ -d "$stock_data/firmwareRes/config" ]; then
+			stock=$stock_data
+		fi ;;
+	esac
+	# Per-printer calibration from the stock settings, once (unit.cfg,
+	# ad5x-unit-cfg); without them the image's default, from the
+	# first-boot files below. The AD5X: stock's settings file on
+	# usershare. The Creator 5: its stock files above, numbers only.
+	if [ ! -e $pd/config/unit.cfg ]; then
+		case $KILN_PRINTER in
+		ad5x)
+			[ -f /tmp/usershare/config/Adventurer5M.json ] &&
+				ad5x-unit-cfg /tmp/usershare/config/Adventurer5M.json \
+					-o $pd/config/unit.cfg ;;
+		*)
+			[ -n "$stock" ] && ad5x-unit-cfg --printer creator5 \
+				"$stock" -o $pd/config/unit.cfg &&
+				echo "ad5x-data: unit.cfg from stock's calibration" ;;
+		esac
 	fi
 	[ -n "$us_mounted" ] && umount /tmp/usershare
 	# SSH host keys kept on /data (the root is read-only; /etc/dropbear
@@ -87,9 +147,12 @@ start)
 		mount --bind /data/ad5x/ssh/hostkeys /run/dropbear
 	# An old full printer.cfg (before the defaults moved into the image):
 	# keep it and the old ifs.cfg as a backup, carry the SAVE_CONFIG block
-	# (bed mesh etc.) over to the new short printer.cfg.
+	# (bed mesh etc.) over to the new short printer.cfg. On the Creator 5
+	# there is no older Kiln config: one that doesn't include creator5.cfg
+	# is another printer's (the AD5X's default on a bring-up data.img), so
+	# it is kept as the backup and its SAVE_CONFIG block stays there.
 	cfg=$pd/config/printer.cfg
-	if [ -f $cfg ] && ! grep -q '/usr/share/ad5x/config/ad5x.cfg' $cfg; then
+	if [ -n "$defaults" ] && [ -f $cfg ] && ! current_cfg $cfg; then
 		# Numbered: the clock isn't set yet this early in boot.
 		n=1
 		while [ -e $pd/config/backup-full-config-$n ]; do n=$((n + 1)); done
@@ -97,8 +160,9 @@ start)
 		mkdir -p $bk
 		mv $cfg $bk/printer.cfg
 		[ -f $pd/config/ifs.cfg ] && mv $pd/config/ifs.cfg $bk/ifs.cfg
-		cp /usr/share/ad5x/defaults/printer.cfg $cfg
-		sed -n '/^#\*# <-* SAVE_CONFIG/,$p' $bk/printer.cfg >> $cfg
+		cp $defaults/printer.cfg $cfg
+		[ "$KILN_PRINTER" = ad5x ] &&
+			sed -n '/^#\*# <-* SAVE_CONFIG/,$p' $bk/printer.cfg >> $cfg
 		echo "ad5x-data: printer.cfg converted (old copy in ${bk##*/})"
 	fi
 	# Plugins (docs/plugins.md): which are on lives in the printer's own
@@ -110,8 +174,11 @@ start)
 	# zMod's recommend is not carried over: it changes the probe speed,
 	# which moves the calibrated Z offset (ENABLE_PLUGIN NAME=recommend,
 	# then re-run the Z offset step).
+	# The AD5X's: these plugins are its own, and the Creator 5's printer.cfg
+	# doesn't include a plugin list yet (S61klipper and S62moonraker take
+	# a missing plugins.cfg as no plugins).
 	pl=$pd/config/plugins.cfg
-	if [ ! -e $pl ]; then
+	if [ "$KILN_PRINTER" = ad5x ] && [ ! -e $pl ]; then
 		zm=/data/config/mod_data
 		cp /usr/share/ad5x/defaults/plugins.cfg $pl
 		if grep -qs 'plugins/bambufy/' $zm/plugins.cfg \
@@ -128,16 +195,34 @@ start)
 	fi
 	# First-boot copies of the printer's own files (printer.cfg, unit.cfg
 	# template, local.cfg, moonraker.conf, ...): only when missing, never
-	# replaced after that.
-	for f in /usr/share/ad5x/defaults/*; do
-		[ -f $f ] || continue
-		[ -e $pd/config/${f##*/} ] || cp $f $pd/config/
-	done
-	# The editable macros (macros/*.cfg, docs/config-layout.md): copied
-	# when missing; an update with a changed template replaces them,
-	# keeping an edited copy as <name>.cfg.bak-<date> (config-updates.txt,
-	# CONFIG_BACKUPS in Klipper).
-	ad5x-config-templates /usr/share/ad5x/defaults $pd/config
+	# replaced after that. The Creator 5's: printer.cfg, unit.cfg and moonraker.conf
+	# (board/creator5/post-build.sh); Klipper stays off there all the same
+	# (S61klipper: no klipper.enable, which nothing here writes).
+	if [ -n "$defaults" ]; then
+		for f in $defaults/*; do
+			[ -f $f ] || continue
+			[ -e $pd/config/${f##*/} ] || cp $f $pd/config/
+		done
+		# The editable macros (macros/*.cfg, docs/config-layout.md):
+		# copied when missing; an update with a changed template replaces
+		# them, keeping an edited copy as <name>.cfg.bak-<date>
+		# (config-updates.txt, CONFIG_BACKUPS in Klipper). The Creator 5
+		# has no macros/ yet: nothing to do there.
+		ad5x-config-templates $defaults $pd/config
+		# The Creator 5: stock's bed mesh as printer.cfg's SAVE_CONFIG
+		# block (the "default" profile), once, and only into the untouched
+		# first-boot copy (where Klipper's SAVE_CONFIG can change it later).
+		# Stock's input shaper is not in it: unit.cfg has it as data only
+		if [ -n "$stock" ] && cmp -s $defaults/printer.cfg $cfg; then
+			blk=$(ad5x-unit-cfg --printer creator5 --save-config "$stock")
+			if [ -n "$blk" ] && { cat $cfg; echo; printf '%s\n' "$blk"; } \
+					> $cfg.new && mv $cfg.new $cfg; then
+				echo "ad5x-data: printer.cfg: stock's calibration in its SAVE_CONFIG block"
+			fi
+			rm -f $cfg.new
+		fi
+	fi
+	[ -n "$ud_mounted" ] && umount /tmp/userdata
 	# Moonraker (S62) reads its config after this: drop the old screen
 	# webcam section that S65 now replaces, and the shipped provider: none
 	# becomes kiln_agent (no-op once done)

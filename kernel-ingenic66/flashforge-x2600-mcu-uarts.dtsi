@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Flashforge X2600 main boards: the serial ports to the printer's MCU
+ * boards, the same pins on the AD5X and the Creator 5 (stock's pin groups,
+ * from their device trees). A board file includes this when it turns them
+ * on: ad5x.dts always, the Creator 5 in creator5-mcu.dts (build.sh
+ * BOARD=creator5 MCU=1). Board-specific extras (the AD5X's RS-485 driver
+ * enable on uart4, its uart3) stay in the board file.
+ *
+ * On the Creator 5 the boards run Klipper; they do nothing until a host
+ * configures them.
+ */
+
+&uart2 {	/* ttyS2, PD12/PD13 f0: AD5X motion MCU; Creator 5 main board (GD32H7: X, Y, Z, bed, chamber) */
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2_pd>;
+};
+
+&uart4 {	/* ttyS4, PB24/PB25 f1: AD5X IFS (RS-485); Creator 5 heater board (hotends, docks, doors) */
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart4_pb>;
+};
+
+&uart5 {	/* ttyS5, PB26/PB27 f1: AD5X eboard; Creator 5 toolhead board (extruder, grip, probe) */
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart5_pb>;
+};
+
+&uart7 {	/* ttyS7, PC4/PC5 f1: AD5X weighing board; Creator 5 level board (bed probe) */
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart7_pc>;
+};

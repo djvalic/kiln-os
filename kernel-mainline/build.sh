@@ -6,9 +6,11 @@
 #                                     (git, patches committed on v$KVER)
 #   JOBS=8, O=DIR                     parallelism, output directory
 #   PLAIN=1                           ad5x_defconfig only, without kiln.config
+#   BOARD=ad5x                        patches/shared, then patches/$BOARD
 #   REGDB_DIR=DIR, FW=DIR             wireless-regdb source; firmware directory
 #
-# The series (patches/*.patch, git format-patch output) is written to
+# The series (patches/shared/*.patch, then patches/$BOARD/*.patch, git
+# format-patch output) is written to
 # mainline rules: see README.md. check.sh lints it.
 # Output: $O/xImage-ad5x-mainline (legacy uImage, load = entry = 0x80f00000,
 # for chainload: the image's /usr/lib/ad5x/kernel-mainline, started with
@@ -22,6 +24,7 @@ KSHA256=b11b6df8295e8e991ff040b71aaa4994a8b55caa23b6b092907f195b5840fd1f
 WORK=${WORK:-$HOME/workspace/kernel-mainline-ad5x}
 TOOLBIN=${TOOLBIN:-$REPO/buildroot/output/host/bin}
 JOBS=${JOBS:-$(nproc)}
+BOARD=${BOARD:-ad5x}
 MAX_SIZE=$((8 * 1024 * 1024))	# a kernel slot, and chainload's MAX_IMAGE
 SAFE_MIN=$((0x02000000))	# chainload.c SAFE_MIN (build.sh runs from a copy: kept here)
 
@@ -52,7 +55,7 @@ if [ -z "${KSRC:-}" ]; then
 	git -C "$KSRC" checkout -q -f -B ad5x "v$KVER"
 	git -C "$KSRC" clean -q -fdx
 	shopt -s nullglob
-	patches=("$HERE"/patches/*.patch)
+	patches=("$HERE"/patches/shared/*.patch "$HERE/patches/$BOARD"/*.patch)
 	[ ${#patches[@]} -eq 0 ] || git -C "$KSRC" -c user.name=build \
 		-c user.email=build@localhost am -q --keep-cr "${patches[@]}"
 	git -C "$KSRC" log --oneline "v$KVER..HEAD" | cat

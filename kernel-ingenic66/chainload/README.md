@@ -25,7 +25,7 @@ First attempt crashed the stock kernel while staging: the header tree had
 its own (stock `panic=10`).
 
 Second run (file locking, 128 KiB log): **Klipper ready on 6.6**, both
-MCUs connected, the IFS answering over RS-485 through `patches/0002`
+MCUs connected, the IFS answering over RS-485 through `patches/shared/0002`
 (`IFS 3.0.7: state 5 (ready)`, filament in all four slots), no
 retransmits. The screen: DPU and LVDS PHY came up (31.1 MHz), then the
 4.6 MB framebuffer allocation failed; CMA (32 MiB) added for the next run.
@@ -34,7 +34,7 @@ Third run (CMA): `/dev/fb0` 800x480x32 with 3 frames in CMA, kernel console
 readable through the screen stream; the panel lit with a stable, synced
 picture but horizontal noise. HelixScreen had no draw buffer: the rotator
 support pads lines to 3584 bytes and LVGL reads that as 35 bpp.
-`patches/0003` drops the padding.
+`patches/shared/0003` drops the padding.
 
 Fourth run: **HelixScreen shows normally on the panel** (stride 3200,
 ARGB8888). Touch still needs a calibration for the mainline tsc2007 range
@@ -124,5 +124,5 @@ starts the display itself. Until 2026-10-17 a cold start of our display
 driver left the LVDS panel in its no-signal self-test, and S00 first
 brought the display up with stock's driver. The cause was in Ingenic's
 6.6 driver (fbcon panned before probe had configured the DPU and started
-the read DMA into it); fixed by kernel-ingenic66/patches/0004-0007, see
+the read DMA into it); fixed by kernel-ingenic66/patches/shared/0004-0007, see
 patches-experimental/README.md.

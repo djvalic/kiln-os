@@ -30,6 +30,10 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 	ln -sf ad5x-flash-iap $(TARGET_DIR)/usr/bin/ad5x-flash-eboard
 	$(INSTALL) -D -m 0755 $(AD5X_SYSTEM_TOOLS)/flash_n32.py \
 		$(TARGET_DIR)/usr/bin/ad5x-flash-n32
+	# The main boards' BOOT0/NRST, ROM entry and serial code: ad5x-flash-n32
+	# and the Creator 5's kiln-flash-gd32 import it
+	$(INSTALL) -D -m 0644 $(AD5X_SYSTEM_TOOLS)/mainboard_isp.py \
+		$(TARGET_DIR)/usr/lib/ad5x/mainboard_isp.py
 	$(INSTALL) -D -m 0755 $(@D)/bin/ad5x-mcu $(TARGET_DIR)/usr/bin/ad5x-mcu
 	$(INSTALL) -D -m 0755 $(@D)/bin/ad5x-fb-show $(TARGET_DIR)/usr/bin/ad5x-fb-show
 	$(INSTALL) -D -m 0755 $(@D)/bin/ad5x-fb-progress $(TARGET_DIR)/usr/bin/ad5x-fb-progress
@@ -47,6 +51,11 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/lib/ad5x/slot.sh
 	$(INSTALL) -D -m 0644 $(@D)/lib/kernel.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/kernel.sh
+	# Which printer (os-release VERSION_CODENAME): the AD5X's own start-up
+	# scripts do nothing on another (docs/creator5/start-scripts.md); main
+	# image only, ad5x-recovery.mk doesn't install it
+	$(INSTALL) -D -m 0644 $(@D)/lib/printer.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/printer.sh
 	$(INSTALL) -D -m 0644 $(@D)/lib/apps.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/apps.sh
 	# The board's RAM and the memory mode (S00ad5x-kernel, S04ad5x-memory,
@@ -113,6 +122,8 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/bin/ad5x-config-templates
 	$(AD5X_SYSTEM_INSTALL_VENDOR_SUPPORT)
 	$(AD5X_SYSTEM_INSTALL_ROOT_PASSWORD)
+	# The shared start scripts; a printer's own are in board/<printer>/init.d,
+	# installed by its post-build (docs/printers.md)
 	for f in $(@D)/init.d/S*; do \
 		$(INSTALL) -D -m 0755 $$f $(TARGET_DIR)/etc/init.d/$$(basename $$f) \
 			|| exit 1; \

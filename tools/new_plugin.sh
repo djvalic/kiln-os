@@ -44,8 +44,8 @@ ad5x_*|kiln_*) echo "new_plugin: '$name': names starting with ad5x or kiln are k
 esac
 macro=$(printf '%s' "$mod" | tr '[:lower:]' '[:upper:]')
 class=$(printf '%s' "$mod" | awk -F_ '{for (i = 1; i <= NF; i++) printf "%s", toupper(substr($i, 1, 1)) substr($i, 2)}')
-api=$(sed -n 's/^PLUGIN_API_VERSION = "\([0-9.]*\)".*/\1/p' "$HERE/../klipper/extras/ad5x_plugins.py")
-[ -n "$api" ] || { echo "new_plugin: no PLUGIN_API_VERSION in klipper/extras/ad5x_plugins.py" >&2; exit 1; }
+api=$(sed -n 's/^PLUGIN_API_VERSION = "\([0-9.]*\)".*/\1/p' "$HERE/../klipper/shared/extras/ad5x_plugins.py")
+[ -n "$api" ] || { echo "new_plugin: no PLUGIN_API_VERSION in klipper/shared/extras/ad5x_plugins.py" >&2; exit 1; }
 if [ -e "$dest" ]; then
 	echo "new_plugin: $dest exists already" >&2
 	exit 1

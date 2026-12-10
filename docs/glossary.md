@@ -55,7 +55,7 @@ firmware on Kiln OS (`[mcu eboard]` in `ad5x.cfg`). Its application must be
 started over serial at boot (`ad5x-mcu boot`, `boot_eboard.py`).
 
 **Factory config** — `/usr/share/ad5x/config/ad5x.cfg` (repo
-`klipper/ad5x.cfg`): the hardware and stock behaviour, read-only, updated
+`klipper/ad5x/ad5x.cfg`): the hardware and stock behaviour, read-only, updated
 with the image. Your own changes go in `local.cfg`. See
 [config-layout.md](config-layout.md).
 
@@ -67,16 +67,16 @@ anything else.
 Moonraker. Its copy in `/data/ad5x/web/fluidd` can update itself.
 
 **HelixScreen** — The touch screen interface (upstream project, with Kiln
-patches in `buildroot/package/helixscreen/`). It talks to Moonraker. See
+patches in `buildroot/patches/*/helixscreen/`). It talks to Moonraker. See
 [helixscreen-integration.md](helixscreen-integration.md).
 
 **IFS** — Flashforge's Intelligent Filament System: the AD5X's 4-slot
 filament changer. Its controller (an N32G455) is on `/dev/ttyS4` over
-RS-485. Kiln OS drives it with `klipper/extras/ifs.py`, on Flashforge's
+RS-485. Kiln OS drives it with `klipper/ad5x/extras/ifs.py`, on Flashforge's
 firmware by default, or as a Klipper MCU (Settings > Devices > IFS
 firmware with Settings > Advanced settings on, an owner opt-in;
-[mcu-flashing.md](mcu-flashing.md)). See
-[ifs-protocol.md](ifs-protocol.md).
+[mcu-flashing.md](ad5x/mcu-flashing.md)). See
+[ifs-protocol.md](ad5x/ifs-protocol.md).
 
 **Kiln OS** — The product name. Use it in anything people read.
 
@@ -101,17 +101,17 @@ kernel status, recovery) and `kiln_lanes`.
 by the slicer's start G-code (`use_trash_on_print`): `0` the prime tower
 takes the purge, `2` the slicer purges at the purge box itself, `1` or
 unset the printer purges at the box as usual. Kiln OS's `nopoop` plugin
-takes the same G-code. See `klipper/plugins/nopoop/README.md` and
+takes the same G-code. See `klipper/ad5x/plugins/nopoop/README.md` and
 [zmod-compat.md](zmod-compat.md).
 
 **Plugin** — An optional bundle of Klipper config, Klipper extras and
 Moonraker parts, switched with `ENABLE_PLUGIN` / `DISABLE_PLUGIN` or on
 the touch screen. Shipped ones are in `/usr/share/ad5x/plugins`
-(`klipper/plugins/`), others in `/data/ad5x/plugins`. See
+(`klipper/ad5x/plugins/`), others in `/data/ad5x/plugins`. See
 [plugins.md](plugins.md) and [plugin-api.md](plugin-api.md).
 
 **Prime line** — The line drawn in front of the objects before a print,
-to get the nozzle flowing (`klipper/macros/prime_line.cfg`). See
+to get the nozzle flowing (`klipper/ad5x/macros/prime_line.cfg`). See
 [print-start.md](print-start.md).
 
 **printer_data** — Klipper's and Moonraker's data directory:
@@ -146,7 +146,7 @@ U-Boot, which retries and falls back.
 **Soak** — The bed heat soak: after the bed reaches temperature, the plate
 keeps moving for a while as it heats through. The print start waits for
 it, for the time `BED_SOAK_CALIBRATE` measured on your printer with the
-load cells, else 3 s per degree the bed rose (`klipper/extras/ad5x_soak.py`). See
+load cells, else 3 s per degree the bed rose (`klipper/ad5x/extras/ad5x_soak.py`). See
 [print-start.md](print-start.md).
 
 **Stock** — Flashforge's own firmware for the AD5X (software 3.1.0,
@@ -197,8 +197,8 @@ only when the stock kernel runs. Copied from your own printer into
 files. Every public build is vendor-free (`tools/check_vendor_free.sh`).
 
 **Weighing board** — The bed's load-cell board on `/dev/ttyS7`, used for
-probing and the soak calibration (`klipper/extras/ad5x_weight.py`). See
-[bed-weighing-board.md](bed-weighing-board.md).
+probing and the soak calibration (`klipper/ad5x/extras/ad5x_weight.py`). See
+[bed-weighing-board.md](ad5x/bed-weighing-board.md).
 
 **zMod** — ghzserg's mod for the stock AD5X firmware. Kiln OS replaces the
 whole system instead, but prints G-code sliced for zMod

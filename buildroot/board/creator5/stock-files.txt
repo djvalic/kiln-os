@@ -1,0 +1,70 @@
+# Stock files of the Flashforge Creator 5 / 5 Pro that Kiln OS reads,
+# restores or depends on (docs/stock-files.md). Names, places, sizes and
+# hashes only: Flashforge's files themselves are never in this repository.
+# tools/extract-stock-files.sh creator5 SOURCE copies them into the
+# git-ignored stock/creator5/ and checks them against this list;
+# tools/check_printers.py checks its format.
+#
+# One file per line, fields separated by blanks; the last one takes the
+# rest of the line:
+#   LOCATION  SIZE  SHA256  PACKAGE  USED-BY  PURPOSE
+# LOCATION  where it is on the printer:
+#   usershare:/PATH   on the usershare partition (p6; stock's /usr/prog)
+#   userdata:/PATH    on the userdata partition (p7; stock's /usr/data)
+#   rootfs:/PATH      in stock's root file system (p2, or p4)
+#             a * in a folder name takes the highest version there
+#             (PROGRAM/control/*: the version stock last installed)
+#   part:NAME:uimage    the U-Boot image at the start of partition NAME
+#                       (its 64-byte header and its data)
+#   part:NAME:squashfs  the squashfs at the start of NAME (bytes_used)
+#   part:NAME:BYTES     the first BYTES bytes of NAME
+#   disk:OFFSET:BYTES   BYTES bytes of the eMMC from OFFSET
+# SIZE      bytes; "-" not known; "varies" per unit
+# SHA256    the file's sha256; several, comma-separated, when each is a
+#           known stock version; "-" not known yet; "varies" per unit
+#           (calibration, settings, secrets: never hashed here)
+# PACKAGE   where a Flashforge update package (Creator5Pro-*.tgz) carries
+#           it, as PART:MEMBER (PART a glob for the package's inner tar,
+#           MEMBER its file); "-" when no package does
+# USED-BY   the Kiln tools that read or restore it, comma-separated;
+#           "stock-update" for stock's own board update (its Update flag)
+# PURPOSE   what it is and why Kiln needs it
+#
+# Hashes: the unit backed up on 2026-12-08 (docs/creator5/emmc-layout.md,
+# "The backup"): stock software 1.9.7, control 1.2.9, kernel package
+# 2.0.5. The board firmware and tools are Flashforge's builds, the same
+# on every unit with that control version. The kernel and root hashes are
+# the ones docs/creator5/install.md ("Back to stock") lists; which slot
+# holds which kernel depends on the unit's update history, so each slot
+# accepts both. The PACKAGE column follows the AD5X's package layout
+# (control-VERSION.tar.xz unpacked into PROGRAM/control/VERSION/); no
+# Creator 5 package has been opened yet.
+
+# Board firmware and stock's flash tools (docs/creator5/board-firmware.md)
+usershare:/PROGRAM/control/*/heaterBoard.hex  97806  7b921afd494db4804d93f2527aff56c73ffd1c821a02a40e2601b0cc55327be8  control-*.tar*:heaterBoard.hex  kiln-boards-flash,stock-update  heater board (N32G455) stock Klipper firmware, Intel hex: the way back to stock for that board
+usershare:/PROGRAM/control/*/eBoard.hex  122646  a4e48fc34bab57b53ced1be974dd50755d46e44b9d457e2b25713d65bb9c2391  control-*.tar*:eBoard.hex  kiln-boards-flash,stock-update  toolhead board (N32G455) stock Klipper firmware, Intel hex
+usershare:/PROGRAM/control/*/levelBoard.hex  75184  439798198666fcc7d59bdc3ab6e5fdf6cdb06005d1ffd80c8f1858716645845e  control-*.tar*:levelBoard.hex  kiln-boards-flash,stock-update  level board (N32G430) stock Klipper firmware, Intel hex
+usershare:/PROGRAM/control/*/mainBoardGD.hex  128166  6177f390680153c22a8650fa4c2ae78c91fc18997fef02d6e3c21726c9c2ffaa  control-*.tar*:mainBoardGD.hex  stock-update  main board (GD32H7) stock firmware with Flashforge's motor library, Intel hex: the way back after Kiln's main board firmware (docs/creator5/mainboard-firmware.md)
+usershare:/PROGRAM/control/*/md5sum.list  744  43fa5136e057d677aaae477121de92790d5db111e1f995c673d475e5803d83be  control-*.tar*:md5sum.list  kiln-boards-flash,stock-update  the control folder's md5 list: kiln-boards-flash stock checks the images against it
+usershare:/PROGRAM/control/*/IAPCommand  20628  c258bf965a92dad33b15bff616ef3ac72e958618b9cbb059f0a9cd4602c51f68  control-*.tar*:IAPCommand  stock-update  stock's small-board flasher (MIPS); the protocol tools/flash_iap.py speaks; the same file as the AD5X's
+usershare:/PROGRAM/control/*/ISPCommand  25572  39dcd4d31a400ece16431165c600b1d00c7384f8e43dd6607f0f240595b85420  control-*.tar*:ISPCommand  stock-update  stock's main board flasher (MIPS, the GD32's ROM boot loader)
+usershare:/PROGRAM/control/*/run.sh  4642  80e0d5de367aad641b61e105a7242483a484d830d052839bcc48e86d87e9cbb6  control-*.tar*:run.sh  stock-update  stock's board update script, run at stock's start while the Update flag is there
+
+# Stock's start-up and settings Kiln OS reads (docs/creator5/start-scripts.md)
+usershare:/app_startup.sh  varies  varies  -  kiln-model  stock's start-up script: MACHINE= names the model (Creator5 or Creator5Pro); zMod adds lines to it
+usershare:/etc/shadow  varies  varies  -  S05ad5x-data  stock's root password hash, for SSH until Kiln has its own (lib/rootpw.sh)
+usershare:/wifi/wpa_supplicant.conf  varies  varies  -  S42ad5x-wifi  the Wi-Fi networks saved on stock's screen
+
+# Calibration (docs/creator5/klipper.md, "Stock calibration")
+userdata:/config/printer.cfg  varies  varies  -  ad5x-unit-cfg  stock Klipper's printer.cfg: its SAVE_CONFIG block (PID, input shaper, bed mesh, probe Z offset)
+userdata:/firmwareRes/config/general.json  varies  varies  -  ad5x-unit-cfg  stock app settings: the Z offset
+userdata:/firmwareRes/config/zoffset.json  varies  varies  -  ad5x-unit-cfg  each tool's Z offset
+userdata:/firmwareRes/config/extruder.json  varies  varies  -  ad5x-unit-cfg  the tools' offsets, the four docks and the station position (creator5_toolchange)
+
+# The stock system: what an install saves and a return to stock puts back
+# (docs/creator5/install.md)
+part:kernel:uimage  -  474b116af398e055e8d3c1aec90751a4cc68778bb0d6daf8c84250bc7858254e,ea572250f0053a12a884b843c969a072a77334ded88ac8855dc49d7ff02a1d1a  -  c5-install,c5-emmc-inspect  stock kernel, slot A (Ingenic Linux 5.10.186): Kiln's 6.6 is chainloaded from it; saved before an install
+part:kernel2:uimage  -  474b116af398e055e8d3c1aec90751a4cc68778bb0d6daf8c84250bc7858254e,ea572250f0053a12a884b843c969a072a77334ded88ac8855dc49d7ff02a1d1a  -  c5-install,c5-emmc-inspect  stock kernel, slot B: Kiln OS's slot once installed; put back for a byte-for-byte return
+part:rootfs:squashfs  17554973  28758eec613c43c3821671b6fbe6c57545fead8bb65806ab3641966f1f523fde  -  c5-install,c5-emmc-inspect  stock root file system, slot A
+part:rootfs2:squashfs  17554973  28758eec613c43c3821671b6fbe6c57545fead8bb65806ab3641966f1f523fde  -  c5-install,c5-emmc-inspect  stock root file system, slot B: Kiln OS's slot once installed
+disk:0:1048576  varies  varies  -  c5-emmc-inspect  the first MiB: GPT and Flashforge's U-Boot SPL (the disk GUIDs are the unit's); Kiln never writes it on the Creator 5

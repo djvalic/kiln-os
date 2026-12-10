@@ -3,9 +3,9 @@
 `PRINT_START` follows the order the stock app uses before every print,
 recorded in the sandbox (`tools/qemu/run_firmwareexe.sh`, runs with and
 without "level before print"). Values only, no vendor code. Two versions
-(`docs/config-layout.md`): the factory one in `klipper/ad5x.cfg` (read-only
+(`docs/config-layout.md`): the factory one in `klipper/ad5x/ad5x.cfg` (read-only
 image) does exactly the stock steps; the printer's editable
-`macros/print_start.cfg` (template `klipper/macros/print_start.cfg`),
+`macros/print_start.cfg` (template `klipper/ad5x/macros/print_start.cfg`),
 read after it, replaces it with this system's start (v1.2, "Steps (Kiln
 OS start)" below): the bed heating from the first line, the first colour
 changed only when it isn't in the nozzle and then while the bed heats,
@@ -42,7 +42,7 @@ The factory `PRINT_START` in `ad5x.cfg`:
 4. Nozzle to 180 and wait until it is there (Kiln: stock brushes while it
    is still cooling from the print temperature), brush twice across the
    box (X65 to X78 at Y229).
-5. `_CHECK_Z` (see `docs/bed-weighing-board.md`): tare and probe the front
+5. `_CHECK_Z` (see `docs/ad5x/bed-weighing-board.md`): tare and probe the front
    edge, scrub the nozzle there while it cools to 140 (screen: "Cleaning
    nozzle on the bed edge"; it runs just above the edge, it isn't
    printing), up to Z5 and wait there with the part fan on until the
@@ -101,7 +101,7 @@ Since v1.2. Temperatures for `PRINT_START BED=55 EXTRUDER=220 TOOL=0`.
    change), since that soak probes the bed.
 6. The nozzle settled at 140 (after a colour change with the fan on until
    then), brushed tip: `_PRINT_START_MESH`, as `KILN_Z_MODE` says
-   (`docs/bed-weighing-board.md`, issue #111). `LEVEL=1` (mode mesh, the
+   (`docs/ad5x/bed-weighing-board.md`, issue #111). `LEVEL=1` (mode mesh, the
    default): `BED_MESH_CALIBRATE ADAPTIVE=1` ("Bed mesh: print area";
    `ADAPTIVE=0`: "Bed mesh: whole bed"), the saved Z offset on top.
    `LEVEL=0` (modes auto and stock): one tare and probe at the bed centre
@@ -192,10 +192,10 @@ calls `BED_MESH_CALIBRATE` and `LINE_PURGE` (or `VORON_PURGE`) after
 `PRINT_START`, which has already meshed the print area and drawn the
 prime line. While a print runs, such a second call is skipped, with one
 console line saying why ("BED_MESH_CALIBRATE skipped: PRINT_START already
-meshed the bed for this print ..."). `klipper/extras/ad5x_config.py`
+meshed the bed for this print ..."). `klipper/shared/extras/ad5x_config.py`
 wraps these commands at Klipper start, whoever defines them (Kiln,
 zmod-compat, KAMP), and reads what the print already did from
-`_KILN_START_DONE` (`klipper/ad5x.cfg`): the print's time when
+`_KILN_START_DONE` (`klipper/ad5x/ad5x.cfg`): the print's time when
 `_PRINT_START_MESH` (factory start: `_CHECK_Z_SCRUB`) meshed /
 `_PRIME_LINE` drew, or when one of these
 commands ran during the print (a `LINE_PURGE` from zmod-compat's
@@ -285,7 +285,7 @@ probe, the mesh or an IFS swap that is running finishes first. The
 park, the print shows as cancelled. The console shows "Print start
 cancelled" once per macro level.
 
-## Bed heat soak (`klipper/extras/ad5x_soak.py`)
+## Bed heat soak (`klipper/ad5x/extras/ad5x_soak.py`)
 
 The bed sensor reaches its target minutes before the plate's surface
 stops warming and growing; a Z check made at once is off by what is still

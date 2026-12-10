@@ -1,0 +1,783 @@
+# Creator 5 Klipper config (draft)
+
+A first mainline Klipper configuration for the Creator 5 / 5 Pro, the modules it needs for the
+main board, and how the small boards are woken from their boot stage. **Draft, untested on a
+printer.** The Creator 5 image is ready to run it once the owner turns Kiln's Klipper on:
+
+- the `.cfg` files read-only in `/usr/share/kiln/klipper/creator5/`, `printer.cfg` and
+  `unit.cfg` as first-boot files (`board/creator5/post-build.sh`, `S05ad5x-data`:
+  [start-scripts.md](start-scripts.md));
+- the modules in `extras/` in Klipper's `klippy/extras` (`klipper.mk`'s per-printer step,
+  [below](#how-the-image-installs-the-modules));
+- stock's calibration in the first-boot config ([below](#stock-calibration));
+- the toolhead probe only on the toolhead's stock firmware
+  ([below](#the-probe-and-the-toolhead-firmware));
+- the boards' waker ([below](#how-kiln-wakes-them-kiln-boards-wake)).
+
+Kiln's Klipper stays off on a Creator 5 all the same: nothing writes
+`/data/ad5x/klipper.enable`; the owner creates it. The AD5X's image gets none of this.
+
+Clean-room note: pins and values come from the stock configuration of the tested unit
+([stock-klipper.md](stock-klipper.md)), command names and parameters from the main board
+firmware's data dictionary, and how the firmware treats them from published analyses of the
+stock images (facts only, each in [../borrowed.md](../borrowed.md) "Facts", none checked on
+our unit yet). No Flashforge, OpenCreator or other project's code is in these files.
+
+## Files
+
+| File | What |
+|---|---|
+| [`klipper/creator5/creator5.cfg`](../../klipper/creator5/creator5.cfg) | Hardware every Creator 5 has: MCUs, CoreXY X/Y, Z, the motor control setup, the extruder and four hotends, fans, docks, filament sensors, accelerometer. Bed heater present but commented out |
+| [`klipper/creator5/creator5-pro.cfg`](../../klipper/creator5/creator5-pro.cfg) | Creator 5 Pro only: doors, chamber light and fans, chamber thermistor. Chamber heater present but commented out |
+| [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | The tool grip motor, `[creator5_toolchange]` (off) and `T0`-`T3`; not included anywhere ([Tool change](#tool-change)) |
+| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`; `/run/kiln/klipper/*.cfg`, that is `creator5-pro.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)) and `probe-stock.cfg` where the toolhead runs stock firmware; then `unit.cfg` |
+| [`klipper/creator5/probe-stock.cfg`](../../klipper/creator5/probe-stock.cfg) | The toolhead's probe as the stock toolhead firmware offers it (`pin: ^!eboard:PG0`), with `[creator5_stock_probe]` ([below](#the-probe-and-the-toolhead-firmware)) |
+| [`klipper/creator5/unit.cfg`](../../klipper/creator5/unit.cfg) | The first-boot `unit.cfg` without stock's calibration (`ad5x-unit-cfg --printer creator5`'s default: zeros, no PID) |
+| [`klipper/creator5/extras/creator5_mclib.py`](../../klipper/creator5/extras/creator5_mclib.py) | Our module for the main board's motor setup |
+| [`tools/test_creator5_mclib.py`](../../tools/test_creator5_mclib.py) | Its test (Python 3 only, stand-in printer) |
+| [`klipper/creator5/extras/creator5_mainboard_guard.py`](../../klipper/creator5/extras/creator5_mainboard_guard.py) | Resets the main board (NRST, BOOT0 low) when Klipper loses it, and `MAINBOARD_RESET` ([mainboard-firmware.md](mainboard-firmware.md), "Stage S") |
+| [`tools/test_creator5_mainboard_guard.py`](../../tools/test_creator5_mainboard_guard.py) | Its test (Python 3 only, stand-in printer and reset command) |
+| [`klipper/creator5/extras/creator5_restart_check.py`](../../klipper/creator5/extras/creator5_restart_check.py) | Shuts Klipper down when a board answers that it is no longer configured: asks each board `get_config` every 2 s while ready. Klipper checks only at connect, and missed a main board NRST reset once ([mainboard-firmware.md](mainboard-firmware.md), "Stage A status") |
+| [`tools/test_creator5_restart_check.py`](../../tools/test_creator5_restart_check.py) | Its test (stand-in printer, reactor and boards) |
+| [`tools/klippy_soak_report.py`](../../tools/klippy_soak_report.py) | Sums up a long idle run from `klippy.log`: lost communication, Timer too close, restarts, retransmits, task time, clock drift, temperatures; exit 0 only when clean (test: `tools/test_klippy_soak_report.py`) |
+| [`klipper/creator5/extras/creator5_boot_stage.py`](../../klipper/creator5/extras/creator5_boot_stage.py) | Our module that wakes the level board after a firmware restart ([below](#the-small-boards-boot-stage)) |
+| [`tools/test_creator5_boot_stage.py`](../../tools/test_creator5_boot_stage.py) | Its test (Python 3 only, stand-in printer and waker) |
+| [`klipper/creator5/extras/creator5_stock_probe.py`](../../klipper/creator5/extras/creator5_stock_probe.py) | Stops Klipper before anything is sent when `probe-stock.cfg` meets a toolhead without the stock firmware |
+| [`tools/test_creator5_stock_probe.py`](../../tools/test_creator5_stock_probe.py) | Its test (Python 3 only, stand-in printer), and that only `probe-stock.cfg` has the probe |
+| [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
+| [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the Pro's bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE` ([Tool alignment](#tool-alignment)) |
+| [`tools/test_creator5_toolchange.py`](../../tools/test_creator5_toolchange.py) | Its test (Python 3 only, stand-in printer; nothing moves) |
+| [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's oscillator counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet. Written as a bed probe; the level board turned out to read the alignment bowl ([hardware.md](hardware.md) section 10) ([board-firmware.md](board-firmware.md) section 6) |
+| [`tools/test_creator5_eddy.py`](../../tools/test_creator5_eddy.py) | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
+
+### Layout
+
+`klipper/shared/` holds what every printer's image gets (the printer-independent modules:
+plugins, logs, memory lock, power-loss resume, nozzle size, macro templates, the board fan
+watch; the plugin catalog), `klipper/ad5x/` the AD5X's (its config, IFS and load-cell modules,
+macros, shipped plugins, sounds) and `klipper/creator5/` the Creator 5's. `klipper.mk` installs
+`shared/` and the modules of the printer's folder; the printer's config is installed by its
+`board/<printer>/post-build.sh` ([../printers.md](../printers.md)). Installed paths
+(`/usr/share/ad5x/...`) stay as they are.
+
+## The main board limits
+
+> **A hung main board stays hung, with its outputs as they were.** Published analysis of the
+> stock GD32 firmware ([../borrowed.md](../borrowed.md), "Facts") says it never starts its
+> watchdog (the functions are built in but never called), its fault handlers loop forever, and
+> it has no shutdown handler for the motor control. So when it hangs:
+>
+> - every motor that is enabled stays energized (the current loops keep running);
+> - the bed (PD2) and chamber (PE13) heater outputs, software PWM driven by timer interrupts,
+>   stay at their last level;
+> - until NRST (X2600 GPIO 49) or a power cycle. Nothing Klipper or this module sends can
+>   recover it; the host can only pulse NRST or cut the power.
+>
+> A motor gets current only while Klipper holds its enable pin at 0, and then at run current
+> (at a fixed 45 degree electrical angle: expect a small snap at enable); writing 1 zeroes its
+> current and turns its PWM off. A normal Klipper shutdown does that, because Klipper sets the
+> enable pins' shutdown value to 1.
+
+**The guard (stage S, implemented, not yet verified on hardware).** `[creator5_mainboard_guard]`
+in `creator5.cfg` (on by default; `auto_reset: False` turns the automatic reset off) runs
+`kiln-mainboard-reset --auto` when Klipper shuts down with "Lost communication with MCU 'mcu'",
+its own timeout after about 5 s without an answer: NRST low for 200 ms with BOOT0 low, so the
+board restarts its application. The board's own shutdown, the other boards and M112 are no
+trigger; at most one automatic reset per 30 s; none while the main board's flashing lock is held.
+`MAINBOARD_RESET` does the same by hand (refused while a print runs or is paused), and the Creator
+5 image pulses once at every start, before Klipper (`S59kiln-mainboard-reset`). Klipper stays in
+shutdown afterwards: `FIRMWARE_RESTART`. It bounds a hang to about 5 s plus the reset, which is
+still 5 s of energized motors and heater outputs at their last level: the limits below stay.
+Design, pin handling and the hardware checklist: [mainboard-firmware.md](mainboard-firmware.md),
+"Stage S". The guard needs `kiln-mainboard-reset`, which only the Creator 5 image has.
+
+The bring-up found that the stock firmware stops answering (until a power cycle) after an
+analog input reads out of range ([bring-up.md](bring-up.md), 2026-12-08, with the open
+question of whether that is a hang or a shutdown). `M112` and `FIRMWARE_RESTART` work after
+an ordinary shutdown. While the main board runs stock firmware the config therefore keeps to:
+
+- **No heater on the main board.** The bed (PD2/PC3) and chamber (PE13/PC1) heaters are in
+  the files but commented out, with the reason next to them: a hung board would leave them
+  at their last level.
+- **Motors off when idle.** `[idle_timeout]` (10 minutes) runs Klipper's default idle action,
+  which turns the heaters off and disables the motors, so an idle printer has no main board
+  motor energized. During a job the motors are on; the only remedy for a hang then is the
+  power switch.
+- **Only analog inputs that read in range in normal use.** The bed thermistor (read 25-28 C
+  on the tested unit) is a plain `temperature_sensor` in `creator5.cfg`. The chamber
+  thermistor (PC1) is in `creator5-pro.cfg`: a printer without one would hang the board.
+  Stock's `ptcTemp` (PC0) is left out: it reads open on the tested unit and hung the board.
+- Stock's raw ADC readings dressed as thermistors (`extruder_servo_value`,
+  `adc_current_value`, `motor_value`) are left out on every board: they are not
+  temperatures and would shut Klipper down out of range.
+
+These limits go away only with main board firmware that shuts down on a bad reading, runs a
+watchdog and switches the motor drive off on shutdown and on a fault (Kiln's own GD32 build,
+[README.md](README.md) step 4), tested on the hardware.
+
+Two more facts about the stock main board firmware, for anyone adding to the config:
+
+- Its `queue_digital_out` moves a request that is already late to 5 ms from now instead of
+  failing with "Scheduled digital out event will exceed max_duration"/"Timer too close" as
+  upstream does. Nothing in the draft depends on exact timing of a main board output (fans,
+  light, the PH2/PH3 pins); a heater there would be affected.
+- Some inputs it doesn't guard: a motor index above 3 in `config_mclib`, a zero inductance,
+  an out-of-range microstep exponent, and `get_basic_param` (a level and toolhead board
+  command that crashes it). `creator5_mclib` range-checks the first three; nothing in Kiln
+  sends the last.
+
+## What is mapped from stock, and how
+
+| Stock | Kiln draft | Change |
+|---|---|---|
+| `[mcu]`, `[mcu eboard]` (460800 baud), `[mcu eheaterboard]` | Same | None |
+| `[mcu levelboard]` | Commented out, with `[creator5_boot_stage]` | Its reset leaves it waiting in its boot stage; `creator5_boot_stage` wakes it after a firmware restart (below), untested; nothing in the draft needs the board |
+| `[board_pins mc_board]` | Left out | Pins written out instead |
+| `[printer]` corexy, 600 mm/s, 30000 mm/s² | 230 mm/s, 5000 mm/s² | Low until the motion tests pass; `max_velocity` under the open-loop speed cap until closed loop ([below](#speed-cap-until-closed-loop)) |
+| `[stepper_x]` PJ4-6, `[stepper_y]` PJ0-2, endstops PA15 and `!eboard:PA15` | Same pins, same switches | `homing_speed` 40 (stock 80) |
+| `[stepper_z]` PJ8-10, 8 mm, 2.4:1 | Same | Homing refused (below) |
+| `[mclib stepper_*]` (Flashforge module) | `[creator5_mclib stepper_*]` (ours) | See next section; the motor is picked by the stepper's port J pins |
+| `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[homing_override]` that refuses Z; Z's `endstop_pin` is the X switch (PA15, `[duplicate_pin_override]`) only to complete the section | The probe isn't mapped yet; `G28` without axes or with Z stops with an error, `G28 X Y` works |
+| `[probe] pin: ^!eboard:PG0` + `[ff_eddy eboard]` | `[probe]` in `probe-stock.cfg`, on the stock toolhead firmware only; `ff_eddy` left out | Z can't be homed, so nothing probes. PG0 is a pin only the stock toolhead firmware provides ([below](#the-probe-and-the-toolhead-firmware)) |
+| `[bed_mesh]` (`printer.mesh.cfg`), stock's mesh in `SAVE_CONFIG` | `[bed_mesh]` with stock's layout; stock's mesh as the `default` profile | Holds the mesh only: nothing can measure one yet ([below](#stock-calibration)) |
+| `[input_shaper]` values in `SAVE_CONFIG` | Kept as data only in `unit.cfg`, commented out: not active | Measured under stock's motor control; [below](#stock-calibration) |
+| `[extruder]`…`[extruder3]`: one motor defined four times on the same pins, with `[duplicate_pin_override]` | The motor in `[extruder]`; `extruder1`-`3` heaters only | Tool change to use `ACTIVATE_EXTRUDER` and `SYNC_EXTRUDER_MOTION` (not written yet). No pin override needed |
+| Hotends: `min_temp: -200`, `min_extrude_temp: -200`, `max_temp: 350`, PID commented out | `min_temp: 0`, `min_extrude_temp: 170`, `max_temp: 310`, PID from the unit's SAVE_CONFIG | -200 hides an open thermistor and allows cold extrusion; the hotends are rated 300 C |
+| `[verify_heater extruder]` max_error 400, check_gain_time 4000 (others unset) | Klipper's defaults, written out for all four | Stock's values disable runaway detection in practice |
+| `[output_pin DC24V_CTL]` value 1 (the hotends' 24 V supply switch) | `[output_pin hotend_power]` value 1, `shutdown_value: 0` | Stock keeps the hotends' 24 V on after a shutdown |
+| `[heater_bed]`, `[heater_generic chamber_heater]` | Commented out | Main board limits |
+| `[temperature_sensor ptcTemp]` (PC0) | Left out | Main board limits |
+| `[heater_fan heat_fan*]`, `[controller_fan pcb_fan]`, `[controller_fan heat_ctl_fan]` | Same pins, clearer names | None |
+| `[fan_generic fanM106]` + stock `M106`/`M107` macros | `[fan]` on eboard:PB5 | Klipper's own `M106`. Chamber fans are `fan_generic` in the Pro file; stock's `M106 P2/P3` mapping is not carried over yet |
+| `[output_pin enable_pin_tmc_x/y]` PH2/PH3 low | `[output_pin step_inhibit_1/2]`, 0, `shutdown_value: 0` | Writing them sets the motor control's step-inhibit flags; 0 lets steps through, as stock |
+| (none: stock leaves the extruder's TMC2209 on its defaults) | `[tmc2209 extruder]` commented out | Its UART (PB11/PB10, address 0) is known, its current isn't |
+| `[led chamber_led]` PB5 | `[led chamber_led]` (Pro file), the same name as stock and the AD5X | Off at start |
+| Doors, docks (`gcode_button`) | Same pins; doors in the Pro file | Names `dock_t0`-`dock_t3`, `grip_t0`-`grip_t3` (the tool's 0-based index), `door_front`, `door_top`; `creator5_toolchange` reads the docks |
+| `[filament_switch_sensor fd_exN]`, `[filament_motion_sensor fm_exN]` | Same pins, all following `extruder` | Names `filament_tN`, `motion_tN`; no pause on runout yet (as stock) |
+| `[lis2dw]`, `[resonance_tester]` | Same chip, bus and axes map | None |
+| `[manual_stepper gear_stepper]`, `[output_pin A4988_REF]` (0.25) | `toolchanger.cfg`, not included; reference starts at 0 | Driven by `creator5_toolchange` with stock's values; the sequence is unchecked |
+| (stock app: the tool change itself) | `[creator5_toolchange]` in `toolchanger.cfg`, off | Ours ([Tool change](#tool-change)) |
+| `[hd_home]`, `[e_stop]`, `[pa_adjust]`, `[temp_ctrl]`, `[stepper_resonance_tester]` | Left out | See below |
+| `[gcode_arcs]`, `[exclude_object]`, `[pause_resume]`, `[idle_timeout]` | Same | None |
+
+The batch check below shows mainline Klipper's host configuring all three boards' stock
+firmware with this config (stock dictionaries, no hardware).
+
+## New code vs config
+
+Six modules are new: `creator5_mclib`, below; `creator5_mainboard_guard` and `creator5_restart_check` (above);
+`creator5_boot_stage`, which runs the boards' waker after a firmware restart
+([The small boards' boot stage](#the-small-boards-boot-stage)); `creator5_stock_probe`
+([The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware)); and
+`creator5_toolchange` ([Tool change](#tool-change)). Everything else
+is mainline Klipper config. A sixth, `creator5_motor`, sets up the motors on Kiln's own main
+board firmware instead of `creator5_mclib` ([stepglue.md](stepglue.md) section 11); the draft
+doesn't use it yet (it runs on the stock firmware), and it refuses the stock firmware.
+
+### How the image installs the modules
+
+`klipper.mk` installs `klipper/shared/extras/*.py` into every image, and then the printer's
+own `klipper/<printer>/extras/*.py` into the same `klippy/extras` (a post-install step,
+`KLIPPER_INSTALL_PRINTER_EXTRAS`): `klipper/creator5/extras` on the Creator 5's image,
+`klipper/ad5x/extras` on the AD5X's. The AD5X's modules are not in the Creator 5 image.
+`tools/test_klipper_mk.py` checks the step for each printer; `tools/test_ad5x_identity.py`
+that the AD5X image has the same files as before the split.
+
+### `creator5_mclib`
+
+One section per main board motor. It sends the stock firmware's setup commands
+(`config_mclib`, `mclib_config_microstep`, `mclib_set_current`, `mclib_config_stalldetect`,
+`mclib_set_resonance_damp`) during Klipper's MCU configuration, after the steppers' own
+`config_stepper`, in the order stock sends them. The batch check produced:
+
+```
+config_mclib oid=22 stepper=stepper_x rs=1700 ls=2600 km=172900
+mclib_config_microstep oid=22 interpolate=1 mstep=4
+mclib_set_current oid=22 run_current=1800 hold_current=1500
+mclib_config_stalldetect oid=22 stallthrs=0
+mclib_set_resonance_damp oid=22 tdx=1 amp=0 phase1=0 phase2=0    (also tdx=2, 4)
+```
+
+The firmware motor is picked by the stepper's pins, not by its section name. Port J has one
+group of four virtual pins per motor (step, direction, enable, stall flag):
+
+| Pins | Firmware motor | Klipper stepper (stock and draft) |
+|---|---|---|
+| PJ0-PJ3 | `stepper_y` (1) | `stepper_y` |
+| PJ4-PJ7 | `stepper_x` (0) | `stepper_x` |
+| PJ8-PJ11 | `stepper_z` (2) | `stepper_z` |
+| PJ12-PJ14 | `extruder` (3), no stall flag | none (the extruder is on the toolhead board) |
+
+So stock's naming lines up, but the module doesn't rely on it: the step pin must start a group
+(PJ0, PJ4, PJ8 on the main board), dir and enable must be the same group's, and enable must be
+inverted (`!PJ6`: the motor is on while the pin is 0).
+
+| Option | Unit in the config | Sent as | Firmware uses | Limits |
+|---|---|---|---|---|
+| `phase_resistance` | ohm | mΩ | /1000 | 0.1-20 |
+| `phase_inductance` | henry | µH | /10⁶; current-loop gains from it | 0.0001-0.1 (0 would divide by zero) |
+| `torque_constant` | stock's figure | ×10⁶ | /10⁶/50; the unit is not established | 0.01-2 |
+| `bus_voltage` | volt (default 24) | not sent | range check only | 20-28 |
+| `run_current` | amp | mA | /1000, **not clamped** | above 0, at most 2.0 A (X, Y) or 1.5 A (Z) |
+| `hold_current` | amp (default: run) | mA | /1000, clamped to run | above 0, at most `run_current` |
+| `interpolate` | bool (default True) | 0/1 | time-based angle interpolation between steps | |
+| `stall_threshold` | amp (default: off) | mA | /1000, compared with a filtered motor current | above 0, at most the run current cap |
+| microsteps | from the stepper section | exponent 0-8 | not range-checked | 1-256 |
+
+The firmware ramps the active current from run to hold after the motor idles and back to run
+at the next step. `mclib_set_current` only changes the targets; the current itself is applied
+when the motor is enabled.
+
+Values are rounded to the firmware's units, not cut (0.0029 H is 2899.99… µH in floating
+point).
+
+Where it differs from stock's host module, and why:
+
+- **Speed cap.** Stock has none (its control is closed loop); ours refuses a velocity limit
+  above the open-loop cap ([above](#speed-cap-until-closed-loop)).
+- **Current caps.** Stock's host allows up to 4 A (OpenCreator's too), and the firmware clamps
+  only the hold current, to the run current: the run current is taken as sent. Ours caps run current at 2.0 A (X/Y) and 1.5 A (Z): stock runs 1.8 and 1.3 A and its
+  config notes give 1.5-2 A. `MCLIB_SET_CURRENT STEPPER=… CURRENT=… HOLDCURRENT=…` applies
+  the same caps, in amps, waits for the moves to finish, and reports the values; without
+  parameters it only reports. Lowering `CURRENT` below the hold current lowers the hold current
+  with it. Stock's runtime hold check compares amps with milliamps, so it never limits (OpenCreator's
+  copy has the same check); ours checks in amps.
+- **Hold current above zero.** Z sits on a geared lead screw (2.4:1). Checked on our unit
+  (2026-12-10): unpowered, the bed doesn't move easily by hand; the screw holds it. So Z doesn't
+  drop with the motor off (power-loss resume can count on Z staying put), but a Z move into an
+  obstacle pushes hard instead of slipping: a Z crash check from the motor control comes
+  before Z moves in a print. The floor above zero stays (stock allows 0 in the config).
+- **Stall detection off is 0.** The firmware flags a stall while a low-pass filtered motor
+  current is *below* stallthrs/1000 (amps), so 0 never flags. Stock's default is the bus
+  voltage already in mV scaled by 1000 again (24 V becomes 24 000 000, i.e. 24 000 A), so on
+  stock X and Y the raw stall flag is always set; nothing reads it there, since X and Y home on
+  switches. Our first draft sent stock's 24 000 000 as "off"; it now sends 0, which is off
+  rather than always on. A set threshold is scaled once (0.6 A as 600). The published stall
+  bit also waits for a gate counter, which doesn't change any of this.
+- **Stall detection off on Z.** Stock sets 0.6 A on Z and homes Z on the stall flag (PJ11).
+  The draft doesn't use stall detection anywhere.
+- **No homing on a stall flag.** A stepper whose `endstop_pin` is one of the firmware's stall
+  flags (main board PJ3, PJ7, PJ11) is a config error. X and Y home on their switches.
+- **Firmware check.** If the MCU's dictionary lacks one of the commands or the motor name,
+  Klipper stops with a config error before sending anything: a board running other firmware
+  is never sent these commands.
+- **Resonance damping off.** Stock sets damping from a factory calibration
+  (`stepper_resonance_tester`, `MCLIB_SET_RESONANCE_DAMP`). We send zero (as stock does
+  without a calibration) and offer no command: tuning belongs with our own motor control. For
+  the record: `tdx` 1, 2, 4 select the 1st, 2nd and 4th harmonic (the firmware uses
+  `tdx >> 1`), amplitude and phases are sent ×1000 (phases in radians), the amplitude is
+  injected into the d-axis current, and only X and Y apply it, at low step rates.
+- **No extruder.** The firmware knows an `extruder` motor (PJ12-14), but the Creator 5's
+  extruder is on the toolhead board.
+- **No identify, no PID.** `mclib_identify_motor` is an empty stub in the stock firmware, and
+  `mclib_set_pid_params` overwrites the current-loop gains derived from the motor constants;
+  neither is sent.
+
+#### Speed cap until closed loop
+
+Kiln's own motor control drives the motors open loop in stage B, and open loop runs out of the
+24 V bus early: the back-EMF and the inductive drop add up on one axis
+([stepglue.md](stepglue.md), section 4). The motor's top speed at run current *i*, as belt
+travel:
+
+    v_top = sqrt(V_bus² − (R·i)²) / (k_e + p·L·i) · travel per motor turn / 2π
+
+with *p* = 50 pole pairs (`full_steps_per_rotation` / 4), *k_e* = `torque_constant`, *R*, *L*
+and *V_bus* from the section, and the travel per turn `rotation_distance` / `gear_ratio`. The
+toolhead's limit is 90 % of that (a 10 % margin), over √2 for X and Y on CoreXY (a 45° move
+runs one motor √2 times faster than the toolhead):
+
+| Run current (X/Y) | Motor top speed | Cap for `max_velocity` |
+|---|---|---|
+| 1.2 A | 466 mm/s | 296.9 mm/s |
+| 1.5 A | 416 mm/s | 264.9 mm/s |
+| **1.8 A (stock's, the draft's)** | **375 mm/s** | **238.9 mm/s** (Y, 40.484 mm: 239.9) |
+| 2.0 A (the cap) | 352 mm/s | 224.1 mm/s |
+
+Z (8 mm lead, 2.4:1) at 1.3 A: 37 mm/s, so `max_z_velocity` up to 33.4 mm/s (the draft: 20).
+
+That table is for 24 V, as `creator5_mclib` checks it on the stock firmware. Kiln's own firmware
+makes at most 22.08 V across a winding: each period gives two 2 µs windows to the current sense
+([stepglue.md](stepglue.md), section 11, "The drive"). So `creator5_motor` computes the cap on
+22.08 V (`DRIVE_SHARE` 0.92):
+
+| Run current (X/Y) | Motor top speed | Cap for `max_velocity` |
+|---|---|---|
+| 1.2 A | 429 mm/s | 273.0 mm/s |
+| 1.5 A | 383 mm/s | 243.4 mm/s |
+| **1.8 A** | **345 mm/s** | **219.5 mm/s** (Y: 220.4) |
+| 2.0 A | 323 mm/s | 205.8 mm/s |
+
+Z at 1.3 A: 34.1 mm/s, `max_z_velocity` up to 30.7 mm/s. A config for Kiln's firmware at 1.8 A
+therefore needs `max_velocity` at 219 mm/s or less, not the draft's 230.
+
+The draft's `max_velocity` is 230 mm/s. `creator5_mclib` checks it at config time: a
+`max_velocity` (Z: `max_z_velocity`) above the cap for the configured `run_current` stops
+Klipper with an error that names the cap, and `MCLIB_SET_CURRENT` refuses a current whose cap
+is below the toolhead's velocity limit at that moment (so after `SET_VELOCITY_LIMIT
+VELOCITY=200`, 2.0 A is taken). `SET_VELOCITY_LIMIT` itself is not checked: raising the
+velocity at run time is the user's call. The status has `speed_cap` (mm/s, at the current run
+current). Tests: `tools/test_creator5_mclib.py`.
+
+With the stock firmware's own field-oriented control (what this module configures today) the cap
+is conservative. It rises when stage C (closed loop, [mainboard-firmware.md](mainboard-firmware.md))
+lands. On Kiln's own firmware the check is `creator5_motor`'s (the same formula and margin, at
+config time and for `MOTOR_SET_CURRENT`; [stepglue.md](stepglue.md) section 11), where open loop
+is the motor's real limit; `creator5_mclib` keeps its copy for the stock firmware.
+
+The module is temporary: it configures Flashforge's closed motor control. When Kiln's own
+GD32 firmware replaces it ([README.md](README.md) step 4), its setup commands will be our
+own and this module will follow them.
+
+## The probe and the toolhead firmware
+
+Stock's `[probe]` reads `^!eboard:PG0`, a pin the **stock** toolhead firmware fakes for its eddy
+probe (its dictionary lists PG0; the N32G455 is believed to have no port G). Kiln's mainline
+firmware for the same board ([board-firmware.md](board-firmware.md)) has port G in its pin list
+too, so Klipper would accept the line and configure PG0 as a real GPIO: what that does is not
+known. So the config is safe for both firmwares this way:
+
+- **`creator5.cfg` has no probe.** Z's endstop is the X switch, shared, only because
+  `[stepper_z]` needs one: a later section can't take `position_endstop` away again, so Z
+  can't switch to the probe's virtual endstop in the probe file. `[homing_override]`
+  refuses Z homing either way; never remove it (`G28 Z` would drive Z to the end of its
+  travel).
+- **`probe-stock.cfg` has `[probe]`, included only on stock firmware.** At every start, when
+  Klipper is on, `S60kiln-boards-wake` runs the waker with `--state /run/kiln/boards`: for each
+  board that answers Klipper's identify it records whether the board's dictionary has the
+  stock firmware's probe commands (`set_trigger_threshold`, `endstop_recover_state`; mainline
+  has neither). Only with `firmware=flashforge` for the toolhead does it write
+  `/run/kiln/klipper/probe.cfg`, which includes `probe-stock.cfg` and which `printer.cfg`'s
+  `/run/kiln/klipper/*.cfg` picks up. Mainline firmware, no answer, Klipper off, a run without
+  the waker (Klipper started by hand): no file, no probe. `S05kiln-model restart` rebuilds the
+  folder without it, which also means no probe until the next start.
+- **`[creator5_stock_probe]` in `probe-stock.cfg` checks again inside Klipper.** At identify,
+  before any config is sent to a board, it stops Klipper with a config error unless the
+  toolhead's dictionary has both commands. That covers a stale include (a toolhead reflashed
+  without a restart of the host) and the file included by hand.
+
+Why the dictionary and not a flag file: the dictionary is what the board answers at this
+start, so it can't go stale when the board is reflashed, and nothing has to be set by hand or
+kept in step by a flasher. A flag file would still be a fine extra signal for a future flasher;
+the in-Klipper check stays either way.
+
+Checked in Klipper's batch mode (mainline at `klipper.mk`'s commit, the four modules in
+`klippy/extras`): without `probe-stock.cfg` the config loads with the stock dictionaries and
+with our mainline toolhead and heater dictionaries alike, and no `config_endstop` names PG0;
+with it, the stock dictionaries configure PG0 (`pull_up=1`), and our mainline toolhead
+dictionary stops at identify with the module's error and nothing written to any board.
+
+## Stock calibration
+
+Stock keeps each unit's calibration on `userdata` (stock's `/usr/data`, Kiln's `/data`):
+
+| Stock | What | Kiln |
+|---|---|---|
+| `config/printer.cfg`, `SAVE_CONFIG` `[extruder]`…`[extruder3]` | Hotend PID | `unit.cfg`: `[extruder]`… `pid_Kp/Ki/Kd`, over `creator5.cfg`'s |
+| same, `[input_shaper]` | Shaper type and frequency, X and Y | `unit.cfg`: `[input_shaper]` **commented out** (data only, not active) |
+| same, `[heater_bed]` | Bed heater PID | `unit.cfg`: `[heater_bed]` `control: pid`, `pid_Kp/Ki/Kd` **commented out** (data only: the bed heater is off) |
+| same, `[bed_mesh MESH_DATA]` (or `default`) | 10 x 10 mesh | `printer.cfg`'s `SAVE_CONFIG` `[bed_mesh default]`, with `[bed_mesh]` in `creator5.cfg` |
+| same, `[probe] z_offset` | Probe Z offset, where stock saved one | `unit.cfg`: `variable_probe_z_offset` |
+| `firmwareRes/config/extruder.json`, `tN_offset_x/y/z`, `x/y/z_station_pos` | Each tool's nozzle position from stock's tool calibration, and its reference position | `unit.cfg`: `variable_t0_x` … `variable_t3_z`, `variable_station_x/y/z` |
+| same, `x_check_pos`…`x_check_pos3`, `y_check_pos`…`y_check_pos3` | Each tool's dock position (tool 0's keys have no number; [stock-klipper.md](stock-klipper.md), "Tool docks") | `unit.cfg`: `variable_dock_x_t0` … `variable_dock_y_t3`, read by `creator5_toolchange` |
+| `firmwareRes/config/zoffset.json`, `z_offset_t1`…`t4` | Per-tool Z offset set on the screen (stock counts 1-4) | `unit.cfg`: `variable_z_offset_t0` … `t3` |
+| `firmwareRes/config/general.json`, `zAxisOffset` | Z offset set on the screen | `unit.cfg`: `variable_z_offset` |
+
+`unit.cfg` holds `[gcode_macro _KILN_UNIT]` (the variables, for the tool change and print
+start macros still to be written), the hotends' PID sections and, commented out, stock's input
+shaper and bed PID. It is the AD5X's `unit.cfg` mechanism
+(`ad5x-unit-cfg`, `[gcode_macro _AD5X_UNIT]` from `Adventurer5M.json`) with the Creator 5's
+sources: the same tool, the same form, the same rule (written once when missing, the image's
+default otherwise, never replaced). Not carried over: stock's widened limits, `levelData` (the same mesh in another row
+order), and the camera calibration values in `extruder.json` (`focal_offset`,
+`pixel_distance`).
+
+Why two places: Klipper's `SAVE_CONFIG` refuses options that an included file sets, and the
+hotends' PID is in `creator5.cfg`, so the PID goes into `unit.cfg` (after `PID_CALIBRATE`, copy
+the values there). The mesh is set nowhere else, so it goes into `printer.cfg`'s own
+`SAVE_CONFIG` block as the `default` profile, where `BED_MESH_PROFILE SAVE` can replace it
+later. Nothing loads it on its own: `BED_MESH_PROFILE LOAD=default` does.
+
+**Data only, not active:** stock's input shaper and bed PID. Klipper applies an
+`[input_shaper]` from anywhere in its config, `SAVE_CONFIG` included, and stock's was measured
+under stock's motor control, which Kiln's own (stage B's open loop) replaces; the bed heater is
+off. So both go
+into `unit.cfg` as commented-out sections, each after a comment saying it is not active and how
+to turn it on: remove the `#` in front of the section's lines (the shaper applies from the next
+start; the bed PID only once `[heater_bed]` is configured in `creator5.cfg`, else Klipper stops
+on the incomplete section). To measure Kiln's own shaper instead, leave them commented and run
+`SHAPER_CALIBRATE` then `SAVE_CONFIG`, which writes `printer.cfg`'s block (Klipper refuses that
+while `unit.cfg` sets the shaper).
+
+Rules (`S05ad5x-data`, `ad5x-unit-cfg --printer creator5`, [start-scripts.md](start-scripts.md)):
+
+- Only numbers move, each checked for range (PID above 0, hotends and bed, mesh points
+  within ±10 mm and the counts matching, positions within ±1000 mm, shaper frequency 1-300 Hz, the shaper
+  type and mesh algorithm from Klipper's lists). The docks only as a set of four: X within
+  285-310 and at most 5 mm apart, Y within 20-250 and rising 40-60 mm from one dock to the
+  next; otherwise none of them (a change then refuses). Anything else is left out with a line on
+  stderr. Stock's files are read, never copied, never written.
+- `unit.cfg` only when it doesn't exist. The `SAVE_CONFIG` block only into a `printer.cfg`
+  that is byte for byte the image's first-boot copy; it then differs from it, so the step runs
+  once. A `printer.cfg` the owner changed is left alone.
+- Where `/data` is the stick's (bring-up), `userdata` is mounted read-only with `noload` at
+  `/tmp/userdata` for this and unmounted again.
+
+The values are the unit's stock calibration, made with stock's probe and motion control.
+Under Kiln they are a start, not a calibration of Kiln's own: Z can't home yet, so the mesh and
+Z offsets aren't used by anything; recalibrate once Kiln can.
+
+## The small boards' boot stage
+
+The toolhead, heater and level boards start in a Flashforge boot stage after every reset and
+power-on. It runs at 115200 baud, 8N1, sends the banner `Ready`, and starts the application
+(Klipper) when the host sends `A`, answering with one byte: 0x06 on the heater board, **0x01
+on the level board** (stock's own tool ignores the value). The application may start talking
+at once: on the printer the level board's ack came as `01 ef dc` in one read (2026-12-08), the
+ack and then the application's output at the boot stage's speed. The banner repeats at intervals
+longer than 5 s, so a waker must listen for longer than that (one published tool waits up
+to 24 s). `A` must not be sent unless the banner was seen: a running application would read it
+as garbage. A port nobody has open loses the banners. Closing the port with HUPCL set drops
+DTR, which is reported to reset the board, so a waker clears HUPCL.
+
+- **Toolhead and heater boards**: their `reset` sets the boot stage's skip flag (BKP 0x1234,
+  seen in our bring-up), so `FIRMWARE_RESTART` brings them straight back. After power-on they
+  need the handshake.
+- **Level board**: its `reset` writes no skip flag (seen in our bring-up too), so after
+  `FIRMWARE_RESTART`, or Kiln's own automatic reset of an MCU found in shutdown at start, it
+  waits in its boot stage and Klipper can't reconnect. Mainline Klipper has no
+  `restart_method` that leaves an MCU alone: `command` sends `reset`, `arduino` and `cheetah`
+  toggle DTR and RTS (which may reset it as well). `creator5_boot_stage` (below) wakes it
+  again after each firmware restart; until that is tested on the printer the draft leaves
+  `[mcu levelboard]` commented out.
+
+### How Kiln wakes them: `kiln-boards-wake`
+
+`buildroot/board/creator5/kiln-boards-wake/kiln-boards-wake` (Python 3, installed as
+`/usr/bin/kiln-boards-wake` by `board/creator5/post-build.sh`, the Creator 5 image only). Our
+own code, from Kiln's AD5X waker `tools/boot_eboard.py` and the facts above. For each board,
+all three at once:
+
+1. Opens its port (all three first: a port nobody has open loses the banners) at 115200 8N1,
+   raw, **HUPCL cleared** (Linux's serial core keeps a port's settings after the last close,
+   so Klipper's later close doesn't drop DTR either; pyserial doesn't touch HUPCL), and takes the same
+   `flock` as pyserial's exclusive open: a port Klipper holds is reported `busy` and left alone.
+2. Listens up to 24 s (`--listen`) for `Ready`.
+3. Only after a banner, once the line has been quiet 50 ms, sends `A`, and takes any single byte
+   as the ack, logging its value (0x06, 0x01). A longer answer is the ack when its first byte is
+   the board's own (0x06 heater and toolhead, 0x01 level board): the rest is the started
+   application's output, logged. Any other longer answer is not an ack: it waits for the next
+   banner. The answer is judged once the line is quiet 50 ms, or 2 s after `A` if it keeps
+   talking. Without an ack after a banner, `A` is sent again after the
+   next banner, at most three times.
+4. Checks that the application answers Klipper's identify at its own speed (230400, the
+   toolhead board 460800), with klippy's `serialhdl` as
+   `kernel-ingenic66/creator5/mcu-identify.py` does. A board that sent no banner is checked
+   the same way (it may already run its application; Klipper would send identify to it
+   anyway). A board whose last word was a banner is not: identify bytes at the wrong speed
+   never go to a waiting boot stage.
+
+Nothing else is ever written. One line per board on stdout (`NAME PORT STATUS (details)`), the
+status one of `started`, `running` (no banner, the application answers), `no-ack`, `no-app`
+(acked, no identify), `silent`, `busy`, `error`. The exit status is 0 when every board asked for
+is started or running, else the sum of the failed boards' bits: 1 heater, 2 toolhead, 4 level
+board (8: usage error). `--board NAME` (`eheaterboard`/`heater`, `eboard`/`toolhead`,
+`levelboard`/`level`, repeatable) or `--port PATH` wakes one; `-v` logs every byte heard.
+
+Where it runs:
+
+- **At start**: `S60kiln-boards-wake` (Creator 5 image only, before `S61klipper`), when
+  `/data/ad5x/klipper.enable` exists, as for Klipper itself. It takes up to 24 s plus the
+  identify checks, also when the boards already run their application (a restart of the host
+  without a power cycle: no banner comes). Log: `/run/kiln/boards-wake.log`. It always exits 0;
+  Klipper then reports a board it can't reach.
+- **After `FIRMWARE_RESTART`**: `klipper/creator5/extras/creator5_boot_stage.py`, a module of
+  ours for mainline Klipper:
+
+  ```
+  [creator5_boot_stage]
+  mcus: levelboard
+  ```
+
+  Klipper sends `klippy:firmware_restart` (each MCU resets) and then `klippy:disconnect`
+  (each MCU's port closes) after its reactor has stopped, before the new klippy starts
+  (`klippy.py` `Printer.run`). The [mcu] objects are made before any other section
+  (`_read_config`), so their handlers run first. The module notes the first event and runs
+  `kiln-boards-wake --board levelboard` in the second, when no port is held; a plain
+  `RESTART` or an exit runs nothing. It blocks for up to 24 s plus identify (a 120 s limit),
+  logs the result in `klippy.log` and never raises. The heater and toolhead boards don't need
+  it (their reset sets the skip flag); naming them would only cost the 24 s.
+
+Flashing the boards (`kiln-boards-flash`, `ad5x-flash-iap --printer creator5`,
+[board-firmware.md](board-firmware.md) section 5) takes the same port `flock`, so while a board
+is written the waker finds its port `busy` and leaves it alone; the flasher uses the waker to
+check each board after the write.
+
+Until both are tested on the printer, `[mcu levelboard]` and `[creator5_boot_stage]` stay
+commented out in `creator5.cfg` (the module is installed, unused).
+
+The AD5X is unaffected: the waker and its start script are installed only by
+`board/creator5/post-build.sh`, which only `creator5_defconfig` runs (`ad5x_defconfig` names
+`board/common/post-build.sh` and `board/ad5x/post-build.sh`), and `klipper.mk` installs `klipper/creator5/extras/` on the
+Creator 5's image only.
+
+Tests: `tools/test_kiln_boards_wake.py` (fake boards on ptys; with a `klippy/` as the argument
+also the real identify against a fake Klipper application) and
+`tools/test_creator5_boot_stage.py`.
+
+## Tool change
+
+`klipper/creator5/extras/creator5_toolchange.py`, our own module, configured in
+`toolchanger.cfg` (not included anywhere yet). **Off, and a dry run once enabled. Not tested on
+a printer.**
+
+What it publishes (field names as HelixScreen, Mainsail and Fluidd read klipper-toolchanger's;
+an interface fact in [../borrowed.md](../borrowed.md)):
+
+| Object | Fields |
+|---|---|
+| `toolchanger` | `status` (`ready`, `changing` while a change runs, `error` after a failed one until the next command), `tool_number` (0-3, -1 none, -2 the switches disagree), `tool_numbers` [0..3], `tool_names` [`T0`..`T3`] |
+| `tool T0`..`tool T3` | `active`, `mounted` (on the carriage), `detect_state` (`present`, `absent`), `extruder` (`extruder`, `extruder1`-`3`), `fan` (`fan`, the one part fan), `dock_state` |
+| `creator5_toolchange` | `enabled`, `dry_run`, `status`, `phase` (`picking`, `dropping`), `tool_number`, `target_tool`, `docks`, `last_error`, `last_plan` |
+
+No per-tool offsets yet (no `gcode_*_offset` fields).
+
+The tool on the carriage comes from the switches, never from the last command: per tool, dock
+pressed and grip released is docked, grip pressed and dock released is on the carriage, both
+released is away (taken out, or in transit), both pressed is a disagreement.
+
+Commands: `SELECT_TOOL T=<n>` (also `T=T1`, `TOOL=1`, `TOOL="tool T1"`), `UNSELECT_TOOL`,
+`TOOLCHANGE_INFO` (switches and whether a change would be allowed now; read only). `T0`-`T3`
+in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing.
+
+**Gates.** Before anything moves, a change is refused unless all of these hold:
+
+1. `enable: True` (default False).
+2. The axes in `homed_axes` (default `xyz`) are homed. Z can't home yet, so nothing can run
+   until it can, or until `homed_axes` is lowered by hand for a test.
+3. Hotends: with `allow_hot: False` (default) every hotend is below `cold_temp` (50 C) with
+   no target. `allow_hot: True` lifts that.
+4. The switches agree (`tool_number` is not -2), and the tool to pick is in its dock.
+5. The dock positions are known: `dock_x` and `dock_y` (four values each) in the section,
+   else `unit.cfg`'s `dock_x_t0`…`dock_y_t3` in `[gcode_macro _KILN_UNIT]` (`unit_macro`),
+   which `ad5x-unit-cfg` imports from stock's `extruder.json`. `approach_x` (default 250,
+   stock's lane in front of the docks) is at least 10 mm in front of every dock. The docks
+   stay out of a `[creator5_toolchange]` section in `unit.cfg` on purpose: that would load
+   the module (and the screen's tool changer view) on every printer, `toolchanger.cfg` or not.
+6. `[manual_stepper gear_stepper]` and `[output_pin grip_motor_vref]` exist.
+
+Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` and
+`creator5_toolchange.last_plan`, and moves nothing. With `dry_run: False` the same plan runs.
+
+**The plan** (from the toolhead position at the start):
+
+1. `SAVE_GCODE_STATE`; a lift of `z_hop` (default 0) capped just below Z max, as the AD5X's IFS
+   swap lifts.
+2. Drop the mounted tool: X to `approach_x`, Y to the dock's, in along X to the dock at
+   `dock_speed`, check dock and grip switch both pressed, release, out to `approach_x`, check
+   it reads docked.
+3. Pick the new tool: X to `approach_x`, Y to the dock's, release (open), in along X to the
+   dock, grip, check both switches pressed, out to `approach_x`, check it reads on the
+   carriage; `ACTIVATE_EXTRUDER EXTRUDER=extruderN` and
+   `SYNC_EXTRUDER_MOTION EXTRUDER=extruder MOTION_QUEUE=extruderN` (the one motor follows the
+   tool's heater).
+4. Back as the IFS swap returns on the AD5X: Y, then X, then `RESTORE_GCODE_STATE MOVE=1`
+   (Z and the G-code state).
+
+Grip and release use stock's values ([stock-klipper.md](stock-klipper.md), "The tool changer"):
+grip at reference 0.25 with +0.07 mm at 0.25 mm/s; release at 0.35 with -0.1 mm at 0.5 mm/s
+stopping on the endstop, then 0.05 after 1 s (here a `G4` in the sequence). The moves and
+the switch states along the way are stock's, observed ([stock-klipper.md](stock-klipper.md),
+"Tool docks"); opening the grip before going in to pick up is ours (the switches can't show
+it). The checks sit where the switches settle: both pressed only at the dock, so the docked
+or on-the-carriage check comes after the move out. A failed check or step stops the change: status `error`, the G-code
+state restored without a move, nothing else moves.
+
+**Shared with the AD5X.** Nothing as code. What a tool change could share with the AD5X's IFS
+swap: the homed and printing checks (four lines each in `ifs.py`), the lift and the way back
+(the IFS swap's `before_gcode`/`after_gcode` templates, with their state in `_IFS_STATE`),
+park and purge (`_PURGE_BOX`, the brush), and heating around a change. The lift cap and the
+Y, X, Z return order follow the IFS swap. The rest doesn't fit yet: the purge box and brush
+are AD5X positions and the Creator 5 needs no purge between its four hotends; the swap
+templates keep state other templates and plugins read; temperatures around a change aren't
+handled yet; moving the checks out of `ifs.py` would change the AD5X's module without its
+tests (`test_ifs.py` is not in this tree) and add a file to its image. Once `klipper/shared/`
+exists (Layout, above), the checks are the first candidate.
+
+**Before `enable: True`:** the positions and the switch order are watched on stock; still to
+learn: the grip motor's moves and what holds a tool unpowered. Then a dry run, then
+one tool, by hand, cold, a hand on the power switch.
+
+## Tool alignment
+
+Stock's routine and its factory data in full: [tool-alignment.md](tool-alignment.md).
+
+The Creator 5 Pro has a bowl under its build plate whose rim trips the level board's PD0 when
+touched: stock's level board firmware reports PD0 as a virtual pin, its detector on the bowl's
+LC sensor ([hardware.md](hardware.md), section 10). On Kiln's level board firmware the same
+sensor is read by the oscillator counter (`creator5_eddy`); the module then needs a trigger from
+it instead of PD0. Stock aligns the four nozzles and the probe pin
+on it: its calibration log on our unit has the bowl's center as each one saw it, and the
+differences are the tool offsets and the probe's X/Y offset. `creator5_tool_align` does the same
+with Klipper's probing moves, PD0 as the endstop (every kinematic stepper attached):
+
+1. `TOOL_ALIGN_MEASURE TARGET=T0` (`T1`-`T3`, or `PROBE` for the pin, which the toolhead puts
+   over the bowl through the probe's offset) with that tool on the carriage: from `safe_z` above
+   the nominal center, a Z touch down; at `wall_z` above it, the rim touched at `points` angles
+   (each back off by `retract` toward the center); a least-squares circle, one bad contact at
+   most dropped when the circle is off by more than `max_residual`; `passes` circles, each from
+   the last center; a final Z touch at the center.
+2. `TOOL_ALIGN_RESULTS`: each nozzle's X/Y/Z offset from T0 (positive X: that nozzle sees the bowl
+   further in X), and the pin's `x_offset`/`y_offset` (T0's center minus the pin's). No Z for the
+   pin: it and a nozzle meet a bowl at heights set by their shapes. From stock's log, T1 is -0.337,
+   +0.182, +0.100 from T0, and the pin's X offset -12.84 (stock's `[probe]` has -13).
+3. `TOOL_ALIGN_SAVE` writes `tool_align_t1`..`t3` and `tool_align_probe` to `[save_variables]`.
+
+Refused before anything moves unless `enable: True`, X, Y and Z homed and the contact open; a
+touch that finds nothing, or a circle off by more than `max_residual` after one drop, stops the
+measurement. It doesn't change tools (`SELECT_TOOL`) and doesn't yet apply the offsets after a
+change: that is the tool change's next step. `tools/test_creator5_tool_align.py` runs it on a
+simulated bowl. **Not run on a printer**: it needs Z, homing and tool changes on Kiln's main board
+firmware first, and the defaults (`safe_z`, `z_search`, `wall_z`, `search_radius`) are
+estimates from stock's log, to check against the bowl.
+
+## Deliberately not copied
+
+- **Flashforge's proprietary or unlicensed host modules**: `stepper_resonance_tester`,
+  `e_stop`, `hd_home`, `tmc_home*` (no license header). Read for behavior only.
+- **Stock's `mclib.py`** (GigaDevice, GPLv3): license-compatible, but we wrote our own for
+  the differences above. It was read for the units of each parameter.
+- **OpenCreator's Kalico**: not its motor control (`c5_mclib.c`), not
+  `creator5_toolchanger.py`, `stepper_resonance_tester.py`, `e_stop.py`, and none of its core
+  changes (the removed "Timer too close" shutdown; `e_stop.py`'s `rase=False`, which returns
+  9999 instead of raising "Probe triggered prior to movement"; the tool changer wired into
+  `gcode_move`). Its repository has no license, so Kiln takes facts from it, not code
+  ([opencreator-and-kiln-os.md](opencreator-and-kiln-os.md)).
+- **Stock's widened limits**: `min_temp: -200`, `min_extrude_temp: -200`, the runaway checks
+  at 4000 s, the hotends' 24 V left on after a shutdown.
+- **Stall-only Z homing** (`safe_z_home pin: PJ11`).
+- **`ff_eddy`**: a GPL module, but it drives Flashforge's own probe commands on the boards'
+  stock firmware; the probe gets mapped on mainline instead (open questions).
+
+## Open questions
+
+- **Tool changer.** `creator5_toolchange` is written ([Tool change](#tool-change)) but off.
+  Known now: the dock positions and stock's moves and switch states during a change
+  ([stock-klipper.md](stock-klipper.md), "Tool docks"). Open: the grip motor steps stock
+  uses, what holds a tool while the motor is unpowered, the extruder's handover (`SYNC_EXTRUDER_MOTION`), standby temperatures and
+  per-tool offsets. To be watched on stock first.
+- **Probe pin.** The toolhead's pin is the bed probe (stock's `[probe]`, virtual `eboard:PG0`;
+  pushing it moves the toolhead board's sensor reading, checked 2026-12-10). How the stock toolhead
+  firmware turns the eddy reading into PG0, what its threshold means (Kiln sends none: what
+  PG0 reads in `probe-stock.cfg` is not known), whether mainline's `probe_eddy_current` can
+  drive the sensor once the board runs our firmware. Until then Z can't home.
+- **Stock calibration's meaning.** The tool positions in `extruder.json` are taken as each
+  nozzle's position against stock's reference (`*_station_pos`), and `zoffset.json`'s
+  `z_offset_t1`-`t4` as tools 0-3; both are our reading of one unit's files, to be checked
+  against stock's behavior before a tool change uses them.
+- **Level board.** `kiln-boards-wake` woke it on the printer (2026-12-10); `creator5_boot_stage`
+  not yet. Its sensor is the tool alignment bowl's: a timer-counted LC oscillator whose
+  detector stock reports as the virtual endstop PD0, the pin stock's `e_stop` uses; a touch on
+  the bowl's rim trips it (checked 2026-12-10, [Tool alignment](#tool-alignment)). Kiln's level
+  board firmware counts it and offers it to `probe_eddy_current` (`creator5_eddy`); what it
+  senses and which way its frequency moves are open ([board-firmware.md](board-firmware.md)
+  section 6.4).
+- **The small boards' waker** on the printer: the ack values, how long the banner's period
+  really is, and whether closing a port with HUPCL set does reset a board.
+- **Main board: hang or shutdown?** The open question in [bring-up.md](bring-up.md), and
+  whether a host-configured analog input can disturb the motor control's own current sampling
+  (a hypothesis in the published analysis, not established).
+- **Motor control.** The units of `km`, the timing of the run-to-hold ramp, and the facts
+  above, none checked on our unit yet.
+- **Extruder TMC2209.** The current stock leaves it at; whether the driver is on the carriage
+  or in each tool.
+- **Heater, toolhead board firmware.** Whether their stock firmware reports an out-of-range
+  reading as a shutdown (expected, not yet tested).
+- **Creator 5 vs 5 Pro.** Which parts the Creator 5 lacks (doors, light, chamber fans and
+  thermistor are assumed Pro-only) and how the image tells them apart at run time.
+- **Drying box.** It sits on the RS-485 bus (X2600 UART3) with its own protocol, which is not
+  documented yet.
+
+## Testing on the hardware
+
+Offline, done: `python3 -m py_compile`, `tools/test_creator5_mclib.py`, and Klipper's batch
+mode (mainline at `klipper.mk`'s commit, the module copied into `klippy/extras`) with the
+stock dictionaries:
+
+```
+klippy.py printer.cfg -i in.gcode -o out.serial \
+    -d mainBoardGD.dict.json -d eboard=eBoard.dict.json -d eheaterboard=heaterBoard.dict.json
+```
+
+It configures all three MCUs; `G28 X Y` runs, `G28` and `G28 Z` stop with the homing error,
+`MCLIB_SET_CURRENT CURRENT=1.0 HOLDCURRENT=0.8` sends 1000/800, `CURRENT=3` is refused, and
+an `endstop_pin: ^PJ3` stops the config. The main board's setup ends
+`mclib_config_stalldetect … stallthrs=0` for all three motors. `toolchanger.cfg` included on top also loads.
+
+With stock's calibration of the tested unit imported (`unit.cfg` and the `SAVE_CONFIG`
+block, made in a scratch folder, not committed) the config loads too: the hotends' PID come
+from `unit.cfg`, `BED_MESH_PROFILE LOAD=default` loads the mesh, and `BED_MESH_PROFILE SAVE`
+then `SAVE_CONFIG` writes the file without an include conflict. The probe cases are in
+[The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware).
+
+`creator5_toolchange`: `tools/test_creator5_toolchange.py` (stand-in printer: status fields,
+every refusal with nothing moved, the dry-run plans, a run against stand-ins, `T0`-`T3`, the
+draft config, the docks from `unit.cfg`), and in batch mode with `toolchanger.cfg` included,
+`enable: True`, dock positions set and `homed_axes: xy`: `TOOLCHANGE_INFO` and `SELECT_TOOL T=1` refuse before
+`G28 X Y` (not homed) and after it (in batch every switch reads released, so T1 is not in its
+dock); `UNSELECT_TOOL` finds no tool mounted.
+
+`creator5_mainboard_guard`: `tools/test_creator5_mainboard_guard.py`, and in batch mode
+(a minimal config, `command:` a stand-in script) `MAINBOARD_RESET REASON=batch` shuts Klipper
+down ("Main board reset by MAINBOARD_RESET") and runs the command with `--reason batch`. Batch
+mode never times out an MCU, so the automatic trigger is covered by the test only.
+
+On the printer, in this order (lowest risk first), from the bring-up system with Klipper run
+by hand:
+
+1. **The two small boards only** (no `[mcu]`): sensors, docks, filament switches, the
+   accelerometer, `hotend_power`, fans off. Then force an out-of-range reading with no heater
+   attached (a hotend thermistor as a `temperature_sensor` with `max_temp` below room
+   temperature) and check that each board reports a shutdown instead of hanging.
+2. **The main board's motor setup without motion**: `c5-step2.cfg` (setup only, 0.5/0.3 A),
+   then this config with `run_current`/`hold_current` lowered, steppers configured but not
+   moved or enabled (no current flows until a motor is enabled). The board must keep
+   answering for several minutes; `M112` and `FIRMWARE_RESTART` must still work.
+   `MCLIB_SET_CURRENT` within and over the cap. Klipper's log at debug level, to decode any
+   `GDMainboard`/`shutdown` message (`c5-step2.cfg` still sends stock's 24 000 000 stall
+   value; this config sends 0).
+3. **Fans and the chamber light** one by one (`SET_FAN_SPEED`, `SET_PIN`).
+4. **Hotends**, one tool at a time: to 50 C, then `PID_CALIBRATE` at 200 C, watching the
+   temperature and the runaway checks.
+5. **X/Y motion** at low current and speed, a hand on the power switch (a hang now leaves
+   the motors energized; expect a small snap when a motor is enabled): `STEPPER_BUZZ`, then
+   small `FORCE_MOVE`s, the switches' states with `QUERY_ENDSTOPS`, then `G28 X Y`. Raise
+   currents, speeds and accelerations only after that.
+6. **Extruder** (hot tool), then the grip motor and the tool changer, then Z and the probe:
+   each needs the open questions above answered first.
+
+## kiln-cfgdiff
+
+djvalic's port kit (`kiln-port-kit/cfgdiff`, 0.1.0) compares the stock config with Kiln's
+AD5X config. Run on the tested unit's stock `printer.cfg` (zMod's includes missing) against
+this branch:
+
+| | Count | What |
+|---|---|---|
+| Reuse as is | 77 | Kiln sections and macros with no AD5X hardware in them |
+| Take from stock | 68 | Hardware and machine sections: the port's values come from here |
+| Needs new values | 28 | Kiln sections/macros whose AD5X values must change |
+| Needs new code | 14 | Modules or commands nobody has for this printer yet |
+
+Needs new code: seven AD5X modules (`ifs`, `ad5x_weight`, `ad5x_zestimate`,
+`pcb_fan_watch`, `ad5x_sound`, `ad5x_soak`, `ad5x_setup`), five Flashforge modules
+(`mclib`, `ff_eddy`, `hd_home`, `e_stop`, `pa_adjust`) and two stock commands
+(`MCLIB_SET_RESONANCE_DAMP`, `STEPPER_RESONANCE_SEARCH_CALIBRATE`). The draft answers
+`mclib` with `creator5_mclib`, `hd_home` with plain endstops and `pa_adjust` with
+mainline pressure advance; `ff_eddy`, `e_stop` and the resonance commands stay open or
+dropped as above. It also lists 50 stock hardware sections with no Kiln counterpart (the
+four tools, docks, doors, chamber, grip motor), all mapped or explained in the table above,
+and 19 of 24 shared pin options as different (the boards differ).
+
+The tool reads the AD5X's config as "Kiln's"; for a second printer, comparing against
+`klipper/creator5/` would need it to accept another root than `klipper/ad5x/printer.cfg`.

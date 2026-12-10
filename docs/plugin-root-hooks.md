@@ -6,7 +6,7 @@ and boot scripts that run at every start. Parts: the root update agent
 `S68ad5x-update-agent` (it runs the scripts), the boot script runner
 `S69ad5x-plugin-boot`, the shared code in `/usr/lib/ad5x/plugin-root.sh`, and
 `ENABLE_PLUGIN`, `DISABLE_PLUGIN`, `REMOVE_PLUGIN` and `INSTALL_PLUGIN` in
-`klipper/extras/ad5x_plugins.py`. Offline tests: `tools/test_plugin_root.sh`
+`klipper/shared/extras/ad5x_plugins.py`. Offline tests: `tools/test_plugin_root.sh`
 (root's side) and `tools/test_plugin_root_klipper.py` (Klipper's side). A
 printer test boot is still needed (end of this page).
 

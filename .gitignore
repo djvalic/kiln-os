@@ -3,6 +3,7 @@ buildroot/src/
 buildroot/dl/
 buildroot/output/
 buildroot/output-recovery/
+buildroot/output-*/
 
 # Stock firmware downloads, MCU builds and backups stay local (firmware/)
 firmware/
@@ -12,3 +13,7 @@ dist/
 
 __pycache__/
 *.pyc
+
+# Stock files copied by tools/extract-stock-files.sh (Flashforge's: never
+# committed, docs/stock-files.md)
+/stock/

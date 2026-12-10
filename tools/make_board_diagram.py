@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Block diagram of the AD5X main board: what connects to what.
 
-usage: make_board_diagram.py [-o docs/img/ad5x-board-diagram.png]
+usage: make_board_diagram.py [-o docs/ad5x/img/board-diagram.png]
 
-Drawn from docs/pinout-ad5x.md (alexshev86, PR #92), the X2600 data sheet
-(release 2.1), kernel-ingenic66/ad5x.dts, klipper/ad5x.cfg and live reads on
-an X2600E printer. Layout is fixed coordinates; edit them when adding a part.
-Needs Pillow and Noto Sans (falls back to DejaVu Sans).
+Drawn from docs/ad5x/pinout.md (alexshev86, PR #92), the X2600 data sheet
+(release 2.1), kernel-ingenic66/ad5x.dts, klipper/ad5x/ad5x.cfg and live
+reads on an X2600E printer. Layout is fixed coordinates; edit them when
+adding a part. Needs Pillow and Noto Sans (falls back to DejaVu Sans).
 """
 import argparse
 import os
@@ -306,8 +306,8 @@ d.text((s(x + 60), s(LY + 4)), "dashed: not fitted, unused or unproven", font=F_
 d.text((s(LX), s(LY + 40)), "Red text: 1.8 V signals. Don't connect 3.3 V devices to them directly.",
        font=F_TEXT, fill=V18)
 d.text((s(LX), s(LY + 66)),
-       "Sources: docs/pinout-ad5x.md (alexshev86), X2600 data sheet rel. 2.1, "
-       "kernel-ingenic66/ad5x.dts, klipper/ad5x.cfg, live reads on an X2600E printer. "
+       "Sources: docs/ad5x/pinout.md (alexshev86), X2600 data sheet rel. 2.1, "
+       "kernel-ingenic66/ad5x.dts, klipper/ad5x/ad5x.cfg, live reads on an X2600E printer. "
        "Traced on one board only: hub ports 1-3, U20, PB2/PB3 routing, N32 connector numbers.",
        font=F_SMALL, fill=MUTED)
 d.text((s(LX), s(LY + 88)),
@@ -316,7 +316,7 @@ d.text((s(LX), s(LY + 88)),
 
 ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 ap.add_argument("-o", "--output", default=os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "docs", "img", "ad5x-board-diagram.png"))
+    os.path.dirname(os.path.abspath(__file__)), "..", "docs", "ad5x", "img", "board-diagram.png"))
 out = os.path.normpath(ap.parse_args().output)
 os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
 img.save(out, optimize=True)

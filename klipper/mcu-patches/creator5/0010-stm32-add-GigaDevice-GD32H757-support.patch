@@ -1,0 +1,949 @@
+From fac06aae2758dd737d31b7798ef85807a1116366 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 18:00:00 +0000
+Subject: [PATCH] stm32: add GigaDevice GD32H757 support
+
+The GD32H757 (Cortex-M7, 600MHz, 3840KiB flash) runs the Flashforge
+Creator 5's main board. Its GPIO, USART and free watchdog are laid out
+as on the STM32H7; its clock controller, power unit and ADCs are
+GigaDevice's own.
+
+Add MACH_GD32H757 (MACH_GD32H7) with a register header written from
+GigaDevice's GD32H7xx user manual and firmware library V1.2.0 headers
+(addresses and bit positions only, gd32h7.h), clock and pin setup
+(gd32h7.c) and an ADC2 driver (gd32h7_adc.c). The header gives the
+STM32H7-compatible blocks ST's names, so the shared GPIO
+(stm32h7_gpio.c, gpioperiph.c), serial (stm32f0_serial.c), watchdog
+and clock line code builds unchanged.
+
+- Clock: 600MHz from a 25MHz crystal through PLL0 (/5, x120, P /1),
+  AHB 300MHz, APB2 300MHz, APB1/3/4 150MHz, timers at 300MHz, core
+  voltage 0.9V, one TCM wait state; the same values Flashforge's
+  firmware sets on that board. The supply configuration is left at
+  its reset value. The PLL is set up from the internal oscillator, as
+  a boot loader may have left it running. I- and D-cache on.
+- Memory: the image at 0x08000000 (no boot loader: the chip's ROM boot
+  loader is chosen by BOOT0), RAM in the AXI SRAM at 0x24000000
+  (128KiB), as Flashforge's firmware uses it.
+- Serial on USART0 (PA10/PA9, AF7), named USART1 here: it has the
+  STM32H7 USART1's address and interrupt number.
+- ADC on ADC2 (12 bit, software triggered, synchronous HCLK/16 clock)
+  for PC0-PC3 and the internal temperature sensor.
+- Ports A-E only: the board's chip is the LQFP100 GD32H757VMT6 (its
+  marking), without ports F, G, J or K, and with PH0/PH1 (the crystal)
+  only. The MCU name stays gd32h757zg, the name Flashforge's firmware
+  reports.
+- A bootloader request is a plain reset; BOOT0 decides what starts.
+- Hard float (fpv5-d16): ResetHandler enables the FPU first in
+  hard-float builds, libm is linked, and the linker refuses static
+  constructors, which Klipper's start-up never runs.
+- DWT: the software lock is cleared before the cycle counter is used.
+---
+ src/generic/armcm_boot.c     |   8 +
+ src/generic/armcm_link.lds.S |  12 ++
+ src/stm32/Kconfig            |  28 +++-
+ src/stm32/Makefile           |   9 +-
+ src/stm32/gd32h7.c           | 191 +++++++++++++++++++++++
+ src/stm32/gd32h7.h           | 291 +++++++++++++++++++++++++++++++++++
+ src/stm32/gd32h7_adc.c       | 146 ++++++++++++++++++
+ src/stm32/internal.h         |   2 +
+ src/stm32/stm32f0_serial.c   |   3 +-
+ 9 files changed, 680 insertions(+), 10 deletions(-)
+ create mode 100644 src/stm32/gd32h7.c
+ create mode 100644 src/stm32/gd32h7.h
+ create mode 100644 src/stm32/gd32h7_adc.c
+
+diff --git a/src/generic/armcm_boot.c b/src/generic/armcm_boot.c
+index 17eb8c8b3..0402124aa 100644
+--- a/src/generic/armcm_boot.c
++++ b/src/generic/armcm_boot.c
+@@ -114,6 +114,14 @@ ResetHandler(void)
+ {
+     __disable_irq();
+ 
++#ifdef __ARM_FP
++    // Hard-float build: enable the FPU (CP10, CP11) before any code that
++    // the compiler may have given floating point instructions
++    SCB->CPACR |= (0xfU << 20);
++    __DSB();
++    __ISB();
++#endif
++
+     // Explicitly load the stack pointer, jump to stage two
+     asm volatile("mov sp, %0\n bx %1"
+                  : : "r"(&_stack_end), "r"(reset_handler_stage_two));
+diff --git a/src/generic/armcm_link.lds.S b/src/generic/armcm_link.lds.S
+index 94dd2100d..a98110fa1 100644
+--- a/src/generic/armcm_link.lds.S
++++ b/src/generic/armcm_link.lds.S
+@@ -57,6 +57,18 @@ SECTIONS
+         _bss_end = .;
+     } > ram
+ 
++#if CONFIG_MACH_GD32H7
++    // Klipper's start-up runs no static constructors (no
++    // __libc_init_array()), so refuse a build that has any
++    .init_array (NOLOAD) : {
++        _init_array_start = .;
++        KEEP(*(.init_array .init_array.* .ctors .ctors.*))
++        _init_array_end = .;
++    } > ram
++    ASSERT(_init_array_end == _init_array_start,
++           "static constructors are not run by Klipper's start-up")
++#endif
++
+     _stack_start = CONFIG_RAM_START + CONFIG_RAM_SIZE - CONFIG_STACK_SIZE ;
+     .stack _stack_start (NOLOAD) :
+     {
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index 1eacaa5ca..58f143fdf 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -7,13 +7,13 @@ config STM32_SELECT
+     default y
+     select HAVE_GPIO
+     select HAVE_GPIO_ADC if !MACH_N32G430
+-    select HAVE_GPIO_I2C if !MACH_STM32F031 && !MACH_N32G430
+-    select HAVE_GPIO_SPI if !MACH_STM32F031 && !MACH_N32G430
++    select HAVE_GPIO_I2C if !MACH_STM32F031 && !MACH_N32G430 && !MACH_GD32H7
++    select HAVE_GPIO_SPI if !MACH_STM32F031 && !MACH_N32G430 && !MACH_GD32H7
+     select HAVE_GPIO_SDIO if MACH_STM32F4
+     select HAVE_GPIO_HARD_PWM if MACH_STM32F042 || MACH_STM32F070 || MACH_STM32F072 || MACH_STM32F1 || MACH_STM32F4 || MACH_STM32F7 || MACH_STM32G0 || MACH_STM32G4 || MACH_STM32H7
+     select HAVE_STRICT_TIMING
+     select HAVE_CHIPID
+-    select HAVE_STEPPER_OPTIMIZED_BOTH_EDGE if !MACH_STM32H7
++    select HAVE_STEPPER_OPTIMIZED_BOTH_EDGE if !MACH_STM32H7 && !MACH_GD32H7
+     select HAVE_BOOTLOADER_REQUEST
+     select HAVE_LIMITED_CODE_SIZE if FLASH_SIZE < 0x10000 || MACH_N32G430
+ 
+@@ -113,6 +113,9 @@ choice
+         select MACH_STM32F1
+     config MACH_N32G430
+         bool "Nation N32G430"
++    config MACH_GD32H757
++        bool "GigaDevice GD32H757"
++        select MACH_GD32H7
+ endchoice
+ 
+ config MACH_STM32F103x6
+@@ -153,6 +156,8 @@ config MACH_N32G45x
+     bool
+ config MACH_N32G430
+     bool
++config MACH_GD32H7
++    bool
+ config HAVE_STM32_USBFS
+     bool
+     default y if MACH_STM32F0x2 || MACH_STM32G0Bx || MACH_STM32L4 || MACH_STM32G4
+@@ -202,6 +207,7 @@ config MCU
+     default "stm32l412xx" if MACH_STM32L412
+     default "stm32f103xe" if MACH_N32G45x
+     default "n32g430" if MACH_N32G430
++    default "gd32h757zg" if MACH_GD32H757
+ 
+ config CLOCK_FREQ
+     int
+@@ -223,6 +229,7 @@ config CLOCK_FREQ
+     default 64000000 if MACH_N32G45x && STM32_CLOCK_REF_INTERNAL
+     default 144000000 if MACH_N32G45x
+     default 128000000 if MACH_N32G430
++    default 600000000 if MACH_GD32H7
+ 
+ config FLASH_SIZE
+     hex
+@@ -237,6 +244,7 @@ config FLASH_SIZE
+     default 0x200000 if MACH_STM32H743 || MACH_STM32F765
+     default 0x20000 if MACH_N32G45x
+     default 0x10000 if MACH_N32G430 # 64KiB part (the Creator 5 level board's)
++    default 0x3C0000 if MACH_GD32H757 # 3840KiB (the Creator 5 main board's)
+ 
+ config FLASH_BOOT_ADDRESS
+     hex
+@@ -244,6 +252,7 @@ config FLASH_BOOT_ADDRESS
+ 
+ config RAM_START
+     hex
++    default 0x24000000 if MACH_GD32H7 # AXI SRAM, as Flashforge's firmware
+     default 0x20000000
+ 
+ config RAM_SIZE
+@@ -267,9 +276,11 @@ config RAM_SIZE
+     default 0x20000 if MACH_N32G455 # AD5X: as stock; the eboard bootloader checks the stack pointer
+     default 0x10000 if MACH_N32G45x
+     default 0x4000 if MACH_N32G430
++    default 0x20000 if MACH_GD32H7
+ 
+ config STACK_SIZE
+     int
++    default 1024 if MACH_GD32H7 # room for FPU state in exception frames
+     default 512
+ 
+ config STM32F103GD_DISABLE_SWD
+@@ -358,6 +369,7 @@ config ARMCM_RAM_VECTORTABLE
+ 
+ choice
+     prompt "Clock Reference" if LOW_LEVEL_OPTIONS
++    default STM32_CLOCK_REF_25M if MACH_GD32H7
+     config STM32_CLOCK_REF_8M
+         bool "8 MHz crystal"
+     config STM32_CLOCK_REF_12M
+@@ -415,11 +427,11 @@ choice
+         select SERIAL
+     config STM32_SERIAL_USART1_ALT_PB7_PB6
+         bool "Serial (on USART1 PB7/PB6)" if LOW_LEVEL_OPTIONS
+-        depends on !MACH_N32G430
++        depends on !MACH_N32G430 && !MACH_GD32H7
+         select SERIAL
+     config STM32_SERIAL_USART2
+         bool "Serial (on USART2 PA3/PA2)" if LOW_LEVEL_OPTIONS
+-        depends on !MACH_N32G430
++        depends on !MACH_N32G430 && !MACH_GD32H7
+         select SERIAL
+     config STM32_SERIAL_USART2_ALT_PA15_PA14
+         bool "Serial (on USART2 PA15/PA14)" if LOW_LEVEL_OPTIONS && (MACH_STM32F0 || MACH_STM32G4)
+@@ -428,15 +440,15 @@ choice
+         bool "Serial (on USART2 PB4/PB3)" if LOW_LEVEL_OPTIONS && MACH_STM32G4
+         select SERIAL
+     config STM32_SERIAL_USART2_ALT_PD6_PD5
+-        bool "Serial (on USART2 PD6/PD5)" if LOW_LEVEL_OPTIONS && !MACH_STM32F0 && !MACH_N32G430
++        bool "Serial (on USART2 PD6/PD5)" if LOW_LEVEL_OPTIONS && !MACH_STM32F0 && !MACH_N32G430 && !MACH_GD32H7
+         select SERIAL
+     config STM32_SERIAL_USART3
+         bool "Serial (on USART3 PB11/PB10)" if LOW_LEVEL_OPTIONS
+-        depends on !MACH_STM32F0 && !MACH_STM32F401 && !MACH_N32G430
++        depends on !MACH_STM32F0 && !MACH_STM32F401 && !MACH_N32G430 && !MACH_GD32H7
+         select SERIAL
+     config STM32_SERIAL_USART3_ALT_PD9_PD8
+         bool "Serial (on USART3 PD9/PD8)" if LOW_LEVEL_OPTIONS
+-        depends on !MACH_STM32F0 && !MACH_STM32F401 && !MACH_N32G430
++        depends on !MACH_STM32F0 && !MACH_STM32F401 && !MACH_N32G430 && !MACH_GD32H7
+         select SERIAL
+     config STM32_SERIAL_USART3_ALT_PC11_PC10
+         bool "Serial (on USART3 PC11/PC10)" if LOW_LEVEL_OPTIONS
+diff --git a/src/stm32/Makefile b/src/stm32/Makefile
+index 16d425ddb..27faed7f0 100644
+--- a/src/stm32/Makefile
++++ b/src/stm32/Makefile
+@@ -23,6 +23,8 @@ CFLAGS-$(CONFIG_MACH_STM32F0) += -mcpu=cortex-m0 -Ilib/stm32f0/include
+ CFLAGS-$(CONFIG_MACH_STM32F103) += -mcpu=cortex-m3
+ CFLAGS-$(CONFIG_MACH_N32G45x) += -mcpu=cortex-m4 -Ilib/n32g45x/include
+ CFLAGS-$(CONFIG_MACH_N32G430) += -mcpu=cortex-m4
++# GD32H7: hard float (fpv5-d16); the FPU is switched on in ResetHandler
++CFLAGS-$(CONFIG_MACH_GD32H7) += -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard
+ CFLAGS-$(CONFIG_MACH_STM32F1) += -Ilib/stm32f1/include
+ CFLAGS-$(CONFIG_MACH_STM32F2) += -mcpu=cortex-m3 -Ilib/stm32f2/include
+ CFLAGS-$(CONFIG_MACH_STM32F4) += -mcpu=cortex-m4 -Ilib/stm32f4/include
+@@ -33,7 +35,8 @@ CFLAGS-$(CONFIG_MACH_STM32H7) += -mcpu=cortex-m7 -Ilib/stm32h7/include
+ CFLAGS-$(CONFIG_MACH_STM32L4) += -mcpu=cortex-m4 -Ilib/stm32l4/include
+ CFLAGS += $(CFLAGS-y) -D$(MCU_UPPER) -mthumb -Ilib/cmsis-core -Ilib/fast-hash
+ 
+-CFLAGS_klipper.elf += -nostdlib -lgcc -lc_nano
++# libm before libc (it needs errno); only the GD32H7 links it
++CFLAGS_klipper.elf += -nostdlib -lgcc $(if $(CONFIG_MACH_GD32H7),-lm) -lc_nano
+ CFLAGS_klipper.elf += -T $(OUT)src/generic/armcm_link.ld
+ $(OUT)klipper.elf: $(OUT)src/generic/armcm_link.ld
+ 
+@@ -51,12 +54,14 @@ src-$(CONFIG_MACH_STM32G4) += stm32/stm32g4.c ../lib/stm32g4/system_stm32g4xx.c
+ src-$(CONFIG_MACH_STM32H7) += stm32/stm32h7.c ../lib/stm32h7/system_stm32h7xx.c
+ src-$(CONFIG_MACH_STM32L4) += stm32/stm32l4.c ../lib/stm32l4/system_stm32l4xx.c
+ src-$(CONFIG_MACH_N32G430) += stm32/n32g430.c
++src-$(CONFIG_MACH_GD32H7) += stm32/gd32h7.c
+ timer-src-y := generic/armcm_timer.c
+ timer-src-$(CONFIG_MACH_STM32F0) := generic/timer_irq.c stm32/stm32f0_timer.c
+ timer-src-$(CONFIG_MACH_STM32G0) := generic/timer_irq.c stm32/stm32f0_timer.c
+ gpio-src-y := stm32/gpio.c stm32/gpioperiph.c
+ gpio-src-$(CONFIG_MACH_STM32F1) := stm32/gpio.c
+ gpio-src-$(CONFIG_MACH_N32G430) := stm32/gpio.c
++gpio-src-$(CONFIG_MACH_GD32H7) := stm32/stm32h7_gpio.c stm32/gpioperiph.c
+ gpio-src-$(CONFIG_MACH_STM32H7) := stm32/stm32h7_gpio.c stm32/gpioperiph.c
+ src-y += $(timer-src-y) $(gpio-src-y)
+ adc-src-y := stm32/adc.c
+@@ -66,6 +71,7 @@ adc-src-$(CONFIG_MACH_STM32G0) := stm32/stm32f0_adc.c
+ adc-src-$(CONFIG_MACH_STM32G4) := stm32/stm32h7_adc.c
+ adc-src-$(CONFIG_MACH_STM32H7) := stm32/stm32h7_adc.c
+ adc-src-$(CONFIG_MACH_STM32L4) := stm32/stm32h7_adc.c
++adc-src-$(CONFIG_MACH_GD32H7) := stm32/gd32h7_adc.c
+ src-$(CONFIG_WANT_ADC) += $(adc-src-y)
+ spi-src-y := stm32/spi.c
+ spi-src-$(CONFIG_MACH_STM32H7) := stm32/stm32h7_spi.c
+@@ -80,6 +86,7 @@ serial-src-$(CONFIG_MACH_STM32F0) := stm32/stm32f0_serial.c
+ serial-src-$(CONFIG_MACH_STM32G0) := stm32/stm32f0_serial.c
+ serial-src-$(CONFIG_MACH_STM32G4) := stm32/stm32f0_serial.c
+ serial-src-$(CONFIG_MACH_STM32H7) := stm32/stm32f0_serial.c
++serial-src-$(CONFIG_MACH_GD32H7) := stm32/stm32f0_serial.c
+ src-$(CONFIG_SERIAL) += $(serial-src-y) generic/serial_irq.c
+ usb-src-$(CONFIG_HAVE_STM32_USBFS) := stm32/usbfs.c
+ usb-src-$(CONFIG_HAVE_STM32_USBOTG) := stm32/usbotg.c
+diff --git a/src/stm32/gd32h7.c b/src/stm32/gd32h7.c
+new file mode 100644
+index 000000000..1a0bf1a37
+--- /dev/null
++++ b/src/stm32/gd32h7.c
+@@ -0,0 +1,191 @@
++// Code to setup clocks and gpio on the GigaDevice GD32H7
++//
++// Copyright (C) 2026  Kiln OS contributors
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#include "autoconf.h" // CONFIG_CLOCK_REF_FREQ
++#include "board/armcm_boot.h" // VectorTable
++#include "board/armcm_reset.h" // try_request_canboot
++#include "board/irq.h" // irq_disable
++#include "board/misc.h" // bootloader_request
++#include "command.h" // DECL_CONSTANT_STR
++#include "internal.h" // enable_pclock
++#include "sched.h" // sched_main
++
++// Register facts are from GigaDevice's GD32H7xx user manual and its
++// firmware library V1.2.0 headers (RCU, PMU, SYSCFG). The clock setup
++// follows the order of the library's 600MHz HXTAL example
++// (system_gd32h7xx.c), and every value it writes is the value read from
++// a Creator 5 main board running Flashforge's firmware
++// (docs/creator5/mainboard-dump.md in Kiln OS): PLL0 0x01001dc5, PLLALL
++// 0x00020002, PLLADDCTL 0x03810101, CFG0 0x2400108f, PMU LDOVS 2.
++
++#if CONFIG_CLOCK_FREQ != 600000000
++  #error "The GD32H7 code runs the core at 600MHz only"
++#endif
++#if CONFIG_CLOCK_REF_FREQ != 25000000
++  #error "The GD32H7 code supports a 25MHz crystal only"
++#endif
++
++
++/****************************************************************
++ * Clock setup
++ ****************************************************************/
++
++// AHB = 300MHz; APB1, APB3, APB4 = 150MHz; APB2 = 300MHz
++#define FREQ_AHB  (CONFIG_CLOCK_FREQ / 2)
++#define FREQ_APB1 (FREQ_AHB / 2)
++#define FREQ_APB2 FREQ_AHB
++
++// Map a peripheral address to its enable bits. Only the peripherals
++// this port uses are listed: on the GD32H7 the enable bits don't
++// follow the addresses (ADCs, APB4).
++struct cline
++lookup_clock_line(uint32_t periph_base)
++{
++    switch (periph_base) {
++    case USART0_BASE:
++        return (struct cline){.en=&RCU->APB2EN, .rst=&RCU->APB2RST
++                              , .bit=RCU_APB2EN_USART0EN};
++    case ADC2_BASE:
++        return (struct cline){.en=&RCU->APB2EN, .rst=&RCU->APB2RST
++                              , .bit=RCU_APB2EN_ADC2EN};
++    case SYSCFG_BASE:
++        return (struct cline){.en=&RCU->APB4EN, .rst=&RCU->APB4RST
++                              , .bit=RCU_APB4EN_SYSCFGEN};
++    case PMU_BASE:
++        // No reset pulse: the PMU holds the supply configuration
++        return (struct cline){.en=&RCU->APB4EN, .bit=RCU_APB4EN_PMUEN};
++    }
++    shutdown("Unknown peripheral clock");
++}
++
++// Return the frequency of the given peripheral clock
++uint32_t
++get_pclock_frequency(uint32_t periph_base)
++{
++    if (periph_base >= APB2_BUS_BASE && periph_base < APB2_BUS_BASE + 0x10000)
++        return FREQ_APB2;
++    return FREQ_APB1;
++}
++
++// Enable a GPIO peripheral clock. Ports A-H are at bits 0-7 in address
++// order; the address of the missing port I is skipped (J and K, at
++// 0x2400 and 0x2800, are bits 8 and 9; not offered here).
++void
++gpio_clock_enable(GPIO_TypeDef *regs)
++{
++    uint32_t pos = ((uint32_t)regs - GPIOA_BASE) / 0x400;
++    RCU->AHB4EN |= RCU_AHB4EN_PAEN << pos;
++    RCU->AHB4EN;
++}
++
++// Main clock and power setup called at chip startup
++static void
++clock_setup(void)
++{
++    // Run from the internal 64MHz oscillator while the PLL is set up
++    // (a boot loader may have left the PLL on)
++    RCU->CTL |= RCU_CTL_IRC64MEN;
++    while (!(RCU->CTL & RCU_CTL_IRC64MSTB))
++        ;
++    RCU->CFG0 &= ~RCU_CFG0_SCS_Msk;
++    while ((RCU->CFG0 & RCU_CFG0_SCSS_Msk) != RCU_CFG0_SCSS_IRC64M)
++        ;
++    RCU->CTL &= ~(RCU_CTL_PLL0EN | RCU_CTL_HXTALBPS | RCU_CTL_CKMEN);
++    while (RCU->CTL & RCU_CTL_PLL0STB)
++        ;
++
++    // Core voltage: 0.9V (LDOVS 2), the value read on the board under
++    // stock firmware. The supply configuration (PMU_CTL2, LDO or SMPS)
++    // is left at its reset value, as stock and the library's 600MHz
++    // example for 100 and 144 pin parts leave it.
++    enable_pclock(PMU_BASE);
++    uint32_t ctl3 = PMU->CTL3;
++    if ((ctl3 & PMU_CTL3_LDOVS_Msk) != (2 << PMU_CTL3_LDOVS_Pos)) {
++        PMU->CTL3 = (ctl3 & ~PMU_CTL3_LDOVS_Msk) | (2 << PMU_CTL3_LDOVS_Pos);
++        while (!(PMU->CTL3 & PMU_CTL3_VOVRF))
++            ;
++    }
++
++    // Crystal (25MHz on the Creator 5 main board)
++    RCU->CTL |= RCU_CTL_HXTALEN;
++    while (!(RCU->CTL & RCU_CTL_HXTALSTB))
++        ;
++
++    // One TCM wait state at 600MHz (library example)
++    enable_pclock(SYSCFG_BASE);
++    SYSCFG_SRAMCFG1 |= SYSCFG_SRAMCFG1_TCM_WAITSTATE;
++
++    // Bus clocks: AHB /2, APB1 /2, APB2 /1, APB3 /2, APB4 /2
++    RCU->CFG0 = (RCU_CFG0_AHB_DIV2 | RCU_CFG0_APB1_DIV2 | RCU_CFG0_APB2_DIV1
++                 | RCU_CFG0_APB3_DIV2 | RCU_CFG0_APB4_DIV2
++                 | RCU_CFG0_SCS_IRC64M);
++    // Timers at the AHB clock (TIMERSEL 0); USART0 from APB2
++    RCU->CFG1 &= ~(RCU_CFG1_TIMERSEL | RCU_CFG1_USART0SEL_Msk);
++
++    // PLL0 from HXTAL: 25MHz / 5 = 5MHz (4-8MHz range), VCO x120 =
++    // 600MHz (wide VCO), P /1 = 600MHz, Q /2, R /2
++    uint32_t psc = CONFIG_CLOCK_REF_FREQ / 5000000;
++    uint32_t n = CONFIG_CLOCK_FREQ / 5000000;
++    RCU->PLLALL = RCU_PLLALL_PLLSEL_HXTAL | RCU_PLLALL_PLL0RNG_4M_8M;
++    RCU->PLL0 = ((psc << RCU_PLL0_PSC_Pos) | ((n - 1) << RCU_PLL0_N_Pos)
++                 | (0 << RCU_PLL0_P_Pos) | (1 << RCU_PLL0_R_Pos));
++    RCU->PLLADDCTL = ((RCU->PLLADDCTL & ~RCU_PLLADDCTL_PLL0Q_Msk) | 1
++                      | RCU_PLLADDCTL_PLL0PEN | RCU_PLLADDCTL_PLL0QEN
++                      | RCU_PLLADDCTL_PLL0REN);
++    RCU->CTL |= RCU_CTL_PLL0EN;
++    while (!(RCU->CTL & RCU_CTL_PLL0STB))
++        ;
++
++    // Switch the system clock to PLL0P
++    RCU->CFG0 |= RCU_CFG0_SCS_PLL0P;
++    while ((RCU->CFG0 & RCU_CFG0_SCSS_Msk) != RCU_CFG0_SCSS_PLL0P)
++        ;
++
++    // The free watchdog's clock (it would be forced on by the watchdog's
++    // start; switched on here so that doesn't matter)
++    RCU->RSTSCK |= RCU_RSTSCK_IRC32KEN;
++    while (!(RCU->RSTSCK & RCU_RSTSCK_IRC32KSTB))
++        ;
++
++    SCB_EnableICache();
++    SCB_EnableDCache();
++}
++
++
++/****************************************************************
++ * Bootloader
++ ****************************************************************/
++
++// The GD32H7's boot loader is in ROM and is chosen by the BOOT0 pin at
++// reset (on the Creator 5 the SoC drives BOOT0 and NRST). A boot loader
++// request is a plain reset: with BOOT0 high the chip then starts the
++// ROM boot loader, with BOOT0 low this firmware again.
++void
++bootloader_request(void)
++{
++    try_request_canboot();
++    NVIC_SystemReset();
++}
++
++
++/****************************************************************
++ * Startup
++ ****************************************************************/
++
++// Main entry point - called from armcm_boot.c:ResetHandler()
++void
++armcm_main(void)
++{
++    SCB->VTOR = (uint32_t)VectorTable;
++
++    // The Cortex-M7's DWT cycle counter is Klipper's clock. Unlock the
++    // DWT's software lock, in case this core implements one.
++    DWT->LAR = 0xC5ACCE55;
++
++    clock_setup();
++
++    sched_main();
++}
+diff --git a/src/stm32/gd32h7.h b/src/stm32/gd32h7.h
+new file mode 100644
+index 000000000..e3957dc77
+--- /dev/null
++++ b/src/stm32/gd32h7.h
+@@ -0,0 +1,291 @@
++#ifndef __STM32_GD32H7_H
++#define __STM32_GD32H7_H
++// Register definitions for the GigaDevice GD32H7 (GD32H757)
++//
++// Written for Klipper from register facts: addresses, offsets and bit
++// positions as GigaDevice's GD32H7xx user manual and firmware library
++// V1.2.0 give them (gd32h7xx.h and the gd32h7xx_<peripheral>.h
++// headers). No code of the library is used. The GD32H7 copies the
++// STM32H7 in several blocks; where a block is the same (GPIO, USART,
++// IWDG/FWDGT), it carries ST's CMSIS names so that the shared code in
++// src/stm32/ builds unchanged. Blocks that differ (clock controller,
++// power, ADC) keep GigaDevice's names.
++//
++// Copyright (C) 2026  Kiln OS contributors
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#include <stdint.h>
++
++// Interrupt numbers (gd32h7xx.h IRQn). The GD32H7's USART0 has the
++// STM32H7 USART1's number (37) and address.
++typedef enum IRQn {
++    NonMaskableInt_IRQn = -14, HardFault_IRQn = -13,
++    MemoryManagement_IRQn = -12, BusFault_IRQn = -11,
++    UsageFault_IRQn = -10, SVCall_IRQn = -5, DebugMonitor_IRQn = -4,
++    PendSV_IRQn = -2, SysTick_IRQn = -1,
++    USART0_IRQn = 37,
++    ADC2_IRQn = 127,
++} IRQn_Type;
++#define USART1_IRQn USART0_IRQn
++
++// Core: Cortex-M7 r1p2 (gd32h7xx.h; CPUID 0x411FC272 read on the
++// Creator 5's GD32H757ZG)
++#define __CM7_REV                 0x0102U
++#define __MPU_PRESENT             1U
++#define __NVIC_PRIO_BITS          4U
++#define __Vendor_SysTickConfig    0U
++#define __FPU_PRESENT             1U
++#define __ICACHE_PRESENT          1U
++#define __DCACHE_PRESENT          1U
++
++#include "core_cm7.h"
++
++// Memory map (gd32h7xx.h)
++#define FLASH_BASE      0x08000000UL
++#define SRAM_BASE       0x24000000UL // AXI SRAM
++#define APB1_BUS_BASE   0x40000000UL
++#define APB2_BUS_BASE   0x40010000UL
++#define APB4_BUS_BASE   0x58000000UL
++#define AHB4_BUS_BASE   0x58020000UL
++
++#define TIMER1_BASE     (APB1_BUS_BASE + 0x0000UL)
++#define TIMER3_BASE     (APB1_BUS_BASE + 0x0800UL)
++#define TIMER7_BASE     (APB2_BUS_BASE + 0x0400UL)
++#define USART0_BASE     (APB2_BUS_BASE + 0x1000UL)
++#define ADC0_BASE       (APB2_BUS_BASE + 0x2400UL)
++#define ADC1_BASE       (APB2_BUS_BASE + 0x2800UL)
++#define ADC2_BASE       (APB2_BUS_BASE + 0x2C00UL)
++#define SYSCFG_BASE     (APB4_BUS_BASE + 0x0400UL)
++#define FWDGT_BASE      (APB4_BUS_BASE + 0x4800UL)
++#define PMU_BASE        (APB4_BUS_BASE + 0x5800UL)
++#define GPIOA_BASE      (AHB4_BUS_BASE + 0x0000UL)
++#define GPIOB_BASE      (AHB4_BUS_BASE + 0x0400UL)
++#define GPIOC_BASE      (AHB4_BUS_BASE + 0x0800UL)
++#define GPIOD_BASE      (AHB4_BUS_BASE + 0x0C00UL)
++#define GPIOE_BASE      (AHB4_BUS_BASE + 0x1000UL)
++#define GPIOF_BASE      (AHB4_BUS_BASE + 0x1400UL)
++#define GPIOG_BASE      (AHB4_BUS_BASE + 0x1800UL)
++#define RCU_BASE        (AHB4_BUS_BASE + 0x4400UL)
++
++
++/****************************************************************
++ * Reset and clock unit (RCU; gd32h7xx_rcu.h)
++ ****************************************************************/
++
++typedef struct {
++    volatile uint32_t CTL;        // 0x00
++    volatile uint32_t PLL0;       // 0x04
++    volatile uint32_t CFG0;       // 0x08
++    volatile uint32_t INT;        // 0x0C
++    volatile uint32_t AHB1RST;    // 0x10
++    volatile uint32_t AHB2RST;    // 0x14
++    volatile uint32_t AHB3RST;    // 0x18
++    volatile uint32_t AHB4RST;    // 0x1C
++    volatile uint32_t APB1RST;    // 0x20
++    volatile uint32_t APB2RST;    // 0x24
++    volatile uint32_t APB3RST;    // 0x28
++    volatile uint32_t APB4RST;    // 0x2C
++    volatile uint32_t AHB1EN;     // 0x30
++    volatile uint32_t AHB2EN;     // 0x34
++    volatile uint32_t AHB3EN;     // 0x38
++    volatile uint32_t AHB4EN;     // 0x3C
++    volatile uint32_t APB1EN;     // 0x40
++    volatile uint32_t APB2EN;     // 0x44
++    volatile uint32_t APB3EN;     // 0x48
++    volatile uint32_t APB4EN;     // 0x4C
++    uint32_t RESERVED0[8];        // 0x50 (sleep mode enables)
++    volatile uint32_t BDCTL;      // 0x70
++    volatile uint32_t RSTSCK;     // 0x74
++    uint32_t RESERVED1[2];        // 0x78
++    volatile uint32_t PLLADDCTL;  // 0x80
++    volatile uint32_t PLL1;       // 0x84
++    volatile uint32_t PLL2;       // 0x88
++    volatile uint32_t CFG1;       // 0x8C
++    volatile uint32_t CFG2;       // 0x90
++    volatile uint32_t CFG3;       // 0x94
++    volatile uint32_t PLLALL;     // 0x98
++} RCU_TypeDef;
++#define RCU ((RCU_TypeDef *)RCU_BASE)
++
++#define RCU_CTL_HXTALEN         (1U << 16)
++#define RCU_CTL_HXTALSTB        (1U << 17)
++#define RCU_CTL_HXTALBPS        (1U << 18)
++#define RCU_CTL_CKMEN           (1U << 19)
++#define RCU_CTL_PLL0EN          (1U << 24)
++#define RCU_CTL_PLL0STB         (1U << 25)
++#define RCU_CTL_IRC64MEN        (1U << 30)
++#define RCU_CTL_IRC64MSTB       (1U << 31)
++// PLL0: PSC 5:0 (divider itself), N 14:6, P 22:16 and R 30:24 (factor - 1)
++#define RCU_PLL0_PSC_Pos        0
++#define RCU_PLL0_N_Pos          6
++#define RCU_PLL0_P_Pos          16
++#define RCU_PLL0_R_Pos          24
++// CFG0: SCS 1:0 and SCSS 3:2 (0 IRC64MDIV, 3 PLL0P), AHBPSC 7:4 (8 = /2),
++// APB1PSC 12:10, APB2PSC 15:13, APB4PSC 26:24, APB3PSC 29:27 (0 = /1,
++// 4 = /2)
++#define RCU_CFG0_SCS_Msk        (3U << 0)
++#define RCU_CFG0_SCS_IRC64M     (0U << 0)
++#define RCU_CFG0_SCS_PLL0P      (3U << 0)
++#define RCU_CFG0_SCSS_Msk       (3U << 2)
++#define RCU_CFG0_SCSS_IRC64M    (0U << 2)
++#define RCU_CFG0_SCSS_PLL0P     (3U << 2)
++#define RCU_CFG0_AHB_DIV2       (8U << 4)
++#define RCU_CFG0_APB1_DIV2      (4U << 10)
++#define RCU_CFG0_APB2_DIV1      (0U << 13)
++#define RCU_CFG0_APB4_DIV2      (4U << 24)
++#define RCU_CFG0_APB3_DIV2      (4U << 27)
++#define RCU_RSTSCK_IRC32KEN     (1U << 0)
++#define RCU_RSTSCK_IRC32KSTB    (1U << 1)
++// PLLADDCTL: PLL0Q/1Q/2Q dividers (factor - 1) at 6:0, 14:8, 22:16;
++// output enables PLL0Q 23, PLL0R 24, PLL0P 25
++#define RCU_PLLADDCTL_PLL0Q_Msk (0x7fU << 0)
++#define RCU_PLLADDCTL_PLL0QEN   (1U << 23)
++#define RCU_PLLADDCTL_PLL0REN   (1U << 24)
++#define RCU_PLLADDCTL_PLL0PEN   (1U << 25)
++// CFG1: USART0SEL 1:0 (0 = APB2 clock), TIMERSEL 24
++#define RCU_CFG1_USART0SEL_Msk  (3U << 0)
++#define RCU_CFG1_TIMERSEL       (1U << 24)
++// PLLALL: PLL0RNG 1:0 (2 = 4-8MHz input), PLL0VCOSEL 2 (0 = 192-836MHz),
++// PLLSEL 17:16 (2 = HXTAL)
++#define RCU_PLLALL_PLL0RNG_4M_8M (2U << 0)
++#define RCU_PLLALL_PLL0VCOSEL   (1U << 2)
++#define RCU_PLLALL_PLLSEL_HXTAL (2U << 16)
++
++// Enable bits used here
++#define RCU_AHB4EN_PAEN         (1U << 0) // ports A-H at bits 0-7, J 8, K 9
++#define RCU_APB1EN_TIMER1EN     (1U << 0)
++#define RCU_APB1EN_TIMER3EN     (1U << 2)
++#define RCU_APB2EN_TIMER7EN     (1U << 1)
++#define RCU_APB2EN_USART0EN     (1U << 4)
++#define RCU_APB2EN_ADC2EN       (1U << 10)
++#define RCU_APB4EN_SYSCFGEN     (1U << 0)
++#define RCU_APB4EN_PMUEN        (1U << 4)
++
++
++/****************************************************************
++ * Power (PMU; gd32h7xx_pmu.h) and system configuration (SYSCFG)
++ ****************************************************************/
++
++typedef struct {
++    volatile uint32_t CTL0;       // 0x00
++    volatile uint32_t CS;         // 0x04
++    volatile uint32_t CTL1;       // 0x08
++    uint32_t RESERVED0;           // 0x0C
++    volatile uint32_t CTL2;       // 0x10 (supply configuration)
++    volatile uint32_t CTL3;       // 0x14
++} PMU_TypeDef;
++#define PMU ((PMU_TypeDef *)PMU_BASE)
++
++// CTL3: LDOVS 14:12 core voltage (0 0.8V, 1 0.85V, 2 0.9V, 3 0.95V,
++// 4 0.975V, 5 1V), VOVRF 16 (voltage ready)
++#define PMU_CTL3_LDOVS_Pos      12
++#define PMU_CTL3_LDOVS_Msk      (7U << PMU_CTL3_LDOVS_Pos)
++#define PMU_CTL3_VOVRF          (1U << 16)
++
++#define SYSCFG_SRAMCFG1 (*(volatile uint32_t *)(SYSCFG_BASE + 0x68))
++#define SYSCFG_SRAMCFG1_TCM_WAITSTATE (1U << 0)
++
++
++/****************************************************************
++ * Blocks laid out as on the STM32H7 (ST's CMSIS names)
++ ****************************************************************/
++
++// GPIO: CTL, OMODE, OSPD, PUD, ISTAT, OCTL, BOP, LOCK, AFSEL0/1, BC
++// (gd32h7xx_gpio.h); mode, speed, pull and alternate function codes
++// as on the STM32H7
++typedef struct {
++    volatile uint32_t MODER;      // 0x00 CTL
++    volatile uint32_t OTYPER;     // 0x04 OMODE
++    volatile uint32_t OSPEEDR;    // 0x08 OSPD
++    volatile uint32_t PUPDR;      // 0x0C PUD
++    volatile uint32_t IDR;        // 0x10 ISTAT
++    volatile uint32_t ODR;        // 0x14 OCTL
++    volatile uint32_t BSRR;       // 0x18 BOP (set 15:0, clear 31:16)
++    volatile uint32_t LCKR;       // 0x1C LOCK
++    volatile uint32_t AFR[2];     // 0x20 AFSEL0/1
++    volatile uint32_t BRR;        // 0x28 BC
++} GPIO_TypeDef;
++// Ports A-E only. The Creator 5's chip is the LQFP100 GD32H757VMT6
++// (its marking): ports F, G, J and K aren't brought out, and port H only
++// as PH0/PH1 (the crystal). The stock firmware's step and stall pins are
++// virtual pins on port J.
++#define GPIOA ((GPIO_TypeDef *)GPIOA_BASE)
++#define GPIOB ((GPIO_TypeDef *)GPIOB_BASE)
++#define GPIOC ((GPIO_TypeDef *)GPIOC_BASE)
++#define GPIOD ((GPIO_TypeDef *)GPIOD_BASE)
++#define GPIOE ((GPIO_TypeDef *)GPIOE_BASE)
++
++// USART: CTL0, CTL1, CTL2, BAUD, GP, RT, CMD, STAT, INTC, RDATA, TDATA
++// (gd32h7xx_usart.h), the STM32H7's CR1...TDR. GigaDevice's USART0
++// (PA9/PA10, AF7) is at ST's USART1 address, so it gets that name.
++typedef struct {
++    volatile uint32_t CR1;        // 0x00 CTL0
++    volatile uint32_t CR2;        // 0x04 CTL1
++    volatile uint32_t CR3;        // 0x08 CTL2
++    volatile uint32_t BRR;        // 0x0C BAUD
++    volatile uint32_t GTPR;       // 0x10 GP
++    volatile uint32_t RTOR;       // 0x14 RT
++    volatile uint32_t RQR;        // 0x18 CMD
++    volatile uint32_t ISR;        // 0x1C STAT
++    volatile uint32_t ICR;        // 0x20 INTC
++    volatile uint32_t RDR;        // 0x24 RDATA
++    volatile uint32_t TDR;        // 0x28 TDATA
++} USART_TypeDef;
++#define USART1 ((USART_TypeDef *)USART0_BASE)
++
++#define USART_CR1_UE            (1U << 0)  // UEN
++#define USART_CR1_RE            (1U << 2)  // REN
++#define USART_CR1_TE            (1U << 3)  // TEN
++#define USART_CR1_RXNEIE        (1U << 5)  // RBNEIE
++#define USART_CR1_TXEIE         (1U << 7)  // TBEIE
++#define USART_CR3_OVRDIS        (1U << 12) // OVRD
++#define USART_ISR_RXNE          (1U << 5)  // RBNE
++#define USART_ISR_TXE           (1U << 7)  // TBE
++#define USART_BRR_DIV_MANTISSA_Pos 4       // INTDIV 15:4
++#define USART_BRR_DIV_FRACTION_Pos 0       // FRADIV 3:0
++
++// Free watchdog (FWDGT): CTL (key), PSC, RLD, STAT, WND
++// (gd32h7xx_fwdgt.h), the STM32 IWDG with the same keys (0x5555
++// unlock, 0xAAAA reload, 0xCCCC start)
++typedef struct {
++    volatile uint32_t KR;         // 0x00 CTL
++    volatile uint32_t PR;         // 0x04 PSC
++    volatile uint32_t RLR;        // 0x08 RLD
++    volatile uint32_t SR;         // 0x0C STAT
++    volatile uint32_t WINR;       // 0x10 WND
++} IWDG_TypeDef;
++#define IWDG ((IWDG_TypeDef *)FWDGT_BASE)
++
++
++/****************************************************************
++ * ADC (gd32h7xx_adc.h); GigaDevice's layout, not ST's
++ ****************************************************************/
++
++typedef struct {
++    volatile uint32_t STAT;       // 0x00
++    volatile uint32_t CTL0;       // 0x04
++    volatile uint32_t CTL1;       // 0x08
++    uint32_t RESERVED0[6];        // 0x0C (IOFF0-3, WDHT0, WDLT0)
++    volatile uint32_t RSQ[9];     // 0x24 RSQ0-RSQ8
++} ADC_TypeDef;
++#define ADC2 ((ADC_TypeDef *)ADC2_BASE)
++#define ADC_RDATA(adc)   (*(volatile uint32_t *)((uint32_t)(adc) + 0x64))
++#define ADC_SYNCCTL(adc) (*(volatile uint32_t *)((uint32_t)(adc) + 0x304))
++
++#define ADC_STAT_EOC            (1U << 1)
++#define ADC_STAT_STRC           (1U << 4)
++#define ADC_CTL0_DRES_Pos       24  // ADC2: 0 = 12 bit
++#define ADC_CTL1_ADCON          (1U << 0)
++#define ADC_CTL1_CLB            (1U << 2)
++#define ADC_CTL1_RSTCLB         (1U << 3)
++#define ADC_CTL1_TSVEN1         (1U << 23) // ADC2 only: temperature sensor
++#define ADC_CTL1_SWRCST         (1U << 30)
++// RSQx: rank n at bit 16*(n%2); channel 4:0, sample time 14:5. Rank 0
++// is in RSQ8, the sequence length in RSQ0 23:20.
++#define ADC_RSQ_SMP_Pos         5
++// SYNCCTL: ADCSCK 19:16 (15 = synchronous, HCLK / 16), ADCCK 23:20
++#define ADC_SYNCCTL_CLK_Msk     (0xffU << 16)
++#define ADC_SYNCCTL_HCLK_DIV16  (15U << 16)
++
++#endif // gd32h7.h
+diff --git a/src/stm32/gd32h7_adc.c b/src/stm32/gd32h7_adc.c
+new file mode 100644
+index 000000000..e525c214e
+--- /dev/null
++++ b/src/stm32/gd32h7_adc.c
+@@ -0,0 +1,146 @@
++// ADC functions on the GigaDevice GD32H7 (ADC2)
++//
++// Copyright (C) 2026  Kiln OS contributors
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#include "board/irq.h" // irq_save
++#include "board/misc.h" // timer_from_us
++#include "generic/armcm_timer.h" // udelay
++#include "command.h" // shutdown
++#include "gpio.h" // gpio_adc_setup
++#include "internal.h" // GPIO
++#include "sched.h" // sched_shutdown
++
++// Only ADC2 (12 bit) is offered: on the Creator 5 main board ADC0 and
++// ADC1 belong to the motor current sense, and its thermistors are on
++// ADC2 channels. Register facts: GigaDevice's GD32H7xx user manual and
++// gd32h7xx_adc.h (library V1.2.0).
++DECL_CONSTANT("ADC_MAX", 4095);
++
++#define ADC_TEMPERATURE_PIN 0xfe
++DECL_ENUMERATION("pin", "ADC_TEMPERATURE", ADC_TEMPERATURE_PIN);
++
++#define ADC_INVALID_PIN 0xff
++
++// ADC2 channel of each pin. The table is the one Flashforge's firmware
++// for this board uses (mainboard-firmware.md section 2.3 in Kiln OS).
++// Channels 0-11 are in the order of the STM32H7's ADC3 inputs, where 0
++// and 1 are the PC2_C/PC3_C pads (mainline's stm32h7_adc.c). PC2 and
++// PC3 are read on channels 0 and 1 with the PC2/PC3 analog switches as
++// the chip resets them (open, SYSCFG_PMCFG 0x0f000000 read under
++// stock), as Flashforge's firmware reads them. Channels 2-9 (PF3-PF10)
++// are left out: the LQFP100 part has no port F. Channel 12 (PA0 in
++// Flashforge's table) is left out too: PA0 is a motor PWM pin here.
++static const uint8_t adc_pins[] = {
++    GPIO('C', 2), GPIO('C', 3), ADC_INVALID_PIN, ADC_INVALID_PIN,
++    ADC_INVALID_PIN, ADC_INVALID_PIN, ADC_INVALID_PIN, ADC_INVALID_PIN,
++    ADC_INVALID_PIN, ADC_INVALID_PIN, GPIO('C', 0), GPIO('C', 1),
++    ADC_INVALID_PIN, ADC_INVALID_PIN, ADC_INVALID_PIN, ADC_INVALID_PIN,
++    ADC_INVALID_PIN, ADC_INVALID_PIN, ADC_TEMPERATURE_PIN,
++};
++
++// ADC clock: synchronous, HCLK (300MHz) / 16 = 18.75MHz. Sample time
++// 479 cycles (25.5us), long for the thermistors' 4.7k pull-ups; 0..638
++// are allowed on ADC2.
++#define ADC_SAMPLE_TIME 479
++
++static int
++adc_wait_clear(uint32_t bit)
++{
++    uint32_t end = timer_read_time() + timer_from_us(10000);
++    while (ADC2->CTL1 & bit)
++        if (timer_is_before(end, timer_read_time()))
++            return -1;
++    return 0;
++}
++
++static void
++adc_init(void)
++{
++    enable_pclock(ADC2_BASE);
++    ADC_SYNCCTL(ADC2) = ((ADC_SYNCCTL(ADC2) & ~ADC_SYNCCTL_CLK_Msk)
++                         | ADC_SYNCCTL_HCLK_DIV16);
++    // 12 bit (DRES 0 on ADC2), single conversion, regular group of one
++    ADC2->CTL0 = 0 << ADC_CTL0_DRES_Pos;
++    ADC2->RSQ[0] = 0;
++    ADC2->CTL1 = ADC_CTL1_ADCON;
++    udelay(1000);
++    // Calibration (offset and mismatch, once)
++    ADC2->CTL1 = ADC_CTL1_ADCON | ADC_CTL1_RSTCLB;
++    if (adc_wait_clear(ADC_CTL1_RSTCLB))
++        shutdown("ADC calibration reset timeout");
++    ADC2->CTL1 = ADC_CTL1_ADCON | ADC_CTL1_CLB;
++    if (adc_wait_clear(ADC_CTL1_CLB))
++        shutdown("ADC calibration timeout");
++}
++
++struct gpio_adc
++gpio_adc_setup(uint32_t pin)
++{
++    // Find pin in adc_pins table
++    int chan;
++    for (chan=0; ; chan++) {
++        if (chan >= ARRAY_SIZE(adc_pins))
++            shutdown("Not a valid ADC pin");
++        if (adc_pins[chan] == pin)
++            break;
++    }
++
++    if (!is_enabled_pclock(ADC2_BASE))
++        adc_init();
++
++    if (pin == ADC_TEMPERATURE_PIN)
++        ADC2->CTL1 |= ADC_CTL1_TSVEN1;
++    else
++        gpio_peripheral(pin, GPIO_ANALOG, 0);
++
++    return (struct gpio_adc){ .adc = ADC2, .chan = chan };
++}
++
++#define RSQ_CHAN(chan) ((chan) | (ADC_SAMPLE_TIME << ADC_RSQ_SMP_Pos))
++
++// Try to sample a value. Returns zero if sample ready, otherwise
++// returns the number of clock ticks the caller should wait before
++// retrying this function.
++uint32_t
++gpio_adc_sample(struct gpio_adc g)
++{
++    ADC_TypeDef *adc = g.adc;
++    uint32_t stat = adc->STAT;
++    if (stat & ADC_STAT_STRC) {
++        if (!(stat & ADC_STAT_EOC) || adc->RSQ[8] != RSQ_CHAN(g.chan))
++            // Conversion still in progress or busy on another channel
++            goto need_delay;
++        // Conversion ready
++        return 0;
++    }
++    // Start sample (rank 0 is in RSQ8)
++    adc->RSQ[8] = RSQ_CHAN(g.chan);
++    adc->CTL1 |= ADC_CTL1_SWRCST;
++
++need_delay:
++    return timer_from_us(20);
++}
++
++// Read a value; use only after gpio_adc_sample() returns zero
++uint16_t
++gpio_adc_read(struct gpio_adc g)
++{
++    ADC_TypeDef *adc = g.adc;
++    uint16_t val = ADC_RDATA(adc);
++    // Flags are cleared by writing 0
++    adc->STAT = ~(ADC_STAT_STRC | ADC_STAT_EOC);
++    return val;
++}
++
++// Cancel a sample that may have been started with gpio_adc_sample()
++void
++gpio_adc_cancel_sample(struct gpio_adc g)
++{
++    ADC_TypeDef *adc = g.adc;
++    irqstatus_t flag = irq_save();
++    if (adc->STAT & ADC_STAT_STRC && adc->RSQ[8] == RSQ_CHAN(g.chan))
++        gpio_adc_read(g);
++    irq_restore(flag);
++}
+diff --git a/src/stm32/internal.h b/src/stm32/internal.h
+index 5fa390271..e38c74f66 100644
+--- a/src/stm32/internal.h
++++ b/src/stm32/internal.h
+@@ -24,6 +24,8 @@
+ #include "stm32l4xx.h"
+ #elif CONFIG_MACH_N32G430
+ #include "n32g430.h"
++#elif CONFIG_MACH_GD32H7
++#include "gd32h7.h"
+ #endif
+ 
+ // gpio.c
+diff --git a/src/stm32/stm32f0_serial.c b/src/stm32/stm32f0_serial.c
+index 964601b68..caaf07319 100644
+--- a/src/stm32/stm32f0_serial.c
++++ b/src/stm32/stm32f0_serial.c
+@@ -17,7 +17,8 @@
+   #define GPIO_Rx GPIO('A', 10)
+   #define GPIO_Tx GPIO('A', 9)
+   #define USARTx_FUNCTION GPIO_FUNCTION( \
+-            (CONFIG_MACH_STM32H7 | CONFIG_MACH_STM32G4) ? 7 : 1)
++            (CONFIG_MACH_STM32H7 | CONFIG_MACH_STM32G4 \
++             | CONFIG_MACH_GD32H7) ? 7 : 1)
+   #define USARTx USART1
+   #define USARTx_IRQn USART1_IRQn
+ #elif CONFIG_STM32_SERIAL_USART1_ALT_PB7_PB6

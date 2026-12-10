@@ -108,15 +108,15 @@ the files it reads and writes: [boot-order.md](boot-order.md).
 
 | Service | What it does | Code in the repo | Start script |
 |---|---|---|---|
-| Klipper host | Motion, heaters, macros, the IFS driver, Kiln's extras | upstream Klipper pinned in `buildroot/package/klipper/klipper.mk`, host patches `buildroot/package/klipper/0*.patch`, Kiln's extras `klipper/extras/`, config `klipper/*.cfg`, `klipper/macros/`, plugins `klipper/plugins/` | `S61klipper` |
+| Klipper host | Motion, heaters, macros, the IFS driver, Kiln's extras | upstream Klipper pinned in `buildroot/package/klipper/klipper.mk`, host patches `buildroot/patches/shared/klipper/`, Kiln's extras `klipper/shared/extras/` and `klipper/<printer>/extras/`, config `klipper/ad5x/*.cfg`, `klipper/ad5x/macros/`, plugins `klipper/ad5x/plugins/` | `S61klipper` |
 | Moonraker | API on port 7125 for Fluidd, HelixScreen and slicers; update manager | upstream pinned in `buildroot/package/moonraker/` (with patches), Kiln components `moonraker/components/` (`kiln_os.py`: updates, kernel, recovery; `kiln_lanes.py`: IFS slots), default config `moonraker/*.conf` | `S62moonraker` |
-| nginx + Fluidd | Web UI on port 80; proxies Moonraker, cameras, the screen stream | `buildroot/board/ad5x/rootfs-overlay/etc/nginx/`, `buildroot/package/fluidd/` | `S61ad5x-web`, `S63nginx` |
-| HelixScreen | Touch UI on the panel (fbdev; DRM opt-in on 7.3), talks to Moonraker's websocket | upstream pinned in `buildroot/package/helixscreen/helixscreen.mk`, Kiln patches `buildroot/package/helixscreen/0*.patch` | `S70helixscreen` |
+| nginx + Fluidd | Web UI on port 80; proxies Moonraker, cameras, the screen stream | `buildroot/board/common/rootfs-overlay/etc/nginx/`, `buildroot/package/fluidd/` | `S61ad5x-web`, `S63nginx` |
+| HelixScreen | Touch UI on the panel (fbdev; DRM opt-in on 7.3), talks to Moonraker's websocket | upstream pinned in `buildroot/package/helixscreen/helixscreen.mk`, Kiln patches `buildroot/patches/shared/helixscreen/`, `buildroot/patches/ad5x/helixscreen/` | `S70helixscreen` |
 | Cameras | One `ustreamer` per USB camera, at most two | `S64ad5x-camera` | `S64ad5x-camera` |
 | Screen in the browser | `ad5x-fbstream` streams the displayed framebuffer (through DRM on 7.3, else `/dev/fb0`) with touch | `buildroot/package/ad5x-system/src/ad5x-fbstream.c` | `S65ad5x-screen` |
 | Update agent | Root loop that carries out what Moonraker and Klipper ask for: install an update or a daily package, restart Moonraker, start, stop or restart a service (Fluidd's service buttons, Moonraker's `kiln_agent` provider), retry the kernel, boot recovery, run a plugin's root scripts | `S68ad5x-update-agent`, `bin/ad5x-update` | `S68ad5x-update-agent` |
-| Plugin root scripts | The update agent runs a plugin's `root/install.sh`, `update.sh`, `uninstall.sh` when Klipper asks (enabled with `ROOT=1`, updated, disabled); the boot runner starts the boot scripts plugins left in `/data/ad5x/plugins-root/init.d` (and, from plugin API 1.16, the early runner those in `init.d-early`, right after `/data` is mounted) ([plugin-root-hooks.md](plugin-root-hooks.md)) | `lib/plugin-root.sh`, `S69ad5x-plugin-boot`, `S06ad5x-early-hooks`, `klipper/extras/ad5x_plugins.py` | `S68ad5x-update-agent`, `S69ad5x-plugin-boot`, `S06ad5x-early-hooks` |
-| Network | NetworkManager (Ethernet, Wi-Fi, `nmcli` for HelixScreen) with connections made from `network.conf` and `wpa_supplicant.conf` at every start and Wi-Fi networks written back; the old `wpa_supplicant`/`udhcpc` way as a choice and safety net ([network.md](network.md)) | `S40ad5x-network`, `lib/ad5x_network.py`, `board/ad5x/rootfs-overlay/etc/NetworkManager/`, `board/ad5x/network-nm.sh`; the old way `S41ad5x-eth`, `S42ad5x-wifi`, `lib/network.sh` | `S40ad5x-network`, `S45NetworkManager` (or `S41`/`S42`) |
+| Plugin root scripts | The update agent runs a plugin's `root/install.sh`, `update.sh`, `uninstall.sh` when Klipper asks (enabled with `ROOT=1`, updated, disabled); the boot runner starts the boot scripts plugins left in `/data/ad5x/plugins-root/init.d` (and, from plugin API 1.16, the early runner those in `init.d-early`, right after `/data` is mounted) ([plugin-root-hooks.md](plugin-root-hooks.md)) | `lib/plugin-root.sh`, `S69ad5x-plugin-boot`, `S06ad5x-early-hooks`, `klipper/shared/extras/ad5x_plugins.py` | `S68ad5x-update-agent`, `S69ad5x-plugin-boot`, `S06ad5x-early-hooks` |
+| Network | NetworkManager (Ethernet, Wi-Fi, `nmcli` for HelixScreen) with connections made from `network.conf` and `wpa_supplicant.conf` at every start and Wi-Fi networks written back; the old `wpa_supplicant`/`udhcpc` way as a choice and safety net ([network.md](network.md)) | `S40ad5x-network`, `lib/ad5x_network.py`, `board/common/rootfs-overlay/etc/NetworkManager/`, `board/common/network-nm.sh`; the old way `S41ad5x-eth`, `S42ad5x-wifi`, `lib/network.sh` | `S40ad5x-network`, `S45NetworkManager` (or `S41`/`S42`) |
 | SSH | Dropbear, root login | board overlay `S50dropbear` | `S50dropbear` |
 
 Kiln's own shell tools (`ad5x-update`, `ad5x-kernel`, `ad5x-mcu`,
@@ -161,21 +161,21 @@ start, and again when an update carries newer board firmware
 |---|---|---|---|---|---|
 | Mainboard (motion) | Nations N32G455 | `/dev/ttyS2` | mainline Klipper | `tools/build_mcu.sh`, configs `klipper/mcu-configs/`, patches `klipper/mcu-patches/`; binaries in `klipper/mcu-firmware/<version>/` | `ad5x-flash-n32` (`tools/flash_n32.py`), ROM bootloader |
 | Eboard (toolhead) | Nations N32G455 behind a bootloader | `/dev/ttyS5` | mainline Klipper | same | `ad5x-flash-iap` (`tools/flash_iap.py`), its bootloader |
-| IFS (filament unit) | Nations N32G455 | `/dev/ttyS4`, RS-485 | Flashforge's by default, driven by `klipper/extras/ifs.py`; Klipper with `ifs-klipper.enable` | same (`FLASHED_IFS`) | `ad5x-flash-ifs` |
-| Bed weighing board (load cells) | not known | `/dev/ttyS7`, 9600 baud | stock, never flashed; not a Klipper MCU, driven by `klipper/extras/ad5x_weight.py` | | |
+| IFS (filament unit) | Nations N32G455 | `/dev/ttyS4`, RS-485 | Flashforge's by default, driven by `klipper/ad5x/extras/ifs.py`; Klipper with `ifs-klipper.enable` | same (`FLASHED_IFS`) | `ad5x-flash-ifs` |
+| Bed weighing board (load cells) | not known | `/dev/ttyS7`, 9600 baud | stock, never flashed; not a Klipper MCU, driven by `klipper/ad5x/extras/ad5x_weight.py` | | |
 
 `klipper/mcu-dicts/FLASHED` and `FLASHED_IFS` name the firmware version
 an image carries; `klipper/mcu-dicts/` holds the data dictionaries that
 `tools/test_image.sh` checks the host against. Details:
-[mcu-flashing.md](mcu-flashing.md), [ifs-protocol.md](ifs-protocol.md),
-[bed-weighing-board.md](bed-weighing-board.md).
+[mcu-flashing.md](ad5x/mcu-flashing.md), [ifs-protocol.md](ad5x/ifs-protocol.md),
+[bed-weighing-board.md](ad5x/bed-weighing-board.md).
 
 ## Repository map
 
 | Path | What |
 |---|---|
 | `buildroot/` | Buildroot external tree: both defconfigs, board files (overlays, post-build scripts), packages (`ad5x-system`, `ad5x-recovery`, `klipper`, `moonraker`, `fluidd`, `helixscreen`, kernels, recovery UI). [buildroot/README.md](../buildroot/README.md) |
-| `buildroot/package/ad5x-system/` | The main OS's own scripts: `init.d/`, `bin/`, `lib/`, `src/` |
+| `buildroot/package/ad5x-system/` | The main OS's own scripts: `init.d/` (shared start scripts; the AD5X's own are in `buildroot/board/ad5x/init.d/`), `bin/`, `lib/`, `src/` |
 | `buildroot/package/ad5x-recovery/` | The recovery OS's own scripts and SWUpdate files |
 | `klipper/` | Kiln's Klipper side: `ad5x.cfg` (factory config), `ifs.cfg`, `setup.cfg`, `macros/`, `extras/` (Python modules), `plugins/` (shipped plugins), `mcu-*` (board firmware) |
 | `moonraker/` | Kiln's Moonraker components and default config |

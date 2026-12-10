@@ -259,7 +259,7 @@ A printer on stock firmware is installed with the installer instead
 (`docs/install.md`: USB stick or SSH; it writes both slots and saves stock).
 The steps below are the manual way used on the first unit.
 
-Prerequisites: a full eMMC backup on the laptop (done, `docs/emmc-backup.md`),
+Prerequisites: a full eMMC backup on the laptop (done, `docs/ad5x/emmc-backup.md`),
 and the main OS running in slot B. Slot A currently holds stock.
 
 1. **Save stock first** (from the main OS in slot B, slot A idle):
@@ -304,7 +304,7 @@ means a manual write, so do that only with the backup from step 2 in hand.
 
 Nothing is written blind. The steps below read first, make a backup, and
 only then (if at all) write. Nothing here is tested on hardware, and the
-restore from a backup in `docs/emmc-backup.md` is untested too.
+restore from a backup in `docs/ad5x/emmc-backup.md` is untested too.
 
 **1. Triage (read only).** Run these on the printer and note the output:
 
@@ -316,7 +316,7 @@ ls -l /data/ad5x/stock                     # saved stock system (rootfs.squashfs
 ```
 
 **2. Back up the eMMC first.** Copy the whole eMMC to a stick or the laptop
-as described in `docs/emmc-backup.md`. Check the copy before going on. The
+as described in `docs/ad5x/emmc-backup.md`. Check the copy before going on. The
 installer's stick backup covers only the first MiB and partitions p1 to p6,
 so take the full image when you can.
 
@@ -762,7 +762,7 @@ anything but `uname -r` 5.10.*), as the main OS does:
 | Wi-Fi (`S42ad5x-wifi`, shared) | `8821cu` (`power_on=PB07`) | rtw88 with its firmware and `regulatory.db` built in; same script, same `wlan0`. Power saving is turned off with `iw`, now in the recovery image too (issue #37) |
 
 The framebuffer is 32 bpp on 6.6 (`panel-kx070.c`: `.bpp = 32`; stride
-3200 since `patches/0003`), the depth the UI is built for (`LV_COLOR_DEPTH
+3200 since `kernel-ingenic66/patches/shared/0003`), the depth the UI is built for (`LV_COLOR_DEPTH
 32` in `recovery-ui/lv_conf.h`). Mainline 7.3 (16 bpp, RGB565) is not a
 target for the recovery OS: `S07ad5x-board` draws no logo there (backlight
 on only) and the UI would not match the framebuffer.

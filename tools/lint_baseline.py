@@ -17,6 +17,9 @@ only ever goes down.
   --all-levels  shellcheck info and style findings too (report only; the
                 baseline counts warnings and errors)
 
+Frozen copies under tools/test_*/ (old versions of files that tests run
+side by side with today's) are left out: they stay byte-identical.
+
 Our own checks:
   WS001  trailing whitespace (not in patch files or recovery-ui/i18n,
          where it is data)
@@ -43,6 +46,9 @@ SHEBANG_RE = re.compile(rb"^#!\s*(/bin/sh|/bin/bash|/usr/bin/env bash)\b")
 NO_WS_CHECK = (".patch", ".diff", ".png", ".jpg", ".gz", ".bin", ".hex",
                ".mid", ".raw", ".ico", ".woff2", ".ttf", ".dict")
 NO_WS_PATHS = ("recovery-ui/i18n/", "buildroot/package/kiln-rust-bin/files/")
+# tools/test_*/: frozen copies of old files (printer.sh.ca24253, ...) that
+# side-by-side tests compare against, kept byte-identical: not linted
+FROZEN = re.compile(r"^tools/test_[^/]+/")
 MACRO_FILES = re.compile(r"^klipper/(.*\.cfg|plugins/[^/]+/plugin\.cfg)$|"
                          r"^tools/plugin-template/.*\.cfg$")
 
@@ -51,7 +57,8 @@ def tracked():
     out = subprocess.run(["git", "-C", REPO, "ls-files", "-z"], check=True,
                          stdout=subprocess.PIPE).stdout
     return [p for p in out.decode().split("\0")
-            if p and os.path.isfile(os.path.join(REPO, p))]
+            if p and os.path.isfile(os.path.join(REPO, p))
+            and not FROZEN.match(p)]
 
 
 def tool(name):

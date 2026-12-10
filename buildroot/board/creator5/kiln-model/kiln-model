@@ -1,0 +1,326 @@
+#!/bin/sh
+# kiln-model: which Creator 5 this is, and which of the Pro's extras it has
+# (docs/creator5/model-detection.md). One Kiln OS image serves the
+# Creator 5 and the Creator 5 Pro; the Pro adds an enclosure (door
+# switches, light), a chamber heater and chamber fans. This finds them at
+# every start from files only: it never talks to a board, so nothing can
+# move or heat, and a wrong answer only switches extras on or off in the
+# configs.
+#
+#   kiln-model detect      find the model, write /run/kiln (S05kiln-model)
+#   kiln-model [show]      print /run/kiln/model.env
+#   kiln-model set KEY VALUE
+#                          the owner's choice in /data/ad5x/model.conf:
+#                          model Creator5|Creator5Pro|auto,
+#                          enclosure|chamber_heater|chamber_fans yes|no|auto
+#
+# Where the model comes from, first answer wins:
+#   1. override      /data/ad5x/model.conf MODEL= (the owner)
+#   2. stock         MACHINE= in stock's /usr/prog/app_startup.sh (the
+#                    usershare partition, read-only, never journal-replayed)
+#   3. stock-config  stock's Klipper config in /data/config: door buttons
+#                    mean the Pro (positive evidence only)
+#   4. cache         the last answer of 2 or 3 (/data/ad5x/model.last)
+#   5. default       Creator5: no extras are ever assumed
+# Each extra is the model's (the Pro has all three) unless model.conf sets
+# it (ENCLOSURE=, CHAMBER_HEATER=, CHAMBER_FANS= yes|no).
+#
+# Written to /run/kiln (tmpfs, at every start):
+#   model         Creator5 or Creator5Pro
+#   model.env     KEY=value lines (KILN_MODEL, KILN_MODEL_SOURCE, KILN_*)
+#   model.json    the same for Moonraker's kiln_os
+#   os-release    the image's, VERSION_CODENAME set to the model; only when
+#                 the model differs from the image's codename.
+#                 S05kiln-model binds it over /usr/lib/os-release
+#   printer.conf  this unit's printer description: the model's variant
+#                 (/usr/share/kiln/variants/*.conf whose KILN_CODENAME is
+#                 the model) or the image's, with KILN_HAS_ENCLOSURE,
+#                 _CHAMBER_HEATER and _CHAMBER_FANS as found here; only when
+#                 it differs from the image's. S05kiln-model binds it over
+#                 /usr/share/kiln/printer.conf (kiln_has, kiln_os)
+#   klipper/*.cfg an [include] of the extras' Klipper file, per extra
+#                 present and installed (printer.cfg includes the glob)
+#
+# Tests (tools/test_kiln_model.sh): KILN_MODEL_ROOT prefixes every path
+# above, KILN_MODEL_USERSHARE is a folder standing in for the usershare
+# partition (no mount), KILN_C5_KLIPPER_DIR the Creator 5's Klipper files,
+# AD5X_LIB lib/printer.sh's folder (/usr/lib/ad5x).
+
+umask 022
+
+R=${KILN_MODEL_ROOT:-}
+RUN=$R/run/kiln
+CONF=$R/data/ad5x/model.conf
+CACHE=$R/data/ad5x/model.last
+OS_RELEASE=$R/usr/lib/os-release
+DESC=$R/usr/share/kiln/printer.conf
+VARIANTS=$R/usr/share/kiln/variants
+STOCK_CFG=$R/data/config
+SYS=$R/sys
+KLIPPER_DIR=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}
+LIB=${AD5X_LIB:-/usr/lib/ad5x}
+EXTRAS="enclosure chamber_heater chamber_fans"
+
+say() { echo "kiln-model: $*"; }
+
+# KEY's value from a KEY=value file, the last one: quotes, CR and blanks
+# stripped. Read as text, never sourced (model.conf is the owner's file,
+# app_startup.sh stock's).
+value_of() {	# KEY FILE
+	[ -r "$2" ] || return 1
+	sed -n "s/^[ 	]*$1=//p" "$2" | tail -n 1 |
+		tr -d '"\r'"'" | sed 's/^[ 	]*//; s/[ 	]*$//; s/[ 	].*//'
+}
+
+# A model name as the image knows it, else nothing
+model_name() {
+	case "$1" in
+	Creator5 | Creator5Pro) echo "$1" ;;
+	esac
+}
+
+# The image's printer, from os-release's VERSION_CODENAME as every start-up
+# script reads it (lib/printer.sh, the AD5X's too): KILN_PRINTER creator5
+# and KILN_CODENAME Creator5 on this image
+image_printer() {
+	# shellcheck disable=SC2034 # read by lib/printer.sh, sourced next
+	KILN_OS_RELEASE=$OS_RELEASE
+	. "$LIB/printer.sh"
+}
+
+find_part() {	# GPT name -> device name
+	for u in "$SYS"/class/block/*/uevent; do
+		grep -qx "PARTNAME=$1" "$u" 2>/dev/null || continue
+		sed -n 's/^DEVNAME=//p' "$u"
+		return 0
+	done
+	return 1
+}
+
+# Stock's MACHINE= from app_startup.sh on usershare. In USB test mode the
+# stick has bound usershare at /tmp/usershare; else it is mounted here
+# read-only with noload (no journal replay: nothing is written to it).
+stock_machine() {
+	if [ -n "$KILN_MODEL_USERSHARE" ]; then
+		value_of MACHINE "$KILN_MODEL_USERSHARE/app_startup.sh"
+		return
+	fi
+	if [ -f "$R/tmp/usershare/app_startup.sh" ]; then
+		value_of MACHINE "$R/tmp/usershare/app_startup.sh"
+		return
+	fi
+	[ -z "$R" ] || return 1
+	dev=$(find_part usershare) || return 1
+	mnt=$RUN/usershare
+	mkdir -p "$mnt"
+	if mount -t ext4 -o ro,noload "/dev/$dev" "$mnt" 2>/dev/null; then
+		value_of MACHINE "$mnt/app_startup.sh"
+		umount "$mnt"
+	fi
+	rmdir "$mnt" 2>/dev/null
+	return 0
+}
+
+# Stock's Klipper config (/usr/data/config on stock, /data/config here):
+# the Pro's door buttons. Positive evidence only: a config without them
+# says nothing (edited by zMod or the owner, or a model whose stock config
+# is not known yet).
+stock_config_model() {
+	for f in "$STOCK_CFG/printer.base.cfg" "$STOCK_CFG/printer.cfg"; do
+		[ -r "$f" ] || continue
+		if grep -Eq '^\[gcode_button (frontDoor|topDoor)\]' "$f"; then
+			echo Creator5Pro
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Write FILE from stdin: a temporary file renamed over it
+put() {	# FILE
+	cat > "$1.tmp" && mv -f "$1.tmp" "$1"
+}
+
+# This unit's printer description (docs/printers.md, "Variants"): the
+# merged description of the model's variant, or the image's for its own
+# model, with each extra's capability as found (CAPS: KEY=yes|no words).
+# Written to $RUN/printer.conf only when it differs from the image's;
+# nothing without an image description (older images).
+unit_description() {	# MODEL SOURCE CAPS
+	rm -f "$RUN/printer.conf"
+	[ -f "$DESC" ] || return 0
+	base=$DESC
+	for f in "$VARIANTS"/*.conf; do
+		[ -f "$f" ] || continue
+		if [ "$(value_of KILN_CODENAME "$f")" = "$1" ]; then
+			base=$f
+			break
+		fi
+	done
+	body=$(grep -v '^#' "$base")
+	for kv in $3; do
+		k=KILN_HAS_${kv%%=*}
+		if echo "$body" | grep -q "^$k="; then
+			body=$(echo "$body" | sed "s/^$k=.*/$k='${kv#*=}'/")
+		else
+			body="$body
+$k='${kv#*=}'"
+		fi
+	done
+	[ "$body" = "$(grep -v '^#' "$DESC")" ] && return 0
+	printf '# kiln-model: %s (%s), from %s and the extras found\n%s\n' \
+		"$1" "$2" "${base#"$R"}" "$body" | put "$RUN/printer.conf"
+}
+
+detect() {
+	image_printer
+	codename=$KILN_CODENAME
+	if ! kiln_creator5; then
+		say "not a Creator 5 image (VERSION_CODENAME '$codename'), nothing to do"
+		return 0
+	fi
+	mkdir -p "$RUN" || return 1
+	model= source=
+	# 1. the owner's choice
+	v=$(value_of MODEL "$CONF")
+	case "$v" in
+	'' | auto) ;;
+	*)	model=$(model_name "$v")
+		if [ -n "$model" ]; then
+			source=override
+		else
+			say "model.conf: MODEL=$v is not Creator5, Creator5Pro or auto, ignored"
+		fi ;;
+	esac
+	# 2. stock's machine name
+	stock=
+	if [ -z "$model" ]; then
+		v=$(stock_machine)
+		stock=$(model_name "$v")
+		if [ -n "$stock" ]; then
+			model=$stock source=stock
+		elif [ -n "$v" ]; then
+			say "stock's machine name '$v' is not a Creator 5's, ignored"
+		fi
+	fi
+	# 3. stock's Klipper config
+	if [ -z "$model" ]; then
+		stock=$(stock_config_model) && model=$stock source=stock-config
+	fi
+	# Remember a stock answer for a start that can't read stock's files
+	if [ -n "$stock" ] && [ "$source" != override ] &&
+			[ "$(value_of MODEL "$CACHE")/$(value_of SOURCE "$CACHE")" != "$model/$source" ]; then
+		printf 'MODEL=%s\nSOURCE=%s\n' "$model" "$source" 2>/dev/null |
+			put "$CACHE" 2>/dev/null || rm -f "$CACHE.tmp" 2>/dev/null
+	fi
+	# 4. the last stock answer
+	if [ -z "$model" ]; then
+		model=$(model_name "$(value_of MODEL "$CACHE")") && [ -n "$model" ] &&
+			source=cache
+	fi
+	# 5. nothing found: the Creator 5, no extras
+	[ -n "$model" ] || model=Creator5 source=default
+
+	{
+		echo "KILN_PRINTER=creator5"
+		echo "KILN_MODEL=$model"
+		echo "KILN_MODEL_SOURCE=$source"
+	} > "$RUN/model.env.tmp"
+	json_extras= caps=
+	rm -rf "$RUN/klipper.tmp"
+	mkdir -p "$RUN/klipper.tmp"
+	for e in $EXTRAS; do
+		key=$(echo "$e" | tr a-z A-Z)
+		v=$(value_of "$key" "$CONF")
+		case "$v" in
+		yes | no) from=override ;;
+		'' | auto)
+			from=model
+			if [ "$model" = Creator5Pro ]; then v=yes; else v=no; fi ;;
+		*)	say "model.conf: $key=$v is not yes, no or auto, ignored"
+			from=model
+			if [ "$model" = Creator5Pro ]; then v=yes; else v=no; fi ;;
+		esac
+		echo "KILN_$key=$v" >> "$RUN/model.env.tmp"
+		echo "KILN_${key}_SOURCE=$from" >> "$RUN/model.env.tmp"
+		caps="$caps $key=$v"
+		if [ "$v" = yes ]; then b=true; else b=false; fi
+		json_extras="$json_extras${json_extras:+, }\"$e\": {\"present\": $b, \"source\": \"$from\"}"
+		# The extra's Klipper file, when the image has one: the enclosure's
+		# is creator5-pro.cfg (doors, light, chamber fans and thermistor);
+		# the chamber heater has none yet (off on the stock main board)
+		case $e in
+		enclosure) cfg=creator5-pro.cfg ;;
+		*) cfg= ;;
+		esac
+		if [ "$v" = yes ] && [ -n "$cfg" ] && [ -f "$R$KLIPPER_DIR/$cfg" ]; then
+			printf '# kiln-model: %s (%s)\n[include %s]\n' "$e" "$from" \
+				"$KLIPPER_DIR/$cfg" > "$RUN/klipper.tmp/$e.cfg"
+		fi
+	done
+	mv -f "$RUN/model.env.tmp" "$RUN/model.env"
+	rm -rf "$RUN/klipper"
+	mv "$RUN/klipper.tmp" "$RUN/klipper"
+	printf '{"printer": "creator5", "model": "%s", "source": "%s", "extras": {%s}}\n' \
+		"$model" "$source" "$json_extras" | put "$RUN/model.json"
+	echo "$model" | put "$RUN/model"
+	# os-release for HelixScreen (it reads VERSION_CODENAME to tell the
+	# Creator 5 from the 5 Pro): only when the model isn't the image's name
+	if [ "$model" != "$codename" ]; then
+		sed "s/^VERSION_CODENAME=.*/VERSION_CODENAME=\"$model\"/" "$OS_RELEASE" |
+			{ cat; echo "KILN_IMAGE_CODENAME=\"$codename\""; } | put "$RUN/os-release"
+	else
+		rm -f "$RUN/os-release"
+	fi
+	unit_description "$model" "$source" "$caps"
+	line="$model ($source)"
+	for e in $EXTRAS; do
+		key=$(echo "$e" | tr a-z A-Z)
+		line="$line, $e $(value_of "KILN_$key" "$RUN/model.env")"
+	done
+	say "$line"
+}
+
+set_key() {	# KEY VALUE
+	case "$1" in
+	model)
+		case "$2" in
+		Creator5 | Creator5Pro | auto) ;;
+		*) say "model: Creator5, Creator5Pro or auto"; return 2 ;;
+		esac ;;
+	enclosure | chamber_heater | chamber_fans)
+		case "$2" in
+		yes | no | auto) ;;
+		*) say "$1: yes, no or auto"; return 2 ;;
+		esac ;;
+	*) usage; return 2 ;;
+	esac
+	key=$(echo "$1" | tr a-z A-Z)
+	mkdir -p "$(dirname "$CONF")" || return 1
+	{
+		[ -f "$CONF" ] && grep -v "^[ 	]*$key=" "$CONF"
+		[ "$2" = auto ] || echo "$key=$2"
+	} | put "$CONF" || return 1
+	say "$1 $2 saved; it applies at the next start"
+}
+
+usage() {
+	echo "usage: kiln-model [show] | detect | set KEY VALUE" >&2
+	echo "  set model Creator5|Creator5Pro|auto" >&2
+	echo "  set enclosure|chamber_heater|chamber_fans yes|no|auto" >&2
+}
+
+case "${1:-show}" in
+detect) detect ;;
+show)
+	if [ -f "$RUN/model.env" ]; then
+		cat "$RUN/model.env"
+	else
+		say "no model found at this start (not a Creator 5, or S05kiln-model didn't run)"
+		exit 1
+	fi ;;
+set)
+	[ $# -eq 3 ] || { usage; exit 2; }
+	set_key "$2" "$3" ;;
+*) usage; exit 2 ;;
+esac

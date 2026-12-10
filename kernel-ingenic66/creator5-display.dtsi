@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Creator 5 display: X2600 DPU -> LVDS -> 480x800 "KX070" (u1), portrait.
+ *
+ * As ad5x-display.dtsi (same LVDS mode 7 and LVDS words {0,1,1,1,1} in stock's
+ * lcd_kx070_u1.ko lcdc_data), with the Creator 5 panel: 480x800@60, HBP 40
+ * HFP 40 HSW 20, VBP 17 VFP 70 VSW 8 (panel-kx070.c, "ingenic,kx070-u1").
+ * Stock drives it portrait (its framebuffer is 480x800, its app draws the
+ * landscape screen rotated); so does this tree: no hardware rotation (on the
+ * AD5X, touching the rotator on a cold X2600 hung the chip). Stock resets the
+ * panel with PC10 (lcd_kx070_u1 gpio_lcd_rst=PC10) and leaves it high; the panel
+ * starts without it here, so no reset GPIO is described yet.
+ */
+
+#define KX070_COMPATIBLE	"ingenic,kx070-u1"
+#define KX070_SIZE		<480 800>
+#include "flashforge-x2600-display.dtsi"

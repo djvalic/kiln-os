@@ -15,16 +15,18 @@ BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
 BR2_TOOLCHAIN_BUILDROOT_CXX=y
 BR2_KERNEL_HEADERS_5_10=y
 
+BR2_KILN_PRINTER_AD5X=y
 BR2_DL_DIR="$(BR2_EXTERNAL_AD5X_PATH)/dl"
-# Fixes to Buildroot's own packages: board/ad5x/patches/<package>/
-BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/patches"
+# Patches to the packages (Buildroot's and Kiln's own), patches/<folder>/<package>/:
+# shared (every printer), then the AD5X's (buildroot/patches/README.md)
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared $(BR2_EXTERNAL_AD5X_PATH)/patches/ad5x"
 
 # System. The stock kernel has no cgroups, so no systemd: BusyBox init, as
 # stock.
 BR2_TARGET_GENERIC_HOSTNAME="ad5x"
 BR2_TARGET_GENERIC_ISSUE="Kiln OS"
 BR2_INIT_BUSYBOX=y
-BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/busybox.fragment"
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/common/busybox.fragment"
 # eudev: /etc/init.d/S10udevd, no hardware database (vendor names, nothing
 # here reads them)
 BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
@@ -39,9 +41,9 @@ BR2_TARGET_GENERIC_GETTY_BAUDRATE_115200=y
 # eth0 and wlan0: NetworkManager, or the old path S41ad5x-eth (stock MAC,
 # DHCP) and S42ad5x-wifi (S40ad5x-network chooses, docs/network.md)
 BR2_TARGET_TZ_INFO=y
-BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/users.table"
-BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/rootfs-overlay"
-BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-build.sh"
+BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_AD5X_PATH)/board/common/users.table"
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/common/rootfs-overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-build.sh"
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-image.sh"
 
 # No kernel or bootloader built yet: the stock ones are used
@@ -49,7 +51,7 @@ BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-image.sh
 
 # Python for Klipper
 BR2_PACKAGE_PYTHON3=y
-# Bytecode only (room in the 100 MiB slot; board/ad5x/post-build.sh)
+# Bytecode only (room in the 100 MiB slot; board/common/post-build.sh)
 BR2_PACKAGE_PYTHON3_PYC_ONLY=y
 BR2_PACKAGE_PYTHON3_SSL=y
 BR2_PACKAGE_PYTHON_CFFI=y
@@ -71,7 +73,7 @@ BR2_PACKAGE_WPA_SUPPLICANT_PASSPHRASE=y
 # the old path (S42ad5x-wifi) runs it as before. Nothing else: no
 # ModemManager, PPP, OVS, nmtui, polkit or TLS library (no gnutls/NSS:
 # crypto=null, only 802.1X certificates would need one); unused parts
-# dropped in board/ad5x/post-build.sh. The recovery OS has none of it.
+# dropped in board/common/post-build.sh. The recovery OS has none of it.
 BR2_PACKAGE_WPA_SUPPLICANT_DBUS=y
 BR2_PACKAGE_DBUS=y
 BR2_PACKAGE_NETWORK_MANAGER=y
@@ -96,12 +98,12 @@ BR2_PACKAGE_LIBCURL=y
 # This project
 BR2_PACKAGE_KLIPPER=y
 BR2_PACKAGE_MOONRAKER=y
-# Fluidd on port 80 through nginx (S63nginx, board/ad5x/rootfs-overlay/etc/nginx)
+# Fluidd on port 80 through nginx (S63nginx, board/common/rootfs-overlay/etc/nginx)
 BR2_PACKAGE_FLUIDD=y
 # Mainsail beside it, served instead of Fluidd once the owner picks it
 # (ad5x-webui, docs/web-interface.md)
 BR2_PACKAGE_MAINSAIL=y
-# Web files gzipped only in the image (board/ad5x/web-trim.py): unpacked
+# Web files gzipped only in the image (board/common/web-trim.py): unpacked
 # for a client without gzip (nginx.conf, /assets/)
 BR2_PACKAGE_NGINX_HTTP_GUNZIP_MODULE=y
 # Only static files and the proxy: no PCRE, FastCGI, uWSGI, SCGI

@@ -92,6 +92,14 @@ if [ -x "$US" ] || command -v "$US" >/dev/null; then
 	grep -qx 'squashfs-root/linuxrc' <<<"$LIST" || die "$ROOTFS has no /linuxrc"
 	! grep -qx 'squashfs-root/etc/ad5x-recovery' <<<"$LIST" ||
 		die "$ROOTFS is the recovery OS, not the main OS"
+	# The printer it was built for (post-build.sh: BR2_KILN_PRINTER). The
+	# recovery OS is the AD5X's: another printer's root (creator5_defconfig,
+	# work in progress) must never become an update an AD5X takes. A root
+	# without the line (older builds) is an AD5X's.
+	CODENAME=$("$US" -cat "$ROOTFS" usr/lib/os-release 2>/dev/null |
+		sed -n '/^VERSION_CODENAME=/{s/^VERSION_CODENAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p;q;}')
+	[ -z "$CODENAME" ] || [ "$CODENAME" = AD5X ] ||
+		die "$ROOTFS is a $CODENAME root, not an AD5X's: no update is made for it"
 fi
 if [ -z "$NOKERNEL" ]; then
 	[ -f "$KERNEL" ] || die "no $KERNEL"

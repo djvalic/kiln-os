@@ -16,50 +16,10 @@
  *    108 x 64 mm. Pixel clock 976*531*60 = 31.1 MHz; the SDK LVDS PLL
  *    table needs an exact entry, so the panel driver uses 31.0 MHz.
  *  - No panel power/reset GPIOs (gpio_lcd_* = -1); backlight is PC14
- *    (gpio-backlight in ad5x.dts).
- * Timings live in the C panel driver (SDK convention): ad5x/panel-kx070.c.
+ *    (gpio-backlight in flashforge-x2600.dtsi).
+ * Timings live in the C panel driver (SDK convention): panel-kx070.c.
  */
 
-&dpu {
-	status = "okay";
-	/* stock soc_fb: srdma_enable=1 srdma_frames=2, mixer/rot off */
-	ingenic,disable-rdma-fb = <0>;
-	ingenic,rot_angle = <0>;
-	/* composer fb export state (layout as SDK x2660 KD050 RGB example) */
-	ingenic,layer-exported = <1 0 0 0>;
-	ingenic,layer-frames   = <2 2 2 2>;
-	ingenic,layer-framesize = <800 480>, <800 480>, <800 480>, <800 480>;
-	layer,color_mode        = <0 0 0 0>;
-	layer,src-size          = <800 480>, <800 480>, <800 480>, <800 480>;
-	layer,target-size       = <800 480>, <800 480>, <800 480>, <800 480>;
-	layer,target-pos        = <0 0>, <0 0>, <0 0>, <0 0>;
-	layer,enable            = <1 0 0 0>;
-	ingenic,logo-pan-layer  = <0>;
-
-	port {
-		dpu_out_ep: endpoint {
-			remote-endpoint = <&panel_kx070_ep>;
-		};
-	};
-};
-
-/ {
-	display-dpi {
-		compatible = "simple-bus";
-		#address-cells = <1>;
-		#size-cells = <1>;
-		ranges;
-
-		panel_kx070: panel-kx070 {
-			compatible = "ingenic,kx070";
-			status = "okay";
-			/* no ingenic,rst-gpio / vdd-en-gpio / lcd-pwm-gpio: stock has none */
-
-			port {
-				panel_kx070_ep: endpoint {
-					remote-endpoint = <&dpu_out_ep>;
-				};
-			};
-		};
-	};
-};
+#define KX070_COMPATIBLE	"ingenic,kx070"
+#define KX070_SIZE		<800 480>
+#include "flashforge-x2600-display.dtsi"

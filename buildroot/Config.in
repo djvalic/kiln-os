@@ -12,6 +12,28 @@ config BR2_AD5X_BUNDLE_VENDOR
 	  /data/ad5x/vendor (ad5x-vendor, docs/install.md). The
 	  environment variable AD5X_VENDOR_FREE=1 (or 0) overrides this.
 
+choice
+	prompt "Printer"
+	default BR2_KILN_PRINTER_AD5X
+	help
+	  The printer this image is for. It picks the patch folders
+	  (BR2_GLOBAL_PATCH_DIR: patches/shared and the printer's,
+	  patches/README.md) and what the packages build and install for
+	  that printer.
+
+config BR2_KILN_PRINTER_AD5X
+	bool "Flashforge AD5X"
+
+config BR2_KILN_PRINTER_CREATOR5
+	bool "Flashforge Creator 5 / 5 Pro"
+
+endchoice
+
+config BR2_KILN_PRINTER
+	string
+	default "ad5x" if BR2_KILN_PRINTER_AD5X
+	default "creator5" if BR2_KILN_PRINTER_CREATOR5
+
 endmenu
 
 source "$BR2_EXTERNAL_AD5X_PATH/package/klipper/Config.in"

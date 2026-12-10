@@ -166,14 +166,14 @@ From the stock kernel image and root filesystem (3.1.0 updater):
 - NetworkManager 1.52 with `nmcli`, D-Bus, GLib (`-Os`, `external.mk`) and
   wpa_supplicant's D-Bus interface, main image only; no ModemManager, PPP,
   OVS, nmtui, polkit or TLS library, unused parts dropped in
-  `board/ad5x/network-nm.sh` (about 4.7 MB in the slot). The recovery image
+  `board/common/network-nm.sh` (about 4.7 MB in the slot). The recovery image
   has none of it.
 - `S41ad5x-eth`: Ethernet with stock's MAC (`usershare` `/MAC`), then DHCP
   or a static address from `/data/ad5x/network.conf` (`MODE=dhcp|static`,
   `ADDRESS=a.b.c.d/nn`, `GATEWAY=`, `DNS="..."`; shared with the recovery OS,
   helper `/usr/lib/ad5x/network.sh`; an invalid static setup falls back to
   DHCP).
-- HelixScreen v1.1.0-rc.1 with Kiln's patches (`package/helixscreen`), the touch screen UI,
+- HelixScreen v1.1.0-rc.1 with Kiln's patches (`patches/shared/helixscreen`, `patches/ad5x/helixscreen`), the touch screen UI,
   built from source (git tag with its vendored submodules: LVGL, libhv,
   spdlog, libnl, wpa client, Lua) with our toolchain: upstream's MIPS
   target (fbdev, evdev, RGB565) but glibc and dynamic, `-march=mips32r5
@@ -184,7 +184,8 @@ From the stock kernel image and root filesystem (3.1.0 updater):
   `printer_data/logs/helixscreen.log`. `S70helixscreen` runs `helix-screen`
   on `/dev/fb0` against Moonraker at 127.0.0.1:7125; it is on by default,
   and `/data/ad5x/helixscreen.disable` turns it off. `/etc/os-release` carries
-  `VERSION_CODENAME="AD5X"` so it picks its AD5X touch calibration.
+  `VERSION_CODENAME` (`AD5X`, or `Creator5` for the Creator 5 / 5 Pro image)
+  so it picks the printer's touch calibration.
 - Dropbear SSH, root key from `/data/ad5x/ssh/authorized_keys`. Serial
   login on the debug console, ttyS0 (the other UARTs belong to boards).
 
@@ -204,7 +205,7 @@ From the stock kernel image and root filesystem (3.1.0 updater):
 | `variables.cfg` | Saved state: Z offset, loaded lane, colours, centre Z | Klipper |
 | `moonraker.conf` | Moonraker | Template copied once |
 
-Shipped plugins are in `/usr/share/ad5x/plugins` (from `klipper/plugins/`),
+Shipped plugins are in `/usr/share/ad5x/plugins` (from `klipper/ad5x/plugins/`),
 other people's and your own in `/data/ad5x/plugins` (never touched by
 updates); plugin API version in `/usr/lib/os-release` (`AD5X_PLUGIN_API`,
 `docs/plugin-api.md`).

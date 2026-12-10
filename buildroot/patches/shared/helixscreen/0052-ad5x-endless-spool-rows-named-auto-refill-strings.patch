@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ad5xrecon <ad5xrecon@localhost>
+Date: Mon, 9 Nov 2026 16:10:00 -0500
+Subject: [PATCH] ams: the AD5X's two "Endless Spool" rows read Auto-Refill and
+ Auto-Refill colour match
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+On the AD5X IFS the filament system settings had two rows named
+"Endless Spool": the panel's switch, which on Kiln OS is the auto-refill
+on/off (IFS_AUTO_REFILL ENABLE=, patch 0038), and the section patch 0039
+adds for the colour match. The switch now reads "Auto-Refill" and the
+section "Auto-Refill colour match", as Settings > Filament Auto-Refill
+calls it; Russian "Автозамена" and "Автозамена: подбор цвета". Other
+backends keep "Endless Spool".
+
+Upstream: not applicable (AD5X OS specific)
+
+Kiln per-printer split: 0052-ad5x-endless-spool-rows-named-auto-refill.patch's strings, in the shared string catalog (the code is in ad5x/0052-ad5x-endless-spool-rows-named-auto-refill.patch).
+
+---
+
+diff --git a/translations/en.yml b/translations/en.yml
+index 11e2d036..65848660 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -6828,6 +6828,8 @@ translations:
+   'Asks for the time zone and the nozzle size, then runs the self-check and the tuning steps again (PID, bed mesh, vibration, IFS, Z offset). Every step can be skipped. Results are saved at the end and Klipper restarts.': 'Asks for the time zone and the nozzle size, then runs the self-check and the tuning steps again (PID, bed mesh, vibration, IFS, Z offset). Every step can be skipped. Results are saved at the end and Klipper restarts.'
+   'Auto colour': 'Auto colour'
+   'Auto-refill': 'Auto-refill'
++  'Auto-Refill': 'Auto-Refill'
++  'Auto-Refill colour match': 'Auto-Refill colour match'
+   'Auto-refill is off, so no backup spool takes over.': 'Auto-refill is off, so no backup spool takes over.'
+   'Auto-refill is on and {} is a backup, but it did not take over.': 'Auto-refill is on and {} is a backup, but it did not take over.'
+   'Auto-refill is on, but no slot holds a backup for this spool.': 'Auto-refill is on, but no slot holds a backup for this spool.'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 4dcd5988..c2b8b81a 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -7184,6 +7184,8 @@ translations:
+   'Asks for the time zone and the nozzle size, then runs the self-check and the tuning steps again (PID, bed mesh, vibration, IFS, Z offset). Every step can be skipped. Results are saved at the end and Klipper restarts.': 'Запрашивает часовой пояс и размер сопла, затем снова выполняет самопроверку и шаги настройки (PID, сетка стола, вибрации, IFS, смещение по Z). Любой шаг можно пропустить. В конце результаты сохраняются, и Klipper перезапускается.'
+   'Auto colour': 'Авто по цвету'
+   'Auto-refill': 'Автозамена'
++  'Auto-Refill': 'Автозамена'
++  'Auto-Refill colour match': 'Автозамена: подбор цвета'
+   'Auto-refill is off, so no backup spool takes over.': 'Автозамена выключена, поэтому резервная катушка не подключится.'
+   'Auto-refill is on and {} is a backup, but it did not take over.': 'Автозамена включена и {} — резерв, но замена не произошла.'
+   'Auto-refill is on, but no slot holds a backup for this spool.': 'Автозамена включена, но ни в одном слоте нет резерва для этой катушки.'

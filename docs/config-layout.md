@@ -110,7 +110,7 @@ bed `smooth_time` (factory), the bed `TEMPERATURE_WAIT MINIMUM` heating
 
 `S05ad5x-data` runs `ad5x-config-templates` at every boot. The image's
 templates are `/usr/share/ad5x/defaults/macros/*.cfg` (repo
-`klipper/macros/`); `.ad5x-templates.json` records the sha256 of the
+`klipper/ad5x/macros/`); `.ad5x-templates.json` records the sha256 of the
 template each file was copied from. For each template:
 
 | Situation | What happens |
@@ -180,7 +180,7 @@ nothing). `LEVEL=0` in a file, or `KILN_Z_MODE MODE=stock` (before it:
 `mesh_every_print: 0` in `local.cfg`, still used while no mode is saved),
 goes back to the stock check; `KILN_Z_MODE MODE=auto` probes the centre
 and adds the drift to the Z offset (issue #111,
-`docs/bed-weighing-board.md`); zMod files' `FORCE_LEVELING=1` makes a full
+`docs/ad5x/bed-weighing-board.md`); zMod files' `FORCE_LEVELING=1` makes a full
 mesh, `FORCE_KAMP=1` the print area.
 
 The Z offset: after the mesh `_APPLY_Z_OFFSET` sets the saved `zoffset`

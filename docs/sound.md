@@ -53,7 +53,7 @@ Playback stops after 10 minutes.
 
 The shipped sounds (`start`, `complete`, `error`, `paused`, `refill`,
 `startup`, `beep`) are short chimes of our own, written by
-`tools/make_sounds.py` into `klipper/sounds/` (installed in
+`tools/make_sounds.py` into `klipper/ad5x/sounds/` (installed in
 `/usr/share/ad5x/sounds`).
 
 ## How it fits together
@@ -63,7 +63,7 @@ The shipped sounds (`start`, `complete`, `error`, `paused`, `refill`,
 | `kernel-ingenic66/ad5x.dts` | `&pwm` with `pinctrl-0 = <&pwm13_pc>`: PC12 muxed to PWM 13 (the driver doesn't mux pins itself) |
 | `S35ad5x-sound` | Exports `pwmchip0/pwm13`, lets user `klipper` drive it, writes `/run/ad5x-sound.conf` (`PWM=pwmchip0/pwm13`); no file means no speaker (e.g. on the stock kernel) |
 | `/usr/bin/ad5x-sound` | The player: `tone FREQ MS`, `play FILE.mid`, `notes FILE.mid` (prints the notes), `stop`; one at a time |
-| `klipper/extras/ad5x_sound.py` (`[ad5x_sound]`) | `M300`, `PLAY_MIDI`, `PLAY_SOUND`, `SOUND_STOP`, `SOUND_SETUP`, event sounds (watches `print_stats` and `ifs.refill`) |
+| `klipper/ad5x/extras/ad5x_sound.py` (`[ad5x_sound]`) | `M300`, `PLAY_MIDI`, `PLAY_SOUND`, `SOUND_STOP`, `SOUND_SETUP`, event sounds (watches `print_stats` and `ifs.refill`) |
 | HelixScreen patch `0007` | Its sysfs PWM sound backend on our build (`HELIX_PWM_SOUND=0:13` from `S70helixscreen`), and the Printer Sounds card |
 
 Never write the channel's `polarity`: this kernel driver applies it to

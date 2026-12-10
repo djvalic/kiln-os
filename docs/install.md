@@ -42,7 +42,7 @@ For a printer that already runs the main OS from slot A, see
 > "Switch off and on", do that: the toolhead board takes new firmware only
 > right after power-on. Going back to stock puts Flashforge's board firmware
 > back by itself at stock's first start (switch off and on). Details:
-> `docs/mcu-flashing.md`, "Automatic updates".
+> `docs/ad5x/mcu-flashing.md`, "Automatic updates".
 
 ## What you need
 
@@ -287,6 +287,7 @@ them. Each printer uses its own copy:
 | Made by | the installer (from the running stock system), or at boot by `ad5x-vendor ensure` (`S06ad5x-modules`, main and recovery OS) |
 | Used by | `S06ad5x-modules` (loads the drivers in stock's order), `/usr/bin/cmd_gpio`, `cmd_fb`, `cmd_jpeg_display` (our wrappers: they run stock's binaries from there with their own libraries and our C library), `S07ad5x-board` |
 | Checked | at every start (`SHA256SUMS`); a missing or damaged copy is filled again |
+| Listed | `buildroot/board/ad5x/stock-files.txt`, with the other stock files Kiln OS uses ([stock-files.md](stock-files.md)) |
 
 At boot, a missing or damaged copy is filled from what is on the printer, in
 this order:
@@ -345,7 +346,7 @@ Private builds can still put the stock kernel in an update (`make_swu.sh -k`).
   `ad5x-restore` can write them back. `usershare` is copied while stock has it
   mounted. The data partition (p7, 5.8 GB, mounted) is not copied. Copy the
   folder to a computer.
-- Recommended in addition: the full eMMC image of `docs/emmc-backup.md`, or
+- Recommended in addition: the full eMMC image of `docs/ad5x/emmc-backup.md`, or
   `ad5x-backup --all` from the recovery OS once it is installed.
 
 ## Going back to stock
@@ -507,7 +508,7 @@ A Flashforge firmware update (`AD5X-*.tgz`) does nothing while Kiln OS
 runs: only stock's own start-up reads the stick. While stock runs from
 slot A with Kiln OS in slot B (before an install finished), stock's updater
 would write slot B and overwrite Kiln OS. A whole-eMMC backup
-(`docs/emmc-backup.md`) restores everything, including the boot loader
+(`docs/ad5x/emmc-backup.md`) restores everything, including the boot loader
 area.
 
 ## Updating a printer that already runs Kiln OS
@@ -584,7 +585,8 @@ tools/test_install.sh                          # vendor files + installer under 
 
 `make_install_stick.sh` refuses images that contain vendor files unless
 `--private` (your own stick, never to be shared). Sources: installer
-`tools/install/ad5x-install.sh`, stick entry `tools/install/flashforge_init.sh`,
+`tools/install/ad5x-install.sh` (with `tools/install/install-lib.sh`, the helpers it
+shares with the Creator 5's installer), stick entry `tools/install/flashforge_init.sh`,
 screens `tools/make_install_screens.py`, vendor helper
 `buildroot/package/ad5x-system/bin/ad5x-vendor`.
 

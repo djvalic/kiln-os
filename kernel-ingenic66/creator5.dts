@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Flashforge Creator 5 main board, Ingenic X2600 - for the Ingenic X2600
+ * SDK Linux 6.6 kernel (module_drivers/ vendor drivers). Bring-up tree.
+ *
+ * The Creator 5's main board uses the same X2600 pins as the AD5X for its
+ * serial ports, backlight (PC14), power key (PB11), Wi-Fi power (PB7), eMMC
+ * and USB, and stock loads the same lcd_kx070 panel driver: that is in
+ * flashforge-x2600.dtsi (with the boot contract with the stock SPL), and this
+ * file has the Creator 5's differences only. Source of truth for them: the
+ * device tree built into the Creator 5's stock 5.10 kernel (/sys/firmware/fdt)
+ * and the stock module parameters (app_startup.sh, /usr/prog/module/lcd.sh),
+ * see docs/creator5/hardware.md. Every deviation from that stock tree is
+ * marked "DEVIATION".
+ *
+ * BRING-UP SAFETY: the serial ports of the four MCUs (UART2 main board, UART4
+ * heater board, UART5 toolhead, UART7 level board) and the RS-485 port (UART3)
+ * are disabled. Nothing running on this kernel can reach a motor or a heater.
+ * creator5-mcu.dts (build.sh BOARD=creator5 MCU=1) turns the MCU ports on,
+ * for a build meant to talk to the boards.
+ *
+ * This unit has 256 MiB (stock: mem=236M@0x0 rmem=16M@0xec00000
+ * rtos_size=4M@0xfc00000).
+ */
+/dts-v1/;
+
+#include "flashforge-x2600.dtsi"
+
+/ {
+	compatible = "flashforge,creator5", "ingenic,x2600";
+	model = "Flashforge Creator 5";
+
+	/*
+	 * Not described (left to userspace, as stock): PC11 (reg_gpio0, the
+	 * heartbeat on the AD5X), PE17 (speaker amplifier enable), the SoC GPIOs
+	 * that reset the MCUs or hold them in their boot loaders.
+	 */
+};
+
+/* Stock: the backlight on (kernel GPIO table: backlight_gpio0 out hi). */
+&backlight {
+	default-on;
+};
+
+/* ---- UARTs ---- */
+
+/*
+ * DEVIATION (bring-up safety): stock enables these; here they are off so
+ * that nothing can talk to the MCUs (creator5-mcu.dts turns uart2/4/5/7 on).
+ * Stock's pin groups, for when they are turned on: uart2 PD12/PD13 f0 (main
+ * MCU), uart3 PB22/PB23 f1 (RS-485, driver enable PC3), uart4 PB24/PB25 f1
+ * (heater board), uart5 PB26/PB27 f1 (toolhead), uart7 PC4/PC5 f1 (level
+ * board).
+ */
+&uart2 { status = "disabled"; };
+&uart3 { status = "disabled"; };
+&uart4 { status = "disabled"; };
+&uart5 { status = "disabled"; };
+&uart7 { status = "disabled"; };
+
+/* ---- I2C: touch ---- */
+
+/*
+ * DEVIATION: stock drives the touch controller from the out-of-tree
+ * gt9xx_touch.ko (gtp_i2c_bus_num=0, address 0x14, 800x480, irq PC07, reset
+ * PC08, two touch points; its 800x480 is the mounted screen's, the controller
+ * reports the panel's 480x800). Here: the mainline Goodix driver.
+ */
+&i2c0 {
+	touchscreen@14 {
+		compatible = "goodix,gt911";
+		reg = <0x14>;
+		interrupt-parent = <&gpc>;
+		interrupts = <7 IRQ_TYPE_EDGE_FALLING INGENIC_GPIO_NOBIAS>;
+		irq-gpios = <&gpc 7 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		reset-gpios = <&gpc 8 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		/* The panel's own orientation, portrait like the panel (480x800):
+		 * measured, taps reach x 0-479, y 0-799. Stock's "800x480" is the
+		 * screen as it is mounted. The UI turns touch with the display. */
+		touchscreen-size-x = <480>;
+		touchscreen-size-y = <800>;
+	};
+};
+
+/* ---- Not fitted or not used ---- */
+
+/* No Ethernet on this board: the stock tree enables no MAC. */
+&mac0 {
+	status = "disabled";
+};
+
+/* Display: the AD5X's KX070 panel driver with the Creator 5's 480x800
+ * variant (stock: lcd_kx070_u1.ko). */
+#include "creator5-display.dtsi"
+
+/* ---- Sound: the X2600's internal codec to the speaker ---- */
+
+/*
+ * DEVIATION: stock drives the codec with out-of-tree modules
+ * (x2600_510_icodec_sound_card, soc_icodec, soc_aic) and the speaker
+ * amplifier with a GPIO (kernel GPIO table: spk_gpio, PE17). Here: the SDK's
+ * X2600 machine driver (as its halley7 board, which has the amplifier enable
+ * on the same PE17), the I2S-to-codec link only.
+ */
+/ {
+	sound {
+		compatible = "ingenic,x2660-halley-sound";
+		ingenic,model = "creator5";
+		ingenic,dai-link = "i2s-icodec";
+		ingenic,stream = "i2s-icodec";
+		ingenic,cpu-dai = <&i2s>;
+		ingenic,platform = <&aic>;
+		ingenic,codec = <&icodec>;
+		ingenic,codec-dai = "icodec";
+		ingenic,audio-routing = "Speaker", "HPOUTL";
+		ingenic,spken-gpio = <&gpe 17 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		status = "okay";
+	};
+};
+
+&aic {
+	status = "okay";
+};
+
+&i2s {
+	status = "okay";
+};
+
+&icodec {
+	status = "okay";
+};
+
+/* ---- SoC blocks stock uses through out-of-tree modules ---- */
+
+/* Hardware random number generator (stock: soc_dtrng.ko) */
+&dtrng {
+	status = "okay";
+};
+
+/*
+ * SAR ADC (stock: "soc_adc.ko adc_vref=1800", no channel list). The driver
+ * needs one (seq1), so all 16 as the SDK's halley7, but WITHOUT its pin mux:
+ * aux_all_pe is PE5-PE20, which takes the console UART (PE9-PE12) and the
+ * speaker amplifier enable (PE17). Which inputs the board wires is unknown.
+ */
+&sadc {
+	status = "okay";
+	seq1 = <0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15>;
+	seq1-cont-interval = <10>;
+	ingenic,has_dma_support = <0>;
+};
+
+/* eFuse: the chip's ID and fuses, read only (no write option is built) */
+&efuse {
+	status = "okay";
+};

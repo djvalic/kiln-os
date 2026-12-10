@@ -1,0 +1,48 @@
+From 3194f3f46f1c8b9fe7dce56cac14c4dbedd9af11 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Wed, 9 Dec 2026 16:24:18 -0700
+Subject: [PATCH 13/15] armcm_boot: give the GD32H7's ECC RAM valid ECC at
+ reset
+
+The GD32H7's RAM has ECC. A word not written since power-on reads as an
+ECC error: a bus fault, which a D-cache line fill raises after the read
+it serves. Klipper's start-up writes .data and .bss only, so lines that
+straddle their ends (the gap between them, the tail of .bss before the
+first allocation) and the stack below its deepest use hold such words.
+A read that refills one of those lines faults; when depends on what the
+cache evicted, so it comes and goes with the build.
+
+ResetHandler now zeroes all of the RAM, 64 bits per store from
+registers only, before stage two sets up .data and .bss.
+---
+ src/generic/armcm_boot.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/src/generic/armcm_boot.c b/src/generic/armcm_boot.c
+index 0402124aa..935111b29 100644
+--- a/src/generic/armcm_boot.c
++++ b/src/generic/armcm_boot.c
+@@ -122,6 +122,23 @@ ResetHandler(void)
+     __ISB();
+ #endif
+ 
++#if CONFIG_MACH_GD32H7
++    // The GD32H7's RAM has ECC: a word not written since power-on reads
++    // as an ECC error, a bus fault (one that a D-cache line fill raises
++    // after the read it serves). Give all of the RAM valid ECC before
++    // anything reads it: zeros, one 64-bit ECC word per store, from
++    // registers only (no stack yet), including the gaps between .data
++    // and .bss and the stack.
++    uint32_t ram = CONFIG_RAM_START, ram_end = (uint32_t)&_stack_end;
++    asm volatile("  movs r2, #0\n"
++                 "  movs r3, #0\n"
++                 "1: strd r2, r3, [%0], #8\n"
++                 "  cmp %0, %1\n"
++                 "  blo 1b\n"
++                 "  dsb\n"
++                 : "+r"(ram) : "r"(ram_end) : "r2", "r3", "memory");
++#endif
++
+     // Explicitly load the stack pointer, jump to stage two
+     asm volatile("mov sp, %0\n bx %1"
+                  : : "r"(&_stack_end), "r"(reset_handler_stage_two));

@@ -1,0 +1,54 @@
+# The tests in tools/, by printer (docs/printers.md): tools/test_printer.sh
+# PRINTER runs every line whose printers are "all" or name PRINTER.
+# One line per test: FILE PRINTERS... [-- ARGS]. FILE is in tools/. Most
+# of the AD5X's tests are not in this tree yet (CONTRIBUTING.md); each
+# comes into this list with its file (a listed file that is missing is
+# reported and skipped). Tests that need a built
+# image, hardware or the network are not listed here (CONTRIBUTING.md).
+# tools/check_printers.py checks that every tools/test_* file is listed.
+
+# The layout and the printer description
+check_printers.py           all
+check_patch_order.py        all
+test_klipper_mk.py          all
+# The stock-files manifests' tool (docs/stock-files.md)
+test_extract_stock_files.py all
+# The AD5X's image and the recovery OS against the commit before the board refactor
+test_ad5x_identity.py       ad5x
+# Start-up scripts per printer
+test_printer_gate.py        all
+test_printer_sh.py          all
+test_data_setup.py          all
+test_unit_cfg.py            all
+# Moonraker's kiln_os: features from the printer description, against the commit before it
+test_kiln_os_features.py    all
+# The Creator 5's own
+test_kiln_model.sh          creator5
+test_mainboard_reset.sh     creator5
+test_kiln_boards_wake.py    creator5
+test_c5_emmc_inspect.py     creator5
+test_creator5_boot_stage.py creator5
+test_creator5_eddy.py       creator5
+test_creator5_mainboard_guard.py creator5
+test_creator5_restart_check.py creator5
+test_klippy_soak_report.py   all
+test_c5_mainboard_bench.py   creator5
+test_creator5_mclib.py      creator5
+test_creator5_motor.py      creator5
+test_creator5_stock_probe.py creator5
+test_creator5_toolchange.py creator5
+test_creator5_tool_align.py creator5
+test_creator5_simplefoc.sh  creator5
+
+# Shared tools with both printers' behavior checked
+test_flash_iap.py           all
+# ad5x-flash-n32 against its frozen copy (shared mainboard_isp.py)
+test_flash_n32.py           all
+test_install_lib.py         all
+test_kernel66_dts.sh        all
+# The Creator 5's installer, main board firmware and step glue
+test_c5_install.py          creator5
+test_check_c5_mainboard_image.py creator5
+test_flash_gd32.py          creator5
+test_creator5_stepglue.sh   creator5
+test_creator5_stagec.sh     creator5
