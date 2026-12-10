@@ -122,28 +122,11 @@ STEPGLUE_RAM static void all_off(void)
         stepglue_hw_pwm_off(ch);
 }
 
-// Which overrun check fired first and what it saw, readable after the
-// shutdown (the status is gone by then): why 1 silent while running
-// (ticks since the last sample), 2 never started (checks), 3 sample
-// spacing (ticks), 4 step too long (ticks); took_max: the longest step
-// since start-up. On the Creator 5 in the GD32H7's DTCM, which no reset
-// clears (docs/creator5/stepglue.md section 11, "Diagnostics").
-struct stepglue_overrun_rec {
-    uint32_t why, value, took_max;
-};
-#if defined(__arm__) && defined(STEPGLUE_VPIN_BASE)
-#define stepglue_overrun_rec (*(volatile struct stepglue_overrun_rec *)0x20000100)
-#else
-static volatile struct stepglue_overrun_rec stepglue_overrun_rec;
-#endif
 static void raise_fault(uint8_t code);
 
-STEPGLUE_RAM static void overrun(uint32_t why, uint32_t value)
+// The control interrupt didn't run, or not in time: outputs off
+STEPGLUE_RAM static void overrun(void)
 {
-    if (!stepglue_overrun_rec.why) {
-        stepglue_overrun_rec.why = why;
-        stepglue_overrun_rec.value = value;
-    }
     raise_fault(STEPGLUE_FAULT_OVERRUN);
 }
 
@@ -179,7 +162,7 @@ STEPGLUE_RAM uint8_t stepglue_check(uint32_t now)
     if (control_running) {
         int32_t since = (int32_t)(now - last_sample_clock);
         if (since > (int32_t)(2 * period_ticks))
-            overrun(1, (uint32_t)since);
+            overrun();
         silent = 0;
         return fault;
     }
@@ -192,7 +175,7 @@ STEPGLUE_RAM uint8_t stepglue_check(uint32_t now)
     if (!waiting)
         silent = 0;
     else if (++silent >= 3)
-        overrun(2, silent);
+        overrun();
     return fault;
 }
 
@@ -705,7 +688,7 @@ STEPGLUE_RAM void stepglue_control(uint32_t sample_clock)
     if (control_running) {
         int32_t d = (int32_t)(sample_clock - last_sample_clock);
         if (d > (int32_t)(period_ticks + period_ticks / 2) || d < (int32_t)(period_ticks / 2)) {
-            overrun(3, (uint32_t)d);
+            overrun();
             return;
         }
     }
@@ -722,11 +705,9 @@ STEPGLUE_RAM void stepglue_control(uint32_t sample_clock)
     uint32_t took = stepglue_hw_clock() - start;
     if (took > loop_ticks_max)
         loop_ticks_max = took;
-    if (took > stepglue_overrun_rec.took_max)
-        stepglue_overrun_rec.took_max = took;
     // The next period's samples are due: taking longer is an overrun
     if (took > period_ticks)
-        overrun(4, took);
+        overrun();
 }
 
 /****************************************************************

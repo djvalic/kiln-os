@@ -491,59 +491,9 @@ go to Klipper's `.ramfunc` section, and the link script (patch 0012) puts Simple
 C++ objects and libm there too, about 16 KiB copied at boot. A control step is then about 3.5 µs
 for one motor.
 
-**Diagnostics.** Records in the GD32H7's DTCM (0x20000000, outside Klipper's RAM and not
-cleared by a reset), read with `debug_read` after a "Motor control overrun" or a watchdog
-reset:
-
-| Address | Words | Content |
-|---|---|---|
-| 0x20000100 | why, value, longest step | The overrun check that fired first: 1 control silent (ticks since the last sample, from the supervisor), 2 never started, 3 sample spacing (ticks), 4 step too long (ticks); and the longest control step since start-up (ticks of 600 MHz) |
-| 0x20000180 | steps, longest gap, when, last | Control steps since start-up, the longest time between two (ticks) and when it ended |
-| 0x20000200 | the stall capture (below) | Written when Klipper's timer system or main loop stops |
-| 0x20000600 | the fault record (below) | Written by the fault handlers (patch 0014) |
-| 0x20008000, 0x20018000 | 64 KiB, 4 KiB | The stall capture's copies of Klipper's RAM (from 0x24000000) and stack |
-
-The longest-gap record cannot show a last gap that never ends, so it does not prove that the
-control interrupt keeps running in the board's hang (mainboard-firmware.md, stage B status), as
-first read.
-
-**Stall capture.** A 1 kHz TIMER6 interrupt at priority 0, above everything Klipper and the
-motor control run, watches two counters: one advanced by a Klipper timer of the capture's own,
-every 1.7 ms (re-added after a shutdown, which empties the timer list), and one a Klipper task
-advances (at least every 100 ms when the main loop runs). After 20 ms of a still timer counter
-(`why` 1: Klipper's timers stopped) or 200 ms of a still main loop (`why` 2), before the free
-watchdog's 410-512 ms, it records once: the SysTick, ICSR, SHCSR, CFSR, BASEPRI and PRIMASK
-registers, the flash controller's CTL, STAT and the word at 0x64 (raw), the heartbeat, the
-control steps, the interrupted context's exception frame, then copies Klipper's RAM and stack,
-then samples the interrupted PC, LR and xPSR on 48 ticks, then writes `magic` (0x57A11ED0). It
-also notes SysTick's count 1 µs after each step of the capture. The host clears `magic` before a
-run. `tools/c5_stall.py ELF` (on the printer, Klipper stopped; `KLIPPY_DIR` for another klippy)
-reads and decodes it and the fault record: where the main loop was, SchedStatus and the timer
-list walked in the copy, frames and code addresses on the copied stack. A record without `magic`
-but with `why` set stopped partway, and the reader says so.
-
-Since patch 0014 the capture and its entry run from RAM (no calls into flash, the copies plain
-word loads and stores) and stage B's vector table is copied to the start of RAM, so a stall of
-flash reads no longer stops it. No record at all after a watchdog reset then means interrupts
-were off for the whole time or the core stopped on an access that never completed (a Cortex-M7
-takes no interrupt while a device access is outstanding).
-
-The first version watched SysTick's count instead, taking an unchanged count for a stopped
-timer system. The motor supervisor's timer repeats every 1 ms exactly, in step with the
-capture's 1 kHz tick, so when it was the next timer (an idle board right after a configuration)
-SysTick read the same count at every tick: a false capture, whose 64 KiB copy (127 µs at
-priority 0) then starved the control interrupt into a "Motor control overrun" shutdown. The
-step probe showed SysTick counting normally all along. That false capture is behind the
-overruns seen right after configuring, on the printer and in emulation.
-
-**Fault record.** The fault handlers (NMI, HardFault, MemManage, BusFault, UsageFault) run from
-RAM, turn the motor stage off, and record at 0x20000600 before waiting for the watchdog: the
-exception number, EXC_RETURN, CFSR, HFSR, MMFAR, BFAR, AFSR, SHCSR, PRIMASK, BASEPRI, the flash
-controller's words, the stack pointer and the stacked frame (only when the stack pointer is in
-Klipper's RAM), then `magic` (0xFA171ED0). `c5_stall.py` decodes it (the fault status bits by
-name, the faulting PC and LR by symbol) and `--clear` clears both records. Checked in emulation
-with a write to an unmapped address: a precise bus fault escalated to HardFault, recorded over
-the watchdog's reset.
+**Diagnostics.** None are kept in the firmware. The records, the stall capture and the fault
+record used to find the stage B hangs were removed once those were fixed
+([mainboard-firmware.md](mainboard-firmware.md), stage B status, 2026-12-09 and 12-10).
 
 **The host module** `creator5_motor.py`, one `[creator5_motor stepper_x]` section per motor:
 the channel from the stepper's `motor<N>_*` pins (step, dir and enable of one channel, enable

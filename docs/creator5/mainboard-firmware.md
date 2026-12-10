@@ -882,11 +882,8 @@ off). The control interrupt keeps running to the end (checked: steps never more 
 apart). Seen without current (outputs held off) and without SimpleFOC's step, not with every
 motor in mode off or with host traffic alone. The evidence so far points at Klipper's timer list
 getting corrupted; the culprit is not found. A rarer second form: a "Motor control overrun"
-(silent control) shutdown while the steps were in fact regular. Next: an SWD debugger on J9 to
-stop the core in the hang ([hardware.md](hardware.md), section 12): the probe for it, a XIAO
-ESP32-C6 that halts the board when Klipper's timers stop, is ready to wire
-([swd-probe.md](swd-probe.md)). Until then stage B is for the
-bench, with someone watching.
+(silent control) shutdown while the steps were in fact regular. Next was an SWD debugger on J9 ([hardware.md](hardware.md), section 12); the hangs were found
+without one (below), and the probe built for it was removed.
 
 **2026-12-09: a latent timer bug fixed.** Looking for the hang, the glue's own Klipper timers
 were checked for the bug class the timer list showed (a timer added while it is still on the
@@ -899,8 +896,8 @@ such an add (`klipper/creator5/motor/sim/test_klipper_glue.c`, run by
 `mainboard-stageb.bin` 47,924 bytes, sha256 `c77c0f63222f…`; not yet on the board.
 
 **2026-12-09, evening: the hang without motors, and two board facts.** Without a debugger, the
-firmware got a stall capture (a priority-0 TIMER6 interrupt, [stepglue.md](stepglue.md),
-"Diagnostics"). What it and the tests around it showed:
+firmware got a stall capture (a priority-0 TIMER6 interrupt, since removed). What it and the
+tests around it showed:
 
 - The hang does not need motor control. It happened on a freshly reset board with no
   configuration, while a host opened a session, and twice the capture fired at the same cycle,
@@ -918,7 +915,7 @@ firmware got a stall capture (a priority-0 TIMER6 interrupt, [stepglue.md](stepg
 - Build: `v0.13.0-812-gad3224796` (the stall capture and patch 0013), not on the board (the
   board ran the same code with a temporary SysTick test command, since dropped).
 
-**2026-12-10: the hang while moving, and the external memory window.** With patch 0015 the
+**2026-12-10: the hang while moving, and the external memory window.** With the cache fix (patch 0014) the
 board still stopped now and then in the X and Y move tests (15 move pairs per run, the motors
 held, then switched off): within 1 to 6 runs every time, a watchdog reset with no fault record
 and no capture. Breadcrumbs without barriers (a barrier hid the configuration hang) put one stop
@@ -935,18 +932,22 @@ operation, a GPIO write, a flash read), each time with no fault, and timing move
   0x1000873F (0x60000000-0xDFFFFFFF no access, execute never, Strongly-ordered, where the
   architecture permits no speculative data access, DDI 0403E.b §A3.5). OpenCreator's port says
   it mirrors stock here. Sources and the reading: [../borrowed.md](../borrowed.md).
-- **Fixed** (patch `0016-stm32-Creator-5-main-board-no-access-to-the-external.patch`): the main
+- **Fixed** (patch `0015-stm32-Creator-5-main-board-no-access-to-the-external.patch`): the main
   board sets the same region at start-up, before the caches are on, on stage A and stage B, with
   MemManage faults on. Kiln's build now reads the same MPU state as stock (region 0, MPU_CTRL,
   SHCSR, CCR). Build `v0.13.0-815-g10d58b43c`, on the board: 12 of 12 move runs clean (180 move
   pairs, X and Y), 0 of 20 configurations hung. A first build that also blocked ITCM, the AXI
   SRAM above Klipper's 128 KiB and the SRAMs at 0x30000000 ran 12 of 12 clean too; stock blocks
   only the external window, and so does the patch.
+- **Longer run:** 20 of 20 move runs of 50 pairs (1,000 move pairs, X and Y) clean.
+- **Diagnostics removed:** the stall capture, the fault record, the DTCM records, the RAM vector
+  table and the SWD probe were for finding these hangs and are gone; the patches are now 0012
+  (motor control), 0013 (ECC RAM), 0014 (the DMA buffer) and 0015 (the external window).
 - **Not yet known:** which access went into the window (a speculative fetch or read leaves no
   record), and whether the hang without a configuration (the old capture, 5.2 s after start-up)
   was the same thing. Longer runs and prints will tell.
 
-**2026-12-09, night: the configuration hang found and fixed.** With patch 0014 the stall
+**2026-12-09, night: the configuration hang found and fixed.** With a diagnostic patch (since removed) the stall
 capture and the fault handlers run from RAM and stage B's vector table is in RAM, and a fault
 leaves a record (0x20000600). Tests on the printer: klippy started (motors configured, never
 enabled), stopped, the board reset by command before each start so every start configures it.
@@ -957,7 +958,7 @@ enabled), stopped, the board reset by command before each start so every start c
   supervisor's timer repeats every 1 ms exactly, in step with the capture's 1 kHz tick, so
   SysTick read the same count at every tick. The capture's 64 KiB copy (127 µs at priority 0)
   then starved the control interrupt into the overrun shutdown. The capture now watches a Klipper
-  timer of its own (every 1.7 ms) instead ([stepglue.md](stepglue.md), "Diagnostics"); after
+  timer of its own (every 1.7 ms) instead; after
   that, no false capture and no overrun in more than 60 starts.
 - **The hang: a cache operation.** Without the false capture, the board hung while klippy
   configured it in 18 of 20 configurations: the free watchdog reset it, with no capture and no
@@ -969,7 +970,7 @@ enabled), stopped, the board reset by command before each start so every start c
   the core now and then before, which is why the buffer was made uncached. Breadcrumbs after
   every command (a barrier and a DTCM store each) hid it completely (0 of 20): a timing-dependent
   hang, not explained further (no erratum for it found).
-- **Fixed** (patch `0015-stm32-Creator-5-stage-B-the-DMA-buffer-uncached-from.patch`): the
+- **Fixed** (patch `0014-stm32-Creator-5-stage-B-the-DMA-buffer-uncached-from.patch`): the
   buffer's MPU region is set at start-up, before Klipper turns the caches on, and no cache
   maintenance is left in the motor control. 0 of 20 configurations hung; the sense zeros
   calibrate (`MOTOR_STATUS`: configured, ready). Build `v0.13.0-814-g7b2da9a38`, on the board.
