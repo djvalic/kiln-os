@@ -110,6 +110,12 @@ an ordinary shutdown. While the main board runs stock firmware the config theref
 - Stock's raw ADC readings dressed as thermistors (`extruder_servo_value`,
   `adc_current_value`, `motor_value`) are left out on every board: they are not
   temperatures and would shut Klipper down out of range.
+- **No MCU die temperatures yet.** The stock toolhead firmware's `ADC_TEMPERATURE` reads full
+  scale and the stock heater board firmware rejects the pin (bench, 2026-12-10), so neither
+  can report one. The main board's GD32H7 sensor works with host patch 0012
+  (`temperature_mcu`, factory calibration words; it read 39 C idle with the board fan on on
+  Kiln's main board firmware). Its range check is the out-of-range case that hangs the stock
+  main board, so it goes in with Kiln's own main board firmware, not here.
 
 These limits go away only with main board firmware that shuts down on a bad reading, runs a
 watchdog and switches the motor drive off on shutdown and on a fault (Kiln's own GD32 build,
