@@ -184,7 +184,7 @@ import time
 # The plugin API this system offers (docs/plugin-api.md): major.minor.
 # Minor: additions only. Major: something plugins may use changed or went.
 # post-build.sh copies it to /usr/lib/os-release as AD5X_PLUGIN_API.
-PLUGIN_API_VERSION = "1.19"
+PLUGIN_API_VERSION = "1.20"
 
 CONFIG_DIR = "/home/klipper/printer_data/config"
 SHIPPED_DIR = "/usr/share/ad5x/plugins"
@@ -247,7 +247,7 @@ IFS_NOT_KLIPPER = ("drives the IFS, which needs the IFS on Klipper "
                    "firmware, and the IFS didn't answer as Klipper at this "
                    "boot: Kiln's IFS module runs it instead. To use the "
                    "plugin: /data/ad5x/ifs-klipper.enable, then reboot "
-                   "(docs/mcu-flashing.md)")
+                   "(docs/ad5x/mcu-flashing.md)")
 GENERIC_IFS_CFG = "/usr/share/ad5x/config/generic-flashforge-ifs.cfg"
 # The image's ad5x.cfg: whether it includes plugins-active.cfg (older
 # ones include plugins.cfg itself)
@@ -3434,7 +3434,13 @@ class AD5XPlugins:
             'host_reason': self.host_reason}
 
 def load_config(config):
-    return AD5XPlugins(config)
+    obj = AD5XPlugins(config)
+    # Kiln's name too (docs/devices.md, "Kiln names"): [ad5x_plugins] is also
+    # printer.kiln_plugins on the AD5X, for good; another printer's config has
+    # [kiln_plugins] (kiln_plugins.py) and only that name
+    if config.get_name() == "ad5x_plugins":
+        config.get_printer().add_object("kiln_plugins", obj)
+    return obj
 
 def main(argv):
     """S62moonraker, before Moonraker starts: write the Moonraker include

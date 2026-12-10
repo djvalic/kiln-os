@@ -1,0 +1,211 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 15:10:00 -0500
+Subject: [PATCH] kiln: the IFS error texts say slot
+
+HelixScreen 1.2's wording for the Flashforge IFS errors
+(flashforge_error_wording.cpp) says lane: "No filament in IFS lane 3",
+"Filament stalled in IFS lane 2", "Check the lane's tube...". The AD5X
+calls these positions slots, on its screen and in Kiln's docs, so the
+texts now say slot: "No filament in IFS slot {1}", "Filament stalled in
+IFS slot {1}", "Insert filament into slot {1}...", "...that slot's
+tube...", and the toolhead runout texts likewise. English is the
+identity locale (1.2 loads no en pack), so the source strings change;
+the msgids in every catalog change with them, translations kept
+(Turkish "yuva"). Test: the IFS error texts carry no "lane".
+
+Kiln OS ships English and Russian only. On 2026-12-09 this patch's
+lines in the other catalogs (de, en-GB, es, fr, it, ja, ko, pl, pt, tr,
+zh) were dropped: those languages keep upstream's texts. The image
+installs only the en and ru packs, which are unchanged.
+
+Upstream: not applicable (AD5X OS specific)
+
+Kiln per-printer split: 0102-kiln-ifs-errors-say-slot.patch's strings, in the shared string catalog (the code is in ad5x/0102-kiln-ifs-errors-say-slot.patch).
+
+---
+ translations/en.yml | 26 +++++++++++++-------------
+ translations/ru.yml | 20 ++++++++++----------
+ 2 files changed, 23 insertions(+), 23 deletions(-)
+
+diff --git a/translations/en.yml b/translations/en.yml
+index cb265c9b7a..eee6f4e9a1 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -991,7 +991,7 @@ translations:
+   ? Check that the model fits the bed and that the slicer's bed size matches this printer, and check macros that park or purge.
+   : Check that the model fits the bed and that the slicer's bed size matches this printer, and check macros that park or purge.
+   Check that the printer is powered on and connected to the network: Check that the printer is powered on and connected to the network
+-  Check that the spool turns freely and lane {1}'s tube is not kinked, and clear debris from the pinch roller.: Check that the spool turns freely and lane {1}'s tube is not kinked, and clear debris from the pinch roller.
++  Check that the spool turns freely and slot {1}'s tube is not kinked, and clear debris from the pinch roller.: Check that the spool turns freely and slot {1}'s tube is not kinked, and clear debris from the pinch roller.
+   Check that the toolhead is really empty, then resume.: Check that the toolhead is really empty, then resume.
+   Check the CAN wiring and bitrate and the host's load, then home again.: Check the CAN wiring and bitrate and the host's load, then home again.
+   Check the IFS cable, make sure the native screen is off, and power the printer off and on.: Check the IFS cable, make sure the native screen is off, and power the printer off and on.
+@@ -1018,7 +1018,7 @@ translations:
+   Check the filament path and try again.: Check the filament path and try again.
+   ? Check the heater and thermistor wiring and that the thermistor is seated, keep fans off the heater block and run PID tuning again, then restart the firmware.
+   : Check the heater and thermistor wiring and that the thermistor is seated, keep fans off the heater block and run PID tuning again, then restart the firmware.
+-  Check the lane's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.: Check the lane's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.
++  Check the slot's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.: Check the slot's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.
+   Check the motor cable, the driver's cooling and the motor power, then restart the firmware.: Check the motor cable, the driver's cooling and the motor power, then restart the firmware.
+   Check the nozzle temperature in the slicer's filament profile.: Check the nozzle temperature in the slicer's filament profile.
+   ? Check the path from the slot to the hub for a tangle or drag. If the slot feeds freely, the hub sensor or the feeder motor may have failed
+@@ -2119,7 +2119,7 @@ translations:
+   Filament slot menu: Filament slot menu
+   Filament snapped inside CFS: Filament snapped inside CFS
+   Filament stalled between CFS hub and extruder sensor: Filament stalled between CFS hub and extruder sensor
+-  Filament stalled in IFS lane {1}: Filament stalled in IFS lane {1}
++  Filament stalled in IFS slot {1}: Filament stalled in IFS slot {1}
+   Filament still feeding: Filament still feeding
+   Filament stuck in connector during unload: Filament stuck in connector during unload
+   Filament stuck in the extruder: Filament stuck in the extruder
+@@ -2582,7 +2582,7 @@ translations:
+   Insert a USB stick with the {} firmware file in its top folder.: Insert a USB stick with the {} firmware file in its top folder.
+   Insert filament: Insert filament
+   Insert filament before resuming: Insert filament before resuming
+-  Insert filament into lane {1} until the IFS grabs it, then load again.: Insert filament into lane {1} until the IFS grabs it, then load again.
++  Insert filament into slot {1} until the IFS grabs it, then load again.: Insert filament into slot {1} until the IFS grabs it, then load again.
+   Insert filament into this head's feeder until it grabs, then load the head again.: Insert filament into this head's feeder until it grabs, then load the head again.
+   Insert the filament again and read the tag again.: Insert the filament again and read the tag again.
+   'Inspecting bed...': 'Inspecting bed...'
+@@ -2784,10 +2784,10 @@ translations:
+   Lane Settings: Lane Settings
+   Lane name contains invalid characters: Lane name contains invalid characters
+   Lane tests and motor resets: Lane tests and motor resets
+-  ? "Lane {1}'s motor turns but its motion sensor sees no movement: a tangle on the spool, a kinked PTFE tube, or a slipping drive roller."
+-  : "Lane {1}'s motor turns but its motion sensor sees no movement: a tangle on the spool, a kinked PTFE tube, or a slipping drive roller."
+-  ? "Lane {1}'s sensor lost the filament while feeding: the spool is empty, the filament broke, or it never went in past the sensor."
+-  : "Lane {1}'s sensor lost the filament while feeding: the spool is empty, the filament broke, or it never went in past the sensor."
++  ? 'Slot {1}''s motor turns but its motion sensor sees no movement: a tangle on the spool, a kinked PTFE tube, or a slipping drive roller.'
++  : 'Slot {1}''s motor turns but its motion sensor sees no movement: a tangle on the spool, a kinked PTFE tube, or a slipping drive roller.'
++  ? 'Slot {1}''s sensor lost the filament while feeding: the spool is empty, the filament broke, or it never went in past the sensor.'
++  : 'Slot {1}''s sensor lost the filament while feeding: the spool is empty, the filament broke, or it never went in past the sensor.'
+   Lanes: Lanes
+   Language: Language
+   Language & Time: Language & Time
+@@ -2905,7 +2905,7 @@ translations:
+   Load filament by hand and resume.: Load filament by hand and resume.
+   Load filament first: Load filament first
+   Load filament into head T{1}, then resume.: Load filament into head T{1}, then resume.
+-  Load filament into the empty lane or another one, then resume.: Load filament into the empty lane or another one, then resume.
++  Load filament into the empty slot or another one, then resume.: Load filament into the empty slot or another one, then resume.
+   Load filament into this head, then resume. If filament is there, check for a break between the spool and the head.: Load filament into this head, then resume. If filament is there, check for a break between the spool and the head.
+   Load filament into {}, then resume.: Load filament into {}, then resume.
+   Load filament or clear the jam, then resume. For false alarms, tune detection_length (8 to 17).: Load filament or clear the jam, then resume. For false alarms, tune detection_length (8 to 17).
+@@ -3327,7 +3327,7 @@ translations:
+   No feeder attached: No feeder attached
+   No filament: No filament
+   No filament environment sensors: No filament environment sensors
+-  No filament in IFS lane {1}: No filament in IFS lane {1}
++  No filament in IFS slot {1}: No filament in IFS slot {1}
+   No filament loaded: No filament loaded
+   No filament loaded to unload: No filament loaded to unload
+   No filament sensor detected: No filament sensor detected
+@@ -5189,8 +5189,8 @@ translations:
+   The IFS board reported a driver error on every retry.: The IFS board reported a driver error on every retry.
+   The IFS did not answer: The IFS did not answer
+   The IFS did not finish moving filament: The IFS did not finish moving filament
+-  ? "The IFS did not reach the state it was waiting for in time, so the filament is not moving: usually a jam in that lane's tube or at the toolhead entry."
+-  : "The IFS did not reach the state it was waiting for in time, so the filament is not moving: usually a jam in that lane's tube or at the toolhead entry."
++  ? 'The IFS did not reach the state it was waiting for in time, so the filament is not moving: usually a jam in that slot''s tube or at the toolhead entry.'
++  : 'The IFS did not reach the state it was waiting for in time, so the filament is not moving: usually a jam in that slot''s tube or at the toolhead entry.'
+   ? 'The IFS motion sensor saw no filament movement while printing: a tangled spool, a kinked tube, the wrong slot recorded as loaded, or old filament still in the head.'
+   : 'The IFS motion sensor saw no filament movement while printing: a tangled spool, a kinked tube, the wrong slot recorded as loaded, or old filament still in the head.'
+   The IFS state file can't be read.: The IFS state file can't be read.
+@@ -5569,7 +5569,7 @@ translations:
+   : The toolhead runs back and forth at speeds from 20 to 300 mm/s while the accelerometer measures how hard each motor shakes. It takes about {0} minutes and it is loud. The speeds that shake most are the ones to keep your outer walls away from.
+   The toolhead sensor indicates filament is already loaded. Proceed with load anyway?: The toolhead sensor indicates filament is already loaded. Proceed with load anyway?
+   The toolhead sensor indicates no filament is present. Proceed with unload anyway?: The toolhead sensor indicates no filament is present. Proceed with unload anyway?
+-  The toolhead sensor went empty, and no other lane holds the same type and color, or backup is off.: The toolhead sensor went empty, and no other lane holds the same type and color, or backup is off.
++  The toolhead sensor went empty, and no other slot holds the same type and color, or backup is off.: The toolhead sensor went empty, and no other slot holds the same type and color, or backup is off.
+   The toolhead shakes along each belt path and the two responses are compared. Hands off.: The toolhead shakes along each belt path and the two responses are compared. Hands off.
+   The toolhead this lane loads into: The toolhead this lane loads into
+   The toolhead's pogo pins are not making contact.: The toolhead's pogo pins are not making contact.
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 0252ba83ca..fc4a497155 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -1042,7 +1042,7 @@ translations:
+   ? Check that the model fits the bed and that the slicer's bed size matches this printer, and check macros that park or purge.
+   : Убедитесь, что модель помещается на столе и что размер стола в слайсере совпадает с этим принтером, и проверьте макросы парковки и прочистки.
+   Check that the printer is powered on and connected to the network: Проверьте, что принтер включён и подключён к сети
+-  Check that the spool turns freely and lane {1}'s tube is not kinked, and clear debris from the pinch roller.: Убедитесь, что катушка вращается свободно, а трубка слота {1} не пережата, и очистите прижимной ролик от мусора.
++  Check that the spool turns freely and slot {1}'s tube is not kinked, and clear debris from the pinch roller.: Убедитесь, что катушка вращается свободно, а трубка слота {1} не пережата, и очистите прижимной ролик от мусора.
+   Check that the toolhead is really empty, then resume.: Убедитесь, что печатающая головка действительно пуста, затем продолжите.
+   Check the CAN wiring and bitrate and the host's load, then home again.: Проверьте проводку CAN, скорость шины и нагрузку на хост, затем снова выполните парковку.
+   Check the IFS cable, make sure the native screen is off, and power the printer off and on.: Проверьте кабель IFS, убедитесь, что родной экран выключен, и выключите и включите принтер.
+@@ -1069,7 +1069,7 @@ translations:
+   Check the filament path and try again.: Проверьте путь филамента и попробуйте снова.
+   ? Check the heater and thermistor wiring and that the thermistor is seated, keep fans off the heater block and run PID tuning again, then restart the firmware.
+   : Проверьте проводку нагревателя и термистора и посадку термистора, не направляйте вентиляторы на нагревательный блок и снова выполните калибровку PID, затем перезапустите прошивку.
+-  Check the lane's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.: Проверьте трубку слота и вход в печатающую головку на засор. При загрузке убедитесь, что датчик печатающей головки работает.
++  Check the slot's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.: Проверьте трубку слота и вход в печатающую головку на засор. При загрузке убедитесь, что датчик печатающей головки работает.
+   Check the motor cable, the driver's cooling and the motor power, then restart the firmware.: Проверьте кабель мотора, охлаждение драйвера и питание моторов, затем перезапустите прошивку.
+   Check the nozzle temperature in the slicer's filament profile.: 'Проверьте температуру сопла в профиле филамента в слайсере.'
+   ? Check the path from the slot to the hub for a tangle or drag. If the slot feeds freely, the hub sensor or the feeder motor may have failed
+@@ -2263,7 +2263,7 @@ translations:
+   Filament slot menu: 'Меню слота филамента'
+   Filament snapped inside CFS: Филамент сломался внутри CFS
+   Filament stalled between CFS hub and extruder sensor: Филамент остановился между хабом CFS и датчиком экструдера
+-  Filament stalled in IFS lane {1}: Филамент застрял в слоте IFS {1}
++  Filament stalled in IFS slot {1}: Филамент застрял в слоте IFS {1}
+   Filament still feeding: 'Филамент ещё подаётся'
+   Filament stuck in connector during unload: Филамент застрял в разъёме при выгрузке
+   Filament stuck in the extruder: Филамент застрял в экструдере
+@@ -2811,7 +2811,7 @@ translations:
+   Insert a USB stick with the {} firmware file in its top folder.: 'Вставьте USB-накопитель с файлом прошивки {} в корневой папке.'
+   Insert filament: 'Вставить филамент'
+   Insert filament before resuming: Вставьте филамент перед возобновлением
+-  Insert filament into lane {1} until the IFS grabs it, then load again.: Вставьте филамент в слот {1}, пока IFS его не захватит, затем загрузите снова.
++  Insert filament into slot {1} until the IFS grabs it, then load again.: Вставьте филамент в слот {1}, пока IFS его не захватит, затем загрузите снова.
+   Insert filament into this head's feeder until it grabs, then load the head again.: 'Вставьте филамент в фидер этой головки до захвата, затем снова загрузите головку.'
+   Insert the filament again and read the tag again.: Вставьте филамент снова и ещё раз прочитайте метку.
+   Inspecting bed...: Осмотр стола...
+@@ -3015,9 +3015,9 @@ translations:
+   Lane Settings: Настройки канала
+   Lane name contains invalid characters: 'Имя канала содержит недопустимые символы'
+   Lane tests and motor resets: 'Тесты каналов и сброс моторов'
+-  ? 'Lane {1}''s motor turns but its motion sensor sees no movement: a tangle on the spool, a kinked PTFE tube, or a slipping drive roller.'
++  ? 'Slot {1}''s motor turns but its motion sensor sees no movement: a tangle on the spool, a kinked PTFE tube, or a slipping drive roller.'
+   : 'Мотор слота {1} вращается, но его датчик движения не видит движения: филамент запутался на катушке, трубка PTFE пережата или проскальзывает приводной ролик.'
+-  ? 'Lane {1}''s sensor lost the filament while feeding: the spool is empty, the filament broke, or it never went in past the sensor.'
++  ? 'Slot {1}''s sensor lost the filament while feeding: the spool is empty, the filament broke, or it never went in past the sensor.'
+   : 'Датчик слота {1} потерял филамент при подаче: катушка пуста, филамент оборвался или не прошёл дальше датчика.'
+   Lanes: Каналы
+   Language: Язык
+@@ -3146,7 +3146,7 @@ translations:
+   Load filament by hand and resume.: Загрузите филамент вручную и продолжите.
+   Load filament first: Сначала загрузите филамент
+   Load filament into head T{1}, then resume.: Загрузите филамент в головку T{1}, затем продолжите.
+-  Load filament into the empty lane or another one, then resume.: Загрузите филамент в пустой или другой слот, затем продолжите.
++  Load filament into the empty slot or another one, then resume.: Загрузите филамент в пустой или другой слот, затем продолжите.
+   Load filament into this head, then resume. If filament is there, check for a break between the spool and the head.: 'Загрузите филамент в эту головку, затем продолжите. Если филамент есть, проверьте, нет ли обрыва между катушкой и головкой.'
+   Load filament into {}, then resume.: Загрузите филамент в {}, затем продолжите.
+   Load filament or clear the jam, then resume. For false alarms, tune detection_length (8 to 17).: Загрузите филамент или устраните замятие, затем продолжите. При ложных срабатываниях настройте detection_length (от 8 до 17).
+@@ -3566,7 +3566,7 @@ translations:
+   No feeder attached: "Фидер не подключён"
+   No filament: Нет филамента
+   No filament environment sensors: Нет датчиков среды филамента
+-  No filament in IFS lane {1}: Нет филамента в слоте IFS {1}
++  No filament in IFS slot {1}: Нет филамента в слоте IFS {1}
+   No filament loaded: Филамент не загружен
+   No filament loaded to unload: Нет загруженного филамента для выгрузки
+   No filament sensor detected: 'Датчик филамента не обнаружен'
+@@ -5551,7 +5551,7 @@ translations:
+   The IFS board reported a driver error on every retry.: Плата IFS сообщала об ошибке драйвера при каждой повторной попытке.
+   The IFS did not answer: IFS не ответил
+   The IFS did not finish moving filament: IFS не завершил перемещение филамента
+-  ? 'The IFS did not reach the state it was waiting for in time, so the filament is not moving: usually a jam in that lane''s tube or at the toolhead entry.'
++  ? 'The IFS did not reach the state it was waiting for in time, so the filament is not moving: usually a jam in that slot''s tube or at the toolhead entry.'
+   : 'IFS не перешёл вовремя в ожидаемое состояние, поэтому филамент не движется: обычно это засор в трубке этого слота или на входе в печатающую головку.'
+   ? 'The IFS motion sensor saw no filament movement while printing: a tangled spool, a kinked tube, the wrong slot recorded as loaded, or old filament still in the head.'
+   : 'Датчик движения IFS не видел движения филамента во время печати: катушка запуталась, трубка пережата, записан неверный загруженный слот или в головке остался старый филамент.'
+@@ -5935,7 +5935,7 @@ translations:
+   : 'Печатающая головка движется взад и вперёд на скоростях от 20 до 300 mm/s, а акселерометр измеряет, насколько сильно трясёт каждый мотор. Это займёт около {0} минут и будет шумно. Скорости с самой сильной тряской и есть те, которых следует избегать для внешних стенок.'
+   The toolhead sensor indicates filament is already loaded. Proceed with load anyway?: Датчик печатающей головки показывает, что филамент уже загружен. Всё равно продолжить загрузку?
+   The toolhead sensor indicates no filament is present. Proceed with unload anyway?: Датчик печатающей головки показывает, что филамент отсутствует. Всё равно продолжить выгрузку?
+-  The toolhead sensor went empty, and no other lane holds the same type and color, or backup is off.: Датчик печатающей головки показывает пусто, а другого слота с тем же типом и цветом нет или резерв выключен.
++  The toolhead sensor went empty, and no other slot holds the same type and color, or backup is off.: Датчик печатающей головки показывает пусто, а другого слота с тем же типом и цветом нет или резерв выключен.
+   The toolhead shakes along each belt path and the two responses are compared. Hands off.: 'Печатающая головка вибрирует вдоль каждого пути ремня, и два отклика сравниваются. Не трогайте.'
+   The toolhead this lane loads into: 'Печатающая головка, в которую подаёт этот канал'
+   The toolhead's pogo pins are not making contact.: 'Пого-контакты печатающей головки не замыкаются.'

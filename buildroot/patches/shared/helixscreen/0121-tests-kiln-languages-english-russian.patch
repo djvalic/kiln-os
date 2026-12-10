@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 09:00:00 -0500
+Subject: [PATCH] tests: Kiln's language checks cover English and Russian
+
+Kiln OS ships English and Russian, and since 2026-12-09 Kiln's patches
+change only translations/en.yml and ru.yml; the other catalogs stay
+upstream's. The tests that looked for Kiln's strings in every catalog
+now look in Russian: the root password texts (0103), the nozzle hit
+sentences (0099), the plugin root question (0097) and the community
+texts (0100).
+
+Kiln per-printer split: the shared part; the ad5x part is
+ad5x/0121-tests-kiln-languages-english-russian-ad5x-part.patch.
+
+---
+ tests/unit/test_kiln_nozzle_hit_reason.cpp | 8 ++++----
+ tests/unit/test_settings_ad5x_plugins.cpp  | 6 ++++--
+ tests/unit/test_settings_kiln_rootpw.cpp   | 3 ++-
+ 3 files changed, 10 insertions(+), 7 deletions(-)
+
+diff --git a/tests/unit/test_kiln_nozzle_hit_reason.cpp b/tests/unit/test_kiln_nozzle_hit_reason.cpp
+index 6f8ef5ecf0..cbbe82a062 100644
+--- a/tests/unit/test_kiln_nozzle_hit_reason.cpp
++++ b/tests/unit/test_kiln_nozzle_hit_reason.cpp
+@@ -233,11 +233,11 @@ TEST_CASE("nozzle hit line: every language has the three sentences", "[kiln][noz
+         if (entry.path().extension() != ".yml") {
+             continue;
+         }
+-        ++catalogs;
+         const std::string locale = entry.path().stem().string();
+-        if (locale == "en-GB") {
+-            continue; // a regional variant: an empty value inherits en (HelixScreen 1.2)
++        if (locale != "en" && locale != "ru") {
++            continue; // Kiln OS ships English and Russian; the others stay upstream's
+         }
++        ++catalogs;
+         std::ifstream in(entry.path());
+         const std::string yml((std::istreambuf_iterator<char>(in)),
+                               std::istreambuf_iterator<char>());
+@@ -253,7 +253,7 @@ TEST_CASE("nozzle hit line: every language has the three sentences", "[kiln][noz
+             }
+         }
+     }
+-    CHECK(catalogs >= 11); // de en es fr it ja ko pt ru tr zh (en-GB skipped)
++    CHECK(catalogs == 2); // en and ru
+ }
+ 
+ TEST_CASE_METHOD(ReasonTrackerFixture, "nozzle hit: the pause reason is the translated sentence",
+diff --git a/tests/unit/test_settings_ad5x_plugins.cpp b/tests/unit/test_settings_ad5x_plugins.cpp
+index c145d3e0f2..ae00cac107 100644
+--- a/tests/unit/test_settings_ad5x_plugins.cpp
++++ b/tests/unit/test_settings_ad5x_plugins.cpp
+@@ -227,7 +227,8 @@ TEST_CASE("the root question is in every language, one language at a time",
+     p.name = "ff-nfc";
+     p.title = "NFC";
+     p.root = true;
+-    for (const char* lang : {"de", "es", "fr", "it", "ja", "ko", "pt", "ru", "tr", "zh"}) {
++    // Kiln OS ships English and Russian; the other catalogs stay upstream's
++    for (const char* lang : {"ru"}) {
+         CAPTURE(lang);
+         helix::ui::ensure_translation_loaded(lang);
+         lv_translation_set_language(lang);
+@@ -435,7 +436,8 @@ TEST_CASE("the community texts are in every language, one language at a time",
+         "Plugin updates available",
+         "Tested updates are available for {}. Update them in Settings > Plugins.",
+     };
+-    for (const char* lang : {"de", "es", "fr", "it", "ja", "ko", "pt", "ru", "tr", "zh"}) {
++    // Kiln OS ships English and Russian; the other catalogs stay upstream's
++    for (const char* lang : {"ru"}) {
+         CAPTURE(lang);
+         helix::ui::ensure_translation_loaded(lang);
+         lv_translation_set_language(lang);
+diff --git a/tests/unit/test_settings_kiln_rootpw.cpp b/tests/unit/test_settings_kiln_rootpw.cpp
+index ef564f6245..376dcd034d 100644
+--- a/tests/unit/test_settings_kiln_rootpw.cpp
++++ b/tests/unit/test_settings_kiln_rootpw.cpp
+@@ -173,7 +173,8 @@ struct RootPwFixture : LVGLUITestFixture {
+ };
+ 
+ /// Every catalog language but English
+-const char* const kLanguages[] = {"de", "es", "fr", "it", "ja", "ko", "pt", "ru", "tr", "zh"};
++// Kiln OS ships English and Russian; the other catalogs stay upstream's
++const char* const kLanguages[] = {"ru"};
+ 
+ struct RestoreLanguage {
+     ~RestoreLanguage() {

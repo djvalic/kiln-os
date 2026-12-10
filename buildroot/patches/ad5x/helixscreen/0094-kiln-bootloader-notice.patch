@@ -1,0 +1,847 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 22 Nov 2026 14:00:00 -0500
+Subject: [PATCH] kiln: tell once about Kiln's own boot loader (update ready,
+ or installable)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Kiln's own boot loader is installed and updated only by hand, on the
+recovery screen's Reboot / Power page, and most people rarely start the
+recovery OS. Kiln OS's ad5x-bootloader-notice (a root script, at each
+complete start) now writes HELIX_KILN_BL_NOTICE_FILE (S70helixscreen:
+/run/ad5x-bootloader-notice) when there is something to do there:
+kind=update when Kiln's boot loader is installed and the recovery OS in
+slot A carries a newer build, kind=install when the printer still has
+Flashforge's boot loader on a board Kiln's supports (after 3 complete
+starts). The screen shows it once as a dialog with OK, with the real
+menu path (Settings > System > Boot into recovery > Reboot / Power >
+Update Kiln's boot loader, or Install Kiln's boot loader
+with the guide's address). Only at idle: not while the setup wizard
+runs or is required, not while a re-run is requested or 0088's "Run the
+setup wizard?" waits, not while a print holds the printer (motion
+blocked), not over another dialog; it looks again every 10 s, since the
+script writes the file after the screen has started. OK or a backdrop
+tap counts as shown, in HELIX_KILN_BL_STATE_DIR
+(/data/ad5x/bootloader-notice): update-seen holds the notice's key (the
+carried build), so an update notice comes back only for a newer build;
+install-dismissed ends the install notice for good. Nothing happens
+without the variables, and nothing here writes the boot loader.
+
+The texts are in en.yml and every other language file, as 0088's. Patch
+0055's six Settings > System > Boot into recovery strings (the row, its
+description, the question and its text, the restart line, the refusal)
+were English outside en and ru; they are translated here in de, es, fr,
+it, ja, ko, pt, tr and zh, each with its file's own word for recovery
+(Wiederherstellung, recuperación, récupération, ripristino, 復旧, 복구,
+recuperação, kurtarma, 恢复), so every notice names the row as the screen
+shows it. Only the recovery screen's entries (Reboot / Power, Update
+Kiln's boot loader, Install Kiln's boot loader) and its
+Boot main OS stay English in those languages: the recovery screen shows
+them in English there. The Russian names the menus as the Russian
+screens show them (Настройки > Система > Загрузить систему
+восстановления, then the recovery screen's Питание > Обновить /
+Установить загрузчик Kiln). The Chinese and Japanese words are ones the
+baked CJK fonts have. Tests in test_kiln_bootloader_notice.cpp (the
+file's lines, the gates, once per build, never again after an install
+notice, printing, the wizard, another dialog, Russian, German with its
+translated row, Boot into recovery and the notice's path in every
+language).
+
+Upstream: not applicable (Kiln OS specific)
+
+---
+
+diff --git a/include/ui_kiln_bootloader_notice.h b/include/ui_kiln_bootloader_notice.h
+new file mode 100644
+index 00000000..98dd95be
+--- /dev/null
++++ b/include/ui_kiln_bootloader_notice.h
+@@ -0,0 +1,103 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++/**
++ * @file ui_kiln_bootloader_notice.h
++ * @brief Kiln OS: a one-off notice about Kiln's own boot loader
++ *
++ * Kiln's own boot loader (SPL and U-Boot in the eMMC's first MiB) is only
++ * ever installed or updated by hand, on the recovery screen's Reboot / Power
++ * page. Most people rarely start the recovery OS, so the main OS tells them
++ * when there is something to do there. The root script ad5x-bootloader-notice
++ * (Kiln OS, run at each complete start) compares the boot loader on the disk
++ * with the build the recovery OS in slot A carries and writes the notice file
++ * (HELIX_KILN_BL_NOTICE_FILE, set by S70helixscreen:
++ * /run/ad5x-bootloader-notice), key=value lines:
++ *
++ *   kind=update    Kiln's boot loader is installed and the recovery OS
++ *                  carries a newer build: "A boot loader update is ready"
++ *   kind=install   Flashforge's boot loader on a board Kiln's boot loader
++ *                  supports, after a few complete starts: "Kiln OS has its
++ *                  own boot loader for this printer"
++ *   key=...        what "shown" refers to (the carried build for an update)
++ *
++ * The screen shows it once, at idle: not while the setup wizard runs or is
++ * pending (the first-run wizard, a requested re-run, the "Run the setup
++ * wizard?" offer of patch 0088), not while a print holds the printer, and not
++ * over another dialog; it looks again every few seconds, since the script
++ * writes the file after the screen has started. Closing it in any way (OK, a
++ * backdrop tap) counts as shown, in HELIX_KILN_BL_STATE_DIR
++ * (/data/ad5x/bootloader-notice): update-seen holds the key, so an update
++ * notice comes back only for a newer carried build; install-dismissed ends the
++ * install notice for good. Without the environment variables (other builds)
++ * nothing happens. Nothing here writes the boot loader.
++ *
++ * @threading Main thread only
++ */
++
++#pragma once
++
++#include <string>
++
++namespace helix::kiln_bl_notice {
++
++/// The environment variable naming the notice file
++inline constexpr const char* kNoticeEnv = "HELIX_KILN_BL_NOTICE_FILE";
++/// The environment variable naming the folder of what was shown
++inline constexpr const char* kStateEnv = "HELIX_KILN_BL_STATE_DIR";
++/// How often the screen looks for the notice (ms)
++inline constexpr unsigned kPollMs = 10000;
++
++enum class Kind {
++    None,    ///< no notice (no file, or nothing this screen knows)
++    Update,  ///< a newer build of Kiln's boot loader is ready
++    Install, ///< Kiln's boot loader can be installed on this printer
++};
++
++struct Notice {
++    Kind kind = Kind::None;
++    std::string key; ///< what "shown" refers to
++};
++
++/// The notice file's text, parsed (pure). An unknown kind, or an update
++/// without a key, is no notice.
++Notice parse(const std::string& text);
++
++/// The notice file (HELIX_KILN_BL_NOTICE_FILE), read now; Kind::None without it
++Notice read_notice();
++
++/// Shown already (update-seen holds its key; install-dismissed exists)
++bool shown_already(const Notice& notice);
++
++/// Record it as shown; true when written
++bool mark_shown(const Notice& notice);
++
++/// What keeps a notice from showing right now
++struct Gates {
++    bool wizard_active = false;  ///< the setup wizard runs (or is required)
++    bool wizard_pending = false; ///< a re-run requested, or the 0088 offer waiting
++    bool printing = false;       ///< a print holds the printer (motion blocked)
++    bool dialog_up = false;      ///< another dialog is on the screen
++};
++
++/// Show it now? (pure) A notice there, not shown already, nothing in the way
++bool should_show(const Notice& notice, bool shown, const Gates& gates);
++
++/// The two notices' title and text, translated (lv_tr)
++std::string title(Kind kind);
++std::string text(Kind kind);
++
++/// At the screen's start: look now and every kPollMs. Nothing without
++/// HELIX_KILN_BL_NOTICE_FILE.
++void start();
++
++/// Look once (start()'s timer): read the file and show the notice when
++/// should_show() says so
++void check_now();
++
++/// The notice is on the screen
++bool showing();
++
++/// Tests: the timer gone, the dialog forgotten
++void reset_for_test();
++
++} // namespace helix::kiln_bl_notice
+diff --git a/src/application/application.cpp b/src/application/application.cpp
+index 81ffb72b..bce48583 100644
+--- a/src/application/application.cpp
++++ b/src/application/application.cpp
+@@ -224,6 +224,7 @@
+ #include "action_prompt_modal.h"
+ #include "app_globals.h"
+ #include "core/update_queue.h"
++#include "ui_kiln_bootloader_notice.h"
+ #include "ui_kiln_wizard_offer.h"
+ #include "detection_manager.h"
+ #include "filament_sensor_manager.h"
+@@ -997,6 +998,9 @@ int Application::run(int argc, char** argv) {
+         // kept: ask once whether to run the setup wizard (a wizard running now
+         // answers it)
+         helix::kiln_wizard_offer::at_start(m_wizard_active);
++        // Kiln OS: a boot loader update ready in the recovery OS, or Kiln's
++        // boot loader installable on this printer: told once, at idle
++        helix::kiln_bl_notice::start();
+ 
+         // Phase 14: Load plugins (HELIX_PLUGIN_DIR for authors, otherwise the
+         // per-printer cache of the Moonraker plugin folder, synced on connect)
+diff --git a/src/ui/ui_kiln_bootloader_notice.cpp b/src/ui/ui_kiln_bootloader_notice.cpp
+new file mode 100644
+index 00000000..cac83629
+--- /dev/null
++++ b/src/ui/ui_kiln_bootloader_notice.cpp
+@@ -0,0 +1,234 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "ui_kiln_bootloader_notice.h"
++#include "ui_widget_ref.h"
++
++#include "ui_kiln_wizard_offer.h"
++#include "ui_modal.h"
++
++#include "app_globals.h"
++#include "config.h"
++#include "helix_fs.h"
++#include "lvgl/lvgl.h"
++#include "lvgl/src/others/translation/lv_translation.h"
++#include "printer_state.h"
++
++#include <spdlog/spdlog.h>
++
++#include <cstdlib>
++#include <fstream>
++#include <sstream>
++
++namespace helix::kiln_bl_notice {
++
++namespace {
++
++// Cleared by itself when the dialog is deleted (a fixture or a rebuild can
++// delete it without telling us)
++helix::ui::WeakWidget g_dialog;
++lv_timer_t* g_timer = nullptr;
++
++/// The dialog is still on the screen (a fixture or a rebuild can delete it
++/// without telling us)
++bool dialog_up() {
++    return g_dialog.get() != nullptr;
++}
++
++std::string env(const char* name) {
++    const char* v = std::getenv(name);
++    return v ? v : "";
++}
++
++std::string state_file(const char* name) {
++    const std::string dir = env(kStateEnv);
++    return dir.empty() ? "" : dir + "/" + name;
++}
++
++std::string read_file(const std::string& path) {
++    std::ifstream f(path);
++    if (!f) {
++        return "";
++    }
++    std::ostringstream s;
++    s << f.rdbuf();
++    return s.str();
++}
++
++std::string trim(std::string s) {
++    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) {
++        s.pop_back();
++    }
++    return s;
++}
++
++bool motion_blocked() {
++    return lv_subject_get_int(
++               get_printer_state().print_state().get_machine_motion_blocked_subject()) != 0;
++}
++
++bool wizard_pending() {
++    if (kiln_wizard_offer::pending() || kiln_wizard_offer::asking()) {
++        return true;
++    }
++    const std::string flag = env("HELIX_WIZARD_FLAG_FILE");
++    return !flag.empty() && helix::fs::exists(flag);
++}
++
++void closed(const Notice& notice) {
++    g_dialog = nullptr;
++    if (mark_shown(notice)) {
++        spdlog::info("[Kiln boot loader notice] {} shown, not again", notice.key);
++    }
++}
++
++void timer_cb(lv_timer_t*) {
++    check_now();
++}
++
++} // namespace
++
++Notice parse(const std::string& text) {
++    Notice n;
++    std::string kind;
++    std::istringstream in(text);
++    std::string line;
++    while (std::getline(in, line)) {
++        line = trim(line);
++        if (line.rfind("kind=", 0) == 0) {
++            kind = line.substr(5);
++        } else if (line.rfind("key=", 0) == 0) {
++            n.key = line.substr(4);
++        }
++    }
++    if (kind == "update" && !n.key.empty()) {
++        n.kind = Kind::Update;
++    } else if (kind == "install") {
++        n.kind = Kind::Install;
++        if (n.key.empty()) {
++            n.key = "install";
++        }
++    } else {
++        n.key.clear();
++    }
++    return n;
++}
++
++Notice read_notice() {
++    const std::string path = env(kNoticeEnv);
++    if (path.empty() || !helix::fs::exists(path)) {
++        return {};
++    }
++    return parse(read_file(path));
++}
++
++bool shown_already(const Notice& notice) {
++    switch (notice.kind) {
++    case Kind::Update: {
++        const std::string f = state_file("update-seen");
++        return !f.empty() && trim(read_file(f)) == notice.key;
++    }
++    case Kind::Install: {
++        const std::string f = state_file("install-dismissed");
++        return !f.empty() && helix::fs::exists(f);
++    }
++    case Kind::None:
++        break;
++    }
++    return true;
++}
++
++bool mark_shown(const Notice& notice) {
++    const std::string dir = env(kStateEnv);
++    if (dir.empty() || notice.kind == Kind::None) {
++        return false;
++    }
++    helix::fs::create_directories(dir);
++    const std::string f =
++        state_file(notice.kind == Kind::Update ? "update-seen" : "install-dismissed");
++    std::ofstream out(f, std::ios::trunc);
++    out << notice.key << "\n";
++    out.close();
++    if (!out) {
++        spdlog::warn("[Kiln boot loader notice] Could not write {}", f);
++        return false;
++    }
++    return true;
++}
++
++bool should_show(const Notice& notice, bool shown, const Gates& gates) {
++    if (notice.kind == Kind::None || shown) {
++        return false;
++    }
++    return !gates.wizard_active && !gates.wizard_pending && !gates.printing && !gates.dialog_up;
++}
++
++std::string title(Kind kind) {
++    return kind == Kind::Update ? lv_tr("Boot loader update ready") : lv_tr("Kiln's own boot loader");
++}
++
++std::string text(Kind kind) {
++    if (kind == Kind::Update) {
++        return lv_tr("A boot loader update is ready. To install it: Settings > System > Boot into "
++                     "recovery > Reboot / Power > Update Kiln's boot loader. Nothing is written "
++                     "until you start it there.");
++    }
++    return lv_tr("Kiln OS has its own boot loader for this printer. To install it: Settings > "
++                 "System > Boot into recovery > Reboot / Power > Install Kiln's boot loader. "
++                 "Read the boot loader guide first; it explains the risk and the "
++                 "rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md");
++}
++
++void start() {
++    if (env(kNoticeEnv).empty() || g_timer) {
++        return;
++    }
++    g_timer = lv_timer_create(timer_cb, kPollMs, nullptr);
++    check_now();
++}
++
++void check_now() {
++    if (dialog_up()) {
++        return;
++    }
++    const Notice notice = read_notice();
++    if (notice.kind == Kind::None) {
++        return;
++    }
++    const bool shown = shown_already(notice);
++    Gates gates;
++    gates.wizard_active = Config::get_instance()->is_wizard_required() || is_wizard_active();
++    gates.wizard_pending = wizard_pending();
++    gates.printing = motion_blocked();
++    gates.dialog_up = Modal::any_visible();
++    if (!should_show(notice, shown, gates)) {
++        if (!shown) {
++            spdlog::debug("[Kiln boot loader notice] {} waits (wizard {}{}, printing {}, dialog {})",
++                          notice.key, gates.wizard_active ? "running" : "-",
++                          gates.wizard_pending ? ", pending" : "", gates.printing,
++                          gates.dialog_up);
++        }
++        return;
++    }
++    spdlog::info("[Kiln boot loader notice] Showing the {} notice ({})",
++                 notice.kind == Kind::Update ? "update" : "install", notice.key);
++    const std::string t = title(notice.kind);
++    const std::string m = text(notice.kind);
++    helix::ui::AlertOptions opts;
++    opts.on_dismiss = [notice]() { closed(notice); };
++    g_dialog = helix::ui::modal_alert(t.c_str(), m.c_str(), ModalSeverity::Info, lv_tr("OK"),
++                                      [notice]() { closed(notice); }, opts);
++}
++
++bool showing() {
++    return dialog_up();
++}
++
++void reset_for_test() {
++    if (g_timer) {
++        lv_timer_delete(g_timer);
++        g_timer = nullptr;
++    }
++    g_dialog = nullptr;
++}
++
++} // namespace helix::kiln_bl_notice
+diff --git a/tests/unit/test_kiln_bootloader_notice.cpp b/tests/unit/test_kiln_bootloader_notice.cpp
+new file mode 100644
+index 00000000..cbcff181
+--- /dev/null
++++ b/tests/unit/test_kiln_bootloader_notice.cpp
+@@ -0,0 +1,415 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++/**
++ * Kiln OS: the one-off notice about Kiln's own boot loader. The root script
++ * ad5x-bootloader-notice writes the notice file (HELIX_KILN_BL_NOTICE_FILE):
++ * kind=update (the recovery OS carries a newer build) or kind=install
++ * (Flashforge's boot loader on a supported board), with a key. The screen
++ * shows it at idle only: not while the setup wizard runs or is pending, not
++ * while a print holds the printer, not over another dialog. Closing it in
++ * any way counts as shown (HELIX_KILN_BL_STATE_DIR): an update comes back
++ * only for a new key, the install notice never. In Russian the notice is
++ * Russian only; in German its sentences are German (the menu names of the
++ * screens that show English there stay as those screens show them).
++ */
++
++#include "ui_kiln_bootloader_notice.h"
++#include "ui_kiln_wizard_offer.h"
++#include "ui_modal.h"
++#include "core/update_queue.h"
++
++#include "../lvgl_ui_test_fixture.h"
++#include "../test_helpers/modal_answer.h"
++#include "../ui_test_utils.h"
++#include "app_globals.h"
++#include "config.h"
++#include "lvgl/src/others/translation/lv_translation.h"
++#include "printer_state.h"
++#include "translation_loader.h"
++
++#include <cstdint>
++#include <cstdlib>
++#include <filesystem>
++#include <fstream>
++#include <sstream>
++#include <string>
++
++#include "../catch_amalgamated.hpp"
++
++using namespace helix;
++using Catch::Matchers::ContainsSubstring;
++namespace bln = helix::kiln_bl_notice;
++namespace fs = std::filesystem;
++
++TEST_CASE("Kiln boot loader notice: the file's lines", "[kiln][kiln_bl_notice]") {
++    using K = bln::Kind;
++    auto n = bln::parse("kind=update\nkey=update 1794903199\ninstalled=Nov 15 2026 - 19:48:50 "
++                        "+0000\ncarries=Nov 17 2026 - 08:13:19 +0000\n");
++    CHECK(n.kind == K::Update);
++    CHECK(n.key == "update 1794903199");
++    n = bln::parse("kind=install\nkey=install\ncarries=Nov 17 2026 - 08:13:19 +0000\n");
++    CHECK(n.kind == K::Install);
++    CHECK(n.key == "install");
++    // An install without a key still has one; CRLF and blanks are fine
++    n = bln::parse("\r\nkind=install\r\n");
++    CHECK(n.kind == K::Install);
++    CHECK(n.key == "install");
++    // An update without a key, an unknown kind, nothing: no notice
++    CHECK(bln::parse("kind=update\n").kind == K::None);
++    CHECK(bln::parse("kind=downgrade\nkey=x\n").kind == K::None);
++    CHECK(bln::parse("").kind == K::None);
++    CHECK(bln::parse("garbage").kind == K::None);
++}
++
++TEST_CASE("Kiln boot loader notice: when it may show", "[kiln][kiln_bl_notice]") {
++    bln::Notice update{bln::Kind::Update, "update 1"};
++    bln::Notice install{bln::Kind::Install, "install"};
++    bln::Gates idle;
++    CHECK(bln::should_show(update, false, idle));
++    CHECK(bln::should_show(install, false, idle));
++    // Shown already, or no notice: never
++    CHECK_FALSE(bln::should_show(update, true, idle));
++    CHECK_FALSE(bln::should_show(install, true, idle));
++    CHECK_FALSE(bln::should_show(bln::Notice{}, false, idle));
++    // Each gate holds it back
++    for (int g = 0; g < 4; ++g) {
++        bln::Gates gates;
++        gates.wizard_active = g == 0;
++        gates.wizard_pending = g == 1;
++        gates.printing = g == 2;
++        gates.dialog_up = g == 3;
++        CAPTURE(g);
++        CHECK_FALSE(bln::should_show(update, false, gates));
++        CHECK_FALSE(bln::should_show(install, false, gates));
++    }
++}
++
++namespace {
++
++struct NoticeFixture : LVGLUITestFixture {
++    fs::path dir;
++    fs::path notice;
++    fs::path seen_dir;
++    fs::path offer;
++    bool had_required = false;
++
++    NoticeFixture() {
++        helix::ui::modal_init_subjects();
++        dir = fs::temp_directory_path() /
++              ("kiln-bl-notice-" + std::to_string(reinterpret_cast<uintptr_t>(this)));
++        fs::create_directories(dir);
++        notice = dir / "ad5x-bootloader-notice";
++        seen_dir = dir / "bootloader-notice";
++        offer = dir / "offer-setup-wizard";
++        setenv(bln::kNoticeEnv, notice.c_str(), 1);
++        setenv(bln::kStateEnv, seen_dir.c_str(), 1);
++        setenv(helix::kiln_wizard_offer::kEnv, offer.c_str(), 1);
++        Config* cfg = Config::get_instance();
++        REQUIRE(cfg != nullptr);
++        had_required = cfg->is_wizard_required();
++        set_wizard_completed(true);
++        set_wizard_active(false);
++        state().update_from_status({{"print_stats", {{"state", "standby"}}}});
++        settle();
++    }
++
++    ~NoticeFixture() override {
++        while (ModalStack::instance().top_dialog() != nullptr) {
++            Modal::hide(ModalStack::instance().top_dialog());
++            process_lvgl(5);
++        }
++        settle();
++        bln::reset_for_test();
++        set_wizard_active(false);
++        if (had_required) {
++            set_wizard_completed(false);
++        }
++        unsetenv(bln::kNoticeEnv);
++        unsetenv(bln::kStateEnv);
++        unsetenv(helix::kiln_wizard_offer::kEnv);
++        std::error_code ec;
++        fs::remove_all(dir, ec);
++    }
++
++    void settle() {
++        helix::ui::UpdateQueue::instance().drain();
++        process_lvgl(10);
++    }
++
++    /// wizard_completed where is_wizard_required() reads it: the printer's
++    /// entry when there is an active printer, the root key otherwise
++    static void set_wizard_completed(bool done) {
++        Config* cfg = Config::get_instance();
++        cfg->set<bool>(cfg->df() + "wizard_completed", done);
++        cfg->set<bool>("/wizard_completed", done);
++    }
++
++    void write_notice(const std::string& text) {
++        std::ofstream(notice) << text;
++        REQUIRE(fs::exists(notice));
++    }
++
++    void write_update(const std::string& key = "update 1794903199") {
++        write_notice("kind=update\nkey=" + key +
++                     "\ninstalled=Nov 15 2026 - 19:48:50 +0000\ncarries=Nov 17 2026 - 08:13:19 "
++                     "+0000\n");
++    }
++
++    void write_install() {
++        write_notice("kind=install\nkey=install\ncarries=Nov 17 2026 - 08:13:19 +0000\n");
++    }
++
++    std::string read(const fs::path& p) {
++        std::ifstream f(p);
++        std::stringstream s;
++        s << f.rdbuf();
++        return s.str();
++    }
++
++    bool dialog() {
++        return ModalStack::instance().top_dialog() != nullptr;
++    }
++
++    void check() {
++        bln::check_now();
++        settle();
++    }
++};
++
++} // namespace
++
++TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: no file, nothing",
++                 "[kiln][kiln_bl_notice]") {
++    check();
++    CHECK_FALSE(dialog());
++    CHECK_FALSE(bln::showing());
++    CHECK_FALSE(fs::exists(seen_dir));
++}
++
++TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: an update, once per carried build",
++                 "[kiln][kiln_bl_notice]") {
++    write_update();
++    check();
++    REQUIRE(dialog());
++    CHECK(bln::showing());
++    const std::string text = test::top_modal_text();
++    CHECK_THAT(text, ContainsSubstring("Boot loader update ready"));
++    CHECK_THAT(text, ContainsSubstring("Settings > System > Boot into recovery > Reboot / Power > "
++                                       "Update Kiln's boot loader"));
++    // Looking again while it is up shows no second dialog
++    lv_obj_t* first = ModalStack::instance().top_dialog();
++    check();
++    CHECK(ModalStack::instance().top_dialog() == first);
++
++    SECTION("OK: shown, not again for this build") {
++        test::answer_top_modal("btn_primary");
++        settle();
++        CHECK_FALSE(dialog());
++        CHECK(read(seen_dir / "update-seen") == "update 1794903199\n");
++        check();
++        CHECK_FALSE(dialog());
++    }
++    SECTION("A backdrop tap counts as shown too") {
++        test::dismiss_top_modal();
++        settle();
++        CHECK_FALSE(dialog());
++        CHECK(read(seen_dir / "update-seen") == "update 1794903199\n");
++        check();
++        CHECK_FALSE(dialog());
++    }
++    SECTION("A newer carried build after it: shown again") {
++        test::answer_top_modal("btn_primary");
++        settle();
++        write_update("update 1795077060");
++        check();
++        CHECK(dialog());
++    }
++}
++
++TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: install, never again once closed",
++                 "[kiln][kiln_bl_notice]") {
++    write_install();
++    check();
++    REQUIRE(dialog());
++    const std::string text = test::top_modal_text();
++    CHECK_THAT(text, ContainsSubstring("Kiln OS has its own boot loader for this printer"));
++    CHECK_THAT(text, ContainsSubstring("Reboot / Power > Install Kiln's boot loader"));
++    CHECK_THAT(text, ContainsSubstring("rescue stick"));
++    CHECK_THAT(text, ContainsSubstring("docs/own-boot-loader.md"));
++    test::dismiss_top_modal();
++    settle();
++    CHECK(fs::exists(seen_dir / "install-dismissed"));
++    check();
++    CHECK_FALSE(dialog());
++    // A dismissal kept from an earlier start: not shown at all
++    bln::reset_for_test();
++    check();
++    CHECK_FALSE(dialog());
++}
++
++TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: not while printing, shown at idle",
++                 "[kiln][kiln_bl_notice]") {
++    write_install();
++    state().update_from_status({{"print_stats", {{"state", "printing"}}}});
++    settle();
++    check();
++    CHECK_FALSE(dialog());
++    CHECK_FALSE(fs::exists(seen_dir / "install-dismissed"));
++    state().update_from_status({{"print_stats", {{"state", "complete"}}}});
++    settle();
++    check();
++    CHECK(dialog());
++}
++
++TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: not while the setup wizard runs or waits",
++                 "[kiln][kiln_bl_notice]") {
++    write_update();
++    SECTION("the wizard running") {
++        set_wizard_active(true);
++        check();
++        CHECK_FALSE(dialog());
++        set_wizard_active(false);
++        check();
++        CHECK(dialog());
++    }
++    SECTION("the wizard required (not completed)") {
++        set_wizard_completed(false);
++        check();
++        CHECK_FALSE(dialog());
++        set_wizard_completed(true);
++        check();
++        CHECK(dialog());
++    }
++    SECTION("the \"Run the setup wizard?\" offer waiting") {
++        std::ofstream(offer) << "reinstalled over stock\n";
++        check();
++        CHECK_FALSE(dialog());
++        fs::remove(offer);
++        check();
++        CHECK(dialog());
++    }
++    CHECK_FALSE(fs::exists(seen_dir / "update-seen"));
++}
++
++TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: not over another dialog",
++                 "[kiln][kiln_bl_notice]") {
++    write_update();
++    helix::ui::modal_alert("Something else", "Another dialog");
++    settle();
++    lv_obj_t* other = ModalStack::instance().top_dialog();
++    REQUIRE(other != nullptr);
++    check();
++    CHECK(ModalStack::instance().top_dialog() == other);
++    CHECK_FALSE(bln::showing());
++    Modal::hide(other);
++    process_lvgl(50);
++    settle();
++    check();
++    CHECK(bln::showing());
++}
++
++TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: without the variables nothing happens",
++                 "[kiln][kiln_bl_notice]") {
++    write_update();
++    unsetenv(bln::kNoticeEnv);
++    CHECK(bln::read_notice().kind == bln::Kind::None);
++    bln::start();
++    check();
++    CHECK_FALSE(dialog());
++}
++
++TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: in Russian, only Russian",
++                 "[kiln][kiln_bl_notice][i18n]") {
++    struct RestoreLanguage {
++        ~RestoreLanguage() {
++            lv_translation_set_language(helix::ui::kIdentityLocale);
++        }
++    } restore;
++    helix::ui::ensure_translation_loaded("ru");
++    lv_translation_set_language("ru");
++
++    write_update();
++    check();
++    REQUIRE(dialog());
++    std::string text = test::top_modal_text();
++    CHECK_THAT(text, ContainsSubstring("Готово обновление загрузчика"));
++    CHECK_THAT(text, ContainsSubstring("Настройки > Система > Загрузить систему восстановления > "
++                                       "Питание > Обновить загрузчик Kiln"));
++    CHECK_THAT(text, !ContainsSubstring("boot loader"));
++    CHECK_THAT(text, !ContainsSubstring("Settings"));
++    test::answer_top_modal("btn_primary");
++    settle();
++
++    write_install();
++    check();
++    REQUIRE(dialog());
++    text = test::top_modal_text();
++    CHECK_THAT(text, ContainsSubstring("собственный загрузчик"));
++    CHECK_THAT(text, ContainsSubstring("Установить загрузчик Kiln"));
++    CHECK_THAT(text, ContainsSubstring("флешка для восстановления"));
++    CHECK_THAT(text, !ContainsSubstring("boot loader"));
++    CHECK_THAT(text, !ContainsSubstring("Read the"));
++}
++
++TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: in German, German sentences",
++                 "[kiln][kiln_bl_notice][i18n]") {
++    struct RestoreLanguage {
++        ~RestoreLanguage() {
++            lv_translation_set_language(helix::ui::kIdentityLocale);
++        }
++    } restore;
++    helix::ui::ensure_translation_loaded("de");
++    lv_translation_set_language("de");
++
++    // Settings > System's row is German, and the notice names it so; only
++    // the recovery screen's entries stay English (that screen shows them in
++    // English in German)
++    CHECK(std::string(lv_tr("Boot into recovery")) == "Wiederherstellungssystem starten");
++    CHECK(std::string(lv_tr("Boot into recovery?")) == "Wiederherstellungssystem starten?");
++
++    write_update();
++    check();
++    REQUIRE(dialog());
++    std::string text = test::top_modal_text();
++    CHECK_THAT(text, ContainsSubstring("Bootloader-Update bereit"));
++    CHECK_THAT(text, ContainsSubstring("Einstellungen > System > Wiederherstellungssystem starten > "
++                                       "Reboot / Power > Update Kiln's boot loader"));
++    CHECK_THAT(text, !ContainsSubstring("Boot into recovery"));
++    CHECK_THAT(text, !ContainsSubstring("is ready"));
++    CHECK_THAT(text, !ContainsSubstring("To install it"));
++    test::answer_top_modal("btn_primary");
++    settle();
++
++    write_install();
++    check();
++    REQUIRE(dialog());
++    text = test::top_modal_text();
++    CHECK_THAT(text, ContainsSubstring("Einstellungen > System > Wiederherstellungssystem starten > "
++                                       "Reboot / Power > Install Kiln's boot loader"));
++    CHECK_THAT(text, !ContainsSubstring("Boot into recovery"));
++}
++
++TEST_CASE("Kiln boot loader notice: Boot into recovery in every language, the notice with it",
++          "[kiln][kiln_bl_notice][i18n]") {
++    struct RestoreLanguage {
++        ~RestoreLanguage() {
++            lv_translation_set_language(helix::ui::kIdentityLocale);
++        }
++    } restore;
++    for (const char* lang : {"de", "es", "fr", "it", "ja", "ko", "pt", "ru", "tr", "zh"}) {
++        CAPTURE(lang);
++        helix::ui::ensure_translation_loaded(lang);
++        lv_translation_set_language(lang);
++        const std::string label = lv_tr("Boot into recovery");
++        CHECK(label != "Boot into recovery");
++        CHECK(std::string(lv_tr("Boot into recovery?")) != "Boot into recovery?");
++        CHECK(std::string(lv_tr("Restarting into the recovery OS...")) !=
++              "Restarting into the recovery OS...");
++        // Both notices go through the row's own name
++        for (bln::Kind kind : {bln::Kind::Update, bln::Kind::Install}) {
++            const std::string text = bln::text(kind);
++            CHECK_THAT(text, ContainsSubstring(" > " + label + " > "));
++            CHECK_THAT(text, !ContainsSubstring("Boot into recovery"));
++        }
++    }
++}

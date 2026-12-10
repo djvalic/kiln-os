@@ -1,0 +1,150 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Fri, 30 Oct 2026 21:41:27 -0400
+Subject: [PATCH] translations: Kiln's Russian terms for Z offset, MCU and Wi-Fi
+
+The Russian catalog says "Z-смещение" for upstream's mixed "Z-Offset",
+"Z offset" and "Z-offset" texts, "MCU" for "MCUs" and "WiFi" for
+"Wi-Fi", as Kiln's own Russian strings do.
+
+Kiln per-printer split (2026-12-09): the shared part; the ad5x part is
+ad5x/0030-ad5x-translation-yaml-terms-ad5x-part.patch. The patch used to
+also name upstream's generic AMS texts "IFS" in every catalog, which
+would be wrong on a printer without an IFS. That is the AD5X part now,
+in Russian only (Kiln OS ships English and Russian); the other catalogs'
+lines were dropped.
+
+---
+ translations/ru.yml | 39 ++++++++++++++++++++-------------------
+ 1 file changed, 20 insertions(+), 19 deletions(-)
+
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 63cb2cac39..9bd68e4d35 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -958,7 +958,7 @@ translations:
+   'Capabilities: ': 'Возможности: '
+   Carriage empty: Каретка пуста
+   Carriage empty · tap a head: 'Каретка пуста · выберите головку'
+-  Cartographer scan calibrate sent — use Z-Offset panel to adjust: Cartographer сканирующая калибровка отправлена — используйте панель Z-Offset для настройки
++  Cartographer scan calibrate sent — use Z-Offset panel to adjust: Cartographer сканирующая калибровка отправлена — используйте панель Z-смещения для настройки
+   Cartographer touch calibrate sent: Cartographer тактильная калибровка отправлена
+   Category: Категория
+   Celsius (°C): Цельсий (°C)
+@@ -2331,7 +2331,7 @@ translations:
+   Give each feature its own pin and check its spelling against the board's sample configuration, then restart Klipper.: Назначьте каждой функции свой пин и сверьте написание с примером конфигурации платы, затем перезапустите Klipper.
+   Glass Effects: Эффекты стекла
+   Global: Общий
+-  Global Z offset: Общее смещение Z
++  Global Z offset: Общее Z-смещение
+   Good: Хорошо
+   Good Accuracy: Хорошая точность
+   Good Enough: "Достаточно"
+@@ -3076,7 +3076,7 @@ translations:
+   MCU disconnected: MCU отключён
+   MCU, host, and auxiliary temperature monitoring: Мониторинг температуры MCU, хоста и вспомогательных датчиков
+   'MCU: ': 'MCU: '
+-  MCUs: 'MCUs'
++  MCUs: 'MCU'
+   MDI Icons: Иконки MDI
+   MISSING CONFIGURED: ОТСУТСТВУЕТ НАСТРОЕННОЕ
+   MMU command failed: Ошибка команды MMU
+@@ -3645,7 +3645,7 @@ translations:
+   Off for This Print: 'Без таймлапса'
+   'Off:': 'Выкл:'
+   'Off: runs with these values without asking': 'Выкл.: запуск с этими значениями без запроса'
+-  Offer to save Z-offset changes to the printer config: 'Предлагать сохранить изменения Z-Offset в конфигурации принтера'
++  Offer to save Z-offset changes to the printer config: 'Предлагать сохранить изменения Z-смещения в конфигурации принтера'
+   Offset: Смещение
+   Offset per material: "Смещение по материалу"
+   Offsets Saved: Смещения сохранены
+@@ -4588,9 +4588,9 @@ translations:
+   Save Hardware: Сохранить оборудование
+   Save Printer Configuration: Сохранить конфигурацию принтера
+   Save Theme As: Сохранить тему как
+-  Save Z-Offset: Сохранить Z-Offset
+-  Save Z-Offset Buttons: 'Кнопки сохранения Z-Offset'
+-  Save Z-Offset?: Сохранить Z-Offset?
++  Save Z-Offset: Сохранить Z-смещение
++  Save Z-Offset Buttons: 'Кнопки сохранения Z-смещения'
++  Save Z-Offset?: Сохранить Z-смещение?
+   Save a support bundle: Сохранить пакет для поддержки
+   Save all: 'Сохранить все'
+   Save and restart Klipper: Сохранить и перезапустить Klipper
+@@ -4614,7 +4614,7 @@ translations:
+   Save writes the print's material; off, it saves one offset for every print: "Сохранение пишет материал печати; выкл. — одно смещение для всех печатей"
+   Save writes these values to the extruder's config section and restarts Klipper. Keep runs them until the next restart.: "Сохранить записывает эти значения в секцию экструдера конфигурации и перезапускает Klipper. Оставить применяет их до следующего перезапуска."
+   Save {} mm for {}? Other materials keep their own offsets.: "Сохранить {} мм для {}? Другие материалы сохранят свои смещения."
+-  Saved Z-Offset: Сохранённый Z-Offset
++  Saved Z-Offset: Сохранённое Z-смещение
+   Saved for the mounted head; other heads keep their own: 'Сохранено для установленной печатающей головки; остальные головки сохраняют своё'
+   "Saved {} mm": "Сохранено {} мм"
+   Saved {} mm for {}: "Сохранено {} мм для {}"
+@@ -4641,7 +4641,7 @@ translations:
+   Saves when the unload on {} finishes.: 'Сохранится после завершения выгрузки: {}.'
+   Saving 1 result: Сохранение 1 результата
+   Saving Configuration...: Сохранение конфигурации...
+-  Saving Z-offset...: Сохранение Z-offset...
++  Saving Z-offset...: Сохранение Z-смещения...
+   Saving and finishing...: Сохранение и завершение...
+   Saving calibration: Сохранение калибровки
+   Saving calibration results...: 'Сохранение результатов калибровки...'
+@@ -5886,7 +5886,7 @@ translations:
+   This will restart Klipper firmware. Any active operations will be interrupted.: Прошивка Klipper будет перезапущена. Активные операции будут прерваны.
+   This will restart Klipper.: Это перезапустит Klipper.
+   This will restore the default jog step distances for all three modes.: Это восстановит шаги перемещения по умолчанию для всех трёх режимов.
+-  This will save the Z-offset and restart Klipper to write the configuration. The printer will briefly disconnect.: Z-offset будет сохранён, и Klipper перезапустится для записи конфигурации. Принтер ненадолго отключится.
++  This will save the Z-offset and restart Klipper to write the configuration. The printer will briefly disconnect.: Z-смещение будет сохранено, и Klipper перезапустится для записи конфигурации. Принтер ненадолго отключится.
+   ? This writes the tool offsets to the printer's config and restarts Klipper, which takes a few seconds. Until then they apply only to this session.
+   : Смещения инструментов будут записаны в конфигурацию принтера, и Klipper перезапустится, это займёт несколько секунд. До этого они действуют только в текущем сеансе.
+   ? This {0} is set up for {1}, but it looks stock ({2}% confidence). A wrong profile applies incorrect pre-print options and presets.
+@@ -6379,7 +6379,7 @@ translations:
+   Width: Ширина
+   Width Sensor: 'Датчик диаметра'
+   Width Sensors: Датчики ширины
+-  Wifi: Wi-Fi
++  Wifi: WiFi
+   Will not switch spools on runout: При обрыве катушка не переключится
+   Will switch to MPC (more stable): Будет переведено на MPC (стабильнее)
+   Will switch to PID: Будет переведено на PID
+@@ -6462,7 +6462,7 @@ translations:
+   Z Buttons Move: "Кнопки Z двигают"
+   Z Calibration: Калибровка Z
+   Z Movement: Движение Z
+-  Z Offset: Z Offset
++  Z Offset: Z-смещение
+   Z Offset by Material: "Z-Offset по материалу"
+   ? Z Offset by Material is off here but was still on on the printer, so this offset includes a material's. It is now switched off on the printer; tap Save again to store the offset in the probe.
+   : "Z-Offset по материалу здесь выключен, но на принтере был ещё включён, поэтому это смещение включает смещение материала. Теперь он выключен на принтере; нажмите «Сохранить» ещё раз, чтобы записать смещение в зонд."
+@@ -6487,9 +6487,9 @@ translations:
+   Z {}, will lift to {}mm: 'Z {}, подъём до {}мм'
+   'Z {}, will lift to {}mm: last print is {}mm tall': 'Z {}, подъём до {}мм: высота последней печати {}мм'
+   'Z-Off:': 'Z-Off:'
+-  Z-Offset: Z-Offset
++  Z-Offset: Z-смещение
+   Z-Offset Calibration: Калибровка Z-смещения
+-  'Z-Offset:': 'Z-Offset:'
++  'Z-Offset:': 'Z-смещение:'
+   Z-Tilt: Z-наклон
+   Z-Tilt Adjust: Регулировка Z-наклона
+   Z-Tilt Adjust complete: Z-Tilt завершён
+@@ -6498,13 +6498,14 @@ translations:
+   Z-Tilt levels the gantry or bed using its separate Z motors. HelixScreen offers it on the Controls and Motion screens.: 'Z-наклон выравнивает портал или стол с помощью отдельных Z-моторов. HelixScreen предлагает его на экранах «Управление» и «Движение».'
+   Z-Tilt may still be running — response timed out: Z-Tilt может ещё выполняться — время ожидания истекло
+   Z-Tilt timed out: Z-Tilt — время ожидания истекло
+-  Z-offset calibration timed out: Калибровка Z-offset — время ожидания истекло
+-  'Z-offset failed: {}': 'Ошибка Z-offset: {}'
++  Z-offset calibration timed out: Время ожидания калибровки Z-смещения истекло
++  'Z-offset failed: {}': 'Ошибка Z-смещения: {}'
+   Z-offset is auto-saved by firmware: Z-смещение автосохраняется прошивкой
+-  Z-offset saved: Z-offset сохранён
+-  Z-offset saved ({:+.3f}mm). Klipper restarting...: Z-offset сохранён ({:+.3f}мм). Перезапуск Klipper...
++  Z-offset saved: Z-смещение сохранено
++  Z-offset saved ({:+.3f}mm). Klipper restarting...: Z-смещение сохранено ({:+.3f}мм). Перезапуск Klipper...
++    Перезапуск Klipper...
+   Z-offset saved - Klipper restarting...: Z-смещение сохранено — Klipper перезапускается...
+-  'Z-offset saving is off, so HelixScreen did not save this. Klipper holds it until the next config save.': 'Сохранение Z-Offset выключено, поэтому HelixScreen не сохранил это. Klipper хранит значение до следующего сохранения конфигурации.'
++  'Z-offset saving is off, so HelixScreen did not save this. Klipper holds it until the next config save.': 'Сохранение Z-смещения выключено, поэтому HelixScreen не сохранил его. Klipper хранит значение до следующего сохранения конфигурации.'
+   'Z:': 'Z:'
+   'Z: 0.000': 'Z: 0.000'
+   Zone {:.0f}-{:.0f} Hz: "Зона {:.0f}-{:.0f} Гц"

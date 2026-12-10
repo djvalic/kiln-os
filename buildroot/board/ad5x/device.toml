@@ -1,0 +1,358 @@
+# Kiln OS device profile: Flashforge Adventurer 5X (AD5X).
+#
+# The source of truth for what the AD5X is (docs/devices.md): the build
+# makes /etc/kiln/device.json and os-release's VERSION_CODENAME from it
+# (board/common/post-build.sh, board/common/kiln_device.py), and the update
+# packages carry its id (tools/make_swu.sh). Check it with
+#   buildroot/board/common/kiln_device.py check buildroot/board/ad5x/device.toml
+#
+# The format is kiln-port-kit's profile (profile/devices/template.toml),
+# version 2: the device table adds codename, status and maintainers, the
+# features table is the fixed feature names (true, false or "runtime"),
+# version 1's descriptions are in feature_notes, the updates table adds
+# board and hw_revision. Started from the kit's devices/ad5x.toml; every
+# value comes from the Kiln OS source, the comments name the file.
+
+profile_version = 2
+
+[device]
+name = "Flashforge Adventurer 5X"
+vendor = "Flashforge"
+model = "AD5X"
+id = "ad5x"
+# os-release VERSION_CODENAME (HelixScreen and lib/printer.sh read it)
+codename = "AD5X"
+# official | community | experimental (docs/devices.md, "Status")
+status = "official"
+maintainers = ["djvalic"]
+# kernel-ingenic66/ad5x.dts (model, compatible)
+dt_model = "Flashforge Adventurer 5X"
+dt_compatible = ["flashforge,ad5x", "ingenic,x2600"]
+notes = "docs/architecture.md: printer overview; docs/glossary.md for terms"
+
+[soc]
+# docs/architecture.md, docs/memory.md: X2600E (256 MiB) or X2600H (512 MiB)
+name = "Ingenic X2600"
+arch = "mips"
+endianness = "little"
+cores = 2
+# Kiln OS runs every board in 256 MiB by default ("standard memory");
+# 512 MiB boards can turn on Extended memory (docs/memory.md)
+ram_mb = 256
+ram_variants_mb = [256, 512]
+compatible = ["ingenic,x2600"]
+# buildroot/configs/ad5x_defconfig: XBurst2, MIPS32r5, hard float with a
+# 64-bit FPU, NaN2008 (the ABI the stock kernel and its modules use)
+cpu_flags = ["mips32r5", "hard-float", "fp64", "nan2008"]
+cflags = "-march=mips32r5 -mhard-float -mfp64 -mnan=2008"
+notes = "Main core XBurst2 (MIPS32r5); a small RISC-V co-processor (Victory0) runs vendor code from rtos_size memory (docs/boot-slots.md)"
+
+[soc.toolchain]
+libc = "glibc"
+kernel_headers = "5.10"
+br2 = [
+    "BR2_mipsel=y",
+    "BR2_mips_32r5=y",
+    "# BR2_MIPS_SOFT_FLOAT is not set",
+    "BR2_MIPS_FP32_MODE_64=y",
+    "BR2_MIPS_ENABLE_NAN_2008=y",
+    "BR2_TOOLCHAIN_BUILDROOT_GLIBC=y",
+    "BR2_TOOLCHAIN_BUILDROOT_CXX=y",
+    "BR2_KERNEL_HEADERS_5_10=y",
+]
+
+[storage]
+# docs/boot-slots.md: GPT on the eMMC user area; the SPL has the same
+# partition positions compiled in, so p1-p5 must never move.
+type = "emmc"
+device = "/dev/mmcblk0"
+table = "gpt"
+# First MiB: Ingenic boot ROM block (INGE), GPT, SPL at 0x4400, U-Boot
+# proper at 0xA400 (never started by the stock SPL)
+reserved_head = "1MiB"
+notes = "8 GB+ eMMC (docs/architecture.md). userdata's size differs between units (SPL table 0xBAC000 or 0xB62000 sectors, docs/boot-slots.md)."
+
+[[storage.partitions]]
+number = 1
+name = "kernel"
+label = "kernel"
+size = "8MiB"
+start_lba = 0x800
+role = "kernel_a"
+notes = "Slot A kernel: stock 5.10 with Flashforge's boot loader, Kiln's 6.6 with Kiln's own boot loader; boots the recovery OS"
+
+[[storage.partitions]]
+number = 2
+name = "rootfs"
+label = "rootfs"
+size = "100MiB"
+start_lba = 0x4800
+role = "rootfs_a"
+fs = "squashfs"
+notes = "Slot A root: Kiln's recovery OS (docs/recovery-os.md)"
+
+[[storage.partitions]]
+number = 3
+name = "kernel2"
+label = "kernel2"
+size = "8MiB"
+start_lba = 0x36800
+role = "kernel_b"
+notes = "Slot B kernel (stock 5.10 that chainloads Kiln's 6.6, or Kiln's 6.6 with Kiln's boot loader)"
+
+[[storage.partitions]]
+number = 4
+name = "rootfs2"
+label = "rootfs2"
+size = "100MiB"
+start_lba = 0x3A800
+role = "rootfs_b"
+fs = "squashfs"
+notes = "Slot B root: Kiln OS main system"
+
+[[storage.partitions]]
+number = 5
+name = "ota"
+label = "ota"
+size = "1MiB"
+start_lba = 0x6C800
+role = "boot_flag"
+notes = "Boot flag in the first sector ('ota:kernel2' = slot B); boot traces at 64 KiB (main) and 128 KiB (recovery), docs/data-layout.md"
+
+[[storage.partitions]]
+number = 6
+name = "usershare"
+label = "usershare"
+size = "1GiB"
+start_lba = 0x6D000
+role = "vendor"
+mount = "/usr/prog (stock); read-only on Kiln OS"
+notes = "Stock's /usr/prog: root password, MAC, Wi-Fi networks and driver, calibration; Kiln writes only kiln-stock-backup/ there (docs/data-layout.md)"
+
+[[storage.partitions]]
+number = 7
+name = "userdata"
+label = "userdata"
+size = "rest"
+start_lba = 0x26D000
+role = "data"
+fs = "ext4"
+mount = "/data"
+notes = "About 5.8 GB; stock's /usr/data; Kiln keeps its files in /data/ad5x (docs/data-layout.md)"
+
+[boot]
+# docs/boot-slots.md: the boot ROM loads the U-Boot SPL 2013.07
+# (x2600_base); the SPL boots the kernel itself, U-Boot proper never runs.
+bootloader = "vendor-u-boot"
+bootloader_version = "U-Boot SPL 2013.07 (board x2600_base); build differs between units"
+# docs/own-boot-loader.md: Kiln's SPL + mainline U-Boot, installed only on request
+kiln_bootloader = "opt-in"
+# docs/architecture.md "Kernels": S00ad5x-kernel chainloads Kiln's 6.6 from
+# the stock 5.10 with chainload.ko (no kexec in the stock kernel)
+kernel_start = "chainload"
+slot_select = "SPL reads the first 11 bytes of ota (p5): 'ota:kernel2' boots kernel2 + root=/dev/mmcblk0p4, anything else kernel + root=/dev/mmcblk0p2"
+fallback = "None in Flashforge's SPL. Kiln adds try-once: S01ad5x-tryboot points the flag at slot A (recovery), S99ad5x-booted points it back once start-up finished. Kiln's U-Boot falls back 7.3 -> 6.6 -> recovery."
+console = "ttyS0,115200n8"
+notes = "USB boot ROM recovery through J28 (OTG) with Ingenic's cloner (docs/boot-slots.md 'Recovery options')"
+
+[boot.vendor_kernel]
+release = "5.10.186"
+image_format = "uimage (uncompressed, load = entry = 0x80F00000)"
+cmdline = "console=ttyS0,115200n8 loglevel=8 [mem...] init=/linuxrc root=/dev/mmcblk0pN rootwait rootfstype=squashfs ro lpj=11935744"
+notes = "Kept in the kernel partitions with Flashforge's boot loader; drivers are out-of-tree modules copied from the printer to /data/ad5x/vendor"
+
+[boot.kernel]
+# kernel-ingenic66/README.md, buildroot/PINS (INGENIC_SDK_URL/COMMIT)
+release = "6.6.18-rt23-ad5x"
+source = "https://github.com/Llixuma/ingenic-linux-kernel6.6-x2000-v1.0-20250221.git"
+source_ref = "a98c2e1f22e4263ddd4153a4eca4db4dcfd2777b"
+defconfig = "x2600_halley7_linux_defconfig"
+config_fragment = "kernel-ingenic66/ad5x.config"
+dts = "kernel-ingenic66/ad5x.dts"
+image_format = "uimage"
+load_addr = "0x80f00000"
+default = true
+# buildroot/package/ad5x-system/init.d/S00ad5x-kernel adds ad5x.kernel=own
+# (and ad5x.ram=, ad5x.memmode=) to the line it chainloads with
+cmdline_expect = ["ad5x.kernel=own", "rootfstype=squashfs"]
+notes = "Installed in the image at /usr/lib/ad5x/kernel66/; 5.9 MiB of the 8 MiB slot"
+
+[[boot.extra_kernels]]
+# kernel-mainline/README.md: opt-in, falls back to 6.6 in the same boot
+name = "mainline"
+release = "7.3.4-ad5x"
+source = "kernel-mainline/ (patch series on mainline Linux 7.3.4)"
+config_fragment = "kernel-mainline/kiln.config"
+image_format = "uimage"
+default = false
+cmdline_expect = ["ad5x.kernel=own"]
+notes = "On with 'ad5x-kernel mainline on' (/data/ad5x/kernel/mainline); DRM display (fbdev at RGB565)"
+
+# docs/architecture.md "The boards"; klipper/ad5x.cfg; klipper/generic-flashforge-ifs.cfg
+[[mcus]]
+name = "mainboard"
+klipper_name = "mcu"
+chip = "Nations N32G455"
+klipper_mcu = "stm32f103xe"
+connection = "serial"
+bus = "uart"
+path = "/dev/ttyS2"
+baud = 230400
+firmware = "klipper"
+flash_method = "rom-bootloader"
+flash_tool = "ad5x-flash-n32 (tools/flash_n32.py)"
+required = true
+notes = "Mainline Klipper, MACH_N32G45x at 144 MHz, USART1 PA9/PA10 (klipper/mcu-configs/)"
+
+[[mcus]]
+name = "eboard"
+klipper_name = "mcu eboard"
+chip = "Nations N32G455"
+klipper_mcu = "stm32f103xe"
+connection = "serial"
+bus = "uart"
+path = "/dev/ttyS5"
+baud = 230400
+firmware = "klipper"
+flash_method = "vendor-bootloader"
+flash_tool = "ad5x-flash-iap (tools/flash_iap.py)"
+required = true
+notes = "Toolhead board behind Flashforge's 64 KiB serial bootloader; it waits after power-on until the host sends 'A' (tools/boot_eboard.py, S60ad5x-eboard)"
+
+[[mcus]]
+name = "ifs"
+klipper_name = "mcu ifs"
+chip = "Nations N32G455"
+connection = "serial"
+bus = "rs485"
+path = "/dev/ttyS4"
+baud = 115200
+firmware = "vendor"
+firmware_options = ["vendor", "klipper"]
+flash_method = "vendor-bootloader"
+flash_tool = "ad5x-flash-ifs"
+required = false
+notes = "4-slot filament unit. Flashforge's firmware by default, driven by klipper/extras/ifs.py; Klipper firmware with /data/ad5x/ifs-klipper.enable (docs/ad5x/ifs-protocol.md, docs/ad5x/mcu-flashing.md)"
+
+[[mcus]]
+name = "weighing"
+chip = "unknown"
+connection = "serial"
+bus = "uart"
+path = "/dev/ttyS7"
+baud = 9600
+firmware = "vendor"
+flash_method = "none"
+required = false
+notes = "Bed weighing board (load cells): not a Klipper MCU, stock firmware, never flashed; driven by klipper/extras/ad5x_weight.py (docs/ad5x/bed-weighing-board.md)"
+
+[display]
+# kernel-ingenic66/README.md (ad5x-display.dtsi), docs/ad5x/pinout.md "J5 LCD"
+present = true
+resolution = "800x480"
+bpp = 32
+interface = "lvds"
+panel = "KX070 (108x64 mm, 800x480@60)"
+api = "fbdev"
+fb_device = "/dev/fb0"
+touch_controller = "tsc2007"
+touch_name = "TSC2007 Touchscreen"
+rotation = 0
+ui_process = "helix-screen"
+notes = "HelixScreen on /dev/fb0 (S70helixscreen); DRM (/dev/dri/card0) only on the opt-in 7.3 kernel with /data/ad5x/helixscreen.drm"
+
+[klipper]
+# docs/ad5x/klipper-fork-diff.md: stock runs Flashforge's fork as
+# /usr/prog/klipper/klippy/klippy.py /usr/data/config/printer.cfg
+stock_config = "/usr/data/config/printer.cfg"
+stock_config_dir = "/usr/data/config"
+stock_host = "Flashforge Klipper fork under Python 3.8.2 (/usr/prog/klipper)"
+config_dir = "/home/klipper/printer_data/config"
+kiln_config = "klipper/ad5x.cfg (installed read-only as /usr/share/ad5x/config/ad5x.cfg)"
+kinematics = "corexy"
+host = "klippy"
+notes = "Upstream Klipper pinned in buildroot/package/klipper/klipper.mk; kiln-host (Rust) is an opt-in second host (docs/kiln-host.md)"
+
+[features]
+# docs/devices.md, "Feature names": true = always there, "runtime" =
+# optional, found at start, false or not listed = never. Dotted names are
+# quoted (TOML would read filament.ifs as a table)
+"filament.ifs" = true
+"filament.lanes" = true
+"tool.multi" = false
+"probe.bed" = true
+"probe.load_cell" = true
+"probe.eddy" = false
+"probe.tare" = true
+"safety.nozzle_force" = true
+"motion.drivers" = true
+"motion.current_control" = true
+"motion.stall_detect" = true
+"chamber.heater" = false
+"chamber.door" = false
+"fan.exhaust" = false
+"fan.circulation" = false
+"power.relay" = true
+"net.ethernet" = true
+camera = true
+"os.return_stock" = true
+"os.boot_recovery" = true
+"os.extended_memory" = true
+
+[feature_notes]
+"filament.ifs" = "4-slot filament unit on /dev/ttyS4 (klipper/extras/ifs.py, docs/ad5x/ifs-protocol.md)"
+"filament.lanes" = "the IFS's 4 slots, lane1..lane4 in lane_data (kiln_lanes)"
+"probe.bed" = "the bed weighing board: the nozzle touching the bed is read as force (contact)"
+"probe.load_cell" = "bed weighing board on /dev/ttyS7 (docs/ad5x/bed-weighing-board.md)"
+"probe.tare" = "LOAD_CELL_TARE (WEIGHT_TARE)"
+"safety.nozzle_force" = "from the load cell: the nozzle-guard plugin (docs/nozzle-guard.md)"
+"motion.drivers" = "TMC2209 drivers (Z current, StallGuard; klipper/ad5x.cfg)"
+"motion.current_control" = "TMC2209 run current (Z current setting)"
+"motion.stall_detect" = "TMC2209 StallGuard"
+"power.relay" = "none on the board: a plugin drives one from a GPIO with early boot hooks and the recovery OS's pins (#98, docs/plugin-root-hooks.md)"
+"net.ethernet" = "on the main board (S41ad5x-eth, NetworkManager, docs/network.md)"
+camera = "USB UVC, at most two (ustreamer, S64ad5x-camera)"
+"os.return_stock" = "Return to Flashforge firmware from the recovery OS (ad5x-return-stock)"
+"os.boot_recovery" = "the recovery OS in slot A (docs/recovery-os.md)"
+"os.extended_memory" = "512 MiB boards only: kiln_os lists memory_mode there (docs/memory.md)"
+mmu = "ifs, 4 slots"
+nfc = "no reader on the board; the LaneTag plugin works with a USB NFC reader (docs/plugins.md)"
+sound = "piezo speaker on PC12, PWM channel 13 (docs/sound.md)"
+filament_sensor = "toolhead filament and cutter sensors (ADC, klipper/ad5x.cfg)"
+wifi = "RTL8821CU on USB (rtw88, kernel-ingenic66/README.md)"
+chamber_light = "yes"
+
+[updates]
+# docs/updates.md, docs/recovery-os.md, docs/boot-slots.md
+# The update package's SWUpdate board section and the recovery OS's
+# /etc/hwrevision ("ad5x 1.0", board/ad5x-recovery/post-build.sh): a
+# package for another board is refused (docs/devices.md, "Updates")
+board = "ad5x"
+hw_revision = "1.0"
+ab_slots = true
+main_slot = "b"
+recovery_location = "slot_a"
+boot_flag = "ota partition (p5), first sector: 'ota:kernel2' = slot B, anything else slot A"
+rootfs_format = "squashfs (LZO)"
+rootfs_max = "100MiB"
+update_agent = ["S68ad5x-update-agent", "kiln-agent"]
+update_format = "kiln-os-<version>-update.zip (+ .swu): root file system only, no kernel; staged by the update agent, installed into slot B by the recovery OS; tagged with the device id (sw-description board section and kiln_device, device.txt in the zip)"
+
+[kiln]
+helixscreen = true
+recovery = true
+ab_updates = true
+kiln_host = true
+plugins = true
+plugin_object = "ad5x_plugins"
+plugin_api_min = "1.0"
+web_ui = ["fluidd", "mainsail"]
+notes = "Reference port: every stage done"
+
+[kiln.status]
+survey = "done"
+kernel = "done"
+klipper = "done"
+screen = "done"
+updates = "done"
+plugins = "done"

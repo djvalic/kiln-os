@@ -11,7 +11,8 @@ AD5X_RECOVERY_LICENSE = GPL-3.0
 # Shared with the main OS, installed from its sources unchanged: the stock
 # driver loader, the vendor files helper (ad5x-vendor, /usr/bin/cmd_*), Ethernet (stock MAC; DHCP or static from
 # /data/ad5x/network.conf), Wi-Fi, the watchdog feeder (on Kiln's 6.6 only),
-# the slot/network helpers, and root's password kept on /data (ad5x-passwd,
+# the slot/network helpers, the update package's device check
+# (lib/kiln-package.sh), and root's password kept on /data (ad5x-passwd,
 # lib/rootpw.sh).
 AD5X_RECOVERY_MAIN = $(BR2_EXTERNAL_AD5X_PATH)/package/ad5x-system
 # ad5x-ff-decrypt (Return to Flashforge firmware: a Flashforge AD5X-*.tgz
@@ -47,6 +48,9 @@ define AD5X_RECOVERY_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/bin/ad5x-stock-copy
 	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/slot.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/slot.sh
+	# Which printer an update is for (ad5x-swu-apply, docs/devices.md)
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/kiln-package.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/kiln-package.sh
 	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/network.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/network.sh
 	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/kernel.sh \

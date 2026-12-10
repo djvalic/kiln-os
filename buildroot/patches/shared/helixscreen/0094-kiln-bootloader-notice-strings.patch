@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 22 Nov 2026 14:00:00 -0500
+Subject: [PATCH] kiln: tell once about Kiln's own boot loader (update ready,
+ or installable)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Kiln's own boot loader is installed and updated only by hand, on the
+recovery screen's Reboot / Power page, and most people rarely start the
+recovery OS. Kiln OS's ad5x-bootloader-notice (a root script, at each
+complete start) now writes HELIX_KILN_BL_NOTICE_FILE (S70helixscreen:
+/run/ad5x-bootloader-notice) when there is something to do there:
+kind=update when Kiln's boot loader is installed and the recovery OS in
+slot A carries a newer build, kind=install when the printer still has
+Flashforge's boot loader on a board Kiln's supports (after 3 complete
+starts). The screen shows it once as a dialog with OK, with the real
+menu path (Settings > System > Boot into recovery > Reboot / Power >
+Update Kiln's boot loader, or Install Kiln's boot loader
+with the guide's address). Only at idle: not while the setup wizard
+runs or is required, not while a re-run is requested or 0088's "Run the
+setup wizard?" waits, not while a print holds the printer (motion
+blocked), not over another dialog; it looks again every 10 s, since the
+script writes the file after the screen has started. OK or a backdrop
+tap counts as shown, in HELIX_KILN_BL_STATE_DIR
+(/data/ad5x/bootloader-notice): update-seen holds the notice's key (the
+carried build), so an update notice comes back only for a newer build;
+install-dismissed ends the install notice for good. Nothing happens
+without the variables, and nothing here writes the boot loader.
+
+The texts are in en.yml and every other language file, as 0088's. Patch
+0055's six Settings > System > Boot into recovery strings (the row, its
+description, the question and its text, the restart line, the refusal)
+were English outside en and ru; they are translated here in de, es, fr,
+it, ja, ko, pt, tr and zh, each with its file's own word for recovery
+(Wiederherstellung, recuperación, récupération, ripristino, 復旧, 복구,
+recuperação, kurtarma, 恢复), so every notice names the row as the screen
+shows it. Only the recovery screen's entries (Reboot / Power, Update
+Kiln's boot loader, Install Kiln's boot loader) and its
+Boot main OS stay English in those languages: the recovery screen shows
+them in English there. The Russian names the menus as the Russian
+screens show them (Настройки > Система > Загрузить систему
+восстановления, then the recovery screen's Питание > Обновить /
+Установить загрузчик Kiln). The Chinese and Japanese words are ones the
+baked CJK fonts have. Tests in test_kiln_bootloader_notice.cpp (the
+file's lines, the gates, once per build, never again after an install
+notice, printing, the wizard, another dialog, Russian, German with its
+translated row, Boot into recovery and the notice's path in every
+language).
+
+Kiln OS ships English and Russian only. On 2026-12-09 this patch's
+lines in the other catalogs (de, en-GB, es, fr, it, ja, ko, pl, pt, tr,
+zh) were dropped: those languages keep upstream's texts. The image
+installs only the en and ru packs, which are unchanged.
+
+Upstream: not applicable (Kiln OS specific)
+
+Kiln per-printer split: 0094-kiln-bootloader-notice.patch's strings, in the shared string catalog (the code is in ad5x/0094-kiln-bootloader-notice.patch).
+
+---
+ translations/en.yml | 5 +++++
+ translations/ru.yml | 5 +++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/translations/en.yml b/translations/en.yml
+index cfb8077072..9f06f815dd 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7200,3 +7200,8 @@ translations:
+   # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
+   'Run the setup wizard?': 'Run the setup wizard?'
+   'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.'
++  # Kiln OS: a boot loader update ready, or Kiln's boot loader installable (patch 0094)
++  'Boot loader update ready': 'Boot loader update ready'
++  'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.': 'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.'
++  'Kiln''s own boot loader': 'Kiln''s own boot loader'
++  'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md': 'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 56128a2325..851baf3304 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2180,6 +2180,11 @@ translations:
+   # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
+   'Run the setup wizard?': 'Запустить мастер настройки?'
+   'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла изменить филамент, смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'
++  # Kiln OS: a boot loader update ready, or Kiln's boot loader installable (patch 0094)
++  'Boot loader update ready': 'Готово обновление загрузчика'
++  'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.': 'Готово обновление загрузчика. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Обновить загрузчик Kiln. Пока вы не запустите обновление там, ничего не записывается.'
++  'Kiln''s own boot loader': 'Собственный загрузчик Kiln'
++  'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md': 'У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом

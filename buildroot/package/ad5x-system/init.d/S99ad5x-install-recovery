@@ -21,6 +21,10 @@
 # it (a root SSH session may run with umask 077; issue #31)
 umask 022
 
+# The AD5X's only: writes slot A. On another printer nothing at all
+# (lib/printer.sh, docs/creator5/start-scripts.md).
+. ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
+ad5x_only S99ad5x-install-recovery "$1" || exit 0
 . ${AD5X_LIB:-/usr/lib/ad5x}/slot.sh
 I=/data/ad5x/install
 case "$1" in

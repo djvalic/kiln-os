@@ -1,0 +1,295 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Tue, 20 Oct 2026 14:00:00 -0400
+Subject: [PATCH] wizard: AD5X time zone step
+
+A "Time Zone" step leads the AD5X setup steps, so both the first-start
+wizard and the "Run Setup Wizard" session from Settings ask for it before
+the self-check. It offers the zone list of Settings > Language & Time with
+the current zone selected and reuses that page's callback, so a pick is
+applied and saved at once by DisplaySettingsManager. Nothing runs on the
+printer; Next is always allowed and the step is skipped where the other
+AD5X steps are.
+
+Upstream: not applicable (AD5X OS specific)
+
+---
+
+diff --git a/include/ui_wizard_ad5x_setup.h b/include/ui_wizard_ad5x_setup.h
+index 9094aa45..29cae29e 100644
+--- a/include/ui_wizard_ad5x_setup.h
++++ b/include/ui_wizard_ad5x_setup.h
+@@ -3,10 +3,13 @@
+ 
+ /**
+  * @file ui_wizard_ad5x_setup.h
+- * @brief AD5X tuning steps of the setup wizard (self-check, PID, bed mesh,
+- *        vibration compensation, IFS tuning, Z offset, save)
++ * @brief AD5X steps of the setup wizard: time zone, then the tuning steps
++ *        (self-check, PID, bed mesh, vibration compensation, IFS tuning,
++ *        Z offset, save)
+  *
+- * One data-driven step class, instantiated once per tuning step. Each step
++ * The time zone step is local to the screen (the Settings > Language & Time
++ * setting). The tuning steps are one data-driven step class, instantiated once
++ * per tuning step. Each step
+  * drives the printer's setup steps (Klipper API `printer.ad5x_setup.control`,
+  * G-code `SETUP_WIZARD_STEP` as fallback) and shows
+  * the `ad5x_setup` Klipper status object (state, message, progress, results,
+@@ -58,7 +61,8 @@ const std::vector<StepSpec>& step_specs();
+ /// Spec for @p id, or nullptr when @p id is not an AD5X tuning step.
+ const StepSpec* spec_for(wizard::StepId id);
+ 
+-/// The tuning steps' ids in wizard order (for a targeted wizard session).
++/// The AD5X steps' ids in wizard order, time zone first (for a targeted wizard
++/// session).
+ std::vector<wizard::StepId> step_ids();
+ 
+ /// Whether the printer has the AD5X setup steps: the `ad5x` preset is set for
+@@ -173,3 +177,34 @@ class WizardAd5xSetupStep : public helix::wizard::Step {
+ 
+ /// The step instance for @p id (one of the AD5X tuning step ids).
+ WizardAd5xSetupStep* get_wizard_ad5x_setup_step(helix::wizard::StepId id);
++
++/**
++ * @class WizardAd5xTimezoneStep
++ * @brief AD5X time zone step: the Settings > Language & Time zone list
++ *
++ * Nothing runs on the printer; a pick is applied and saved at once by
++ * DisplaySettingsManager, and Next is always allowed (UTC is a valid answer).
++ */
++class WizardAd5xTimezoneStep : public helix::wizard::Step {
++  public:
++    helix::wizard::StepId id() const override {
++        return helix::wizard::StepId::Ad5xTimezone;
++    }
++    const char* component_name() const override {
++        return "wizard_ad5x_timezone";
++    }
++    const char* log_name() const override {
++        return "WizardAd5xTimezone";
++    }
++    bool should_skip(const helix::wizard::StepContext& ctx) const override;
++
++    void init_subjects() override {}
++    void register_callbacks() override;
++    lv_obj_t* create(lv_obj_t* parent) override;
++    void cleanup() override;
++
++  private:
++    lv_obj_t* root_ = nullptr;
++};
++
++WizardAd5xTimezoneStep* get_wizard_ad5x_timezone_step();
+diff --git a/include/wizard_step.h b/include/wizard_step.h
+index 97043057..43a510c5 100644
+--- a/include/wizard_step.h
++++ b/include/wizard_step.h
+@@ -24,7 +24,9 @@ enum class StepId {
+     AmsIdentify,
+     LedSelect,
+     FilamentSensor,
+-    // AD5X tuning steps (ui_wizard_ad5x_setup.h); skipped on other printers
++    // AD5X setup steps (ui_wizard_ad5x_setup.h): the time zone, then the tuning
++    // steps; skipped on other printers
++    Ad5xTimezone,
+     Ad5xSelfcheck,
+     Ad5xPid,
+     Ad5xMesh,
+@@ -37,7 +39,7 @@ enum class StepId {
+     Telemetry,
+     Calibration,
+ };
+-inline constexpr int STEP_COUNT = 23;
++inline constexpr int STEP_COUNT = 24;
+ 
+ // Plain data needed to decide skips — no LVGL, constructible in tests.
+ struct StepContext {
+diff --git a/src/settings/wizard_step.cpp b/src/settings/wizard_step.cpp
+index 33350d7e..df968899 100644
+--- a/src/settings/wizard_step.cpp
++++ b/src/settings/wizard_step.cpp
+@@ -29,6 +29,8 @@ const char* to_string(StepId id) {
+         return "LedSelect";
+     case StepId::FilamentSensor:
+         return "FilamentSensor";
++    case StepId::Ad5xTimezone:
++        return "Ad5xTimezone";
+     case StepId::Ad5xSelfcheck:
+         return "Ad5xSelfcheck";
+     case StepId::Ad5xPid:
+diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
+index 0a360bc5..9715a635 100644
+--- a/src/ui/settings/ui_panel_settings.cpp
++++ b/src/ui/settings/ui_panel_settings.cpp
+@@ -401,9 +401,9 @@ void SettingsPanel::handle_ad5x_setup_clicked() {
+     opts.owner_token = lifetime_.token();
+     helix::ui::modal_confirm(
+         lv_tr("Run Setup Wizard"),
+-        lv_tr("Runs the self-check and the tuning steps again (PID, bed mesh, vibration, IFS, "
+-              "Z offset). Every step can be skipped. Results are saved at the end and Klipper "
+-              "restarts."),
++        lv_tr("Asks for the time zone, then runs the self-check and the tuning steps again (PID, "
++              "bed mesh, vibration, IFS, Z offset). Every step can be skipped. Results are saved "
++              "at the end and Klipper restarts."),
+         ModalSeverity::Info, lv_tr("Start"),
+         [this]() { helix::ad5x_setup::launch_targeted(parent_screen_); }, opts);
+ }
+diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
+index 5f642ce9..b8c6d333 100644
+--- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
++++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
+@@ -2,16 +2,20 @@
+ 
+ #include "ui_wizard_ad5x_setup.h"
+ 
++#include "ui_wizard_appearance.h"
++
+ #include "ui_button.h"
+ #include "ui_emergency_stop.h"
+ #include "ui_error_reporting.h"
+ #include "ui_event_safety.h"
+ #include "ui_modal.h"
++#include "ui_settings_language_time.h"
+ #include "core/update_queue.h"
+ #include "ui_wizard.h"
+ 
+ #include "app_globals.h"
+ #include "config.h"
++#include "display_settings_manager.h"
+ #include "helix_fs.h"
+ #include "i_moonraker_api.h"
+ #include "i_moonraker_client.h"
+@@ -20,6 +24,7 @@
+ #include "printer_discovery.h"
+ #include "printer_state.h"
+ #include "core/static_panel_registry.h"
++#include "ui/ui_widget_helpers.h"
+ 
+ #include <spdlog/fmt/fmt.h>
+ #include <spdlog/spdlog.h>
+@@ -140,7 +145,7 @@ const StepSpec* spec_for(wizard::StepId id) {
+ }
+ 
+ std::vector<wizard::StepId> step_ids() {
+-    std::vector<wizard::StepId> ids;
++    std::vector<wizard::StepId> ids = {StepId::Ad5xTimezone};
+     for (const auto& s : k_specs) {
+         ids.push_back(s.id);
+     }
+@@ -618,7 +623,8 @@ void Ad5xSetupModel::refresh() {
+ }
+ 
+ // ============================================================================
+-// Ownership: one model + one step object per spec, created on first use
++// Ownership: one model + one step object per spec + the time zone step,
++// created on first use
+ // ============================================================================
+ 
+ namespace {
+@@ -626,6 +632,7 @@ namespace {
+ struct Ad5xSetupSteps {
+     Ad5xSetupModel model;
+     std::vector<std::unique_ptr<WizardAd5xSetupStep>> steps;
++    WizardAd5xTimezoneStep timezone_step;
+ 
+     Ad5xSetupSteps() {
+         for (const auto& spec : k_specs) {
+@@ -771,3 +778,47 @@ void WizardAd5xSetupStep::cleanup() {
+     model().deactivate();
+     root_ = nullptr;
+ }
++
++// ============================================================================
++// Time zone step
++// ============================================================================
++
++WizardAd5xTimezoneStep* get_wizard_ad5x_timezone_step() {
++    return &helix::ad5x_setup::owner().timezone_step;
++}
++
++bool WizardAd5xTimezoneStep::should_skip(const helix::wizard::StepContext& ctx) const {
++    // HelixScreen 1.2's Appearance step has a time zone row of its own: the full
++    // wizard asks it there. A targeted session (Settings > Run Setup Wizard)
++    // shows every step it is given, this one included.
++    return !helix::ad5x_setup::available(ctx) ||
++           !helix::wizard::get_wizard_appearance_step()->should_skip(ctx);
++}
++
++void WizardAd5xTimezoneStep::register_callbacks() {
++    // The dropdown reuses Settings > Language & Time's on_timezone_changed,
++    // which that overlay registers only when first opened.
++    helix::settings::get_language_time_settings_overlay().register_callbacks();
++}
++
++lv_obj_t* WizardAd5xTimezoneStep::create(lv_obj_t* parent) {
++    root_ = static_cast<lv_obj_t*>(lv_xml_create(parent, component_name(), nullptr));
++    if (!root_) {
++        spdlog::error("[{}] Failed to create screen from XML", log_name());
++        return nullptr;
++    }
++    // The zone list is built at runtime: fill it and select the current zone.
++    if (lv_obj_t* dropdown = helix::ui::find_required(root_, "timezone_dropdown", log_name())) {
++        const std::string options = helix::DisplaySettingsManager::get_timezone_options();
++        const int index = helix::DisplaySettingsManager::instance().get_timezone_index();
++        lv_dropdown_set_options(dropdown, options.c_str());
++        lv_dropdown_set_selected(dropdown, static_cast<uint32_t>(index));
++    }
++    // Next, never Skip: keeping the current zone is a valid answer.
++    lv_subject_set_int(&wizard_show_skip, 0);
++    return root_;
++}
++
++void WizardAd5xTimezoneStep::cleanup() {
++    root_ = nullptr;
++}
+diff --git a/src/ui/wizard/wizard_step_registry.cpp b/src/ui/wizard/wizard_step_registry.cpp
+index bd3d4bbb..b17b94f7 100644
+--- a/src/ui/wizard/wizard_step_registry.cpp
++++ b/src/ui/wizard/wizard_step_registry.cpp
+@@ -47,8 +47,9 @@ std::vector<Step*> steps() {
+     v.push_back(get_wizard_ams_identify_step());                // AmsIdentify
+     v.push_back(get_wizard_led_select_step());                  // LedSelect
+     v.push_back(get_wizard_filament_sensor_select_step());      // FilamentSensor
+-    for (StepId id : helix::ad5x_setup::step_ids()) {           // Ad5xSelfcheck..Ad5xFinish
+-        v.push_back(get_wizard_ad5x_setup_step(id));
++    v.push_back(get_wizard_ad5x_timezone_step());               // Ad5xTimezone
++    for (const auto& spec : helix::ad5x_setup::step_specs()) { // Ad5xSelfcheck..Ad5xFinish
++        v.push_back(get_wizard_ad5x_setup_step(spec.id));
+     }
+     v.push_back(helix::wizard::get_wizard_preferences_step());  // Preferences
+     v.push_back(get_wizard_summary_step());                     // Summary
+diff --git a/ui_xml/wizard_ad5x_timezone.xml b/ui_xml/wizard_ad5x_timezone.xml
+new file mode 100644
+index 00000000..bf9cdf25
+--- /dev/null
++++ b/ui_xml/wizard_ad5x_timezone.xml
+@@ -0,0 +1,28 @@
++<?xml version="1.0"?>
++<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
++<component>
++  <!-- First-Run Wizard: AD5X time zone step, first of the AD5X setup steps.
++       Same zone list, callback and setting as Settings > Language & Time; the
++       options are filled in by ui_wizard_ad5x_setup.cpp. -->
++  <consts>
++    <str name="step_title" value="Time Zone" value_tag="Time Zone"/>
++    <str name="step_subtitle" value="Local time for this screen" value_tag="Local time for this screen"/>
++  </consts>
++  <view name="wizard_ad5x_timezone_root"
++        extends="lv_obj" width="100%" height="content" style_bg_opa="0" style_border_width="0" style_pad_all="0"
++        flex_flow="column" style_flex_main_place="start" style_flex_cross_place="center" scrollable="false">
++    <ui_card width="100%"
++             height="content" style_radius="#border_radius" style_pad_all="#space_lg" style_pad_gap="#space_md"
++             flex_flow="column" style_flex_main_place="start" style_flex_cross_place="start" scrollable="false">
++      <text_body width="100%"
++                 text="Used by the screen's clock and screensaver. You can change it later in Settings &gt; Language &amp; Time."
++                 long_mode="wrap"/>
++      <text_body text="Time Zone"/>
++      <lv_dropdown name="timezone_dropdown"
++                   width="100%" height="#header_height" options="" style_border_opa="100%"
++                   style_radius="#border_radius" style_pad_all="#space_lg">
++        <event_cb trigger="value_changed" callback="on_timezone_changed"/>
++      </lv_dropdown>
++    </ui_card>
++  </view>
++</component>

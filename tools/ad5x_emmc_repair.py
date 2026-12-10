@@ -2,7 +2,7 @@
 """Check, back up and repair an AD5X's eMMC from a Linux PC.
 
 The printer shows its eMMC to the PC as a USB disk: the boot ROM's USB mode,
-then Kiln's U-Boot with "ad5x_usbboot.py run-uboot" (docs/emmc-repair.md).
+then Kiln's U-Boot with "ad5x_usbboot.py run-uboot" (docs/ad5x/emmc-repair.md).
 
     ad5x_emmc_repair.py find
     ad5x_emmc_repair.py check   [--disk DEV] [--image DIR] [--deep]
@@ -320,7 +320,7 @@ def open_disk(arg, write=False):
         found = kiln_disks()
         if not found:
             raise RepairError("no AD5X eMMC on this PC: start the printer "
-                              "over USB (docs/emmc-repair.md), or name it "
+                              "over USB (docs/ad5x/emmc-repair.md), or name it "
                               "with --disk")
         if len(found) > 1:
             raise RepairError("more than one AD5X eMMC (%s): choose with "
@@ -741,7 +741,7 @@ def cmd_find(a):
     found = kiln_disks()
     if not found:
         print("no AD5X eMMC on this PC (USB 1d6b:0104 from Kiln OS); "
-              "start the printer over USB: docs/emmc-repair.md")
+              "start the printer over USB: docs/ad5x/emmc-repair.md")
         return 1
     for d in found:
         n = os.path.basename(d)
@@ -899,7 +899,7 @@ def cmd_check(a):
     print("check: wrong: %s" % ", ".join(r.bad))
     if "p6 usershare" in r.bad:
         print("  usershare: only this printer's own backup has it "
-              "(restore --backup DIR --usershare); docs/emmc-repair.md")
+              "(restore --backup DIR --usershare); docs/ad5x/emmc-repair.md")
     print("  restore --image DIR (a release's ad5x_emmc_image.py files) "
           "rewrites the rest and keeps /data; --new-data for a new one")
     return 2

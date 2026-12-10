@@ -1,0 +1,471 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 12 Nov 2026 15:15:00 -0500
+Subject: [PATCH] ams: the AD5X's English texts name its unit IFS; Russian
+ Auto-Refill reads Автозамена
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+English is the identity locale: the screen shows a source string as
+written, and no pack is loaded for it. Patch 0028's edits to
+ui_xml/translations/en.xml therefore never reached the screen, and the
+English screen still said "AMS is busy", "uses AMS slots" and so on.
+
+Where the AD5X IFS is the backend in use, these texts are now their own
+strings that say IFS: the busy refusal of a load, unload or device action
+("The IFS is busy", Kiln's wording for the IFS settings rows,
+AmsSubscriptionBackend), the warning for an expected IFS that is missing
+("IFS not detected", HardwareValidator), the two print start warnings for
+bypass and toolhead filament (PrintStartContext::ad5x_ifs_in_use) and
+the telemetry event line "IFS Active". Every other backend keeps
+upstream's AMS text. The keys are in every translations/*.yml, with the
+translation their AMS twins already had (patch 0030 worded those as IFS),
+so no language falls back to English. "The IFS is busy" was only in
+en.yml and ru.yml; the other languages now have it too, which also
+translates the Tune IFS and Pre-feed rows' reason there.
+
+"No AMS Detected" (an error without a message; the AD5X backend makes
+none) and the "AMS" key (no source uses it) cannot show on the AD5X and
+stay as they are.
+
+Russian: four Auto-Refill texts still read «автопополнение»; they now use
+«Автозамена», the word the AD5X's Auto-Refill switch (patch 0052),
+Settings > Filament Auto-Refill and the wizard's auto-refill rows use.
+
+Tests: the AD5X IFS busy refusal, both print start warnings and the
+missing-IFS warning say IFS, other backends still say AMS, and every
+catalog has the IFS keys, translated and without AMS.
+
+Upstream: not applicable (AD5X OS specific)
+
+---
+
+diff --git a/include/ams_error.h b/include/ams_error.h
+index a258433a..5d3a95cd 100644
+--- a/include/ams_error.h
++++ b/include/ams_error.h
+@@ -366,6 +366,17 @@ class AmsErrorHelper {
+                         lv_tr("AMS is busy"), lv_tr("Wait for the current operation to complete"));
+     }
+ 
++    /**
++     * @brief busy() for the AD5X IFS (Kiln OS): the unit is named IFS there.
++     * @param current_op Description of the current operation
++     * @return AmsError configured for UI display
++     */
++    static AmsError busy_ifs(const std::string& current_op = "another operation") {
++        AmsError err = busy(current_op);
++        err.user_msg = lv_tr("The IFS is busy");
++        return err;
++    }
++
+     /**
+      * @brief Create a "print in progress" refusal for toolhead-motion ops.
+      *
+diff --git a/include/print_start_checks.h b/include/print_start_checks.h
+index 46634fad..48720088 100644
+--- a/include/print_start_checks.h
++++ b/include/print_start_checks.h
+@@ -125,6 +125,9 @@ struct PrintStartContext {
+     bool has_active_backend = false;      ///< AmsState::get_backend() != nullptr
+     bool any_auto_unload_backend = false; ///< any backend->auto_unloads_after_print()
+     bool any_bypass_active = false;       ///< AmsState::any_bypass_active()
++    /// Kiln OS: the backend in use (AmsState::get_backend()) is the AD5X IFS,
++    /// so the warnings name its unit IFS, not AMS.
++    bool ad5x_ifs_in_use = false;
+     /// The firmware picks each tool's lane at print time
+     /// (AmsState::collect_firmware_routing().chosen_at_print).
+     bool lanes_picked_at_print = false;
+diff --git a/src/printer/ams_subscription_backend.cpp b/src/printer/ams_subscription_backend.cpp
+index 7741ca2e..57bdac70 100644
+--- a/src/printer/ams_subscription_backend.cpp
++++ b/src/printer/ams_subscription_backend.cpp
+@@ -21,6 +21,15 @@
+ 
+ namespace helix {
+ 
++namespace {
++// Kiln OS: the AD5X's filament unit is the IFS, so its busy refusal reads
++// "The IFS is busy". Every other backend keeps "AMS is busy".
++AmsError busy_for(AmsType type, const std::string& current_op) {
++    return type == AmsType::AD5X_IFS ? AmsErrorHelper::busy_ifs(current_op)
++                                     : AmsErrorHelper::busy(current_op);
++}
++} // namespace
++
+ AmsSubscriptionBackend::AmsSubscriptionBackend(IMoonrakerAPI* api, helix::IMoonrakerClient* client)
+     : api_(api), client_(client) {
+     // Common defaults -- derived constructors set type-specific fields
+@@ -915,7 +924,7 @@ AmsError AmsSubscriptionBackend::claim_filament_op(FilamentOp op, bool check_sta
+         return e;
+     }
+     if (filament_op_in_flight_) {
+-        return AmsErrorHelper::busy(ams_action_to_string(filament_op_claimed_action_));
++        return busy_for(get_type(), ams_action_to_string(filament_op_claimed_action_));
+     }
+     filament_op_in_flight_ = true;
+     filament_op_claimed_action_ = pending;
+@@ -1046,12 +1055,12 @@ AmsError AmsSubscriptionBackend::state_preconditions_unlocked() const {
+                                              " backend not started");
+     }
+     if (system_info_.is_busy()) {
+-        return AmsErrorHelper::busy(ams_action_to_string(system_info_.action));
++        return busy_for(get_type(), ams_action_to_string(system_info_.action));
+     }
+     // A calibration or tool cycle the printer is still running: Klipper would
+     // queue the op behind it, to run unattended minutes later.
+     if (tracked_run_active_.load()) {
+-        return AmsErrorHelper::busy("a device action");
++        return busy_for(get_type(), "a device action");
+     }
+     return unit_link_refusal(*this);
+ }
+@@ -1212,7 +1221,7 @@ AmsError AmsSubscriptionBackend::device_action_refusal(const std::string& action
+     }
+     if (it->moves_machine) {
+         if (tracked_run_active_.load()) {
+-            return AmsErrorHelper::busy("a device action");
++            return busy_for(get_type(), "a device action");
+         }
+         return it->allowed_while_paused ? refuse_if_printing() : refuse_motion_if_printing();
+     }
+diff --git a/src/printer/hardware_validator.cpp b/src/printer/hardware_validator.cpp
+index 801e8f4d..b31d316d 100644
+--- a/src/printer/hardware_validator.cpp
++++ b/src/printer/hardware_validator.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "hardware_validator.h"
+ 
++#include "ams_types.h"
+ #include "config.h"
+ #include "hardware_inventory.h"
+ #include "hardware_role_registry.h"
+@@ -132,8 +133,13 @@ HardwareValidationResult HardwareValidator::validate(Config* config,
+     for (const auto& item : result.items) {
+         const HardwareType type = hardware_type_for(item.kind);
+         if (item.missing()) {
+-            HardwareIssue issue =
+-                HardwareIssue::warning(item.name, type, missing_message(item.kind));
++            // Kiln OS: the AD5X's filament unit is named IFS.
++            const char* message = item.kind == inv::Kind::FilamentSystem &&
++                                          ams_type_for_expected_hardware(item.name) ==
++                                              AmsType::AD5X_IFS
++                                      ? TR_NOOP("IFS not detected")
++                                      : missing_message(item.kind);
++            HardwareIssue issue = HardwareIssue::warning(item.name, type, message);
+             issue.kind = item.kind;
+             result.expected_missing.push_back(std::move(issue));
+         } else if (item.present && item.state == inv::State::New) {
+diff --git a/src/printer/print_start_checks.cpp b/src/printer/print_start_checks.cpp
+index 306dcc54..3f409d8d 100644
+--- a/src/printer/print_start_checks.cpp
++++ b/src/printer/print_start_checks.cpp
+@@ -212,11 +212,16 @@ CheckResult gate_bypass_engaged_lane_print(const PrintStartContext& ctx) {
+     if (!ctx.any_bypass_active || !ctx.ams_available || print_lane_requirement(ctx) <= 1) {
+         return pass_result();
+     }
++    // Kiln OS: the AD5X's filament unit is named IFS.
+     return warn_result(
+         lv_tr("Bypass Is Active"),
+-        lv_tr("Bypass is active, but this print uses AMS slots. The printer may refuse "
+-              "to load a slot while bypass filament is in the toolhead. Remove the "
+-              "filament and turn bypass off before printing. Start anyway?"),
++        ctx.ad5x_ifs_in_use
++            ? lv_tr("Bypass is active, but this print uses IFS slots. The printer may refuse "
++                    "to load a slot while bypass filament is in the toolhead. Remove the "
++                    "filament and turn bypass off before printing. Start anyway?")
++            : lv_tr("Bypass is active, but this print uses AMS slots. The printer may refuse "
++                    "to load a slot while bypass filament is in the toolhead. Remove the "
++                    "filament and turn bypass off before printing. Start anyway?"),
+         lv_tr("Start Anyway"));
+ }
+ 
+@@ -237,14 +242,24 @@ CheckResult gate_unaccounted_toolhead_filament(const PrintStartContext& ctx) {
+         // printer would do itself, and it is aimed at a hot toolhead. Where no
+         // such path exists, a manual pull IS the answer, so that wording stays.
+         const bool clearable = i < ctx.toolhead_clearable.size() && ctx.toolhead_clearable[i];
+-        return warn_result(
+-            lv_tr("Filament In The Toolhead"),
+-            clearable
+-                ? lv_tr("The toolhead has filament but no AMS slot reports it loaded. The "
+-                        "printer may refuse to load a slot until it is cleared. Start anyway?")
+-                : lv_tr("The toolhead has filament but no AMS slot reports it loaded. "
+-                        "Pull it out manually before printing. Start anyway?"),
+-            lv_tr("Start Anyway"));
++        const char* body = nullptr;
++        if (ctx.ad5x_ifs_in_use) {
++            // Kiln OS: the AD5X's filament unit is named IFS.
++            body = clearable
++                       ? lv_tr("The toolhead has filament but no IFS slot reports it loaded. The "
++                               "printer may refuse to load a slot until it is cleared. Start "
++                               "anyway?")
++                       : lv_tr("The toolhead has filament but no IFS slot reports it loaded. "
++                               "Pull it out manually before printing. Start anyway?");
++        } else {
++            body = clearable
++                       ? lv_tr("The toolhead has filament but no AMS slot reports it loaded. The "
++                               "printer may refuse to load a slot until it is cleared. Start "
++                               "anyway?")
++                       : lv_tr("The toolhead has filament but no AMS slot reports it loaded. "
++                               "Pull it out manually before printing. Start anyway?");
++        }
++        return warn_result(lv_tr("Filament In The Toolhead"), body, lv_tr("Start Anyway"));
+     }
+     return pass_result();
+ }
+diff --git a/src/ui/print/ui_print_start_controller.cpp b/src/ui/print/ui_print_start_controller.cpp
+index 37148f56..65cf3a94 100644
+--- a/src/ui/print/ui_print_start_controller.cpp
++++ b/src/ui/print/ui_print_start_controller.cpp
+@@ -1040,6 +1040,8 @@ helix::PrintStartContext PrintStartController::gather_print_start_context() cons
+     ctx.external_spool = ams.get_external_spool_info();
+     ctx.filament_diameter_mm = printer_state_.get_discovery().filament_diameter_mm();
+     ctx.has_active_backend = ams.get_backend() != nullptr;
++    ctx.ad5x_ifs_in_use =
++        ctx.has_active_backend && ams.get_backend()->get_type() == AmsType::AD5X_IFS;
+     ctx.multiple_toolheads = helix::ToolState::instance().has_multiple_toolheads();
+     if (auto* backend = ams.get_backend()) {
+         // One presenting no filament system feeds the external spool alone,
+diff --git a/src/ui/settings/ui_settings_telemetry_data.cpp b/src/ui/settings/ui_settings_telemetry_data.cpp
+index 2c04bd5f..812fce19 100644
+--- a/src/ui/settings/ui_settings_telemetry_data.cpp
++++ b/src/ui/settings/ui_settings_telemetry_data.cpp
+@@ -13,6 +13,8 @@
+ #include "ui_utils.h"
+ 
+ #include "helix-xml/src/xml/lv_xml.h"
++#include "ams_backend.h"
++#include "ams_state.h"
+ #include "i18n_plural.h"
+ #include "json_utils.h"
+ #include "lvgl.h"
+@@ -548,7 +550,11 @@ std::vector<TelemetryEventLine> describe_telemetry_event(const nlohmann::json& e
+         add_field_str("slicer", lv_tr("Slicer"));
+         add_field_num("tool_count_used", lv_tr("Tools Used"), "");
+         if (auto ams_active = read_field<bool>(event, "ams_active")) {
+-            add(std::string(lv_tr("AMS Active: ")) + (*ams_active ? lv_tr("Yes") : lv_tr("No")),
++            // Kiln OS: on the AD5X IFS the filament unit is named IFS.
++            const AmsBackend* backend = AmsState::instance().get_backend();
++            const bool ifs = backend && backend->get_type() == AmsType::AD5X_IFS;
++            add(std::string(ifs ? lv_tr("IFS Active: ") : lv_tr("AMS Active: ")) +
++                    (*ams_active ? lv_tr("Yes") : lv_tr("No")),
+                 "text_subtle");
+         }
+     } else if (type_str == "error_encountered") {
+diff --git a/tests/unit/test_kiln_ifs_wording.cpp b/tests/unit/test_kiln_ifs_wording.cpp
+new file mode 100644
+index 00000000..d5e5ccc4
+--- /dev/null
++++ b/tests/unit/test_kiln_ifs_wording.cpp
+@@ -0,0 +1,209 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//
++// Kiln OS: the AD5X's filament unit is the IFS. English is the identity
++// locale, so the screen shows a source string as written: a text that says
++// AMS on the AD5X has to be a different string there. These tests pin that
++// the AD5X IFS paths say IFS, that every other backend keeps upstream's AMS,
++// and that every catalog has the IFS keys, translated as the AMS ones are.
++
++#include "../lvgl_test_fixture.h"
++#include "../test_helpers/config_test_access.h"
++#include "ams_backend_ad5x_ifs.h"
++#include "ams_error.h"
++#include "ams_types.h"
++#include "config.h"
++#include "core/data_root_resolver.h"
++#include "hardware_validator.h"
++#include "moonraker_client_mock.h"
++#include "print_start_checks.h"
++#include "test_helpers/ad5x_ifs_test_access.h"
++
++#include <algorithm>
++#include <filesystem>
++#include <fstream>
++#include <iterator>
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "../catch_amalgamated.hpp"
++
++using namespace helix;
++using json = nlohmann::json;
++namespace fs = std::filesystem;
++
++namespace {
++
++bool says_ams(const std::string& text) {
++    return text.find("AMS") != std::string::npos;
++}
++
++const PrintStartGate& gate_named(const char* name) {
++    const auto& gates = default_print_start_gates();
++    const auto it = std::find_if(gates.begin(), gates.end(), [&](const PrintStartGate& g) {
++        return g.name == std::string(name);
++    });
++    REQUIRE(it != gates.end());
++    return *it;
++}
++
++/// The value of a one-line `'key': 'value'` entry, or nullopt.
++std::optional<std::string> quoted_value(const std::string& yml, const std::string& key) {
++    auto quote = [](const std::string& s) {
++        std::string out = "'";
++        for (char c : s) {
++            out += c;
++            if (c == '\'') {
++                out += '\'';
++            }
++        }
++        return out + "'";
++    };
++    const std::string head = "\n  " + quote(key) + ": '";
++    const size_t at = yml.find(head);
++    if (at == std::string::npos) {
++        return std::nullopt;
++    }
++    std::string value;
++    for (size_t i = at + head.size(); i < yml.size(); ++i) {
++        if (yml[i] == '\'') {
++            if (i + 1 < yml.size() && yml[i + 1] == '\'') {
++                value += '\'';
++                ++i;
++                continue;
++            }
++            return value;
++        }
++        value += yml[i];
++    }
++    return std::nullopt;
++}
++
++} // namespace
++
++TEST_CASE("Kiln IFS wording: the AD5X IFS says the IFS is busy", "[kiln][ams][ad5x_ifs][i18n]") {
++    AmsBackendAd5xIfs backend(nullptr, nullptr);
++    Ad5xIfsTestAccess::set_running(backend, true);
++    Ad5xIfsTestAccess::set_action(backend, AmsAction::LOADING);
++
++    const AmsError err = backend.load_filament(1);
++    REQUIRE(err.result == AmsResult::BUSY);
++    CHECK(err.user_msg == "The IFS is busy");
++    CHECK_FALSE(says_ams(err.display_text()));
++
++    // Every other backend keeps upstream's wording.
++    CHECK(AmsErrorHelper::busy().user_msg == "AMS is busy");
++    CHECK(AmsErrorHelper::busy_ifs().result == AmsResult::BUSY);
++}
++
++TEST_CASE("Kiln IFS wording: print start warnings name the IFS on the AD5X",
++          "[kiln][print-start][i18n]") {
++    auto bypass_ctx = [](bool ad5x) {
++        PrintStartContext c;
++        c.ams_available = true;
++        c.any_bypass_active = true;
++        c.filament_color_count = 4;
++        c.ad5x_ifs_in_use = ad5x;
++        return c;
++    };
++    auto toolhead_ctx = [](bool ad5x, bool clearable) {
++        PrintStartContext c;
++        c.toolhead_unaccounted = {std::optional<bool>(true)};
++        c.toolhead_clearable = {clearable};
++        c.ad5x_ifs_in_use = ad5x;
++        return c;
++    };
++    const auto& bypass = gate_named("bypass_engaged_lane_print");
++    const auto& toolhead = gate_named("unaccounted_toolhead_filament");
++
++    SECTION("AD5X IFS") {
++        auto r = bypass.evaluate(bypass_ctx(true));
++        REQUIRE(r.verdict == CheckResult::Verdict::Warn);
++        CHECK(r.body.find("uses IFS slots") != std::string::npos);
++        CHECK_FALSE(says_ams(r.body));
++        for (bool clearable : {false, true}) {
++            auto t = toolhead.evaluate(toolhead_ctx(true, clearable));
++            REQUIRE(t.verdict == CheckResult::Verdict::Warn);
++            CHECK(t.body.find("no IFS slot") != std::string::npos);
++            CHECK_FALSE(says_ams(t.body));
++        }
++    }
++    SECTION("any other backend") {
++        auto r = bypass.evaluate(bypass_ctx(false));
++        REQUIRE(r.verdict == CheckResult::Verdict::Warn);
++        CHECK(r.body.find("uses AMS slots") != std::string::npos);
++        for (bool clearable : {false, true}) {
++            auto t = toolhead.evaluate(toolhead_ctx(false, clearable));
++            REQUIRE(t.verdict == CheckResult::Verdict::Warn);
++            CHECK(t.body.find("no AMS slot") != std::string::npos);
++        }
++    }
++}
++
++TEST_CASE("Kiln IFS wording: a missing IFS reads IFS not detected", "[kiln][hardware][i18n]") {
++    Config config;
++    setup_printer_data(config, {{"moonraker_host", "127.0.0.1"},
++                                {"moonraker_port", 7125},
++                                {"hardware",
++                                 {{"inventory", {{"ifs", "acknowledged"}, {"AFC", "acknowledged"}}}}}});
++    MoonrakerClientMock client;
++    const auto result = HardwareValidator{}.validate(&config, client.hardware());
++
++    std::string ifs_message;
++    std::string afc_message;
++    for (const auto& issue : result.expected_missing) {
++        if (issue.hardware_name == "ifs") {
++            ifs_message = issue.message;
++        } else if (issue.hardware_name == "AFC") {
++            afc_message = issue.message;
++        }
++    }
++    CHECK(ifs_message == "IFS not detected");
++    CHECK(afc_message == "AMS/MMU system not detected");
++}
++
++// The build makes the packs from translations/*.yml. Each IFS key has to be
++// in every catalog, carrying the translation its AMS twin already had (patch
++// 0030 worded those as IFS), so no language falls back to English.
++TEST_CASE("Kiln IFS wording: every catalog has the IFS keys", "[kiln][i18n]") {
++    const std::vector<std::string> keys = {
++        "The IFS is busy",
++        "IFS not detected",
++        "IFS Active: ",
++        "Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot "
++        "while bypass filament is in the toolhead. Remove the filament and turn bypass off before "
++        "printing. Start anyway?",
++        "The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to "
++        "load a slot until it is cleared. Start anyway?",
++        "The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before "
++        "printing. Start anyway?",
++    };
++
++    int catalogs = 0;
++    for (const auto& entry : fs::directory_iterator(helix::asset_path("translations"))) {
++        if (entry.path().extension() != ".yml") {
++            continue;
++        }
++        ++catalogs;
++        const std::string locale = entry.path().stem().string();
++        if (locale == "en-GB") {
++            continue; // a regional variant: an empty value inherits en (HelixScreen 1.2)
++        }
++        std::ifstream in(entry.path());
++        const std::string yml((std::istreambuf_iterator<char>(in)),
++                              std::istreambuf_iterator<char>());
++        for (const auto& key : keys) {
++            INFO(locale << ": " << key);
++            const auto value = quoted_value(yml, key);
++            REQUIRE(value.has_value());
++            if (locale == "en") {
++                CHECK(*value == key);
++            } else {
++                CHECK(value->find("IFS") != std::string::npos);
++                CHECK(*value != key);
++            }
++            CHECK_FALSE(says_ams(*value));
++        }
++    }
++    CHECK(catalogs >= 11); // de en es fr it ja ko pt ru tr zh
++}

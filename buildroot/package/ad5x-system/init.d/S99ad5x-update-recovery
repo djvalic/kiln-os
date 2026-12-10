@@ -35,6 +35,10 @@
 umask 022
 
 LIB=${AD5X_LIB:-/usr/lib/ad5x}
+# The AD5X's only: writes slot A and kernel2. On another printer nothing
+# at all (lib/printer.sh, docs/creator5/start-scripts.md).
+. $LIB/printer.sh
+ad5x_only S99ad5x-update-recovery "$1" || exit 0
 . $LIB/slot.sh
 [ -f $LIB/uboot.sh ] && . $LIB/uboot.sh
 R=${AD5X_RECOVERY_IMG:-/usr/share/ad5x/recovery}

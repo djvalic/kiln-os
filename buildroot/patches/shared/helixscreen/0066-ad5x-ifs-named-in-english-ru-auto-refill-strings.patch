@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 12 Nov 2026 15:15:00 -0500
+Subject: [PATCH] ams: the AD5X's English texts name its unit IFS; Russian
+ Auto-Refill reads Автозамена
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+English is the identity locale: the screen shows a source string as
+written, and no pack is loaded for it. Patch 0028's edits to
+ui_xml/translations/en.xml therefore never reached the screen, and the
+English screen still said "AMS is busy", "uses AMS slots" and so on.
+
+Where the AD5X IFS is the backend in use, these texts are now their own
+strings that say IFS: the busy refusal of a load, unload or device action
+("The IFS is busy", Kiln's wording for the IFS settings rows,
+AmsSubscriptionBackend), the warning for an expected IFS that is missing
+("IFS not detected", HardwareValidator), the two print start warnings for
+bypass and toolhead filament (PrintStartContext::ad5x_ifs_in_use) and
+the telemetry event line "IFS Active". Every other backend keeps
+upstream's AMS text. The keys are in every translations/*.yml, with the
+translation their AMS twins already had (patch 0030 worded those as IFS),
+so no language falls back to English. "The IFS is busy" was only in
+en.yml and ru.yml; the other languages now have it too, which also
+translates the Tune IFS and Pre-feed rows' reason there.
+
+"No AMS Detected" (an error without a message; the AD5X backend makes
+none) and the "AMS" key (no source uses it) cannot show on the AD5X and
+stay as they are.
+
+Russian: four Auto-Refill texts still read «автопополнение»; they now use
+«Автозамена», the word the AD5X's Auto-Refill switch (patch 0052),
+Settings > Filament Auto-Refill and the wizard's auto-refill rows use.
+
+Tests: the AD5X IFS busy refusal, both print start warnings and the
+missing-IFS warning say IFS, other backends still say AMS, and every
+catalog has the IFS keys, translated and without AMS.
+
+Kiln OS ships English and Russian only. On 2026-12-09 this patch's
+lines in the other catalogs (de, en-GB, es, fr, it, ja, ko, pl, pt, tr,
+zh) were dropped: those languages keep upstream's texts. The image
+installs only the en and ru packs, which are unchanged.
+
+Upstream: not applicable (AD5X OS specific)
+
+Kiln per-printer split: 0066-ad5x-ifs-named-in-english-ru-auto-refill.patch's strings, in the shared string catalog (the code is in ad5x/0066-ad5x-ifs-named-in-english-ru-auto-refill.patch).
+
+---
+ translations/en.yml |  6 ++++++
+ translations/ru.yml | 14 ++++++++++----
+ 2 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/translations/en.yml b/translations/en.yml
+index d7f075b554..a5241ccf2c 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -6807,6 +6807,12 @@ translations:
+   NOT AVAILABLE HERE: "NOT AVAILABLE HERE"
+   The plugin didn't say why.: "The plugin didn't say why."
+   # Kiln OS (AD5X) strings from the Kiln HelixScreen patches
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'IFS not detected': 'IFS not detected'
++  'IFS Active: ': 'IFS Active: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?'
+   # Cancel during the print start (patch 0063)
+   'Cancel sent. The printer stops its start sequence at the next safe point.': 'Cancel sent. The printer stops its start sequence at the next safe point.'
+   # Moonraker's warnings on the screen (patch 0059)
+diff --git a/translations/ru.yml b/translations/ru.yml
+index f1259d0142..508bdeaeac 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2199,7 +2199,7 @@ translations:
+   Filament ran out at the toolhead: 'Филамент закончился у печатающей головки'
+   Filament ran out on head T{1}: Закончился филамент в головке T{1}
+   Filament ran out or jammed: Филамент закончился или застрял
+-  Filament ran out. Auto-Refill is off, so the CFS will not switch spools on its own. Load filament, then resume.: 'Филамент закончился. Автопополнение выключено, поэтому CFS не сменит катушку сам. Загрузите филамент и продолжите печать.'
++  Filament ran out. Auto-Refill is off, so the CFS will not switch spools on its own. Load filament, then resume.: 'Филамент закончился. Автозамена выключена, поэтому CFS не сменит катушку сам. Загрузите филамент и продолжите печать.'
+   Filament ran out. The CFS knows which spools match, but those slots are empty. Load one of them, then resume.: Филамент закончился. CFS знает, какие катушки подходят, но эти слоты пусты. Загрузите одну из них, затем продолжите печать.
+   Filament reload failed: Не удалось повторно подать филамент
+   Filament runout: Окончание филамента
+@@ -3079,7 +3079,7 @@ translations:
+   Load Filament: Загрузить филамент
+   Load a filament first before trying to unload: Сначала загрузите филамент, прежде чем пытаться его выгрузить
+   Load a matching spool, or load any slot by hand and resume.: Загрузите подходящую катушку или вручную загрузите любой слот и продолжите.
+-  Load a new spool in this slot, or turn on Auto-Refill to switch to a matching one: Установите новую катушку в этот слот или включите автопополнение для переключения на подходящую
++  Load a new spool in this slot, or turn on Auto-Refill to switch to a matching one: Установите новую катушку в этот слот или включите автозамену для переключения на подходящую
+   Load and unload filament at the tool by hand: 'Загружайте и выгружайте филамент вручную на инструменте'
+   'Load canceled: nozzle target dropped': 'Загрузка отменена: цель сопла снижена'
+   'Load canceled: the active tool changed': 'Загрузка отменена: активный инструмент сменился'
+@@ -4316,7 +4316,7 @@ translations:
+   'RFCOMM connect failed: ': 'Не удалось подключиться по RFCOMM: '
+   RFID reader malfunction (left): Неисправность RFID-считывателя (левый)
+   RFID reader malfunction (right): Неисправность RFID-считывателя (правый)
+-  RFID, Auto-Refill, nozzle and link care: RFID, автопополнение, уход за соплом и связью
++  RFID, Auto-Refill, nozzle and link care: RFID, автозамена, уход за соплом и связью
+   RFID, nozzle and link care: 'RFID, уход за соплом и связью'
+   RH: RH
+   RSS: RSS
+@@ -6113,7 +6113,7 @@ translations:
+   Toggle: Переключить
+   Toggle (fire-and-forget): Переключение (без отслеживания)
+   Toggle AFC LED strip: 'Переключить LED-ленту AFC'
+-  Toggle Auto-Refill: 'Переключить автопополнение'
++  Toggle Auto-Refill: 'Переключить автозамену'
+   Toggle Quiet Mode: 'Переключить тихий режим'
+   Toggle external spool bypass: Переключить байпас внешней катушки
+   Toggle this tool's toolhead LED: "Переключить LED печатающей головки этого инструмента"
+@@ -7163,6 +7163,12 @@ translations:
+   'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Экран, звук, соединение и настройки принтера: «Запустить мастер настройки», «Размер сопла», «Автозамена филамента», «Плагины». Повторить тур: «Помощь и о программе».'
+   'Printer warning': 'Предупреждение принтера'
+   'Cancel sent. The printer stops its start sequence at the next safe point.': 'Отмена отправлена. Принтер остановит стартовую последовательность в ближайшей безопасной точке.'
++  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
++  'IFS not detected': 'IFS не обнаружен'
++  'IFS Active: ': 'IFS активен: '
++  'Bypass is active, but this print uses IFS slots. The printer may refuse to load a slot while bypass filament is in the toolhead. Remove the filament and turn bypass off before printing. Start anyway?': 'Активен байпас, но эта печать использует слоты IFS. Принтер может отказаться загружать слот, пока филамент байпаса находится в печатающей головке. Извлеките филамент и выключите байпас перед печатью. Всё равно начать?'
++  'The toolhead has filament but no IFS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'В печатающей головке есть филамент, но ни один слот IFS не сообщает о его загрузке. Принтер может отказаться загружать слот, пока она не будет очищена. Всё равно начать?'
++  'The toolhead has filament but no IFS slot reports it loaded. Pull it out manually before printing. Start anyway?': 'В печатающей головке есть филамент, но ни один слот IFS не сообщает о его загрузке. Извлеките его вручную перед печатью. Всё равно начать?'
+   'More': 'Ещё'
+   Price per kWh: "Цена за кВт·ч"
+   'Price, location, lot, notes': 'Цена, место, партия, заметки'

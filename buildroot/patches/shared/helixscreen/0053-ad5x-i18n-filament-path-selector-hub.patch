@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 9 Nov 2026 16:20:00 -0500
+Subject: [PATCH] i18n: the filament path's SELECTOR and HUB boxes are
+ translated
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The IFS screen's path drawing labels its boxes SELECTOR and HUB. They
+were drawn as fixed English text in every language; they now go through
+lv_tr(). Russian: СЕЛЕКТОР and ХАБ, the words ru.yml already uses for
+Selector and Hub. Other languages show them in English as before.
+---
+ src/ui/filament/ui_filament_path_glyphs.cpp   | 4 +++-
+ src/ui/filament/ui_filament_path_topology.cpp | 5 +++--
+ translations/en.yml                           | 2 ++
+ translations/ru.yml                           | 2 ++
+ 4 files changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/src/ui/filament/ui_filament_path_glyphs.cpp b/src/ui/filament/ui_filament_path_glyphs.cpp
+index c38cb9c9de..434d70ee12 100644
+--- a/src/ui/filament/ui_filament_path_glyphs.cpp
++++ b/src/ui/filament/ui_filament_path_glyphs.cpp
+@@ -18,6 +18,7 @@
+ #include "lvgl/src/misc/cache/instance/lv_image_cache.h" // not in the lvgl.h umbrella
+ #include "nozzle_renderer_dispatch.h"
+ #include "settings_manager.h"
++#include "lvgl/src/others/translation/lv_translation.h"
+ #include "theme_manager.h"
+ 
+ #include <algorithm>
+@@ -121,7 +122,8 @@ int32_t hub_gear_width(const lv_font_t* icon_font) {
+ } // namespace
+ 
+ const char* hub_section_label(const FilamentPathData& data) {
+-    return data.topology == 0 ? "SELECTOR" : "HUB";
++    // Translated: the box label is on screen in every language (Kiln OS, issue #23).
++    return data.topology == 0 ? lv_tr("SELECTOR") : lv_tr("HUB");
+ }
+ 
+ bool hub_section_interactive(const FilamentPathData& data) {
+diff --git a/src/ui/filament/ui_filament_path_topology.cpp b/src/ui/filament/ui_filament_path_topology.cpp
+index 57ef61e263..ee54d84478 100644
+--- a/src/ui/filament/ui_filament_path_topology.cpp
++++ b/src/ui/filament/ui_filament_path_topology.cpp
+@@ -28,6 +28,7 @@
+ #include "ui_filament_path_plan.h"
+ 
+ #include "baked_art.h"
++#include "lvgl/src/others/translation/lv_translation.h"
+ #include "helix/ui/text_metrics.h"
+ #include "helix_psram_attr.h"
+ 
+@@ -431,7 +432,7 @@ void render_mixed(lv_obj_t* obj, lv_layer_t* layer, FilamentPathData* data) {
+ 
+     if (f.hub_count > 0) {
+         draw_hub_box(ctx, f.hub_cx, f.hub_cy, f.hub_w, f.hub_h, data->theme.color_hub_bg,
+-                     data->theme.color_hub_border, "HUB");
++                     data->theme.color_hub_border, lv_tr("HUB"));
+     }
+     paint_box_bands(layer, plan, pal);
+     draw_tools(ToolPass::Badge);
+@@ -627,7 +628,7 @@ void draw_hub_section(const RenderCtx& ctx, const LinearHubFrame& f) {
+             sel_w = draw_fixed_selector(ctx, f.selector_y, sel_w, f.hub_h, hub_tint);
+         } else {
+             sel_w = draw_hub_box(ctx, f.center_x, f.selector_y, sel_w, f.hub_h, hub_bg_tinted,
+-                                 hub_border_final, "SELECTOR", LV_OPA_60,
++                                 hub_border_final, lv_tr("SELECTOR"), LV_OPA_60,
+                                  /*interactive=*/data->hub_callback != nullptr);
+         }
+         // The unit's own box is the management target; the hub on the head is
+diff --git a/translations/en.yml b/translations/en.yml
+index 6584866028..a35592f919 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -6889,6 +6889,7 @@ translations:
+   'Heats the bed to 60 °C and probes the whole bed to measure its shape. Keep the bed clear. The bed stays warm for the Z offset test that follows.': 'Heats the bed to 60 °C and probes the whole bed to measure its shape. Keep the bed clear. The bed stays warm for the Z offset test that follows.'
+   'Homing and heating...': 'Homing and heating...'
+   'Homing the IFS': 'Homing the IFS'
++  'HUB': 'HUB'
+   'IFS driver error': 'IFS driver error'
+   'IFS tuning': 'IFS tuning'
+   'Input shaping against ringing': 'Input shaping against ringing'
+@@ -6972,6 +6973,7 @@ translations:
+   'Selecting a slot': 'Selecting a slot'
+   'Selecting the slot': 'Selecting the slot'
+   'Selecting {}': 'Selecting {}'
++  'SELECTOR': 'SELECTOR'
+   'Self-check': 'Self-check'
+   'Self-check, PID, bed mesh, vibration, IFS, Z offset': 'Self-check, PID, bed mesh, vibration, IFS, Z offset'
+   'Short': 'Short'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index c2b8b81a1d..c2805a6f1b 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -1564,6 +1564,7 @@ translations:
+   'Heats the bed to 60 °C and probes the whole bed to measure its shape. Keep the bed clear. The bed stays warm for the Z offset test that follows.': 'Нагревает стол до 60 °C и проходит датчиком по всему столу, чтобы измерить его форму. Стол должен быть пустым. Стол остаётся тёплым для следующего теста смещения по Z.'
+   'Homing and heating...': 'Парковка и нагрев...'
+   'Homing the IFS': 'Парковка IFS'
++  'HUB': 'ХАБ'
+   Cutting filament...: Обрезка филамента...
+   Cycle every tool: Перебрать все инструменты
+   Cycling tools...: Перебор инструментов...
+@@ -4622,6 +4623,7 @@ translations:
+   'Selecting a slot': 'Выбор слота'
+   'Selecting the slot': 'Выбор слота'
+   'Selecting {}': 'Выбор: {}'
++  'SELECTOR': 'СЕЛЕКТОР'
+   'Self-check': 'Самопроверка'
+   'Self-check, PID, bed mesh, vibration, IFS, Z offset': 'Самопроверка, PID, сетка стола, вибрации, IFS, смещение по Z'
+   'Short': 'Краткий'

@@ -37,7 +37,7 @@ this printer's backups (`BK=~/ad5x-backups`).
    sha256sum -c boot.img.sha256 && cat boot.img.info
    ```
 
-   and the whole eMMC as in `docs/emmc-backup.md`.
+   and the whole eMMC as in `docs/ad5x/emmc-backup.md`.
 
 2. **U-Boot and the SPL for this printer**, on the laptop:
 
@@ -211,7 +211,7 @@ recovery after 2a, the main OS (stock chain) after 2b. Keep
 `/run/ad5x-uboot-chainload.log` if the jump was refused (it says why).
 
 **Serial console (optional):** U-Boot prints on UART0, the DEBUG header's
-PE9/PE10 (`docs/serial-console.md`). Under Flashforge's 5.10 those pins
+PE9/PE10 (`docs/ad5x/serial-console.md`). Under Flashforge's 5.10 those pins
 are GPIO unless PC6 was high at power-on, so the header may stay silent;
 jolting switched them to UART0 before his chainload. The test doesn't
 need it.
@@ -597,7 +597,7 @@ feeder without the magic close:
 U-Boot's own watchdog windows (30 s from the jump until the kernel's
 driver probes, 120 s inside U-Boot) can't be drilled from the main OS:
 that needs a kernel that hangs early or the stop key over the DEBUG
-header (`docs/serial-console.md`).
+header (`docs/ad5x/serial-console.md`).
 
 **Drill 3: 6.6 fails too, U-Boot starts the recovery OS.** Needs step
 5's U-Boot (patch 0026; step 4's still had a stock-kernel rung between 6.6

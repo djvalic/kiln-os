@@ -1,0 +1,1101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 08:08:56 -0500
+Subject: [PATCH] settings: Plugins has a Kiln OS tab and a Community tab
+
+Kiln's plugin catalog now lists plugins made by other people next to
+Kiln's own, and printer.ad5x_plugins marks them: catalog[<name>] and
+available[<name>] carry "community" (true when the plugin is not from
+one of Kiln's own repositories, also for one installed by hand) and
+"author" (catalog: also the pinned "commit"). Settings > Plugins
+(patch 0005) showed them in one list with Kiln's, with nothing to tell
+them apart.
+
+Two tabs under the header, half the width each and as tall as it
+(400x56 at 800x480): Kiln OS, Kiln's own plugins as before, and
+Community, the plugins with community set. Each keeps the INSTALLED
+and AVAILABLE groups and the STATUS group above them. Community starts
+with a heading and the line "Made and supported by their authors. You
+can turn them off at any time."; its rows are at least 80 px tall and
+show "By {author}" under the title (plugin.json's author, else the
+catalog's; no line without one) and, for a plugin with root scripts, a
+key and the word Root (a key drawn from three boxes: the icon font has
+none). Kiln's rows are unchanged. An empty Community group says "No
+community plugins installed" or "No community plugins in the catalog".
+Each open starts on Kiln OS. Without the new fields (an older Kiln OS)
+every plugin is Kiln's and the Community tab is empty.
+
+The first tap on Community shows "About community plugins" ("These
+plugins are made by members of the Kiln OS community. Each author looks
+after their own plugin, and every update passes Kiln's automated checks
+before it's offered. Questions or problems? The author's page is the
+best place to ask. You can turn off or remove a plugin any time.") with
+Got it and Back. Got it opens
+the tab and keeps that in HelixScreen's settings
+(/ad5x_plugins/community_notice_seen), so it shows once; Back, or a tap
+beside the dialog, stays on Kiln OS and remembers nothing.
+
+Patch 0097's root confirmation gets one more paragraph for a community
+plugin: "This plugin needs root access, so it can change system files.
+Install it only if you trust the author." Kiln's own root plugins ask
+as before.
+
+The tab filter, the AVAILABLE state per tab, the author line, the
+notice's steps and the confirmation come from small helpers
+(ad5x_installed_plugins/ad5x_catalog_plugins with a tab,
+ad5x_catalog_state, ad5x_author_line, ad5x_tab_step,
+ad5x_community_notice_answer, ad5x_toggle_confirm), so the tests can
+check them.
+
+The new strings are in every language. The rest of the Plugins screen
+(the group headers, the status lines, the Built-in tag, the install,
+update and remove questions) was only in English and Russian; it is
+added in the other nine, so the tabs do not sit beside English text.
+Catalog titles and descriptions and Klipper's own messages stay as
+Klipper sends them.
+
+The overlay now has buttons of its own (the tabs), so the toolhead
+census (test_job_holds_machine.cpp) lists it among the files whose
+controls move nothing; the rows' switches and buttons are counted in
+their own files as before.
+
+Tests: each tab lists only its plugins, in the installed and the
+catalog groups, and a tab's AVAILABLE state counts only its catalog
+entries; an object without the fields puts everything on Kiln OS;
+"By {author}" is shown with an author (plugin.json's, else the
+catalog's) and left out without one; the notice is asked until Got it,
+Back keeps Kiln OS and asks again, and after Got it the tab opens
+straight away; the trust line is in the root confirmation of
+a community plugin only, not for Kiln's root plugins, not for a
+community plugin without root scripts and not when turning off; in
+every language the notice, its buttons, the author line, the trust
+line and the Plugins screen's sentences are translated (Russian
+checked word for word).
+
+Kiln OS ships English and Russian only. On 2026-12-09 this patch's
+lines in the other catalogs (de, en-GB, es, fr, it, ja, ko, pl, pt, tr,
+zh) were dropped: those languages keep upstream's texts. The image
+installs only the en and ru packs, which are unchanged.
+
+---
+ include/ui_settings_ad5x_plugins.h        |  63 ++++++-
+ src/ui/ui_settings_ad5x_plugins.cpp       | 173 +++++++++++++++++-
+ tests/unit/test_job_holds_machine.cpp     |   3 +
+ tests/unit/test_settings_ad5x_plugins.cpp | 289 ++++++++++++++++++++++++++++++
+ translations/en.yml                       |  11 ++
+ translations/ru.yml                       |  11 ++
+ ui_xml/components/ad5x_catalog_row.xml    |  11 +-
+ ui_xml/components/ad5x_plugin_row.xml     |  42 ++++-
+ ui_xml/settings_ad5x_plugins_overlay.xml  |  57 ++++++
+ 9 files changed, 648 insertions(+), 12 deletions(-)
+
+diff --git a/include/ui_settings_ad5x_plugins.h b/include/ui_settings_ad5x_plugins.h
+index c52e03bf31..6274da667f 100644
+--- a/include/ui_settings_ad5x_plugins.h
++++ b/include/ui_settings_ad5x_plugins.h
+@@ -7,6 +7,9 @@
+  * Shows the `ad5x_plugins` Klipper status object: the installed plugins with
+  * an on/off switch (Update and Remove for user-installed ones), the catalog
+  * plugins not installed yet with Install, and the running install/update job.
++ * Two tabs split them: Kiln OS (Kiln's own repositories) and Community
++ * (`community` set: anyone else's), each with its INSTALLED and AVAILABLE
++ * groups; the first open of Community shows a notice about them once.
+  * Every change is a G-code command (ENABLE_PLUGIN, DISABLE_PLUGIN,
+  * INSTALL_PLUGIN, UPDATE_PLUGIN, REMOVE_PLUGIN); most of them restart Klipper,
+  * after which the object comes back and the rows are rebuilt from it.
+@@ -43,6 +46,8 @@ struct Ad5xInstalledPlugin {
+     bool enabled = false;    ///< On at this Klipper start
+     bool compatible = true;  ///< Plugin API new enough
+     bool root = false;       ///< Has root scripts: ENABLE_PLUGIN needs ROOT=1
++    bool community = false;  ///< Not from one of Kiln's own repositories
++    std::string author;      ///< plugin.json's, else the catalog's; may be empty
+ };
+ 
+ /// One catalog plugin that is not installed.
+@@ -51,13 +56,33 @@ struct Ad5xCatalogPlugin {
+     std::string title;
+     std::string description;
+     bool compatible = true;
++    bool community = false; ///< Not from one of Kiln's own repositories
++    std::string author;     ///< May be empty
++};
++
++/// The two tabs of the screen. Without `community` fields (an older Kiln
++/// OS) every plugin is Kiln's, as before the tabs.
++enum class Ad5xPluginTab {
++    Kiln = 0,      ///< Kiln's own plugins
++    Community = 1, ///< community=true: made and supported by their authors
+ };
+ 
+ /// Installed plugins from the status object, sorted by name.
+ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status);
++/// The installed plugins one tab shows.
++std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status, Ad5xPluginTab tab);
+ 
+ /// Catalog plugins offered but not installed, sorted by name.
+ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status);
++/// The catalog plugins one tab offers.
++std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status, Ad5xPluginTab tab);
++
++/// What a tab's AVAILABLE group shows: 0 the catalog has none of this tab's
++/// plugins, 1 some to install, 2 all of them installed.
++int ad5x_catalog_state(const json& status, Ad5xPluginTab tab);
++
++/// "By {author}" under a community plugin's title; empty without an author.
++std::string ad5x_author_line(const std::string& author);
+ 
+ /// Catalog title for @p name, else @p name itself.
+ std::string ad5x_plugin_title(const json& status, const std::string& name);
+@@ -74,8 +99,32 @@ struct Ad5xToggleConfirm {
+ /// The confirmation for switching @p p on (@p on) or off. A plugin with root
+ /// scripts says so before it goes on and is enabled with ROOT=1; Klipper
+ /// restarts only after root's install.sh, so not right away.
++/// A community plugin with root scripts adds a line about trusting its author.
+ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on);
+ 
++/// The notice the first open of the Community tab shows.
++struct Ad5xCommunityNotice {
++    std::string title;
++    std::string message;
++    std::string button; ///< Shows the Community tab and marks the notice seen
++    std::string back;   ///< Back to the Kiln OS tab; the notice shows again next time
++};
++Ad5xCommunityNotice ad5x_community_notice();
++
++/// HelixScreen setting that remembers the notice was answered with Got it.
++inline constexpr const char* kAd5xCommunityNoticeSeen = "/ad5x_plugins/community_notice_seen";
++
++/// What a tap on a tab does first.
++enum class Ad5xTabStep {
++    Show = 0,   ///< Switch to it now
++    Notice = 1, ///< The Community notice first; the tab switches only on Got it
++};
++Ad5xTabStep ad5x_tab_step(Ad5xPluginTab wanted);
++
++/// The notice's answer: Got it (@p show) remembers it in the settings and
++/// opens Community; Back (or a tap beside it) keeps Kiln OS and remembers nothing.
++Ad5xPluginTab ad5x_community_notice_answer(bool show);
++
+ /// What the status line says about the job.
+ enum class Ad5xJobLine {
+     None = 0,    ///< Nothing to report: the line is hidden
+@@ -110,6 +159,12 @@ class Ad5xPluginsOverlay : public OverlayBase {
+     /// Whether the printer publishes the `ad5x_plugins` object.
+     static bool available();
+ 
++    /// A tap on a tab: the Community notice first while it was not seen.
++    void handle_tab(Ad5xPluginTab tab);
++    Ad5xPluginTab tab() const {
++        return tab_;
++    }
++
+     void handle_toggle(const std::string& name, bool on);
+     void handle_install(const std::string& name);
+     void handle_update(const std::string& name);
+@@ -129,6 +184,7 @@ class Ad5xPluginsOverlay : public OverlayBase {
+     /// Sends @p gcode; @p restarts says Klipper restarts right after it.
+     void send(const std::string& gcode, bool restarts);
+     const Ad5xInstalledPlugin* installed(const std::string& name) const;
++    void set_tab(Ad5xPluginTab tab);
+ 
+     SubjectManager subjects_;
+     helix::Subject status_subject_{};
+@@ -137,12 +193,17 @@ class Ad5xPluginsOverlay : public OverlayBase {
+     helix::Subject has_warnings_subject_{};
+     helix::Subject busy_subject_{};
+     helix::Subject catalog_state_subject_{};
++    helix::Subject tab_subject_{};
++    helix::Subject installed_none_subject_{};
++    helix::Subject catalog_none_subject_{};
+     char status_buf_[256] = "";
+     char warnings_buf_[512] = "";
+ 
+     json status_ = json::object();
++    /// Every installed plugin, both tabs (the switches and buttons look names up here)
+     std::vector<Ad5xInstalledPlugin> installed_;
+-    /// enabled + available + catalog + a failed job, as last rendered; a change rebuilds the rows
++    Ad5xPluginTab tab_ = Ad5xPluginTab::Kiln;
++    /// enabled + available + catalog + a failed job + the tab, as last rendered; a change rebuilds the rows
+     std::string rows_key_;
+     bool loaded_ = false;
+     bool klippy_ready_ = true;
+diff --git a/src/ui/ui_settings_ad5x_plugins.cpp b/src/ui/ui_settings_ad5x_plugins.cpp
+index 0238b84e4c..b8c9575947 100644
+--- a/src/ui/ui_settings_ad5x_plugins.cpp
++++ b/src/ui/ui_settings_ad5x_plugins.cpp
+@@ -10,6 +10,7 @@
+ #include "ui_utils.h"
+ 
+ #include "app_globals.h"
++#include "config.h"
+ #include "helix-xml/src/xml/lv_xml.h"
+ #include "i_moonraker_api.h"
+ #include "i_moonraker_client.h"
+@@ -40,7 +41,9 @@ void clear_group_rows(lv_obj_t* group) {
+         lv_obj_t* child = lv_obj_get_child(group, i);
+         const char* name = lv_obj_get_name(child);
+         if (name && (std::strcmp(name, "setting_group_header") == 0 ||
+-                     std::strcmp(name, "ad5x_catalog_all_installed") == 0)) {
++                     std::strcmp(name, "ad5x_catalog_all_installed") == 0 ||
++                     std::strcmp(name, "ad5x_installed_none") == 0 ||
++                     std::strcmp(name, "ad5x_catalog_none") == 0)) {
+             continue;
+         }
+         helix::ui::safe_delete_deferred(child);
+@@ -61,6 +64,16 @@ std::string event_plugin(lv_event_t* e) {
+     return s ? std::string(s) : std::string();
+ }
+ 
++bool in_tab(bool community, Ad5xPluginTab tab) {
++    return community == (tab == Ad5xPluginTab::Community);
++}
++
++/// The catalog entry for @p name, or nullptr.
++const json* catalog_entry(const json& status, const std::string& name) {
++    const json* catalog = json_util::find_member(status, "catalog");
++    return catalog ? json_util::find_member(*catalog, name.c_str()) : nullptr;
++}
++
+ } // namespace
+ 
+ // ============================================================================
+@@ -103,6 +116,13 @@ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status) {
+         p.builtin = json_util::safe_string(it.value(), "source") != "user";
+         p.compatible = json_util::safe_bool(it.value(), "compatible", true);
+         p.root = json_util::safe_bool(it.value(), "root", false);
++        p.community = json_util::safe_bool(it.value(), "community", false);
++        p.author = json_util::safe_string(it.value(), "author");
++        if (p.author.empty()) {
++            if (const json* entry = catalog_entry(status, p.name); entry && entry->is_object()) {
++                p.author = json_util::safe_string(*entry, "author");
++            }
++        }
+         p.enabled = std::find(enabled.begin(), enabled.end(), p.name) != enabled.end();
+         out.push_back(std::move(p));
+     }
+@@ -130,6 +150,8 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
+         p.title = json_util::safe_string(it.value(), "title", p.name);
+         p.description = json_util::safe_string(it.value(), "description");
+         p.compatible = json_util::safe_bool(it.value(), "compatible", true);
++        p.community = json_util::safe_bool(it.value(), "community", false);
++        p.author = json_util::safe_string(it.value(), "author");
+         out.push_back(std::move(p));
+     }
+     std::sort(out.begin(), out.end(), [](const Ad5xCatalogPlugin& a, const Ad5xCatalogPlugin& b) {
+@@ -138,6 +160,43 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
+     return out;
+ }
+ 
++std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status, Ad5xPluginTab tab) {
++    std::vector<Ad5xInstalledPlugin> out = ad5x_installed_plugins(status);
++    out.erase(std::remove_if(out.begin(), out.end(),
++                             [tab](const Ad5xInstalledPlugin& p) { return !in_tab(p.community, tab); }),
++              out.end());
++    return out;
++}
++
++std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status, Ad5xPluginTab tab) {
++    std::vector<Ad5xCatalogPlugin> out = ad5x_catalog_plugins(status);
++    out.erase(std::remove_if(out.begin(), out.end(),
++                             [tab](const Ad5xCatalogPlugin& p) { return !in_tab(p.community, tab); }),
++              out.end());
++    return out;
++}
++
++int ad5x_catalog_state(const json& status, Ad5xPluginTab tab) {
++    const json* catalog = json_util::find_member(status, "catalog");
++    if (!catalog || !catalog->is_object()) {
++        return 0;
++    }
++    const bool any = std::any_of(catalog->begin(), catalog->end(), [tab](const json& entry) {
++        return entry.is_object() && in_tab(json_util::safe_bool(entry, "community", false), tab);
++    });
++    if (!any) {
++        return 0;
++    }
++    return ad5x_catalog_plugins(status, tab).empty() ? 2 : 1;
++}
++
++std::string ad5x_author_line(const std::string& author) {
++    if (author.empty()) {
++        return {};
++    }
++    return fmt::format(lv_tr("By {}"), author);
++}
++
+ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
+     Ad5xToggleConfirm c;
+     c.title = fmt::format(on ? lv_tr("Turn on {}?") : lv_tr("Turn off {}?"), p.title);
+@@ -146,6 +205,11 @@ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
+         c.message = lv_tr("This plugin runs some of its code as root, the system's administrator "
+                           "account, for example to set up USB devices. Turn it on only if you "
+                           "trust where it comes from. Klipper restarts.");
++        if (p.community) {
++            c.message += "\n\n";
++            c.message += lv_tr("This plugin needs root access, so it can change system files. "
++                               "Install it only if you trust the author.");
++        }
+         c.gcode = fmt::format("ENABLE_PLUGIN NAME={} ROOT=1", p.name);
+         // A job first (root/install.sh, the status line); the restart follows it
+         c.restarts = false;
+@@ -156,6 +220,38 @@ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
+     return c;
+ }
+ 
++Ad5xCommunityNotice ad5x_community_notice() {
++    Ad5xCommunityNotice n;
++    n.title = lv_tr("About community plugins");
++    n.message = lv_tr("These plugins are made by members of the Kiln OS community. Each author "
++                      "looks after their own plugin, and every update passes Kiln's automated "
++                      "checks before it's offered. Questions or problems? The author's page is "
++                      "the best place to ask. You can turn off or remove a plugin any time.");
++    n.button = lv_tr("Got it");
++    n.back = lv_tr("Back");
++    return n;
++}
++
++Ad5xTabStep ad5x_tab_step(Ad5xPluginTab wanted) {
++    if (wanted != Ad5xPluginTab::Community) {
++        return Ad5xTabStep::Show;
++    }
++    auto* cfg = ::helix::Config::get_instance();
++    const bool seen = cfg && cfg->get<bool>(kAd5xCommunityNoticeSeen, false);
++    return seen ? Ad5xTabStep::Show : Ad5xTabStep::Notice;
++}
++
++Ad5xPluginTab ad5x_community_notice_answer(bool show) {
++    if (!show) {
++        return Ad5xPluginTab::Kiln;
++    }
++    if (auto* cfg = ::helix::Config::get_instance()) {
++        cfg->set<bool>(kAd5xCommunityNoticeSeen, true);
++        cfg->save();
++    }
++    return Ad5xPluginTab::Community;
++}
++
+ // ============================================================================
+ // LIFECYCLE
+ // ============================================================================
+@@ -187,6 +283,12 @@ void Ad5xPluginsOverlay::init_subjects() {
+         UI_MANAGED_SUBJECT_INT(busy_subject_, 1, "ad5x_plugins_busy", subjects_);
+         // 0 no catalog, 1 plugins to install, 2 all of them installed
+         UI_MANAGED_SUBJECT_INT(catalog_state_subject_, 0, "ad5x_plugins_catalog_state", subjects_);
++        // Ad5xPluginTab shown; the Community heading and the tab underline bind it
++        UI_MANAGED_SUBJECT_INT(tab_subject_, 0, "ad5x_plugins_tab", subjects_);
++        // 1: the Community tab's INSTALLED / AVAILABLE group has nothing to show
++        UI_MANAGED_SUBJECT_INT(installed_none_subject_, 0, "ad5x_plugins_installed_none",
++                               subjects_);
++        UI_MANAGED_SUBJECT_INT(catalog_none_subject_, 0, "ad5x_plugins_catalog_none", subjects_);
+     });
+ }
+ 
+@@ -206,6 +308,12 @@ void Ad5xPluginsOverlay::register_callbacks() {
+          [](lv_event_t* e) { get_ad5x_plugins_overlay().handle_update(event_plugin(e)); }},
+         {"on_ad5x_plugin_remove",
+          [](lv_event_t* e) { get_ad5x_plugins_overlay().handle_remove(event_plugin(e)); }},
++        {"on_ad5x_plugins_tab",
++         [](lv_event_t* e) {
++             get_ad5x_plugins_overlay().handle_tab(event_plugin(e) == "1"
++                                                       ? Ad5xPluginTab::Community
++                                                       : Ad5xPluginTab::Kiln);
++         }},
+     });
+ }
+ 
+@@ -214,6 +322,11 @@ lv_obj_t* Ad5xPluginsOverlay::create(lv_obj_t* parent) {
+         return nullptr;
+     }
+     rows_key_.clear();
++    // Each open starts on Kiln OS
++    tab_ = Ad5xPluginTab::Kiln;
++    if (subjects_initialized_) {
++        lv_subject_set_int(&tab_subject_, static_cast<int>(tab_));
++    }
+     render_rows(true);
+     return overlay_root_;
+ }
+@@ -377,6 +490,39 @@ const Ad5xInstalledPlugin* Ad5xPluginsOverlay::installed(const std::string& name
+     return nullptr;
+ }
+ 
++void Ad5xPluginsOverlay::handle_tab(Ad5xPluginTab tab) {
++    if (tab == tab_) {
++        return;
++    }
++    if (ad5x_tab_step(tab) == Ad5xTabStep::Show) {
++        set_tab(tab);
++        return;
++    }
++    const Ad5xCommunityNotice n = ad5x_community_notice();
++    helix::ui::ConfirmOptions opts;
++    opts.owner_token = object_lifetime_.token();
++    opts.cancel_text = lv_tr("Back"); // = n.back, as a pointer that outlives this call
++    // Back, or a tap beside the dialog: Kiln OS stays, the notice comes again
++    opts.on_cancel = [this]() { set_tab(ad5x_community_notice_answer(false)); };
++    opts.on_dismiss = [this]() { set_tab(ad5x_community_notice_answer(false)); };
++    helix::ui::modal_confirm(
++        n.title.c_str(), n.message.c_str(), ModalSeverity::Info, n.button.c_str(),
++        [this]() { set_tab(ad5x_community_notice_answer(true)); }, opts);
++}
++
++void Ad5xPluginsOverlay::set_tab(Ad5xPluginTab tab) {
++    tab_ = tab;
++    if (subjects_initialized_) {
++        lv_subject_set_int(&tab_subject_, static_cast<int>(tab_));
++    }
++    if (overlay_root_) {
++        if (lv_obj_t* content = lv_obj_find_by_name(overlay_root_, "overlay_content")) {
++            lv_obj_scroll_to_y(content, 0, LV_ANIM_OFF);
++        }
++    }
++    render_rows(true);
++}
++
+ void Ad5xPluginsOverlay::render_rows(bool force) {
+     json lists = json::object();
+     for (const char* key : {"enabled", "available", "catalog"}) {
+@@ -390,14 +536,19 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+         job && json_util::safe_string(*job, "state") == "failed") {
+         lists["failed_job"] = *job;
+     }
++    lists["tab"] = static_cast<int>(tab_);
+     const std::string key = json_util::safe_dump(lists);
+     installed_ = ad5x_installed_plugins(status_);
+-    const std::vector<Ad5xCatalogPlugin> catalog = ad5x_catalog_plugins(status_);
++    const std::vector<Ad5xInstalledPlugin> shown = ad5x_installed_plugins(status_, tab_);
++    const std::vector<Ad5xCatalogPlugin> catalog = ad5x_catalog_plugins(status_, tab_);
++    const bool community = tab_ == Ad5xPluginTab::Community;
+ 
+     if (subjects_initialized_) {
+-        const json* raw_catalog = json_util::find_member(status_, "catalog");
+-        const bool has_catalog = raw_catalog && raw_catalog->is_object() && !raw_catalog->empty();
+-        lv_subject_set_int(&catalog_state_subject_, !has_catalog ? 0 : catalog.empty() ? 2 : 1);
++        const int catalog_state = ad5x_catalog_state(status_, tab_);
++        lv_subject_set_int(&catalog_state_subject_, catalog_state);
++        // Kiln's tab always has its built-in plugins; Community may have none yet
++        lv_subject_set_int(&installed_none_subject_, community && loaded_ && shown.empty() ? 1 : 0);
++        lv_subject_set_int(&catalog_none_subject_, community && loaded_ && catalog_state == 0 ? 1 : 0);
+     }
+ 
+     // A rebuild inside the status deferral would also reset a switch the user
+@@ -410,8 +561,11 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+     lv_obj_t* group = helix::ui::find_required(overlay_root_, "ad5x_plugins_installed", get_name());
+     if (group) {
+         clear_group_rows(group);
+-        for (const auto& p : installed_) {
++        for (const auto& p : shown) {
+             std::string details = p.version.empty() ? std::string() : "v" + p.version;
++            // Community rows: "By {author}" and the Root badge; Kiln rows as before
++            const std::string byline = community ? ad5x_author_line(p.author) : std::string();
++            const bool root = community && p.root;
+             // Switching off stays possible for a plugin that is on
+             const bool blocked = !p.compatible && !p.enabled;
+             const char* attrs[] = {
+@@ -424,6 +578,10 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+                 "blocked",     blocked ? "1" : "0",
+                 "note",        p.compatible ? "" : lv_tr("Needs a newer Kiln OS"),
+                 "manage",      p.builtin ? "" : "1",
++                "byline",       byline.c_str(),
++                "root",         root ? "1" : "",
++                "byline_shown", !byline.empty() || root ? "1" : "",
++                "min_height",   community ? "80" : "0",
+                 nullptr};
+             if (!lv_xml_create(group, "ad5x_plugin_row", attrs)) {
+                 spdlog::warn("[AD5X plugins] cannot create a row for {}", p.name);
+@@ -435,12 +593,15 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+     if (group) {
+         clear_group_rows(group);
+         for (const auto& p : catalog) {
++            const std::string byline = community ? ad5x_author_line(p.author) : std::string();
+             const char* attrs[] = {
+                 "plugin",      p.name.c_str(),
+                 "title",       p.title.c_str(),
+                 "description", p.description.c_str(),
+                 "blocked",     p.compatible ? "0" : "1",
+                 "note",        p.compatible ? "" : lv_tr("Needs a newer Kiln OS"),
++                "byline",      byline.c_str(),
++                "min_height",  community ? "80" : "0",
+                 nullptr};
+             if (!lv_xml_create(group, "ad5x_catalog_row", attrs)) {
+                 spdlog::warn("[AD5X plugins] cannot create a row for {}", p.name);
+diff --git a/tests/unit/test_job_holds_machine.cpp b/tests/unit/test_job_holds_machine.cpp
+index 93dd81b876..4128348adf 100644
+--- a/tests/unit/test_job_holds_machine.cpp
++++ b/tests/unit/test_job_holds_machine.cpp
+@@ -827,6 +827,9 @@ constexpr const char* kNoMachineControlFiles[] = {
+     "ui_xml/wizard_wifi_setup.xml",
+     // Kiln OS: a sound row picks and plays a sound
+     "ui_xml/components/ad5x_sound_event_row.xml",
++    // Kiln OS: Settings > Plugins' Kiln OS / Community tabs only switch the list;
++    // the rows' switches and buttons are counted in their own files above
++    "ui_xml/settings_ad5x_plugins_overlay.xml",
+ };
+ 
+ std::string read_xml(const std::string& path) {
+diff --git a/tests/unit/test_settings_ad5x_plugins.cpp b/tests/unit/test_settings_ad5x_plugins.cpp
+index 49480d888d..8ee6a4ca39 100644
+--- a/tests/unit/test_settings_ad5x_plugins.cpp
++++ b/tests/unit/test_settings_ad5x_plugins.cpp
+@@ -2,10 +2,14 @@
+ 
+ #include "ui_settings_ad5x_plugins.h"
+ 
++#include "config.h"
+ #include "lvgl/src/others/translation/lv_translation.h"
+ #include "translation_loader.h"
+ 
++#include <spdlog/fmt/fmt.h>
++
+ #include <string>
++#include <vector>
+ 
+ #include "../catch_amalgamated.hpp"
+ #include "hv/json.hpp"
+@@ -43,6 +47,76 @@ json sample_status() {
+     })");
+ }
+ 
++/// The object with community plugins: Klipper's community/author/commit fields.
++json community_status() {
++    return json::parse(R"({
++        "api_version": "1.6",
++        "enabled": ["zmod-compat", "spool-colors"],
++        "available": {
++            "zmod-compat": {"source": "shipped", "description": "zMod macros", "version": "1.1.0",
++                            "compatible": true, "community": false, "author": ""},
++            "notify": {"source": "user", "description": "Print notifications", "version": "0.3.0",
++                       "compatible": true, "community": false},
++            "spool-colors": {"source": "user", "description": "Spool colours", "version": "0.2.0",
++                             "compatible": true, "community": true, "author": "Jane Maker"},
++            "usb-relay": {"source": "user", "description": "A USB relay", "version": "1.0.0",
++                          "compatible": true, "community": true, "author": "", "root": true},
++            "by-hand": {"source": "user", "description": "", "version": "",
++                        "compatible": true, "community": true}
++        },
++        "catalog": {
++            "notify": {"title": "Notifications", "description": "Telegram, ntfy, ...",
++                       "compatible": true, "installed": true, "community": false, "author": "",
++                       "commit": ""},
++            "timelapse": {"title": "Timelapse", "description": "Videos of the print",
++                          "compatible": true, "installed": false, "community": false},
++            "usb-relay": {"title": "USB relay", "description": "Switch a relay",
++                          "compatible": true, "installed": true, "community": true,
++                          "author": "Relay Person",
++                          "commit": "0123456789abcdef0123456789abcdef01234567"},
++            "bed-glow": {"title": "Bed glow", "description": "LED effects", "compatible": true,
++                         "installed": false, "community": true, "author": "Glow Dev",
++                         "commit": "89abcdef0123456789abcdef0123456789abcdef"},
++            "no-author": {"title": "No author", "description": "", "compatible": true,
++                          "installed": false, "community": true, "author": ""}
++        },
++        "job": {"name": "", "action": "", "state": "idle", "message": ""},
++        "warnings": []
++    })");
++}
++
++std::vector<std::string> names(const std::vector<Ad5xInstalledPlugin>& rows) {
++    std::vector<std::string> out;
++    for (const auto& r : rows) {
++        out.push_back(r.name);
++    }
++    return out;
++}
++
++std::vector<std::string> names(const std::vector<Ad5xCatalogPlugin>& rows) {
++    std::vector<std::string> out;
++    for (const auto& r : rows) {
++        out.push_back(r.name);
++    }
++    return out;
++}
++
++/// Puts the notice back to "not seen" before and after a case.
++struct CommunityNoticeReset {
++    CommunityNoticeReset() {
++        helix::Config::get_instance()->set<bool>(kAd5xCommunityNoticeSeen, false);
++    }
++    ~CommunityNoticeReset() {
++        helix::Config::get_instance()->set<bool>(kAd5xCommunityNoticeSeen, false);
++    }
++};
++
++struct RestoreLanguage {
++    ~RestoreLanguage() {
++        lv_translation_set_language(helix::ui::kIdentityLocale);
++    }
++};
++
+ } // namespace
+ 
+ TEST_CASE("installed plugins are sorted, titled from the catalog and carry their state",
+@@ -175,3 +249,218 @@ TEST_CASE("the root question is in every language, one language at a time",
+     CHECK_THAT(ru.message, ContainsSubstring("Klipper перезапустится"));
+     CHECK(ru.button == "Включить");
+ }
++
++// ============================================================================
++// Kiln OS and Community tabs (patch 0100)
++// ============================================================================
++
++TEST_CASE("each tab lists its own plugins: Kiln's in Kiln OS, community=true in Community",
++          "[ad5x_plugins][community]") {
++    const json status = community_status();
++
++    // Every installed plugin is still known (switches and buttons look them up)
++    CHECK(ad5x_installed_plugins(status).size() == 5);
++
++    using V = std::vector<std::string>;
++    CHECK(names(ad5x_installed_plugins(status, Ad5xPluginTab::Kiln)) == V{"notify", "zmod-compat"});
++    CHECK(names(ad5x_installed_plugins(status, Ad5xPluginTab::Community)) ==
++          V{"by-hand", "spool-colors", "usb-relay"});
++
++    CHECK(names(ad5x_catalog_plugins(status, Ad5xPluginTab::Kiln)) == V{"timelapse"});
++    CHECK(names(ad5x_catalog_plugins(status, Ad5xPluginTab::Community)) ==
++          V{"bed-glow", "no-author"});
++
++    const auto community = ad5x_installed_plugins(status, Ad5xPluginTab::Community);
++    REQUIRE(community.size() == 3);
++    CHECK(community[0].community);
++    CHECK(community[2].title == "USB relay");
++    CHECK(community[2].root);
++
++    CHECK(ad5x_catalog_state(status, Ad5xPluginTab::Kiln) == 1);
++    CHECK(ad5x_catalog_state(status, Ad5xPluginTab::Community) == 1);
++}
++
++TEST_CASE("a tab's AVAILABLE state counts only that tab's catalog plugins",
++          "[ad5x_plugins][community]") {
++    json status = community_status();
++    status["available"]["timelapse"] = {{"source", "user"}, {"compatible", true}};
++    // Kiln's catalog all installed; Community still offers two
++    CHECK(ad5x_catalog_state(status, Ad5xPluginTab::Kiln) == 2);
++    CHECK(ad5x_catalog_state(status, Ad5xPluginTab::Community) == 1);
++
++    status["catalog"].erase("bed-glow");
++    status["catalog"].erase("no-author");
++    status["catalog"].erase("usb-relay");
++    // No community plugin in the catalog at all
++    CHECK(ad5x_catalog_state(status, Ad5xPluginTab::Community) == 0);
++    CHECK(ad5x_catalog_plugins(status, Ad5xPluginTab::Community).empty());
++}
++
++TEST_CASE("without community fields every plugin is on the Kiln OS tab, as before",
++          "[ad5x_plugins][community]") {
++    const json status = sample_status();
++    CHECK(ad5x_installed_plugins(status, Ad5xPluginTab::Kiln).size() == 4);
++    CHECK(ad5x_installed_plugins(status, Ad5xPluginTab::Community).empty());
++    CHECK(ad5x_catalog_plugins(status, Ad5xPluginTab::Kiln).size() == 2);
++    CHECK(ad5x_catalog_plugins(status, Ad5xPluginTab::Community).empty());
++    CHECK(ad5x_catalog_state(status, Ad5xPluginTab::Kiln) == 1);
++    CHECK(ad5x_catalog_state(status, Ad5xPluginTab::Community) == 0);
++}
++
++TEST_CASE("community rows say By {author}, and nothing without an author",
++          "[ad5x_plugins][community]") {
++    CHECK(ad5x_author_line("Jane Maker") == "By Jane Maker");
++    CHECK(ad5x_author_line("").empty());
++
++    const json status = community_status();
++    const auto installed = ad5x_installed_plugins(status, Ad5xPluginTab::Community);
++    REQUIRE(installed.size() == 3);
++    // plugin.json's author
++    CHECK(installed[1].author == "Jane Maker");
++    CHECK(ad5x_author_line(installed[1].author) == "By Jane Maker");
++    // Empty in plugin.json: the catalog's
++    CHECK(installed[2].author == "Relay Person");
++    // Installed by hand, no author anywhere: no line
++    CHECK(installed[0].author.empty());
++    CHECK(ad5x_author_line(installed[0].author).empty());
++
++    const auto catalog = ad5x_catalog_plugins(status, Ad5xPluginTab::Community);
++    REQUIRE(catalog.size() == 2);
++    CHECK(ad5x_author_line(catalog[0].author) == "By Glow Dev");
++    CHECK(ad5x_author_line(catalog[1].author).empty());
++
++    // Kiln's own plugins carry no author line
++    for (const auto& p : ad5x_installed_plugins(status, Ad5xPluginTab::Kiln)) {
++        CHECK(p.author.empty());
++    }
++}
++
++TEST_CASE("the community notice shows until Got it, and Back keeps Kiln OS",
++          "[ad5x_plugins][community]") {
++    CommunityNoticeReset reset;
++
++    // Kiln OS never asks
++    CHECK(ad5x_tab_step(Ad5xPluginTab::Kiln) == Ad5xTabStep::Show);
++    CHECK(ad5x_tab_step(Ad5xPluginTab::Community) == Ad5xTabStep::Notice);
++
++    // Back: the Kiln OS tab, nothing remembered, so it comes again
++    CHECK(ad5x_community_notice_answer(false) == Ad5xPluginTab::Kiln);
++    CHECK_FALSE(helix::Config::get_instance()->get<bool>(kAd5xCommunityNoticeSeen, false));
++    CHECK(ad5x_tab_step(Ad5xPluginTab::Community) == Ad5xTabStep::Notice);
++
++    // Got it: Community, remembered in the settings
++    CHECK(ad5x_community_notice_answer(true) == Ad5xPluginTab::Community);
++    CHECK(helix::Config::get_instance()->get<bool>(kAd5xCommunityNoticeSeen, false));
++
++    // Shown once: the next open goes straight to the tab
++    CHECK(ad5x_tab_step(Ad5xPluginTab::Community) == Ad5xTabStep::Show);
++    CHECK(ad5x_tab_step(Ad5xPluginTab::Community) == Ad5xTabStep::Show);
++
++    const Ad5xCommunityNotice n = ad5x_community_notice();
++    CHECK(n.title == "About community plugins");
++    CHECK(n.message == "These plugins are made by members of the Kiln OS community. Each author "
++                       "looks after their own plugin, and every update passes Kiln's automated "
++                       "checks before it's offered. Questions or problems? The author's page is "
++                       "the best place to ask. You can turn off or remove a plugin any time.");
++    CHECK(n.button == "Got it");
++    CHECK(n.back == "Back");
++}
++
++TEST_CASE("the root confirmation adds the trust line only for a community plugin",
++          "[ad5x_plugins][community]") {
++    const char* line = "This plugin needs root access, so it can change system files. Install "
++                       "it only if you trust the author.";
++    const json status = community_status();
++    const auto community = ad5x_installed_plugins(status, Ad5xPluginTab::Community);
++    REQUIRE(community.size() == 3);
++    REQUIRE(community[2].name == "usb-relay");
++
++    // Community plugin with root scripts: 0097's text, then the line
++    const Ad5xToggleConfirm on = ad5x_toggle_confirm(community[2], true);
++    CHECK_THAT(on.message, ContainsSubstring("runs some of its code as root"));
++    CHECK_THAT(on.message, ContainsSubstring(std::string("Klipper restarts.\n\n") + line));
++    CHECK(on.gcode == "ENABLE_PLUGIN NAME=usb-relay ROOT=1");
++    CHECK_FALSE(on.restarts);
++
++    // Kiln's own plugin with root scripts: 0097's text only
++    Ad5xInstalledPlugin kiln = community[2];
++    kiln.community = false;
++    const Ad5xToggleConfirm kiln_on = ad5x_toggle_confirm(kiln, true);
++    CHECK_THAT(kiln_on.message, ContainsSubstring("runs some of its code as root"));
++    CHECK_THAT(kiln_on.message, !ContainsSubstring("trust the author"));
++    CHECK(kiln_on.gcode == "ENABLE_PLUGIN NAME=usb-relay ROOT=1");
++
++    // Community plugin without root scripts: the plain question
++    const Ad5xToggleConfirm plain = ad5x_toggle_confirm(community[1], true);
++    CHECK(plain.message == "Klipper restarts to apply this. Continue?");
++
++    // Turning a community root plugin off: no root text
++    Ad5xInstalledPlugin enabled = community[2];
++    enabled.enabled = true;
++    const Ad5xToggleConfirm off = ad5x_toggle_confirm(enabled, false);
++    CHECK(off.message == "Klipper restarts to apply this. Continue?");
++}
++
++TEST_CASE("the community texts are in every language, one language at a time",
++          "[ad5x_plugins][community][i18n]") {
++    RestoreLanguage restore;
++    Ad5xInstalledPlugin p;
++    p.name = "usb-relay";
++    p.title = "USB relay";
++    p.root = true;
++    p.community = true;
++    // Texts that cannot read the same in another language
++    const char* sentences[] = {
++        "Made and supported by their authors. You can turn them off at any time.",
++        "No community plugins installed",
++        "No community plugins in the catalog",
++        // The rest of the Plugins screen, so the tabs don't sit beside English
++        "Plugins can't be changed during a print",
++        "All catalog plugins are installed",
++        "Needs a newer Kiln OS",
++        "Waiting for Klipper...",
++        "Downloads the plugin and turns it on. Klipper restarts when it is installed.",
++        "When there is a new version, Klipper restarts to load it.",
++        "Turns the plugin off and deletes it from the printer. Klipper restarts.",
++        "Deletes the plugin from the printer.",
++    };
++    for (const char* lang : {"de", "es", "fr", "it", "ja", "ko", "pt", "ru", "tr", "zh"}) {
++        CAPTURE(lang);
++        helix::ui::ensure_translation_loaded(lang);
++        lv_translation_set_language(lang);
++
++        const Ad5xCommunityNotice n = ad5x_community_notice();
++        CHECK(n.title != "About community plugins");
++        CHECK(n.message.rfind("These plugins are made by members", 0) == std::string::npos);
++        CHECK_THAT(n.message, !ContainsSubstring("author's page"));
++        CHECK(n.button != "Got it");
++        CHECK(n.back != "Back");
++
++        const std::string by = ad5x_author_line("Jane Maker");
++        CHECK_THAT(by, ContainsSubstring("Jane Maker"));
++        CHECK(by != "By Jane Maker");
++
++        const Ad5xToggleConfirm on = ad5x_toggle_confirm(p, true);
++        CHECK_THAT(on.message, ContainsSubstring("root"));
++        CHECK_THAT(on.message, !ContainsSubstring("trust the author"));
++        CHECK_THAT(on.message, !ContainsSubstring("system files"));
++        // 0097's paragraph, then the community line
++        CHECK(on.message.find("\n\n") != std::string::npos);
++
++        for (const char* s : sentences) {
++            CAPTURE(s);
++            CHECK(std::string(lv_tr(s)) != s);
++        }
++        for (const char* s : {"Installing {}...", "Updating {}...", "Working on {}...",
++                              "Install {}?", "Update {}?", "Remove {}?", "Turn off {}?"}) {
++            CAPTURE(s);
++            const std::string t = fmt::format(fmt::runtime(lv_tr(s)), "USB relay");
++            CHECK_THAT(t, ContainsSubstring("USB relay"));
++            CHECK(t != fmt::format(fmt::runtime(s), "USB relay"));
++        }
++    }
++    helix::ui::ensure_translation_loaded("ru");
++    lv_translation_set_language("ru");
++    CHECK(std::string(lv_tr("Community")) == "Сообщество");
++    CHECK(ad5x_community_notice().button == "Понятно");
++}
+diff --git a/translations/en.yml b/translations/en.yml
+index 75deb4f7ba..cb265c9b7a 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7222,3 +7222,14 @@ translations:
+   'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.'
+   'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.'
+   'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.'
++  # Kiln OS: Settings > Plugins, Kiln OS and Community tabs (patch 0100)
++  'Kiln OS': 'Kiln OS'
++  'Community': 'Community'
++  'By {}': 'By {}'
++  'Root': 'Root'
++  'Made and supported by their authors. You can turn them off at any time.': 'Made and supported by their authors. You can turn them off at any time.'
++  'About community plugins': 'About community plugins'
++  'These plugins are made by members of the Kiln OS community. Each author looks after their own plugin, and every update passes Kiln''s automated checks before it''s offered. Questions or problems? The author''s page is the best place to ask. You can turn off or remove a plugin any time.': 'These plugins are made by members of the Kiln OS community. Each author looks after their own plugin, and every update passes Kiln''s automated checks before it''s offered. Questions or problems? The author''s page is the best place to ask. You can turn off or remove a plugin any time.'
++  'This plugin needs root access, so it can change system files. Install it only if you trust the author.': 'This plugin needs root access, so it can change system files. Install it only if you trust the author.'
++  'No community plugins installed': 'No community plugins installed'
++  'No community plugins in the catalog': 'No community plugins in the catalog'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 266f49b2b5..61cce6e035 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2203,6 +2203,17 @@ translations:
+   'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Удар сопла: стол почувствовал {} г (предел {} г) на Z {}. Проверьте модель и сопло, затем продолжите или отмените печать.'
+   'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Удар сопла: стол почувствовал {} г (предел {} г). Проверьте модель и сопло, затем продолжите или отмените печать.'
+   'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Обнаружен удар сопла. Проверьте модель и сопло, затем продолжите или отмените печать.'
++  # Kiln OS: Settings > Plugins, Kiln OS and Community tabs (patch 0100)
++  'Kiln OS': 'Kiln OS'
++  'Community': 'Сообщество'
++  'By {}': 'Автор: {}'
++  'Root': 'Root'
++  'Made and supported by their authors. You can turn them off at any time.': 'Созданы и поддерживаются своими авторами. Их можно выключить в любой момент.'
++  'About community plugins': 'О плагинах сообщества'
++  'These plugins are made by members of the Kiln OS community. Each author looks after their own plugin, and every update passes Kiln''s automated checks before it''s offered. Questions or problems? The author''s page is the best place to ask. You can turn off or remove a plugin any time.': 'Эти плагины делают участники сообщества Kiln OS. Каждый автор сам следит за своим плагином, а каждое обновление проходит автоматические проверки Kiln, прежде чем его предложат. Вопросы или проблемы? Лучше всего спросить на странице автора. Плагин можно выключить или удалить в любой момент.'
++  'This plugin needs root access, so it can change system files. Install it only if you trust the author.': 'Этому плагину нужен доступ root, поэтому он может менять системные файлы. Устанавливайте его, только если доверяете автору.'
++  'No community plugins installed': 'Нет установленных плагинов сообщества'
++  'No community plugins in the catalog': 'В каталоге нет плагинов сообщества'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
+diff --git a/ui_xml/components/ad5x_catalog_row.xml b/ui_xml/components/ad5x_catalog_row.xml
+index 7a4b696de0..30f59f8828 100644
+--- a/ui_xml/components/ad5x_catalog_row.xml
++++ b/ui_xml/components/ad5x_catalog_row.xml
+@@ -1,7 +1,8 @@
+ <?xml version="1.0"?>
+ <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+ <!-- One catalog plugin not installed yet in Settings > Plugins: title, description -->
+-<!-- and Install. Created by Ad5xPluginsOverlay::render_rows(). -->
++<!-- and Install. Created by Ad5xPluginsOverlay::render_rows(). On the Community tab -->
++<!-- also "By {author}". -->
+ <component>
+   <api>
+     <prop name="plugin" type="string" default=""/>
+@@ -10,6 +11,9 @@
+     <!-- 1: Install never works (plugin API too old), on top of print/busy -->
+     <prop name="blocked" type="string" default="0"/>
+     <prop name="note" type="string" default=""/>
++    <prop name="min_height" type="string" default="0"/>
++    <!-- "By {author}", translated by the overlay; empty hides it -->
++    <prop name="byline" type="string" default=""/>
+   </api>
+   <styles>
+     <style name="pad_standard"
+@@ -18,8 +22,8 @@
+            pad_left="#space_md" pad_right="#space_md" pad_top="#space_sm" pad_bottom="#space_sm" pad_gap="#space_sm"/>
+   </styles>
+   <view name="ad5x_catalog_row"
+-        extends="lv_obj" width="100%" height="content" flex_flow="row" style_flex_cross_place="center"
+-        style_bg_opa="0" style_border_width="0" scrollable="false">
++        extends="lv_obj" width="100%" height="content" style_min_height="$min_height" flex_flow="row"
++        style_flex_cross_place="center" style_bg_opa="0" style_border_width="0" scrollable="false">
+     <bind_style_if_eq name="pad_micro" subject="ui_breakpoint" ref_value="0"/>
+     <bind_style_if_ge name="pad_standard" subject="ui_breakpoint" ref_value="1"/>
+     <icon src="download" size="sm" variant="secondary"/>
+@@ -27,6 +31,7 @@
+             height="content" flex_grow="1" style_pad_all="0" flex_flow="column" style_pad_gap="#space_xs"
+             style_bg_opa="0" style_border_width="0" scrollable="false">
+       <text_body name="title" width="100%" text="$title" long_mode="wrap"/>
++      <text_small name="byline" width="100%" text="$byline" style_text_color="#text_muted" hidden_if_empty="$byline"/>
+       <text_small name="description"
+                   width="100%" text="$description" long_mode="wrap" style_text_color="#text_muted"
+                   hidden_if_empty="$description"/>
+diff --git a/ui_xml/components/ad5x_plugin_row.xml b/ui_xml/components/ad5x_plugin_row.xml
+index 3ad02ec753..665665137b 100644
+--- a/ui_xml/components/ad5x_plugin_row.xml
++++ b/ui_xml/components/ad5x_plugin_row.xml
+@@ -2,6 +2,7 @@
+ <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+ <!-- One installed AD5X plugin in Settings > Plugins: title, description, version, -->
+ <!-- Built-in tag and an on/off switch; Update and Remove for user-installed plugins. -->
++<!-- On the Community tab also "By {author}" and, with root scripts, a key and Root. -->
+ <!-- Created by Ad5xPluginsOverlay::render_rows(); every value is fixed at creation -->
+ <!-- (the rows are rebuilt when the plugin lists change). -->
+ <component>
+@@ -18,6 +19,13 @@
+     <prop name="note" type="string" default=""/>
+     <!-- Non-empty: show Update and Remove -->
+     <prop name="manage" type="string" default=""/>
++    <!-- Community tab: the row's least height (80), and non-empty when byline or root is -->
++    <prop name="min_height" type="string" default="0"/>
++    <prop name="byline_shown" type="string" default=""/>
++    <!-- "By {author}", translated by the overlay; empty hides it -->
++    <prop name="byline" type="string" default=""/>
++    <!-- Non-empty: the plugin has root scripts (key and Root, not colour alone) -->
++    <prop name="root" type="string" default=""/>
+   </api>
+   <styles>
+     <style name="pad_standard"
+@@ -26,8 +34,8 @@
+            pad_left="#space_md" pad_right="#space_md" pad_top="#space_sm" pad_bottom="#space_sm" pad_gap="#space_xs"/>
+   </styles>
+   <view name="ad5x_plugin_row"
+-        extends="lv_obj" width="100%" height="content" flex_flow="column" style_bg_opa="0" style_border_width="0"
+-        scrollable="false">
++        extends="lv_obj" width="100%" height="content" style_min_height="$min_height" flex_flow="column"
++        style_flex_main_place="center" style_bg_opa="0" style_border_width="0" scrollable="false">
+     <bind_style_if_eq name="pad_micro" subject="ui_breakpoint" ref_value="0"/>
+     <bind_style_if_ge name="pad_standard" subject="ui_breakpoint" ref_value="1"/>
+     <lv_obj width="100%"
+@@ -44,6 +52,36 @@
+           <text_small name="details" text="$details" style_text_color="#text_muted" hidden_if_empty="$details"/>
+           <status_pill name="builtin" text="$builtin" variant="muted" hidden_if_empty="$builtin"/>
+         </lv_obj>
++        <lv_obj name="byline_row"
++                width="100%" height="content" style_pad_all="0" flex_flow="row_wrap" style_flex_cross_place="center"
++                style_pad_gap="#space_md" style_bg_opa="0" style_border_width="0" scrollable="false"
++                hidden_if_empty="$byline_shown">
++          <text_small name="byline" text="$byline" style_text_color="#text_muted" hidden_if_empty="$byline"/>
++          <!-- Root scripts: a key drawn from three boxes (the icon font has no key) and the word -->
++          <lv_obj name="root_badge"
++                  width="content" height="content" style_pad_all="0" flex_flow="row" style_flex_cross_place="center"
++                  style_pad_gap="#space_xs" style_bg_opa="0" style_border_width="0" scrollable="false"
++                  hidden_if_empty="$root">
++            <lv_obj name="root_key"
++                    width="20" height="12" style_pad_all="0" style_bg_opa="0" style_border_width="0" style_radius="0"
++                    scrollable="false" clickable="false">
++              <lv_obj x="0"
++                      y="0" width="12" height="12" style_pad_all="0" style_radius="9999" style_bg_opa="0"
++                      style_border_width="2" style_border_color="#warning" style_border_opa="255" scrollable="false"
++                      clickable="false"/>
++              <lv_obj x="11"
++                      y="5" width="9" height="2" style_pad_all="0" style_radius="0" style_bg_opa="255"
++                      style_bg_color="#warning" style_border_width="0" scrollable="false" clickable="false"/>
++              <lv_obj x="15"
++                      y="7" width="2" height="3" style_pad_all="0" style_radius="0" style_bg_opa="255"
++                      style_bg_color="#warning" style_border_width="0" scrollable="false" clickable="false"/>
++              <lv_obj x="18"
++                      y="7" width="2" height="4" style_pad_all="0" style_radius="0" style_bg_opa="255"
++                      style_bg_color="#warning" style_border_width="0" scrollable="false" clickable="false"/>
++            </lv_obj>
++            <text_small text="Root" style_text_color="#warning"/>
++          </lv_obj>
++        </lv_obj>
+         <text_small name="description"
+                     width="100%" text="$description" long_mode="wrap" style_text_color="#text_muted"
+                     hidden_if_empty="$description"/>
+diff --git a/ui_xml/settings_ad5x_plugins_overlay.xml b/ui_xml/settings_ad5x_plugins_overlay.xml
+index 28c8693668..c4074e09df 100644
+--- a/ui_xml/settings_ad5x_plugins_overlay.xml
++++ b/ui_xml/settings_ad5x_plugins_overlay.xml
+@@ -2,17 +2,60 @@
+ <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+ <!-- Settings > Plugins on the AD5X: the printer's Klipper plugins (ad5x_plugins object) -->
+ <!-- Ad5xPluginsOverlay builds one row per plugin into the INSTALLED and AVAILABLE groups -->
++<!-- of the tab shown: Kiln OS (Kiln's own plugins) or Community (community=true) -->
+ <component>
+   <styles>
+     <style name="pad_standard" pad_left="#space_lg" pad_right="#space_lg" pad_top="#space_md" pad_bottom="#space_md"/>
+     <style name="pad_micro" pad_left="#space_md" pad_right="#space_md" pad_top="#space_sm" pad_bottom="#space_sm"/>
+     <style name="text_failed" text_color="#danger"/>
++    <!-- Tabs: the selected one underlined in the primary colour, the other's label muted.
++         Both set bg and border, so no inline value overrides them. -->
++    <style name="tab_selected"
++           bg_opa="0" border_side="bottom" border_width="#tab_underline_width" border_color="#primary" border_opa="255"/>
++    <style name="tab_idle" bg_opa="0" border_width="0"/>
++    <style name="tab_label_idle" text_color="#text_muted"/>
+   </styles>
+   <view name="settings_ad5x_plugins_overlay" extends="overlay_panel" title="Plugins" bg_color="#screen_bg">
++    <!-- Two tabs under the header, outside the scrolling content (half the width each,
++         the header's height: 400x56 at 800x480) -->
++    <lv_obj name="ad5x_plugins_tabs"
++            width="100%" height="#header_height" style_pad_all="0" style_pad_gap="0" flex_flow="row"
++            style_bg_opa="0" style_border_width="0" style_radius="0" scrollable="false">
++      <lv_button name="ad5x_plugins_tab_kiln"
++                 width="0" height="100%" flex_grow="1" style_radius="0" style_shadow_width="0" style_pad_all="0">
++        <bind_style_if_eq name="tab_selected" subject="ad5x_plugins_tab" ref_value="0"/>
++        <bind_style_if_not_eq name="tab_idle" subject="ad5x_plugins_tab" ref_value="0"/>
++        <text_body text="Kiln OS" align="center">
++          <bind_style_if_not_eq name="tab_label_idle" subject="ad5x_plugins_tab" ref_value="0"/>
++        </text_body>
++        <event_cb trigger="clicked" callback="on_ad5x_plugins_tab" user_data="0"/>
++      </lv_button>
++      <lv_button name="ad5x_plugins_tab_community"
++                 width="0" height="100%" flex_grow="1" style_radius="0" style_shadow_width="0" style_pad_all="0">
++        <bind_style_if_eq name="tab_selected" subject="ad5x_plugins_tab" ref_value="1"/>
++        <bind_style_if_not_eq name="tab_idle" subject="ad5x_plugins_tab" ref_value="1"/>
++        <text_body text="Community" align="center">
++          <bind_style_if_not_eq name="tab_label_idle" subject="ad5x_plugins_tab" ref_value="1"/>
++        </text_body>
++        <event_cb trigger="clicked" callback="on_ad5x_plugins_tab" user_data="1"/>
++      </lv_button>
++    </lv_obj>
+     <!-- Content Area - no padding, rows handle their own -->
+     <lv_obj name="overlay_content"
+             width="100%" flex_grow="1" style_pad_top="0" style_pad_left="0" style_pad_right="0"
+             style_pad_bottom="#space_lg" scrollable="true" flex_flow="column">
++      <!-- Community tab only: what these plugins are -->
++      <lv_obj name="ad5x_plugins_community_intro"
++              width="100%" height="content" flex_flow="column" style_pad_gap="#space_xs" style_bg_opa="0"
++              style_border_width="0" scrollable="false" hidden="true">
++        <bind_style_if_eq name="pad_micro" subject="ui_breakpoint" ref_value="0"/>
++        <bind_style_if_ge name="pad_standard" subject="ui_breakpoint" ref_value="1"/>
++        <bind_flag_if_not_eq subject="ad5x_plugins_tab" flag="hidden" ref_value="1"/>
++        <text_heading text="Community"/>
++        <text_small width="100%"
++                    text="Made and supported by their authors. You can turn them off at any time." long_mode="wrap"
++                    style_text_color="#text_muted"/>
++      </lv_obj>
+       <!-- Running job or last result, warnings, print lock; collapses when all are hidden -->
+       <setting_group name="ad5x_plugins_status_group">
+         <setting_group_header title="STATUS"/>
+@@ -51,6 +94,13 @@
+       </setting_group>
+       <setting_group name="ad5x_plugins_installed">
+         <setting_group_header title="INSTALLED"/>
++        <lv_obj name="ad5x_installed_none"
++                width="100%" height="content" style_bg_opa="0" style_border_width="0" scrollable="false">
++          <bind_style_if_eq name="pad_micro" subject="ui_breakpoint" ref_value="0"/>
++          <bind_style_if_ge name="pad_standard" subject="ui_breakpoint" ref_value="1"/>
++          <bind_flag_if_eq subject="ad5x_plugins_installed_none" flag="hidden" ref_value="0"/>
++          <text_small text="No community plugins installed"/>
++        </lv_obj>
+       </setting_group>
+       <!-- Catalog plugins not installed yet; hidden when the OS offers none -->
+       <setting_group name="ad5x_plugins_catalog">
+@@ -62,6 +112,13 @@
+           <bind_flag_if_not_eq subject="ad5x_plugins_catalog_state" flag="hidden" ref_value="2"/>
+           <text_small text="All catalog plugins are installed"/>
+         </lv_obj>
++        <lv_obj name="ad5x_catalog_none"
++                width="100%" height="content" style_bg_opa="0" style_border_width="0" scrollable="false">
++          <bind_style_if_eq name="pad_micro" subject="ui_breakpoint" ref_value="0"/>
++          <bind_style_if_ge name="pad_standard" subject="ui_breakpoint" ref_value="1"/>
++          <bind_flag_if_eq subject="ad5x_plugins_catalog_none" flag="hidden" ref_value="0"/>
++          <text_small text="No community plugins in the catalog"/>
++        </lv_obj>
+       </setting_group>
+     </lv_obj>
+   </view>

@@ -136,7 +136,7 @@ through Klipper, Happy Hare and the IFS, every layer, no kernel warnings.
   driver refuse reads past the 120 bytes, which the nvmem core bounds for
   sysfs only (not for cells or `nvmem_device_read()`); past word 0x3f the
   word address would wrap to word 0.
-- **dwc2 USB host (0089-0090):** the two commits of our upstream
+- **dwc2 USB host (0089-0090, `patches/shared/`):** the two commits of our upstream
   submission (v3), unchanged: bounce-buffer bookkeeping and copy-back
   fixed, and a short IN transfer no longer overruns a DMA bounce buffer
   into the memory behind it (seen on the X2600 as red zones after short
@@ -305,14 +305,15 @@ Open points:
 ## Build
 
 ```
-kernel-mainline/build.sh                     # tarball + patches/ -> uImage
+kernel-mainline/build.sh                     # tarball + patches/shared, patches/ad5x -> uImage
 KSRC=~/workspace/linux-7.3.4 kernel-mainline/build.sh   # development tree
 ```
 
 Development happens in a git tree on tag `v7.3.4` (`~/workspace/linux-7.3.4`,
 branch `ad5x`); the series is exported with
-`git format-patch v7.3.4..ad5x -o kernel-mainline/patches/` (empty the
-directory first).
+`git format-patch` into `kernel-mainline/patches/shared/` and `patches/ad5x/`, by
+what each patch touches (empty both
+directories first).
 
 ## Test on the printer
 

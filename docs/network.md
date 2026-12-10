@@ -209,7 +209,7 @@ NetworkManager 1.52 with `nmcli`, GLib, D-Bus, libndp, readline and ncurses
 add about 4.7 MB to the root filesystem (squashfs, LZO), measured from a
 Buildroot 2026.02.3 build of these packages with Kiln's toolchain. To get
 there, NetworkManager and GLib are built with `-Os` (`buildroot/external.mk`)
-and the unused parts are dropped (`board/ad5x/network-nm.sh`: the initrd
+and the unused parts are dropped (`board/common/network-nm.sh`: the initrd
 generator, dispatcher, dhclient helper, ADSL plugin, GLib's and PCRE2's
 tools, GLib's introspection library, D-Bus's session tools). The build has
 no ModemManager, PPP, OVS, Bluetooth, team, nmtui, polkit or TLS library

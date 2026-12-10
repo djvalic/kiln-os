@@ -1,0 +1,659 @@
+# Creator 5 main board firmware (plan)
+
+The plan for Kiln OS's own firmware on the Creator 5's main board MCU, the GD32H7: mainline
+Klipper with a GD32H7 chip layer and motor control written by us. It replaces Flashforge's
+firmware and its closed motor library (`mclib`), which drives the X, Y and Z windings directly
+from the MCU. This is step 4 of the port ([README.md](README.md), "The plan").
+
+**State: plan only.** No code is written and nothing has been flashed. Every fact below says
+where it comes from; most are not yet checked on our unit.
+
+Clean-room note: this page describes hardware and behavior in our own words. Nothing here is
+taken from Flashforge's binaries or from code derived from them; facts other projects found in
+those binaries are cited as facts (section 10).
+
+## 1. Ground rules
+
+- **Mainline Klipper semantics.** The X, Y and Z motors stay ordinary Klipper steppers
+  (`config_stepper`, `queue_step`, `set_next_step_dir`, `reset_step_clock`,
+  `stepper_get_position`, `stepper_stop_on_trigger`). Homing, input shaper, step compression and
+  the host's motion planning stay unchanged. What is new is the part of the firmware that turns a
+  step position into winding currents, and a small command set of our own design to configure it.
+- **No ports of proprietary code.** Not Flashforge's `mclib`, not OpenCreator's
+  `src/c5_mclib.c` (it reads as a bit-exact decompile, see the review in
+  [klipper.md](klipper.md), "Deliberately not copied"), not the `recovered/` sources of
+  Klipper4FlashForge/mcu-firmware, not STMicroelectronics' motor control SDK (its license allows
+  ST parts only). Facts these projects found are fine, with a citation and a row in
+  [../borrowed.md](../borrowed.md).
+- **A fact-based reimplementation on an open framework.** The motor control is built on
+  SimpleFOC (MIT, [simplefoc/Arduino-FOC](https://github.com/simplefoc/Arduino-FOC) and
+  [Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers)), a widely used open
+  library that already handles two-phase steppers (driver, current sense, motor, PID and
+  filters, modulation). It is an upstream dependency, as Klipper and HelixScreen are: fetched at
+  a pinned commit, built as it is, and changed only by patches against it under its own MIT
+  license, offered upstream. What is specific to this board (pins, timers, sense scale,
+  limits, how stock behaves) comes only from cited facts. Where SimpleFOC has no answer (a
+  sensorless observer for a 50-pole-pair stepper), published work and other open projects fill
+  in, in our own code. Not OpenCreator's `c5_mclib.c` or any reconstruction of `mclib`.
+- **SimpleFOC's community is the one we build with.** It is the active open community for
+  portable FOC that includes steppers; VESC's large community works on three-phase motors on its
+  own hardware, ODrive's and moteus' on their companies' boards, MESC's is small. So the motor
+  control is SimpleFOC's, and our stepper work on it (above all sensorless operation of a
+  50-pole-pair stepper) goes into SimpleFOC as MIT patches, back to SimpleFOC for its review.
+  VESC, ODrive and moteus are references for ideas, not code sources.
+- **No mixed licenses in Kiln's tree.** Everything Kiln writes is GPLv3. Other-licensed code
+  never gets copied into Kiln's files: it stays in its own project, used as a pinned dependency,
+  and Kiln's changes to it are patches under that project's license (for SimpleFOC: MIT, in a
+  patch folder of their own, as Kiln's other upstreams have).
+- **Better than stock, measurably.** Stock has no watchdog, no shutdown handler for the motors,
+  no firmware current ceiling and no guard against bad parameters (section 2.3). Each of those
+  is an exit criterion below, not a later improvement.
+- **License.** The firmware is GPLv3 (Klipper's). Code may come from GPLv3/GPLv2+ projects,
+  from MIT, BSD and Apache-2.0 projects with their notices (Apache-2.0 only into GPLv3 files,
+  [../borrowed.md](../borrowed.md)), never from a repository without a license.
+- **Never brick the way back.** The chip's ROM boot loader is the recovery path (section 2.1).
+  Nothing we write ever touches the option bytes, which are the only thing that could take it away.
+
+## 2. The hardware: what is known
+
+Confidence levels used below:
+
+- **measured**: seen on our unit (bring-up, 2026-12-08).
+- **stock dict / stock config**: read from the stock firmware's data dictionary or the stock
+  Klipper configuration on our unit.
+- **binary-derived**: found by another project in Flashforge's firmware image (MF, section 10).
+- **OC code**: stated by OpenCreator's Kalico fork (`src/stm32/c5_mainboardgd*.c`,
+  `src/stm32/gd32h7*.c`). Its provenance is mixed (same squashed commit as the decompile-like
+  motor library), so treat it as a claim to check, not as a measurement.
+- **ours**: our own reading of the stock image's structure or our own arithmetic.
+
+### 2.1 Chip, boot, flashing
+
+| Fact | Value | Source | Confidence |
+|---|---|---|---|
+| Chip | GD32H7, Cortex-M7, 600 MHz. Stock calls it `gd32h757zg` (LQFP144); OpenCreator says GD32H737VGT6 (LQFP100). Unresolved | stock dict; OC code `src/stm32/Kconfig` | conflicting |
+| Crystal | 25 MHz HXTAL, PLL0 to 600 MHz (5 MHz reference x 120) | OC code `gd32h7.c` | OC code |
+| Image | 45.5 KB at 0x08000000, no Flashforge boot stage; initial SP 0x2400B340 (AXI SRAM), reset vector 0x080003B9; the fault vectors point into ITCM (below 0x400), about 28 KB of code runs from ITCM | our read of the vector table in `mainBoardGD.bin`; MF | ours / binary-derived |
+| Host link | USART0, PA9/PA10, 230400 baud, to the X2600's UART2 (`ttyS2`) | stock dict; measured (identify) | measured |
+| Boot loader | The GD32's ROM boot loader, over USART0. The X2600 drives BOOT0 (GPIO 50, PB18) and NRST (GPIO 49, PB17), the same GPIO numbers as the AD5X's main board | OpenCreator docs; stock update logs ("Reboot board to isp", erase and write from 0x08000000) | update logs seen; pins not checked |
+| Watchdog | None in stock: `watchdog_init` is compiled in but never called | MF | binary-derived |
+| Faults | Stock's fault handlers loop forever; the PWM timers and GPIO keep their last state until NRST or power-off | MF | binary-derived (consequence inferred) |
+| Debug reads | Stock's dictionary has Klipper's `debug_read order=%c addr=%u` (and `debug_write`). In mainline it runs even in shutdown (`HF_IN_SHUTDOWN`) and reads one 8/16/32-bit word with interrupts off | stock dict; mainline `src/debugcmds.c` | stock dict |
+
+**Is the ROM boot loader always there?** The GD32's boot loader is in ROM and can't be erased.
+Whether it starts depends on the BOOT0 level at reset and on the option bytes (boot addresses,
+security protection); a high security protection level would block it for good. So: it is
+always there **as long as nobody writes the option bytes**. Stock's updates use it, so on a stock
+unit it works. Our tools never send option byte, write-protect or read-protect commands, and the
+first ROM session (section 3) only reads, including the option bytes, to confirm the state. The
+X2600 drives BOOT0 and NRST on its own, so no firmware on the GD32, however broken, can lock us
+out. (To check in the GD32H7 user manual: the boot address option bytes, the protection levels,
+and which boot loader commands exist.)
+
+### 2.2 Motor drive
+
+| Fact | Value | Source | Confidence |
+|---|---|---|---|
+| Motors | X and Y: two-phase hybrid steppers, 200 full steps, 1.7 ohm, 2.6 mH, torque/back-EMF constant 0.1729 N·m/A (V·s/rad), run 1.8 A, hold 1.5 A. Z: run 1.3 A, hold 1.1 A, 2.4:1 gear. Bus 24 V | stock config `[mclib stepper_*]` | stock config |
+| Sensing | Sensorless: no encoder; position from a back-EMF observer | MF; OC code | binary-derived |
+| Loop | 20 kHz (50 µs), current PI in d/q with about 1 kHz bandwidth (Kp = L·2π·1000) | MF (from constants); OC code (`C5_PWM_TICKS` 15000 at a 300 MHz timer clock) | binary-derived / OC code |
+| PWM | Four PWM outputs per motor, i.e. one per half-bridge leg (two H-bridges per motor). OC: motor 0 on TIMER3 CH0-3 (PB6-PB9, AF2), motor 1 on TIMER7 CH0-3 (PC6-PC9, AF3), motor 2 on TIMER1 CH0-3 (PA0-PA3, AF1), edge-aligned, the complementary outputs of TIMER7 unused, no break input set. MF: four channels each on GPIOA/B/C, TIMER7 and TIMER3, main output enable on TIMER0 and TIMER7. TIMER1 vs TIMER0 is unresolved | OC code; MF | conflicting |
+| Current sense | Two ADC inputs per motor, one per phase. OC: PB1/PB0, PC5/PC4, PA7/PA6 on ADC0 and ADC1, sampled 120 timer ticks (0.4 µs) into each PWM period via TIMER2/TIMER4 and TRIGSEL, read by DMA (Y, Z) and the ADC interrupt (X). Zero offset taken from the first 2000 samples at start. Scale "4096 counts = 1.1 A, zero at 8192" (Kalico) | OC code; MF; SC | OC code / binary-derived |
+| Sign | OC's board code tracks a sign per phase with every PWM update (`c5_mclib_acq_polarity`). Together with "zero at 8192" this leaves open whether the sense signal is bipolar (amplified shunt per phase, biased at mid-scale) or unipolar (shunt in each bridge's return, sign from the bridge state) | OC code | open |
+| Motor names | Firmware motor 0 = `stepper_x` (virtual pins PJ4-PJ7), 1 = `stepper_y` (PJ0-PJ3), 2 = `stepper_z` (PJ8-PJ11); PJ3/7/11 read the stall flag; PH2/PH3 writes inhibit steps. The X2600-side names and the board's own labels don't line up one to one | MF; OC code; stock config | binary-derived |
+| Enable | Current flows only while the enable pin is written 0; enabling snaps the field to a fixed electrical angle (45°) | MF | binary-derived |
+| Extruder | The firmware knows an `extruder` motor (4th), but no PWM timer is set up for it; the Creator 5's extruder is on the toolhead board | MF; stock config | binary-derived |
+
+What these numbers mean for the design (ours, from the stock config values): the X/Y winding has
+an electrical time constant of L/R = 1.5 ms, and at 24 V the current can change by at most about
+9 A/ms. At 600 mm/s along X (rotation distance 40.318 mm) a motor turns 14.9 rev/s, 744 Hz
+electrical (50 pole pairs). Its back-EMF is then about 16 V, the inductive drop at 1.8 A about
+22 V and the resistive drop 3 V: about 29 V would be needed against a 24 V bus. So the top of the
+speed range is **voltage-limited**, and on CoreXY diagonals a motor runs up to √2 faster. How
+well the controller handles that region (the current angle, the voltage limit, no windup)
+decides the usable acceleration at speed; it is where FOC earns its keep over open-loop
+stepping.
+
+### 2.3 Inputs, heaters, other outputs
+
+| Fact | Value | Source | Confidence |
+|---|---|---|---|
+| Analog inputs | Polled on ADC2 (12-bit, ADC_MAX 4095). Valid pins and channels: PC2 0, PC3 1, PF9 2, PF7 3, PF5 4, PF3 5, PF10 6, PF8 7, PF6 8, PF4 9, PC0 10, PC1 11, PA0 12, internal temperature 18 | stock dict (ADC_MAX); MF (table) | binary-derived |
+| Thermistors | Bed PC3 (Generic 3950, 4.7 kΩ pull-up, max 130 C); chamber PC1; PTC heater element (`ptcTemp`) PC0, open on our unit | stock config; measured (bring-up) | measured |
+| Heaters | Bed PD2, chamber PE13 (stock caps it at 80 %). Soft PWM through `config_digital_out` (stock has no `config_pwm_out`); `max_duration` is supported | stock config; stock dict | stock dict |
+| Stock deviation | Stock's `queue_digital_out` moves a late event to now + 5 ms instead of shutting down | MF | binary-derived |
+| Range check | An out-of-range analog reading on stock: the board went quiet about 5 s later, `M112` and `reset` still worked. MF reads stock's path as a normal Klipper shutdown ("ADC out of range"), so this may have been a shutdown that our host didn't report, not a hang. Either way no heater may run on stock firmware | measured; MF | measured, cause open |
+| Other outputs | Chamber light PB5, board fan PD14, heater controller fan PE14, chamber fans PE11, PD12, PB10, PE5; PH2/PH3 held low (stock names them TMC enables; MF: they inhibit steps) | stock config; MF | stock config |
+| Inputs | X endstop PA15, front door PE0 | stock config; measured | measured |
+
+### 2.4 Not known (what this plan needs answered)
+
+1. **Chip and package**: GD32H737VG or GD32H757ZG (pins, ports F/G, flash size).
+2. **Clock and power configuration** the board needs: crystal frequency, the GD32H7's supply mode
+   (LDO or DC-DC, set once per board design; a wrong setting is a known way to make an H7-class
+   part refuse to run until the ROM boot loader is used), voltage scaling, wait states.
+3. **Power stage per motor**: discrete MOSFETs with gate drivers, or integrated H-bridge chips;
+   what each PWM input does (half-bridge leg, enable, phase); built-in dead time; what the bridge
+   does when its inputs float (GD32 in reset or in the ROM boot loader) and when they are both low.
+4. **Current sense chain**: shunt values and where they sit (per phase or per bridge return),
+   amplifier gain and bias, bipolar or unipolar, bandwidth, ADC channel per phase, sampling point
+   in the PWM period.
+5. **Fault signals**: does any bridge or amplifier have a fault, overcurrent or overtemperature
+   output, and does it reach a GD32 pin (ideally a timer break input)? Can a GD32 comparator see
+   the sense signals (a hardware overcurrent trip)?
+6. **Bus voltage and temperature**: is the 24 V bus measured on an ADC channel? Is there a
+   temperature sensor near the power stage?
+7. **Which timer drives which motor** (TIMER1 or TIMER0, see 2.2), and which physical motor is
+   on which connector.
+8. **Heaters**: are the bed and chamber heaters 24 V or mains through a relay or SSR; output
+   polarity; any thermal cutoff fitted; what PD2/PE13 do while the GD32 is in reset.
+9. **SWD**: is there a header, where, and does stock reconfigure PA13/PA14 (SWDIO/SWCLK) as GPIO?
+10. **Option bytes**: boot addresses, protection level, any write protection set by stock.
+
+## 3. Finding the rest, safely
+
+Rules for every step in this section:
+
+- **Read only.** No flash or option byte writes, no `debug_write`, no ROM boot loader command that
+  erases or writes. The tools for this section are built read-only (a command allowlist), not
+  just used carefully.
+- **No heaters, low current.** No heater is configured on stock firmware (2.3). Motors only at the
+  draft config's lowered currents ([klipper.md](klipper.md), "Testing on the hardware" step 2).
+- **Power under remote control.** The unit's HA plug cuts power for recovery
+  ([bring-up.md](bring-up.md)); a hung GD32 can also be reset from the X2600 by NRST.
+- **Never halt the core with a motor energized** (SWD). A halted core leaves the bridges at their
+  last duty with no current control.
+
+### Methods, cheapest first
+
+**M1. Photographs and markings (no power).** Both sides of the main board, in macro: the GD32's
+marking, the crystal, every part between the GD32 and the motor connectors (bridges, gate
+drivers, amplifiers, shunts and their resistor codes), the heater switching parts, any 4-, 5- or
+10-pin header near the GD32 (SWD), test points. Then, with the board unpowered, a meter in
+continuity mode from the GD32 pins named in 2.2 to the bridge inputs and from the sense inputs
+back to the shunts. Answers 1, 3, 4, 5, 6, 8, 9 in part.
+
+**M2. Register dump through stock's `debug_read`.** The bring-up system (Kiln's kernel with the
+MCU ports on) runs mainline Klipper's host or `klippy/console.py` against the stock firmware and
+reads the GD32's configuration registers: GPIO mode, output type, speed, pull, alternate function,
+output and input data for every port; the clock controller (oscillator, PLL, bus prescalers,
+peripheral clock enables); the power controller; each timer's control, mode, channel, compare,
+prescaler, period and break/dead-time registers; the ADCs' control and sequence registers; DMA,
+DMAMUX, TRIGSEL and SYSCFG routing; the flash controller's option byte status; the debug ID
+register. Addresses come from the GD32H7 user manual. A script of ours with a fixed list, not a
+free-form peek:
+
+- **Read a peripheral only if its clock enable bit is set** (read the clock controller first). An
+  unclocked or unmapped address faults, and stock's fault handler hangs with outputs as they were.
+- **Never read data registers with side effects**: USART data, ADC data, SPI/I2C data, any
+  clear-on-read status. Reading an ADC data register could take a sample from stock's motor loop.
+- Two states: (a) after power-on, stock firmware unconfigured, motors disabled; (b) with the draft
+  config's motor setup sent and the motors enabled at low current, standing still. Diffing the two
+  shows what enabling a motor changes (which timer channels, which pin levels), without reading
+  any of stock's internals.
+
+Answers 1 (ID), 2, 7, 9 (PA13/PA14 mode), most of 3 and 4 (which pins, which timer modes,
+polarity, dead time, sampling point), 5 (break inputs enabled or not) and 10 (option byte status
+register).
+
+**M3. A read-only ROM boot loader session.** Our own tool (section 4.4) in a read-only build:
+BOOT0 high, NRST pulse, sync, then only the "get commands", "get version", "get ID" and "read
+memory" commands (the ID, the option byte area and the application flash, to compare with
+`mainBoardGD.bin`), then BOOT0 low and NRST again to start stock. This confirms the boot loader
+path, the GPIO numbers and polarity, the chip ID and the protection state on our unit before
+anything depends on them. While the GD32 sits in the boot loader all its pins float: measure in
+the same session that no winding carries current (bench supply current, or a clamp probe) and
+that the heater outputs stay off. Stock does the same thing at every update, so this is low risk,
+but it is exactly the state our own flashing will put the board in.
+
+**M4. SWD, if a header exists.** A CMSIS-DAP probe reading memory **without halting** (the
+debug port reads the bus while the core runs) gives the same registers as M2, without stock's
+fault handler in the way. Halting, breakpoints, flash and option byte writes are out. If stock
+uses PA13/PA14 as GPIO, attaching needs connect-under-reset, which runs nothing of stock's
+firmware and is then fine for reads. Optional: M2 covers almost everything.
+
+**M5. Scope and meter on the running stock firmware.** With the motors enabled at low current,
+standing and then moving slowly ([klipper.md](klipper.md) test order step 5):
+
+- each PWM pin: frequency, edge or center alignment, polarity, the dead time at the bridge,
+  the idle level with the motor disabled;
+- each sense signal: bias with no current, waveform during a PWM period, the sampling instant
+  (relative to the PWM edges);
+- phase current with a current probe (or across the shunt) against the sense signal, which gives
+  the gain from two or three current levels;
+- the bus voltage ripple at the bridge under load;
+- the heater outputs only with the heater disconnected, as a logic level, and only after stock's
+  ADC behavior is understood.
+
+| Unknown (2.4) | M1 photos | M2 debug_read | M3 ROM | M4 SWD | M5 scope |
+|---|---|---|---|---|---|
+| 1 chip | marking | ID register | get ID | ID register | |
+| 2 clock, power | crystal marking | clock, power registers | | same | |
+| 3 power stage | parts | pin modes, timer modes | float state | same | PWM, dead time |
+| 4 current sense | shunts, amplifier | ADC routing, sample timing | | same | bias, gain, timing |
+| 5 fault signals | traces | break input setup, input pins | | same | |
+| 6 bus voltage, temperature | divider, sensor | analog channels in use | | same | |
+| 7 timer per motor | traces | timer state per motor | | same | which winding moves |
+| 8 heaters | parts | pin modes | float state | | logic level |
+| 9 SWD | header | PA13/PA14 mode | | attach | |
+| 10 option bytes | | option byte status | read | read | |
+
+**Exit for this stage (stage 0):** every row of 2.4 answered or explicitly accepted as unknown
+with a reason, written into [hardware.md](hardware.md) with its source, and a decision on the
+safe state of every motor and heater pin (section 6.1).
+
+## 4. Architecture
+
+### 4.1 Where the code lives
+
+| Piece | Place |
+|---|---|
+| GD32H7 chip layer and our motor control | Klipper patches in `buildroot/patches/creator5/klipper/` (firmware side of the Klipper tree), `CONFIG_MACH_GD32H7` and a board option for the Creator 5 main board, kept out of the AD5X image |
+| Register definitions | GigaDevice's GD32H7 firmware library headers (BSD-3-Clause), under `lib/gd32h7/` the way Klipper carries ST's headers, notice kept |
+| Host module | `klipper/creator5/extras/creator5_motor.py` (successor of `creator5_mclib.py`), with its test `tools/test_creator5_motor.py` |
+| Firmware build | `tools/build_mcu.sh` with a Creator 5 main board config |
+| Flasher | `tools/flash_gd32.py`: our own ROM boot loader client (the STM32-style USART protocol GigaDevice documents for its boot loader), BOOT0/NRST on GPIO 50/49 like `tools/flash_n32.py`; a `--read-only` mode for M3; refuses option byte and protection commands in every mode |
+| Control math tests | Plain C, compiled and run on the build machine by a `tools/test_*` script, against a motor model of our own |
+
+### 4.2 The chip layer: OpenCreator's port or our own
+
+OpenCreator's GD32H7 port (`src/stm32/gd32h7.c`, `gd32h7.h`, `gd32h7_adc.c`, `gd32h7_gpio.c`,
+`gd32h7_serial.c`, `gd32h7_watchdog.c`, about 1,200 lines, GPL-3.0) was judged "adapt" in the
+review. Against writing our own from GigaDevice's user manual and Klipper's stm32 code:
+
+| | Adapt OpenCreator's | Write our own |
+|---|---|---|
+| Work | Less: it runs on the board today | 1-2 weeks more |
+| Provenance | GPL notice but no named author; arrived in the same squashed commit as the decompile-like motor library; its MPU setup says it mirrors stock's | Ours, from the manual |
+| Chip | Hard-coded GD32H737VGT6, ports A-E only | Written for the part M1/M3 find, both packages selectable |
+| Register text | GigaDevice SDK idiom typed in by hand, notice missing | GigaDevice's headers used as they are, notice kept |
+| Upstream Klipper | Hard to offer: unknown author | Possible later |
+
+**Decision: write our own chip layer**, reusing Klipper's generic Cortex-M code (`generic/armcm_*`)
+and the stm32 files whose register layout matches the GD32H7's (to check per peripheral: GPIO and
+USART look compatible). OpenCreator's port is a reference for values known to work on this board
+(PLL settings, TCM wait states, the MPU region for DMA buffers); each value used is a fact with a
+row in [../borrowed.md](../borrowed.md). If a piece ends up the same as theirs anyway, it is
+taken with an `Origin:` header instead of being retyped.
+
+What the chip layer must have for stage A: clocks and power, SysTick/DWT timing (`armcm_timer`),
+USART0 at 230400 (Klipper's serial), GPIO, ADC2 for analog inputs with Klipper's range check, the
+FWDGT watchdog, the reset command, a fault handler (6.3), the MPU and caches set so DMA buffers are
+not cached.
+
+### 4.3 Motor control layers
+
+1. **Power stage driver** (board specific): the timers, the PWM pins, the sense ADC triggering and
+   DMA, `stage_off()` (6.1). Knows nothing about motors.
+2. **Current loop**: two PI controllers in the rotating frame of the commanded or estimated angle,
+   back-EMF feed-forward, a voltage limit (circle, no integrator windup), dead-time handling, at
+   20 kHz.
+3. **Commutation**: where the current vector points. Stage B: the commanded angle from the step
+   position. Stage C: the rotor angle from an observer, with the load angle controlled.
+4. **Supervisor**: current, voltage, sense and timing limits (section 6), always on, separate from
+   the loops it checks.
+5. **Klipper glue**: virtual step/dir/enable pins, our commands, status and capture.
+
+Layers 2 and 3 are SimpleFOC itself: its motor class with its `foc_current` torque mode, its
+current sense and its PID and low-pass filter classes, and its stepper support with four PWM
+outputs per motor (`StepperMotor`, `StepperDriver4PWM`). SimpleFOC is C++ written against a small
+platform layer (time, PWM, ADC; normally the Arduino core); here it is built as a static library
+inside the Klipper firmware build (C++ without exceptions or RTTI), and the Arduino core is not
+used: a thin bridge of ours provides SimpleFOC's platform functions on the GD32H7 and connects it
+to Klipper's C (step input, commands, status). The bridge and layers 1 and 4 are Kiln's own,
+GPLv3 (SimpleFOC leaves protection to the application). Where SimpleFOC needs a change (two-phase
+handling in the observer, a GD32H7 driver), it is a patch to SimpleFOC under MIT, offered
+upstream.
+
+A hybrid stepper is a two-phase synchronous motor with 50 pole pairs, so the two phase currents
+are the α/β currents directly (no Clarke transform); the textbook PMSM equations apply with
+p = 50. That is the basis for stages B to D, from textbooks and open projects (section 10), not
+from stock.
+
+### 4.4 How Klipper talks to it
+
+**Steps.** Each motor gets three virtual output pins (`motor0_step`, `motor0_dir`,
+`motor0_enable`, ... `motor2_*`) through Klipper's pin enumeration, and one virtual input,
+`motor0_stall`. Klipper's own stepper code toggles the step pin; our pin handler adds one
+microstep to the motor's commanded position and stamps it with the timer time. Stage B
+interpolates between steps from those time stamps. Mainline's stepper code is unchanged. If the
+jitter matters (to be measured: Klipper's step timer runs within a microsecond at 600 MHz, against
+a 50 µs control period), a small hook that hands the motor the step's scheduled time and the next
+step's time (both known to `stepper.c`) is added later, written so it could go upstream.
+
+Names are our own, not stock's `PJ*` pins: a stock config won't load by accident on our
+firmware, and our config can't be loaded on stock's.
+
+**Commands (our design).** Units are SI-derived integers, ranges checked in the firmware, an out
+of range value is a config error (Klipper shutdown at config time), never clamped silently:
+
+| Command | Purpose |
+|---|---|
+| `config_motor oid=%c channel=%c` | Binds a power stage channel (0-2) to an oid. Refused for a channel the board doesn't have |
+| `motor_set_params oid=%c r_mohm=%u l_uh=%u ke_uvs=%u` | Winding resistance, inductance, back-EMF constant (µV·s/rad). Refused if 0 or outside the board's plausible range |
+| `motor_set_current oid=%c run_ma=%hu hold_ma=%hu hold_delay_ms=%hu` | Currents. `run_ma` above the board limit is refused; hold at most run |
+| `motor_set_mode oid=%c mode=%c` | 0 off, 1 open-loop current control (stage B), 2 field-oriented (stage C) |
+| `motor_set_stall oid=%c load_angle_mdeg=%u filter_ms=%hu` | Stall detection (stage D), 0 = off |
+| `motor_set_damping oid=%c ...` | Resonance damping gains (stage D, defined then) |
+| `motor_query oid=%c` → `motor_state oid=%c flags=%c fault=%c i_max_ma=%hu vbus_mv=%hu` | Status: enabled, faulted, stalled; peak current since last query; bus voltage if measured |
+| `motor_capture oid=%c ...` → bulk data | Current and voltage samples for tuning, through Klipper's bulk sensor framework (as the accelerometers use) |
+
+The firmware declares its limits as constants (`MOTOR_MAX_CURRENT_MA`, `MOTOR_CHANNELS`,
+`MOTOR_CONTROL_HZ`), the host reads them and checks the config against them, and the firmware
+enforces them again (section 6.2).
+
+**Stock command compatibility: no.** Kiln doesn't run Flashforge's host module, so nothing needs
+`config_mclib` and friends. A shim would carry stock's unit quirks (the double-scaled stall
+threshold, the amps/milliamps hold check, `stallthrs=0` meaning off) and its unguarded inputs into
+our firmware, and would let a stock config look valid on firmware that behaves differently. The
+host module `creator5_mclib.py` stays for stock firmware only, and refuses to run when the
+firmware lacks the stock commands (it already does); `creator5_motor.py` refuses the other way
+round.
+
+## 5. Stages
+
+Each stage ends with its exit criteria met on the bench (section 6.4) before the printer, and on
+the printer before the next stage starts.
+
+### Stage S: a host-side reset watchdog for the stock firmware (now, before any of the stages below)
+
+The printer runs Flashforge's main-board firmware until stage B is done, possibly for months, and
+that firmware has no watchdog: a hang keeps enabled motors energized and the bed and chamber
+heater outputs at their last level (section 2.3). The X2600 is wired to the GD32's reset and boot
+pins, so Kiln can bound that hang from the Linux side: reset the main board when it stops
+answering. Our own code throughout; no borrowed code.
+
+**The pins.** GPIO 50 is BOOT0 and GPIO 49 is NRST on the AD5X (Kiln's `tools/flash_n32.py` and
+`ad5x-mcu` already drive them through sysfs); OpenCreator reports the same numbers on the
+Creator 5 (docs/borrowed.md, not checked on our unit). BOOT0 stays low at all times, so a reset
+always starts the application, never the ROM boot loader.
+
+**Design.**
+- **Trigger: Klipper loses the main board.** A small Klipper extra of ours
+  (`creator5_mainboard_guard`) watches for "Lost communication with MCU 'mcu'" (no reply for
+  about 5 s) and then holds NRST low for 200 ms with BOOT0 low. A normal shutdown is not a
+  trigger: the firmware reports it and its own shutdown path turns the motor enables off.
+- **At every start.** A start script pulses NRST once before Klipper starts, so a main board left
+  hung by an earlier crash or a reboot of the X2600 alone starts fresh. (Whether a reboot of the
+  X2600 resets the boards by itself is not known; this makes it not matter.)
+- **By hand.** A `MAINBOARD_RESET` G-code command and a `kiln-mainboard-reset` shell command for
+  the same pulse.
+- **Guards.** Never drives BOOT0 high; at most one automatic reset per 30 s, then it stops and
+  says why (no reset loop against a board that keeps dying); takes the same lock as the flashing
+  tools, so it never fires during a flash; logs every reset with its reason.
+- **After the reset** Klipper is in shutdown, the board comes back unconfigured, and
+  `FIRMWARE_RESTART` (by the owner, or Klipper's own restart when configured) brings it back.
+
+**Before it is trusted** (each step with the user present, motors disabled, no heater configured):
+1. Read-only: GPIO 49/50's current direction and value under stock, and that sysfs can claim them
+   without changing the level.
+2. One pulse with the board idle: Klipper `identify` stops answering, then answers again with the
+   stock application (not the ROM boot loader), within a measured time.
+3. The known hang (the open PC0 input, docs/creator5/bring-up.md): the guard detects it and the
+   board answers again after its pulse.
+4. On a scope: the motor phases and the bed and chamber heater gates while NRST is low, to confirm
+   the outputs are off during the reset (unknown 3 in section 2.4: what the power stage does with
+   the GD32's pins floating).
+
+**Exit criteria.** Steps 1-4 pass; 20 forced hangs in a row recovered; no false trigger in 24 h of
+normal running. Until then, and until step 4 shows the heater gates off during a reset, the rule
+stands: no heater configured on the stock main-board firmware.
+
+### Stage A: mainline Klipper on the GD32H7, motors held off
+
+Chip layer (4.2), the board's pins, the analog inputs, heaters and fans, the flasher, the way back.
+The motor PWM pins are driven to their safe level (6.1) as plain GPIO outputs at start and never
+handed to a timer. No motor code is in this build.
+
+Exit criteria:
+
+- Flashed through the ROM boot loader with `flash_gd32.py`, verified by reading back; stock's
+  image written back the same way and stock runs again (the way back, done twice).
+- `identify`, clock sync and a 24-hour idle connection with no "Timer too close" and no lost
+  messages; `FIRMWARE_RESTART` and a NRST reset from the X2600 both come back.
+- Thermistors read like stock's (bed, chamber; PC0 where fitted). The open PC0 input on our unit,
+  configured as a sensor, gives a clean Klipper shutdown ("ADC out of range") reported to the host,
+  the board answering afterwards. This is the bring-up's failure, fixed.
+- Watchdog: a test build's command that stops the main loop makes the FWDGT reset the board within
+  its period, with every output at its safe level during and after (scope on the heater and PWM
+  pins). A test build's forced hard fault does the same through the fault handler.
+- Heaters, bed first, then chamber, each first into a dummy load (a lamp or resistor on the output)
+  and then the real heater: `max_duration` cuts the heater when the host stops; `M112`, a host
+  kill and an unplugged thermistor each end with the heater off; Klipper's `verify_heater` with
+  its defaults.
+- Fans, light and door switch as in the draft config.
+- Motor PWM pins measured at their safe level in every state: running, shutdown, watchdog reset,
+  ROM boot loader. Bench supply current with motors "off" equals the board's idle current.
+
+### Stage B: open-loop current-controlled stepping
+
+The current loop with the commanded angle from the step position. This is what a good stepper
+driver does, with a real PI current loop instead of a chopper.
+
+- Power stage driver: PWM per leg as the board needs it (3 in 2.4), sense sampling at the point
+  M5 found quiet, offset calibration at start with plausibility limits (6.2).
+- Current loop in the commanded frame, back-EMF feed-forward from the commanded speed, voltage
+  limit, run/hold current with a delay, interpolation between steps.
+- Host module `creator5_motor.py`; the draft config's X/Y/Z switched to our pins and commands.
+
+Exit criteria:
+
+- On the bench with a loose motor and the supply limited to 1 A: current reaches the setpoint
+  within 2 % at standstill, step response of the current loop as designed (about 1 kHz), no
+  oscillation over the full speed range the voltage allows; the measured phase current matches a
+  current probe within 5 %.
+- Every fault in 6.2 triggered on purpose (sense wire opened, current limit set below the run
+  current, control loop overrun forced in a test build) ends in PWM off and a reported shutdown.
+- On the printer at reduced current and speed: `STEPPER_BUZZ`, `FORCE_MOVE`, `G28 X Y` on the
+  switches, then moves up to stock's speeds and accelerations, with a position check against the
+  X/Y switches after an hour of random moves (no lost steps). Z with its gear.
+- Noise and vibration at 50-600 mm/s measured with the toolhead accelerometer, for comparison with
+  stock at the same moves (recorded, not required to beat stock yet).
+
+### Stage C: closed-loop field-oriented control
+
+A back-EMF observer for the rotor angle; above a crossover speed the current vector is placed by
+the estimated angle (torque on the q axis, the d axis used against the voltage limit), below it
+the stage B mode, with a smooth handover. Our own observer from the published designs (section
+10): an Ortega-style flux observer with a PLL, the motor parameters measured by the firmware
+itself at start (resistance from a DC step, inductance from the current slope) instead of typed
+in.
+
+Exit criteria:
+
+- In a motor model (the C tests): angle error under 2 electrical degrees above the crossover with
+  ±30 % wrong resistance and ±20 % wrong inductance; no false handovers.
+- On the bench: the estimated angle against the commanded one over the speed range; the handover
+  without a current step.
+- On the printer: higher acceleration than stage B at 400-600 mm/s before lost steps, or the same
+  with less current (both measured); motor and bridge temperature at a 2-hour print no higher than
+  stock's on the same print.
+
+### Stage D: stall detection and resonance damping
+
+- **Stall and lost steps**: the load angle (commanded minus estimated) above a threshold, or a
+  whole electrical cycle slipped, reported as an event the host can pause on, and as the
+  `motorN_stall` input for Klipper's trsync. Not used for homing: X and Y have switches, Z the
+  probe.
+- **Resonance damping**: mid-band instability damped from the estimated speed (a damping term on
+  the current angle); torque ripple (detent and current harmonics) compensated from a table per
+  motor measured with the toolhead accelerometer through `motor_capture`, our own calibration.
+
+Exit criteria: a blocked carriage (by hand, at low current) detected within one full step in
+every direction and at every speed in the stage C range, with no false detection in 10 hours of
+printing; ripple harmonics measured lower than with damping off on the same moves.
+
+### Stage E: install and update
+
+`creator5-mcu` like the AD5X's `ad5x-mcu` ([../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md)):
+identify at every start, flash through the ROM boot loader when the version differs, stock's own
+update armed as the way back. Exit: an install from stock and a return to stock on our unit, each
+twice.
+
+## 6. Safety design
+
+### 6.1 The safe state
+
+One function, `stage_off()`, used by every path below: for each motor PWM pin, write the safe
+output level first, then switch the pin from timer to plain GPIO output (this doesn't depend on
+how the timer drives a disabled channel), then stop the timers; heater outputs low as plain GPIO;
+fans to their shutdown values. It touches registers only (no RAM state, no locks), so the fault
+handler can call it. The safe level of each pin is what M1/M2/M5 show to leave the bridge
+without current (both legs low, or the bridge disabled), confirmed by measurement in stage A.
+
+### 6.2 Fault handling
+
+| Event | Detected by | Action |
+|---|---|---|
+| Klipper shutdown (any cause, incl. `M112`) | Klipper's shutdown hook | `stage_off()`, then the usual shutdown report. Stock has no motor shutdown handler |
+| Host gone | Heaters' `max_duration` | Heaters off. Motors keep hold current (as any stepper), dropping to hold after the delay |
+| Main loop stuck | FWDGT watchdog | Reset; all pins float until init, then safe (the board must be safe floating: checked in M3) |
+| Hard fault, bus fault, NMI | Fault handlers | `stage_off()`, then wait for the watchdog. Stock loops with outputs as they were |
+| Phase current above the trip level (a fixed margin over the run current, and an absolute board limit) for N samples | Supervisor, every control period | `stage_off()`, shutdown "Motor overcurrent" |
+| Sense signal at the ADC rails, or the start offset outside its window | Supervisor | Motors refused or `stage_off()`, shutdown "Motor current sense fault" |
+| Control loop not run in time (missed ADC trigger, overrun) | Counter checked from a Klipper timer | `stage_off()`, shutdown "Motor control overrun" |
+| Bus voltage out of range (if measured) | Supervisor | `stage_off()`, shutdown |
+| Bad parameters (channel, resistance or inductance 0 or implausible, current above the limit) | Command handlers | Config error at config time. Stock accepts a wild motor index, L = 0 and any current |
+| Analog input out of range | Klipper's range check, unchanged | Clean shutdown, reported (stage A exit) |
+| Chip temperature above a limit | Internal sensor through a `temperature_sensor` and a firmware check | Shutdown |
+| Hardware fault line or comparator trip (if the board has one, 2.4 item 5) | Timer break input | PWM cut by hardware in nanoseconds, then shutdown |
+
+**Current limits live in the firmware.** The board's absolute limit is a compile-time constant
+(set from the power stage's rating found in M1, no higher than 2.0 A for X/Y and 1.5 A for Z as
+in [klipper.md](klipper.md) until then); a configured run current above it is refused, the trip
+level is checked every control period. The host checks the same limits first, for a clear error
+message, but is not relied on.
+
+### 6.3 Debugging rules
+
+- Never halt or single-step the core with a motor enabled; motor timers set to stop on debug
+  halt where the chip allows it, and the bench supply's current limit as the backstop.
+- Debug builds (the test commands for the watchdog and fault paths) have their own version string
+  and are refused by `creator5-mcu`.
+
+### 6.4 Test rig
+
+- **Bench supply**, 24 V, adjustable current limit; the main board alone on the bench, limit 0.5-1
+  A at first, raised step by step. The supply is what keeps a firmware mistake from becoming a
+  burnt bridge.
+- **A spare main board**, if one can be bought: the GD32 and the X2600 are on the same board, so a
+  spare runs Kiln OS on the bench with no printer around it. With a loose NEMA 17 (any 1.8°,
+  1.5-2 A) per channel under test, and a dummy load (lamp or power resistor) on the heater outputs.
+- **Without a spare**: the printer's own board, its power through the HA plug, belts and gear left
+  in place but moves short and slow, currents low, heaters disconnected until stage A's heater
+  tests.
+- The X2600 console on a serial bridge, as on the AD5X, to see the system when the network isn't up.
+
+## 7. Effort and risks
+
+Weeks of focused work by one developer with the hardware at hand; ranges, because the unknowns in
+2.4 decide a lot.
+
+| Stage | Effort | Main risk |
+|---|---|---|
+| 0 Discovery | 1-2 weeks | A power stage or sense chain harder to drive than expected (unipolar sense, no fault line) |
+| A Chip layer, heaters, flasher | 3-5 weeks | Clock or supply configuration (recoverable through the ROM boot loader); heater safety needs careful tests |
+| B Open-loop current control | 4-6 weeks | Sense chain accuracy and timing; dead time; a damaged bridge on the first real current (bench supply limits it) |
+| C Sensorless FOC | 6-10 weeks | Observer at low speed (back-EMF near zero, the known hard part); parameter errors |
+| D Stall, damping | 4-8 weeks | False stall reports; damping that helps one printer but not another |
+| E Install, update | 1-2 weeks | As the AD5X's, little |
+
+About 5-8 months in total. Stages A and B alone (3 months) make the printer usable under Kiln OS
+with open firmware: motion like a good stepper driver, without stock's motor control. C and D are
+where "better than Flashforge" becomes measurable, and can follow later.
+
+Main risks across stages:
+
+- **Hardware destruction.** A wrong PWM pattern (both legs of a bridge on) or a runaway loop can
+  destroy a power stage at full supply current. Mitigations: the safe-state measurement in stage
+  A, the bench supply, current trips in firmware, a spare board.
+- **The one unit.** Without a spare board every mistake is on the only printer. Buying one
+  changes the risk more than any software measure.
+- **Chip unknowns.** If the part is a GD32H757ZG, OpenCreator's working values for a H737 may not
+  all hold; M1/M3 decide before code is written.
+- **Scope creep in C/D.** Stage B is a complete, safe product on its own; C and D are not needed to
+  print.
+
+## 8. What to ask the maintainer for
+
+| Item | Why | Needed by |
+|---|---|---|
+| Macro photos of both sides of the main board (and the chip markings legible) | M1: most of 2.4 | Stage 0 |
+| Bench power supply, 24-30 V, 3 A or more, adjustable current limit | Every powered test of our firmware | Stage A |
+| Oscilloscope, 4 channels if possible, 100 MHz class; a current probe if available | M5; stage A safe states; stage B | Stage 0 (M5) / A |
+| SWD probe, CMSIS-DAP (for example the Raspberry Pi Debug Probe, open firmware) or J-Link; fine wires or a pogo adapter if the header is unpopulated | M4 and firmware debugging | Stage A |
+| A spare Creator 5 main board, if Flashforge sells one | The bench rig; protects the printer | Stage B at the latest |
+| One loose NEMA 17 stepper, 1.5-2 A, 1.8° | Bench motor | Stage B |
+| GigaDevice's GD32H7 datasheet, user manual, firmware library and boot loader application note (from gd32mcu.com) | The register map, boot loader protocol, headers | Stage 0 |
+| A thermocouple or IR thermometer | Bridge and motor temperatures | Stage B |
+
+## 9. Next physical steps
+
+1. Photograph the main board (M1) and read the GD32's marking. Nothing is powered.
+2. The `debug_read` dump (M2), state (a) only, from the bring-up system: our script, allowlist
+   reviewed first.
+3. The read-only ROM boot loader session (M3), with the supply current watched.
+4. State (b) of M2 and the scope measurements (M5), once a scope is at hand.
+5. Write the answers into [hardware.md](hardware.md) and decide the safe pin states (6.1); then
+   stage A.
+
+## 10. Sources and licenses
+
+| Source | What we use | License | How |
+|---|---|---|---|
+| Mainline Klipper ([Klipper3d/klipper](https://github.com/Klipper3d/klipper), at `klipper.mk`'s commit) | Everything not GD32H7 or motor specific; `generic/armcm_*`, stm32 files where the registers match | GPL-3.0 | Base |
+| GigaDevice GD32H7 datasheet, user manual, boot loader application note | Register map, boot loader protocol, electrical limits | Documentation | Facts |
+| GigaDevice GD32H7xx firmware library | Register definition headers in `lib/gd32h7/` | BSD-3-Clause (to confirm on the downloaded package) | Code, notice kept |
+| OpenCreator Kalico ([FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico)), `src/stm32/gd32h7*`, `src/stm32/c5_mainboardgd*.c` | Board facts (2.2), values known to work (PLL, MPU), the shutdown pattern | GPL-3.0, no named author | Facts; code only with `Origin:` if identical anyway |
+| OpenCreator Kalico `src/c5_mclib.c`, `stepper_resonance_tester.py` | Nothing | Likely derived from Flashforge's binary | Not read for design, not used |
+| OpenCreator docs ([opencreatorcfw.github.io](https://opencreatorcfw.github.io/)) | BOOT0/NRST GPIO numbers, 20 kHz loop | No license | Facts |
+| MF: [Klipper4FlashForge/mcu-firmware](https://github.com/Klipper4FlashForge/mcu-firmware) at 0b1a4f55, `mcu/mainBoardGD/notes/` | Stock behavior: no watchdog, no motor shutdown, ADC2 table, parameter handling (2.1-2.3) | GPL-3.0; its `recovered/` code is derived from Flashforge's binary | Facts only, never code |
+| SC: [destinal/scribbler](https://github.com/destinal/scribbler) at 763d0d11 | Cross-checks (BOOT0/NRST, sense scale) | GPL-2.0 | Facts |
+| KF: [Klipper4FlashForge/firmware](https://github.com/Klipper4FlashForge/firmware) at eda86c1f | Observations on a Creator 5 Pro | Not established | Facts only |
+| Stock firmware on our unit: `mainBoardGD.dict.json`, stock config | Commands, constants, pins, motor values | Flashforge's (Klipper GPL-3.0 parts; `mclib` closed) | Facts; the image only for its structure (vector table, size) |
+| SimpleFOC's MXLEMMING observer ([Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers) `src/encoders/MXLEMMING_observer/`, ported from MESC) | **Stage C's first observer:** the flux observer VESC also uses by default, already a SimpleFOC sensor; adapted to two phases (the currents are α/β directly, so its Clarke transform goes), by a patch to SimpleFOC | MIT repository, but the observer code carries David Molony's note: BSD-3 use provided the note stays and he is credited as author. An attribution term like this is one GPLv3 section 7(b) allows; read once more before use (checked 2026-12-08) | Used from SimpleFOC as it is (the note stays in SimpleFOC's file); our two-phase change is a patch to it. If its terms are a problem, an Ortega observer from the 2010 paper as an MIT contribution to SimpleFOC |
+| SimpleFOC ([simplefoc/Arduino-FOC](https://github.com/simplefoc/Arduino-FOC), [Arduino-FOC-drivers](https://github.com/simplefoc/Arduino-FOC-drivers)) | **The framework for layers 2-3:** two-phase stepper support with four PWM outputs (`StepperMotor`, `StepperDriver4PWM`), current-mode FOC (`foc_current`), current sense, PID and low-pass filters, modulation | MIT (checked on both repositories, 2026-12-08) | A pinned dependency, built as it is; Kiln's changes are MIT patches against it in their own patch folder, offered upstream; a row in borrowed.md |
+| VESC firmware ([vedderb/bldc](https://github.com/vedderb/bldc)) | Sensorless observers (Ortega-style flux observer and its variants, PLL), fault handling of a mature motor controller | GPL-3.0-or-later in each source file's header (no license file at the repository root; checked on `motor/foc_math.c`, 2026-12-08): compatible with Kiln Reference for the observer and the fault handling (ideas, not code: the motor code stays MIT, see section 1) |
+| MESC ([davidmolony/MESC_Firmware](https://github.com/davidmolony/MESC_Firmware)) | Sensorless FOC with a flux observer and high-frequency injection for low speed, and a stepper build (`MESC_F405RG_Stepper`): the closest open design to this board's problem | BSD-3-Clause **with added conditions** in each file (code taken into copyleft projects must stay permissively licensed, with a license-back): further restrictions that GPLv3 doesn't allow, so likely GPL-incompatible (checked 2026-12-08) | **Ideas only, no code:** its methods are textbook (the papers below); implemented from the papers and VESC |
+| Prusa phase stepping ([prusa3d/Prusa-Firmware-Buddy](https://github.com/prusa3d/Prusa-Firmware-Buddy), `lib/Marlin/Marlin/src/feature/phase_stepping/`) | Stepper current-waveform correction calibrated with the accelerometer, against motor ripple: the open counterpart to stock's resonance damping, for stage D | GPL-3.0 for the code (graphics CC BY-NC-SA, not used), checked 2026-12-08 | Ideas; code possible with notice |
+| CMSIS-DSP ([ARM-software/CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP)) | Cortex-M7 math kernels: Clarke/Park, sine/cosine, PID, filters | Apache-2.0 (checked 2026-12-08): only into GPLv3 files, with notice | Code, if it beats our own plain C |
+| Ben Katz's motorcontrol ([bgkatz/motorcontrol](https://github.com/bgkatz/motorcontrol)) | A compact three-phase FOC current loop with an encoder | MIT (checked 2026-12-08) | Reference |
+| moteus ([mjbots/moteus](https://github.com/mjbots/moteus)) | A well-tested three-phase FOC controller with an encoder: reference for structure and tests | Apache-2.0 (checked 2026-12-08): only into GPLv3 files, with notice | Ideas |
+| Smart Stepper ([Misfittech/nano_stepper](https://github.com/Misfittech/nano_stepper)), uStepper | Nothing | No license (checked 2026-12-08) | Not used |
+| hoverboard-firmware-hack-FOC ([EFeru/hoverboard-firmware-hack-FOC](https://github.com/EFeru/hoverboard-firmware-hack-FOC)) | Nothing needed (three-phase, Hall sensors) | GPL-3.0 | Not used |
+| ODrive firmware 0.5.x ([odriverobotics/ODrive](https://github.com/odriverobotics/ODrive)) | Sensorless PLL estimator, motor parameter measurement at start | MIT (repository, checked 2026-12-08) | Ideas; code with notice if taken |
+| Published work: Lee, Hong, Nam, Ortega, Praly, Astolfi, "Sensorless control of surface-mount permanent-magnet synchronous motors based on a nonlinear observer", IEEE Trans. Power Electronics, 2010; Bendjedia et al., sensorless position control of hybrid steppers with an extended Kalman filter, IEEE TPEL, 2012 | Observer theory for stage C | Papers | Ideas |
+| STMicroelectronics MCSDK, GigaDevice motor control demos | Nothing | ST: licensed for ST parts only; GigaDevice's: not established | Not used |
+
+The licenses marked "to confirm" are from memory and get checked on the repository itself before
+anything is taken, as [../borrowed.md](../borrowed.md) requires.
+
+## 11. Code reuse and licensing
+
+The firmware is GPLv3, like the Klipper it is built on, and the binary Kiln ships is one GPLv3
+work: its complete source is published with it, as for everything else Kiln builds
+(`tools/publish_sources.sh`). Code from other projects comes in under these rules:
+
+| Source | May we take code? | How |
+|---|---|---|
+| Klipper | Yes | GPL-3.0, the base |
+| VESC (GPL-3.0-or-later per file) | Not for the motor code (it stays MIT for SimpleFOC); possible elsewhere | If ever taken, in separate GPL files with Benjamin Vedder's copyright lines |
+| SimpleFOC (MIT) | As a dependency, not copied | Fetched at a pinned commit and built as it is; Kiln's changes to it are patches under MIT in a patch folder of their own, offered upstream. No SimpleFOC code is copied into Kiln's GPLv3 files, and no MIT file lives in Kiln's tree. |
+| ODrive, Ben Katz's controller (MIT) | Ideas | Not copied (no mixed licenses in Kiln's tree) |
+| CMSIS-DSP (Apache-2.0) | As a dependency, if needed | An unmodified pinned library with its own license, like SimpleFOC; never copied into Kiln's files. Apache-2.0 combines with GPLv3, not with GPLv2-only (never in the kernel or U-Boot). |
+| moteus (Apache-2.0) | Ideas | Not copied |
+| GigaDevice's GD32H7 firmware library | Only once its license is read | Vendor libraries often say "for use with our parts only". That is a further restriction GPLv3 doesn't allow. If the downloaded package says so, we write our own register headers from the user manual. |
+| Prusa's firmware (GPL-3.0 code, CC BY-NC-SA graphics) | Code yes, graphics no | GPL notices kept |
+| MESC (BSD-3 with added conditions for copyleft use) | No | Ideas only: likely GPL-incompatible |
+| Repositories with no license (Smart Stepper, uStepper) | No | Nothing |
+| Code reconstructed from Flashforge's binaries (OpenCreator's `c5_mclib.c`, Klipper4FlashForge's `recovered/`) | No | Facts only, cited |
+| ST's MCSDK | No | Its license is for ST parts only |
+| Published papers | Ideas | Implemented in our own code. Some sensorless methods (variants of high-frequency injection in particular) have been patented. Before any stage ships, the methods used get a patent check. |
+| Forum and Q&A snippets | Only with a known compatible license | Stack Overflow's CC BY-SA 4.0 is one-way compatible with GPLv3; its older CC BY-SA 3.0 posts are not, and unlicensed snippets aren't at all |
+
+Kiln's tree holds only GPLv3 files plus patch folders for its dependencies (each patch under
+the dependency's license, with an `Origin:`/`Upstream:` header as Kiln's patches have). Each
+dependency gets a row in [../borrowed.md](../borrowed.md), and the firmware's published source
+has a third-party notices file listing them and their licenses. A review checks the notices before a stage is
+done. The GD32H7 chip layer is written to go upstream to mainline Klipper under its GPLv3; the
+motor control stays in Kiln.

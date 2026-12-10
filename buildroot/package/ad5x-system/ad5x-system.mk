@@ -47,6 +47,15 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/lib/ad5x/slot.sh
 	$(INSTALL) -D -m 0644 $(@D)/lib/kernel.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/kernel.sh
+	# Which printer (os-release VERSION_CODENAME): the AD5X's own start-up
+	# scripts do nothing on another (docs/creator5/start-scripts.md); main
+	# image only, ad5x-recovery.mk doesn't install it
+	$(INSTALL) -D -m 0644 $(@D)/lib/printer.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/printer.sh
+	# Which printer an update package is for (ad5x-update; the recovery
+	# OS installs it too: docs/devices.md)
+	$(INSTALL) -D -m 0644 $(@D)/lib/kiln-package.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/kiln-package.sh
 	$(INSTALL) -D -m 0644 $(@D)/lib/apps.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/apps.sh
 	# The board's RAM and the memory mode (S00ad5x-kernel, S04ad5x-memory,

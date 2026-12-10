@@ -1,7 +1,7 @@
 {
   "comment": "Plugins in their own repositories that this release offers (INSTALL_PLUGIN, HelixScreen Settings > Plugins) and is tested with (tools/test_plugin_repos.sh). components: Moonraker components that must load (test only). commit: every plugin is pinned (40 hex; plugin API 1.17 for Kiln's own); community plugins (not Kiln's own repositories) also need author (tools/test_plugin_catalog.py, docs/plugins.md). os_line and serial: printers fetch a newer signed copy for their os_line without an OS update (UPDATE_PLUGIN_CATALOG, tools/catalog_publish.py, docs/plugins.md \"Plugin list updates\").",
   "os_line": "1.2",
-  "serial": 2026120601,
+  "serial": 2026120808,
   "plugins": [
     {
       "name": "notify",
@@ -53,7 +53,7 @@
       "title": "Sequences",
       "description": "See and edit the print start, colour change and print end as blocks, with time estimates and the IFS slots, per file or as the default; Kiln's own sequences run until you switch yours on (editing needs plugin API 1.13)",
       "url": "https://github.com/djvalic/kiln-sequences.git",
-      "commit": "81da4f617a20ea88a19896106095e606ed616161",
+      "commit": "3ec9123e45d30213396e27eb876a80cafa425d4b",
       "requires_os": "1.12",
       "components": ["kiln_sequences"]
     },
@@ -71,7 +71,7 @@
       "title": "Kiln Edge (filament tuning)",
       "description": "Tune a new filament step by step: short test prints for the first layer (Z offset), pressure advance, flow, temperature, retraction and max volumetric speed, quick or full, with pictures of what to look for. Results are kept per filament; the pressure advance is set whenever that filament loads, and HelixScreen and Kiln Fire get the values. Page in Mainsail's menu; runs a root script to take its menu entry out when switched off",
       "url": "https://github.com/djvalic/kiln-edge.git",
-      "commit": "67b2c7c6b830bf62708816a38137233d2f61176d",
+      "commit": "ad3a520fefacad437c53e55dc8518d8508b9c7c5",
       "requires_os": "1.14",
       "components": ["kiln_edge"]
     },
@@ -80,7 +80,7 @@
       "title": "Tailscale (remote access)",
       "description": "Fluidd and Moonraker from anywhere through your own Tailscale tailnet, no ports opened on your router (needs Extended memory on a 512 MiB printer)",
       "url": "https://github.com/djvalic/kiln-tailscale.git",
-      "commit": "34a88a12ef9cd8cf0bff9c56f5221aa2876781ad",
+      "commit": "cf72a9d54f324a1636110b811b62a41ca1ea6bbc",
       "requires_os": "1.8",
       "components": ["tailscale"]
     },
@@ -98,7 +98,7 @@
       "title": "Happy Hare",
       "description": "Happy Hare MMU software in place of Kiln's IFS driver: tool changes parked at the toolhead, the IFS synced with the extruder, clog detection from the IFS stall sensors (needs the IFS on Klipper firmware)",
       "url": "https://github.com/KilnOS-Plugins/kiln-happy-hare.git",
-      "commit": "98c1248039bf322963b23663bc44a4252ad8d82b",
+      "commit": "846cedeb8858d4e712051c41c204cbe783dc0f33",
       "author": "moggieuk (Happy Hare), Hunter Laux (AD5X IFS)",
       "requires_os": "1.5",
       "components": [],
@@ -117,14 +117,28 @@
     },
     {
       "name": "ff_nfc",
-      "title": "NFC filament tags (LaneTag for Klipper)",
-      "description": "Scan a spool's NFC/RFID tag, pick the IFS slot, and its material, colour and Spoolman spool are set (needs a USB NFC reader: ACR1552U, ACR122U or another PC/SC reader, or a PN532; RC522 and PN5180 through a USB bridge). Formerly FF_NFC and LaneTag NFC",
+      "title": "NFC filament tags (LaneTag, old name ff_nfc)",
+      "description": "LaneTag for Klipper under its old name: an install named ff_nfc updates here, then moves itself to lanetag_klipper. Not for new installs: take NFC filament tags (LaneTag for Klipper)",
       "url": "https://github.com/DIEHARDave/lanetag-klipper.git",
       "old_urls": ["https://github.com/DIEHARDave/FF_NFC.git", "https://github.com/DIEHARDave/lanetag-nfc.git"],
-      "commit": "d3a9e81c4bc04ca755df42551a3c9a91be7d10b7",
+      "commit": "63d6f0145ba851269b9c49386fb27ede3385ee48",
       "follow": "tags",
       "author": "DIEHARDave",
       "requires_os": "1.6",
+      "name_optional": true,
+      "components": []
+    },
+    {
+      "name": "lanetag_klipper",
+      "title": "NFC filament tags (LaneTag for Klipper)",
+      "description": "Scan a spool's NFC/RFID tag, pick the IFS slot, and its material, colour and Spoolman spool are set (needs a USB NFC reader: ACR1552U, ACR122U or another PC/SC reader, or a PN532; RC522 and PN5180 through a USB bridge). Formerly FF_NFC and LaneTag NFC; installed as ff_nfc already: update that one, it becomes this",
+      "url": "https://github.com/DIEHARDave/lanetag-klipper.git",
+      "old_urls": ["https://github.com/DIEHARDave/FF_NFC.git", "https://github.com/DIEHARDave/lanetag-nfc.git"],
+      "commit": "63d6f0145ba851269b9c49386fb27ede3385ee48",
+      "follow": "tags",
+      "author": "DIEHARDave",
+      "requires_os": "1.6",
+      "name_optional": true,
       "components": []
     },
     {
@@ -132,7 +146,7 @@
       "title": "pushraker notifications",
       "description": "Push notifications (ntfy, Pushover, Telegram, Discord, e-mail ... with snapshots), Discord status cards and update notices; settings page on port 82. Replaces the notify plugin",
       "url": "https://github.com/DIEHARDave/diehard-pushraker.git",
-      "commit": "6c2e75f8544c1cbfbcb69c1543a4cdbf07b26fee",
+      "commit": "c9b48f9d0c79458d55e74551ce329963e4e49bb9",
       "follow": "tags",
       "author": "DIEHARDave (pushraker by noon92)",
       "requires_os": "1.6",

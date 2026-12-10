@@ -9,7 +9,10 @@
 #       3 minutes); --no-wait refuses at once instead, exit code 3 (the
 #       update agent, which answers Moonraker). Refused with exit code 4
 #       when slot A doesn't hold the recovery OS or a whole kernel (uImage
-#       header and data CRC, as ad5x-boot-recovery checks).
+#       header and data CRC, as ad5x-boot-recovery checks), and when the
+#       update is for another printer (lib/kiln-package.sh: the package's
+#       device, none = the AD5X's, against /etc/kiln/device.json; nothing
+#       staged, docs/devices.md).
 #
 #   ad5x-update --install-recovery [--replace-stock] [--reboot] IMAGE|- [SHA256]
 #       Write the recovery OS (buildroot/output-recovery/images/
@@ -46,11 +49,13 @@ set -e
 LIB=${AD5X_LIB:-/usr/lib/ad5x}
 . $LIB/slot.sh
 . $LIB/uboot.sh
+. $LIB/kiln-package.sh
 
 die() { echo "ad5x-update: $*" >&2; exit 1; }
-usage() { sed -n '2,43p' "$0"; exit ${1:-2}; }
-# slot A can't start the recovery OS: exit code 4 (the update agent answers
-# "refused: ..." with this text, reason no_recovery)
+usage() { sed -n '2,46p' "$0"; exit ${1:-2}; }
+# slot A can't start the recovery OS, or the update is another printer's:
+# exit code 4 (the update agent answers "refused: ..." with this text;
+# Moonraker's reason no_recovery or wrong_device)
 refuse_a() { echo "ad5x-update: $*" >&2; exit 4; }
 SLOTA_MSG="this printer runs the main OS from slot A (root=/dev/mmcblk0p2). Updates don't support that layout: see docs/recovery-os.md, section 'Main OS in slot A'."
 
@@ -80,7 +85,10 @@ $BOOTED_MARK $([ -f $BOOTED_MARK ] && echo there || echo missing); S99ad5x-boote
 $(flag_for B) and makes $BOOTED_MARK when it has); nothing done. Wait for it and run this again, e.g.:
   until [ -f $BOOTED_MARK ] && [ \"\$(head -c 11 $(part ota))\" = $(flag_for B) ]; do sleep 5; done"
 fi
-AROOT=$(rootfs_of A) AKERN=$(kernel_of A) BKERN=$(kernel_of B)
+# (one at a time: set -e sees only the last of several on one line)
+AROOT=$(rootfs_of A) || die "no rootfs partition in the GPT"
+AKERN=$(kernel_of A) || die "no kernel partition in the GPT"
+BKERN=$(kernel_of B) || die "no kernel2 partition in the GPT"
 MNT=/run/ad5x-target
 mkdir -p $MNT
 
@@ -160,7 +168,13 @@ if [ $mode = swu ]; then
 	# (*.failed), and ones a later start found still staged (*.stale,
 	# S99ad5x-booted), are of no further use: each is a whole image (~80 MB)
 	rm -f $STAGE/*.done $STAGE/*.failed $STAGE/*.stale
+	# and what a recovery OS's .zip conversion stopped short left
+	# (ad5x-zip-to-swu, ad5x-swu-apply): a whole unpacked image
+	rm -rf $STAGE/.work $STAGE/.from-zip.swu
 	tmp=$STAGE/.incoming
+	# a copy cut short (a full disk) or a refusal leaves no partial file
+	trap 'rm -f "$tmp" "$STAGE/$name.part"' EXIT
+	trap 'exit 1' HUP INT TERM
 	if [ "$FILE" = - ]; then cat > $tmp; else cp "$FILE" $tmp; fi
 	magic=$(head -c 6 $tmp)
 	zipmagic=$(head -c 4 $tmp | od -An -t x1 | tr -d ' \n')
@@ -169,6 +183,12 @@ if [ $mode = swu ]; then
 	else rm -f $tmp; die "not an update file (.swu cpio or .zip)"
 	fi
 	name=${name%.swu}; name=${name%.zip}.$ext
+	# Another printer's update: refused before it is staged (exit 4, the
+	# agent passes the reason on)
+	if ! why=$(kiln_package_check $tmp); then
+		rm -f $tmp
+		refuse_a "this update is for ${why#this update is for }"
+	fi
 	mv $tmp $STAGE/$name.part
 	if [ -n "$WANT" ]; then
 		have=$(sha256sum < $STAGE/$name.part | cut -d' ' -f1)

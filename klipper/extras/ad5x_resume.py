@@ -471,4 +471,9 @@ def load_config(config):
     gcode.register_command("_KILN_RESUME_SELECT", select)
     gcode.register_command("_KILN_RESUME_MESH", mesh)
     gcode.register_command("_KILN_RESUME_Y_BACKOFF", backoff)
+    # Kiln's name too (docs/devices.md, "Kiln names"): [ad5x_resume] is also
+    # printer.kiln_resume on the AD5X, for good; another printer's config has
+    # [kiln_resume] (kiln_resume.py) and only that name
+    if config.get_name() == "ad5x_resume":
+        config.get_printer().add_object("kiln_resume", obj)
     return obj

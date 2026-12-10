@@ -1,0 +1,234 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 12 Nov 2026 10:50:00 -0500
+Subject: [PATCH] home: a macro tile's label follows the screen's language
+
+The Kiln home layout names its unload tile with "label": "Unload"
+(patch 0011). The tile drew a label with lv_label_set_text(), with no
+translation lookup, so it read "Unload" in every language, although
+every catalog has the word and the tile's sizing already measured its
+translation (issue #23).
+
+A set label is now the name label's translation tag: it shows in the
+screen's language and follows a language change by itself. LVGL keeps
+its own copy of the tag. A label that no catalog has shows as written.
+A tile without a label shows the macro's own name, not translated, as
+before.
+
+Tests: the tile in a test language, a label without a translation and a
+macro's own name; and every label in the AD5X home seed is a key in
+each translations/*.yml.
+---
+ include/favorite_macro_widget.h               |  2 +
+ src/ui/widgets/favorite_macro_widget.cpp      | 13 ++-
+ tests/unit/test_default_layout.cpp            | 34 ++++++++
+ .../unit/test_widget_size_favorite_macro.cpp  | 86 +++++++++++++++++++
+ 4 files changed, 134 insertions(+), 1 deletion(-)
+
+diff --git a/include/favorite_macro_widget.h b/include/favorite_macro_widget.h
+index c3326aa4c5..0eae464837 100644
+--- a/include/favorite_macro_widget.h
++++ b/include/favorite_macro_widget.h
+@@ -64,6 +64,8 @@ class FavoriteMacroWidget : public TiledPanelWidget {
+     bool lock_while_printing_ = false; ///< Greyed and inert while a print is active
+     bool locked_ = false;              ///< lock_while_printing_ and a print is active now
+     ObserverGuard print_active_obs_;
++    // A layout's label follows a language change (the Kiln seed's "Unload")
++    ObserverGuard language_observer_;
+     helix::AsyncLifetimeGuard lifetime_;
+ 
+     std::unique_ptr<FavoriteMacroConfigModal> config_modal_;
+diff --git a/src/ui/widgets/favorite_macro_widget.cpp b/src/ui/widgets/favorite_macro_widget.cpp
+index 8f4bab9804..09fba65dca 100644
+--- a/src/ui/widgets/favorite_macro_widget.cpp
++++ b/src/ui/widgets/favorite_macro_widget.cpp
+@@ -18,6 +18,7 @@
+ #include "favorite_macro_config.h"
+ #include "favorite_macro_config_modal.h"
+ #include "home_macro_run.h"
++#include "observe_language.h"
+ #include "i_moonraker_api.h"
+ #include "lvgl.h"
+ #include "core/observer_factory.h"
+@@ -127,6 +128,11 @@ void FavoriteMacroWidget::attach(lv_obj_t* widget_obj, lv_obj_t* parent_screen)
+         theme_manager_get_changed_subject(), this,
+         [](FavoriteMacroWidget* self, int) { self->update_display(); }, subject_never_freed());
+ 
++    if (!label_.empty()) {
++        language_observer_ = helix::ui::observe_language_change(
++            this, [](FavoriteMacroWidget* self) { self->update_display(); });
++    }
++
+     if (lock_while_printing_) {
+         print_active_obs_ = helix::ui::observe<int>(
+             get_printer_state().print_state().get_print_active_subject(), this,
+@@ -141,6 +147,7 @@ void FavoriteMacroWidget::attach(lv_obj_t* widget_obj, lv_obj_t* parent_screen)
+ void FavoriteMacroWidget::detach() {
+     theme_observer_.reset();
+     print_active_obs_.reset();
++    language_observer_.reset();
+     locked_ = false;
+     lifetime_.invalidate();
+     config_modal_.reset();
+@@ -201,8 +208,12 @@ void FavoriteMacroWidget::update_display() {
+     // Unconfigured shows the component's own "Configure" label, which
+     // re-translates itself.
+     if (!unconfigured) {
++        // A layout's label (the Kiln seed's "Unload") shows in the screen's
++        // language; one with no translation shows as written, as TileSizing
++        // measures it. A macro's own name is not translated anywhere in the UI.
+         const std::string display =
+-            label_.empty() ? helix::get_display_name(macro_name_, helix::DeviceType::MACRO) : label_;
++            label_.empty() ? helix::get_display_name(macro_name_, helix::DeviceType::MACRO)
++                           : std::string(lv_tr(label_.c_str()));
+         lv_subject_set_string(&name_subject_, display.c_str());
+     }
+     lv_subject_set_int(&named_subject_, unconfigured ? 0 : 1);
+diff --git a/tests/unit/test_default_layout.cpp b/tests/unit/test_default_layout.cpp
+index 4f3603ded3..bade57c9db 100644
+--- a/tests/unit/test_default_layout.cpp
++++ b/tests/unit/test_default_layout.cpp
+@@ -2583,3 +2583,37 @@ TEST_CASE("default_layout: the ad5x seed leaves every other grid as shipped",
+         CHECK(with.disabled == without.disabled);
+     }
+ }
++
++// A tile draws its seed label as a translation key (FavoriteMacroWidget), so
++// the label follows the screen's language only where the catalog has that
++// key. Without one the tile stays English, as Unload did.
++TEST_CASE("default_layout: the ad5x seed's tile labels are translation keys",
++          "[default_layout][shipped][ad5x][i18n]") {
++    const auto seed = load_ad5x_seed();
++    std::set<std::string> labels;
++    for (const auto& anchor : seed.at("anchors")) {
++        if (anchor.contains("config") && anchor["config"].contains("label")) {
++            labels.insert(anchor["config"]["label"].get<std::string>());
++        }
++    }
++    REQUIRE(labels.count("Unload") == 1);
++
++    // The YAML catalogs, not ui_xml/translations: the build makes the packs
++    // from them, and the tree's packs lack the languages Kiln adds.
++    int catalogs = 0;
++    for (const auto& entry : fs::directory_iterator(helix::asset_path("translations"))) {
++        if (entry.path().extension() != ".yml") {
++            continue;
++        }
++        ++catalogs;
++        std::ifstream in(entry.path());
++        const std::string yml((std::istreambuf_iterator<char>(in)),
++                              std::istreambuf_iterator<char>());
++        for (const auto& label : labels) {
++            INFO(entry.path().filename().string() << ": " << label);
++            CHECK((yml.find("\n  " + label + ": ") != std::string::npos ||
++                   yml.find("\n  '" + label + "': ") != std::string::npos));
++        }
++    }
++    CHECK(catalogs >= 11); // de en es fr it ja ko pt ru tr zh
++}
+diff --git a/tests/unit/test_widget_size_favorite_macro.cpp b/tests/unit/test_widget_size_favorite_macro.cpp
+index 22e9563bc1..c706655269 100644
+--- a/tests/unit/test_widget_size_favorite_macro.cpp
++++ b/tests/unit/test_widget_size_favorite_macro.cpp
+@@ -11,11 +11,16 @@
+  */
+ 
+ #include "ui_tile_rung.h"
++#include "core/update_queue.h"
++#include "system_settings_manager.h"
+ 
+ #include "../lvgl_ui_test_fixture.h"
+ #include "../test_helpers/panel_widget_size_harness.h"
++#include "device_display_name.h"
+ #include "favorite_macro_widget.h"
+ #include "theme_manager.h"
++#include "translation_loader.h"
++#include "lvgl/src/others/translation/lv_translation.h"
+ 
+ #include <string>
+ 
+@@ -72,3 +77,84 @@ TEST_CASE_METHOD(LVGLUITestFixture, "favorite_macro badge/icon/name follow pixel
+     const int large = check_faces();
+     CHECK(large > small);
+ }
++
++namespace {
++// Packs cannot be unregistered, so the probe locale outlives the case; going
++// back to the identity locale keeps the rest of the shard on English lookups.
++class ScopedIdentityLanguage {
++  public:
++    ~ScopedIdentityLanguage() {
++        lv_translation_set_language(helix::ui::kIdentityLocale);
++    }
++};
++} // namespace
++
++// The Kiln home seed names its unload tile with "label": "Unload". Drawn as
++// plain text it stayed English in every language, although the catalog had
++// the word and TileSizing already measured its translation.
++TEST_CASE_METHOD(LVGLUITestFixture,
++                 "favorite_macro: a layout's label shows in the screen's language",
++                 "[favorite_macro][i18n]") {
++    ScopedIdentityLanguage restore_lang;
++
++    lv_translation_pack_t* pack = lv_translation_add_dynamic();
++    REQUIRE(lv_translation_add_language(pack, "zz-favmacro") == LV_RESULT_OK);
++    const int32_t lang_idx = lv_translation_get_language_index(pack, "zz-favmacro");
++    REQUIRE(lang_idx >= 0);
++    lv_translation_tag_dsc_t* tag = lv_translation_add_tag(pack, "Unload");
++    REQUIRE(tag != nullptr);
++    REQUIRE(lv_translation_set_tag_translation(pack, tag, lang_idx, "ZZ unload") == LV_RESULT_OK);
++
++    SECTION("a label the catalog knows follows the language") {
++        PanelWidgetHarness<FavoriteMacroWidget> h(
++            test_screen(),
++            HarnessConfig{{{"macro", "UNLOAD_FILAMENT"}, {"icon", "eject"}, {"label", "Unload"}}},
++            "favorite_macro:1");
++        lv_obj_t* name = h.child("fav_macro_name");
++        REQUIRE(name != nullptr);
++        lv_translation_set_language(helix::ui::kIdentityLocale);
++        CHECK(std::string(lv_label_get_text(name)) == "Unload");
++
++        // A language switch as Settings makes it: the pack, then the language
++        // subject, whose change the tile follows (HelixScreen 1.2 binds the
++        // label to a subject, so it is formatted again, not re-tagged).
++        lv_subject_t* language = helix::SystemSettingsManager::instance().subject_language();
++        const int shown = lv_subject_get_int(language);
++        const auto switch_to = [language](const char* locale, int index) {
++            lv_translation_set_language(locale);
++            lv_subject_set_int(language, index);
++            helix::ui::UpdateQueue::instance().drain();
++        };
++        switch_to("zz-favmacro", shown + 1);
++        CHECK(std::string(lv_label_get_text(name)) == "ZZ unload");
++
++        switch_to(helix::ui::kIdentityLocale, shown);
++        CHECK(std::string(lv_label_get_text(name)) == "Unload");
++    }
++
++    SECTION("a label the catalog does not know shows as written") {
++        lv_translation_set_language("zz-favmacro");
++        PanelWidgetHarness<FavoriteMacroWidget> h(
++            test_screen(),
++            HarnessConfig{{{"macro", "UNLOAD_FILAMENT"}, {"label", "Zz my own label"}}},
++            "favorite_macro:1");
++        lv_obj_t* name = h.child("fav_macro_name");
++        REQUIRE(name != nullptr);
++        CHECK(std::string(lv_label_get_text(name)) == "Zz my own label");
++    }
++
++    SECTION("a macro's own name is left alone") {
++        // Even when the name a macro gets happens to be a catalog key.
++        const std::string own = helix::get_display_name("UNLOAD_FILAMENT", DeviceType::MACRO);
++        lv_translation_tag_dsc_t* own_tag = lv_translation_add_tag(pack, own.c_str());
++        REQUIRE(own_tag != nullptr);
++        REQUIRE(lv_translation_set_tag_translation(pack, own_tag, lang_idx, "ZZ wrong") ==
++                LV_RESULT_OK);
++        lv_translation_set_language("zz-favmacro");
++        PanelWidgetHarness<FavoriteMacroWidget> h(
++            test_screen(), HarnessConfig{{{"macro", "UNLOAD_FILAMENT"}}}, "favorite_macro:1");
++        lv_obj_t* name = h.child("fav_macro_name");
++        REQUIRE(name != nullptr);
++        CHECK(std::string(lv_label_get_text(name)) == own);
++    }
++}

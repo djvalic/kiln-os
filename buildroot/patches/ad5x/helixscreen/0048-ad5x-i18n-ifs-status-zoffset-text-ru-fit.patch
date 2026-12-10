@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 9 Nov 2026 14:00:00 -0500
+Subject: [PATCH] i18n: IFS "Changing filament" translated, Z-offset text names
+ its button, Russian fits (issue #23)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- The IFS status for a change started by a zMod macro goes through
+  lv_tr() (it showed in English in every language).
+- The AD5X Z-offset step text says "New Patch", the button's name,
+  instead of "Start again".
+- Russian: "Сохр. и рестарт"; the vibration and Z offset wizard titles
+  shortened to fit; "Смена филамента".
+
+---
+
+diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
+index 27b1d98f..78c4371a 100644
+--- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
++++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
+@@ -82,7 +82,7 @@ const std::vector<StepSpec> k_specs = {
+      false},
+     {StepId::Ad5xZoffset, "zoffset", "wizard_ad5x_zoffset",
+      "Prints a 30 mm test patch. While it prints, press Closer or Away until the lines are "
+-     "flat and just touch, then Accept. Start again prints another patch beside it.",
++     "flat and just touch, then Accept. New Patch prints another patch beside it.",
+      false},
+     {StepId::Ad5xSoak, "soak", "wizard_ad5x_soak",
+      "Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 \xC2\xB0"

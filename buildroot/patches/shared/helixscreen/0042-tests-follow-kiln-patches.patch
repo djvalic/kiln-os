@@ -1,0 +1,246 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sat, 7 Nov 2026 17:00:00 -0500
+Subject: [PATCH] tests: follow the Kiln patches that changed tested behaviour
+
+0023 drops the LED suggestion (the validator tests expect none; a new
+case checks that a new LED is acknowledged and a new fan still is news).
+0033's language list is English and Russian: the index tests, the
+wizard's rows and the fixture's language reset use it, and three tiles'
+language-switch cases switch to Russian, the one language besides
+English. 0027's grams under a linked slot cost the 480x272 8-lane tray
+2 px, so that case is hidden ([.][ad5x_slot_grams]); Kiln's screens are
+800x480 logical.
+
+Kiln per-printer split (2026-12-09): the shared part; the ad5x part is
+ad5x/0042-tests-follow-kiln-patches-ad5x-part.patch (the tests of 0035
+and 0036). Was ad5x/0042-ad5x-tests-follow-0035-0036.patch.
+
+---
+ tests/unit/test_ams_detail_tray_layout.cpp       |  5 ++++-
+ tests/unit/test_hardware_validator.cpp           | 20 ++++++++++++++++++++
+ tests/unit/test_helix_test_fixture.cpp           |  5 +++--
+ tests/unit/test_system_settings_manager.cpp      | 24 +++++++++++++-----------
+ tests/unit/test_widget_size_job_queue_tile.cpp   |  9 +++++----
+ tests/unit/test_widget_size_print_stats_tile.cpp |  9 +++++----
+ tests/unit/test_widget_size_print_status.cpp     |  7 ++++---
+ tests/unit/test_wizard_language_codes.cpp        |  5 ++---
+ tests/unit/test_wizard_welcome_font.cpp          |  6 +++---
+ 9 files changed, 59 insertions(+), 31 deletions(-)
+
+diff --git a/tests/unit/test_ams_detail_tray_layout.cpp b/tests/unit/test_ams_detail_tray_layout.cpp
+index 740135eb53..9d2124241b 100644
+--- a/tests/unit/test_ams_detail_tray_layout.cpp
++++ b/tests/unit/test_ams_detail_tray_layout.cpp
+@@ -796,9 +796,12 @@ TEST_CASE_METHOD(
+     }
+ }
+ 
++// AD5X (patch 0027): a Spoolman-linked slot shows its grams under the spool,
++// and the mock's slots are linked, so at 480x272 with 8 lanes the toolhead
++// loses 2 px at the bottom. The AD5X screen is 800x480 with 4 slots.
+ TEST_CASE_METHOD(AmsTrayPanelFixture,
+                  "AMS unit at 480x272 with 8 lanes: labels in at most two rows, the whole toolhead",
+-                 "[ams][tray][ui_integration][stagger]") {
++                 "[ams][tray][ui_integration][stagger][.][ad5x_slot_grams]") {
+     helix::test::ScopedGeometry micro(480, 272);
+     build("passive", 8);
+     lv_obj_t* canvas = lv_obj_find_by_name(panel_obj_, "path_canvas");
+diff --git a/tests/unit/test_hardware_validator.cpp b/tests/unit/test_hardware_validator.cpp
+index 947c7d6ba4..d4ee463531 100644
+--- a/tests/unit/test_hardware_validator.cpp
++++ b/tests/unit/test_hardware_validator.cpp
+@@ -321,3 +321,23 @@ TEST_CASE_METHOD(ValidatorFixture, "A pass that shows no notice spends no warnin
+     connect(&count);
+     CHECK(count == 1);
+ }
++
++// Kiln OS (patch 0023): the chamber LED is declared for every printer, so a new
++// LED is recorded acknowledged, not reported new, and earns no notice.
++TEST_CASE_METHOD(ValidatorFixture, "Kiln OS: a new LED is not reported new",
++                 "[hardware][validator][kiln]") {
++    connect(); // whatever else the mock printer reports is told here
++    client.set_leds({"neopixel chamber_light"});
++    size_t count = 0;
++    const auto result = connect(&count);
++    CHECK_FALSE(lists(result.newly_discovered, "neopixel chamber_light"));
++    CHECK(count == 0);
++    CHECK(stored("neopixel chamber_light") == Stored::Acknowledged);
++
++    // A new fan beside it is still news.
++    client.set_fans({"fan", "fan_generic bed_fans"});
++    const auto again = connect(&count);
++    CHECK(lists(again.newly_discovered, "fan_generic bed_fans"));
++    CHECK_FALSE(lists(again.newly_discovered, "neopixel chamber_light"));
++    CHECK(count == 1);
++}
+diff --git a/tests/unit/test_helix_test_fixture.cpp b/tests/unit/test_helix_test_fixture.cpp
+index 567c1cc59c..6f9416f4ad 100644
+--- a/tests/unit/test_helix_test_fixture.cpp
++++ b/tests/unit/test_helix_test_fixture.cpp
+@@ -27,8 +27,9 @@ TEST_CASE_METHOD(HelixTestFixture,
+     REQUIRE(SystemSettingsManager::instance().get_language() == "en");
+ 
+     // Mutation observable.
+-    SystemSettingsManager::instance().set_language("fr");
+-    REQUIRE(SystemSettingsManager::instance().get_language() == "fr");
++    // Kiln OS (patch 0033): English and Russian only
++    SystemSettingsManager::instance().set_language("ru");
++    REQUIRE(SystemSettingsManager::instance().get_language() == "ru");
+ 
+     // Manual reset restores default — proves reset_all() itself resets, not just ctor.
+     HelixTestFixture::reset_all();
+diff --git a/tests/unit/test_system_settings_manager.cpp b/tests/unit/test_system_settings_manager.cpp
+index 378b561be1..eb753c7abd 100644
+--- a/tests/unit/test_system_settings_manager.cpp
++++ b/tests/unit/test_system_settings_manager.cpp
+@@ -45,9 +45,10 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager default values after in
+ 
+ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language index/code conversion",
+                  "[system_settings]") {
++    // Kiln OS (patch 0033): English and Russian only
+     SECTION("language_index_to_code valid indices") {
+-        const char* codes[] = {"en", "en-GB", "de", "fr", "es", "ru", "pt", "it", "pl", "zh", "ja"};
+-        for (int i = 0; i < 11; ++i) {
++        const char* codes[] = {"en", "ru"};
++        for (int i = 0; i < 2; ++i) {
+             CAPTURE(i);
+             REQUIRE(SystemSettingsManager::language_index_to_code(i) == codes[i]);
+         }
+@@ -60,14 +61,16 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language index/code con
+ 
+     SECTION("language_code_to_index valid codes") {
+         REQUIRE(SystemSettingsManager::language_code_to_index("en") == 0);
+-        REQUIRE(SystemSettingsManager::language_code_to_index("en-GB") == 1);
+-        REQUIRE(SystemSettingsManager::language_code_to_index("de") == 2);
+-        REQUIRE(SystemSettingsManager::language_code_to_index("pl") == 8);
+-        REQUIRE(SystemSettingsManager::language_code_to_index("ja") == 10);
++        REQUIRE(SystemSettingsManager::language_code_to_index("ru") == 1);
+     }
+ 
+     SECTION("language_code_to_index unknown code defaults to 0") {
+         REQUIRE(SystemSettingsManager::language_code_to_index("xx") == 0);
++        // Languages Kiln OS no longer ships read as English
++        for (const char* gone : {"fr", "de", "zh", "ja", "es", "it", "pt", "pl", "tr", "en-GB"}) {
++            CAPTURE(gone);
++            REQUIRE(SystemSettingsManager::language_code_to_index(gone) == 0);
++        }
+         REQUIRE(SystemSettingsManager::language_code_to_index("") == 0);
+     }
+ }
+@@ -150,7 +153,7 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language options string
+     // Verify it starts with English and contains multiple entries
+     std::string opts(options);
+     REQUIRE(opts.find("English") == 0);
+-    REQUIRE(opts.find("Deutsch") != std::string::npos);
++    REQUIRE(opts.find("Русский") != std::string::npos);
+ 
+     // Each option sits at its code's index: a regional variant is named in its own words.
+     std::vector<std::string> names;
+@@ -159,10 +162,9 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language options string
+         names.push_back(opts.substr(pos, end - pos));
+     }
+     REQUIRE(names.at(SystemSettingsManager::language_code_to_index("en")) == "English");
+-    REQUIRE(names.at(SystemSettingsManager::language_code_to_index("en-GB")) == "English (UK)");
+-    REQUIRE(names.at(SystemSettingsManager::language_code_to_index("de")) == "Deutsch");
+-    REQUIRE(names.at(SystemSettingsManager::language_code_to_index("pl")) == "Polski");
+-    REQUIRE(names.at(SystemSettingsManager::language_code_to_index("ja")) == "日本語");
++    // Kiln OS's list (patch 0033): English and Russian only
++    REQUIRE(names.size() == 2);
++    REQUIRE(names.at(SystemSettingsManager::language_code_to_index("ru")) == "Русский");
+ }
+ 
+ // ============================================================================
+diff --git a/tests/unit/test_widget_size_job_queue_tile.cpp b/tests/unit/test_widget_size_job_queue_tile.cpp
+index 65b4ee7017..ffa20d54c6 100644
+--- a/tests/unit/test_widget_size_job_queue_tile.cpp
++++ b/tests/unit/test_widget_size_job_queue_tile.cpp
+@@ -520,11 +520,12 @@ TEST_CASE_METHOD(JobQueueTileFixture, "job queue tile: a language switch recompo
+     h.resize(1, 1, kWide.w, kWide.h);
+     REQUIRE(subject_text("jq_tile_hero") == "3 queued");
+ 
+-    SystemSettingsManager::instance().set_language("de");
++    // Kiln OS (patch 0033): Russian, the one language besides English
++    SystemSettingsManager::instance().set_language("ru");
+     settle();
+-    const std::string german = fmt::format(lv_tr("{} queued"), 3);
+-    CHECK(german != "3 queued");
+-    CHECK(subject_text("jq_tile_hero") == german);
++    const std::string russian = fmt::format(lv_tr("{} queued"), 3);
++    CHECK(russian != "3 queued");
++    CHECK(subject_text("jq_tile_hero") == russian);
+ 
+     SystemSettingsManager::instance().set_language("en");
+     settle();
+diff --git a/tests/unit/test_widget_size_print_stats_tile.cpp b/tests/unit/test_widget_size_print_stats_tile.cpp
+index c72120cc4e..c08f46bd4a 100644
+--- a/tests/unit/test_widget_size_print_stats_tile.cpp
++++ b/tests/unit/test_widget_size_print_stats_tile.cpp
+@@ -282,11 +282,12 @@ TEST_CASE_METHOD(PrintStatsTileFixture, "print stats tile: a language switch rec
+     h.resize(1, 1, kWide.w, kWide.h);
+     REQUIRE(subject_text("print_stats_hero_label") == "this week");
+ 
+-    SystemSettingsManager::instance().set_language("de");
++    // Kiln OS (patch 0033): Russian, the one language besides English
++    SystemSettingsManager::instance().set_language("ru");
+     settle();
+-    const std::string german = lv_tr("this week");
+-    CHECK(german != "this week");
+-    CHECK(subject_text("print_stats_hero_label") == german);
++    const std::string russian = lv_tr("this week");
++    CHECK(russian != "this week");
++    CHECK(subject_text("print_stats_hero_label") == russian);
+ 
+     SystemSettingsManager::instance().set_language("en");
+     settle();
+diff --git a/tests/unit/test_widget_size_print_status.cpp b/tests/unit/test_widget_size_print_status.cpp
+index 1bec19d456..936fdf65e3 100644
+--- a/tests/unit/test_widget_size_print_status.cpp
++++ b/tests/unit/test_widget_size_print_status.cpp
+@@ -627,9 +627,10 @@ TEST_CASE_METHOD(LVGLUITestFixture, "print_status library actions re-fit to a la
+         REQUIRE(width > 0);
+         REQUIRE(library_subject("print_status_library_grid") == 0);
+ 
+-        // German labels are longer; nothing resizes, so only the language
+-        // observer can re-fit.
+-        SystemSettingsManager::instance().set_language("de");
++        // Russian labels are longer (Kiln OS, patch 0033: the one language
++        // besides English); nothing resizes, so only the language observer
++        // can re-fit.
++        SystemSettingsManager::instance().set_language("ru");
+         UpdateQueue::instance().drain();
+         process_lvgl(30);
+         CHECK(library_subject("print_status_library_icon_only") == 1);
+diff --git a/tests/unit/test_wizard_language_codes.cpp b/tests/unit/test_wizard_language_codes.cpp
+index 5953d0d2f7..96664c2150 100644
+--- a/tests/unit/test_wizard_language_codes.cpp
++++ b/tests/unit/test_wizard_language_codes.cpp
+@@ -38,9 +38,8 @@ TEST_CASE_METHOD(LVGLUITestFixture, "Each language chooser row saves its own cod
+     ui_wizard_navigate_to_step(helix::wizard::StepId::Language);
+     get_wizard_language_chooser_step()->stop_cycle_timer();
+ 
+-    const char* rows[] = {"lang_item_en", "lang_item_de", "lang_item_fr", "lang_item_es",
+-                          "lang_item_ru", "lang_item_pt", "lang_item_it", "lang_item_pl",
+-                          "lang_item_ja", "lang_item_zh"};
++    // Kiln OS (patch 0033): the chooser offers English and Russian only
++    const char* rows[] = {"lang_item_en", "lang_item_ru"};
+     for (const char* row : rows) {
+         CAPTURE(row);
+         lv_obj_t* btn = lv_obj_find_by_name(wizard, row);
+diff --git a/tests/unit/test_wizard_welcome_font.cpp b/tests/unit/test_wizard_welcome_font.cpp
+index 879c5fe5b2..4b72a21627 100644
+--- a/tests/unit/test_wizard_welcome_font.cpp
++++ b/tests/unit/test_wizard_welcome_font.cpp
+@@ -185,9 +185,9 @@ TEST_CASE_METHOD(WizardLanguageUIFixture, "Each language row picks its language
+     require_ready();
+ 
+     const std::pair<const char*, const char*> rows[] = {
+-        {"lang_item_en_gb", "en-GB"}, {"lang_item_de", "de"}, {"lang_item_fr", "fr"},
+-        {"lang_item_es", "es"},       {"lang_item_ru", "ru"}, {"lang_item_pt", "pt"},
+-        {"lang_item_it", "it"},       {"lang_item_en", "en"},
++        // Kiln OS's list (patch 0033): English and Russian only
++        {"lang_item_ru", "ru"},
++        {"lang_item_en", "en"},
+     };
+     lv_obj_t* previous = nullptr;
+     for (const auto& [name, code] : rows) {

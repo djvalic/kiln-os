@@ -4,6 +4,13 @@
 # usage: ad5x-swu-apply [--check] [--reboot] FILE.swu|FILE.zip
 #   A .zip (tools/make_swu.sh --zip) is turned into a .swu first
 #   (ad5x-zip-to-swu: SHA256SUMS checked).
+#   First of all, the package's device (lib/kiln-package.sh: .swu
+#   kiln_device or board section, .zip device.txt; none = the AD5X's)
+#   must be this printer's (/etc/hwrevision's board): another device's is
+#   refused, "swu-apply: FAILED this update is for X, this printer is Y:
+#   not installed", before anything is unpacked or written. The recovery
+#   OS's automatic install, USB sticks and the screen all come here
+#   (docs/devices.md).
 #   --check   verify only: signature (if signed), sw-description, hardware
 #             compatibility, sha256 of every artifact; nothing is written
 #   --reboot  reboot into the main OS after a successful install
@@ -18,20 +25,27 @@
 # line is "swu-apply: OK", "swu-apply: CHECK OK" or "swu-apply: FAILED ...".
 KEY=/etc/swupdate/public.pem
 . ${AD5X_RECOVERY_LIB:-/usr/lib/ad5x-recovery}/recovery.sh
+. ${AD5X_LIB:-/usr/lib/ad5x}/kiln-package.sh
+# a stop (the screen, a signal) still runs the EXIT traps below, which
+# remove the converted .zip and the unpack folder
+trap 'exit 1' HUP INT TERM
 check= reboot_after=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--check) check=1 ;;
 	--reboot) reboot_after=1 ;;
-	-h|--help) sed -n '2,18p' "$0"; exit 0 ;;
-	-*) sed -n '2,18p' "$0" >&2; exit 2 ;;
+	-h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+	-*) sed -n '2,25p' "$0" >&2; exit 2 ;;
 	*) break ;;
 	esac
 	shift
 done
-[ $# -eq 1 ] || { sed -n '2,18p' "$0" >&2; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,25p' "$0" >&2; exit 2; }
 SWU=$1
 [ -f "$SWU" ] || { echo "swu-apply: FAILED no file $SWU"; exit 1; }
+if ! why=$(kiln_package_check "$SWU"); then
+	echo "swu-apply: FAILED $why"; exit 1
+fi
 if [ "$(head -c 4 "$SWU" | od -An -t x1 | tr -d ' \n')" = 504b0304 ]; then
 	TMPSWU=${AD5X_DATA:-/data}/ad5x/update/.from-zip.swu
 	trap 'rm -f "$TMPSWU"' EXIT

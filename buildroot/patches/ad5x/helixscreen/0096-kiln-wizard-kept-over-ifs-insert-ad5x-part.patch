@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 23 Nov 2026 12:37:35 -0500
+Subject: [PATCH] ad5x: Settings' wizard rows bring an open wizard back
+
+Settings' Run Setup Wizard and Check Purge Box returned without doing
+anything while a wizard was active, so a wizard hidden by a closing
+overlay was out of reach until a restart. While a wizard is active they
+now call ui_wizard_reshow(), which shows its container again and puts it
+in front.
+
+Kiln per-printer split (2026-12-09): the AD5X part of
+shared/0096-kiln-wizard-kept-over-ifs-insert.patch (the kept screen
+layer, the insert policy's wizard guard and ui_wizard_reshow()).
+
+---
+ src/ui/settings/ui_panel_settings.cpp | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
+index 5a91370b0e..618ef1e682 100644
+--- a/src/ui/settings/ui_panel_settings.cpp
++++ b/src/ui/settings/ui_panel_settings.cpp
+@@ -39,6 +39,7 @@
+ #include "ui_snake_game.h"
+ #include "ui_toast_manager.h"
+ #include "ui_utils.h"
++#include "ui_wizard.h"
+ #include "ui_wizard_ad5x_setup.h"
+ #include "ui_wizard_hardware_selector.h"
+ 
+@@ -438,14 +439,26 @@ static bool ad5x_setup_refused_now() {
+ }
+ 
+ void SettingsPanel::handle_ad5x_purge_clicked() {
+-    if (is_wizard_active() || ad5x_setup_refused_now()) {
++    // Kiln OS: a wizard that is still running comes back to the front (its
++    // container may have been hidden) instead of the tap doing nothing.
++    if (is_wizard_active()) {
++        ui_wizard_reshow();
++        return;
++    }
++    if (ad5x_setup_refused_now()) {
+         return;
+     }
+     helix::ad5x_setup::launch_purge_box(parent_screen_);
+ }
+ 
+ void SettingsPanel::handle_ad5x_setup_clicked() {
+-    if (is_wizard_active() || ad5x_setup_refused_now()) {
++    // Kiln OS: a wizard that is still running comes back to the front (its
++    // container may have been hidden) instead of the tap doing nothing.
++    if (is_wizard_active()) {
++        ui_wizard_reshow();
++        return;
++    }
++    if (ad5x_setup_refused_now()) {
+         return;
+     }
+     helix::ui::ConfirmOptions opts;

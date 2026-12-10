@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 9 Nov 2026 12:00:00 -0500
+Subject: [PATCH] wifi: a switch-on whose backend can't start keeps the stored
+ setting (issue #45)
+
+On Kiln OS the backend is down when wpa_supplicant isn't running (the
+Wi-Fi adapter failed at start). Tapping the switch then failed, and the
+outcome "off" was saved as wifi_enabled=false and as the expectation: at
+the next start the radio was blocked, so Wi-Fi stayed off on a printer
+with Ethernet even after the adapter worked again. A switch-on that
+fails with the backend still not running reached no radio: neither
+WiFiManager nor the Network Settings overlay saves anything for it.
+---
+ include/wifi_manager.h                          | 15 +++++++++++++++
+ src/network/wifi_manager.cpp                    | 16 +++++++++++++---
+ src/ui/settings/ui_overlay_network_settings.cpp |  8 +++++++-
+ 3 files changed, 35 insertions(+), 4 deletions(-)
+
+diff --git a/include/wifi_manager.h b/include/wifi_manager.h
+index a817c58ca5..e35240ae43 100644
+--- a/include/wifi_manager.h
++++ b/include/wifi_manager.h
+@@ -12,6 +12,7 @@
+ #include "wifi_scan_scheduler.h"
+ #include "wifi_ui_utils.h"
+ 
++#include <atomic>
+ #include <chrono>
+ #include <condition_variable>
+ #include <cstdint>
+@@ -514,7 +515,21 @@ class WiFiManager {
+      */
+     bool has_non_wifi_fallback();
+ 
++    /**
++     * @brief The last switch-on failed because the backend could not start
++     *        (on Kiln OS: wpa_supplicant isn't running, the adapter failed).
++     *
++     * Nothing reached the radio then, so the stored "WiFi on" setting must
++     * not be changed: saving "off" would block the radio at the next start
++     * once the adapter works again.
++     */
++    bool last_switch_on_unstarted() const { return switch_on_unstarted_.load(); }
++
+   private:
++    // Set by the radio worker (set_enabled_async) before its answer is
++    // delivered, read on the UI thread by that answer's caller.
++    std::atomic<bool> switch_on_unstarted_{false};
++
+     // Grants the auth-failure-debounce regression test direct access to the
+     // connection handlers and grace-timer state (helixscreen#1050).
+     friend class WiFiManagerTestAccess;
+diff --git a/src/network/wifi_manager.cpp b/src/network/wifi_manager.cpp
+index 09a6ab726d..35cd531808 100644
+--- a/src/network/wifi_manager.cpp
++++ b/src/network/wifi_manager.cpp
+@@ -1273,6 +1273,9 @@ void WiFiManager::persist_radio_expectation(bool requested, bool success, bool a
+ void WiFiManager::set_enabled_async(bool enabled, helix::LifetimeToken token,
+                                     helix::SharedCallback<void(bool, bool)> on_complete) {
+     spdlog::debug("[WiFiManager] set_enabled_async({})", enabled);
++    // Kiln OS: this toggle's answer only; a backstop that fires before the
++    // radio answers must not read the previous toggle's (issue #45)
++    switch_on_unstarted_.store(false);
+ 
+     if (!backend_) {
+         // Still answer off the call stack, so callers see one async contract.
+@@ -1310,14 +1313,21 @@ void WiFiManager::set_enabled_async(bool enabled, helix::LifetimeToken token,
+         [this, enabled, answer]() -> helix::Callback<void()> {
+             WiFiError result = apply_radio_enabled(enabled);
+             const bool success = result.success();
+-            const bool actual = backend_->is_running() && backend_->is_radio_enabled();
++            const bool running = backend_->is_running();
++            const bool actual = running && backend_->is_radio_enabled();
++            // Switched on and the backend didn't start: nothing reached the
++            // radio, so the stored setting stays as it was (Kiln OS issue #45)
++            const bool unstarted = enabled && !success && !running;
++            switch_on_unstarted_.store(unstarted);
+             const bool wired_fallback = has_non_wifi_fallback();
+-            return [enabled, result, wired_fallback, success, actual, answer]() {
++            return [enabled, result, wired_fallback, success, actual, unstarted, answer]() {
+                 report_radio_result(enabled, result, wired_fallback);
+                 // Ahead of the caller's callback, so a caller that saves in
+                 // that callback flushes this write with it rather than
+                 // costing a second save.
+-                persist_radio_expectation(enabled, success, actual);
++                if (!unstarted) {
++                    persist_radio_expectation(enabled, success, actual);
++                }
+                 answer(success, actual);
+             };
+         },
+diff --git a/src/ui/settings/ui_overlay_network_settings.cpp b/src/ui/settings/ui_overlay_network_settings.cpp
+index 46c7372164..6e3af13e13 100644
+--- a/src/ui/settings/ui_overlay_network_settings.cpp
++++ b/src/ui/settings/ui_overlay_network_settings.cpp
+@@ -1085,7 +1085,13 @@ void NetworkSettingsOverlay::finish_wlan_toggle(bool requested, bool success, bo
+     // switch. This save also flushes the expectation WiFiManager stages for the
+     // same toggle: it queues that write ahead of this callback, so the pair
+     // still costs one write.
+-    SystemSettingsManager::instance().set_wifi_enabled(outcome.enabled);
++    // A switch-on whose backend couldn't start (Kiln OS: the adapter failed)
++    // changes nothing: saving "off" would block the radio at the next start.
++    if (requested && !success && wifi_manager_ && wifi_manager_->last_switch_on_unstarted()) {
++        spdlog::info("[NetworkSettingsOverlay] WiFi backend could not start - stored setting kept");
++    } else {
++        SystemSettingsManager::instance().set_wifi_enabled(outcome.enabled);
++    }
+ 
+     update_any_network_connected();
+ }

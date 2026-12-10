@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 9 Nov 2026 14:00:00 -0500
+Subject: [PATCH] i18n: IFS "Changing filament" translated, Z-offset text names
+ its button, Russian fits (issue #23)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- The IFS status for a change started by a zMod macro goes through
+  lv_tr() (it showed in English in every language).
+- The AD5X Z-offset step text says "New Patch", the button's name,
+  instead of "Start again".
+- Russian: "Сохр. и рестарт"; the vibration and Z offset wizard titles
+  shortened to fit; "Смена филамента".
+
+Kiln per-printer split: 0048-ad5x-i18n-ifs-status-zoffset-text-ru-fit.patch's strings, in the shared string catalog (the code is in ad5x/0048-ad5x-i18n-ifs-status-zoffset-text-ru-fit.patch).
+
+---
+
+diff --git a/translations/en.yml b/translations/en.yml
+index 481ba3fc..aa825247 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -6852,6 +6852,7 @@ translations:
+   'Calibration stopped. Heaters off, nothing saved.': 'Calibration stopped. Heaters off, nothing saved.'
+   'Can''t calibrate now': 'Can''t calibrate now'
+   'Change the nozzle size to {}?': 'Change the nozzle size to {}?'
++  'Changing filament': 'Changing filament'
+   'Changing the nozzle size... Klipper will restart.': 'Changing the nozzle size... Klipper will restart.'
+   'Check that every part of the printer answers': 'Check that every part of the printer answers'
+   'Check the nozzle is over the trash bin': 'Check the nozzle is over the trash bin'
+@@ -6951,7 +6952,7 @@ translations:
+   'PRINTER SOUNDS': 'PRINTER SOUNDS'
+   'Printer Sounds': 'Printer Sounds'
+   'Printer Volume': 'Printer Volume'
+-  'Prints a 30 mm test patch. While it prints, press Closer or Away until the lines are flat and just touch, then Accept. Start again prints another patch beside it.': 'Prints a 30 mm test patch. While it prints, press Closer or Away until the lines are flat and just touch, then Accept. Start again prints another patch beside it.'
++  'Prints a 30 mm test patch. While it prints, press Closer or Away until the lines are flat and just touch, then Accept. New Patch prints another patch beside it.': 'Prints a 30 mm test patch. While it prints, press Closer or Away until the lines are flat and just touch, then Accept. New Patch prints another patch beside it.'
+   'Purge Box': 'Purge Box'
+   'Purge box': 'Purge box'
+   'Remove {}?': 'Remove {}?'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 0e0bf3e1..c82ffadf 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -1005,7 +1005,7 @@ translations:
+   Changes apply immediately. Adjust during print for tuning.: Изменения применяются немедленно. Корректируйте во время печати.
+   Changes are temporary and reset on printer reboot: Изменения временные и сбрасываются при перезагрузке принтера
+   Changes printer.cfg and restarts Klipper first: Сначала изменяет printer.cfg и перезапускает Klipper
+-  Changing filament: "Смена филамента"
++  'Changing filament': 'Смена филамента'
+   Check AFC configuration: 'Проверьте конфигурацию AFC'
+   Check Again: Проверить снова
+   Check Klipper console for details: Подробности смотрите в консоли Klipper
+@@ -2675,12 +2675,12 @@ translations:
+   'Printer Setup: Save': 'Настройка принтера: сохранение'
+   'Printer Setup: Self-Check': 'Настройка принтера: самопроверка'
+   'Printer Setup: Summary': 'Настройка принтера: итоги'
+-  'Printer Setup: Vibration Compensation': 'Настройка принтера: компенсация вибраций'
+-  'Printer Setup: Z Offset': 'Настройка принтера: смещение по Z'
++  'Printer Setup: Vibration Compensation': 'Настройка принтера: вибрации'
++  'Printer Setup: Z Offset': 'Настройка принтера: смещение Z'
+   'PRINTER SOUNDS': 'ЗВУКИ ПРИНТЕРА'
+   'Printer Sounds': 'Звуки принтера'
+   'Printer Volume': 'Громкость принтера'
+-  'Prints a 30 mm test patch. While it prints, press Closer or Away until the lines are flat and just touch, then Accept. Start again prints another patch beside it.': 'Печатает тестовый образец 30 мм. Во время печати нажимайте «Ближе» или «Дальше», пока линии не станут плоскими и не будут едва касаться друг друга, затем нажмите «Принять». «Ещё образец» печатает новый образец рядом.'
++  'Prints a 30 mm test patch. While it prints, press Closer or Away until the lines are flat and just touch, then Accept. New Patch prints another patch beside it.': 'Печатает тестовый образец 30 мм. Во время печати нажимайте «Ближе» или «Дальше», пока линии не станут плоскими и не будут едва касаться друг друга, затем нажмите «Принять». «Ещё образец» печатает новый образец рядом.'
+   'Purge Box': 'Лоток для отходов'
+   'Purge box': 'Лоток для отходов'
+   'Remove {}?': 'Удалить {}?'
+@@ -4739,7 +4739,7 @@ translations:
+   Samples Tolerance: Допуск образцов
+   Saturation: Насыщенность
+   Save: Сохранить
+-  Save & Restart: Сохранить
++  Save & Restart: 'Сохр. и рестарт'
+   Save As New: Сохранить как новый
+   Save Autotuned Rotation: "Сохранять автоподбор вращения"
+   Save Hardware: Сохранить оборудование
+@@ -6648,7 +6648,7 @@ translations:
+   Z is at its limit ({}mm): Z на пределе ({}mm)
+   Z jog feedrate: Скорость перемещения по оси Z
+   Z motor calibration failed: Не удалась калибровка двигателя Z
+-  'Z offset': 'Смещение по Z'
++  Z offset: 'Смещение Z'
+   Z offset by material: "Z-Offset по материалу"
+   "Z offset found": "Смещение Z найдено"
+   Z offset not set: 'Смещение Z не задано'

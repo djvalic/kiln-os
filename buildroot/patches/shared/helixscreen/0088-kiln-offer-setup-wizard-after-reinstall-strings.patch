@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Fri, 20 Nov 2026 08:52:34 -0500
+Subject: [PATCH] kiln: offer the setup wizard after a reinstall over stock
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Return to Flashforge firmware keeps Kiln's data, and with it the
+screen's settings, where the setup wizard is marked done; a reinstall
+from the install stick went straight to the home screen. The installer
+now leaves HELIX_WIZARD_OFFER_FILE (S70helixscreen:
+/data/ad5x/helixscreen/offer-setup-wizard) when it finds those
+settings. At the next start, when no wizard runs, the screen asks
+"Run the setup wizard?" once: Run deletes the file and opens the same
+session as Settings > Printer > Run Setup Wizard (refused with a toast
+while a print may move the printer; the file stays), Skip deletes it
+and stays home, a dismissal keeps it for the next start. A wizard
+running at that start anyway, or a SETUP_WIZARD from Klipper while the
+question is up, answers it: the file goes, the question closes.
+Nothing happens without the variable. The two new texts are in en.yml
+and in every other language file: Run and Skip are existing keys that
+all of them translate, so a language with only the buttons would show
+an English question above them. The Russian uses the printer terms of
+the other Kiln strings (мастер настройки, филамент, смещение по Z,
+прошивку плат); the others use each file's own words for the setup wizard, the
+Z offset and the controller boards. Korean and Turkish also get the
+existing key "Cannot calibrate while printing" (Run's toast during a
+print), which they lacked. Tests in test_kiln_wizard_offer.cpp, in
+Russian and in German.
+
+Kiln OS ships English and Russian only. On 2026-12-09 this patch's
+lines in the other catalogs (de, en-GB, es, fr, it, ja, ko, pl, pt, tr,
+zh) were dropped: those languages keep upstream's texts. The image
+installs only the en and ru packs, which are unchanged.
+
+Upstream: not applicable (Kiln OS specific)
+
+Kiln per-printer split: 0088-kiln-offer-setup-wizard-after-reinstall.patch's strings, in the shared string catalog (the code is in ad5x/0088-kiln-offer-setup-wizard-after-reinstall.patch).
+
+---
+ translations/en.yml | 3 +++
+ translations/ru.yml | 7 +++++--
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/translations/en.yml b/translations/en.yml
+index 60a8234cc6..cfb8077072 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7197,3 +7197,6 @@ translations:
+   'Which slot is in the toolhead?': 'Which slot is in the toolhead?'
+   'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.': 'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.'
+   'I pulled it out by hand': 'I pulled it out by hand'
++  # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
++  'Run the setup wizard?': 'Run the setup wizard?'
++  'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 42617021ac..56128a2325 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2164,7 +2164,7 @@ translations:
+   Filament dust packs into the drive gears and costs grip.: "Пыль филамента забивает шестерни и ухудшает захват."
+   Filament fed into {} never reached the Box's feed sensor, or the sensor triggered unreliably.: Филамент, поданный в {}, не дошёл до датчика подачи Бокса, или датчик срабатывал ненадёжно.
+   Filament feeder: Фидер филамента
+-  'Filament in the toolhead': 'Филамент в печатающей головке'
++  Filament in the toolhead: "Филамент в печатающей головке"
+   'Remove the test print from the bed': 'Уберите тестовую печать со стола'
+   'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовую печать со стола, чтобы следующие шаги не проверяли и не печатали по ней, затем нажмите «Готово».'
+   'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».'
+@@ -2177,6 +2177,9 @@ translations:
+   'Which slot is in the toolhead?': 'Какой слот в печатающей головке?'
+   'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.': 'Kiln не может определить, филамент какого слота в печатающей головке. Посмотрите на трубки и нажмите слот, филамент которого идёт в печатающую головку. Пока вы не выберете, ничего не подаётся.'
+   'I pulled it out by hand': 'Филамент вытянут вручную'
++  # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
++  'Run the setup wizard?': 'Запустить мастер настройки?'
++  'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла изменить филамент, смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
+@@ -4244,7 +4247,7 @@ translations:
+   Probing point {} of {}: 'Точка замера {} из {}'
+   Probing stopped at {}: 'Измерение остановлено: {}'
+   'Probing stopped: toolhead state': 'Измерение остановлено: состояние головки'
+-  'Probing the bed': 'Проверка стола датчиком'
++  Probing the bed: 'Зондирование стола'
+   'Measuring vibrations on X': 'Измерение вибраций по X'
+   'Measuring vibrations on Y': 'Измерение вибраций по Y'
+   'Setting the slot materials': 'Сохранение материалов слотов'

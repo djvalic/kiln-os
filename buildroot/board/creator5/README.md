@@ -1,0 +1,62 @@
+# Creator 5 / 5 Pro image: work in progress
+
+`configs/creator5_defconfig` builds Kiln OS for the Flashforge Creator 5
+and Creator 5 Pro. What is the Creator 5's own so far:
+
+| Part | Where |
+|---|---|
+| Defconfig | `defconfig.fragment`: only what differs from `ad5x_defconfig`. `tools/make_defconfig.py` writes `configs/creator5_defconfig` from the two (see below) |
+| Device profile | `device.toml`, in kiln-port-kit's format (`docs/creator5/port-kit.md`); `post-build.sh` installs it as `/usr/share/kiln/device.toml` |
+| Images | `post-image.sh`: the root images only (`rootfs.squashfs`, `.ext4`, `.tar`), no update, install or USB test stick files |
+| Printer choice | `BR2_KILN_PRINTER_CREATOR5`: HelixScreen with `HELIX_KILN_CREATOR5`, the Creator 5's pictures |
+| Patches | `patches/shared`, then `patches/creator5` (empty: the port starts from the shared patches) |
+| HelixScreen's first settings | `helixscreen-settings.json` here, put in place of the AD5X's `/usr/share/ad5x/helixscreen-settings.json` by `board/common/post-build.sh`: HelixScreen's `creator5` preset, the type FlashForge Creator 5 (its picture and name), the panel turned 90 degrees, no touch range. The 5 Pro is chosen in the Printer Manager (its picture, name and preset follow) |
+| 6.6 kernel | `kernel-ingenic66` `BOARD=creator5`: `creator5.dts`, `creator5.config`, the 480x800 KX070 panel |
+| Model detection | `kiln-model/`: `kiln-model` and `S05kiln-model`, installed by `post-build.sh`; the Creator 5 or the 5 Pro and its extras at every start (`docs/creator5/model-detection.md`) |
+| Bring-up | `kernel-ingenic66/creator5/`, `docs/creator5/bring-up.md` |
+
+Still the AD5X's, to be replaced before an image is installed on a
+Creator 5:
+
+- the root overlay, users and start scripts (`board/ad5x/`, the
+  `ad5x-system` package): the AD5X's boot slots, MCU start and flashing,
+  IFS, eboard. The bring-up stubs the ones that would write the eMMC or
+  drive the AD5X's MCU pins (`kernel-ingenic66/creator5/kiln-pre-init.sh`);
+- the Klipper config (`klipper/*.cfg`): a draft for the Creator 5 is in
+  `klipper/creator5/` (`docs/creator5/klipper.md`), not installed yet; the
+  main board needs its own firmware before heaters go on it;
+- the device tree's MCU and RS-485 ports, off for the bring-up
+  (`kernel-ingenic66/creator5.dts`);
+- the boot loader: the Creator 5 starts Kiln's kernel from its stock one
+  with chainload, as the AD5X first did; Kiln's U-Boot is the AD5X's only
+  (`u-boot/patches`).
+
+## The defconfig
+
+`configs/creator5_defconfig` is generated: `configs/ad5x_defconfig` with
+`defconfig.fragment` on top, as plain text (the AD5X's order and comments
+stay, so a diff of the two defconfigs shows exactly the fragment). A change
+to `ad5x_defconfig` reaches the Creator 5 when the file is generated again:
+
+```
+tools/make_defconfig.py            # writes configs/creator5_defconfig
+tools/make_defconfig.py --check    # exit 1 when it is stale
+```
+
+`post-image.sh` runs the check, so a Creator 5 build from a stale
+defconfig fails. Buildroot needs the file itself in `configs/` for
+`make creator5_defconfig`; merging at build time (`merge_config.sh` after
+`make ad5x_defconfig`) would work too, but every build command, the
+builder and the docs would need the extra step.
+
+## Images
+
+`post-image.sh` replaces the AD5X's (`board/ad5x/post-image.sh`, which the
+AD5X build keeps, unchanged). Until an image can be installed on a
+Creator 5 it makes no file a printer takes: no `usb-test.img` (the AD5X's
+stock firmware runs its `flashforge_init.sh`), no stock kernel (the
+AD5X's). `tools/make_swu.sh` refuses a root whose `os-release` names
+another printer than the AD5X (`VERSION_CODENAME`, set by `post-build.sh`
+from `BR2_KILN_PRINTER`), so no update is made from it either. The
+bring-up uses `rootfs.squashfs` from a USB stick
+(`docs/creator5/bring-up.md`).

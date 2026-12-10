@@ -158,7 +158,7 @@ fix the cause or `DISABLE_PLUGIN`.
 
 The file is generated next to `plugins.cfg` (don't edit it). Klipper
 writes it just before it reads its config, at every start, `RESTART`
-and `FIRMWARE_RESTART` (host Klipper patch 0009, `docs/klipper-fork-diff.md`),
+and `FIRMWARE_RESTART` (host Klipper patch 0009, `docs/ad5x/klipper-fork-diff.md`),
 so hand edits of `plugins.cfg` apply at the next restart as before, also
 after a start that stopped with a config error. It is also written when
 plugins are switched, installed or updated, and by `S61klipper` before
@@ -445,7 +445,8 @@ with their author's name; in `printer.ad5x_plugins` they have
 |---|---|---|---|
 | `happy-hare` | moggieuk (Happy Hare), Hunter Laux (AD5X IFS) | [kiln-happy-hare](https://github.com/KilnOS-Plugins/kiln-happy-hare) | Happy Hare v4 drives the IFS instead of Kiln's `[ifs]`: tool changes parked at the toolhead, the IFS feeder synced with the extruder, FlowGuard clog detection from the IFS stall sensors; needs the IFS on Klipper firmware (plugin API 1.5, `owns_ifs`); follows its release tags. Keep Kiln's `[save_variables]` file (`variables.cfg`): Happy Hare saves its calibration there too. Its messages name `mmu_vars.cfg`, but pointing `[save_variables]` at that file takes Kiln's saved Z offset, bed centre and Z mode with it (Klipper start warns about it since v1.2.1) |
 | `afc` | DIEHARDave | [afc-kiln](https://github.com/DIEHARDave/afc-kiln) | AFC-Klipper-Add-On with the AD5X IFS as an AFC unit, Kiln doing the loads, unloads and swaps; needs the AD5X IFS or an AFC unit through AFC_FF (plugin API 1.7); follows its release tags |
-| `ff_nfc` | DIEHARDave | [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) (formerly FF_NFC, lanetag-nfc) | LaneTag for Klipper, NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (PN532 or ACR122U); root part: a USB watcher; conflicts with `nfc` (plugin API 1.6); follows its release tags |
+| `lanetag_klipper` | DIEHARDave | [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) (formerly FF_NFC, lanetag-nfc) | LaneTag for Klipper, NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (PN532 or ACR122U); no root part on Kiln OS since v0.12.2 (it runs as user `klipper`; v0.11 to v0.12.1 had a USB watcher, and `NFC_STATUS` says how to remove root's old copy); conflicts with `nfc` (plugin API 1.6); follows its release tags |
+| `ff_nfc` | DIEHARDave | the same repository | LaneTag for Klipper's old name, kept so installs named `ff_nfc` get the current release (v0.12.1 or later), which moves its own folder to `lanetag_klipper` at the next Klipper start (plugins.cfg and `[ff_nfc]` in local.cfg with it). From v0.12.2 there is no root part to move: if the old one was on (`ROOT=1`), `DISABLE_PLUGIN NAME=ff_nfc` removes root's copy and its boot script. The entry goes once those installs have moved |
 | `diehard-pushraker` | DIEHARDave (pushraker by noon92) | [diehard-pushraker](https://github.com/DIEHARDave/diehard-pushraker) | pushraker notifications (ntfy, Pushover, Telegram, Discord, e-mail ... with snapshots), Discord status cards and update notices; root part: its settings page in nginx (port 82); conflicts with `notify` and `pushraker` (plugin API 1.6); follows its release tags |
 | `obico` | Hunter Laux (moonraker-obico by the Obico team) | [Kiln-Obico](https://github.com/KilnOS-Plugins/Kiln-Obico) | Obico remote monitoring and AI print failure detection: moonraker-obico runs under Moonraker (no root), linked with `OBICO_LINK CODE=...` from the Obico app or a self-hosted Obico server; webcam snapshots, no live video (plugin API 1.3); follows its release tags |
 | `aux-fan` | djvalic (Kiln OS); wiring and config by VoronKor (zMod, [discussion #197](https://github.com/ghzserg/zmod/discussions/197#discussioncomment-15126286)), idea from twitchingLeg | [ad5x-aux-fan](https://github.com/djvalic/ad5x-aux-fan) | An aux part cooling fan, the AD5M Pro's side fan, on the mainboard's 4-pin PLA_FAN header (`PB7`, no board modification): `[fan_generic chamber_fan]` with 1 kHz hardware PWM and off under 30% (the fan won't start lower), slicer `M106 P2`/`P101` (Kiln's `M106` routes them to it), `AUX_FAN SPEED=0-100`, the touch screen's aux fan (patch 0115); mount by Joel Whitington ([Printables 1495326](https://www.printables.com/model/1495326)) (plugin API 1.15); follows its default branch |
@@ -542,6 +543,13 @@ The catalog entry:
 `follow` is optional (the default branch when left out; a branch name, or
 `"tags"`). The build refuses a community entry without `commit` and
 `author`, or on a host not on the list (`tools/test_plugin_catalog.py`).
+
+`"name_optional": true` (build only; printers ignore the key) lets the
+plugin's `plugin.json` leave out `"name"`: `tools/check_plugin.py` then
+passes it for that entry (by folder name, or by repository for every
+entry of it). Only for a plugin that moves its own folder under a new
+name, like LaneTag (`ff_nfc` -> `lanetag_klipper`); every other plugin
+names itself.
 
 ## Writing a plugin
 

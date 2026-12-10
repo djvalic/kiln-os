@@ -127,11 +127,11 @@ only eMMC.
   keep that stick. It holds this printer's own stock boot loader
   (`boot.img`) and Flashforge's system, which is what going back needs if
   the printer's own copies are ever lost. A full eMMC backup
-  (`docs/emmc-backup.md`) is better still.
+  (`docs/ad5x/emmc-backup.md`) is better still.
 - The rescue stick: each release has `kiln-os-VERSION-rescue.zip`, a
   computer's tools to check, back up and repair the eMMC when nothing
   starts, with the files that start Kiln's U-Boot over USB
-  ([emmc-repair.md](emmc-repair.md)). Download it and keep it with the
+  ([emmc-repair.md](ad5x/emmc-repair.md)). Download it and keep it with the
   stick above.
 
 ## Install from the recovery screen
@@ -471,12 +471,12 @@ past its first MiB. Nothing of them runs on a normal start.
   Kiln's SPL (memory only) and then Kiln's U-Boot from the computer, which
   offers the whole eMMC as a USB disk. The start itself writes nothing.
   How to use it: `u-boot/USB-BOOT.md` ("The eMMC as a USB disk"); backing
-  up and repairing: `docs/emmc-repair.md`.
+  up and repairing: `docs/ad5x/emmc-repair.md`.
 - **The network rescue.** When only USBCloner reaches a printer, it can
   write one 1 MiB file with Kiln's SPL and U-Boot and a rescue record in
   the last sector; Kiln's U-Boot then fetches the rest of the eMMC from a
   computer on the network, checks every piece and writes it.
-  `docs/emmc-repair.md` has the steps. It tries three times at most and
+  `docs/ad5x/emmc-repair.md` has the steps. It tries three times at most and
   then starts as without it; the record stays until `ad5x_rescue clear`
   at the U-Boot prompt, a rescue that finishes, or
   `ad5x-bootloader-install`, which puts the saved stock bytes back in
@@ -484,7 +484,7 @@ past its first MiB. Nothing of them runs on a normal start.
 - **Netconsole.** `echo <your computer's IP> > /data/ad5x/netconsole`
   (as root in Kiln OS) sends U-Boot's console to that computer at every
   start; keys from it (the stop key, the U-Boot prompt) need
-  `/data/ad5x/netconsole-input` as well. `docs/emmc-repair.md`,
+  `/data/ad5x/netconsole-input` as well. `docs/ad5x/emmc-repair.md`,
   "Netconsole"; `u-boot/README.md`, "U-Boot proper".
 
 Kiln's U-Boot now ends one sector earlier, before that rescue record's

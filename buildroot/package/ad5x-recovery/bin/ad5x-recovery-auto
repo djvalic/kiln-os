@@ -91,6 +91,9 @@ if [ -n "$why" ]; then
 	exit 0
 fi
 
+# A .zip conversion cut short (power loss, or a recovery OS before the
+# fix) leaves a whole unpacked image here (ad5x-zip-to-swu, ad5x-swu-apply)
+rm -rf "$UPD/.work" "$UPD/.from-zip.swu"
 # 1. Update drop folder on userdata (oldest first; split the list on new
 # lines only, so a file name with a space stays one name)
 nl='

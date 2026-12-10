@@ -1,0 +1,330 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 13:33:16 -0500
+Subject: [PATCH] settings: tips that lead to a row Advanced settings hides
+ stay away while it is off
+
+With Settings > Advanced settings off (0107), a tip whose only point is a
+hidden row isn't shown: the Extended memory notice (posted once the switch
+is turned on; Kiln keeps it pending), the boot loader notices (a new gate:
+they wait, unmarked, and show at the next look once it is on), the new
+plugin toasts, the firmware update notice (posted by the first check with
+it on) and the tour's home-editing step. Problems stay shown and say how
+to get there: the internal error toast's debug bundle, a full disk's
+Storage, a rejected or missing API key and the Z Offset by Material
+warning add "(turn on Settings > Advanced settings first)" or "(shown with
+Settings > Advanced settings on)", as does the telemetry explanation's
+View Telemetry Data. One text serves both modes. English, English (UK,
+empty) and Russian strings.
+
+Shortcuts to a page it hides do nothing while it is off, the item kept
+as read-only information: the Printer page's Filament Sensors, Width
+Sensors, Retraction and Power chips (not clickable, so no press effect),
+Controls' "N more sensors" link (it keeps its tap, so the tap doesn't
+reach the temperature card behind it), the filament sensor tile's tap to
+the sensor settings, and HelixScreen's update banner (it observes the
+setting: hidden at once when it is turned off, back when it is turned
+on; not dismissed).
+
+Kiln per-printer split: the ad5x part of shared/0109-kiln-advanced-hides-tips.patch (what needs the ad5x code).
+
+---
+
+diff --git a/include/tour_steps.h b/include/tour_steps.h
+index 16007804..bc5b74f8 100644
+--- a/include/tour_steps.h
++++ b/include/tour_steps.h
+@@ -65,7 +65,10 @@ inline constexpr int kKilnTourVersion = 3;
+ /// Kiln OS (AD5X): the tour of Kiln's screens (tour_steps_kiln.cpp);
+ /// build_tour_steps() returns it on HELIX_KILN_AD5X builds. Declared on every
+ /// build so tests can call it.
+-std::vector<TourStep> build_kiln_tour_steps(bool has_ams, int seen_version = 0);
++/// Kiln OS: @p advanced false (Settings > Advanced settings off) leaves out the
++/// step that points at Touch & Input, which is hidden then.
++std::vector<TourStep> build_kiln_tour_steps(bool has_ams, int seen_version = 0,
++                                            bool advanced = true);
+ 
+ /// The `seen_version` for an automatic start, from the persisted tour state. Someone
+ /// who has never finished a tour, or whose state predates versioning, gets the full tour.
+diff --git a/include/ui_kiln_bootloader_notice.h b/include/ui_kiln_bootloader_notice.h
+index 98dd95be..f571678e 100644
+--- a/include/ui_kiln_bootloader_notice.h
++++ b/include/ui_kiln_bootloader_notice.h
+@@ -77,6 +77,9 @@ struct Gates {
+     bool wizard_pending = false; ///< a re-run requested, or the 0088 offer waiting
+     bool printing = false;       ///< a print holds the printer (motion blocked)
+     bool dialog_up = false;      ///< another dialog is on the screen
++    /// Settings > Advanced settings is off: Boot into recovery is hidden, so
++    /// the notice waits (not marked shown) until it is turned on
++    bool advanced_off = false;
+ };
+ 
+ /// Show it now? (pure) A notice there, not shown already, nothing in the way
+diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
+index 618ef1e6..f775cac6 100644
+--- a/src/ui/settings/ui_panel_settings.cpp
++++ b/src/ui/settings/ui_panel_settings.cpp
+@@ -6,6 +6,7 @@
+ #include "ui_callback_helpers.h"
+ #include "ui_debug_bundle_modal.h"
+ #include "ui_info_qr_modal.h"
++#include "ui_kiln_bootloader_notice.h"
+ #include "ui_modal.h"
+ #if HELIX_HAS_PLUGINS
+ #include "plugins_overlay.h"
+@@ -279,7 +280,6 @@ void SettingsPanel::refresh_status_lines() {
+     using namespace helix::settings::status;
+ 
+     lv_subject_set_int(&show_ad5x_setup_subject_, helix::ad5x_setup::available() ? 1 : 0);
+-
+     lv_subject_set_int(&show_ad5x_plugins_subject_,
+                        helix::settings::Ad5xPluginsOverlay::available() ? 1 : 0);
+     const bool has_nozzle = helix::ad5x_nozzle::available();
+@@ -299,6 +299,7 @@ void SettingsPanel::refresh_status_lines() {
+     }
+     // Kiln OS: whether the IFS firmware switch is offered, and the firmware now
+     helix::ad5x_ifs_firmware::model().fetch();
++
+     // Formatted here rather than once at init, so it is in the language of the
+     // latest return to the settings root.
+     lv_subject_set_string(&settings_status_display_subject_,
+@@ -522,7 +523,13 @@ void register_settings_panel_callbacks() {
+         // Rows outside the everyday set bind hidden to settings_advanced.
+         {"on_advanced_settings_changed",
+          [](lv_event_t* e) {
+-             SystemSettingsManager::instance().set_advanced_settings(helix::ui::event_checked(e));
++             const bool on = helix::ui::event_checked(e);
++             SystemSettingsManager::instance().set_advanced_settings(on);
++             if (on) {
++                 // Kiln OS: the notices held back while it was off (patch 0109)
++                 helix::kiln_memory::model().advanced_turned_on();
++                 helix::kiln_bl_notice::check_now();
++             }
+          }},
+ #if HELIX_HAS_PLUGINS
+         {"on_plugins_clicked", nav_row<helix::plugin::get_plugins_overlay>()},
+diff --git a/src/ui/tour/tour_steps.cpp b/src/ui/tour/tour_steps.cpp
+index 41ba0dc6..61b4492a 100644
+--- a/src/ui/tour/tour_steps.cpp
++++ b/src/ui/tour/tour_steps.cpp
+@@ -4,6 +4,7 @@
+ #include "tour_steps.h"
+ 
+ #include "ams_state.h"
++#include "system_settings_manager.h"
+ 
+ #include <algorithm>
+ #include <utility>
+@@ -24,7 +25,8 @@ bool hardware_has_ams() {
+ // means renaming it in translations/*.yml too.
+ std::vector<TourStep> build_tour_steps(bool has_ams, int seen_version) {
+ #if defined(HELIX_KILN_AD5X)
+-    return build_kiln_tour_steps(has_ams, seen_version);
++    return build_kiln_tour_steps(has_ams, seen_version,
++                                 SystemSettingsManager::instance().get_advanced_settings());
+ #endif
+     std::vector<TourStep> steps;
+     steps.reserve(11);
+diff --git a/src/ui/tour/tour_steps_kiln.cpp b/src/ui/tour/tour_steps_kiln.cpp
+index cc96631d..484409fd 100644
+--- a/src/ui/tour/tour_steps_kiln.cpp
++++ b/src/ui/tour/tour_steps_kiln.cpp
+@@ -15,7 +15,7 @@
+ 
+ namespace helix::tour {
+ 
+-std::vector<TourStep> build_kiln_tour_steps(bool has_ams, int seen_version) {
++std::vector<TourStep> build_kiln_tour_steps(bool has_ams, int seen_version, bool advanced) {
+     std::vector<TourStep> steps;
+     steps.reserve(12);
+ 
+@@ -67,7 +67,10 @@ std::vector<TourStep> build_kiln_tour_steps(bool has_ams, int seen_version) {
+                        TooltipAnchor::PreferBelow,
+                        {}};
+     customize.fallback_target_name = "print_status";
+-    steps.push_back(std::move(customize));
++    // Its switch is on Touch & Input, hidden while Advanced settings is off
++    if (advanced) {
++        steps.push_back(std::move(customize));
++    }
+ 
+     steps.push_back({"nav_btn_controls",
+                      "Controls",
+diff --git a/src/ui/ui_kiln_bootloader_notice.cpp b/src/ui/ui_kiln_bootloader_notice.cpp
+index cac83629..b975022a 100644
+--- a/src/ui/ui_kiln_bootloader_notice.cpp
++++ b/src/ui/ui_kiln_bootloader_notice.cpp
+@@ -12,6 +12,7 @@
+ #include "lvgl/lvgl.h"
+ #include "lvgl/src/others/translation/lv_translation.h"
+ #include "printer_state.h"
++#include "system_settings_manager.h"
+ 
+ #include <spdlog/spdlog.h>
+ 
+@@ -159,7 +160,8 @@ bool should_show(const Notice& notice, bool shown, const Gates& gates) {
+     if (notice.kind == Kind::None || shown) {
+         return false;
+     }
+-    return !gates.wizard_active && !gates.wizard_pending && !gates.printing && !gates.dialog_up;
++    return !gates.wizard_active && !gates.wizard_pending && !gates.printing && !gates.dialog_up &&
++           !gates.advanced_off;
+ }
+ 
+ std::string title(Kind kind) {
+@@ -200,12 +202,14 @@ void check_now() {
+     gates.wizard_pending = wizard_pending();
+     gates.printing = motion_blocked();
+     gates.dialog_up = Modal::any_visible();
++    gates.advanced_off = !SystemSettingsManager::instance().get_advanced_settings();
+     if (!should_show(notice, shown, gates)) {
+         if (!shown) {
+-            spdlog::debug("[Kiln boot loader notice] {} waits (wizard {}{}, printing {}, dialog {})",
++            spdlog::debug("[Kiln boot loader notice] {} waits (wizard {}{}, printing {}, "
++                          "dialog {}, advanced off {})",
+                           notice.key, gates.wizard_active ? "running" : "-",
+                           gates.wizard_pending ? ", pending" : "", gates.printing,
+-                          gates.dialog_up);
++                          gates.dialog_up, gates.advanced_off);
+         }
+         return;
+     }
+diff --git a/tests/unit/test_kiln_bootloader_notice.cpp b/tests/unit/test_kiln_bootloader_notice.cpp
+index cbcff181..0c0cc148 100644
+--- a/tests/unit/test_kiln_bootloader_notice.cpp
++++ b/tests/unit/test_kiln_bootloader_notice.cpp
+@@ -25,6 +25,8 @@
+ #include "config.h"
+ #include "lvgl/src/others/translation/lv_translation.h"
+ #include "printer_state.h"
++#include "settings_manager.h"
++#include "system_settings_manager.h"
+ #include "translation_loader.h"
+ 
+ #include <cstdint>
+@@ -413,3 +415,31 @@ TEST_CASE("Kiln boot loader notice: Boot into recovery in every language, the no
+         }
+     }
+ }
++
++TEST_CASE("Kiln boot loader notice: waits while Advanced settings is off",
++          "[kiln][kiln_bl_notice][settings_advanced]") {
++    const bln::Notice update{bln::Kind::Update, "update 1"};
++    bln::Gates gates;
++    gates.advanced_off = true;
++    CHECK_FALSE(bln::should_show(update, false, gates));
++    gates.advanced_off = false;
++    CHECK(bln::should_show(update, false, gates));
++}
++
++TEST_CASE_METHOD(NoticeFixture,
++                 "Kiln boot loader notice: not shown or marked while Advanced settings is off",
++                 "[kiln][kiln_bl_notice][settings_advanced]") {
++    SettingsManager::instance().init_subjects();
++    auto& sys = SystemSettingsManager::instance();
++    const bool before = sys.get_advanced_settings();
++    sys.set_advanced_settings(false);
++    write_update();
++    check();
++    CHECK_FALSE(dialog());
++    CHECK_FALSE(fs::exists(seen_dir / "update-seen"));
++
++    sys.set_advanced_settings(true);
++    check();
++    CHECK(dialog());
++    sys.set_advanced_settings(before);
++}
+diff --git a/tests/unit/test_settings_advanced_texts.cpp b/tests/unit/test_settings_advanced_texts.cpp
+new file mode 100644
+index 00000000..2ebae2e1
+--- /dev/null
++++ b/tests/unit/test_settings_advanced_texts.cpp
+@@ -0,0 +1,88 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++/**
++ * @file test_settings_advanced_texts.cpp
++ * @brief Kiln OS: texts that point at rows Settings > Advanced settings hides.
++ *
++ * A tip that only leads to such a row is left out while the setting is off
++ * (here the tour's home-editing step; the Extended memory and boot loader
++ * notices are tested beside their own cases). A problem the user has to fix
++ * is always shown and says to turn the setting on first, in English and in
++ * Russian.
++ */
++
++#include "../lvgl_ui_test_fixture.h"
++#include "lvgl/src/others/translation/lv_translation.h"
++#include "moonraker_event_routing.h"
++#include "storage_report.h"
++#include "tour_steps.h"
++#include "translation_loader.h"
++
++#include <algorithm>
++#include <string>
++#include <vector>
++
++#include "../catch_amalgamated.hpp"
++
++using Catch::Matchers::ContainsSubstring;
++
++namespace {
++
++bool has_step(const std::vector<helix::tour::TourStep>& steps, const char* title) {
++    return std::any_of(steps.begin(), steps.end(),
++                       [&](const helix::tour::TourStep& s) { return s.title_key == title; });
++}
++
++/// The problem texts, as the code hands them to lv_tr
++std::vector<std::string> problem_texts() {
++    return {
++        "An internal error occurred. The app continues running. If it repeats, send a debug "
++        "bundle from Settings > Help & About (turn on Settings > Advanced settings first).",
++        helix::storage::kNoUploadSpaceMessage,
++        helix::login_refused_message(true),
++        helix::login_refused_message(false),
++        "This printer's start macro sets a Z offset for each material, so saving it into the "
++        "probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown "
++        "with Settings > Advanced settings on) to save it for the print's material.",
++    };
++}
++
++struct RestoreLanguage {
++    ~RestoreLanguage() {
++        lv_translation_set_language(helix::ui::kIdentityLocale);
++    }
++};
++
++} // namespace
++
++TEST_CASE("Advanced settings: the tour leaves out the home-editing tip while it is off",
++          "[settings_advanced][tour]") {
++    const auto on = helix::tour::build_kiln_tour_steps(true, 0, true);
++    const auto off = helix::tour::build_kiln_tour_steps(true, 0, false);
++    CHECK(has_step(on, "Customize your home screen"));
++    CHECK_FALSE(has_step(off, "Customize your home screen"));
++    CHECK(off.size() + 1 == on.size());
++    // The default is the full tour
++    CHECK(helix::tour::build_kiln_tour_steps(true, 0).size() == on.size());
++}
++
++TEST_CASE("Advanced settings: problem texts say to turn it on first", "[settings_advanced][i18n]") {
++    for (const auto& text : problem_texts()) {
++        CAPTURE(text);
++        CHECK_THAT(text, ContainsSubstring("Settings > Advanced settings"));
++    }
++}
++
++TEST_CASE_METHOD(LVGLUITestFixture, "Advanced settings: problem texts in Russian, only Russian",
++                 "[settings_advanced][i18n]") {
++    RestoreLanguage restore;
++    helix::ui::ensure_translation_loaded("ru");
++    lv_translation_set_language("ru");
++    for (const auto& text : problem_texts()) {
++        CAPTURE(text);
++        const std::string ru = lv_tr(text.c_str());
++        CHECK(ru != text);
++        CHECK_THAT(ru, ContainsSubstring("Расширенные настройки"));
++        CHECK_THAT(ru, !ContainsSubstring("Advanced"));
++    }
++}

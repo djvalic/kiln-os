@@ -14,7 +14,7 @@
 #   -V VERSION  version string (default: UTC date + rootfs sha256 prefix)
 #   -o OUT      output file (default ./ad5x-main-VERSION.swu)
 #   --zip       write a .zip instead (rootfs.squashfs, kernel.uimage, SHA256SUMS,
-#               version.txt); the recovery OS installs it like a .swu
+#               version.txt, device.txt); the recovery OS installs it like a .swu
 #   --both      write both, side by side
 #   -s, --sign  sign it (.swu only) (only for a recovery built with signing, see below)
 #   --genkey    create the signing key pair at $AD5X_SWU_KEY (see below)
@@ -35,6 +35,14 @@
 # PKCS#1.5/SHA-256 signature sw-description.sig, the script ad5x-slot-b.sh
 # (buildroot/package/ad5x-recovery/swupdate), kernel.uimage, rootfs.squashfs.
 # Every artifact has its sha256 in the signed sw-description.
+#
+# The package names the device its root is for (docs/devices.md, "Updates
+# go only to the right printer"): the root's /etc/kiln/device.json (made
+# from board/<device>/device.toml), else its os-release codename (roots
+# before device.json: the AD5X's). The .swu's sw-description puts
+# everything under a section named for the board and says kiln_device;
+# the .zip carries device.txt. Only AD5X roots are made into updates so
+# far: another printer's image is experimental (no updates).
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 IMG=$REPO/buildroot/output/images
@@ -86,13 +94,34 @@ RSHA=$(sha256sum "$ROOTFS" | cut -d' ' -f1)
 US=$REPO/buildroot/output/host/bin/unsquashfs
 command -v unsquashfs >/dev/null && US=unsquashfs
 if [ -x "$US" ] || command -v "$US" >/dev/null; then
-	LIST=$("$US" -l "$ROOTFS" 2>/dev/null)
+	LIST=$("$US" -l "$ROOTFS" 2>/dev/null) || die "$ROOTFS can't be listed ($US -l): damaged image?"
 	grep -qx 'squashfs-root/etc/ad5x-release' <<<"$LIST" ||
 		die "$ROOTFS has no /etc/ad5x-release (not a Kiln OS root)"
 	grep -qx 'squashfs-root/linuxrc' <<<"$LIST" || die "$ROOTFS has no /linuxrc"
 	! grep -qx 'squashfs-root/etc/ad5x-recovery' <<<"$LIST" ||
 		die "$ROOTFS is the recovery OS, not the main OS"
+	# The printer it was built for (board/common/post-build.sh:
+	# /etc/kiln/device.json from BR2_KILN_PRINTER's device.toml). The
+	# recovery OS is the AD5X's: another printer's root (creator5_defconfig,
+	# work in progress) must never become an update an AD5X takes. A root
+	# without device.json (older builds) is told by its codename; without
+	# that too it is an AD5X's.
+	DEVICE=$("$US" -cat "$ROOTFS" etc/kiln/device.json 2>/dev/null |
+		sed -n 's/^  "id": "\([a-z0-9]*\)",\{0,1\}$/\1/p' | head -1 || :)
+	HWREV=$("$US" -cat "$ROOTFS" etc/kiln/device.json 2>/dev/null |
+		sed -n 's/^    "hw_revision": "\([0-9.]*\)",\{0,1\}$/\1/p' | head -1 || :)
+	CODENAME=$("$US" -cat "$ROOTFS" usr/lib/os-release 2>/dev/null |
+		sed -n 's/^VERSION_CODENAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' | tail -1 || :)
+	if [ -z "$DEVICE" ]; then
+		case $CODENAME in
+		'' | AD5X) DEVICE=ad5x ;;
+		*) DEVICE=$CODENAME ;;
+		esac
+	fi
+	[ "$DEVICE" = ad5x ] ||
+		die "$ROOTFS is a $DEVICE root (${CODENAME:-no codename}), not an AD5X's: no update is made for it"
 fi
+DEVICE=${DEVICE:-ad5x} HWREV=${HWREV:-1.0}
 if [ -z "$NOKERNEL" ]; then
 	[ -f "$KERNEL" ] || die "no $KERNEL"
 	[ "$(od -An -t x1 -N 4 "$KERNEL" | tr -d ' \n')" = 27051956 ] || die "$KERNEL is not a uImage"
@@ -114,9 +143,11 @@ FILES="sw-description ad5x-slot-b.sh"
 if [ -z "$NOKERNEL" ]; then
 	ln -s "$(realpath "$KERNEL")" "$W/kernel.uimage"
 	FILES="$FILES kernel.uimage"
-	sh "$GEN" "$VERSION" "$W/rootfs.squashfs" "$W/ad5x-slot-b.sh" "$W/kernel.uimage" > "$W/sw-description"
+	KILN_DEVICE=$DEVICE KILN_HW_REVISION=$HWREV \
+		sh "$GEN" "$VERSION" "$W/rootfs.squashfs" "$W/ad5x-slot-b.sh" "$W/kernel.uimage" > "$W/sw-description"
 else
-	sh "$GEN" "$VERSION" "$W/rootfs.squashfs" "$W/ad5x-slot-b.sh" > "$W/sw-description"
+	KILN_DEVICE=$DEVICE KILN_HW_REVISION=$HWREV \
+		sh "$GEN" "$VERSION" "$W/rootfs.squashfs" "$W/ad5x-slot-b.sh" > "$W/sw-description"
 fi
 FILES="$FILES rootfs.squashfs"
 if [ -n "$SIGN" ]; then
@@ -126,17 +157,21 @@ if [ -n "$SIGN" ]; then
 		"$W/sw-description" >/dev/null || die "signature check failed"
 fi
 if [ "$FORMAT" != zip ]; then
-	(cd "$W" && printf '%s\n' $FILES | cpio -o -L -H crc --quiet) > "$OUT"
+	(cd "$W" && printf '%s\n' $FILES | cpio -o -L -H crc --quiet) > "$OUT" ||
+		{ rm -f "$OUT"; die "cpio: writing $OUT failed"; }
 	echo "make_swu: $OUT ($(stat -c %s "$OUT") bytes), version $VERSION"
 fi
 if [ "$FORMAT" != swu ]; then
 	command -v zip >/dev/null || die "zip not installed"
 	echo "Kiln OS main system, version $VERSION" > "$W/version.txt"
+	echo "$DEVICE" > "$W/device.txt"
 	ZF="rootfs.squashfs"; [ -z "$NOKERNEL" ] && ZF="kernel.uimage $ZF"
-	(cd "$W" && sha256sum $ZF > SHA256SUMS && rm -f "$ZOUT" && \
-		zip -q -0 "$ZOUT" version.txt SHA256SUMS $ZF)
+	(cd "$W" && sha256sum device.txt $ZF > SHA256SUMS && rm -f "$ZOUT" && \
+		zip -q -0 "$ZOUT" version.txt device.txt SHA256SUMS $ZF) ||
+		{ rm -f "$ZOUT"; die "zip: writing $ZOUT failed"; }
 	echo "make_swu: $ZOUT ($(stat -c %s "$ZOUT") bytes, zip), version $VERSION"
 fi
+echo "  device  $DEVICE (hardware $HWREV)"
 echo "  rootfs  $RSIZE bytes  sha256 $RSHA"
 if [ -n "$NOKERNEL" ]; then
 	echo "  no kernel: slot B keeps the printer's own"

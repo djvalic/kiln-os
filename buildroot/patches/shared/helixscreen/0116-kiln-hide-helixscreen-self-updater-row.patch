@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 4 Dec 2026 12:00:00 -0500
+Subject: [PATCH] settings: no Updates row where the firmware updates the
+ screen
+
+Settings > Updates is HelixScreen's own updater: it checks HelixScreen's
+GitHub releases and replaces the screen's install folder. On Kiln OS the
+screen is part of the OS image (read-only /usr/lib/helixscreen, Kiln's
+patches built in) and S70helixscreen starts it with
+HELIX_DISABLE_AUTO_UPDATES=1, so the row only opened a page saying
+"Managed by your firmware". Hide the row when updates are
+firmware-managed (updates_firmware_managed). Kiln OS updates stay in
+Fluidd and Mainsail (Settings > Software Updates > Kiln OS).
+
+---
+
+diff --git a/tests/unit/test_settings_root.cpp b/tests/unit/test_settings_root.cpp
+index a9e068ad..f3b039f3 100644
+--- a/tests/unit/test_settings_root.cpp
++++ b/tests/unit/test_settings_root.cpp
+@@ -139,14 +139,15 @@ TEST_CASE_METHOD(RootFixture, "settings root: Sound hides without a speaker",
+     CHECK_FALSE(lv_obj_is_hidden(find("row_sound")));
+ }
+ 
+-TEST_CASE_METHOD(RootFixture, "settings root: Updates hides only when no update row would show",
++TEST_CASE_METHOD(RootFixture, "settings root: Updates hides when firmware-managed or when no update row would show",
+                  "[settings][settings_root]") {
+     struct Row {
+         int show_update_settings, firmware_managed, unavailable;
+         bool hidden;
+     };
+-    for (const Row& r :
+-         {Row{0, 0, 0, true}, Row{0, 1, 0, false}, Row{1, 0, 0, false}, Row{0, 0, 1, false}}) {
++    // Kiln OS: firmware-managed (the OS updates the screen) hides the row too
++    for (const Row& r : {Row{0, 0, 0, true}, Row{0, 1, 0, true}, Row{1, 1, 0, true},
++                         Row{1, 0, 0, false}, Row{0, 0, 1, false}}) {
+         CAPTURE(r.show_update_settings, r.firmware_managed, r.unavailable);
+         set_int("show_update_settings", r.show_update_settings);
+         set_int("updates_firmware_managed", r.firmware_managed);
+diff --git a/ui_xml/settings_panel.xml b/ui_xml/settings_panel.xml
+index 705c6e5c..a4891f71 100644
+--- a/ui_xml/settings_panel.xml
++++ b/ui_xml/settings_panel.xml
+@@ -65,6 +65,9 @@
+                           label="Updates" icon="download" callback="on_updates_clicked"
+                           bind_description="settings_status_updates" description_min_bp="0">
+         <bind_flag_if_eq subject="settings_advanced" flag="hidden" ref_value="0"/>
++        <!-- Kiln OS: the screen is updated with the OS (HELIX_DISABLE_AUTO_UPDATES), so a
++             firmware-managed install has nothing for this page to do -->
++        <bind_flag_if_eq subject="updates_firmware_managed" flag="hidden" ref_value="1"/>
+         <bind_flag_if cond="show_update_settings eq 0 and updates_firmware_managed eq 0 and updates_unavailable eq 0"
+                       flag="hidden"/>
+       </setting_action_row>

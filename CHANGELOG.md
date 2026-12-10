@@ -11,6 +11,43 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- **Patches by printer** (for people building Kiln OS): every patch series is now split into `shared/` (every printer), `ad5x/` and `creator5/` folders (`buildroot/patches/README.md`); U-Boot's patches stay as they were for now. The AD5X docs moved to `docs/ad5x/`, with a short page at each old path that links to the new one. The AD5X build is unchanged.
+- **One tree, more than one printer** (`docs/devices.md`): each printer's `buildroot/board/<device>/device.toml` now says what it is (name, status, maintainers, and features with dotted names such as `filament.ifs`, `probe.load_cell` or `tool.multi`); the build turns it into `/etc/kiln/device.json` and os-release's codename, and Moonraker's `/machine/kiln_os/info` reports the printer and its features in a new `device` field. Build parts every printer uses moved to `buildroot/board/common/`. The AD5X's answers are unchanged.
+- **Updates only install on the printer they are for**: update packages now name their printer (`sw-description`'s `ad5x` section and `kiln_device`, `device.txt` in the zip), and Kiln OS and the recovery OS refuse another printer's package before anything is written ("this update is for creator5, this printer is ad5x"; Moonraker's reason `wrong_device`). Packages from before still install on the AD5X, and older recovery OSes install the new ones.
+- For plugin and app authors: plugin and Kiln API 1.20 (`docs/plugin-api.md`): the `device` object in `/machine/kiln_os/info`, the update refusal reason `wrong_device`, and `printer.kiln_setup`, `printer.kiln_resume`, `printer.kiln_plugins` and `printer.kiln_sound`, Kiln's names for the `ad5x_*` objects of the same meaning (the AD5X keeps both names; `docs/devices.md`).
+
+## v1.2.2 (2026-12-10)
+
+The v1.2.2 fixes, tested as v1.2.2-rc1 to rc4. Coming from v1.2.1, the main
+changes:
+
+- **Auto-refill works like zMod** (issue #117): the backup spool takes over
+  when the end of the old filament reaches the toolhead, and a colour change
+  right after a spool runs out pushes the old filament out at the purge box
+  instead of stopping the print.
+- **No more layer shifts after a colour change or an auto-refill:** the moves
+  at the purge box accelerate more gently.
+- **A paused print parks over the purge box** instead of oozing onto the part,
+  and resume primes and brushes the nozzle before going back to the print.
+- **Jogs and console moves stay in a safe area**, so a jog can't drive the
+  head into the frame or the bed into the nozzle.
+- **Print start:** the prime line keeps clear of the objects and the brim
+  (`BRIM=`), a fourth Z mode `none`, and the bed-edge scrub as its own steps
+  for your own print starts.
+- **Nozzle brush and wipes:** the brush no longer slows down, more brushing
+  and wiping per filament, and a cancel no longer hits the waste chute lever.
+- **Nozzle-hit guard 1.1.0:** a limit for one print, and it is armed again
+  after a resume or a power-loss resume.
+- **`KILN_POWER_OFF_WHEN_COOL`:** switches the printer off after a print once
+  the nozzle has cooled.
+- **USB memory fix** in both kernels (PR #119, thanks Jolting).
+- **Smaller fixes:** the bed lowers slowly at the end of a print,
+  `UNLOAD_FILAMENT` finds an unknown slot, `CLEAR_NOZZLE` never raises the
+  bed, and plugin updates show an Update button in Fluidd.
+- **For plugin authors:** plugin API 1.19, see `docs/plugin-api.md`.
+
+The test builds' own sections below have every change in detail.
+
 ## v1.2.2-rc4 (2026-12-09)
 
 - **Z before print: none** (`KILN_Z_MODE MODE=none`, asked on Discord).

@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Fri, 23 Oct 2026 19:53:35 -0400
+Subject: [PATCH] ad5x: sensors that are not temperatures start hidden
+
+The AD5X's toolhead filament and cutter readings (filamentValue,
+cutValue) are raw ADC values, as are the IFS slot sensors with the IFS on
+Klipper firmware (ifs_spool1_inlet ... ifs_spool4_stall). Klipper lists
+them as temperature sensors, so they showed in the temperature widgets.
+New entries with those names now start disabled; a saved choice still
+wins.
+
+Moved from shared/ to ad5x/ on 2026-12-09: the names are the AD5X's.
+
+---
+ src/sensors/temperature_sensor_manager.cpp | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/src/sensors/temperature_sensor_manager.cpp b/src/sensors/temperature_sensor_manager.cpp
+index 48b6194dd0..45c443c0ab 100644
+--- a/src/sensors/temperature_sensor_manager.cpp
++++ b/src/sensors/temperature_sensor_manager.cpp
+@@ -203,6 +203,15 @@ void TemperatureSensorManager::on_discovered(const PrinterDiscovery& hw) {
+     for (auto& e : entries_locked()) {
+         if (e.role == 0) {
+             e.role = role_for_name(e.display_name, e.klipper_name);
++            // AD5X toolhead filament and cutter readings are raw ADC values, not
++            // temperatures, as are the IFS slot sensors with the IFS on Klipper
++            // firmware (ifs_spool1_inlet ... ifs_spool4_stall). Keep them out of
++            // the temperature widgets by default.
++            // Only new entries reach here (role 0), so a saved choice still wins.
++            if (e.display_name == "filamentValue" || e.display_name == "cutValue" ||
++                e.display_name.rfind("ifs_spool", 0) == 0) {
++                e.enabled = false;
++            }
+         }
+         // A sensor_type outranks the name, but only over the AUXILIARY fallback:
+         // CHAMBER may have been moved here by apply_chamber_sensor_override().

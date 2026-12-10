@@ -1,6 +1,6 @@
 #!/bin/bash
 # The rescue kit: what a PC needs to check, back up and repair a printer's
-# eMMC when nothing on it starts (docs/emmc-repair.md), as one zip for a
+# eMMC when nothing on it starts (docs/ad5x/emmc-repair.md), as one zip for a
 # release.
 #
 # usage: tools/make_rescue_kit.sh -b BOOTDIR -V VERSION -o OUT.zip
@@ -21,7 +21,7 @@
 #   tools/ad5x_netconsole.py               U-Boot's console over UDP
 #   u-boot/tools/ad5x_usbboot.py           the boot ROM's USB mode
 #   u-boot/tools/ad5x_spl_image.py         (used by the two above)
-#   docs/emmc-repair.md, docs/USB-BOOT.md  the steps
+#   docs/ad5x/emmc-repair.md, docs/USB-BOOT.md  the steps
 # The system itself isn't in it: --from-update takes it from the release's
 # kiln-os-VERSION-update.zip.
 set -euo pipefail
@@ -57,7 +57,7 @@ for f in ad5x_emmc_repair.py ad5x_emmc_image.py ad5x_usershare.py ad5x_netconsol
 	cp "$REPO/tools/$f" "$K/tools/"
 done
 cp "$REPO/u-boot/tools/ad5x_usbboot.py" "$REPO/u-boot/tools/ad5x_spl_image.py" "$K/u-boot/tools/"
-cp "$REPO/docs/emmc-repair.md" "$K/docs/"
+cp "$REPO/docs/ad5x/emmc-repair.md" "$K/docs/"
 cp "$REPO/u-boot/USB-BOOT.md" "$K/docs/"
 chmod 755 "$K"/tools/*.py "$K"/u-boot/tools/*.py
 
@@ -66,7 +66,7 @@ Kiln OS $VERSION rescue kit
 ===========================
 
 For a printer whose eMMC is damaged: check it, back it up, and write it
-back, from a PC. The full steps are in docs/emmc-repair.md. This is bench
+back, from a PC. The full steps are in docs/ad5x/emmc-repair.md. This is bench
 work on the mainboard; it is provided as is and you do it at your own risk.
 
 You also need this release's kiln-os-$VERSION-update.zip (the system), a
@@ -89,7 +89,7 @@ Route 1, a Linux PC: the eMMC as a USB disk
      this printer's own boot.img (found on the eMMC, or --stock-mib). On a
      printer still on Flashforge's boot loader this installs Kiln's own
      and needs --install-boot-loader; --parts p2,p4,p5 writes only the
-     system instead (docs/emmc-repair.md, "The boot loader").
+     system instead (docs/ad5x/emmc-repair.md, "The boot loader").
 
 Route 2, USBCloner: the first MiB, then the rest over Ethernet
 (installs Kiln's own boot loader)

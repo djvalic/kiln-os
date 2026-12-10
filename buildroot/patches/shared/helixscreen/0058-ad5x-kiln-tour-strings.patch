@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Wed, 11 Nov 2026 19:30:00 -0500
+Subject: [PATCH] tour: Kiln OS's own tour of the AD5X screens
+
+Upstream's first-run and "New in 1.1" tour points at tiles the AD5X
+home doesn't have (nozzle_temps, printer_image), calls the IFS an AMS,
+shows a Print Status sample with a quad gantry level step, and names an
+"Advanced" panel with firmware updates. Printers that came from a Kiln
+beta.18 image saw only its upgrade part ("New in 1.1", 1 / 5).
+
+On HELIX_KILN_AD5X builds build_tour_steps() returns
+build_kiln_tour_steps() (tour_steps_kiln.cpp): welcome to Kiln OS, the
+top strip, the Print status tile, the IFS slots tile, customizing the
+home screen, Controls, Load and unload, the IFS screen and its tools
+(Auto-Refill, Tune IFS, Pre-feed), More (the dots button) and Settings
+with Kiln's rows. The IFS steps only with a filament system. No Print
+Status sample. Upstream's list stays as it is for other builds.
+
+kTourVersion is 3 (kKilnTourVersion) on the AD5X build, so someone who
+finished or skipped upstream's tour (1 or 2) sees Kiln's once, starting
+with a "A tour of Kiln's screens" card instead of the welcome. Replay
+Welcome Tour in Help & About shows the full Kiln tour. Strings in en
+and ru.
+
+Kiln per-printer split: 0058-ad5x-kiln-tour.patch's strings, in the shared string catalog (the code is in ad5x/0058-ad5x-kiln-tour.patch).
+
+---
+
+diff --git a/translations/en.yml b/translations/en.yml
+index 86ff310c..f5d0256a 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -6807,6 +6807,22 @@ translations:
+   NOT AVAILABLE HERE: "NOT AVAILABLE HERE"
+   The plugin didn't say why.: "The plugin didn't say why."
+   # Kiln OS (AD5X) strings from the Kiln HelixScreen patches
++  # Kiln's tour (patch 0058, tour_steps_kiln.cpp)
++  'Welcome to Kiln OS': 'Welcome to Kiln OS'
++  'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
++  'A tour of Kiln''s screens': 'A tour of Kiln''s screens'
++  'The tour now shows the screens Kiln OS sets up. Skip it anytime.': 'The tour now shows the screens Kiln OS sets up. Skip it anytime.'
++  'Nozzle and bed temperatures, fans and notifications are along the top. Tap any tile to open its controls.': 'Nozzle and bed temperatures, fans and notifications are along the top. Tap any tile to open its controls.'
++  'The print in progress, or your last print with Reprint Last. During a print, tap it for temperatures, IFS slots, and Pause, Tune and Cancel.': 'The print in progress, or your last print with Reprint Last. During a print, tap it for temperatures, IFS slots, and Pause, Tune and Cancel.'
++  'IFS slots': 'IFS slots'
++  'The material and colour in each of the four slots. Tap here to open the IFS screen.': 'The material and colour in each of the four slots. Tap here to open the IFS screen.'
++  'Long-press any tile to move, resize, remove or add tiles.': 'Long-press any tile to move, resize, remove or add tiles.'
++  'The IFS screen': 'The IFS screen'
++  'Tap a slot to load it or to set its material and colour. With Spoolman, you can link a spool to it.': 'Tap a slot to load it or to set its material and colour. With Spoolman, you can link a spool to it.'
++  'Auto-Refill and IFS tools': 'Auto-Refill and IFS tools'
++  'Load and Unload are here. Settings has Auto-Refill, Tune IFS and Pre-feed.': 'Load and Unload are here. Settings has Auto-Refill, Tune IFS and Pre-feed.'
++  'Macros, G-code console, print history, Spoolman, calibration, and Shutdown or Reboot.': 'Macros, G-code console, print history, Spoolman, calibration, and Shutdown or Reboot.'
++  'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.'
+   ', corners {:+.3f} to {:+.3f}': ', corners {:+.3f} to {:+.3f}'
+   ', not fully settled': ', not fully settled'
+   'Ad5xFinish': 'Ad5xFinish'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index adc86c52..4afb9e90 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -7145,6 +7145,22 @@ translations:
+   Add to Spoolman: 'Добавить в Spoolman'
+   Add to Spoolman & Assign: Добавить в Spoolman и назначить
+   'Add to Spoolman + label': 'Добавить в Spoolman + этикетка'
++  # Kiln's tour (patch 0058, tour_steps_kiln.cpp)
++  'Welcome to Kiln OS': 'Добро пожаловать в Kiln OS'
++  'Here''s a quick tour of the screen, so you can find things fast.': 'Краткий тур по экрану, чтобы вы быстро находили нужное.'
++  'A tour of Kiln''s screens': 'Тур по экранам Kiln'
++  'The tour now shows the screens Kiln OS sets up. Skip it anytime.': 'Тур показывает экраны, настроенные Kiln OS. Пропустить его можно в любой момент.'
++  'Nozzle and bed temperatures, fans and notifications are along the top. Tap any tile to open its controls.': 'Вверху — температуры сопла и стола, вентиляторы и уведомления. Нажмите на любую плитку, чтобы открыть её элементы управления.'
++  'The print in progress, or your last print with Reprint Last. During a print, tap it for temperatures, IFS slots, and Pause, Tune and Cancel.': 'Текущая печать или последняя с кнопкой «Перепечатать последнюю». Во время печати нажмите сюда: температуры, слоты IFS, «Пауза», «Настройка» и «Отмена».'
++  'IFS slots': 'Слоты IFS'
++  'The material and colour in each of the four slots. Tap here to open the IFS screen.': 'Материал и цвет в каждом из четырёх слотов. Нажмите сюда, чтобы открыть экран IFS.'
++  'Long-press any tile to move, resize, remove or add tiles.': 'Удерживайте плитку, чтобы перемещать, менять размер, удалять или добавлять плитки.'
++  'The IFS screen': 'Экран IFS'
++  'Tap a slot to load it or to set its material and colour. With Spoolman, you can link a spool to it.': 'Нажмите на слот, чтобы загрузить его или указать материал и цвет. Если подключён Spoolman, к слоту можно привязать катушку.'
++  'Auto-Refill and IFS tools': 'Автозамена и функции IFS'
++  'Load and Unload are here. Settings has Auto-Refill, Tune IFS and Pre-feed.': 'Здесь «Загрузить» и «Выгрузить». В разделе «Настройки» — «Автозамена», «Настроить IFS» и «Предзагрузка».'
++  'Macros, G-code console, print history, Spoolman, calibration, and Shutdown or Reboot.': 'Макросы, консоль G-code, история печати, Spoolman, калибровка, выключение и перезагрузка.'
++  'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Экран, звук, соединение и настройки принтера: «Запустить мастер настройки», «Размер сопла», «Автозамена филамента», «Плагины». Повторить тур: «Помощь и о программе».'
+   'More': 'Ещё'
+   Price per kWh: "Цена за кВт·ч"
+   'Price, location, lot, notes': 'Цена, место, партия, заметки'

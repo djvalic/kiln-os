@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 9 Nov 2026 13:00:00 -0500
+Subject: [PATCH] i18n: wizard texts, Back/Cancel and refill dropdowns
+ translated; Russian fixes (issue #23)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- The AD5X wizard's step descriptions, summary labels and restart
+  messages (20 strings in tables, so the extractor never found them)
+  are in en.yml and ru.yml.
+- The wizard's Back/Cancel label goes through lv_tr() (upstream set it
+  untranslated in every language).
+- The auto-refill dropdowns carry options_tag, so their Russian shows.
+- Russian: two titles/buttons shortened to fit ("Настройка принтера:
+  лоток", "Сохранить"); no → or № (the screen font has neither); one
+  Pressure Advance capitalised. Kiln's own "Slot {} · {} → {}" uses an
+  em dash, so English no longer shows a box either.
+
+---
+
+diff --git a/src/ui/ui_settings_ad5x_refill.cpp b/src/ui/ui_settings_ad5x_refill.cpp
+index 7b267506..7d0f145d 100644
+--- a/src/ui/ui_settings_ad5x_refill.cpp
++++ b/src/ui/ui_settings_ad5x_refill.cpp
+@@ -211,7 +211,7 @@ std::string backup_line(const SlotBackup& slot) {
+         }
+         target = fmt::format(fmt::runtime(lv_tr("Slots {}")), list);
+     }
+-    return fmt::format(fmt::runtime(lv_tr("Slot {} · {} → {}")), slot.slot, what, target);
++    return fmt::format(fmt::runtime(lv_tr("Slot {} · {} — {}")), slot.slot, what, target);
+ }
+ 
+ bool any_backup(const std::vector<SlotBackup>& slots) {
+diff --git a/tests/unit/test_settings_ad5x_refill.cpp b/tests/unit/test_settings_ad5x_refill.cpp
+index 6d65baa4..d1c29f6f 100644
+--- a/tests/unit/test_settings_ad5x_refill.cpp
++++ b/tests/unit/test_settings_ad5x_refill.cpp
+@@ -61,16 +61,16 @@ TEST_CASE("backups are listed for the slots with filament", "[ad5x_refill]") {
+     CHECK(slots[2].backups == std::vector<int>{1});
+     CHECK(any_backup(slots));
+ 
+-    CHECK(backup_line(slots[1]) == "Slot 2 · PLA → no backup");
++    CHECK(backup_line(slots[1]) == "Slot 2 · PLA — no backup");
+     const std::string first = backup_line(slots[0]);
+     CHECK(first.rfind("Slot 1 · PLA ", 0) == 0);
+     CHECK(first.find("black") != std::string::npos);
+-    CHECK(first.find("→ Slot 3") != std::string::npos);
++    CHECK(first.find("— Slot 3") != std::string::npos);
+ 
+     SlotBackup several;
+     several.slot = 4;
+     several.backups = {2, 1};
+-    CHECK(backup_line(several) == "Slot 4 · material not set → Slots 2, 1");
++    CHECK(backup_line(several) == "Slot 4 · material not set — Slots 2, 1");
+ }
+ 
+ TEST_CASE("without loaded_channels the slots with a backup are listed", "[ad5x_refill]") {
+diff --git a/ui_xml/settings_ad5x_refill_overlay.xml b/ui_xml/settings_ad5x_refill_overlay.xml
+index 613978b6..7797e4ca 100644
+--- a/ui_xml/settings_ad5x_refill_overlay.xml
++++ b/ui_xml/settings_ad5x_refill_overlay.xml
+@@ -29,11 +29,13 @@
+         </lv_obj>
+         <setting_dropdown_row name="row_ad5x_refill_match"
+                               label="Colour match" icon="palette" options="Exact&#10;Similar&#10;Any colour"
++                              options_tag="Exact&#10;Similar&#10;Any colour"
+                               description="Exact: the same colour code. Similar: close shades. Any colour: the same material is enough."
+                               bind_selected="ad5x_refill_match" callback="on_ad5x_refill_match_changed"
+                               disabled="ad5x_refill_busy" dropdown_width="40%"/>
+         <setting_dropdown_row name="row_ad5x_map_mode"
+                               label="Tool to slot" icon="filament" options="Slot per file&#10;Auto colour"
++                              options_tag="Slot per file&#10;Auto colour"
+                               description="Slot per file: the file's own slot for each tool. Auto colour: each tool uses the loaded slot with the same material and the nearest colour, so a file made before can still print."
+                               bind_selected="ad5x_map_mode" callback="on_ad5x_map_mode_changed"
+                               disabled="ad5x_refill_busy" dropdown_width="40%"/>
