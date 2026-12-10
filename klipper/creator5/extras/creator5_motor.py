@@ -18,7 +18,8 @@
 #   run_current: 1.8          # amp
 #   hold_current: 1.5         # amp (default: run current)
 #   #hold_delay: 0.5          # s without a step before hold current
-#   #mode: open_loop          # off: configured, never energized
+#   #mode: open_loop          # off: configured, never energized;
+#                             # hybrid: stage C (below)
 #   phase_resistance: 1.7     # ohm
 #   phase_inductance: 0.0026  # henry
 #   torque_constant: 0.1729   # V s/rad (= N m/A, the back-EMF constant)
@@ -61,7 +62,26 @@
 # winding's resistance, both sense readings back. It works in mode off
 # too, where nothing else can energize the motor.
 #
-# Untested on a printer: the firmware side has not run on the hardware.
+# Mode hybrid (stage C, docs/creator5/stagec.md; firmware built with
+# STEPGLUE_STAGEC): open loop at low speed, the back-EMF observer's closed
+# loop above a crossover, and stall detection from the load angle. Options,
+# hybrid only:
+#
+#   #crossover_speed: 2.5     # motor rev/s up to closed loop
+#   #crossover_down: 1.5      # motor rev/s back to open loop
+#   #stall_angle: 75          # electrical degrees of load angle ...
+#   #stall_time: 0.0005       # ... for this long (s) is a stall
+#   #stall_min_speed: 1.0     # motor rev/s: no stall detection below
+#   #stall_shutdown: True     # a stall shuts Klipper down ("Motor stall")
+#
+# Below about 1 rev/s there is no back-EMF to see, so no stall detection
+# (Z at its usual speeds: 1 mm/s is 0.3 rev/s). The speed cap rises to
+# HYBRID_SHARE of the bus over the back-EMF constant. MOTOR_IDENTIFY
+# measures R, L and the driver's dead-time loss on an energized motor at
+# rest; MOTOR_STATUS reports stage C's state, estimates and counts.
+#
+# Untested on a printer: stage B has moved X and Y; stage C has not run on
+# the hardware.
 #
 # Copyright (C) 2026  Kiln OS contributors
 #
@@ -97,9 +117,12 @@ PROBE_STATUS = {0: 'ok', 1: 'not ready (no zero measured: is the sense'
                 3: 'refused (arguments)', 4: 'stopped: a sense reading at a'
                 ' rail'}
 
-# Modes (motor_set_mode): the angle loop (2) needs a rotor angle, which
-# the firmware has only with stage C's observer
-MODES = {'off': 0, 'open_loop': 1}
+# Modes (motor_set_mode): the angle loop (2) needs a rotor angle sensor
+# (simulation only); hybrid (3) is stage C
+MODES = {'off': 0, 'open_loop': 1, 'hybrid': 3}
+# Stage C's speed cap: motor speed up to this share of the bus voltage over
+# the back-EMF constant (docs/creator5/stagec.md, section 5)
+HYBRID_SHARE = 0.85
 # Open loop aims 75 us ahead: the duty computed now is applied during the
 # next period (stepglue.md, section 3)
 DEFAULT_LEAD = 0.000075
@@ -115,6 +138,17 @@ CMD_PROBE = ("motor_probe channel=%c input=%c window=%hu settle=%hu"
              " periods=%hu")
 RESP_PROBE = ("motor_probe_result channel=%c input=%c status=%c used=%hu"
               " sum_a=%i sum_b=%i zero_a=%hu zero_b=%hu")
+CMD_STAGEC_CONFIG = ("motor_stagec_config oid=%c up_crps=%hu down_crps=%hu"
+                     " stall_deg=%hu stall_dms=%hu stall_min_crps=%hu"
+                     " stall_fault=%c")
+CMD_STAGEC_IDENTIFY = "motor_stagec_identify oid=%c"
+RESP_STAGEC_IDENTIFY = "motor_stagec_identify_result oid=%c ok=%c"
+CMD_STAGEC_QUERY = "motor_stagec_query oid=%c"
+RESP_STAGEC_STATUS = (
+    "motor_stagec_status oid=%c state=%c flags=%c load_mdeg=%i"
+    " max_load_mdeg=%i alpha=%hu r_uohm=%u l_nh=%u ke_uvs=%u vdt_mv=%u"
+    " ident_r_uohm=%u ident_l_nh=%u ident_vdt_mv=%u"
+    " handovers=%hu fallbacks=%hu stalls=%hu vel_mrad=%i")
 RESP_STATUS = ("motor_status oid=%c flags=%c fault=%c position=%i"
                " peak_ma=%hu loop_ticks=%u extrapolated=%hu saturated=%hu")
 # Stock firmware's motor setup (creator5_mclib)
@@ -124,7 +158,11 @@ FLAGS = [(0x01, 'configured'), (0x02, 'ready'), (0x04, 'energized'),
          (0x08, 'hold'), (0x80, 'fault')]
 FAULTS = {0: '', 1: 'overcurrent', 2: 'current sense', 3: 'control overrun',
           4: 'step queue overflow', 5: 'steps too close',
-          6: 'motor control start-up'}
+          6: 'motor control start-up', 7: 'stall'}
+STAGEC_STATES = {0: 'open loop', 1: 'to closed loop', 2: 'closed loop',
+                 3: 'to open loop', 4: 'identifying'}
+STAGEC_FLAGS = [(0x04, 'observer confident'), (0x08, 'stalled'),
+                (0x20, 'identified'), (0x40, 'identification failed')]
 QUERY_INTERVAL = 1.
 
 
@@ -234,6 +272,27 @@ def probe_findings(results, voltage, resistance):
     return lines, as_assumed
 
 
+def decode_stagec_status(params):
+    """motor_stagec_status -> SI units (angles in electrical degrees)"""
+    flags = params['flags']
+    return {
+        'state': STAGEC_STATES.get(params['state'],
+                                   'state %d' % params['state']),
+        'flags': [name for bit, name in STAGEC_FLAGS if flags & bit],
+        'load_angle': params['load_mdeg'] / 1000.,
+        'max_load_angle': params['max_load_mdeg'] / 1000.,
+        'alpha': params['alpha'] / 1000.,
+        'r': params['r_uohm'] / 1e6, 'l': params['l_nh'] / 1e9,
+        'ke': params['ke_uvs'] / 1e6, 'vdt': params['vdt_mv'] / 1000.,
+        'ident_r': params['ident_r_uohm'] / 1e6,
+        'ident_l': params['ident_l_nh'] / 1e9,
+        'ident_vdt': params['ident_vdt_mv'] / 1000.,
+        'handovers': params['handovers'], 'fallbacks': params['fallbacks'],
+        'stalls': params['stalls'],
+        'velocity': params['vel_mrad'] / 1000.,
+    }
+
+
 def decode_status(params, clock_freq):
     """motor_status -> the status dict's motor part"""
     flags = params['flags']
@@ -280,6 +339,22 @@ class Creator5Motor:
         self.bus_voltage = config.getfloat('bus_voltage', 24., minval=20.,
                                            maxval=28.)
         self.mode = config.getchoice('mode', list(MODES), 'open_loop')
+        self.stagec = None
+        if self.mode == 'hybrid':
+            up = config.getfloat('crossover_speed', 2.5, above=0.,
+                                 maxval=20.)
+            down = config.getfloat('crossover_down', 1.5, above=0.,
+                                   below=up)
+            self.stagec = {
+                'up': up, 'down': down,
+                'stall_angle': config.getfloat('stall_angle', 75., above=0.,
+                                               maxval=180.),
+                'stall_time': config.getfloat('stall_time', 0.0005,
+                                              minval=0.0001, maxval=0.1),
+                'stall_min_speed': config.getfloat('stall_min_speed', 1.,
+                                                   minval=0., maxval=20.),
+                'stall_shutdown': config.getboolean('stall_shutdown', True),
+            }
         self.lead = config.getfloat('lead', DEFAULT_LEAD,
                                     minval=MIN_LEAD, maxval=MAX_LEAD)
         self.max_current = MAX_RUN_CURRENT[self.channel]
@@ -296,6 +371,7 @@ class Creator5Motor:
         self.mcu = self.stepper = None
         self.oid = None
         self.set_current_cmd = self.query_cmd = None
+        self.stagec_query_cmd = self.identify_cmd = None
         self.clock_freq = 0.
         self.status = {}
         self.last_warned = None
@@ -321,6 +397,11 @@ class Creator5Motor:
         gcode.register_mux_command("MOTOR_PROBE", "STEPPER",
                                    self.stepper_name, self.cmd_MOTOR_PROBE,
                                    desc=self.cmd_MOTOR_PROBE_help)
+        if self.stagec is not None:
+            gcode.register_mux_command("MOTOR_IDENTIFY", "STEPPER",
+                                       self.stepper_name,
+                                       self.cmd_MOTOR_IDENTIFY,
+                                       desc=self.cmd_MOTOR_IDENTIFY_help)
         self.probe_cmd = None
         self.probe_wait = None
 
@@ -389,6 +470,10 @@ class Creator5Motor:
         RUN_CURRENT, with the margin; no limit with the motor off"""
         if self.mode == 'off':
             return float('inf')
+        if self.mode == 'hybrid':
+            top = (HYBRID_SHARE * self.bus_voltage / self.ke
+                   * self.travel_per_rev / (2. * math.pi))
+            return top / self.speed_factor
         top = open_loop_top_speed(self.rs, self.ls, self.ke,
                                   DRIVE_SHARE * self.bus_voltage,
                                   run_current, self.full_steps,
@@ -401,6 +486,14 @@ class Creator5Motor:
         cap = self.speed_cap(run_current)
         if velocity <= cap:
             return None
+        if self.mode == 'hybrid':
+            return ("%s %.1f mm/s is above the closed-loop speed cap: %.1f"
+                    " mm/s (the back-EMF reaches %d%% of %.1f V%s;"
+                    " docs/creator5/stagec.md, section 5). Lower %s"
+                    % (self.limit_option, velocity, cap,
+                       round(HYBRID_SHARE * 100), self.bus_voltage,
+                       ", over sqrt(2) for CoreXY" if self.speed_factor > 1.
+                       else "", self.limit_option))
         return ("%s %.1f mm/s is above the open-loop speed cap at run"
                 " current %.3f A: %.1f mm/s (%d%% of the motor's top"
                 " speed on %.2f V%s; docs/creator5/stepglue.md, section 4)."
@@ -444,7 +537,15 @@ class Creator5Motor:
             raise error("%s: MCU '%s' has no motor control (no STEPGLUE):"
                         " not Kiln's main board firmware built with"
                         " --stage-b" % (section, self.mcu.get_name()))
-        for fmt in (CMD_CONFIG, CMD_CURRENT, CMD_MODE, CMD_QUERY):
+        fmts = [CMD_CONFIG, CMD_CURRENT, CMD_MODE, CMD_QUERY]
+        if self.mode == 'hybrid':
+            stagec = self.mcu.get_constants().get('STEPGLUE_STAGEC')
+            if stagec is None or int(stagec) != 1:
+                raise error("%s: mode hybrid needs stage C in the firmware"
+                            " of MCU '%s' (no STEPGLUE_STAGEC)"
+                            % (section, self.mcu.get_name()))
+            fmts += [CMD_STAGEC_CONFIG, CMD_STAGEC_IDENTIFY, CMD_STAGEC_QUERY]
+        for fmt in fmts:
             if self.mcu.try_lookup_command(fmt) is None:
                 raise error("%s: MCU '%s' has no '%s'"
                             % (section, self.mcu.get_name(),
@@ -452,7 +553,7 @@ class Creator5Motor:
 
     def config_cmds(self, oid):
         """The setup, in the order the firmware wants it."""
-        return [
+        cmds = [
             "config_motor oid=%d channel=%d microsteps=%d pole_pairs=%d"
             " r_mohm=%d l_uh=%d ke_uvs=%d lead_us=%d"
             % (oid, self.channel, self.microsteps, self.pole_pairs,
@@ -463,6 +564,17 @@ class Creator5Motor:
                                            self.hold_current)),
             "motor_set_mode oid=%d mode=%d" % (oid, MODES[self.mode]),
         ]
+        sc = self.stagec
+        if sc is not None:
+            # After motor_set_mode, which sets stage C up
+            cmds.append(
+                "motor_stagec_config oid=%d up_crps=%d down_crps=%d"
+                " stall_deg=%d stall_dms=%d stall_min_crps=%d stall_fault=%d"
+                % (oid, round(sc['up'] * 100.), round(sc['down'] * 100.),
+                   round(sc['stall_angle']), round(sc['stall_time'] * 1e4),
+                   round(sc['stall_min_speed'] * 100.),
+                   1 if sc['stall_shutdown'] else 0))
+        return cmds
 
     def _current_args(self, run_current, hold_current):
         return (round(run_current * 1000.), round(hold_current * 1000.),
@@ -483,6 +595,11 @@ class Creator5Motor:
         self.query_cmd = self.mcu.lookup_query_command(CMD_QUERY, RESP_STATUS,
                                                        oid=self.oid)
         self.clock_freq = self.mcu.get_constant_float('CLOCK_FREQ')
+        if self.stagec is not None:
+            self.stagec_query_cmd = self.mcu.lookup_query_command(
+                CMD_STAGEC_QUERY, RESP_STAGEC_STATUS, oid=self.oid)
+            self.identify_cmd = self.mcu.lookup_query_command(
+                CMD_STAGEC_IDENTIFY, RESP_STAGEC_IDENTIFY, oid=self.oid)
         if self.mcu.try_lookup_command(CMD_PROBE) is not None:
             self.probe_cmd = self.mcu.lookup_command(CMD_PROBE)
             # One handler per MCU for every channel's results (the last
@@ -588,6 +705,40 @@ class Creator5Motor:
                "; fault: " + st['fault'] if st['fault'] else "",
                st['position'], st['peak_current'], st['loop_time'] * 1e6,
                st['extrapolated'], st['saturated']))
+        if self.stagec_query_cmd is not None:
+            with self.query_mutex:
+                params = self.stagec_query_cmd.send([self.oid])
+            sc = decode_stagec_status(params)
+            gcmd.respond_info(
+                "%s stage C: %s%s; load angle %.1f deg (largest %.1f),"
+                " R %.3f ohm, L %.2f mH, ke %.4f V s/rad, dead-time loss"
+                " %.2f V; handovers %d, fallbacks %d, stalls %d (since the"
+                " last query)"
+                % (self.stepper_name, sc['state'],
+                   "".join(", " + f for f in sc['flags']),
+                   sc['load_angle'], sc['max_load_angle'], sc['r'],
+                   sc['l'] * 1e3, sc['ke'], sc['vdt'], sc['handovers'],
+                   sc['fallbacks'], sc['stalls']))
+
+    cmd_MOTOR_IDENTIFY_help = ("Measure a main board motor's resistance,"
+                               " inductance and the driver's dead-time loss"
+                               " (stage C; energized, at rest)")
+
+    def cmd_MOTOR_IDENTIFY(self, gcmd):
+        if self.identify_cmd is None:
+            raise gcmd.error("MOTOR_IDENTIFY %s: the main board is not"
+                             " configured" % (self.stepper_name,))
+        self.printer.lookup_object('toolhead').wait_moves()
+        with self.query_mutex:
+            params = self.identify_cmd.send([self.oid])
+        if not params['ok']:
+            raise gcmd.error("MOTOR_IDENTIFY %s: stage C not started up yet"
+                             " (energize the motor first)"
+                             % (self.stepper_name,))
+        gcmd.respond_info("%s: identification started; it runs while the"
+                          " motor is energized and at rest (steps abort it)."
+                          " MOTOR_STATUS shows the result"
+                          % (self.stepper_name,))
 
     cmd_MOTOR_PROBE_help = ("Check a stopped main board motor's bridge"
                             " and current sense wiring")

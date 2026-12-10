@@ -1,0 +1,74 @@
+From 27e3beffba55bb0f08e4709b2a772080321bd937 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Thu, 10 Dec 2026 00:43:08 -0700
+Subject: [PATCH] stm32: build stage C into the Creator 5 main board's motor
+ control
+
+Stage C (Kiln OS docs/creator5/stagec.md) adds the back-EMF observer's
+closed loop and stall detection to the step glue. It acts only on a
+motor the host sets to mode 3 (hybrid); modes 0 and 1 run as before.
+
+stagec.c is compiled with the glue's C and its control path carries
+STEPGLUE_RAM; stagec_foc.o joins the C++ objects and, like them, runs
+from RAM (from the GD32H7's flash the control path misses its 50 us
+period, stepglue.md section 11).
+---
+ src/generic/armcm_link.lds.S |  4 +++-
+ src/stm32/Makefile           | 11 ++++++++---
+ 2 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/src/generic/armcm_link.lds.S b/src/generic/armcm_link.lds.S
+index 04dab43ef..3b61f05f4 100644
+--- a/src/generic/armcm_link.lds.S
++++ b/src/generic/armcm_link.lds.S
+@@ -7,9 +7,11 @@
+ #include "autoconf.h" // CONFIG_FLASH_APPLICATION_ADDRESS
+ 
+ #if CONFIG_GD32H7_CREATOR5_MOTORS
+-#define MOTOR_RAM_FILES *libsimplefoc.a:* *stepglue_foc.o *stepglue_cxxrt.o *libm.a:*
++#define MOTOR_RAM_FILES *libsimplefoc.a:* *stepglue_foc.o *stepglue_cxxrt.o \
++    *stagec.o *stagec_foc.o *libm.a:*
+ #define MOTOR_RAM_FILES_TEXT *libsimplefoc.a:*(.text .text.*) \
+     *stepglue_foc.o(.text .text.*) *stepglue_cxxrt.o(.text .text.*) \
++    *stagec.o(.text .text.*) *stagec_foc.o(.text .text.*) \
+     *libm.a:*(.text .text.*)
+ #endif
+ 
+diff --git a/src/stm32/Makefile b/src/stm32/Makefile
+index b80ed8872..3e46d3684 100644
+--- a/src/stm32/Makefile
++++ b/src/stm32/Makefile
+@@ -27,7 +27,7 @@ CFLAGS-$(CONFIG_MACH_N32G430) += -mcpu=cortex-m4
+ CFLAGS-$(CONFIG_MACH_GD32H7) += -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard
+ # Creator 5 motor control: the step glue's headers, its virtual pins
+ CFLAGS-$(CONFIG_GD32H7_CREATOR5_MOTORS) += -I$(KILN_MOTOR_DIR)/stepglue \
+-    -DSTEPGLUE_VPIN_BASE=192
++    -DSTEPGLUE_VPIN_BASE=192 -I$(KILN_MOTOR_DIR)/stagec -DSTEPGLUE_STAGEC=1
+ CFLAGS-$(CONFIG_MACH_STM32F1) += -Ilib/stm32f1/include
+ CFLAGS-$(CONFIG_MACH_STM32F2) += -mcpu=cortex-m3 -Ilib/stm32f2/include
+ CFLAGS-$(CONFIG_MACH_STM32F4) += -mcpu=cortex-m4 -Ilib/stm32f4/include
+@@ -135,14 +135,19 @@ ifeq ($(KILN_MOTOR_DIR),)
+ $(error GD32H7_CREATOR5_MOTORS: set KILN_MOTOR_DIR (Kiln OS klipper/creator5/motor) and SIMPLEFOC_DIR)
+ endif
+ dirs-y += src/stepglue
+-src-y += stepglue/stepglue.c stepglue/stepglue_klipper.c
++src-y += stepglue/stepglue.c stepglue/stepglue_klipper.c stepglue/stagec.c
+ $(OUT)src/stepglue/%.o: $(KILN_MOTOR_DIR)/stepglue/%.c $(OUT)autoconf.h
+ 	@echo "  Compiling $@"
+ 	$(Q)$(CC) $(CFLAGS) -c $< -o $@
++# Stage C, the sensorless closed loop (docs/creator5/stagec.md): its C
++# like the glue's; it acts only on a motor set to mode 3 (hybrid)
++$(OUT)src/stepglue/stagec.o: $(KILN_MOTOR_DIR)/stagec/stagec.c $(OUT)autoconf.h
++	@echo "  Compiling $@"
++	$(Q)$(CC) $(CFLAGS) -c $< -o $@
+ 
+ MOTOR_OUT := $(abspath $(OUT))/motor
+ MOTOR_OBJS := $(MOTOR_OUT)/stepglue_foc.o $(MOTOR_OUT)/stepglue_cxxrt.o \
+-    $(MOTOR_OUT)/libsimplefoc.a
++    $(MOTOR_OUT)/stagec_foc.o $(MOTOR_OUT)/libsimplefoc.a
+ OBJS_klipper.elf += $(MOTOR_OBJS)
+ $(MOTOR_OBJS): motor-cxx
+ motor-cxx:
+-- 
+2.43.0
+

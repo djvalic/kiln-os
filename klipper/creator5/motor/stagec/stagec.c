@@ -103,18 +103,18 @@ struct sc_chan {
 
 static struct sc_chan sc[STEPGLUE_MAX_CHANNELS];
 
-static float wrap_pi(float x)
+STEPGLUE_RAM static float wrap_pi(float x)
 {
     return x - TWO_PI * floorf((x + PI_F) * (1.0f / TWO_PI));
 }
 
-static float wrap_2pi(float x)
+STEPGLUE_RAM static float wrap_2pi(float x)
 {
     return x - TWO_PI * floorf(x * (1.0f / TWO_PI));
 }
 
 // sin and cos to about 4e-6, any angle
-static void sincos_f(float x, float *s, float *c)
+STEPGLUE_RAM static void sincos_f(float x, float *s, float *c)
 {
     x = wrap_pi(x);
     float xs = x > 0.5f * PI_F ? PI_F - x : (x < -0.5f * PI_F ? -PI_F - x : x);
@@ -126,12 +126,12 @@ static void sincos_f(float x, float *s, float *c)
     *c = xc * (1.0f + x2 * (-1.0f / 6 + x2 * (1.0f / 120 + x2 * (-1.0f / 5040 + x2 * (1.0f / 362880)))));
 }
 
-static float clampf(float x, float lo, float hi)
+STEPGLUE_RAM static float clampf(float x, float lo, float hi)
 {
     return x < lo ? lo : (x > hi ? hi : x);
 }
 
-static float sat1(float x)
+STEPGLUE_RAM static float sat1(float x)
 {
     return clampf(x * (1.0f / DT_RAMP_A), -1.0f, 1.0f);
 }
@@ -161,7 +161,7 @@ void stagec_default_config(struct stagec_config *cfg)
     cfg->primed_ms = 20.0f;
 }
 
-static void push_params(uint8_t ch, struct sc_chan *c)
+STEPGLUE_RAM static void push_params(uint8_t ch, struct sc_chan *c)
 {
     stagec_foc_set_params(ch, c->r, c->l, c->ke, c->vdt, c->cfg.flux_gain);
 }
@@ -258,7 +258,7 @@ int stagec_identify(uint8_t ch)
     return 0;
 }
 
-void stagec_enable(uint8_t ch, int on)
+STEPGLUE_RAM void stagec_enable(uint8_t ch, int on)
 {
     struct sc_chan *c = &sc[ch];
     stagec_foc_enable(ch, on);
@@ -274,13 +274,13 @@ void stagec_enable(uint8_t ch, int on)
  * Identification at rest (state STAGEC_IDENTIFY)
  ****************************************************************/
 
-static uint32_t periods(struct sc_chan *c, float s)
+STEPGLUE_RAM static uint32_t periods(struct sc_chan *c, float s)
 {
     return (uint32_t)(s / c->ts + 0.5f);
 }
 
 // Returns 1 while running. Sets the frame and set points.
-static int identify(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
+STEPGLUE_RAM static int identify(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
                     const struct stagec_obs *o, struct stagec_foc_in *f)
 {
     const uint32_t settle = periods(c, ID_SETTLE_S), meas = periods(c, ID_MEASURE_S);
@@ -392,7 +392,7 @@ static int identify(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
 // R and the dead-time loss, from the voltage along the current at rest
 // and at low speed in open loop: v = R i + vdt g, g the dead-time's
 // projection. Weighted least squares with a pull towards the values in use.
-static void online_r(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
+STEPGLUE_RAM static void online_r(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
                      const struct stagec_obs *o, float frame)
 {
     float sn, cs;
@@ -430,7 +430,7 @@ static void online_r(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
 
 // The flux linkage at cruise: the back-EMF's length from the voltage
 // equation, in the commanded frame (whatever the rotor's angle)
-static void online_ke(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
+STEPGLUE_RAM static void online_ke(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
                       const struct stagec_obs *o, float th_mid, float w_mech, int gate)
 {
     float ia = 0.5f * (in->ia + c->prev_ia), ib = 0.5f * (in->ib + c->prev_ib);
@@ -460,7 +460,7 @@ static void online_ke(uint8_t ch, struct sc_chan *c, const struct stagec_in *in,
  * One period
  ****************************************************************/
 
-int stagec_run(uint8_t ch, const struct stagec_in *in)
+STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
 {
     struct sc_chan *c = &sc[ch];
     int ev = 0;
