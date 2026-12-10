@@ -37,6 +37,7 @@ test_creator5_mclib.py      creator5
 test_creator5_motor.py      creator5
 test_creator5_stock_probe.py creator5
 test_creator5_toolchange.py creator5
+test_creator5_tool_align.py creator5
 test_creator5_simplefoc.sh  creator5
 
 # Shared tools with both printers' behavior checked

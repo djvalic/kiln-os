@@ -45,6 +45,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/extras/creator5_stock_probe.py`](../../klipper/creator5/extras/creator5_stock_probe.py) | Stops Klipper before anything is sent when `probe-stock.cfg` meets a toolhead without the stock firmware |
 | [`tools/test_creator5_stock_probe.py`](../../tools/test_creator5_stock_probe.py) | Its test (Python 3 only, stand-in printer), and that only `probe-stock.cfg` has the probe |
 | [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
+| [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the Pro's bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE` ([Tool alignment](#tool-alignment)) |
 | [`tools/test_creator5_toolchange.py`](../../tools/test_creator5_toolchange.py) | Its test (Python 3 only, stand-in printer; nothing moves) |
 | [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's probe counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet ([board-firmware.md](board-firmware.md) section 6) |
 | [`tools/test_creator5_eddy.py`](../../tools/test_creator5_eddy.py) | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
@@ -603,6 +604,34 @@ exists (Layout, above), the checks are the first candidate.
 **Before `enable: True`:** the positions and the switch order are watched on stock; still to
 learn: the grip motor's moves and what holds a tool unpowered. Then a dry run, then
 one tool, by hand, cold, a hand on the power switch.
+
+## Tool alignment
+
+The Creator 5 Pro has a bowl under its build plate whose rim closes the level board's PD0 when
+touched ([hardware.md](hardware.md), section 10). Stock aligns the four nozzles and the probe pin
+on it: its calibration log on our unit has the bowl's center as each one saw it, and the
+differences are the tool offsets and the probe's X/Y offset. `creator5_tool_align` does the same
+with Klipper's probing moves, PD0 as the endstop (every kinematic stepper attached):
+
+1. `TOOL_ALIGN_MEASURE TARGET=T0` (`T1`-`T3`, or `PROBE` for the pin, which the toolhead puts
+   over the bowl through the probe's offset) with that tool on the carriage: from `safe_z` above
+   the nominal center, a Z touch down; at `wall_z` above it, the rim touched at `points` angles
+   (each back off by `retract` toward the center); a least-squares circle, one bad contact at
+   most dropped when the circle is off by more than `max_residual`; `passes` circles, each from
+   the last center; a final Z touch at the center.
+2. `TOOL_ALIGN_RESULTS`: each nozzle's X/Y/Z offset from T0 (positive X: that nozzle sees the bowl
+   further in X), and the pin's `x_offset`/`y_offset` (T0's center minus the pin's). No Z for the
+   pin: it and a nozzle meet a bowl at heights set by their shapes. From stock's log, T1 is -0.337,
+   +0.182, +0.100 from T0, and the pin's X offset -12.84 (stock's `[probe]` has -13).
+3. `TOOL_ALIGN_SAVE` writes `tool_align_t1`..`t3` and `tool_align_probe` to `[save_variables]`.
+
+Refused before anything moves unless `enable: True`, X, Y and Z homed and the contact open; a
+touch that finds nothing, or a circle off by more than `max_residual` after one drop, stops the
+measurement. It doesn't change tools (`SELECT_TOOL`) and doesn't yet apply the offsets after a
+change: that is the tool change's next step. `tools/test_creator5_tool_align.py` runs it on a
+simulated bowl. **Not run on a printer**: it needs Z, homing and tool changes on Kiln's main board
+firmware first, and the defaults (`safe_z`, `z_search`, `wall_z`, `search_radius`) are
+estimates from stock's log, to check against the bowl.
 
 ## Deliberately not copied
 
