@@ -133,9 +133,15 @@ at the time `t = sample + lead` from the queued crossings:
   Over a whole electrical turn at speed, the phase voltage of a symmetric drive averages to zero,
   so its mean is R times that DC current. The glue sums each phase's voltage over every turn run
   above 10 Hz electrical in one direction, and moves the offset against the turn's mean voltage
-  over R, with a 2 s time constant (a turn that slows down or reverses is dropped). The learned
-  offset (within ±0.2 A) is subtracted from the samples while the channel is energized, in open
-  loop and in stage C's hybrid. It starts from 0 at every configuration. On the printer, after it
+  over R: by the mean of all turns so far until 2 s of them, then with a 2 s time constant (the
+  first turns take most of the offset out). Only turns at a steady speed count: one that reverses,
+  or ends more than 5 % faster or slower than it began, is dropped (accelerating, the back-EMF
+  and the inductive drop don't cancel over the turn; counted, the first turns of a move taught a
+  wrong offset and stage B's hold test doubled its error). The learned offset (within ±0.2 A) is
+  subtracted from the samples while the channel is energized, in open loop and in stage C's
+  hybrid; stage C learns only while fully in open loop, and closes the loop only once 2 s of
+  turns are in ([stagec.md](stagec.md), section 2). It starts from 0 at every configuration;
+  `stepglue_set_sense_offset()` sets a known offset instead (and counts as learned). On the printer, after it
   the toolhead's vibration over 60–200 mm/s in open loop was 1,850–2,670 mm/s² rms, against
   1,770–2,310 under stock's firmware and 5,350–12,440 before.
 
@@ -243,8 +249,9 @@ is the board.
   Klipper's ZV input shaper at 50 Hz. Run 1.2 A, hold 0.6 A after 500 ms.
 - **Sense offset:** four 240 mm passes at 150 mm/s with the sense 75 mA high while the bridge
   is on; the motor model's mean phase current over the last pass must be within 15 mA (without
-  the learning it is about −70 mA), and within 15 mA with no offset too. `stagec_sim.cpp` runs
-  the same check on the hybrid (without the learning: −400 / +250 mA there).
+  the learning it is about −70 mA), and within 15 mA with no offset too (+3.2 / −0.9 mA in both).
+  `stagec_sim.cpp` runs the same check on the hybrid (+2.1 / −1.3 mA; closing the loop before the
+  offset is learned: −390 / +260 mA there with the old gains).
 
 ### Results
 

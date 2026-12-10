@@ -194,6 +194,7 @@ struct PlantErr {
     double gain_a = 1, gain_b = 1; // current sense gain
     double off_a = 0, off_b = 0;   // A, current sense offset left after calibration
     double noise = 0.010;          // A rms
+    double Jm = 0, Kb = 0, Cb = 0; // a belt (hybrid_stepper.h): rotor inertia, stiffness, damping
 };
 
 struct RunOpts {
@@ -203,6 +204,7 @@ struct RunOpts {
     PlantErr err;
     bool known = true;     // the firmware is told the stock values and the dead-time loss (0.24 V)
     bool identify = false; // the start-up identification before the first move
+    bool sense_told = true; // the firmware is told the sense offset is 0 (else it learns it first)
     bool cfg_set = false;
     stagec_config cfg;
     double block_t = -1;   // the rotor blocked from this time on
@@ -276,7 +278,7 @@ static void tune_env(stagec_config &c)
 #define T(name) if (k == #name) c.name = (decltype(c.name))v;
         T(up_rps) T(down_rps) T(blend_ms) T(lost_blend_ms) T(pll_hz) T(pos_kp) T(vel_kp) T(vel_ki)
         T(flux_tol) T(pll_tol_deg) T(lost_deg) T(lost_ms) T(stall_deg) T(stall_ms) T(stall_min_rps)
-        T(stall_fault) T(online) T(flux_gain) T(ff_advance) T(primed_ms)
+        T(stall_fault) T(online) T(flux_gain) T(ff_advance) T(primed_ms) T(accel_ff)
 #undef T
     }
 }
@@ -298,6 +300,9 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
     pp.L *= o.err.L;
     pp.Kt *= o.err.Kt;
     pp.Vdt = o.err.Vdt;
+    pp.Jm = o.err.Jm;
+    pp.Kb = o.err.Kb;
+    pp.Cb = o.err.Cb;
     HybridStepper plant(pp);
     g_plant = &plant;
     std::mt19937 rng(12345);
@@ -317,6 +322,7 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
         return res;
     }
     stepglue_set_angle_sensor(0, sensor_angle);
+    if (o.sense_told && stepglue_set_sense_offset(0, 0, 0)) { res.fault = -1; return res; }
     if (stepglue_set_mode(0, o.mode)) { res.fault = -2; return res; }
     for (uint32_t w; (w = stepglue_init_step(0));) g_clock += (uint32_t)(w * (FREQ / 1e6));
     if (o.mode == STEPGLUE_MODE_HYBRID) {
@@ -559,8 +565,45 @@ int main(int argc, char **argv)
     }
     stagec_config def;
     stagec_default_config(&def);
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--belt"))
+            continue;
+        // Experiment: the hybrid on a belt-coupled load, per stiffness and
+        // velocity gains (not a check)
+        static const sg_scenario sb = {"belt", "2 x 200 mm at 150 mm/s, 5000 mm/s^2", 0, 2,
+            {{200, 150, 5000, 0}, {-200, 150, 5000, 0.05}}};
+        Scenario sc = from_sg(sb);
+        Stream st;
+        make_steps(sc, st);
+        const double Jm = 5.4e-6, J = 3.0e-5;
+        printf("belt experiment: 200 mm at 150 mm/s out and back, hybrid; rotor %.1e of %.1e kg m^2\n", Jm, J);
+        printf("   Kb N m/rad  f_belt Hz  vel_kp vel_ki | closed %%  ho  fb  st  fault | err rms/max um | torque noise closed mN m\n");
+        for (double kb : {0.0, 1.0, 3.0, 10.0, 30.0}) {
+            for (double g : {1.0, 0.5, 0.25}) {
+                RunOpts o;
+                if (kb > 0) {
+                    o.err.Jm = Jm;
+                    o.err.Kb = kb;
+                    const double je = Jm * (J - Jm) / J;
+                    o.err.Cb = 2 * 0.02 * std::sqrt(kb * je);
+                }
+                stagec_default_config(&o.cfg);
+                o.cfg.vel_kp *= (float)g;
+                o.cfg.vel_ki *= (float)g;
+                o.cfg_set = true;
+                RunResult r = run(st, o);
+                stagec_config used = o.cfg; // as run() has it, STAGEC_TUNE applied
+                tune_env(used);
+                const double fb = kb > 0 ? std::sqrt(kb * J / (Jm * (J - Jm))) / (2 * M_PI) : 0;
+                printf("   %10.1f  %9.0f  %6.3f %6.1f | %7.0f  %3d %3d %3d  %5d | %6.1f / %6.1f | %7.1f\n", kb, fb,
+                       used.vel_kp, used.vel_ki, r.closed_pct, r.handovers, r.fallbacks, r.stalls, r.fault,
+                       r.rms_um, r.max_um, r.tq_noise_cl * 1e3);
+            }
+        }
+        return 0;
+    }
     printf("Stage C simulation: the hybrid (stage B open loop below %.1f rev/s, the MXLEMMING observer's\n"
-           "closed loop above %.1f rev/s and for the first %.0f ms of a move from rest, %.0f ms blends) through\n"
+           "closed loop above %.1f rev/s, primed start %.0f ms (0: off), %.0f ms blends) through\n"
            "the step glue, stock X/Y motor model (simplefoc.md 5), 20 kHz, %d microsteps, %.0f mm/rev, 24 V,\n"
            "run 1.2 A, hold 0.6 A unless said; the stage B moves on %s\n\n",
            def.down_rps, def.up_rps, def.primed_ms, def.blend_ms, SG_MICROSTEPS, SG_ROTATION,
@@ -598,11 +641,39 @@ int main(int argc, char **argv)
         hchecks.push_back({s.name, a, c});
     }
     printf("   (angle*: the stage B angle loop on the model's rotor angle, a sensor the printer doesn't have)\n");
-    for (const HCheck &h : hchecks)
+    for (const HCheck &h : hchecks) {
+        if (h.name == "fast") {
+            // 20000 mm/s^2, four times the printer's max_accel: through the
+            // crossover in 5 ms, shorter than the blend (stagec.md, section 10)
+            printf("   --   fast: beyond the printer's max_accel (5000 mm/s^2), reported only%s\n",
+                   h.hyb.fault ? " (the hybrid faults)" : "");
+            continue;
+        }
         CHECK(!h.hyb.fault && !h.hyb.stalls && !h.hyb.fallbacks && h.hyb.steps_seen == 0
               && h.hyb.rms_um <= h.open.rms_um + 1.0 && h.hyb.max_um <= h.open.max_um + 5.0,
               "%s: hybrid %.1f / %.1f um, open loop %.1f / %.1f: no worse, no fault, stall or fallback",
               h.name.c_str(), h.hyb.rms_um, h.hyb.max_um, h.open.rms_um, h.open.max_um);
+    }
+
+    // P: the primed start (closed loop at once from rest), off by default: it
+    // failed on the printer (stagec.md, section 10); reported, not checked
+    printf("\nP. the primed start (20 ms), off by default (it failed on the printer): rms / max error (um), handovers,\n"
+           "   fallbacks, stalls; the hybrid without it above\n");
+    for (const char *name : {"medium", "slow", "hold"}) {
+        for (int si = 0; si < SG_N_SCENARIOS; si++) {
+            if (strcmp(sg_scenarios[si].name, name)) continue;
+            Scenario s = from_sg(sg_scenarios[si]);
+            Stream st;
+            if (steps_dir.empty() || !load_klipper(steps_dir, s.name, st)) make_steps(s, st);
+            RunOpts o;
+            stagec_default_config(&o.cfg);
+            o.cfg.primed_ms = 20;
+            o.cfg_set = true;
+            RunResult r = run(st, o);
+            printf("   %-8s %6.1f / %6.1f um, %d handovers, %d fallbacks, %d stalls%s\n", name, r.rms_um, r.max_um,
+                   r.handovers, r.fallbacks, r.stalls, r.fault ? ", fault" : "");
+        }
+    }
 
     // X: through the crossover, both ways: the handover transients
     printf("\nX. handover transients, the hybrid with its blend against a hard switch: largest error change within\n"
@@ -637,7 +708,9 @@ int main(int argc, char **argv)
                        " mN m, noise closed %4.1f open %4.1f, peak %.2f A%s\n", name, r.rms_um, r.max_um,
                        r.handovers, r.ho_err_um, r.ho_torque * 1e3, r.torque_ripple * 1e3, r.tq_noise_cl * 1e3,
                        r.tq_noise_ol * 1e3, r.peak_a, r.fault ? " FAULT" : "");
-                if (variant == 0)
+                if (variant == 0 && x.s.name == "crossfast")
+                    printf("   --   crossfast: beyond the printer's max_accel (5000 mm/s^2), reported only\n");
+                else if (variant == 0)
                     CHECK(!r.fault && !r.stalls && r.handovers >= 2 && r.fallbacks == 0,
                           "%s: %d handovers, no fallback, no stall", x.s.name.c_str(), r.handovers);
             }
@@ -645,23 +718,26 @@ int main(int argc, char **argv)
     }
 
     // V: the speed limits, open loop against the hybrid
-    printf("\nV. top speed on 24 V: 150 mm out and back at the speed, 20000 mm/s^2 (stock's 30000 where said);\n"
+    printf("\nV. top speed on 24 V: out and back at the speed, 200 mm at the printer's 5000 mm/s^2, 150 mm at 20000\n"
+           "   and stock's 30000 (beyond the printer's max_accel: the hybrid's blend outlasts the crossover);\n"
            "   rms / max error (um), peak phase current, periods the open loop's current is cut by the bus voltage; motor speed\n"
            "   (on CoreXY a diagonal turns one motor sqrt 2 faster than the toolhead moves)\n");
     for (int cur = 0; cur < 2; cur++) {
         const uint16_t run_ma = cur ? 1800 : 1200, hold_ma = cur ? 900 : 600;
-        const double runs[][2] = {{300, 20000}, {400, 20000}, {500, 20000}, {600, 20000}, {700, 20000},
+        const double runs[][2] = {{300, 5000}, {400, 5000}, {500, 5000}, {600, 5000}, {700, 5000},
+                                  {800, 5000}, {850, 5000}, {900, 5000}, {1000, 5000},
+                                  {300, 20000}, {400, 20000}, {500, 20000}, {600, 20000}, {700, 20000},
                                   {800, 20000}, {850, 20000}, {900, 20000}, {1000, 20000},
                                   {600, 30000}, {700, 30000}, {750, 30000}, {800, 30000}, {849, 30000}};
         for (const auto &va : runs) {
             const double v = va[0], acc = va[1];
             char nm[32];
             snprintf(nm, sizeof(nm), "v%.0f", v);
-            Scenario sv = scen(nm, "", {{150, v, acc, 0.05}, {-150, v, acc, 0.05}});
+            const double dist = acc < 10000 ? 200 : 150;
+            Scenario sv = scen(nm, "", {{dist, v, acc, 0.05}, {-dist, v, acc, 0.05}});
             Stream st;
             make_steps(sv, st);
-            printf("   %.1f A, %4.0f mm/s (%4.1f rev/s)%s:", run_ma * 1e-3, v, v / SG_ROTATION,
-                   acc != 20000 ? ", 30000 mm/s^2" : "");
+            printf("   %.1f A, %4.0f mm/s (%4.1f rev/s), %5.0f mm/s^2:", run_ma * 1e-3, v, v / SG_ROTATION, acc);
             for (int m = 0; m < 2; m++) {
                 RunOpts o;
                 o.mode = m ? STEPGLUE_MODE_HYBRID : STEPGLUE_MODE_OPEN_LOOP;
@@ -689,7 +765,7 @@ int main(int argc, char **argv)
            "   square wave at 2.5 kHz), and the estimates after the robustness moves (R below) with online on;\n"
            "   true / identified / after the moves\n");
     {
-        Scenario mix = scen("mix", "", {{50, 500, 20000, 0.05}, {-50, 500, 20000, 0.05}, {30, 150, 1000, 0.05},
+        Scenario mix = scen("mix", "", {{50, 200, 5000, 0.05}, {-50, 200, 5000, 0.05}, {30, 150, 1000, 0.05},
                                         {-30, 150, 1000, 0.05}, {2, 5, 1000, 0.05}, {-2, 5, 1000, 0.05}}, 0.6);
         Stream st;
         make_steps(mix, st);
@@ -774,13 +850,14 @@ int main(int argc, char **argv)
 
     // R: robustness to what the firmware doesn't know
     printf("\nR. robustness: the model differs from what the firmware is told (the stock values, 0.24 V dead time).\n"
-           "   Moves: 0.6 s at rest, the fast move out and back, 30 mm at 150 mm/s and 1000 mm/s^2 out and back,\n"
+           "   Moves: 0.6 s at rest, 50 mm at 200 mm/s and 5000 mm/s^2 (the printer's max_accel) out and back,\n"
+           "   30 mm at 150 mm/s and 1000 mm/s^2 out and back,\n"
            "   2 mm at 5 mm/s out and back. Per case: rms / max error (um), observer error above the crossover\n"
            "   (el. deg rms / max), fallbacks (f), stalls (s, all false here), faults; four ways:\n"
            "   fixed = no estimation; online = R and dead time at rest, flux at cruise; ident = the start-up\n"
            "   identification + online; blind = ident + online, the dead time not told (0)\n");
     {
-        Scenario mix = scen("mix", "", {{50, 500, 20000, 0.05}, {-50, 500, 20000, 0.05}, {30, 150, 1000, 0.05},
+        Scenario mix = scen("mix", "", {{50, 200, 5000, 0.05}, {-50, 200, 5000, 0.05}, {30, 150, 1000, 0.05},
                                         {-30, 150, 1000, 0.05}, {2, 5, 1000, 0.05}, {-2, 5, 1000, 0.05}}, 0.6);
         Stream st;
         make_steps(mix, st);
@@ -881,6 +958,7 @@ int main(int argc, char **argv)
         for (double ofs : {0.075, 0.0}) {
             RunOpts o;
             o.err.off_a = o.err.off_b = ofs;
+            o.sense_told = false;
             o.dc_t1 = SG_LEAD + 4 * (240.0 / 150 + 150.0 / 5000) - 0.2;
             o.dc_t0 = o.dc_t1 - 1.0;
             RunResult r = run(st, o);

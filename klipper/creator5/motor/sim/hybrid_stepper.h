@@ -13,6 +13,12 @@
 //   T        = p psi (ib cos(th_e) - ia sin(th_e)) - Td sin(4 th_e)
 //   J dw/dt  = T - B w - Tc tanh(w / w_c) - T_load
 //
+// With a belt (Kb > 0) the rotor (Jm) drives the load (J - Jm) through a
+// spring Kb (N m/rad at the motor shaft) with damping Cb:
+//   Jm dw/dt        = T - Kb (th - thL) - Cb (w - wL)
+//   (J - Jm) dwL/dt = Kb (th - thL) + Cb (w - wL) - B wL - Tc tanh(wL / w_c) - T_load
+// The error the simulations report stays the rotor's.
+//
 // Kt = p psi is the torque constant (N m/A, peak phase current), Td the
 // detent torque (period: one full step). Constant L (no saliency, no
 // saturation). The power stage gives each phase +-Vbus times its duty
@@ -33,12 +39,16 @@ struct HybridStepperParams {
     double Vbus = 24.0;       // V
     double Vdt = 0.24;        // V, dead-time error per phase
     bool locked = false;      // rotor held (current loop tests)
+    double Jm = 0;            // kg m^2, the rotor alone (with Kb > 0)
+    double Kb = 0;            // N m/rad, belt stiffness at the shaft (0: rigid)
+    double Cb = 0;            // N m s/rad, belt damping
 };
 
 struct HybridStepperState {
     double ia = 0, ib = 0;    // A
     double th = 0;            // rad, mechanical, unwrapped
     double w = 0;             // rad/s, mechanical
+    double thL = 0, wL = 0;   // the load behind the belt (Kb > 0), at the shaft
 };
 
 class HybridStepper {
