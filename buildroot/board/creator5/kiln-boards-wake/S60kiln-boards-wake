@@ -16,9 +16,11 @@
 # The toolhead's probe: /run/kiln/klipper/probe.cfg (which printer.cfg
 # includes) includes probe-stock.cfg only when the toolhead board answered
 # identify at this start with the stock firmware's probe commands
-# (kiln-boards-wake --state); otherwise, and when it didn't answer, no
-# probe is configured. Its pin is one only the stock firmware fakes
-# (docs/creator5/klipper.md, "The probe and the toolhead firmware").
+# (kiln-boards-wake --state), and stepper_z's endstop is then the probe;
+# otherwise, and when it didn't answer, it includes z-no-probe.cfg: no
+# probe, a placeholder Z endstop, Z can't home. Its pin is one only the
+# stock firmware fakes (docs/creator5/klipper.md, "The probe and the
+# toolhead firmware").
 
 umask 022
 
@@ -26,6 +28,7 @@ LOG=/run/kiln/boards-wake.log
 STATE=/run/kiln/boards
 PROBE=/run/kiln/klipper/probe.cfg
 STOCK_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/probe-stock.cfg
+NO_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/z-no-probe.cfg
 
 case "$1" in
 start | restart)
@@ -43,8 +46,12 @@ start | restart)
 		mkdir -p "${PROBE%/*}"
 		echo "[include $STOCK_PROBE]" > "$PROBE"
 		echo "kiln-boards-wake: toolhead on stock firmware: its probe configured"
+	elif [ -f "$NO_PROBE" ]; then
+		mkdir -p "${PROBE%/*}"
+		echo "[include $NO_PROBE]" > "$PROBE"
+		echo "kiln-boards-wake: toolhead firmware not stock (or no answer): no probe, Z can't home"
 	else
-		echo "kiln-boards-wake: toolhead firmware not stock (or no answer): no probe"
+		echo "kiln-boards-wake: no probe and no z-no-probe.cfg: Klipper won't start (stepper_z has no endstop)"
 	fi
 	;;
 esac
