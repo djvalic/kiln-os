@@ -461,7 +461,7 @@ check("firmware_kind: stock's probe commands or not",
 S60 = os.path.join(os.path.dirname(WAKER), "S60kiln-boards-wake")
 
 
-def s60(state, enable=True, probe_file=True, stale=False):
+def s60(state, enable=True, probe_file=True, stale=False, noprobe_file=True):
     """Runs S60 on a fixture root with a kiln-boards-wake stand-in that
     writes STATE (the toolhead's file) or nothing; returns (root, stdout)"""
     r = tempfile.mkdtemp()
@@ -469,6 +469,8 @@ def s60(state, enable=True, probe_file=True, stale=False):
     os.makedirs(k5)
     if probe_file:
         open(os.path.join(k5, "probe-stock.cfg"), "w").close()
+    if noprobe_file:
+        open(os.path.join(k5, "z-no-probe.cfg"), "w").close()
     os.makedirs(os.path.join(r, "data/ad5x"))
     if enable:
         open(os.path.join(r, "data/ad5x/klipper.enable"), "w").close()
@@ -495,31 +497,38 @@ def s60(state, enable=True, probe_file=True, stale=False):
     return r, p.returncode, p.stdout
 
 
+# want: the file probe.cfg includes (the probe, or no probe and a
+# placeholder Z endstop), or None for no probe.cfg at all
 for name, kw, want in (
         ("stock toolhead", dict(state="status=running\nfirmware=flashforge\n"),
-         True),
+         "probe-stock.cfg"),
         ("mainline toolhead", dict(state="status=running\nfirmware=other\n"),
-         False),
-        ("no answer", dict(state="status=silent\n"), False),
-        ("no state file", dict(state=None), False),
+         "z-no-probe.cfg"),
+        ("no answer", dict(state="status=silent\n"), "z-no-probe.cfg"),
+        ("no state file", dict(state=None), "z-no-probe.cfg"),
         ("stale include, mainline now",
-         dict(state="status=running\nfirmware=other\n", stale=True), False),
+         dict(state="status=running\nfirmware=other\n", stale=True),
+         "z-no-probe.cfg"),
         ("stock, but no probe-stock.cfg in the image",
          dict(state="status=running\nfirmware=flashforge\n", probe_file=False),
-         False),
+         "z-no-probe.cfg"),
+        ("neither file in the image: no include (Klipper won't start)",
+         dict(state="status=running\nfirmware=other\n", noprobe_file=False),
+         None),
         ("Klipper off: nothing runs, a stale include goes",
          dict(state="status=running\nfirmware=flashforge\n", enable=False,
-              stale=True), False)):
+              stale=True), None)):
     r, rc, out = s60(**kw)
     inc = os.path.join(r, "run/kiln/klipper/probe.cfg")
     got = os.path.exists(inc)
-    ok = rc == 0 and got == want
+    ok = rc == 0 and got == (want is not None)
     if want and got:
         with open(inc) as f:
             ok = ok and f.read() == (
-                "[include %s/usr/share/kiln/klipper/creator5/"
-                "probe-stock.cfg]\n" % r)
-    check("S60, %s: probe include %s" % (name, "written" if want else "absent"),
+                "[include %s/usr/share/kiln/klipper/creator5/%s]\n"
+                % (r, want))
+    check("S60, %s: %s" % (name, ("includes " + want) if want
+                           else "no probe.cfg"),
           ok or print(rc, out))
     shutil.rmtree(r)
 
