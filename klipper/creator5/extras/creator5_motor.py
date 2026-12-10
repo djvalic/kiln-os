@@ -73,6 +73,13 @@
 #   #stall_time: 0.0005       # ... for this long (s) is a stall
 #   #stall_min_speed: 1.0     # motor rev/s: no stall detection below
 #   #stall_shutdown: True     # a stall shuts Klipper down ("Motor stall")
+#   #primed_time: 0           # s of closed loop from each move's start,
+#                             # whatever the speed (0: off)
+#
+# The primed start (closed loop at once from rest, the observer set to the
+# commanded angle) worked in the simulation but not on the printer: at
+# 5 mm/s every one of 10 starts lost tracking and fell back, and X
+# squeaked (2026-12-10). Off by default.
 #
 # Below about 1 rev/s there is no back-EMF to see, so no stall detection
 # (Z at its usual speeds: 1 mm/s is 0.3 rev/s). The speed cap rises to
@@ -140,7 +147,7 @@ RESP_PROBE = ("motor_probe_result channel=%c input=%c status=%c used=%hu"
               " sum_a=%i sum_b=%i zero_a=%hu zero_b=%hu")
 CMD_STAGEC_CONFIG = ("motor_stagec_config oid=%c up_crps=%hu down_crps=%hu"
                      " stall_deg=%hu stall_dms=%hu stall_min_crps=%hu"
-                     " stall_fault=%c")
+                     " stall_fault=%c primed_ms=%hu")
 CMD_STAGEC_IDENTIFY = "motor_stagec_identify oid=%c"
 RESP_STAGEC_IDENTIFY = "motor_stagec_identify_result oid=%c ok=%c"
 CMD_STAGEC_QUERY = "motor_stagec_query oid=%c"
@@ -354,6 +361,8 @@ class Creator5Motor:
                 'stall_min_speed': config.getfloat('stall_min_speed', 1.,
                                                    minval=0., maxval=20.),
                 'stall_shutdown': config.getboolean('stall_shutdown', True),
+                'primed_time': config.getfloat('primed_time', 0., minval=0.,
+                                               maxval=0.1),
             }
         self.lead = config.getfloat('lead', DEFAULT_LEAD,
                                     minval=MIN_LEAD, maxval=MAX_LEAD)
@@ -570,10 +579,12 @@ class Creator5Motor:
             cmds.append(
                 "motor_stagec_config oid=%d up_crps=%d down_crps=%d"
                 " stall_deg=%d stall_dms=%d stall_min_crps=%d stall_fault=%d"
+                " primed_ms=%d"
                 % (oid, round(sc['up'] * 100.), round(sc['down'] * 100.),
                    round(sc['stall_angle']), round(sc['stall_time'] * 1e4),
                    round(sc['stall_min_speed'] * 100.),
-                   1 if sc['stall_shutdown'] else 0))
+                   1 if sc['stall_shutdown'] else 0,
+                   round(sc['primed_time'] * 1000.)))
         return cmds
 
     def _current_args(self, run_current, hold_current):

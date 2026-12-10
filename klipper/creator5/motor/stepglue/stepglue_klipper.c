@@ -296,7 +296,8 @@ to_int(float v, float scale)
 
 // Tunables, as integers: up/down crossover in 0.01 rev/s, stall angle in
 // electrical degrees, stall time in 0.1 ms, stall floor in 0.01 rev/s,
-// stall_fault 0 or 1. The rest stay at stage C's defaults.
+// stall_fault 0 or 1, the primed start in ms (0: off). The rest stay at
+// stage C's defaults.
 void
 command_motor_stagec_config(uint32_t *args)
 {
@@ -309,6 +310,7 @@ command_motor_stagec_config(uint32_t *args)
     cfg.stall_ms = args[4] * .1f;
     cfg.stall_min_rps = args[5] * .01f;
     cfg.stall_fault = args[6] ? 1 : 0;
+    cfg.primed_ms = args[7];
     if (cfg.down_rps <= 0 || cfg.up_rps <= cfg.down_rps || cfg.stall_deg <= 0
         || cfg.stall_deg > 180 || cfg.stall_ms <= 0)
         shutdown("Invalid motor parameter");
@@ -318,7 +320,8 @@ command_motor_stagec_config(uint32_t *args)
 }
 DECL_COMMAND(command_motor_stagec_config,
              "motor_stagec_config oid=%c up_crps=%hu down_crps=%hu"
-             " stall_deg=%hu stall_dms=%hu stall_min_crps=%hu stall_fault=%c");
+             " stall_deg=%hu stall_dms=%hu stall_min_crps=%hu stall_fault=%c"
+             " primed_ms=%hu");
 
 // Measure R, L and the dead-time loss at rest (the motor energized, no
 // steps). ok=0: the channel isn't in mode 3 or not started up yet.
