@@ -47,7 +47,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
 | [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the Pro's bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE` ([Tool alignment](#tool-alignment)) |
 | [`tools/test_creator5_toolchange.py`](../../tools/test_creator5_toolchange.py) | Its test (Python 3 only, stand-in printer; nothing moves) |
-| [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's probe counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet ([board-firmware.md](board-firmware.md) section 6) |
+| [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's oscillator counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet. Written as a bed probe; the level board turned out to read the alignment bowl ([hardware.md](hardware.md) section 10) ([board-firmware.md](board-firmware.md) section 6) |
 | [`tools/test_creator5_eddy.py`](../../tools/test_creator5_eddy.py) | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
 
 ### Layout
@@ -607,8 +607,11 @@ one tool, by hand, cold, a hand on the power switch.
 
 ## Tool alignment
 
-The Creator 5 Pro has a bowl under its build plate whose rim closes the level board's PD0 when
-touched ([hardware.md](hardware.md), section 10). Stock aligns the four nozzles and the probe pin
+The Creator 5 Pro has a bowl under its build plate whose rim trips the level board's PD0 when
+touched: stock's level board firmware reports PD0 as a virtual pin, its detector on the bowl's
+LC sensor ([hardware.md](hardware.md), section 10). On Kiln's level board firmware the same
+sensor is read by the oscillator counter (`creator5_eddy`); the module then needs a trigger from
+it instead of PD0. Stock aligns the four nozzles and the probe pin
 on it: its calibration log on our unit has the bowl's center as each one saw it, and the
 differences are the tool offsets and the probe's X/Y offset. `creator5_tool_align` does the same
 with Klipper's probing moves, PD0 as the endstop (every kinematic stepper attached):
@@ -658,7 +661,8 @@ estimates from stock's log, to check against the bowl.
   ([stock-klipper.md](stock-klipper.md), "Tool docks"). Open: the grip motor steps stock
   uses, what holds a tool while the motor is unpowered, the extruder's handover (`SYNC_EXTRUDER_MOTION`), standby temperatures and
   per-tool offsets. To be watched on stock first.
-- **Eddy probe.** The toolhead's and the level board's probes. How the stock toolhead
+- **Probe pin.** The toolhead's pin is the bed probe (stock's `[probe]`, virtual `eboard:PG0`;
+  pushing it moves the toolhead board's sensor reading, checked 2026-12-10). How the stock toolhead
   firmware turns the eddy reading into PG0, what its threshold means (Kiln sends none: what
   PG0 reads in `probe-stock.cfg` is not known), whether mainline's `probe_eddy_current` can
   drive the sensor once the board runs our firmware. Until then Z can't home.
@@ -666,8 +670,10 @@ estimates from stock's log, to check against the bowl.
   nozzle's position against stock's reference (`*_station_pos`), and `zoffset.json`'s
   `z_offset_t1`-`t4` as tools 0-3; both are our reading of one unit's files, to be checked
   against stock's behavior before a tool change uses them.
-- **Level board.** `kiln-boards-wake` and `creator5_boot_stage` on the printer (above). Its probe is reported to be a timer-counted LC oscillator read as the virtual
-  endstop PD0, the same pin stock's `e_stop` uses to check X/Y/Z positions. Kiln's level
+- **Level board.** `kiln-boards-wake` woke it on the printer (2026-12-10); `creator5_boot_stage`
+  not yet. Its sensor is the tool alignment bowl's: a timer-counted LC oscillator whose
+  detector stock reports as the virtual endstop PD0, the pin stock's `e_stop` uses; a touch on
+  the bowl's rim trips it (checked 2026-12-10, [Tool alignment](#tool-alignment)). Kiln's level
   board firmware counts it and offers it to `probe_eddy_current` (`creator5_eddy`); what it
   senses and which way its frequency moves are open ([board-firmware.md](board-firmware.md)
   section 6.4).

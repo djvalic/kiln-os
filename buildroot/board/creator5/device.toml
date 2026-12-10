@@ -298,7 +298,8 @@ ethernet = false
 chamber_light = "main board PB5"
 # Not in the kit's list (kept as extra keys)
 toolchanger = "4 tools in docks: dock switches 'present' and 'gripped' per tool, a grip motor on the carriage"
-probe = "eddy current on the toolhead board and on the level board"
+probe = "a pin on the toolhead read by an LC sensor (stock's [probe], virtual eboard:PG0, offsets -13, -4); the level board's sensor is the tool alignment bowl, not a bed probe (docs/creator5/hardware.md section 10)"
+tool_offset_sensor = "Pro: a bowl under the plate, its LC sensor on the level board, tripping the virtual pin PD0 when its rim is touched; stock fits a circle through rim touches per nozzle and the probe pin (docs/creator5/klipper.md, Tool alignment)"
 accelerometer = "LIS2DW on the toolhead board (SPI1)"
 power_key = "X2600 PB11 (KEY_POWER2)"
 # Creator 5 Pro extras: optional, found at run time, never assumed

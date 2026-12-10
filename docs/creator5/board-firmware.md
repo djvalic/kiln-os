@@ -357,6 +357,12 @@ runs alone (Python 3 only): `flash_iap.py --printer creator5 --board heater --de
 
 ## 6. Level board (N32G430)
 
+**Correction (2026-12-10).** This section calls the level board's sensor a bed probe. On the
+printer it reads the tool alignment bowl under the plate: a touch on the bowl's rim moves its
+reading and trips PD0, pressing the plate does neither, and the bed probe is the toolhead's pin
+([hardware.md](hardware.md) section 10). The firmware and counter below still apply: they are
+what the bowl needs on Kiln's firmware. The bed-probe parts (6.3, mesh, Z) do not.
+
 Stock: a 16 KiB Flashforge boot stage, the application at 0x08004000, 16 KiB RAM (stack top
 0x20004000: our read of `levelBoard.hex`), 128 MHz, USART1 at 230400 (dictionary and MF).
 Klipper there reads a probe: an LC oscillator counted by TIM8 on PA0, judged by a detector in

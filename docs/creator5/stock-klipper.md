@@ -96,7 +96,7 @@ Classification as in the AD5X page:
 |---|---|---|
 | `mclib` | Configures the main MCU's motor control per motor: motor constants, bus voltage, run and hold current, interpolation, stall threshold, resonance damping. Sends its own MCU commands. | **rebuild**, together with the GD32 firmware: our own motor control, configured by our own module |
 | `stepper_resonance_tester` | Measures each motor's resonance and sets `mclib`'s damping (a factory calibration). | **rebuild** with the motor control, or drop if our control doesn't need damping |
-| `ff_eddy` | Eddy-current probe on the toolhead board and on the level board, with a trigger threshold. | **rebuild** on mainline's `probe_eddy_current` if the sensor is one mainline supports (to be checked), else a new module |
+| `ff_eddy` | An LC sensor read as a trigger, with a threshold and a tare (`REMOVE_PEEL`): on the toolhead board the probe pin (virtual `PG0`, stock's `[probe]`), on the level board the tool alignment bowl (virtual `PD0`, `e_stop`) ([hardware.md](hardware.md) section 10). | **rebuild** on mainline's `probe_eddy_current` if the sensor is one mainline supports (to be checked), else a new module |
 | `hd_home` | Homes X and Y against a switch with an offset and a slow speed. | **re-implement** with mainline homing (endstop, `homing_speed`, `position_endstop`) |
 | `e_stop` | Moves to a switch on the level board along X, Y and Z and checks the position against a tolerance. | **rebuild** (a position check), or drop |
 | `tmc_home`, `tmc_home_cy` | Homing for a board with TMC drivers. The printer's config doesn't use them. | **drop** unless a TMC variant of the board turns up |

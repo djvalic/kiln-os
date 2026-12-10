@@ -21,7 +21,7 @@ local copy; they are not in this repository.
 | Main board | **GD32H757VMT6** (Cortex-M7, 600 MHz, LQFP100, 3840 KB flash; marking read on our unit, section 12). OpenCreator says GD32H737VGT6; the stock firmware calls itself `gd32h757zg` | UART2, 230400 baud | `mcu` | X, Y and Z motors, bed and chamber heaters, chamber fans |
 | Toolhead | N32G455 (per OpenCreator), 144 MHz | UART5, 460800 baud | `eboard` | Extruder motor, tool grip motor, part fan, probe, accelerometer, Y endstop |
 | Heater board | N32G455 (per OpenCreator), 144 MHz | UART4, 230400 baud | `eheaterboard` | The four hotends' heaters, thermistors and fans, tool docks, filament sensors, doors |
-| Level board | N32G430 (per OpenCreator), 128 MHz | UART7, 230400 baud | `levelboard` | Bed probe (eddy current), the switch used for X/Y/Z stop checks |
+| Level board | N32G430 (per OpenCreator), 128 MHz | UART7, 230400 baud | `levelboard` | The tool alignment bowl under the plate (Pro): its LC sensor and the trigger PD0 (section 10); not a bed probe |
 
 The clocks are the ones each board reports to Klipper at start. The three small boards' stock
 Klipper firmware is built for the `stm32f103xe` target, as on the AD5X's N32G455, so the target
@@ -174,7 +174,10 @@ An eddy-current probe for bed levelling (Flashforge's `ff_eddy` module; the tool
 one too) and PD0, the input of the nozzle alignment bowl under the build plate (`e_stop` in
 stock's config: `^!levelboard:PD0`, pull-up, active low). Checked 2026-12-10 with the plate off
 and mainline Klipper reading PD0 as a button: a screwdriver touched to each side of the bowl's
-rim trips it once per touch; pressing the plate does not. Stock's app (`firmwareExe`) moves each
+rim trips it once per touch; pressing the plate does not. PD0 is not a wire: stock's level board
+firmware reports it as a virtual pin, its detector on the LC oscillator it counts on PA0
+([board-firmware.md](board-firmware.md) section 6, MF), so a touch that deflects the bowl trips
+it; no electrical contact is needed. Stock's app (`firmwareExe`) moves each
 nozzle into the bowl until the rim trips PD0 from several directions (`ESTOP AXES=`), fits a
 circle through the contacts (`fitCircleByLeastSquares`), and sets the tools' X/Y and Z offsets
 from the centers (`SET_GCODE_OFFSET`); from its strings, not traced through its code. Touching
@@ -310,8 +313,8 @@ where one is named.
 | Toolhead | — | A4988 | Tool lock motor driver | OC |
 | Toolhead | — | LIS2DW | Accelerometer (SPI); stock's firmware has `query_lis2dw` | OC; stock dictionary |
 | Heater board (`eheaterboard`) | — | N32G455REL7 | MCU: hotend heaters and fans, docks, filament sensors, doors; target `stm32f103xe` | OC; stock dictionary |
-| Level board (`levelboard`) | — | N32G430F8S7 | MCU: bed probe; target `stm32f103xe` | OC; stock dictionary |
-| Level board | — | not named | Eddy-current sensor chip of the bed probe | — |
+| Level board (`levelboard`) | — | N32G430F8S7 | MCU: the tool alignment bowl (section 10); target `stm32f103xe` | OC; stock dictionary |
+| Level board | — | not named | LC sensor of the alignment bowl | — |
 | Links | — | FFP0331_Extruder_EXP_Switch_Board_V2.0.2 (x2) | Pass-through adapters, pads GND, S, RX, TX, 24V; no chips | Seen |
 | Screen | — | not seen | Panel `lcd_kx070` (LVDS); touch controller Goodix GT9xx (`gt9xx_touch.ko`, I2C0) | Stock |
 | Camera | — | not seen | USB camera `05a3:9230` | Stock (USB ID) |
