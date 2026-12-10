@@ -97,6 +97,8 @@ struct channel {
     float ofs_u[2], ofs_th; // this turn's voltage sum (V) and electrical angle (rad)
     uint16_t ofs_n;         // periods in this turn
     int8_t ofs_dir;         // its direction, 0 none
+    float ofs_s;            // s of whole turns learned so far (capped at OFS_TAU_S)
+    float ofs_w0;           // el. rad/s at this turn's start
     struct stepglue_debug dbg;
 
     // status since the last query
@@ -297,6 +299,18 @@ void stepglue_set_angle_sensor(uint8_t ch, float (*read)(void))
 {
     if (ch < STEPGLUE_MAX_CHANNELS)
         chans[ch].angle_read = read;
+}
+
+int stepglue_set_sense_offset(uint8_t ch, int16_t a_ma, int16_t b_ma)
+{
+    struct channel *c = lookup(ch);
+    if (!c || a_ma > OFS_MAX_A * 1000 || a_ma < -OFS_MAX_A * 1000 || b_ma > OFS_MAX_A * 1000
+        || b_ma < -OFS_MAX_A * 1000)
+        return -1;
+    c->ofs[0] = a_ma * 0.001f;
+    c->ofs[1] = b_ma * 0.001f;
+    c->ofs_s = OFS_TAU_S;
+    return 0;
 }
 
 int stepglue_set_mode(uint8_t ch, uint8_t mode)
@@ -595,6 +609,7 @@ STEPGLUE_RAM static void learn_offset(struct channel *c, float w, const float u[
         c->ofs_dir = awe < 6.2831853f * OFS_MIN_HZ ? 0 : dir;
         if (!c->ofs_dir)
             return;
+        c->ofs_w0 = awe;
     }
     c->ofs_u[0] += u[0];
     c->ofs_u[1] += u[1];
@@ -602,17 +617,27 @@ STEPGLUE_RAM static void learn_offset(struct channel *c, float w, const float u[
     c->ofs_th += awe / (float)stepglue_board.control_hz;
     if (c->ofs_th < 6.2831853f)
         return;
-    // A whole turn: its mean voltage over R is the real DC current
+    // A whole turn: its mean voltage over R is the real DC current; only
+    // at a steady speed (within 5 %): accelerating, the back-EMF and the
+    // inductive drop don't cancel over the turn
+    float w0 = c->ofs_w0;
+    c->ofs_w0 = awe;
+    if (awe > 1.05f * w0 || awe < 0.95f * w0) {
+        c->ofs_u[0] = c->ofs_u[1] = c->ofs_th = 0;
+        c->ofs_n = 0;
+        return;
+    }
     float turn_s = (float)c->ofs_n / (float)stepglue_board.control_hz;
-    float k = turn_s / OFS_TAU_S;
-    if (k > 1.0f)
-        k = 1.0f;
+    // the mean of all turns so far until a time constant's worth, then
+    // the slow average: the first turns take most of the offset out
+    float k = turn_s / (c->ofs_s + turn_s < OFS_TAU_S ? c->ofs_s + turn_s : OFS_TAU_S);
     for (int p = 0; p < 2; p++) {
         float o = c->ofs[p] - k * c->ofs_u[p] / ((float)c->ofs_n * c->r);
         c->ofs[p] = o > OFS_MAX_A ? OFS_MAX_A : o < -OFS_MAX_A ? -OFS_MAX_A : o;
     }
     c->ofs_u[0] = c->ofs_u[1] = c->ofs_th = 0;
     c->ofs_n = 0;
+    c->ofs_s = c->ofs_s + turn_s > OFS_TAU_S ? OFS_TAU_S : c->ofs_s + turn_s;
 }
 
 STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t sample_clock)
@@ -681,12 +706,16 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
             .ia = ia, .ib = ib, .base = base, .off = off, .vel = vel,
             .cur = c->cur_a, .run = c->run_a, .hold = c->hold_a,
             .stepping = c->have_step && since < c->hold_delay_ticks,
+            // the offset learned (one time constant) or set
+            .sense_ok = c->ofs_s >= OFS_TAU_S,
         };
         int ev = stagec_run(ch, &si);
         {
+            // closed loop the observer couples the phases: an offset error
+            // isn't R times its own DC there; learn in open loop only
             float u[2];
-            stagec_voltage(ch, &u[0], &u[1]);
-            learn_offset(c, vel * c->rad_per_step, u);
+            int open = stagec_voltage(ch, &u[0], &u[1]);
+            learn_offset(c, open ? vel * c->rad_per_step : 0.0f, u);
         }
         if (ev & STAGEC_EV_SATURATED)
             c->saturated++;

@@ -35,6 +35,7 @@ struct stagec_config {
     float lost_blend_ms;       // the blend back after a loss of tracking
     float pll_hz;              // the angle tracker's bandwidth
     float pos_kp;              // 1/s: velocity set point per position error
+    float accel_ff;            // A s^2/rad: q current per commanded acceleration (J / Kt)
     float vel_kp, vel_ki;      // A s/rad, A/rad: the velocity PI
     float flux_tol;            // observer confidence: |flux| within this share of the nominal
     float pll_tol_deg;         // ... and the tracker within this of the observer (el. degrees)
@@ -85,13 +86,15 @@ struct stagec_in {
     float cur;           // A, run or hold current now (the glue's)
     float run, hold;     // A, the run and hold currents
     uint8_t stepping;    // steps came within the hold delay
+    uint8_t sense_ok;    // the sense's offset known: closed loop and online R allowed
 };
 #define STAGEC_EV_STALL     0x01 // a new stall (latched)
 #define STAGEC_EV_SATURATED 0x02 // open loop's current cut by the bus voltage
 #define STAGEC_EV_FAULT     0x04 // the stall is a fault (stall_fault): the glue shuts down
 int stagec_run(uint8_t ch, const struct stagec_in *in);
-// The alpha/beta voltage applied during the period before the last run, V
-void stagec_voltage(uint8_t ch, float *ua, float *ub);
+// The alpha/beta voltage applied during the period before the last run, V;
+// returns 1 if that period was all open loop (no blend)
+int stagec_voltage(uint8_t ch, float *ua, float *ub);
 
 // Status
 #define STAGEC_ST_CLOSED      0x01 // closed loop (blend complete)

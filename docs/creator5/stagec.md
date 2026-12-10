@@ -5,14 +5,14 @@ Stage C of [mainboard-firmware.md](mainboard-firmware.md): the X, Y and Z hybrid
 by field-oriented control on an observer's rotor angle, as stock's firmware does (stock is
 closed-loop sensorless, with stall flags on PJ3/7/11: mainboard-firmware.md, 2.2). Built as a
 hybrid with stage B's open loop ([stepglue.md](stepglue.md)): open loop at rest and at low speed,
-closed loop above a crossover speed and from the first step of a move that starts from rest,
-blended both ways. Klipper's steps stay the reference in both modes.
+closed loop above a crossover speed once the current sense's offset is known, blended both
+ways. Klipper's steps stay the reference in both modes.
 
-**State: host simulation and Cortex-M7 build only.** Nothing here has run on a GD32H7 or a motor.
-Every number below is from the motor model of [simplefoc.md](simplefoc.md) section 5 (stock X/Y
-values, 24 V, 20 kHz, current sense noise and quantization, dead time, the PWM one period late),
-which has no saliency, no magnetic saturation and a known load. The bench and the printer decide
-(section 9).
+**State: simulation, and first runs on the printer's X motor** (section 10, items 7 and 9: the
+primed start, the gains). Sections 4-7 are from the motor model of [simplefoc.md](simplefoc.md)
+section 5 (stock X/Y values, 24 V, 20 kHz, current sense noise and quantization, dead time, the
+PWM one period late), which has no saliency, no magnetic saturation and a known load, rigid unless
+said (the belt experiment, section 4). The bench comparison against stock (section 9) is not run.
 
 Run it: `tools/test_creator5_stagec.sh [csv dir]` (SimpleFOC fetched and patched as for
 [simplefoc.md](simplefoc.md); Klipper's own step streams when `tools/test_creator5_stepglue.sh`
@@ -55,40 +55,53 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
 4. **Supervisor** (states open, to closed, closed, to open, identify):
    - **Up**: commanded speed (filtered over 2 ms; the glue's own speed jitters by a quarter
      between steps at low step rates) above 2.5 rev/s (100 mm/s on the 40 mm pulley) with the
-     observer confident for 2 ms, **or** a move starting from rest: at rest in open loop the rotor
-     sits at the commanded angle, so after 20 ms at rest the observer and the tracker are set to
-     it, and for the next 20 ms of movement ("primed") the closed loop takes over at once,
-     whatever the speed. That puts the whole acceleration of a print move in closed loop: open
-     loop's load angle under 20,000 mm/s² reaches 72 electrical degrees with ringing (the 160 µm
-     of stage B).
-   - **Down**: below 1.5 rev/s (60 mm/s) once the priming has run out.
+     observer confident for 2 ms, and the current sense's offset known (the glue's offset
+     learning has a time constant's worth of turns, or the offset was set:
+     [stepglue.md](stepglue.md), section 4). Before that the hybrid is open loop: an unknown
+     offset reads as a current, and the closed loop turns it into real DC current and a false
+     stall (section 6).
+   - **Primed start** (`primed_time`, off by default): a move starting from rest closes the loop
+     at once, whatever the speed: at rest in open loop the rotor sits at the commanded angle, so
+     after 20 ms at rest the observer and the tracker are set to it, and for the next
+     `primed_time` of movement the closed loop takes over. It failed on the printer (section 10,
+     item 7); the simulation reports it (section P) but no longer checks it.
+   - **Down**: below 1.5 rev/s (60 mm/s) once any priming has run out.
    - **Blend**: 10 ms each way (1 ms from rest, where open loop makes no torque). The current
      vector is (1 − α) · open loop's (run current at the commanded angle, cut to what the bus
      holds at speed as in stage B) + α · closed loop's (q current on the tracker's angle), in a
      frame that slides from the commanded angle to the tracker's with α. Entering, the velocity
-     loop's integrator starts at the q share of open loop's vector on the tracker's axis
-     (bumpless).
+     loop's integrator starts at the q share of open loop's vector on the tracker's axis, less
+     the acceleration feed-forward (bumpless).
    - **Confidence**: the flux estimate's length within 30 % of the flux linkage, the tracker within
      30° of the observer, the tracker's speed within 30 % (+0.2 rev/s) of the commanded speed
      (not while primed: the rotor only starts to follow).
-   - **Loss of tracking** (fallback to open loop, 1 ms blend, no new handover for 20 ms): the
+   - **Loss of tracking** (fallback to open loop, 1 ms blend, no new handover for 20 ms, twice
+     as long for each loss in a row up to 0.64 s, the count reset by 50 ms of closed loop): the
      observer not confident for 0.5 ms, or, once fully closed, the load angle above 60° for
-     0.5 ms. During the blend into closed loop a large load angle is not a loss: open loop may
+     0.5 ms. The doubling keeps a motor the observer can't follow (a model far off, a belt
+     resonance) in open loop instead of switching back and forth every 20 ms. During the blend into closed loop a large load angle is not a loss: open loop may
      hand over far behind, and closing the loop is what brings the rotor back.
    - **Stall**: the load angle above 75° (5/6 of a full step) for 0.5 ms with the commanded speed
      above 1 rev/s and the flux length right, in any state. Latched; reported in the status and,
      with `stall_fault` (the default), a glue fault: every channel off, Klipper shutdown
      ("Motor control fault" until stepglue_klipper.c has its message, section 8).
 5. **Closed loop.** Velocity set point = commanded speed (0.5 ms filter) + 250/s × the load angle
-   (as a mechanical angle); q current = PI (0.2 A·s/rad, 20 A/rad) on its error against the
-   tracker's speed (0.5 ms filter), limited to the run current. No acceleration feed-forward (it
-   would need the moving mass).
+   (as a mechanical angle); q current = PI (0.05 A·s/rad, 5 A/rad) on its error against the
+   tracker's speed (0.5 ms filter) + the acceleration feed-forward (the commanded acceleration,
+   0.5 ms filter, × 3.0e-5 kg·m², the stock motor and carriage of
+   [simplefoc.md](simplefoc.md) section 5, over the torque constant), limited to the run current.
+   The gains were 0.2 and 20, tuned on a rigid model; on the printer the belt between the rotor
+   and the carriage left the velocity loop with the rotor's inertia alone (about a fifth of the
+   total) above the belt's resonance, four to five times too stiff: it rang at about 470 Hz and
+   switched in and out of closed loop all the time (section 10, item 9).
 6. **Current loop**: SimpleFOC's `foc_current` in torque mode, tuned to 1 kHz, its "sensor" the
    blended frame; the feed-forward R·i, the inductive drop of a vector turning at the commanded
    speed and the back-EMF on the frame's q axis (stage B's feed-forward is the same in the
    commanded frame), at most 90 % of the bus, the PIs getting what is left (as the glue does).
 7. **Estimators** (on by default):
-   - R and the dead-time loss **at rest and below 0.1 rev/s** in open loop: the voltage along the
+   - R and the dead-time loss **at rest and below 0.1 rev/s** in open loop, once the sense's
+     offset is known (an offset at one rest angle is indistinguishable from R and the dead time:
+     50 mA pulled them to +7 % and 0.08 V of 0.24): the voltage along the
      current, v = R·i + v_dt·g (g the dead time's projection on the current), weighted least
      squares over about 2 s with a 1 % pull towards the values in use. Run and hold current and
      the turning current angle separate the two.
@@ -127,74 +140,86 @@ printer doesn't have:
 
 | Move | Open loop (stage B) | Angle loop on a sensor | **Hybrid (stage C)** | Hybrid closed | Observer error above the crossover (el. °, rms / max) | Largest load angle |
 |---|---|---|---|---|---|---|
-| fast, 500 mm/s, 20,000 mm/s² | 44.2 / 163 | 16.0 / 54 | **14.4 / 48** | 49 % of the time | 0.7 / 2.5 | 27° |
-| medium, 150 mm/s, 5,000 | 12.2 / 55 | 3.8 / 18 | **3.8 / 21** | 72 % | 0.6 / 3.4 | 7° |
-| slow, 5 mm/s | 12.5 / 28 | 5.3 / 12 | **12.1 / 31** | 4 % (primed starts) | - | - |
-| reversal | 14.9 / 55 | 6.0 / 18 | **13.0 / 46** | 5 % | - | 15° |
-| hold (rest at 0.6 A) | 5.8 / 42 | 2.0 / 15 | **2.5 / 20** | 13 % | 0.7 / 2.2 | 4° |
-| fast, ZV input shaper | 39.7 / 173 | 14.6 / 42 | **12.0 / 34** | 51 % | 0.7 / 2.8 | 23° |
+| medium, 150 mm/s, 5,000 mm/s² | 12.3 / 55 | 3.8 / 18 | **10.5 / 53** | 66 % of the time | 0.6 / 3.6 | 25° |
+| slow, 5 mm/s | 12.5 / 28 | 5.3 / 12 | **12.3 / 28** | 0 % | - | - |
+| reversal | 14.9 / 55 | 6.0 / 18 | **14.5 / 53** | 0 % | - | 15° |
+| hold (rest at 0.6 A) | 5.8 / 42 | 2.0 / 15 | **5.0 / 41** | 7 % | 0.6 / 2.0 | 17° |
+| fast, ZV input shaper | 39.8 / 173 | 14.6 / 42 | **30.6 / 146** | 44 % | 0.7 / 3.0 | 69° |
+| fast, 500 mm/s, 20,000 mm/s² (reported only) | 44.2 / 163 | 16.0 / 54 | 46.8 / 159, **overcurrent** | 37 % | 0.7 / 2.1 | 74° |
 
-No fault, stall or fallback; every step counted back. Peak phase current 1.50-1.52 A (the
-energizing step at rest; 1.2 A set). The hybrid follows the fast moves better than the angle loop
-on a real sensor (that one has no primed start and the stage B tuning), and three times better than
-open loop. At low speed it is open loop, as stage B.
+No fault, stall or fallback within the printer's limits (`max_accel` 5,000 mm/s²); every step
+counted back. Peak phase current 1.50-1.52 A (the energizing step at rest; 1.2 A set). Without the
+primed start the hybrid is open loop until the crossover, so it gains on the moves that cruise
+above it (medium, shaped) and is stage B elsewhere. The unshaped fast move, four times the
+printer's `max_accel`, crosses the crossover in 5 ms, half the blend: the closed loop takes over
+late, overshoots (the rotor 62° ahead), falls back at 420 mm/s and open loop near the bus voltage
+trips the glue's overcurrent. With the primed start (section P of the simulation, 20 ms) medium is
+5.5 / 41 µm, hold 3.9 / 39, slow 13.3 / 65: worse than open loop at 5 mm/s, as on the printer.
 
 **Handovers** (100 mm at 150 mm/s and 1,000 mm/s², through the crossover in about 40 ms):
 
 | | rms / max µm | Largest error change within 20 ms of a handover | Torque off what the path needs there (1 ms mean) |
 |---|---|---|---|
-| Blend (default) | 4.9 / 39 | 31 µm | 44 mN·m (61 elsewhere while moving) |
-| Hard switch (blend 0) | 6.5 / 43 | 53 µm | 58 mN·m (64) |
-| Open loop only | 10.6 / 49 | - | (61) |
+| Blend (default) | 7.1 / 47 | 33 µm | 24 mN·m (64 elsewhere while moving) |
+| Hard switch (blend 0) | 7.0 / 47 | 38 µm | 27 mN·m (58) |
+| Open loop only | 10.6 / 49 | - | (58) |
 
 The torque deviation is dominated by the detent and friction the 1 ms mean doesn't filter: no
 handover bump stands out of it with the blend. The model has no saliency, so the d current that
 fades out during the blend makes no torque; on a real motor it does (reluctance torque) and the
-blend matters more. On the fast move the hard switch and the blend are the same (the primed start
-hands over at rest).
+blend matters more. On the 20,000 mm/s² move the blend overcurrents (above) and the hard switch
+doesn't (34.5 / 161 µm, 4 handovers): beyond the printer's limits, reported only.
 
-**Torque noise**: in closed loop 9-14 mN·m rms (torque less its 1 ms mean), against 3-10 in open
-loop: the velocity loop on the tracker's speed passes sense noise (10 mA rms) through. Halving the
-velocity gains takes it to 14 from 17 at the cost of tracking (fast closed 29 against 20 µm rms).
-A quieter velocity estimate (a mechanical model with the moving mass) is open (section 10).
+**Torque noise**: in closed loop 8 mN·m rms (torque less its 1 ms mean), against 3-8 in open loop:
+the velocity loop on the tracker's speed passes sense noise (10 mA rms) through. With the old gains
+(0.2, 20) it was 9-14.
+
+**Belt** (`stagec_sim --belt`, an experiment, not a check): the rotor (5.4e-6 kg·m²) coupled to the
+rest of the moving mass by a spring, 200 mm at 150 mm/s out and back:
+
+| Belt stiffness (N·m/rad), resonance | Gains 0.05, 5 (default): closed, handovers / fallbacks | 0.025, 2.5 | Old 0.2, 20 |
+|---|---|---|---|
+| rigid | 90 %, 2 / 0 | 90 %, 2 / 0 | 90 %, 2 / 0 |
+| 1, 76 Hz | 90 %, 2 / 0 | 4 %, stall | 1 %, 9 / 9, torque noise 58 mN·m |
+| 3, 131 Hz | 90 %, 2 / 0 | 1 %, stall | 1 %, 9 / 9, 61 |
+| 10, 239 Hz | 90 %, 2 / 0 | 2 %, stall | 1 %, 9 / 9, 71 |
+| 30, 414 Hz | 90 %, 2 / 0 | 90 %, 2 / 0 | 1 %, 9 / 9, 75 |
+
+The old gains fall back on any belt (before the fallback backoff: about 80 times in the 2.7 s);
+half the new ones are too soft to hold the load. The printer's ringing at about 470 Hz fits the
+stiffest case.
 
 ## 5. Results: speed limits on 24 V
 
-150 mm out and back at the speed, 20,000 mm/s² (stock's 30,000 where said), motor speed on the
-40 mm pulley; ok = no fault, no stall, the rotor within 50 µm of the path at the end:
+Out and back at the speed, 200 mm at the printer's 5,000 mm/s², motor speed on the 40 mm pulley;
+ok = no fault, no stall, the rotor within 50 µm of the path at the end; rms / max µm:
 
 | Motor speed | Open loop 1.2 A | **Hybrid 1.2 A** | Open loop 1.8 A | **Hybrid 1.8 A** |
 |---|---|---|---|---|
-| 300 mm/s (7.5 rev/s) | ok, 21 / 168 µm | **ok, 7.5 / 47** | ok, 15 / 103 | **ok, 7.1 / 41** |
-| 400 mm/s | ok, 30 / 168, current cut 68 % | **ok, 8.8 / 47** | ok, 16 / 102, cut 70 % | **ok, 8.5 / 42** |
-| 500 mm/s | overcurrent (2.62 A) | **ok, 9.7 / 47** | overcurrent (2.65 A) | **ok, 9.3 / 41** |
-| 600 mm/s | overcurrent | **ok, 10.4 / 48** | ok, 35 / 144, cut 61 % | **ok, 10.1 / 42** |
-| 700 mm/s | ok, 60 / 167, cut 56 % | **ok, 11.0 / 47** | overcurrent | **ok, 10.7 / 41** |
-| 800 mm/s | overcurrent | **ok, 13.4 / 47** | overcurrent | **ok, 13.1 / 47** |
-| 850 mm/s (21.2 rev/s) | overcurrent | **ok, 17.1 / 81** | overcurrent | **ok, 16.3 / 78** |
-| 900 mm/s | overcurrent | overcurrent | overcurrent | overcurrent |
-| 600 mm/s, 30,000 mm/s² | overcurrent | **ok, 17.8 / 107** | overcurrent | **ok, 14.3 / 58** |
-| 750 mm/s, 30,000 | overcurrent | **ok, 19.8 / 107** | overcurrent | **ok, 16.6 / 62** |
-| 800 mm/s, 30,000 | overcurrent | overcurrent | overcurrent | overcurrent |
+| 300 mm/s (7.5 rev/s) | ok, 9.8 / 56 | **ok, 8.2 / 54** | ok, 5.5 / 37 | **ok, 5.0 / 36** |
+| 500 mm/s | ok, 17 / 56, current cut 55 % | **ok, 9.6 / 55** | ok, 37 / 145, cut 59 % | **ok, 5.8 / 36** |
+| 700 mm/s (17.5 rev/s) | ok, 45 / 162, cut 49 % | **ok, 11.3 / 54** | ok, 42 / 104, cut 54 % | **ok, 8.8 / 38** |
+| 800 mm/s | ok, 59 / 146, cut 47 % | stall | ok, 59 / 143, cut 53 % | stall |
+| 850 mm/s | ok, 67 / 161, cut 47 % | stall | ok, 63 / 155, cut 52 % | stall |
 
-- **Closed loop removes stage B's speed cap** (238.9 mm/s at 1.8 A on 24 V, 219.5 on the
-  22.08 V the board's drive makes,
-  [klipper.md](klipper.md#speed-cap-until-closed-loop)): the motors follow to 850 mm/s
-  (21 rev/s) at 20,000 mm/s² and 750 mm/s at 30,000, at 1.2 A and at 1.8 A alike. The limit is
-  the back-EMF against the bus (0.1729 V·s/rad × 2π × 22.5 rev/s = 24.4 V at 900 mm/s), not the
-  current: the run current sets the acceleration, the bus the speed. Peak phase current stays at
-  what was set (1.52 A at 1.2 A, 2.24 A at 1.8 A: the energizing step at rest).
-- **On CoreXY** a 45° move turns one motor √2 faster than the toolhead: 850/√2 = 601 mm/s at
-  20,000 mm/s², 530 mm/s at 30,000. Stock's 600 mm/s and 30,000 mm/s² on a diagonal is past it in
-  the model. A cap stays, higher: about 0.85 × V_bus / k_e motor speed (750 mm/s, 18.8 rev/s), so
-  `max_velocity` ≤ 530 mm/s with stock's motors on 24 V, to be checked by stage C's host module
-  as `creator5_mclib` checks stage B's.
-- Past the limit the failure is the glue's overcurrent trip (the current loop loses control when
-  the voltage runs out), a clean shutdown. Field weakening (negative d current at the voltage
-  limit) was tried with a simple voltage feedback and made it worse in the model (overcurrent at
-  800 mm/s, 1.8 A); left out.
-- Open loop on these longer moves is worse than stage B's 50 mm table showed: at 1.2 A it trips
-  at 500 and 600 mm/s, which the stage B speed cap keeps out of reach anyway.
+- **The hybrid follows within 54 µm (1.2 A) and 38 µm (1.8 A) to 700 mm/s** where open loop
+  is 104-162 µm behind with its current cut by the bus. Above that the closed loop loses the
+  rotor (a stall fault, a clean shutdown); open loop, with its current cut, keeps up loosely. The
+  old gains (0.2, 20) held to 800 mm/s. All of it is far above the printer: `max_velocity` 230,
+  on CoreXY at most 325 mm/s at one motor (a 45° move turns one motor √2 faster than the
+  toolhead).
+- **At 20,000 mm/s²** (150 mm, beyond the printer's `max_accel`): at 1.2 A the hybrid
+  overcurrents from 500 mm/s (the blend outlasts the 5 ms crossover, section 4), at 1.8 A it
+  holds to 700 mm/s; open loop trips at 500 mm/s and from 800 at 1.2 A, from 500 at 1.8 A. **At stock's 30,000 mm/s²** neither
+  holds at 600 mm/s and above. The primed start was what carried those accelerations in closed
+  loop; it is off (section 2).
+- The limit at speed is the back-EMF against the bus (0.1729 V·s/rad × 2π × 22.5 rev/s = 24.4 V at
+  900 mm/s), so a cap stays: about 0.85 × V_bus / k_e motor speed, to be checked by stage C's host
+  module as `creator5_mclib` checks stage B's.
+- Past the limit the failure is a stall fault or the glue's overcurrent trip (the current loop
+  loses control when the voltage runs out), a clean shutdown. Field weakening (negative d current
+  at the voltage limit) was tried with a simple voltage feedback and made it worse in the model;
+  left out.
 
 ## 6. Results: identification and robustness
 
@@ -202,52 +227,58 @@ A quieter velocity estimate (a mechanical model with the moving mass) is open (s
 
 | Model | R (Ω) | L (mH) | Dead time (V) | Flux linkage (V·s/rad) |
 |---|---|---|---|---|
-| stock | 1.700 / 1.704 / 1.706 | 2.60 / 2.60 / 2.60 | 0.24 / 0.24 / 0.23 | 0.1729 / - / 0.1728 |
-| R +30 %, L −20 %, 0.36 V | 2.210 / 2.215 / 2.215 | 2.08 / 2.12 / 2.12 | 0.36 / 0.36 / 0.35 | 0.1729 / - / 0.1727 |
-| R −30 %, L +20 %, 0.12 V | 1.190 / 1.193 / 1.196 | 3.12 / 3.08 / 3.08 | 0.12 / 0.12 / 0.11 | 0.1729 / - / 0.1729 |
-| flux −10 % | 1.700 / 1.704 / 1.705 | 2.60 / 2.60 / 2.60 | 0.24 / 0.24 / 0.23 | 0.1556 / - / 0.1577 |
-| sense gain +5 % | 1.700 / 1.623 / 1.625 | 2.60 / 2.47 / 2.47 | 0.24 / 0.24 / 0.23 | 0.1729 / - / 0.1728 |
-| sense noise 30 mA | 1.700 / 1.712 / 1.704 | 2.60 / 2.59 / 2.59 | 0.24 / 0.23 / 0.23 | 0.1729 / - / 0.1730 |
-| sense offset 20 mA (one phase) | 1.700 / 1.704 / 1.753 | 2.60 / 2.60 / 2.60 | 0.24 / 0.20 / 0.17 | 0.1729 / - / 0.1741 |
+| stock | 1.700 / 1.704 / 1.706 | 2.60 / 2.60 / 2.60 | 0.24 / 0.24 / 0.24 | 0.1729 / - / 0.1733 |
+| R +30 %, L −20 %, 0.36 V | 2.210 / 2.215 / 2.216 | 2.08 / 2.12 / 2.12 | 0.36 / 0.36 / 0.35 | 0.1729 / - / 0.1732 |
+| R −30 %, L +20 %, 0.12 V | 1.190 / 1.193 / 1.196 | 3.12 / 3.08 / 3.08 | 0.12 / 0.12 / 0.12 | 0.1729 / - / 0.1734 |
+| flux −10 % | 1.700 / 1.704 / 1.706 | 2.60 / 2.60 / 2.60 | 0.24 / 0.24 / 0.24 | 0.1556 / - / 0.1562 |
+| sense gain +5 % | 1.700 / 1.623 / 1.625 | 2.60 / 2.47 / 2.47 | 0.24 / 0.24 / 0.24 | 0.1729 / - / 0.1733 |
+| sense noise 30 mA | 1.700 / 1.712 / 1.708 | 2.60 / 2.59 / 2.59 | 0.24 / 0.23 / 0.23 | 0.1729 / - / 0.1738 |
+| sense offset 20 mA (one phase, told 0) | 1.700 / 1.704 / 1.754 | 2.60 / 2.60 / 2.60 | 0.24 / 0.20 / 0.17 | 0.1729 / - / 0.1767 |
 
 With the gain off, R and L come out divided by it, as they should for the observer.
 
-**Robustness**: the model differs from what the firmware is told (the stock values and 0.24 V).
-Moves: 0.6 s at rest, the fast move out and back, 30 mm at 150 mm/s / 1,000 mm/s² out and back,
-2 mm at 5 mm/s out and back. Tracking rms / max µm; observer error above the crossover, electrical
-degrees rms / max; f = fallbacks to open loop. No false stall and no fault in any case.
+**Robustness**: the model differs from what the firmware is told (the stock values, 0.24 V, a sense
+offset of 0). Moves, within the printer's limits: 0.6 s at rest, 50 mm at 200 mm/s and
+5,000 mm/s² out and back, 30 mm at 150 mm/s / 1,000 mm/s² out and back, 2 mm at 5 mm/s out and
+back. Tracking rms / max µm; observer error above the crossover, electrical degrees rms / max;
+f = fallbacks to open loop. No false stall and no fault in any case.
 
 | Model | Fixed (no estimation) | Online only | **Identification + online** |
 |---|---|---|---|
-| exact | 10.0 / 49; 0.6 / 2.4 | 10.0 / 49; 0.6 / 2.4 | **10.1 / 49; 0.7 / 2.5** |
-| R +30 % (a warm motor) | 14.5 / 91; 2.6 / 20 | 10.0 / 49; 0.7 / 2.5 | **10.0 / 48; 0.8 / 3.5** |
-| R −30 % | 20.2 / 120; 8.0 / 41; f 14 | 10.1 / 49; 0.6 / 2.5 | **10.2 / 50; 0.7 / 2.6** |
-| L +20 % | 11.9 / 83; 3.1 / 15 | 11.9 / 83; 3.2 / 15 | **10.1 / 50; 0.8 / 2.9** |
-| L −20 % | 15.9 / 96; 9.1 / 21; f 12 | 16.1 / 100; 9.4 / 23; f 12 | **10.1 / 48; 0.6 / 2.1** |
-| dead time 0.36 V | 16.3 / 110; 2.6 / 7.2 | 10.1 / 49; 0.7 / 2.8 | **10.1 / 49; 0.7 / 2.9** |
-| dead time 0.12 V | 12.5 / 76; 2.2 / 6.0 | 10.0 / 49; 0.6 / 2.4 | **10.1 / 49; 0.6 / 2.4** |
-| flux linkage −10 % | 11.9 / 56; 1.7 / 7.9 | 11.3 / 56; 1.0 / 7.4 | **11.3 / 56; 0.9 / 7.3** |
-| sense gain +5 % on one phase | 10.4 / 49; 0.9 / 4.1 | 10.5 / 51; 0.8 / 4.2 | **10.8 / 57; 0.8 / 2.6** |
-| sense offset 20 mA on one phase | 11.0 / 49; 2.1 / 9.0 | 12.8 / 78; 1.9 / 7.1 | **13.3 / 87; 2.0 / 6.9** |
-| sense offset 50 mA on one phase | 14.1 / 61; 3.7 / 13 | 16.8 / 136; 3.1 / 12; f 1 | **17.8 / 151; 3.1 / 12; f 2** |
-| sense noise 30 mA rms | 10.4 / 53; 2.3 / 8.1 | 10.4 / 53; 2.3 / 8.3 | **10.5 / 53; 2.3 / 7.9** |
-| R +30 %, L −20 %, 0.36 V, gain +3 %, offset 30 mA | 17.6 / 123; 16 / 37; f 16 | 17.4 / 105; 12 / 25; f 16 | **15.8 / 108; 3.0 / 11; f 1** |
+| exact | 10.9 / 54; 0.5 / 2.9 | 11.0 / 54; 0.7 / 3.1 | **10.9 / 54; 0.6 / 2.7** |
+| R +30 % (a warm motor) | 12.2 / 81; 2.0 / 12 | 11.0 / 54; 0.7 / 3.0 | **10.9 / 54; 0.6 / 2.7** |
+| R −30 % | 14.8 / 112; 2.2 / 14 | 11.1 / 54; 0.8 / 3.4 | **11.1 / 54; 0.6 / 2.6** |
+| L +20 % | 18.7 / 141; 3.4 / 17; f 1 | 16.8 / 138; 2.9 / 15 | **10.9 / 54; 0.7 / 2.9** |
+| L −20 % | 11.4 / 63; 1.6 / 9.7 | 11.5 / 65; 1.6 / 11 | **10.9 / 54; 0.5 / 2.6** |
+| dead time 0.36 V | 11.5 / 54; 3.0 / 6.3 | 11.1 / 54; 0.7 / 3.3 | **10.9 / 54; 0.6 / 3.5** |
+| dead time 0.12 V | 11.5 / 64; 1.1 / 6.7 | 11.0 / 53; 0.7 / 3.1 | **10.9 / 54; 0.6 / 2.2** |
+| flux linkage −10 % | 12.2 / 60; 1.7 / 4.8 | 12.4 / 60; 0.7 / 4.4 | **12.4 / 60; 0.8 / 4.7** |
+| sense gain +5 % on one phase | 11.7 / 53; 0.5 / 3.0 | 11.6 / 53; 0.8 / 4.5 | **11.9 / 53; 0.7 / 2.7** |
+| sense offset 20 mA on one phase | 11.7 / 62; 1.9 / 9.9 | 11.6 / 64; 1.8 / 6.8 | **11.5 / 59; 1.8 / 6.7** |
+| sense offset 50 mA on one phase | 14.1 / 86; 4.8 / 15; f 4 | 14.1 / 87; 3.7 / 13 | **13.8 / 76; 3.7 / 13** |
+| sense noise 30 mA rms | 11.6 / 54; 2.4 / 7.4 | 11.6 / 54; 2.3 / 7.5 | **11.7 / 57; 2.3 / 7.1** |
+| R +30 %, L −20 %, 0.36 V, gain +3 %, offset 30 mA | 16.9 / 115; 10 / 37; f 4 | 12.0 / 54; 13 / 27; f 6 | **12.8 / 61; 3.5 / 13** |
 
-The identification with the dead time not told (0 V) gives the same as with it told.
+The identification with the dead time not told (0 V) gives the same as with it told. Before the
+fallback backoff (section 2) the last row fell back 25 and 35 times and, fixed, stalled falsely.
 
 What holds:
 - **Resistance and dead time**: the online estimate at rest takes care of them (±30 % R, ±50 %
   dead time: the exact case's numbers). The plan's exit criterion, under 2 electrical degrees
-  above the crossover with ±30 % R and ±20 % L, is met with identification + online (0.6-0.8° rms;
-  the maximum is 2.1-3.5°).
+  above the crossover with ±30 % R and ±20 % L, is met with identification + online (0.5-0.7° rms;
+  the maximum is 2.2-3.5°).
 - **Inductance** needs the identification (nothing online measures it); ±20 % without it costs
-  3-9° and fallbacks.
-- **Flux linkage**: the cruise estimate follows it to 1.4 %; most of the remaining error is from
-  the moves before it has converged.
-- **Current sense offsets are the weak point**: an offset is a flux error L·i_off that turns with
-  the rotor (2° at 20 mA) and it confuses the estimate at rest (the dead time comes out low). The
-  board layer's offset calibration has to hold the offsets to about 20 mA or better; an online
-  offset estimate is open (section 10).
+  up to 3° and a fallback.
+- **Flux linkage**: the cruise estimate follows it to 0.4 %.
+- **Current sense offsets**: an offset the firmware doesn't know is a flux error L·i_off that
+  turns with the rotor (2° at 20 mA) and confuses the estimate at rest (the dead time comes out
+  low). The glue learns the offset in open loop ([stepglue.md](stepglue.md), section 4), and the
+  closed loop and the estimate at rest wait for it (section 2): on the printer's 75 mA (both
+  phases, the X motor), 240 mm passes at 150 mm/s from an unknown offset close the loop after
+  about 2 s of open loop, with no fallback, and leave 2 mA of real DC current (section O of the
+  simulation). Without the wait the closed loop takes over before much is learned (open loop
+  only learns; closed, the observer couples the phases): with the old gains 75 mA became
+  −390 / +260 mA of real DC, with the new ones the hybrid fell back and stalled.
 - **Noise**: 30 mA rms sense noise (3× the model's default) raises the observer's error to 2.3°
   rms without losing tracking.
 
@@ -259,16 +290,16 @@ of 0.3 N·m (above the 0.21 N·m the 1.2 A run current makes) from then on:
 | Speed | Blocked: detected after, the rotor behind by | Overloaded: detected after, behind by |
 |---|---|---|
 | 20 mm/s (0.5 rev/s) | not detected: below the detection's 1 rev/s | |
-| 40 mm/s (1 rev/s) | 4.4 ms, 0.92 full steps | |
-| 60 mm/s | 3.1 ms, 0.96 | 3.0 ms, 1.04 |
-| 100 mm/s | 2.2 ms, 1.06 | |
-| 200 mm/s | 1.3 ms, 1.29 | 3.5 ms, 1.05 |
-| 400 mm/s | 0.9 ms, 1.79 | |
-| 600 mm/s | the glue's overcurrent trip first (a dead stop at speed removes the back-EMF the feed-forward expects) | 3.6 ms, 1.03 |
+| 40 mm/s (1 rev/s) | 3.3 ms, 0.92 full steps | |
+| 60 mm/s | 3.1 ms, 0.96 | 3.2 ms, 1.07 |
+| 100 mm/s | 2.1 ms, 1.06 | |
+| 200 mm/s | 1.3 ms, 1.29 | 2.9 ms, 1.08 |
+| 400 mm/s | 0.9 ms, 1.81 | |
+| 600 mm/s | the glue's overcurrent trip first (a dead stop at speed removes the back-EMF the feed-forward expects) | 3.0 ms, 1.08 |
 
 Each detection is a `STEPGLUE_FAULT_STALL` with every channel off; with `stall_fault` 0 it is
-only reported (status flag, count). No false stall in any other run (sections 4-6, with every
-parameter error). Below 1 rev/s there is no detection: the observer has no back-EMF to see, the
+only reported (status flag, count). No false stall in any other run within the printer's limits
+(sections 4-6, with every parameter error). Below 1 rev/s there is no detection: the observer has no back-EMF to see, the
 same limit stock's sensorless detection has to live with (to be measured, section 9).
 
 ## 8. Merge notes (for the stage B integration)
@@ -347,14 +378,16 @@ speed or temperature, with no metric worse.
    blend makes reluctance torque), no saturation (L falls with current; the identification
    measures it at 80 % of run current only), detent and friction as constants. The bench decides
    how much of sections 4-7 carries over.
-2. **Current sense offsets** (section 6): an online offset estimate (the mean of the measured
-   current at rest against the set point, or with the bridge briefly off), or the board layer's
-   calibration good to 20 mA.
-3. **Torque noise in closed loop** (section 4): a velocity estimate from a mechanical model needs
-   the moving mass, which could be identified from the q current during accelerations; then the
-   velocity gains can come down.
-4. **Speed cap for stage C** (section 5): 530 mm/s on CoreXY with stock's motors on 24 V, to be
-   confirmed on the bench; whether stock goes past it (it claims 600 mm/s, 30,000 mm/s²) and how
+2. **Current sense offsets** (section 6): learned in open loop and waited for (section 2); the
+   wait is about 2 s of open loop above 8 mm/s after each start of the firmware. The host could
+   save the learned offsets and send them back (`stepglue_set_sense_offset()`, not yet a
+   command), if they hold from one start to the next.
+3. **The moving mass** (section 2, item 5): the acceleration feed-forward takes stock's
+   3.0e-5 kg·m²; the q current during accelerations could identify it per axis (Y carries the
+   X gantry). A two-mass model (rotor and carriage on the belt) in the velocity estimate would let
+   the gains come back up without ringing.
+4. **Speed cap for stage C** (section 5): 700 mm/s motor speed at 5,000 mm/s² in the model (about
+   495 mm/s toolhead speed on a CoreXY diagonal), to be confirmed on the bench; whether stock goes past it (it claims 600 mm/s, 30,000 mm/s²) and how
    (field weakening?) is a measurement to make, not to copy.
 5. **Stall detection below 1 rev/s**: none (no back-EMF). High-frequency injection at standstill
    would give it, at the cost of noise, and needs a patent check before anything is written.
@@ -363,11 +396,22 @@ speed or temperature, with no metric worse.
 7. **Primed starts fail on the printer** (2026-12-10, X at 1.2 A, 2 mm moves at 5 mm/s after
    `MOTOR_IDENTIFY`): 11 handovers and 10 fallbacks in 10 moves (the model: 4 %), the peak
    current 1.42 A against the 1.2 A run current, and the motor squeaked. With the primed start
-   off (`primed_time: 0`, now the host's default) the same test had no handovers, a 1.21 A peak,
-   and was quieter. On the chip: the longest control period 13.5 µs of 50 with X in hybrid and Y
+   off (`primed_time: 0`, the host's default and since 2026-12-10 the firmware's) the same test
+   had no handovers, a 1.21 A peak, and was quieter. The model, with the gains of item 9, now
+   shows it too (slow: 65 µm max against open loop's 28). On the chip: the longest control period 13.5 µs of 50 with X in hybrid and Y
    in open loop; the identification gave R 1.61 Ω and L 3.27 mH twice (configured 1.7, 2.6).
    Primed starts rely on the rotor sitting at the commanded angle at rest; a carriage pushed by
    hand while energized, or a large detent offset at hold current, breaks that for the next move
    until the observer sees back-EMF. The confidence check catches it only through the flux length.
 8. **Z** (2.4:1 gear, 1.3 A) was not simulated; its speeds are far below the crossover, so it runs
-   open loop except for primed starts.
+   open loop.
+9. **Ringing and toggling on the printer** (2026-12-10, X at 1.2 A, 120 and 140 mm/s, the
+   accelerometer on the toolhead; rms of the acceleration in its counts): with the gains 0.2 and
+   20 the closed loop rang at about 470 Hz and switched in and out all the time (6,769 at
+   120 mm/s, 9,663 at 140). The belt model (section 4) gives the cause: above the belt's resonance
+   the velocity loop sees the rotor alone. 0.05 and 5 without feed-forward: 2,890 and 1,705, 4
+   handovers and 2 fallbacks; 0.1 and 10 with the acceleration feed-forward: 29 handovers and 25
+   fallbacks, louder; **0.05 and 5 with it: 2,285 and 2,130, 5 handovers and 1 fallback**, the
+   440-500 Hz band 571 and 222. These ran before the sense-offset wait and the fallback backoff
+   (section 2); the open-loop vibration fix of the same day (the sense offset, stepglue.md
+   section 4) was in all of them.

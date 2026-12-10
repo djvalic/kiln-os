@@ -96,6 +96,10 @@ struct stepglue_status {
 int stepglue_configure(uint8_t ch, const struct stepglue_config *c);
 int stepglue_set_current(uint8_t ch, uint16_t run_ma, uint16_t hold_ma, uint16_t hold_delay_ms);
 int stepglue_set_mode(uint8_t ch, uint8_t mode);
+// The current sense's offset while the bridge switches (mA, within the
+// learning's +-200), known from elsewhere: the hybrid then needn't learn it
+// in open loop before closing the loop (any time; learning goes on)
+int stepglue_set_sense_offset(uint8_t ch, int16_t a_ma, int16_t b_ma);
 // SimpleFOC's start-up in steps: returns microseconds to wait before the
 // next call, 0 when done (then STEPGLUE_ST_READY or a fault).
 uint32_t stepglue_init_step(uint8_t ch);

@@ -87,8 +87,10 @@
 # measures R, L and the driver's dead-time loss on an energized motor at
 # rest; MOTOR_STATUS reports stage C's state, estimates and counts.
 #
-# Untested on a printer: stage B has moved X and Y; stage C has not run on
-# the hardware.
+# On the printer: stage B has moved X and Y; stage C has run on X
+# (docs/creator5/stagec.md, section 10). It stays in open loop until the
+# current sense's offset has been learned: about 2 s of moves above 8 mm/s
+# after each start of the firmware.
 #
 # Copyright (C) 2026  Kiln OS contributors
 #
