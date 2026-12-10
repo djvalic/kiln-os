@@ -39,7 +39,7 @@ preset and the type "FlashForge Creator 5". At the first start HelixScreen merge
 | Home: bed | Bed Temperature reads 0 | It reads `heater_bed` only; the draft has `temperature_sensor bed` (the bed heater is off until the main board runs Kiln's firmware) |
 | Home: chamber | Nothing on a Creator 5; on a Pro no chamber temperature (the filament sensor and the light take the slot's two cells) | Gated on the objects, which follow kiln-model's extras (`creator5-pro.cfg`) |
 | Fans | Part and hotend fan roles named objects Kiln lacks (healed at discovery where HelixScreen can guess the replacement) | Stock names in the preset |
-| Light | "Configured LED strip not found" | The preset names `led chamber_led`; Kiln's light is `output_pin chamber_light`, which discovery finds by itself |
+| Light | "Configured LED strip not found" on the Creator 5 | The preset names `led chamber_led`, which the Creator 5 lacks (no light): patch 0121 clears it there. The 5 Pro's light is Kiln's `led chamber_led` too, so its preset keeps the name |
 | Filament sensors | The preset's four runout switches (`fd_ex0..3`) missing; Kiln's `filament_t0..3` unassigned | Stock names |
 | Cool Down | Stopped at "unknown heater" after the four extruders | It names `heater_bed` (and `chamber_heater` on the Pro), neither in the draft |
 | Macro buttons | Hidden | The preset's Park Tool and Bed Mesh entries aren't read at run time; the quick buttons follow macros the printer has, and the draft defines none |

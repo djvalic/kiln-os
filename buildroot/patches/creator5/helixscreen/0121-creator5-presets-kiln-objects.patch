@@ -11,10 +11,10 @@ screen mapped roles to objects that aren't there:
 - part fan fan_generic fanM106: Kiln's part fan is [fan];
 - hotend fan heater_fan heat_fan: Kiln's are heater_fan hotend_fan,
   hotend_fan1..3 (the role takes the first);
-- LED strip led chamber_led: the Creator 5 has no light, and the 5 Pro's
-  is [output_pin chamber_light], which discovery finds as a light by
-  itself; a strip name that is missing raises "Configured LED strip not
-  found" at every start;
+- LED strip led chamber_led in creator5: the Creator 5 has no light,
+  and a strip name that is missing raises "Configured LED strip not
+  found" at every start. The 5 Pro's light is Kiln's [led chamber_led]
+  too, so creator5_pro keeps it;
 - the head switches fd_ex0..3: Kiln's are filament_switch_sensor
   filament_t0..3 (same lanes, runout role);
 - Cool Down turned off extruder..extruder3, heater_bed and (Pro)
@@ -128,8 +128,7 @@ index 96775ab1..bfc682f2 100644
        "aux": "fan_generic chamber_loop_fan"
      },
      "leds": {
--      "strip": "led chamber_led"
-+      "strip": ""
+       "strip": "led chamber_led"
      },
      "filament_sensors": {
        "master_enabled": true,
@@ -234,8 +233,8 @@ index 4ab09f0d..fafffde6 100644
  }
  
 +// Kiln OS's Creator 5 config: its part fan is [fan], its hotend fans
-+// heater_fan hotend_fan.., no LED strip (the 5 Pro's light is an output_pin
-+// that discovery finds), and Cool Down turns off whatever heaters the config
++// heater_fan hotend_fan.., its light led chamber_led on the 5 Pro (none on the
++// Creator 5), and Cool Down turns off whatever heaters the config
 +// has, so it never names one that is missing.
 +TEST_CASE_METHOD(PresetConfigFixture, "creator5 presets name Kiln OS's objects",
 +                 "[config][preset][creator5]") {
@@ -250,7 +249,7 @@ index 4ab09f0d..fafffde6 100644
 +
 +    CHECK(pd["fans"].value("part", "") == "fan");
 +    CHECK(pd["fans"].value("hotend", "") == "heater_fan hotend_fan");
-+    CHECK(pd["leds"].value("strip", "x") == "");
++    CHECK(pd["leds"].value("strip", "x") == (stem == "creator5_pro" ? "led chamber_led" : ""));
 +    CHECK(pd["default_macros"].value("cooldown", "") == "TURN_OFF_HEATERS");
 +    CHECK_FALSE(pd["default_macros"].contains("macro_1"));
 +    CHECK_FALSE(pd["default_macros"].contains("macro_2"));
