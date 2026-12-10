@@ -20,6 +20,7 @@ motors: the steppers step on both edges, the setup follows config_stepper,
 a move steps, MOTOR_SET_CURRENT sends, and a sense pin is refused.
 """
 import logging
+import math
 import os
 import shutil
 import subprocess
@@ -110,6 +111,8 @@ class Section:
             raise ConfigError("%s above maximum %s" % (option, maxval))
         if above is not None and v <= above:
             raise ConfigError("%s must be above %s" % (option, above))
+        if below is not None and v >= below:
+            raise ConfigError("%s must be below %s" % (option, below))
         return v
 
     def getint(self, option, default=sentinel, minval=None, maxval=None,
@@ -118,7 +121,16 @@ class Section:
 
     def getfloat(self, option, default=sentinel, minval=None, maxval=None,
                  above=None, below=None, note_valid=True):
-        return self._num(float, option, default, minval, maxval, above)
+        return self._num(float, option, default, minval, maxval, above,
+                         below)
+
+    def getboolean(self, option, default=sentinel, note_valid=True):
+        v = self._raw(option, default)
+        if isinstance(v, bool):
+            return v
+        if v.lower() not in ('true', 'false', '1', '0', 'yes', 'no'):
+            raise ConfigError("%s is not a boolean" % (option,))
+        return v.lower() in ('true', '1', 'yes')
 
     def getchoice(self, option, choices, default=sentinel, note_valid=True):
         c = self._raw(option, default)
@@ -187,6 +199,17 @@ KILN_CMDS = set([creator5_motor.CMD_CONFIG, creator5_motor.CMD_CURRENT,
 KILN_CONSTANTS = {'STEPGLUE': '1', 'CLOCK_FREQ': '600000000',
                   'STEPPER_STEP_BOTH_EDGE': '1'}
 STOCK_CMDS = set([creator5_motor.STOCK_CMD])
+# ... built with stage C (STEPGLUE_STAGEC)
+STAGEC_CMDS = KILN_CMDS | set([creator5_motor.CMD_STAGEC_CONFIG,
+                               creator5_motor.CMD_STAGEC_IDENTIFY,
+                               creator5_motor.CMD_STAGEC_QUERY])
+STAGEC_CONSTANTS = dict(KILN_CONSTANTS, STEPGLUE_STAGEC='1')
+STAGEC_STATUS = {'oid': 5, 'state': 2, 'flags': 0x05, 'load_mdeg': -12500,
+                 'max_load_mdeg': 41250, 'alpha': 1000, 'r_uohm': 1712000,
+                 'l_nh': 2580000, 'ke_uvs': 171000, 'vdt_mv': 420,
+                 'ident_r_uohm': 0, 'ident_l_nh': 0, 'ident_vdt_mv': 0,
+                 'handovers': 4, 'fallbacks': 1, 'stalls': 0,
+                 'vel_mrad': 785400}
 STATUS = {'oid': 5, 'flags': 0x07, 'fault': 0, 'position': -1234,
           'peak_ma': 1650, 'loop_ticks': 4500, 'extrapolated': 12,
           'saturated': 3}
@@ -223,8 +246,11 @@ class MCU:
 
     def lookup_query_command(self, msgformat, respformat, oid=None):
         assert msgformat in self.cmds
-        assert respformat == creator5_motor.RESP_STATUS
-        return Cmd(self.queries, dict(STATUS))
+        reply = {creator5_motor.RESP_STATUS: STATUS,
+                 creator5_motor.RESP_STAGEC_STATUS: STAGEC_STATUS,
+                 creator5_motor.RESP_STAGEC_IDENTIFY:
+                 {'oid': 5, 'ok': 1}}
+        return Cmd(self.queries, dict(reply[respformat]))
 
     def get_constants(self):
         return self.constants
@@ -560,6 +586,69 @@ obj, printer, mcu, st = make(mcu=MCU(constants=c))
 check("another STEPGLUE version refused",
       raises(ConfigError, connect, printer, mcu, st))
 
+# ---- Mode hybrid (stage C) ----
+def hybrid(extra=None, **kw):
+    opts = {'mode': 'hybrid'}
+    opts.update(extra or {})
+    kw.setdefault('mcu', MCU(cmds=STAGEC_CMDS, constants=STAGEC_CONSTANTS))
+    return make(extra_options=opts, **kw)
+
+
+obj, printer, mcu, st = hybrid()
+connect(printer, mcu, st)
+check("hybrid: mode 3, then stage C's defaults in its units",
+      mcu.config_cmds[2:] == [
+          "motor_set_mode oid=5 mode=3",
+          "motor_stagec_config oid=5 up_crps=250 down_crps=150 stall_deg=75"
+          " stall_dms=5 stall_min_crps=100 stall_fault=1"])
+check("hybrid: options sent",
+      hybrid({'crossover_speed': '3', 'crossover_down': '2',
+              'stall_angle': '60', 'stall_time': '0.001',
+              'stall_min_speed': '1.5', 'stall_shutdown': 'False'})[0]
+      .config_cmds(0)[3]
+      == "motor_stagec_config oid=0 up_crps=300 down_crps=200 stall_deg=60"
+      " stall_dms=10 stall_min_crps=150 stall_fault=0")
+check("hybrid: crossover_down at or above crossover_speed refused",
+      raises(ConfigError, hybrid, {'crossover_down': '2.5'}))
+check("stage C options ignored outside hybrid",
+      len(make(extra_options={'stall_angle': '60'})[0].config_cmds(0)) == 3)
+check("hybrid: closed-loop speed cap 0.85 x 24 V / ke, over sqrt(2)"
+      " (%.1f)" % hybrid()[0].speed_cap(1.8),
+      abs(hybrid()[0].speed_cap(1.8) - 0.85 * 24 / 0.1729 / (2 * math.pi)
+          * 40.318 / math.sqrt(2)) < 0.01
+      and hybrid()[0].speed_cap(1.8) == hybrid()[0].speed_cap(0.5))
+check("hybrid: max_velocity 500 taken (open loop refuses it)",
+      raises(ConfigError, make, printer_opts={'max_velocity': '500'})
+      and hybrid(printer_opts={'max_velocity': '500'})[0])
+err = raises(ConfigError, hybrid, printer_opts={'max_velocity': '600'})
+check("hybrid: max_velocity 600 refused, closed-loop cap (%s)" % err,
+      err and "closed-loop speed cap" in err)
+obj, printer, mcu, st = hybrid(mcu=MCU(cmds=STAGEC_CMDS))
+err = raises(ConfigError, connect, printer, mcu, st)
+check("hybrid on a stage B firmware (no STEPGLUE_STAGEC) refused (%s)" % err,
+      err and "STEPGLUE_STAGEC" in err and not mcu.config_cmds)
+check("MOTOR_IDENTIFY only in hybrid",
+      ("MOTOR_IDENTIFY", "STEPPER", "stepper_x") not in make()[1].gcode.mux)
+obj, printer, mcu, st = hybrid()
+connect(printer, mcu, st)
+g = GCmd()
+printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
+check("hybrid MOTOR_STATUS: stage C line (%s)" % g.said[-1:],
+      len(g.said) == 2 and "closed loop, observer confident" in g.said[1]
+      and "load angle -12.5 deg (largest 41.2)" in g.said[1]
+      and "R 1.712 ohm, L 2.58 mH" in g.said[1]
+      and "handovers 4, fallbacks 1, stalls 0" in g.said[1])
+g = GCmd()
+printer.gcode.mux[("MOTOR_IDENTIFY", "STEPPER", "stepper_x")](g)
+check("MOTOR_IDENTIFY: sent after the moves, started",
+      mcu.queries[-1] == [5] and printer.toolhead.waits == 1
+      and "identification started" in g.said[0])
+obj.identify_cmd.reply['ok'] = 0
+check("MOTOR_IDENTIFY before start-up: error",
+      raises(CommandError, printer.gcode.mux[
+          ("MOTOR_IDENTIFY", "STEPPER", "stepper_x")], GCmd()))
+check("stall fault decoded", creator5_motor.FAULTS[7] == 'stall')
+
 # ---- Step on both edges ----
 obj, printer, mcu, st = make(pulse=0.000002)
 err = raises(ConfigError, connect, printer, mcu, st)
@@ -843,9 +932,10 @@ pin: %s
     ("stepper_z", "1.3", "1.1"))), "%s")
 
 
-def batch(klippy, dict_path, pin):
+def batch(klippy, dict_path, pin, x_extra=""):
     """Klipper's batch mode with the module copied into a copy of
-    klippy/; returns (rc, log, the commands sent)."""
+    klippy/; returns (rc, log, the commands sent). X_EXTRA: more
+    options for [creator5_motor stepper_x]."""
     tmp = tempfile.mkdtemp()
     try:
         kdir = os.path.join(tmp, "klippy")
@@ -856,7 +946,9 @@ def batch(klippy, dict_path, pin):
                     os.path.join(kdir, "extras"))
         cfg = os.path.join(tmp, "printer.cfg")
         with open(cfg, "w") as f:
-            f.write(BATCH_CFG % (pin,))
+            f.write((BATCH_CFG % (pin,)).replace(
+                "[creator5_motor stepper_x]\n",
+                "[creator5_motor stepper_x]\n" + x_extra))
         gcode = os.path.join(tmp, "in.gcode")
         with open(gcode, "w") as f:
             f.write("SET_KINEMATIC_POSITION X=100 Y=100 Z=10\n"
@@ -911,6 +1003,20 @@ if len(sys.argv) > 2:
     check("batch: MOTOR_SET_CURRENT sent",
           any(c.startswith("motor_set_current ") and "run_ma=1500" in c
               for c in sent))
+    with open(dict_path) as f:
+        has_stagec = '"STEPGLUE_STAGEC"' in f.read()
+    rc, log, sent = batch(klippy, dict_path, "PD2", "mode: hybrid\n")
+    if has_stagec:
+        check("batch: X in mode hybrid, motor_stagec_config after its"
+              " motor_set_mode (rc %d)" % rc,
+              rc == 0 and any(
+                  a.startswith("motor_set_mode ") and a.endswith("mode=3")
+                  and b.startswith("motor_stagec_config ")
+                  and b.endswith("stall_min_crps=100 stall_fault=1")
+                  for a, b in zip(sent, sent[1:])))
+    else:
+        check("batch: mode hybrid refused without stage C",
+              rc != 0 and "STEPGLUE_STAGEC" in log)
     rc, log, sent = batch(klippy, dict_path, "PB0")
     check("batch: PB0 (current sense) refused",
           rc != 0 and "pin PB0 is reserved for motor_sense" in log)

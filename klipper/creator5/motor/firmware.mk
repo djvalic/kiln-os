@@ -8,7 +8,7 @@
 #   make -f firmware.mk OUT=<dir> SIMPLEFOC=<checkout> CPU="<-mcpu... flags>"
 #     [CROSS=arm-none-eabi-]
 #
-# Output: $(OUT)/stepglue_foc.o, $(OUT)/stepglue_cxxrt.o (linked as
+# Output: $(OUT)/stepglue_foc.o, $(OUT)/stepglue_cxxrt.o, $(OUT)/stagec_foc.o (linked as
 # objects: SimpleFOC's vtables need __cxa_pure_virtual) and
 # $(OUT)/libsimplefoc.a (SimpleFOC, pinned and patched, with Kiln's shim).
 # Flags as docs/creator5/simplefoc.md section 4 and m7/Makefile: C++17, no
@@ -23,7 +23,8 @@ AR := $(CROSS)ar
 CXXFLAGS := $(CPU) -O2 -g -ffunction-sections -fdata-sections \
 	-DSIMPLEFOC_DISABLE_DEBUG -fno-threadsafe-statics -fno-use-cxa-atexit
 
-all: $(OUT)/libsimplefoc.a $(OUT)/stepglue_foc.o $(OUT)/stepglue_cxxrt.o
+all: $(OUT)/libsimplefoc.a $(OUT)/stepglue_foc.o $(OUT)/stepglue_cxxrt.o \
+	$(OUT)/stagec_foc.o
 
 include $(dir $(lastword $(MAKEFILE_LIST)))simplefoc.mk
 
@@ -32,5 +33,14 @@ $(OUT)/stepglue_%.o: $(GLUE)/stepglue_%.cpp $(wildcard $(GLUE)/*.h) $(FOC_HDR) \
 		$(SHIM)/Arduino.h $(SHIM)/simplefoc_platform.h $(OUT)/libsimplefoc.flags
 	@mkdir -p $(OUT)
 	$(CXX) $(FLAGS) $(CXXFLAGS) -I$(GLUE) -c $< -o $@
+
+# Stage C's SimpleFOC side (docs/creator5/stagec.md): with the glue's
+# headers and its own
+STAGEC := $(MOTOR_DIR)stagec
+$(OUT)/stagec_foc.o: $(STAGEC)/stagec_foc.cpp $(wildcard $(STAGEC)/*.h) \
+		$(wildcard $(GLUE)/*.h) $(FOC_HDR) $(SHIM)/Arduino.h \
+		$(SHIM)/simplefoc_platform.h $(OUT)/libsimplefoc.flags
+	@mkdir -p $(OUT)
+	$(CXX) $(FLAGS) $(CXXFLAGS) -I$(GLUE) -I$(STAGEC) -c $< -o $@
 
 .PHONY: all

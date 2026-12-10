@@ -18,6 +18,9 @@
 
 #include "stepglue.h"
 #include "stepglue_klipper.h"
+#if STEPGLUE_STAGEC
+#include "stagec.h"
+#endif
 
 #define SUPERVISOR_US 1000
 
@@ -33,6 +36,10 @@ DECL_ENUMERATION("pin", "motor2_dir", STEPGLUE_VPIN_BASE + 7);
 DECL_ENUMERATION("pin", "motor2_enable", STEPGLUE_VPIN_BASE + 8);
 // The host module checks this before using the commands below
 DECL_CONSTANT("STEPGLUE", 1);
+#if STEPGLUE_STAGEC
+// ... and this before mode 3 (hybrid) and the motor_stagec_* commands
+DECL_CONSTANT("STEPGLUE_STAGEC", 1);
+#endif
 
 struct motor {
     struct timer init_timer;
@@ -115,6 +122,8 @@ supervisor_event(struct timer *t)
         shutdown("Motor step queue overflow");
     case STEPGLUE_FAULT_STEP_RATE:
         shutdown("Motor steps too close (step_pulse_duration must be 100ns)");
+    case STEPGLUE_FAULT_STALL:
+        shutdown("Motor stall");
     default:
         shutdown("Motor control fault");
     }
@@ -267,3 +276,85 @@ command_motor_query(uint32_t *args)
 }
 DECL_COMMAND_FLAGS(command_motor_query, HF_IN_SHUTDOWN, "motor_query oid=%c");
 
+#if STEPGLUE_STAGEC
+/****************************************************************
+ * Stage C (mode 3, hybrid; docs/creator5/stagec.md)
+ ****************************************************************/
+
+#define RAD_TO_MDEG 57295.78f
+
+static int32_t
+to_int(float v, float scale)
+{
+    float x = v * scale;
+    if (x > 2147483520.0f)
+        return 2147483647;
+    if (x < -2147483520.0f)
+        return -2147483647;
+    return (int32_t)(x < 0 ? x - .5f : x + .5f);
+}
+
+// Tunables, as integers: up/down crossover in 0.01 rev/s, stall angle in
+// electrical degrees, stall time in 0.1 ms, stall floor in 0.01 rev/s,
+// stall_fault 0 or 1. The rest stay at stage C's defaults.
+void
+command_motor_stagec_config(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    struct stagec_config cfg;
+    stagec_default_config(&cfg);
+    cfg.up_rps = args[1] * .01f;
+    cfg.down_rps = args[2] * .01f;
+    cfg.stall_deg = args[3];
+    cfg.stall_ms = args[4] * .1f;
+    cfg.stall_min_rps = args[5] * .01f;
+    cfg.stall_fault = args[6] ? 1 : 0;
+    if (cfg.down_rps <= 0 || cfg.up_rps <= cfg.down_rps || cfg.stall_deg <= 0
+        || cfg.stall_deg > 180 || cfg.stall_ms <= 0)
+        shutdown("Invalid motor parameter");
+    irq_disable();
+    stagec_set_config(m->ch, &cfg);
+    irq_enable();
+}
+DECL_COMMAND(command_motor_stagec_config,
+             "motor_stagec_config oid=%c up_crps=%hu down_crps=%hu"
+             " stall_deg=%hu stall_dms=%hu stall_min_crps=%hu stall_fault=%c");
+
+// Measure R, L and the dead-time loss at rest (the motor energized, no
+// steps). ok=0: the channel isn't in mode 3 or not started up yet.
+void
+command_motor_stagec_identify(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    irq_disable();
+    int ret = stagec_identify(m->ch);
+    irq_enable();
+    sendf("motor_stagec_identify_result oid=%c ok=%c", args[0], ret == 0);
+}
+DECL_COMMAND(command_motor_stagec_identify, "motor_stagec_identify oid=%c");
+
+// Angles in milli-degrees (electrical), alpha in 1/1000, R in micro-ohms,
+// L in nH, ke in uV s/rad, vdt in mV, velocity in milli-rad/s (el.).
+// Handovers, fallbacks, stalls and max_load count since the last query.
+void
+command_motor_stagec_query(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    struct stagec_status st;
+    irq_disable();
+    stagec_get_status(m->ch, &st);
+    irq_enable();
+    sendf("motor_stagec_status oid=%c state=%c flags=%c load_mdeg=%i"
+          " max_load_mdeg=%i alpha=%hu r_uohm=%u l_nh=%u ke_uvs=%u vdt_mv=%u"
+          " ident_r_uohm=%u ident_l_nh=%u ident_vdt_mv=%u"
+          " handovers=%hu fallbacks=%hu stalls=%hu vel_mrad=%i"
+          , args[0], st.state, st.flags, to_int(st.load_angle, RAD_TO_MDEG)
+          , to_int(st.max_load_angle, RAD_TO_MDEG), (uint16_t)to_int(st.alpha, 1000.f)
+          , to_int(st.r, 1e6f), to_int(st.l, 1e9f), to_int(st.ke, 1e6f)
+          , to_int(st.vdt, 1e3f), to_int(st.ident_r, 1e6f)
+          , to_int(st.ident_l, 1e9f), to_int(st.ident_vdt, 1e3f)
+          , st.handovers, st.fallbacks, st.stalls, to_int(st.est_vel, 1e3f));
+}
+DECL_COMMAND_FLAGS(command_motor_stagec_query, HF_IN_SHUTDOWN,
+                   "motor_stagec_query oid=%c");
+#endif // STEPGLUE_STAGEC

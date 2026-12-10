@@ -287,18 +287,24 @@ the same code but for the refusal of mode 3: 8 bytes).
   (Klipper's flags; nothing in it needs `STEPGLUE_VISIBLE`: no C++ calls it); `stagec_foc.cpp`
   with `stepglue_foc.cpp` into the C++ archive. `sim/Makefile` and `m7/Makefile` show both.
   `-lm` (floorf, sqrtf) is already linked for SimpleFOC.
-- **Not in `stepglue_klipper.c` yet** (left alone): a message for `STEPGLUE_FAULT_STALL` ("Motor
-  stall"; it falls to "Motor control fault" now); commands for `stagec_set_config()` (the tunables
-  in integers), `stagec_identify()` (a `MOTOR_IDENTIFY` from the host at rest, before the first
-  move) and `stagec_set_motor()` (the host restores a saved identification), a query answering
-  `stagec_get_status()` (state, load angle, the estimates, handovers, fallbacks, stalls); the
-  `motor<N>_stall` virtual input pin from `STAGEC_ST_STALLED` for Klipper's endstop/trsync or a
-  `gcode_button`, as stock's PJ3/7/11 flags.
+- **In `stepglue_klipper.c`** (merged 2026-12-10, MCU patch 0016 builds it in): "Motor stall"
+  for `STEPGLUE_FAULT_STALL`; `motor_stagec_config` (crossover, stall angle, time and floor,
+  stall as a shutdown or not, in integers; the other tunables stay at their defaults),
+  `motor_stagec_identify` and `motor_stagec_query` (state, load angle, the estimates, handovers,
+  fallbacks, stalls); the constant `STEPGLUE_STAGEC`. The control path (`stagec_run()`,
+  `stagec_enable()` and what they call) carries `STEPGLUE_RAM`: with LTO, the linker script's
+  per-file placement doesn't reach C code. **Not yet:** `stagec_set_motor()` (the host restoring
+  a saved identification) and the `motor<N>_stall` virtual input pin from `STAGEC_ST_STALLED`
+  for Klipper's endstop/trsync or a `gcode_button`, as stock's PJ3/7/11 flags (it needs
+  `gpio_in` on the virtual pins).
 - **Board constant**: the driver's dead-time loss is the board's (gate driver, dead time, bus);
   `stagec_setup.vdt` is 0 in the hook, and the estimate at rest finds it. When the board layer
   knows it, `stepglue_board` is where it belongs.
-- **Host module** (`creator5_motor.py`): mode 3, the higher speed cap of section 5, the
-  identification at start, the stall pin.
+- **Host module** (`creator5_motor.py`, merged): `mode: hybrid` with its crossover and stall
+  options, the firmware check (`STEPGLUE_STAGEC`), the higher speed cap of section 5
+  (0.85 × V_bus / k_e: 535 mm/s on CoreXY with stock's motors on 24 V), `MOTOR_IDENTIFY`, and
+  stage C's line in `MOTOR_STATUS`. Not yet: running the identification at start and saving
+  it, the stall pin.
 - Seen on the way, not changed: `stepglue_set_mode()` refuses going back from mode 0 to the mode
   the channel was set up with (`mode == c->mode` compares against 0 after an off).
 
