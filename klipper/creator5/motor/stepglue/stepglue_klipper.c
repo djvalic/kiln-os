@@ -109,7 +109,10 @@ stepglue_vpin_toggle(uint32_t vpin)
 STEPGLUE_RAM static uint_fast8_t
 supervisor_event(struct timer *t)
 {
-    switch (stepglue_check(t->waketime)) {
+    // the time now, not the waketime: on the printer this timer has run up
+    // to 0.44 ms before its waketime (cause open, stagec.md section 10),
+    // which against the waketime read as the control interrupt silent
+    switch (stepglue_check(timer_read_time())) {
     case STEPGLUE_FAULT_NONE:
         break;
     case STEPGLUE_FAULT_OVERCURRENT:

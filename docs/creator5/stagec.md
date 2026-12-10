@@ -414,4 +414,16 @@ speed or temperature, with no metric worse.
    fallbacks, louder; **0.05 and 5 with it: 2,285 and 2,130, 5 handovers and 1 fallback**, the
    440-500 Hz band 571 and 222. These ran before the sense-offset wait and the fallback backoff
    (section 2); the open-loop vibration fix of the same day (the sense offset, stepglue.md
-   section 4) was in all of them.
+   section 4) was in all of them. With both (commit of 2026-12-10, after three 150 mm passes at
+   60 mm/s to learn the offset): **1,703 and 1,642**, the electrical frequency 416 and 713,
+   440-500 Hz 230 and 194; 4 handovers (one per move), no fallback, no stall. Stock's firmware
+   on the same moves in open loop's speed range: 1,770-2,310.
+10. **The supervisor timer runs early** (2026-12-10): three, then a fourth "Motor control overrun
+    (no period for 2 periods)" with X in hybrid, the control interrupt itself fine. The 1 ms
+    supervisor timer ran up to 0.44 ms before its waketime, and the check measured against the
+    waketime. It now measures against the time read when it runs. Images with timer
+    instrumentation in Klipper's dispatch never showed an early run in about 7 million
+    dispatches; the first image without it overran within a minute, so the instrumentation
+    hides it. Not from WFI (the M7 build has none) nor a timer added from the motor interrupt.
+    Klipper runs the head of its timer list on every SysTick, so step timers could run early
+    too: the cause matters beyond the supervisor.
