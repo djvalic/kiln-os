@@ -151,7 +151,7 @@ The serial link to the X2600 uses PA9 and PA10.
 | PA15 | Y endstop |
 | PA4 | LIS2DW accelerometer chip select (SPI1) |
 | PA0 | An ADC read as `extruder_servo_value` |
-| PG0 | Named as the probe pin; the chip has no port G, so this is a pin the firmware provides (the eddy probe) |
+| PG0 | The probe: a pin the firmware provides (the chip has no port G), set when the toolhead sensor (stock's `ff_eddy eboard`, threshold -20) crosses its threshold. The sensor is the pin on the toolhead, 13 mm left of and 4 mm in front of the nozzle (stock's `[probe]` offsets): pushing the pin pulls its reading down (about 45 525 at rest, to 45 040), checked 2026-12-10 |
 
 ## 9. Heater board (`eheaterboard`)
 
@@ -171,7 +171,29 @@ current (ADC), PC2 is the top door switch.
 ## 10. Level board (`levelboard`)
 
 An eddy-current probe for bed levelling (Flashforge's `ff_eddy` module; the toolhead board has
-one too) and PD0, a switch stock uses to check the X, Y and Z positions (`e_stop`).
+one too) and PD0, the input of the nozzle alignment bowl under the build plate (`e_stop` in
+stock's config: `^!levelboard:PD0`, pull-up, active low). Checked 2026-12-10 with the plate off
+and mainline Klipper reading PD0 as a button: a screwdriver touched to each side of the bowl's
+rim trips it once per touch; pressing the plate does not. Stock's app (`firmwareExe`) moves each
+nozzle into the bowl until the rim trips PD0 from several directions (`ESTOP AXES=`), fits a
+circle through the contacts (`fitCircleByLeastSquares`), and sets the tools' X/Y and Z offsets
+from the centers (`SET_GCODE_OFFSET`); from its strings, not traced through its code. Touching
+the rim also moves the level board's sensor reading (stock's `ff_eddy levelboard`, read with
+`get_basic_param num=0`: about 46 040 at rest, up to +600 on a touch); pressing the plate moves
+neither, so nothing on this printer weighs the plate.
+
+Stock's calibration log on our unit (`calibration-mgr-test-SN….txt` in its config folder) has two
+runs, each the bowl's center as the toolhead saw it for the probe pin (`TS`) and each nozzle
+(`T0`-`T3`), in mm:
+
+| Run | TS | T0 | T1 | T2 | T3 |
+|---|---|---|---|---|---|
+| 1 | 28.10, 214.03, -1.82 | 15.25, 213.73, 1.05 | 14.91, 213.91, 1.15 | 15.08, 213.61, 1.20 | 15.14, 213.46, 1.03 |
+| 2 | 28.07, 213.87, -1.81 | 15.31, 213.57, 1.09 | 14.97, 213.78, 1.18 | 15.12, 213.48, 1.23 | 15.18, 213.33, 1.08 |
+
+The bowl is at about X 15, Y 214 for the nozzles; the pin reads it about 12.8 mm further in X, as
+the probe's `x_offset: -13`. The nozzles differ by up to about 0.4 mm in X/Y and 0.2 mm in Z; the
+second run shifted everything about 0.15 mm in Y together.
 
 ## 11. Still open
 
