@@ -918,6 +918,34 @@ firmware got a stall capture (a priority-0 TIMER6 interrupt, [stepglue.md](stepg
 - Build: `v0.13.0-812-gad3224796` (the stall capture and patch 0013), not on the board (the
   board ran the same code with a temporary SysTick test command, since dropped).
 
+**2026-12-10: the hang while moving, and the external memory window.** With patch 0015 the
+board still stopped now and then in the X and Y move tests (15 move pairs per run, the motors
+held, then switched off): within 1 to 6 runs every time, a watchdog reset with no fault record
+and no capture. Breadcrumbs without barriers (a barrier hid the configuration hang) put one stop
+inside the control interrupt, in the motor switch-off's GPIO writes (`stepglue_hw_pwm_off`), with
+the control interrupt's own record ending 696 cycles before; a counter in the serial interrupt
+ruled out an interrupt storm. The core had now stood on three unrelated accesses (a cache line
+operation, a GPIO write, a flash read), each time with no fault, and timing moved where.
+
+- **The window.** In the ARMv7-M default memory map 0x60000000-0x9FFFFFFF is Normal, executable
+  memory (DDI 0403E.b, Table B3-1), and the Cortex-M7 accesses Normal memory speculatively
+  (AN4838 Rev 11, §3.4). On the GD32H757 0x60000000-0xDFFFFFFF is the EXMC and the OSPI
+  interfaces (datasheet Rev 2.1, Table 2-2), with nothing fitted on this board. Stock's
+  firmware traps it: its MPU region 0, read on the board under stock, is base 0, RASR
+  0x1000873F (0x60000000-0xDFFFFFFF no access, execute never, Strongly-ordered, where the
+  architecture permits no speculative data access, DDI 0403E.b §A3.5). OpenCreator's port says
+  it mirrors stock here. Sources and the reading: [../borrowed.md](../borrowed.md).
+- **Fixed** (patch `0016-stm32-Creator-5-main-board-no-access-to-the-external.patch`): the main
+  board sets the same region at start-up, before the caches are on, on stage A and stage B, with
+  MemManage faults on. Kiln's build now reads the same MPU state as stock (region 0, MPU_CTRL,
+  SHCSR, CCR). Build `v0.13.0-815-g10d58b43c`, on the board: 12 of 12 move runs clean (180 move
+  pairs, X and Y), 0 of 20 configurations hung. A first build that also blocked ITCM, the AXI
+  SRAM above Klipper's 128 KiB and the SRAMs at 0x30000000 ran 12 of 12 clean too; stock blocks
+  only the external window, and so does the patch.
+- **Not yet known:** which access went into the window (a speculative fetch or read leaves no
+  record), and whether the hang without a configuration (the old capture, 5.2 s after start-up)
+  was the same thing. Longer runs and prints will tell.
+
 **2026-12-09, night: the configuration hang found and fixed.** With patch 0014 the stall
 capture and the fault handlers run from RAM and stage B's vector table is in RAM, and a fault
 leaves a record (0x20000600). Tests on the printer: klippy started (motors configured, never
