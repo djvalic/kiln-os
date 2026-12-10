@@ -200,6 +200,8 @@ struct RunOpts {
     double jitter_us = 2;  // step timestamps late by up to this (the timer interrupt)
     bool ideal = false;    // the continuous path instead of the glue's reconstruction
     const char *csv = nullptr;
+    double sense_ofs = 0;  // A the sense reads high while the bridge is on (both phases)
+    double dc_t0 = -1, dc_t1 = -1; // s: the plant's mean phase currents over this window
 };
 
 struct RunResult {
@@ -211,6 +213,7 @@ struct RunResult {
     long steps_seen = 0;
     int fault = 0;
     uint32_t blocking = 0;
+    double dc_a = 0, dc_b = 0;              // the plant's mean phase currents over dc_t0..dc_t1
 };
 
 struct Stats {
@@ -290,6 +293,8 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
     Stats hold_e;
     double hold_i2 = 0;
     long hold_n = 0;
+    double dc_sa = 0, dc_sb = 0;
+    long dc_n = 0;
     struct stepglue_status stat;
     stepglue_get_status(0, &stat);
     for (int k = 0; k < N; k++) {
@@ -305,8 +310,9 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
             stepglue_pin_step(0);
             si++;
         }
-        g_hw[0].ia = (float)quant(plant.s.ia);
-        g_hw[0].ib = (float)quant(plant.s.ib);
+        const double so = g_hw[0].on ? o.sense_ofs : 0;
+        g_hw[0].ia = (float)quant(plant.s.ia + so);
+        g_hw[0].ib = (float)quant(plant.s.ib + so);
         g_clock = g_base_clock + (uint32_t)sample;
         stepglue_control(g_clock);
         if ((res.fault = stepglue_fault()))
@@ -322,6 +328,11 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
         const double el = (pos - st.ref_at(tn - late)) * 1e3;
         if (tn > 0.02) { err.add(e); lag.add(el); }
         res.peak_a = std::max(res.peak_a, std::max(std::fabs(plant.s.ia), std::fabs(plant.s.ib)));
+        if (tn > o.dc_t0 && tn < o.dc_t1) {
+            dc_sa += plant.s.ia;
+            dc_sb += plant.s.ib;
+            dc_n++;
+        }
         if (tn > hold_t0 && tn < hold_t1) {
             hold_e.add(e);
             hold_i2 += plant.s.ia * plant.s.ia + plant.s.ib * plant.s.ib;
@@ -353,6 +364,8 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
     res.hold_i = hold_n ? std::sqrt(hold_i2 / hold_n) : 0;
     res.hold_err_um = hold_e.rms();
     res.blocking = stepglue_foc_blocking_calls;
+    res.dc_a = dc_n ? dc_sa / dc_n : 0;
+    res.dc_b = dc_n ? dc_sb / dc_n : 0;
     stepglue_test_path = nullptr;
     return res;
 }
@@ -671,6 +684,27 @@ int main(int argc, char **argv)
             }
             RunResult c = run(s, own, o);
             printf(" uncompressed: %5.1f / %5.1f\n", c.rms_um, c.max_um);
+        }
+    }
+    printf("\nO. sense offset learning: the sense reads 75 mA high while the bridge is on (seen on\n"
+           "   the X motor); open loop learns it from the commanded voltage, so the motor's real DC\n"
+           "   current (the 1x torque ripple) goes to 0. 240 mm passes at 150 mm/s, the last one's\n"
+           "   mean phase current, within 15 mA\n");
+    {
+        static const sg_scenario so = {"offset", "4 x 240 mm at 150 mm/s, 5000 mm/s^2", 0, 4,
+            {{240, 150, 5000, 0}, {-240, 150, 5000, 0}, {240, 150, 5000, 0}, {-240, 150, 5000, 0.05}}};
+        Stream st;
+        make_own(so, st);
+        for (double ofs : {0.075, 0.0}) {
+            RunOpts o;
+            o.lead_us = 75;
+            o.sense_ofs = ofs;
+            o.dc_t1 = SG_LEAD + 4 * (240.0 / 150 + 150.0 / 5000) - 0.2;
+            o.dc_t0 = o.dc_t1 - 1.0;
+            RunResult r = run(so, st, o);
+            CHECK(!r.fault && std::fabs(r.dc_a) < 0.015 && std::fabs(r.dc_b) < 0.015,
+                  "sense %+.0f mA: the last pass's mean phase current %+.1f / %+.1f mA%s",
+                  ofs * 1e3, r.dc_a * 1e3, r.dc_b * 1e3, r.fault ? ", fault" : "");
         }
     }
     printf("\n%s\n", g_fail ? "FAIL" : "ok");

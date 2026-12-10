@@ -209,6 +209,7 @@ struct RunOpts {
     double load_t = -1, load_nm = 0; // a constant load torque from this time on
     double jitter_us = 2;
     const char *csv = nullptr;
+    double dc_t0 = -1, dc_t1 = -1; // s: the plant's mean phase currents over this window
 };
 
 struct Event { double t; int to_closed; };
@@ -234,6 +235,7 @@ struct RunResult {
     double ho_err_um = 0, ho_torque = 0, torque_ripple = 0;
     double max_load_deg = 0;
     double tq_noise_cl = 0, tq_noise_ol = 0; // rms torque less its 2 ms mean, closed / open (N m)
+    double dc_a = 0, dc_b = 0;              // the plant's mean phase currents over dc_t0..dc_t1
 };
 
 struct Stats {
@@ -301,6 +303,8 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
     std::mt19937 rng(12345);
     std::normal_distribution<double> noise(0.0, 1.0);
     std::uniform_real_distribution<double> jit(0.0, o.jitter_us * 1e-6 * FREQ);
+    double dc_sa = 0, dc_sb = 0;
+    long dc_n = 0;
     auto sense = [&](double i, double g, double off) {
         return std::round((i * g + off + o.err.noise * noise(rng)) / SENSE_LSB) * SENSE_LSB;
     };
@@ -407,6 +411,7 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
             if (rps > cfgc.up_rps && !blocked && !(o.load_t >= 0 && t >= o.load_t)) obs.add(oe);
         }
         res.peak_a = std::max(res.peak_a, std::max(std::fabs(plant.s.ia), std::fabs(plant.s.ib)));
+        if (tn > o.dc_t0 && tn < o.dc_t1) { dc_sa += plant.s.ia; dc_sb += plant.s.ib; dc_n++; }
         if (k % 20 == 0) {
             stepglue_get_status(0, &gst);
             sat += gst.saturated;
@@ -485,6 +490,8 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
     }
     res.tq_noise_cl = ncl.rms();
     res.tq_noise_ol = nol.rms();
+    res.dc_a = dc_n ? dc_sa / dc_n : 0;
+    res.dc_b = dc_n ? dc_sb / dc_n : 0;
     return res;
 }
 
@@ -863,6 +870,26 @@ int main(int argc, char **argv)
                "   loop %.0f ns (x%.2f), held closed %.0f ns (x%.2f)\n", ns[0], ns[1], ns[1] / ns[0], ns[2], ns[2] / ns[0]);
     }
 
+    printf("\nO. sense offset learning in the hybrid: the sense 75 mA high on both phases (seen on the X\n"
+           "   motor), 240 mm passes at 150 mm/s; the last pass's mean phase current within 15 mA\n");
+    {
+        static const sg_scenario so = {"offset", "4 x 240 mm at 150 mm/s, 5000 mm/s^2", 0, 4,
+            {{240, 150, 5000, 0}, {-240, 150, 5000, 0}, {240, 150, 5000, 0}, {-240, 150, 5000, 0.05}}};
+        Scenario s = from_sg(so);
+        Stream st;
+        make_steps(s, st);
+        for (double ofs : {0.075, 0.0}) {
+            RunOpts o;
+            o.err.off_a = o.err.off_b = ofs;
+            o.dc_t1 = SG_LEAD + 4 * (240.0 / 150 + 150.0 / 5000) - 0.2;
+            o.dc_t0 = o.dc_t1 - 1.0;
+            RunResult r = run(st, o);
+            CHECK(!r.fault && !r.fallbacks && std::fabs(r.dc_a) < 0.015 && std::fabs(r.dc_b) < 0.015,
+                  "sense %+.0f mA: the last pass's mean phase current %+.1f / %+.1f mA, %d handovers, "
+                  "%d fallbacks%s", ofs * 1e3, r.dc_a * 1e3, r.dc_b * 1e3, r.handovers, r.fallbacks,
+                  r.fault ? ", fault" : "");
+        }
+    }
     printf("\n%s\n", g_fail ? "FAIL" : "ok");
     return g_fail;
 }

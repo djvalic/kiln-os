@@ -90,6 +90,8 @@ struct stagec_in {
 #define STAGEC_EV_SATURATED 0x02 // open loop's current cut by the bus voltage
 #define STAGEC_EV_FAULT     0x04 // the stall is a fault (stall_fault): the glue shuts down
 int stagec_run(uint8_t ch, const struct stagec_in *in);
+// The alpha/beta voltage applied during the period before the last run, V
+void stagec_voltage(uint8_t ch, float *ua, float *ub);
 
 // Status
 #define STAGEC_ST_CLOSED      0x01 // closed loop (blend complete)

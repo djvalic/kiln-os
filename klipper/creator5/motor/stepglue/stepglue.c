@@ -38,6 +38,15 @@
 #define HOLD_RAMP_MS 50 // run -> hold current ramp
 #define CURRENT_BW_HZ 1000.0f
 #define VFF_SHARE 0.85f // of the bus voltage the open loop's feed-forward may use
+// Sense offset learning: while the bridge switches the current sense reads
+// higher than its offset measured with the bridge off (about +75 mA on X,
+// 2026-12-10). Over a whole electrical turn at speed the phase voltage of
+// a symmetric drive averages to zero, so its mean is R times the real DC
+// current the loop makes to cancel the sense offset: move the offset
+// against it, once per completed turn.
+#define OFS_TAU_S 2.0f      // s, the learning time constant
+#define OFS_MIN_HZ 10.0f    // electrical Hz: slower, a turn is dropped (not at speed)
+#define OFS_MAX_A 0.2f      // the learned offset's bound
 
 struct knot {
     uint32_t clock; // when the step happened
@@ -84,6 +93,10 @@ struct channel {
     uint8_t hist_pos;
     uint8_t energized, oc_count;
     float cur_a;
+    float ofs[2]; // learned sense offset, A (sense offset learning)
+    float ofs_u[2], ofs_th; // this turn's voltage sum (V) and electrical angle (rad)
+    uint16_t ofs_n;         // periods in this turn
+    int8_t ofs_dir;         // its direction, 0 none
     struct stepglue_debug dbg;
 
     // status since the last query
@@ -568,6 +581,40 @@ STEPGLUE_RAM static void set_energized(uint8_t ch, struct channel *c, uint8_t on
     c->energized = on;
 }
 
+// Sense offset learning (OFS_TAU_S), one period: w the commanded speed
+// (mechanical rad/s), u this period's phase voltages. A turn counts only
+// if it ran at speed in one direction throughout.
+STEPGLUE_RAM static void learn_offset(struct channel *c, float w, const float u[2])
+{
+    float we = w * c->pole_pairs;
+    int8_t dir = we > 0 ? 1 : -1;
+    float awe = we < 0 ? -we : we;
+    if (c->r <= 0 || awe < 6.2831853f * OFS_MIN_HZ || dir != c->ofs_dir) {
+        c->ofs_u[0] = c->ofs_u[1] = c->ofs_th = 0;
+        c->ofs_n = 0;
+        c->ofs_dir = awe < 6.2831853f * OFS_MIN_HZ ? 0 : dir;
+        if (!c->ofs_dir)
+            return;
+    }
+    c->ofs_u[0] += u[0];
+    c->ofs_u[1] += u[1];
+    c->ofs_n++;
+    c->ofs_th += awe / (float)stepglue_board.control_hz;
+    if (c->ofs_th < 6.2831853f)
+        return;
+    // A whole turn: its mean voltage over R is the real DC current
+    float turn_s = (float)c->ofs_n / (float)stepglue_board.control_hz;
+    float k = turn_s / OFS_TAU_S;
+    if (k > 1.0f)
+        k = 1.0f;
+    for (int p = 0; p < 2; p++) {
+        float o = c->ofs[p] - k * c->ofs_u[p] / ((float)c->ofs_n * c->r);
+        c->ofs[p] = o > OFS_MAX_A ? OFS_MAX_A : o < -OFS_MAX_A ? -OFS_MAX_A : o;
+    }
+    c->ofs_u[0] = c->ofs_u[1] = c->ofs_th = 0;
+    c->ofs_n = 0;
+}
+
 STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t sample_clock)
 {
     float ia = 0, ib = 0;
@@ -575,6 +622,10 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
     if (bad && c->mode != STEPGLUE_MODE_OFF) {
         raise_fault(STEPGLUE_FAULT_SENSE);
         return;
+    }
+    if (c->energized) { // off, the sense reads 0
+        ia -= c->ofs[0];
+        ib -= c->ofs[1];
     }
     // Supervisor: the phase currents against the trip level
     float aa = ia < 0 ? -ia : ia, ab = ib < 0 ? -ib : ib;
@@ -632,6 +683,11 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
             .stepping = c->have_step && since < c->hold_delay_ticks,
         };
         int ev = stagec_run(ch, &si);
+        {
+            float u[2];
+            stagec_voltage(ch, &u[0], &u[1]);
+            learn_offset(c, vel * c->rad_per_step, u);
+        }
         if (ev & STAGEC_EV_SATURATED)
             c->saturated++;
         if (ev & STAGEC_EV_FAULT)
@@ -681,6 +737,11 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
     }
     in.velocity = w;
     stepglue_foc_run(ch, &in);
+    if (c->mode == STEPGLUE_MODE_OPEN_LOOP) {
+        float u[2];
+        stepglue_foc_voltage(ch, &u[0], &u[1]);
+        learn_offset(c, w, u);
+    }
 
     c->dbg.pos_int = base;
     c->dbg.pos_frac = off;
