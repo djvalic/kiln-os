@@ -185,7 +185,9 @@ the rim also moves the level board's sensor reading (stock's `ff_eddy levelboard
 `get_basic_param num=0`: about 46 040 at rest, up to +600 on a touch); pressing the plate moves
 neither, so nothing on this printer weighs the plate.
 
-Stock's calibration log on our unit (`calibration-mgr-test-SN….txt` in its config folder) has two
+Stock's routine, its factory runs on our unit touch by touch, and Kiln's version:
+[tool-alignment.md](tool-alignment.md). In short: stock's calibration log on our unit
+(`calibration-mgr-test-SN….txt` in its config folder) has two
 runs, each the bowl's center as the toolhead saw it for the probe pin (`TS`) and each nozzle
 (`T0`-`T3`), in mm:
 

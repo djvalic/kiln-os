@@ -4,23 +4,26 @@
 # Under the build plate of the Creator 5 Pro sits a bowl whose rim trips
 # the level board's PD0 when something touches it: stock's level board
 # firmware reports PD0 as a virtual pin, its detector on the bowl's LC
-# sensor (docs/creator5/hardware.md, section 10). Stock aligns its four nozzles and the probe pin
-# on it: each one goes into the bowl and touches the rim from several
-# directions, a circle through the contacts gives the bowl's center as the
-# toolhead sees it, and the centers' differences are the offsets. This
+# sensor (docs/creator5/tool-alignment.md). Stock aligns its four nozzles
+# and the probe pin on it: each one goes into the bowl and touches the rim
+# from several directions, a circle through the contacts gives the bowl's
+# center as the toolhead sees it, and the centers' differences are the
+# offsets. This
 # module does the same with Klipper's probing moves, PD0 as the endstop:
 #
 #   [creator5_tool_align]
 #   #enable: False          # no measurement moves anything until True
 #   #pin: ^!levelboard:PD0  # the bowl's contact (stock's e_stop pin)
-#   #bowl_x: 15             # nominal bowl center, T0's nozzle (mm)
-#   #bowl_y: 214
+#   #bowl_x: 15.1           # nominal bowl center, T0's nozzle (mm)
+#   #bowl_y: 213.6
 #   #safe_z: 6              # Z to travel at above the bowl (mm)
 #   #z_search: 9            # how far below safe_z a Z touch may go (mm);
 #                           # stock's log: nozzles touch at Z ~1.1, the pin
 #                           # at ~-1.8, so the default reaches -3
-#   #wall_z: 1.0            # above the Z touch, where the rim is touched (mm)
-#   #search_radius: 10      # how far out a rim touch may go (mm)
+#   #wall_z: 0.6            # above the Z touch, where the rim is touched (mm)
+#   #search_radius: 9       # how far out a rim touch may go (mm)
+#   #rim_radius: 7.05       # where the rim meets a nozzle or the pin (mm)
+#   #rim_tolerance: 0.3     # a fitted radius off by more is refused (mm)
 #   #points: 8              # rim touches per circle, evenly around it
 #   #passes: 2              # circles; each pass starts at the last center
 #   #max_residual: 0.05     # worst contact's distance off the circle (mm)
@@ -52,8 +55,16 @@
 # doesn't change tools, and applying the offsets after a change is the
 # tool change's too (next).
 #
-# Stock's steps are from its app's strings and its calibration log on our
-# unit (docs/creator5/hardware.md, section 10), not from its code. Our own
+# The defaults are stock's, from its Klipper log of the factory calibration
+# on our unit (docs/creator5/tool-alignment.md): the rim touched 0.6 mm
+# above the floor touch, the contacts 7.0-7.1 mm from the center for every
+# nozzle and the pin, the centers at X 14.9-15.3, Y 213.3-213.9 (the pin at
+# X 28.1), floor touches at Z 1.03-1.24 (the pin at -1.82). Stock touches
+# +X, +Y, -X, -Y three times each and averages the opposite sides; the
+# second pass corrects the chords a first, off-center pass measures short.
+# Here the rim is touched at `points` angles and fitted as a circle, whose
+# radius is checked against rim_radius. Stock's steps are from its app's
+# strings and that log, not from its code. Our own
 # code; no Flashforge, klipper-toolchanger or OpenCreator code.
 #
 # Copyright (C) 2026  Kiln OS contributors
@@ -162,12 +173,14 @@ class Creator5ToolAlign:
         self.printer = config.get_printer()
         self.gcode = self.printer.lookup_object('gcode')
         self.enable = config.getboolean('enable', False)
-        self.bowl = (config.getfloat('bowl_x', 15.),
-                     config.getfloat('bowl_y', 214.))
+        self.bowl = (config.getfloat('bowl_x', 15.1),
+                     config.getfloat('bowl_y', 213.6))
         self.safe_z = config.getfloat('safe_z', 6., above=0.)
         self.z_search = config.getfloat('z_search', 9., above=0.)
-        self.wall_z = config.getfloat('wall_z', 1., above=0.)
-        self.search_radius = config.getfloat('search_radius', 10., above=0.)
+        self.wall_z = config.getfloat('wall_z', 0.6, above=0.)
+        self.search_radius = config.getfloat('search_radius', 9., above=0.)
+        self.rim_radius = config.getfloat('rim_radius', 7.05, above=0.)
+        self.rim_tolerance = config.getfloat('rim_tolerance', 0.3, above=0.)
         self.points = config.getint('points', 8, minval=5)
         self.passes = config.getint('passes', 2, minval=1)
         self.max_residual = config.getfloat('max_residual', 0.05, above=0.)
@@ -270,6 +283,11 @@ class Creator5ToolAlign:
             except FitError as e:
                 raise self.gcode.error(
                     "TOOL_ALIGN_MEASURE %s: %s" % (target, e))
+            if abs(r - self.rim_radius) > self.rim_tolerance:
+                raise self.gcode.error(
+                    "TOOL_ALIGN_MEASURE %s: the rim was met %.3f mm from the"
+                    " center, expected %.2f +/- %.2f (not the bowl?)"
+                    % (target, r, self.rim_radius, self.rim_tolerance))
             circle = (r, worst, len(dropped))
             gcmd.respond_info(
                 "%s pass %d: center %.3f, %.3f, radius %.3f, worst contact"

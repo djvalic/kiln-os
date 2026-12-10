@@ -16,6 +16,7 @@ MCU drives the motors with Flashforge's own motor control.
 | Page | What it has |
 |---|---|
 | [hardware.md](hardware.md) | Boards, MCUs, serial ports, pins, USB, display, touch |
+| [tool-alignment.md](tool-alignment.md) | The Pro's alignment bowl: the sensor, stock's calibration routine and its factory runs on our unit, Kiln's `creator5_tool_align` |
 | [emmc-layout.md](emmc-layout.md) | Stock eMMC partitions, boot chain and update mechanism, the backup |
 | [stock-klipper.md](stock-klipper.md) | Stock Klipper configuration and Flashforge's modules, and what each needs on mainline |
 | [port-kit.md](port-kit.md) | The device profile (`buildroot/board/creator5/device.toml`) in djvalic's kiln-port-kit format; what of the kit fits this tree |

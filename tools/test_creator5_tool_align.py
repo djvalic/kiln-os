@@ -309,7 +309,7 @@ check("offsets: the pin's x_offset from the log is about -12.84"
 check("offsets: none without T0", ta.offsets({"T1": (1, 2, 3)}) == {})
 
 # --- a measurement on a simulated bowl, 1.2 mm off the configured center
-bowl = Bowl(16.2, 213.1, 3.5, 1.1)
+bowl = Bowl(16.2, 213.1, 7.05, 1.1)
 p, m = make(bowl)
 check("the contact gets every kinematic stepper", len(p.endstop.steppers) == 3)
 check("the contact pin is stock's by default", p.pin == "^!levelboard:PD0")
@@ -325,18 +325,19 @@ check("measure T0: ends at safe_z", close(p.toolhead.pos[2], 6, 1e-9))
 
 # noisy contacts
 random.seed(2)
-p, m = make(Bowl(14.7, 214.6, 4.0, 0.9, noise=0.004))
+p, m = make(Bowl(14.7, 214.6, 7.0, 0.9, noise=0.004))
 g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T1")
 c = m.centers.get("T1")
 check("measure T1 with 4 um noisy contacts: center within 10 um (%s)" % err,
       c is not None and close(c[0], 14.7, 0.01) and close(c[1], 214.6, 0.01))
 
 # the probe pin: the toolhead goes to the bowl minus the pin's offset
-p, m = make(Bowl(28.1, 218.0, 3.5, -1.8))
+p, m = make(Bowl(28.1, 218.0, 7.05, -1.8))
 g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="PROBE")
 c = m.centers.get("PROBE")
 check("measure PROBE: starts at the nominal bowl minus [probe]'s offset",
-      p.toolhead.moves[1][:2] == [15 + 13, 214 + 4])
+      close(p.toolhead.moves[1][0], 15.1 + 13, 1e-9)
+      and close(p.toolhead.moves[1][1], 213.6 + 4, 1e-9))
 check("measure PROBE: center found (%s)" % err,
       c is not None and close(c[0], 28.1, 1e-3) and close(c[1], 218.0, 1e-3))
 
@@ -345,11 +346,11 @@ for name, kw, opts, want in (
         ("enable False", {}, {"enable": False}, "enable is False"),
         ("not homed", {"homed": "xy"}, {}, "home X, Y and Z"),
         ("contact already closed", {"closed": True}, {}, "closed before")):
-    p, m = make(Bowl(15, 214, 3.5, 1), opts, **kw)
+    p, m = make(Bowl(15, 214, 7.05, 1), opts, **kw)
     g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
     check("refused, %s: %s" % (name, err), err is not None and want in err
           and not p.toolhead.moves and p.touches == 0)
-p, m = make(Bowl(15, 214, 3.5, 1))
+p, m = make(Bowl(15, 214, 7.05, 1))
 g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T9")
 check("refused: an unknown target", err is not None and "TARGET" in err)
 
@@ -359,8 +360,25 @@ g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
 check("a rim beyond search_radius: rim touch 1 reports no trigger (%s)" % err,
       err is not None and "rim touch 1" in err and "T0" not in m.centers)
 
+# --- stock's geometry: T0 in its factory log (center 15.25, 213.73, floor
+# 1.05, rim 7.05 out), started from the default nominal center
+p, m = make(Bowl(15.25, 213.73, 7.05, 1.05))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+c = m.centers.get("T0")
+check("stock's T0 geometry: found from the defaults (%s)" % err,
+      c is not None and close(c[0], 15.25, 1e-3) and close(c[1], 213.73, 1e-3)
+      and close(c[2], 1.05, 1e-9))
+check("stock's T0 geometry: the rim touched 0.6 mm above the floor",
+      any(close(mv[2], 1.65, 1e-9) for mv in p.toolhead.moves))
+
+# --- a circle of the wrong size: refused (not the bowl, or a missed rim)
+p, m = make(Bowl(15.1, 213.6, 5.0, 1))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("a rim 5 mm out is refused against rim_radius 7.05 (%s)" % err,
+      err is not None and "expected 7.05" in err and "T0" not in m.centers)
+
 # --- results and save
-p, m = make(Bowl(15, 214, 3.5, 1))
+p, m = make(Bowl(15, 214, 7.05, 1))
 m.centers = dict(log)
 g, err = run(m, p, "TOOL_ALIGN_RESULTS")
 text = "\n".join(g.out)
@@ -375,12 +393,12 @@ check("save: one SAVE_VARIABLE per offset, no spaces in values",
 check("save: T1's variable",
       "SAVE_VARIABLE VARIABLE=tool_align_t1 VALUE=[-0.3371,0.1816,0.0997]"
       in p.gcode.scripts)
-p, m = make(Bowl(15, 214, 3.5, 1), save_vars=False)
+p, m = make(Bowl(15, 214, 7.05, 1), save_vars=False)
 m.centers = dict(log)
 g, err = run(m, p, "TOOL_ALIGN_SAVE")
 check("save: refused without [save_variables]",
       err is not None and "save_variables" in err)
-p, m = make(Bowl(15, 214, 3.5, 1))
+p, m = make(Bowl(15, 214, 7.05, 1))
 g, err = run(m, p, "TOOL_ALIGN_SAVE")
 check("save: refused with nothing measured", err is not None)
 m.centers = dict(log)

@@ -607,6 +607,8 @@ one tool, by hand, cold, a hand on the power switch.
 
 ## Tool alignment
 
+Stock's routine and its factory data in full: [tool-alignment.md](tool-alignment.md).
+
 The Creator 5 Pro has a bowl under its build plate whose rim trips the level board's PD0 when
 touched: stock's level board firmware reports PD0 as a virtual pin, its detector on the bowl's
 LC sensor ([hardware.md](hardware.md), section 10). On Kiln's level board firmware the same
