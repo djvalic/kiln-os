@@ -1,7 +1,8 @@
-From a2e02b256c71a637724bb469ca33991063220af8 Mon Sep 17 00:00:00 2001
+From 3194f3f46f1c8b9fe7dce56cac14c4dbedd9af11 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Wed, 9 Dec 2026 16:24:18 -0700
-Subject: [PATCH] armcm_boot: give the GD32H7's ECC RAM valid ECC at reset
+Subject: [PATCH 13/15] armcm_boot: give the GD32H7's ECC RAM valid ECC at
+ reset
 
 The GD32H7's RAM has ECC. A word not written since power-on reads as an
 ECC error: a bus fault, which a D-cache line fill raises after the read

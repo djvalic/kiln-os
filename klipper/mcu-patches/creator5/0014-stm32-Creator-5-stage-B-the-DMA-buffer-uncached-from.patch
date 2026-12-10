@@ -1,7 +1,7 @@
-From c7c0759357e0702ddc5f85408688954a8a9219a3 Mon Sep 17 00:00:00 2001
+From 2901a341fbbdc81aa856b7d0680a10ee748a0588 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Wed, 9 Dec 2026 20:09:54 -0700
-Subject: [PATCH] stm32: Creator 5 stage B: the DMA buffer uncached from
+Subject: [PATCH 14/15] stm32: Creator 5 stage B: the DMA buffer uncached from
  start-up
 
 The stage B board hung while klippy configured it: the watchdog reset
@@ -25,7 +25,7 @@ no cache maintenance is left in the motor control.
  3 files changed, 21 insertions(+), 10 deletions(-)
 
 diff --git a/src/stm32/creator5_motor.c b/src/stm32/creator5_motor.c
-index aed2f605c..45051457e 100644
+index 12b41fdb8..7ec677abd 100644
 --- a/src/stm32/creator5_motor.c
 +++ b/src/stm32/creator5_motor.c
 @@ -178,10 +178,15 @@ static const uint16_t sample_at[3] = { 7500, 4500, 1500 };
@@ -44,7 +44,7 @@ index aed2f605c..45051457e 100644
 +// or not: no fault, the watchdog resets the board. In the control
 +// interrupt (invalidating) it did so now and then; done once in the
 +// power stage's start-up, it hung 18 of 20 configurations (Kiln OS
-+// docs/creator5/stepglue.md, "Diagnostics").
++// docs/creator5/mainboard-firmware.md, stage B status).
  static volatile uint32_t dma_buf[2][8] __aligned(64);
  #define DMA_BUF_MPU_REGION 15
  static struct {
@@ -66,7 +66,7 @@ index aed2f605c..45051457e 100644
      MPU->RNR = DMA_BUF_MPU_REGION;
      MPU->RBAR = (uint32_t)dma_buf;
      MPU->RASR = (1U << MPU_RASR_XN_Pos) | (3U << MPU_RASR_AP_Pos)
-@@ -655,7 +660,6 @@ power_stage_start(void)
+@@ -637,7 +642,6 @@ power_stage_start(void)
      ADC0->STAT = 0;
      ADC1->STAT = 0;
  
@@ -75,10 +75,10 @@ index aed2f605c..45051457e 100644
      dma_setup(0, ADC0, DMAREQ_ADC0);
      dma_setup(1, ADC1, DMAREQ_ADC1);
 diff --git a/src/stm32/gd32h7.c b/src/stm32/gd32h7.c
-index 0f20169d6..2d094134b 100644
+index 8f2813240..eb971432c 100644
 --- a/src/stm32/gd32h7.c
 +++ b/src/stm32/gd32h7.c
-@@ -204,6 +204,12 @@ armcm_main(void)
+@@ -190,6 +190,12 @@ armcm_main(void)
      // DWT's software lock, in case this core implements one.
      DWT->LAR = 0xC5ACCE55;
  

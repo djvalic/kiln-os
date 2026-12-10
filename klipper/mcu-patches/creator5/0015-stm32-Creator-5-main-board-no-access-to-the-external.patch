@@ -1,10 +1,10 @@
-From e1162b8dcd385efc3d7a901557c9bcf1ef54273b Mon Sep 17 00:00:00 2001
+From 50ebbeab9ff1c02300732e6eb554023eec33f46a Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Wed, 9 Dec 2026 21:01:40 -0700
-Subject: [PATCH] stm32: Creator 5 main board: no access to the external memory
- window
+Subject: [PATCH 15/15] stm32: Creator 5 main board: no access to the external
+ memory window
 
-With the configuration hang gone (patch 0015), the stage B board still
+With the configuration hang gone (patch 0014), the stage B board still
 stopped now and then while moving: the core stood on an ordinary
 access (a GPIO write in the motor switch-off, once), no fault, no
 interrupt taken, until the watchdog reset it. In the default memory
@@ -29,10 +29,10 @@ move runs clean (180 move pairs), where it had hung within 1 to 6.
  3 files changed, 33 insertions(+)
 
 diff --git a/src/stm32/creator5_mainboard.c b/src/stm32/creator5_mainboard.c
-index c9f0f9899..31544a73f 100644
+index e81191956..04d002b46 100644
 --- a/src/stm32/creator5_mainboard.c
 +++ b/src/stm32/creator5_mainboard.c
-@@ -101,6 +101,34 @@ creator5_shutdown(void)
+@@ -94,6 +94,34 @@ creator5_shutdown(void)
  }
  DECL_SHUTDOWN(creator5_shutdown);
  
@@ -48,7 +48,7 @@ index c9f0f9899..31544a73f 100644
 +// architecture permits no speculative access to Strongly-ordered data
 +// (DDI 0403E.b, A3.5). One 4 GiB region with its 512 MiB subregions 0-2
 +// (code, SRAM, peripherals) and 7 (system) disabled: those keep the
-+// default map. MemManage faults on, so a real access is recorded.
++// default map. MemManage faults on, so a real access faults.
 +void
 +creator5_mpu_external_trap(void)
 +{
@@ -64,14 +64,14 @@ index c9f0f9899..31544a73f 100644
 +    __ISB();
 +}
 +
- // Faults: motor stage off, a record of the fault in the DTCM (which the
- // watchdog's reset leaves alone; tools/c5_stall.py reads it), then wait
- // for the watchdog (about 0.5s). All of it runs from RAM, and with the
+ // Faults: motor stage off, then wait for the watchdog (about 0.5s)
+ void
+ creator5_fault(void)
 diff --git a/src/stm32/gd32h7.c b/src/stm32/gd32h7.c
-index 2d094134b..6e9b6455b 100644
+index eb971432c..cf86a76cf 100644
 --- a/src/stm32/gd32h7.c
 +++ b/src/stm32/gd32h7.c
-@@ -209,6 +209,10 @@ armcm_main(void)
+@@ -195,6 +195,10 @@ armcm_main(void)
      // the caches on (no cache maintenance needed, which hangs this core)
      creator5_dma_buf_mpu();
  #endif
