@@ -43,7 +43,7 @@ MCU drives the motors with Flashforge's own motor control.
 | Toolhead | One nozzle; the IFS feeds four filaments into it | Four tools in docks, picked up by the carriage; one extruder motor on the carriage |
 | Other MCUs | Toolhead board, IFS, weighing board | Toolhead board, heater board (four hotends), level board (N32G455, N32G455, N32G430) |
 | Chamber | Not heated | Heater, four fans, light, doors |
-| Probe | Bed weighing (load cells) | Eddy current (toolhead and level board) |
+| Probe | Bed weighing (load cells) | A pin on the toolhead read by an LC sensor (stock's `[probe]`, virtual `eboard:PG0`); on the Pro, a tool alignment bowl under the plate (level board) |
 | Network | Wi-Fi and Ethernet | Wi-Fi only (RTL8821CU) |
 | Display | LVDS panel, TSC2007 touch | 7-inch 800 x 480, Goodix GT9xx touch |
 
@@ -81,7 +81,8 @@ Order:
    Stage A's chip layer (MCU patches 0010 and 0011: clocks, serial, ADC, watchdog, motor
    outputs held off) is written and builds; nothing is flashed yet.
 5. **Probe and calibration** on mainline: the eddy probe, bed mesh, input shaper, tool offsets.
-   The level board's probe has a firmware and host side, built and tested offline only
-   ([board-firmware.md](board-firmware.md) section 6).
+   The level board has a firmware and host side, built and tested offline only
+   ([board-firmware.md](board-firmware.md) section 6); its sensor turned out to be the tool
+   alignment bowl's, not a bed probe ([hardware.md](hardware.md) section 10).
 
 Until step 4 is done, a Creator 5 can't print under Kiln OS.

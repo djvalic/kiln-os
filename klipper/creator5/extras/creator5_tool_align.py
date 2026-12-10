@@ -1,9 +1,10 @@
 # Creator 5 Pro tool alignment with the bowl (docs/creator5/klipper.md,
 # "Tool alignment"). DRAFT, UNTESTED ON A PRINTER.
 #
-# Under the build plate of the Creator 5 Pro sits a bowl whose rim closes
-# the level board's PD0 when something touches it (docs/creator5/
-# hardware.md, section 10). Stock aligns its four nozzles and the probe pin
+# Under the build plate of the Creator 5 Pro sits a bowl whose rim trips
+# the level board's PD0 when something touches it: stock's level board
+# firmware reports PD0 as a virtual pin, its detector on the bowl's LC
+# sensor (docs/creator5/hardware.md, section 10). Stock aligns its four nozzles and the probe pin
 # on it: each one goes into the bowl and touches the rim from several
 # directions, a circle through the contacts gives the bowl's center as the
 # toolhead sees it, and the centers' differences are the offsets. This

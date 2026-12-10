@@ -1,6 +1,12 @@
 # Creator 5: the level board's eddy probe as a probe_eddy_current sensor
 # (docs/creator5/board-firmware.md section 6)
 #
+# Correction, 2026-12-10: on the printer the level board's sensor reads the
+# tool alignment bowl under the plate (a touch on its rim moves it and trips
+# stock's PD0), not the bed; the bed probe is the toolhead's pin
+# (docs/creator5/hardware.md section 10). Kept: the same counter is what
+# the bowl needs once the level board runs Kiln's firmware.
+#
 # The level board (N32G430) reads its bed probe, an LC oscillator on PA0,
 # with Kiln's frequency counter (klipper/mcu-patches/creator5/0009:
 # TIM8 counts the oscillator, TIM2 times each block of counts). This
