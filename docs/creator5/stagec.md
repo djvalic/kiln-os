@@ -360,7 +360,13 @@ speed or temperature, with no metric worse.
    would give it, at the cost of noise, and needs a patent check before anything is written.
 6. **The cost on the M7** (section 8): count, then measure; if three motors don't fit with margin,
    the motion loops at 5 kHz (as simplefoc.md section 7) and one sincos per period.
-7. **Primed starts** rely on the rotor sitting at the commanded angle at rest; a carriage pushed by
+7. **Primed starts fail on the printer** (2026-12-10, X at 1.2 A, 2 mm moves at 5 mm/s after
+   `MOTOR_IDENTIFY`): 11 handovers and 10 fallbacks in 10 moves (the model: 4 %), the peak
+   current 1.42 A against the 1.2 A run current, and the motor squeaked. With the primed start
+   off (`primed_time: 0`, now the host's default) the same test had no handovers, a 1.21 A peak,
+   and was quieter. On the chip: the longest control period 13.5 µs of 50 with X in hybrid and Y
+   in open loop; the identification gave R 1.61 Ω and L 3.27 mH twice (configured 1.7, 2.6).
+   Primed starts rely on the rotor sitting at the commanded angle at rest; a carriage pushed by
    hand while energized, or a large detent offset at hold current, breaks that for the next move
    until the observer sees back-EMF. The confidence check catches it only through the flux length.
 8. **Z** (2.4:1 gear, 1.3 A) was not simulated; its speeds are far below the crossover, so it runs

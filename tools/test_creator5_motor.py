@@ -600,14 +600,15 @@ check("hybrid: mode 3, then stage C's defaults in its units",
       mcu.config_cmds[2:] == [
           "motor_set_mode oid=5 mode=3",
           "motor_stagec_config oid=5 up_crps=250 down_crps=150 stall_deg=75"
-          " stall_dms=5 stall_min_crps=100 stall_fault=1"])
+          " stall_dms=5 stall_min_crps=100 stall_fault=1 primed_ms=0"])
 check("hybrid: options sent",
       hybrid({'crossover_speed': '3', 'crossover_down': '2',
               'stall_angle': '60', 'stall_time': '0.001',
-              'stall_min_speed': '1.5', 'stall_shutdown': 'False'})[0]
+              'stall_min_speed': '1.5', 'stall_shutdown': 'False',
+              'primed_time': '0.02'})[0]
       .config_cmds(0)[3]
       == "motor_stagec_config oid=0 up_crps=300 down_crps=200 stall_deg=60"
-      " stall_dms=10 stall_min_crps=150 stall_fault=0")
+      " stall_dms=10 stall_min_crps=150 stall_fault=0 primed_ms=20")
 check("hybrid: crossover_down at or above crossover_speed refused",
       raises(ConfigError, hybrid, {'crossover_down': '2.5'}))
 check("stage C options ignored outside hybrid",
@@ -1012,7 +1013,7 @@ if len(sys.argv) > 2:
               rc == 0 and any(
                   a.startswith("motor_set_mode ") and a.endswith("mode=3")
                   and b.startswith("motor_stagec_config ")
-                  and b.endswith("stall_min_crps=100 stall_fault=1")
+                  and b.endswith("stall_fault=1 primed_ms=0")
                   for a, b in zip(sent, sent[1:])))
     else:
         check("batch: mode hybrid refused without stage C",
