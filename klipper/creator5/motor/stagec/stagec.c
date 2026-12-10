@@ -38,6 +38,8 @@
 #define REST_PERIODS 400    // at rest this long: the observer gets the commanded angle
 #define HOLDOFF_PERIODS 400 // no new handover this long after a loss of tracking
 #define CONF_PERIODS 40     // confident this long before a handover
+#define CONF_MIN_RPS 0.5f   // no confidence below this (no back-EMF to see:
+                            // at rest the flux sits at its clamp, the angle drifts)
 #define VEL_LPF_S 0.0005f   // the tracker's speed, filtered for the velocity loop
 #define RPS_LPF_S 0.002f    // the commanded speed, filtered for the handover decisions
 #define WE_LPF_S 0.0005f    // ... and for the closed loop's feed-forward
@@ -498,7 +500,8 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     // the tracker's speed near the commanded one (not while primed: the
     // rotor only starts to follow)
     const int agree = c->primed || fabsf(c->pll_w - we) < 0.3f * fabsf(we) + 0.2f * TWO_PI * c->pp;
-    c->confident = flux_ok && fabsf(e) < c->cfg.pll_tol_deg * DEG && agree;
+    const int moving = c->primed || rps > CONF_MIN_RPS;
+    c->confident = moving && flux_ok && fabsf(e) < c->cfg.pll_tol_deg * DEG && agree;
 
     struct stagec_foc_in f;
     memset(&f, 0, sizeof(f));
