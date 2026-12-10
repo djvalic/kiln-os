@@ -14,9 +14,11 @@ Klipper's first 64 KiB of RAM and its stack. This reads it with
 debug_read and prints, against the ELF of the build on the board:
 where the main code was (by function), SchedStatus, the timer list
 walked in the copy, exception frames and code addresses on the copied
-stack. --clear zeroes the
-record's magic afterwards (a new run's capture is then told apart).
-Exit status: 0 decoded, 1 no capture, 2 usage.
+stack. With patch 0014 it also reads the fault handlers' record
+(DTCM 0x20000600: the fault status registers, the flash controller's
+words and the faulting frame). --clear zeroes both records' magic
+afterwards (a new run's capture is then told apart).
+Exit status: 0 a capture or a fault record decoded, 1 neither, 2 usage.
 """
 import argparse
 import collections
@@ -34,7 +36,68 @@ SAMPLES = 48
 FIELDS = ("magic", "count", "at", "why", "syst_ctrl", "syst_load",
           "syst_val", "icsr", "shcsr", "cfsr", "basepri", "heartbeat",
           "steps_start", "steps_end", "ctl_last", "nvic_iabr0")
-WHY = {1: "SysTick stood still", 2: "the main loop stopped"}
+WHY = {1: "Klipper's timers stopped", 2: "the main loop stopped"}
+# After the samples (patch 0014): the flash controller's words and PRIMASK
+# at detection
+TAIL = ("fmc_ctl", "fmc_stat", "fmc_64", "primask")
+# Then SysTick's count and DWT's, 1 us after each step of the capture
+PROBE_STEPS = ("entry", "CTRL read", "LOAD read", "SCB/NVIC reads",
+               "flash controller reads", "RAM copy")
+# The fault handlers' record (patch 0014, creator5_mainboard.c)
+FAULT_REC = 0x20000600
+FAULT_MAGIC = 0xFA171ED0
+FAULT_FIELDS = ("magic", "count", "ipsr", "exc_return", "cfsr", "hfsr",
+                "mmfar", "bfar", "afsr", "sp", "fmc_ctl", "fmc_stat",
+                "fmc_64", "shcsr", "primask", "basepri")
+CFSR_BITS = {0: "IACCVIOL", 1: "DACCVIOL", 3: "MUNSTKERR", 4: "MSTKERR",
+             5: "MLSPERR", 7: "MMARVALID", 8: "IBUSERR", 9: "PRECISERR",
+             10: "IMPRECISERR", 11: "UNSTKERR", 12: "STKERR",
+             13: "LSPERR", 15: "BFARVALID", 16: "UNDEFINSTR",
+             17: "INVSTATE", 18: "INVPC", 19: "NOCP", 24: "UNALIGNED",
+             25: "DIVBYZERO"}
+HFSR_BITS = {1: "VECTTBL", 30: "FORCED", 31: "DEBUGEVT"}
+
+
+def bits(value, names):
+    s = [n for b, n in sorted(names.items()) if value & (1 << b)]
+    return " ".join(s) if s else "none"
+
+
+def decode_fault(read_words, syms, out=sys.stdout):
+    """The fault handlers' record: False when there is none."""
+    def p(*a):
+        print(*a, file=out)
+
+    head = read_words(FAULT_REC, len(FAULT_FIELDS) + 8)
+    rec = dict(zip(FAULT_FIELDS, head))
+    if rec["magic"] != FAULT_MAGIC:
+        p("no fault record (magic 0x%08x)" % rec["magic"])
+        return False
+    frame = dict(zip(("r0", "r1", "r2", "r3", "r12", "lr", "pc", "xpsr"),
+                     head[len(FAULT_FIELDS):]))
+    p("FAULT record #%d: %s (exception %d), EXC_RETURN 0x%08x, sp 0x%08x" % (
+        rec["count"], c5_swd.ipsr_name(rec["ipsr"] & 0x1FF),
+        rec["ipsr"] & 0x1FF, rec["exc_return"], rec["sp"]))
+    p("  CFSR 0x%08x (%s)" % (rec["cfsr"], bits(rec["cfsr"], CFSR_BITS)))
+    p("  HFSR 0x%08x (%s)" % (rec["hfsr"], bits(rec["hfsr"], HFSR_BITS)))
+    p("  MMFAR 0x%08x%s  BFAR 0x%08x%s  AFSR 0x%08x" % (
+        rec["mmfar"], "" if rec["cfsr"] & (1 << 7) else " (not valid)",
+        rec["bfar"], "" if rec["cfsr"] & (1 << 15) else " (not valid)",
+        rec["afsr"]))
+    p("  SHCSR 0x%08x PRIMASK %d BASEPRI 0x%02x" % (
+        rec["shcsr"], rec["primask"] & 1, rec["basepri"]))
+    p("  flash controller: CTL 0x%08x STAT 0x%08x word 0x64 0x%08x (raw)" % (
+        rec["fmc_ctl"], rec["fmc_stat"], rec["fmc_64"]))
+    if not any(frame.values()):
+        p("  no stacked frame (the stack pointer was outside the RAM)")
+        return True
+    p("  faulting code: in %s" % c5_swd.ipsr_name(frame["xpsr"] & 0x1FF))
+    p("    pc %s" % syms.fmt(frame["pc"]))
+    p("    lr %s" % syms.fmt(frame["lr"]))
+    p("    r0 %08x r1 %08x r2 %08x r3 %08x r12 %08x xpsr %08x" % (
+        frame["r0"], frame["r1"], frame["r2"], frame["r3"], frame["r12"],
+        frame["xpsr"]))
+    return True
 
 
 class CopyMem:
@@ -84,6 +147,9 @@ def decode(read_words, syms, out=sys.stdout):
     pcs = read_words(base, SAMPLES)
     lrs = read_words(base + 4 * SAMPLES, SAMPLES)
     xpsrs = read_words(base + 8 * SAMPLES, SAMPLES)
+    tail = dict(zip(TAIL, read_words(base + 12 * SAMPLES, len(TAIL))))
+    probe = read_words(base + 12 * SAMPLES + 4 * len(TAIL),
+                       2 * len(PROBE_STEPS))
     p("stall capture #%d at clock %d: %s" % (
         rec["count"], rec["at"], WHY.get(rec["why"], rec["why"])))
     p("  control steps during the %d ms of samples: %d (20 per ms when"
@@ -98,6 +164,18 @@ def decode(read_words, syms, out=sys.stdout):
           rec["icsr"], (rec["icsr"] >> 12) & 0x1FF,
           "SysTick pending" if rec["icsr"] & (1 << 26) else
           "SysTick not pending", rec["shcsr"], rec["cfsr"], rec["basepri"]))
+    p("  PRIMASK %d; flash controller: CTL 0x%08x STAT 0x%08x word 0x64"
+      " 0x%08x (raw)" % (tail["primask"] & 1, tail["fmc_ctl"],
+                         tail["fmc_stat"], tail["fmc_64"]))
+    n = len(PROBE_STEPS)
+    p("  SysTick after each capture step (1 us after it; VAL counts down"
+      " 1 per clock when running):")
+    prev = rec["syst_val"]
+    for k, name in enumerate(PROBE_STEPS):
+        val, t = probe[k], probe[n + k]
+        p("    %-24s VAL 0x%06x (%+d)  at +%d clocks" % (
+            name, val, val - prev, (t - rec["at"]) & 0xFFFFFFFF))
+        prev = val
     p("first interrupted frame: in %s" % c5_swd.ipsr_name(
         frame["xpsr"] & 0x1FF))
     p("  pc %s" % syms.fmt(frame["pc"]))
@@ -168,7 +246,7 @@ def main(argv=None):
     ap.add_argument("elf")
     a = ap.parse_args(argv)
     syms = c5_swd.Symbols(a.elf)
-    sys.path.insert(0, "/usr/lib/klipper/klippy")
+    sys.path.insert(0, os.environ.get("KLIPPY_DIR", "/usr/lib/klipper/klippy"))
     import reactor
     import serial
     import serialhdl
@@ -190,9 +268,12 @@ def main(argv=None):
             if not ser._start_session(dev):
                 print("no answer from the main board on %s" % a.port)
                 return
-            result.append(decode(read_words, syms))
+            fault = decode_fault(read_words, syms)
+            stall = decode(read_words, syms)
+            result.append(fault or stall)
             if a.clear:
                 ser.send("debug_write order=2 addr=%d val=0" % REC)
+                ser.send("debug_write order=2 addr=%d val=0" % FAULT_REC)
         finally:
             ser.disconnect()
             r.end()

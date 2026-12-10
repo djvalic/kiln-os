@@ -1,0 +1,419 @@
+From 591fce324cd0724d2b7da0f7182282c977cb84fc Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Wed, 9 Dec 2026 18:59:21 -0700
+Subject: [PATCH] stm32: Creator 5 stage B: catch faults and flash stalls from
+ RAM
+
+The stage B board resets by the watchdog after host-link activity
+(Kiln OS docs/creator5/stepglue.md, "Diagnostics"), and the stall
+watch never captured it. The watch ran from flash (its copies compiled
+to memcpy calls, it called timer_read_time), the fault handler called
+into flash (irq_save, irq_restore) and spun without a record, and the
+vector table every exception reads its handler from was in flash. A
+stall of flash reads stops all three, so the missing capture could not
+tell a flash stall from a fault, interrupts left off, or a stopped
+core.
+
+On stage B the vector table is now copied to the start of RAM
+(ARMCM_RAM_VECTORTABLE) and VTOR points there. The stall watch and its
+TIMER6 entry run from RAM, copy with volatile word loads, read DWT's
+counter directly, and also record the flash controller's CTL, STAT and
+the word at 0x64, PRIMASK, and SysTick's count after each step of the
+capture. The motor stage's safe state runs from RAM with inline
+PRIMASK handling, and the fault handlers record (DTCM 0x20000600, kept
+over the watchdog's reset) the exception number, CFSR, HFSR, MMFAR,
+BFAR, AFSR, SHCSR, PRIMASK, BASEPRI, the flash controller's words and
+the stacked frame, before waiting for the watchdog as before. The link
+script checks that the RAM vector table starts the RAM, which VTOR's
+alignment needs.
+
+The watch no longer takes an unchanged SysTick count for a stopped
+timer system. The motor supervisor's timer repeats every 1 ms exactly,
+in step with the watch's 1 kHz tick, so after a configuration SysTick
+read the same count at every tick: a false capture, whose 64 KiB copy
+at priority 0 then starved the control interrupt into a "Motor control
+overrun" shutdown (seen on the printer and in emulation). It now
+watches a Klipper timer of its own, every 1.7 ms, re-added after a
+shutdown empties the timer list.
+---
+ src/generic/armcm_link.lds.S   |   4 ++
+ src/stm32/Kconfig              |   1 +
+ src/stm32/creator5_mainboard.c |  78 +++++++++++++++++++---
+ src/stm32/creator5_motor.c     | 116 ++++++++++++++++++++++++++-------
+ src/stm32/gd32h7.c             |  14 ++++
+ 5 files changed, 179 insertions(+), 34 deletions(-)
+
+diff --git a/src/generic/armcm_link.lds.S b/src/generic/armcm_link.lds.S
+index 04dab43ef..7fdd9b162 100644
+--- a/src/generic/armcm_link.lds.S
++++ b/src/generic/armcm_link.lds.S
+@@ -50,6 +50,10 @@ SECTIONS
+         . = . + ( _text_vectortable_end - _text_vectortable_start ) ;
+         _ram_vectortable_end = .;
+     } > ram
++    // VTOR needs the table aligned to its size rounded up to a power of
++    // two; the start of RAM is
++    ASSERT(_ram_vectortable_start == ORIGIN(ram),
++           "the RAM vector table must start the RAM")
+ #endif
+ 
+     .data : AT (_data_flash)
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index 5fc300a0c..d2c801442 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -364,6 +364,7 @@ config FLASH_APPLICATION_ADDRESS
+ config ARMCM_RAM_VECTORTABLE
+     bool
+     default y if MACH_STM32F0 && FLASH_APPLICATION_ADDRESS != 0x8000000
++    default y if GD32H7_CREATOR5_MOTORS
+     default n
+ 
+ 
+diff --git a/src/stm32/creator5_mainboard.c b/src/stm32/creator5_mainboard.c
+index e81191956..c9f0f9899 100644
+--- a/src/stm32/creator5_mainboard.c
++++ b/src/stm32/creator5_mainboard.c
+@@ -44,8 +44,13 @@ creator5_motor_pin(uint32_t pin)
+     return 0;
+ }
+ 
++// Code that must still run while flash reads stall (the fault path): in
++// RAM, with the rest of .data
++#define C5_RAM __attribute__((section(".ramfunc.creator5"))) noinline
++#define C5_INLINE static inline __attribute__((always_inline))
++
+ // Two mode bits per pin: spread a 16 bit pin mask to them
+-static uint32_t
++C5_INLINE uint32_t
+ mask2(uint32_t mask)
+ {
+     uint32_t m = 0;
+@@ -56,7 +61,7 @@ mask2(uint32_t mask)
+     return m;
+ }
+ 
+-static void
++C5_INLINE void
+ pins_low(GPIO_TypeDef *regs, uint32_t mask)
+ {
+     uint32_t m2 = mask2(mask);
+@@ -67,11 +72,13 @@ pins_low(GPIO_TypeDef *regs, uint32_t mask)
+ }
+ 
+ // The motor power stage's safe state. Registers only (no RAM state, no
+-// Klipper calls), so the fault handlers can use it.
+-void
++// Klipper calls, nothing in flash), so the fault handlers can use it
++// even with flash reads stalled.
++C5_RAM void
+ creator5_stage_off(void)
+ {
+-    irqstatus_t flag = irq_save();
++    uint32_t primask = __get_PRIMASK();
++    __disable_irq();
+     // GPIO clocks of ports A-C
+     RCU->AHB4EN |= RCU_AHB4EN_PAEN * 7;
+     RCU->AHB4EN;
+@@ -84,7 +91,7 @@ creator5_stage_off(void)
+     RCU->APB1RST |= RCU_APB1EN_TIMER1EN | RCU_APB1EN_TIMER3EN;
+     RCU->APB2RST |= RCU_APB2EN_TIMER7EN;
+     __DSB();
+-    irq_restore(flag);
++    __set_PRIMASK(primask);
+ }
+ 
+ void
+@@ -94,14 +101,67 @@ creator5_shutdown(void)
+ }
+ DECL_SHUTDOWN(creator5_shutdown);
+ 
+-// Faults: motor stage off, then wait for the watchdog (about 0.5s)
+-void
+-creator5_fault(void)
++// Faults: motor stage off, a record of the fault in the DTCM (which the
++// watchdog's reset leaves alone; tools/c5_stall.py reads it), then wait
++// for the watchdog (about 0.5s). All of it runs from RAM, and with the
++// vector table in RAM (stage B) a fault is recorded even while flash
++// reads stall. The FMC words are raw: CTL, STAT and the word at 0x64.
++#define FAULT_MAGIC 0xfa171ed0
++struct fault_rec {
++    uint32_t magic, count, ipsr, exc_return;
++    uint32_t cfsr, hfsr, mmfar, bfar;
++    uint32_t afsr, sp, fmc_ctl, fmc_stat;
++    uint32_t fmc_64, shcsr, primask, basepri;
++    uint32_t frame[8];                  // r0-r3 r12 lr pc xpsr, if sp valid
++};
++#define FAULT_REC (*(volatile struct fault_rec *)0x20000600)
++#define FMC_WORD(off) (*(volatile uint32_t *)(0x52002000UL + (off)))
++
++C5_RAM void __visible
++creator5_fault_rec(const uint32_t *sp, uint32_t exc_return)
+ {
+     creator5_stage_off();
++    volatile struct fault_rec *r = &FAULT_REC;
++    r->magic = 0;
++    r->count++;
++    r->ipsr = __get_IPSR();
++    r->exc_return = exc_return;
++    r->sp = (uint32_t)sp;
++    r->cfsr = SCB->CFSR;
++    r->hfsr = SCB->HFSR;
++    r->mmfar = SCB->MMFAR;
++    r->bfar = SCB->BFAR;
++    r->afsr = SCB->AFSR;
++    r->shcsr = SCB->SHCSR;
++    r->primask = __get_PRIMASK();
++    r->basepri = __get_BASEPRI();
++    r->fmc_ctl = FMC_WORD(0x0c);
++    r->fmc_stat = FMC_WORD(0x10);
++    r->fmc_64 = FMC_WORD(0x64);
++    // The stacked frame, only from where a stack can be (a bad stack
++    // pointer would fault again, in the fault handler: lockup)
++    uint32_t a = (uint32_t)sp;
++    int i;
++    if (!(a & 3) && a >= CONFIG_RAM_START
++        && a + 32 <= CONFIG_RAM_START + CONFIG_RAM_SIZE)
++        for (i = 0; i < 8; i++)
++            r->frame[i] = ((volatile const uint32_t *)sp)[i];
++    r->magic = FAULT_MAGIC;
+     for (;;)
+         ;
+ }
++
++// The stack the fault was stacked on (Klipper runs on the main stack)
++C5_RAM void __visible __attribute__((naked))
++creator5_fault(void)
++{
++    asm volatile("tst lr, #4\n"
++                 "ite eq\n"
++                 "mrseq r0, msp\n"
++                 "mrsne r0, psp\n"
++                 "mov r1, lr\n"
++                 "b creator5_fault_rec\n");
++}
+ DECL_ARMCM_IRQ(creator5_fault, NonMaskableInt_IRQn);
+ DECL_ARMCM_IRQ(creator5_fault, HardFault_IRQn);
+ DECL_ARMCM_IRQ(creator5_fault, MemoryManagement_IRQn);
+diff --git a/src/stm32/creator5_motor.c b/src/stm32/creator5_motor.c
+index 87490dd4a..aed2f605c 100644
+--- a/src/stm32/creator5_motor.c
++++ b/src/stm32/creator5_motor.c
+@@ -824,32 +824,47 @@ creator5_sense_pin(uint32_t pin)
+ // Klipper's main loop or its timer system stopped (the open stage B hang,
+ // Kiln OS docs/creator5/stepglue.md, "Diagnostics"). A 1kHz TIMER6
+ // interrupt at priority 0, above everything Klipper and the motor control
+-// run, watches two things: SysTick's count (Klipper always has a timer
+-// pending, so it changes unless the timer system stopped) and a counter
+-// the main loop's tasks advance (at least every 100ms when healthy).
+-// When SysTick stood for STALL_SYSTICK_MS or the main loop for
+-// STALL_LOOP_MS: once, the SysTick and interrupt state, a copy of
++// run, watches two counters: one a Klipper timer of the watch's own
++// advances every STALL_TIMER_US (it stands when the timer system
++// stopped) and one the main loop's tasks advance (at least every 100ms
++// when healthy). Not SysTick's count: a Klipper timer that repeats every
++// whole millisecond (the motor supervisor) has SysTick at the same count
++// at every 1kHz tick, which looked like a stopped SysTick (and the
++// capture's copy, at priority 0, then starved the control interrupt into
++// a "Motor control overrun"). STALL_TIMER_US is no multiple of the
++// tick's period. When the timer stood for STALL_TIMER_MS or the main
++// loop for STALL_LOOP_MS: once, the SysTick and interrupt state, a copy of
+ // Klipper's RAM (its first 64 KiB: statics, SchedStatus, the objects and
+ // their timers) and of its stack into the DTCM, then the interrupted code
+ // over STALL_SAMPLES ticks, then the control steps counted meanwhile. The
+ // DTCM keeps it over the watchdog's reset; the host clears `magic` before
+-// a run. If nothing is captured, interrupts were off (PRIMASK) or the
+-// core stopped; if the record stops after the frame (no `magic`), this
+-// handler itself stalled, as it does when flash reads stall (memcpy and
+-// the rest of it run from flash). Nothing else changes: the watchdog
+-// still resets.
+-#define STALL_SYSTICK_MS 10
++// a run. The watch runs from RAM (no calls into flash, the copies are
++// plain loads and stores, not memcpy) and the vector table is in RAM, so
++// a stall of flash reads doesn't stop it; it also records the flash
++// controller's words (raw: CTL, STAT and the word at 0x64) at detection.
++// If nothing is captured, interrupts were off (PRIMASK), the core
++// stopped, or a fault came first (see the fault record,
++// creator5_mainboard.c). Nothing else changes: the watchdog still
++// resets.
++#define STALL_TIMER_US 1700
++#define STALL_TIMER_MS 20
+ #define STALL_LOOP_MS 200
+ #define STALL_SAMPLES 48
+ #define STALL_MAGIC 0x57a11ed0
+ #define STALL_RAM_SIZE 0x10000
+ struct stall_rec {
+-    uint32_t magic, count, at, why;           // why: 1 SysTick, 2 main loop
++    uint32_t magic, count, at, why;           // why: 1 timers, 2 main loop
+     uint32_t syst_ctrl, syst_load, syst_val, icsr;
+     uint32_t shcsr, cfsr, basepri, heartbeat;
+     uint32_t steps_start, steps_end, ctl_last, nvic_iabr0;
+     uint32_t frame[8];                         // the first interrupted frame
+     uint32_t pc[STALL_SAMPLES], lr[STALL_SAMPLES], xpsr[STALL_SAMPLES];
++    uint32_t fmc_ctl, fmc_stat, fmc_64, primask;
++    // SysTick's count after each step of the capture (1us after it),
++    // with DWT's: which step, if any, gets a stopped SysTick counting
++    // again. 0 entry, 1 CTRL read, 2 LOAD read, 3 SCB/NVIC reads,
++    // 4 flash controller reads, 5 RAM copy
++    uint32_t probe_val[6], probe_t[6];
+ };
+ #define STALL_REC (*(volatile struct stall_rec *)0x20000200)
+ #define STALL_RAM_COPY ((uint32_t *)0x20008000)   // 64 KiB of 0x24000000
+@@ -858,21 +873,57 @@ struct stall_rec {
+ #define TIMER6 ((TIMER_TypeDef *)(APB1_BUS_BASE + 0x1400UL))
+ #define RCU_APB1EN_TIMER6EN (1U << 5)
+ extern uint32_t _stack_start;
+-static volatile uint32_t stall_heartbeat;
++static volatile uint32_t stall_heartbeat, stall_timer_beat;
+ static struct {
+     uint8_t state; // 0 watching, 1 sampling, 2 done
+-    uint16_t systick_same, loop_same, n;
+-    uint32_t last_val, last_beat;
++    uint16_t timer_same, loop_same, n;
++    uint32_t last_timer, last_beat;
+ } stall;
+ 
++static struct timer stall_timer;
++void stall_timer_start(void);
++
+ void
+ stall_heartbeat_task(void)
+ {
+     stall_heartbeat++;
++    // The watch's timer: added here, after every init (Klipper's clock
++    // runs), the first time the tasks run
++    if (!stall_timer.func)
++        stall_timer_start();
+ }
+ DECL_TASK(stall_heartbeat_task);
+ 
+-void __visible
++static uint_fast8_t
++stall_timer_event(struct timer *t)
++{
++    stall_timer_beat++;
++    t->waketime += timer_from_us(STALL_TIMER_US);
++    return SF_RESCHEDULE;
++}
++
++// At start and after every shutdown (which empties the timer list)
++void
++stall_timer_start(void)
++{
++    stall_timer.func = stall_timer_event;
++    stall_timer.waketime = timer_read_time() + timer_from_us(STALL_TIMER_US);
++    sched_add_timer(&stall_timer);
++}
++DECL_SHUTDOWN(stall_timer_start);
++
++// 1us, then SysTick's count and DWT's
++static inline __attribute__((always_inline)) void
++stall_probe(volatile struct stall_rec *r, int k)
++{
++    uint32_t s = DWT->CYCCNT;
++    while (DWT->CYCCNT - s < CONFIG_CLOCK_FREQ / 1000000)
++        ;
++    r->probe_t[k] = DWT->CYCCNT;
++    r->probe_val[k] = SysTick->VAL;
++}
++
++STEPGLUE_RAM void __visible
+ stall_tick(const uint32_t *frame)
+ {
+     TIMER6->INTF = 0;
+@@ -880,21 +931,26 @@ stall_tick(const uint32_t *frame)
+         return;
+     volatile struct stall_rec *r = &STALL_REC;
+     if (stall.state == 0) {
+-        uint32_t v = SysTick->VAL, beat = stall_heartbeat;
+-        stall.systick_same = v == stall.last_val ? stall.systick_same + 1 : 0;
++        uint32_t v = SysTick->VAL, tb = stall_timer_beat;
++        uint32_t beat = stall_heartbeat;
++        stall.timer_same = tb == stall.last_timer && stall_timer.func
++                           ? stall.timer_same + 1 : 0;
+         stall.loop_same = beat == stall.last_beat ? stall.loop_same + 1 : 0;
+-        stall.last_val = v;
++        stall.last_timer = tb;
+         stall.last_beat = beat;
+-        uint32_t why = stall.systick_same >= STALL_SYSTICK_MS ? 1
++        uint32_t why = stall.timer_same >= STALL_TIMER_MS ? 1
+                        : stall.loop_same >= STALL_LOOP_MS ? 2 : 0;
+         if (!why)
+             return;
+         r->magic = 0;
+         r->count++;
+-        r->at = timer_read_time();
++        r->at = DWT->CYCCNT;
+         r->why = why;
++        stall_probe(r, 0);
+         r->syst_ctrl = SysTick->CTRL;
++        stall_probe(r, 1);
+         r->syst_load = SysTick->LOAD;
++        stall_probe(r, 2);
+         r->syst_val = v;
+         r->icsr = SCB->ICSR;
+         r->shcsr = SCB->SHCSR;
+@@ -904,15 +960,25 @@ stall_tick(const uint32_t *frame)
+         r->steps_start = CONTROL_DIAG.steps;
+         r->ctl_last = CONTROL_DIAG.last;
+         r->nvic_iabr0 = NVIC->IABR[0];
++        stall_probe(r, 3);
++        r->fmc_ctl = *(volatile uint32_t *)0x5200200cUL;
++        r->fmc_stat = *(volatile uint32_t *)0x52002010UL;
++        r->fmc_64 = *(volatile uint32_t *)0x52002064UL;
++        r->primask = __get_PRIMASK();
++        stall_probe(r, 4);
+         int i;
+         for (i = 0; i < 8; i++)
+             r->frame[i] = frame[i];
+-        const uint32_t *src = (const uint32_t *)0x24000000;
++        // volatile: word copies, never turned into a memcpy call
++        volatile const uint32_t *src = (const uint32_t *)0x24000000;
++        volatile uint32_t *dst = STALL_RAM_COPY;
+         for (i = 0; i < STALL_RAM_SIZE / 4; i++)
+-            STALL_RAM_COPY[i] = src[i];
++            dst[i] = src[i];
+         src = &_stack_start;
++        dst = STALL_STACK_COPY;
+         for (i = 0; i < CONFIG_STACK_SIZE / 4; i++)
+-            STALL_STACK_COPY[i] = src[i];
++            dst[i] = src[i];
++        stall_probe(r, 5);
+         stall.state = 1;
+         stall.n = 0;
+         return;
+@@ -929,7 +995,7 @@ stall_tick(const uint32_t *frame)
+ 
+ // The interrupted context's exception frame (Klipper runs on the main
+ // stack) to stall_tick
+-void __visible __attribute__((naked))
++STEPGLUE_RAM void __visible __attribute__((naked))
+ stall_irq(void)
+ {
+     asm volatile("mrs r0, msp\n"
+diff --git a/src/stm32/gd32h7.c b/src/stm32/gd32h7.c
+index 8f2813240..0f20169d6 100644
+--- a/src/stm32/gd32h7.c
++++ b/src/stm32/gd32h7.c
+@@ -184,7 +184,21 @@ armcm_main(void)
+     creator5_stage_off();
+ #endif
+ 
++#if CONFIG_ARMCM_RAM_VECTORTABLE
++    // Exceptions read their vector from this table: in RAM, interrupts
++    // and faults are still taken while flash reads stall (stage B: the
++    // stall watch and the fault record then still run)
++    extern uint32_t _ram_vectortable_start, _ram_vectortable_end;
++    volatile uint32_t *dst = &_ram_vectortable_start;
++    const uint32_t *src = (const uint32_t *)VectorTable;
++    while (dst < &_ram_vectortable_end)
++        *dst++ = *src++;
++    SCB->VTOR = (uint32_t)&_ram_vectortable_start;
++#else
+     SCB->VTOR = (uint32_t)VectorTable;
++#endif
++    __DSB();
++    __ISB();
+ 
+     // The Cortex-M7's DWT cycle counter is Klipper's clock. Unlock the
+     // DWT's software lock, in case this core implements one.
