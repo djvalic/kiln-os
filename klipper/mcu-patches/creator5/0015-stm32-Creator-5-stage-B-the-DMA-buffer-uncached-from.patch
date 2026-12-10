@@ -1,0 +1,105 @@
+From c7c0759357e0702ddc5f85408688954a8a9219a3 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Wed, 9 Dec 2026 20:09:54 -0700
+Subject: [PATCH] stm32: Creator 5 stage B: the DMA buffer uncached from
+ start-up
+
+The stage B board hung while klippy configured it: the watchdog reset
+it in 18 of 20 configurations, with no fault, no stall capture and
+nothing else outstanding. Breadcrumbs in the DTCM, each after a
+barrier, put the hang inside SCB_CleanInvalidateDCache_by_Addr on the
+motor control's DMA buffer, run once in the power stage's start-up
+before the buffer's MPU region made it uncached. It hangs with
+interrupts masked too, and on lines the CPU has not touched since they
+were zeroed with the caches off. Invalidating those lines in the
+control interrupt had stopped the core the same way now and then,
+which is why the buffer was made uncached in the first place.
+
+The MPU region is now set from armcm_main(), before clock_setup()
+turns the caches on, when no line of the buffer can be in the D-cache:
+no cache maintenance is left in the motor control.
+---
+ src/stm32/creator5_motor.c | 24 ++++++++++++++----------
+ src/stm32/gd32h7.c         |  6 ++++++
+ src/stm32/internal.h       |  1 +
+ 3 files changed, 21 insertions(+), 10 deletions(-)
+
+diff --git a/src/stm32/creator5_motor.c b/src/stm32/creator5_motor.c
+index aed2f605c..45051457e 100644
+--- a/src/stm32/creator5_motor.c
++++ b/src/stm32/creator5_motor.c
+@@ -178,10 +178,15 @@ static const uint16_t sample_at[3] = { 7500, 4500, 1500 };
+ 
+ enum { CAL_MEASURING, CAL_OK, CAL_BAD };
+ 
+-// The DMA results, in a 64 byte MPU region that isn't cached (set up in
+-// power_stage_start()): no cache maintenance in the control interrupt.
+-// Invalidating the cached lines there stalled the core for good now and
+-// then (no fault; the watchdog reset the board)
++// The DMA results, in a 64 byte MPU region that isn't cached, set up at
++// start-up before the D-cache is on (creator5_dma_buf_mpu()): no cache
++// maintenance anywhere. Cleaning and invalidating these lines by address
++// (SCB_CleanInvalidateDCache_by_Addr) stops the GD32H7's core for good
++// most of the time, with nothing else outstanding and interrupts masked
++// or not: no fault, the watchdog resets the board. In the control
++// interrupt (invalidating) it did so now and then; done once in the
++// power stage's start-up, it hung 18 of 20 configurations (Kiln OS
++// docs/creator5/stepglue.md, "Diagnostics").
+ static volatile uint32_t dma_buf[2][8] __aligned(64);
+ #define DMA_BUF_MPU_REGION 15
+ static struct {
+@@ -215,12 +220,12 @@ dma_written(void)
+ }
+ 
+ // dma_buf as normal memory, not cached, shareable, not executable: an MPU
+-// region over it (the default map everywhere else)
+-static void
+-dma_buf_uncached(void)
++// region over it (the default map everywhere else). From armcm_main(),
++// before clock_setup() turns the caches on: no line of it can be in the
++// D-cache yet, so there is nothing to clean or invalidate.
++void
++creator5_dma_buf_mpu(void)
+ {
+-    SCB_CleanInvalidateDCache_by_Addr((uint32_t *)dma_buf, sizeof(dma_buf));
+-    __DMB();
+     MPU->RNR = DMA_BUF_MPU_REGION;
+     MPU->RBAR = (uint32_t)dma_buf;
+     MPU->RASR = (1U << MPU_RASR_XN_Pos) | (3U << MPU_RASR_AP_Pos)
+@@ -655,7 +660,6 @@ power_stage_start(void)
+     ADC0->STAT = 0;
+     ADC1->STAT = 0;
+ 
+-    dma_buf_uncached();
+     dma_mark_empty();
+     dma_setup(0, ADC0, DMAREQ_ADC0);
+     dma_setup(1, ADC1, DMAREQ_ADC1);
+diff --git a/src/stm32/gd32h7.c b/src/stm32/gd32h7.c
+index 0f20169d6..2d094134b 100644
+--- a/src/stm32/gd32h7.c
++++ b/src/stm32/gd32h7.c
+@@ -204,6 +204,12 @@ armcm_main(void)
+     // DWT's software lock, in case this core implements one.
+     DWT->LAR = 0xC5ACCE55;
+ 
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++    // The motor control's DMA buffer uncached, before clock_setup() turns
++    // the caches on (no cache maintenance needed, which hangs this core)
++    creator5_dma_buf_mpu();
++#endif
++
+     clock_setup();
+ 
+     sched_main();
+diff --git a/src/stm32/internal.h b/src/stm32/internal.h
+index 9b4478533..3e199c864 100644
+--- a/src/stm32/internal.h
++++ b/src/stm32/internal.h
+@@ -64,6 +64,7 @@ void creator5_stage_off(void);
+ // creator5_motor.c and Kiln OS's step glue (stepglue_klipper.c): the
+ // virtual motor<N>_step/_dir/_enable pins, STEPGLUE_VPIN_BASE and up
+ int creator5_sense_pin(uint32_t pin);
++void creator5_dma_buf_mpu(void);
+ void stepglue_vpin_write(uint32_t vpin, uint8_t val);
+ void stepglue_vpin_toggle(uint32_t vpin);
+ #define STEPGLUE_VPINS 9

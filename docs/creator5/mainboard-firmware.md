@@ -918,6 +918,38 @@ firmware got a stall capture (a priority-0 TIMER6 interrupt, [stepglue.md](stepg
 - Build: `v0.13.0-812-gad3224796` (the stall capture and patch 0013), not on the board (the
   board ran the same code with a temporary SysTick test command, since dropped).
 
+**2026-12-09, night: the configuration hang found and fixed.** With patch 0014 the stall
+capture and the fault handlers run from RAM and stage B's vector table is in RAM, and a fault
+leaves a record (0x20000600). Tests on the printer: klippy started (motors configured, never
+enabled), stopped, the board reset by command before each start so every start configures it.
+
+- **A false capture, and the overruns.** The first RAM capture fired right after each
+  configuration on "SysTick stood still", and klippy then reported "Motor control overrun". A
+  probe of SysTick's count during the capture showed it counting normally: the motor
+  supervisor's timer repeats every 1 ms exactly, in step with the capture's 1 kHz tick, so
+  SysTick read the same count at every tick. The capture's 64 KiB copy (127 µs at priority 0)
+  then starved the control interrupt into the overrun shutdown. The capture now watches a Klipper
+  timer of its own (every 1.7 ms) instead ([stepglue.md](stepglue.md), "Diagnostics"); after
+  that, no false capture and no overrun in more than 60 starts.
+- **The hang: a cache operation.** Without the false capture, the board hung while klippy
+  configured it in 18 of 20 configurations: the free watchdog reset it, with no capture and no
+  fault record. Breadcrumbs in the DTCM (each after a barrier, so a mark means everything before
+  it completed) put the hang inside `SCB_CleanInvalidateDCache_by_Addr` on the motor control's
+  64-byte DMA buffer, which the power stage's start-up ran once before making the buffer
+  uncached through the MPU: every access before it had completed, the mark after it never came.
+  It hangs with interrupts masked too. The same operation in the control interrupt had stopped
+  the core now and then before, which is why the buffer was made uncached. Breadcrumbs after
+  every command (a barrier and a DTCM store each) hid it completely (0 of 20): a timing-dependent
+  hang, not explained further (no erratum for it found).
+- **Fixed** (patch `0015-stm32-Creator-5-stage-B-the-DMA-buffer-uncached-from.patch`): the
+  buffer's MPU region is set at start-up, before Klipper turns the caches on, and no cache
+  maintenance is left in the motor control. 0 of 20 configurations hung; the sense zeros
+  calibrate (`MOTOR_STATUS`: configured, ready). Build `v0.13.0-814-g7b2da9a38`, on the board.
+- **Still open:** the hang without a configuration, seen once with the earlier capture (the main
+  loop in `console_sendf` on a flash read, about 5.2 s after start-up). The first capture ran
+  from flash and false-triggered, so that reading is not certain; the RAM capture and the fault
+  record will show it if it comes back. Moves with the motors energized are not retested yet.
+
 **2026-12-09: the drive fitted to the AT8236 bridges.** The first driver treated the four
 inputs of a motor as half-bridge legs; the bridges turned out to be AT8236s (two inputs per
 winding, 0/0 open, a sense resistor that reads only while the bridge drives). The driver now
