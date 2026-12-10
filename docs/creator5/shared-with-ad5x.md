@@ -100,15 +100,18 @@ each folder's `<package>/` patches in name order, folder after folder. Counts:
 |---|---:|---:|---:|
 | helixscreen | 76 | 48 | 4 |
 | moonraker | 13 | 0 | 0 |
-| klipper | 10 | 0 | 1 |
+| klipper | 10 | 0 | 2 |
 | python-serial | 1 | 0 | 0 |
 | python-streaming-form-data | 1 | 0 | 0 |
 | ustreamer | 1 | 0 | 0 |
-| **Total** | **102** | **48** | **5** |
+| **Total** | **102** | **48** | **6** |
 
-The Creator 5's Klipper host patch is `0011-probe_eddy_current-take-a-sensor-from-another-module`:
-it lets `probe_eddy_current` take its sensor from a module (`creator5_eddy`, the level board's
-probe).
+The Creator 5's Klipper host patches:
+
+- `0011-probe_eddy_current-take-a-sensor-from-another-module` lets `probe_eddy_current` take
+  its sensor from a module (`creator5_eddy`, the level board's probe).
+- `0012-temperature_mcu-GD32H7-factory-calibration` lets `temperature_mcu` read the main
+  board's GD32H7 die temperature from its factory calibration words.
 
 Rules from `buildroot/patches/README.md`:
 
