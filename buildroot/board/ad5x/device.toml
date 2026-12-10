@@ -270,8 +270,12 @@ stock_host = "Flashforge Klipper fork under Python 3.8.2 (/usr/prog/klipper)"
 config_dir = "/home/klipper/printer_data/config"
 kiln_config = "klipper/ad5x.cfg (installed read-only as /usr/share/ad5x/config/ad5x.cfg)"
 kinematics = "corexy"
-host = "klippy"
-notes = "Upstream Klipper pinned in buildroot/package/klipper/klipper.mk; kiln-host (Rust) is an opt-in second host (docs/kiln-host.md)"
+# The Klipper host started by default (docs/devices.md, "Klipper host"):
+# kiln-host, Kiln's Rust host, on by default on the AD5X (owner
+# 2026-12-10). The owner's switch beats it; Python klippy runs whenever
+# kiln-host can't (docs/kiln-host.md)
+host = "kiln-host"
+notes = "Upstream Klipper pinned in buildroot/package/klipper/klipper.mk; kiln-host (Rust) is the default host, Python klippy the fallback (docs/kiln-host.md)"
 
 [features]
 # docs/devices.md, "Feature names": true = always there, "runtime" =

@@ -525,7 +525,9 @@ webui_request() {
 # kiln-host.enable.off renamed back (its bin= and ready_timeout= lines
 # come back), else an empty kiln-host.enable; one that is there stays as
 # it is. "off": kiln-host.enable renamed to kiln-host.enable.off (an older
-# .off is replaced). Then Klipper is restarted (S61klipper's start
+# .off is replaced), else an empty kiln-host.enable.off: off is the
+# owner's choice, which beats the device's default (kiln-host on the
+# AD5X; neither file: the default, S61klipper). Then Klipper is restarted (S61klipper's start
 # chooses the host), the answer first. Not while a print may run (busy)
 # or a command runs (idle_timeout Printing); while the IFS firmware is
 # switched, ifs_refuse_others has answered already.
@@ -560,7 +562,8 @@ kiln_host_request() {
 		[ -f $KHOST ] && ok=1
 	else
 		[ ! -e $KHOST ] || mv -T -f $KHOST $KHOST.off 2>> $LOG
-		[ ! -e $KHOST ] && ok=1
+		[ -e $KHOST.off ] || [ -e $KHOST ] || printf '' 2>/dev/null > $KHOST.off
+		[ ! -e $KHOST ] && [ -f $KHOST.off ] && ok=1
 	fi
 	if [ -z "$ok" ]; then
 		log "kiln-host $r failed: $KHOST could not be changed"

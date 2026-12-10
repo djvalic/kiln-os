@@ -11,12 +11,21 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.0-rc2 (2026-12-10)
+
+- **The Rust Klipper host is now on by default on the AD5X**; switch it off in Settings > Advanced or with `KILN_HOST_OFF`; Python Klipper stays the fallback. An AD5X whose owner never touched the switch runs kiln-host after this update; one switched off stays off, through updates too. Python Klipper still takes over whenever kiln-host can't run the printer's setup (a plugin it can't run, for example). Other printers keep Python Klipper until kiln-host is tested on them (`docs/kiln-host.md`, `docs/devices.md`).
+- **kiln-host on the touch screen**: Settings > System > Rust Klipper host (test), shown with Settings > Advanced settings on and only where the image has kiln-host. The line under the switch says which host runs, and why Python Klipper runs when the switch is on. Changing it asks first, because Klipper restarts; it is greyed while a print runs or is paused. English and Russian.
+- **Which Klipper host printed it** (kiln-host, the Rust Klipper host, is a test feature, `docs/kiln-host.md`): the new console macro `KILN_HOST` says whether the kiln-host switch is on, which host Klipper runs on, and why Python klippy runs when the switch is on; it changes nothing. Each print's history entry now also records the host it started on (`kiln-host` or `klippy`, Moonraker's history field `klipper_host`), so a problem print can be matched to the host afterwards. Only the host's name is recorded.
+- For plugin and app authors: plugin and Kiln API 1.21 (`docs/plugin-api.md`): the macro `KILN_HOST` and the history field `klipper_host` (`docs/api.md`); `GET /machine/kiln_os/kiln_host` adds `default_host` and `is_default`, and `/etc/kiln/device.json` adds `klipper_host` (the printer's default Klipper host).
+
 ## v1.3.0-rc1 (2026-12-10)
 
 - **Patches by printer** (for people building Kiln OS): every patch series is now split into `shared/` (every printer), `ad5x/` and `creator5/` folders (`buildroot/patches/README.md`); U-Boot's patches stay as they were for now. The AD5X docs moved to `docs/ad5x/`, with a short page at each old path that links to the new one. The AD5X build is unchanged.
 - **One tree, more than one printer** (`docs/devices.md`): each printer's `buildroot/board/<device>/device.toml` now says what it is (name, status, maintainers, and features with dotted names such as `filament.ifs`, `probe.load_cell` or `tool.multi`); the build turns it into `/etc/kiln/device.json` and os-release's codename, and Moonraker's `/machine/kiln_os/info` reports the printer and its features in a new `device` field. Build parts every printer uses moved to `buildroot/board/common/`. The AD5X's answers are unchanged.
 - **Updates only install on the printer they are for**: update packages now name their printer (`sw-description`'s `ad5x` section and `kiln_device`, `device.txt` in the zip), and Kiln OS and the recovery OS refuse another printer's package before anything is written ("this update is for creator5, this printer is ad5x"; Moonraker's reason `wrong_device`). Packages from before still install on the AD5X, and older recovery OSes install the new ones.
 - For plugin and app authors: plugin and Kiln API 1.20 (`docs/plugin-api.md`): the `device` object in `/machine/kiln_os/info`, the update refusal reason `wrong_device`, and `printer.kiln_setup`, `printer.kiln_resume`, `printer.kiln_plugins` and `printer.kiln_sound`, Kiln's names for the `ad5x_*` objects of the same meaning (the AD5X keeps both names; `docs/devices.md`).
+- **Screen languages**: Korean and Turkish screen translations are removed. English and Russian are the languages I maintain.
+- **Built-in plugin list**: the plugin list built into the image is the newer signed list, the same one printers already download.
 
 ## v1.2.2 (2026-12-10)
 

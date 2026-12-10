@@ -4,7 +4,7 @@ One printer for Kiln OS: the Creator 5 Pro is a Creator 5 with extras (enclosure
 and fans), which the image is to find at run time and switch off when they aren't fitted. One
 image, one name (`creator5`) for folders, board and kernel. The unit tested here is a Creator 5 Pro.
 
-**State: not usable yet.** The port has started: the hardware is being documented and the stock
+**State: experimental, not usable yet.** The port has started: the hardware is being documented and the stock
 system backed up. Nothing of Kiln OS runs on a Creator 5 yet. Don't install anything from
 this folder on a printer you rely on.
 

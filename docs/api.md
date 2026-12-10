@@ -240,7 +240,7 @@ curl http://PRINTER/machine/kiln_os/info
 ```json
 {"result": {
   "os_version": "v1.0.0",
-  "api_version": "1.20",
+  "api_version": "1.21",
   "kernel": "6.6.18-ad5x",
   "features": ["ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
                "boot_recovery", "3mf_upload", "print_error", "return_stock",
@@ -728,8 +728,9 @@ Since v1.0.1 (API 1.12).
 ### GET /machine/kiln_os/kiln_host
 
 The switch for the Rust Klipper host kiln-host (`docs/kiln-host.md`), a
-test feature: whether the owner switched it on, and which host Klipper's
-last start runs. No parameters. Never fails while Moonraker runs, also
+test feature: whether it is on (the owner's switch, or the printer's
+default where the owner never set it: kiln-host on the AD5X from v1.3.0),
+and which host Klipper's last start runs. No parameters. Never fails while Moonraker runs, also
 while Klipper restarts.
 
 ```sh
@@ -739,6 +740,8 @@ curl http://PRINTER/machine/kiln_os/kiln_host
 ```json
 {"result": {
   "enabled": true,
+  "default_host": "kiln-host",
+  "is_default": true,
   "saved_off": false,
   "host": "klippy",
   "reason": "kiln-host: afc: AFC changes klippy's and Kiln's IFS objects at run time",
@@ -749,8 +752,10 @@ curl http://PRINTER/machine/kiln_os/kiln_host
 
 | Field | Type | |
 |---|---|---|
-| `enabled` | boolean | The switch is on: `/data/ad5x/kiln-host.enable` exists (root's folder; the agent writes it for `POST`) |
-| `saved_off` | boolean | `/data/ad5x/kiln-host.enable.off` exists: a switched-off file whose `bin=` and `ready_timeout=` lines come back at the next `POST` on |
+| `enabled` | boolean | The switch is on: `/data/ad5x/kiln-host.enable` exists (root's folder; the agent writes it for `POST`), or neither it nor `kiln-host.enable.off` exists and `default_host` is `kiln-host` |
+| `default_host` | string | The printer's default when the owner never set the switch: `kiln-host` or `klippy` (`/etc/kiln/device.json` `klipper_host`, from `device.toml` `[klipper] host`; `klippy` without it). `kiln-host` on the AD5X. Since v1.3.0 (API 1.21) |
+| `is_default` | boolean | The owner never set the switch (neither file exists): `enabled` is `default_host`'s. A `POST` sets it (`false` after). Since v1.3.0 (API 1.21) |
+| `saved_off` | boolean | `/data/ad5x/kiln-host.enable.off` exists: the owner's off (it beats `default_host`), a switched-off file whose `bin=` and `ready_timeout=` lines come back at the next `POST` on |
 | `host` | string | The host Klipper's last start runs: `klippy` or `kiln-host` (`S61klipper`'s record; the same as `printer.ad5x_plugins.host`). `klippy` while Klipper is stopped |
 | `reason` | string or null | With the switch on but Python klippy running: why (`printer.ad5x_plugins.host_reason`) |
 | `restart_needed` | boolean | The switch changed since Klipper's last start (or Klipper is stopped with the switch on): the next start of Klipper follows it |
@@ -766,7 +771,9 @@ Switches kiln-host on or off and restarts Klipper. Parameter `enable`:
 `true` or `false` (`1`/`0`, `on`/`off`, `yes`/`no`). The root update
 agent changes the switch: on renames `kiln-host.enable.off` back to
 `kiln-host.enable` (its lines come back) or creates an empty one; off
-renames `kiln-host.enable` to `kiln-host.enable.off`. It answers, then
+renames `kiln-host.enable` to `kiln-host.enable.off`, or creates an empty
+`.off` (the owner's off, kept through updates and beating the printer's
+default). It answers, then
 restarts Klipper (`S61klipper restart`), whose start chooses the host
 (`docs/kiln-host.md`, "When kiln-host runs"). Nothing is asked and
 nothing restarts when the switch and the running host already are what is
@@ -1046,6 +1053,29 @@ Errors:
 There is no `sudo` rule for the klipper user any more. Up to v1.0.0-rc2,
 `/machine/reboot` ran `sudo reboot` with no checks, and
 `/machine/shutdown` failed (sudo allowed only the reboot).
+
+### GET /server/history/job, /server/history/list: `klipper_host`
+
+Each print's history entry says which Klipper host it started on
+(`docs/kiln-host.md`): kiln_os registers an auxiliary field with
+Moonraker's history, so every job's `auxiliary_data` list has this entry:
+
+```json
+{"provider": "kiln_os", "name": "klipper_host", "value": "kiln-host",
+ "description": "Klipper host", "units": null}
+```
+
+`value` is `kiln-host` or `klippy`, set when the print starts: the host
+Klipper reported at its last start (`printer.kiln_plugins.host`, or
+`printer.ad5x_plugins.host` on releases before v1.3.0), else `S61klipper`'s
+record. It is only the host's name; nothing else about the printer's
+setup is recorded. Jobs from before v1.3.0 have no such entry.
+
+```sh
+curl 'http://PRINTER/server/history/job?uid=00002A'
+```
+
+Since v1.3.0 (API 1.21).
 
 ## Update manager entries
 
@@ -1502,6 +1532,7 @@ clients.
 | `M300`, `PLAY_MIDI`, `PLAY_SOUND`, `SOUND_STOP`, `SOUND_SETUP` | | Speaker | v0.0.7 |
 | `KILN_MEMORY_MODE` | `[ENABLE=0\|1]` | Extended memory from the next start, as `POST /machine/kiln_os/memory`; without `ENABLE` the mode. A macro (macros/ `system.cfg`) calling Moonraker's remote method `kiln_memory_mode`; the answer comes in the console | v1.0.0 |
 | `KILN_WEBUI` | `[NAME=fluidd\|mainsail]` | The web interface on port 80, as `POST /machine/kiln_os/webui`; without `NAME` which one. A macro (macros/ `system.cfg`) calling Moonraker's remote method `kiln_webui`; the answer comes in the console | v1.0.1 |
+| `KILN_HOST` | | The Rust Klipper host (test feature): the switch, the host Klipper runs on and, with the switch on but Python klippy running, why; changes nothing. A macro (macros/ `system.cfg`) calling Moonraker's remote method `kiln_host` without `enable`; the answer comes in the console | v1.3.0 (API 1.21) |
 | `KILN_HOST_ON`, `KILN_HOST_OFF` | | The Rust Klipper host (test feature) on or off, as `POST /machine/kiln_os/kiln_host`; Klipper restarts. Macros (macros/ `system.cfg`) that say the current host, refuse while a print runs or is paused, and call Moonraker's remote method `kiln_host` (`enable=1`/`0`; without `enable` it answers the state); its answer comes in the console | v1.2.0 |
 
 `PLUGINS_LIST`, `PLUGIN_ENABLE`, `PLUGIN_DISABLE`, `IFS_TUNE_RUN`,

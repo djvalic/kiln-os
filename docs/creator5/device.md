@@ -2,12 +2,15 @@
 
 Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common/kiln_device.py page`; edit that file, not this one.
 
+**Experimental.** Kiln OS is in bring-up on this printer: no install or update files are published for it, and nothing here is for a printer you rely on (`docs/devices.md`, "Status").
+
 | | |
 |---|---|
 | Device id | `creator5` |
 | Codename | `Creator5` (os-release `VERSION_CODENAME`) |
 | Status | experimental |
 | Maintainers | jolting |
+| Klipper host by default | `klippy` (`docs/kiln-host.md`) |
 
 ## Features
 

@@ -20,7 +20,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | The tool grip motor; not included anywhere (see open questions) |
 | [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | Includes `creator5.cfg`, and `creator5-pro.cfg` through `/run/kiln/klipper/*.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)); by hand for a test without it |
 | [`klipper/creator5/extras/creator5_mclib.py`](../../klipper/creator5/extras/creator5_mclib.py) | Our module for the main board's motor setup |
-| [`tools/test_creator5_mclib.py`](../../tools/test_creator5_mclib.py) | Its test (Python 3 only, stand-in printer) |
+| `tools/test_creator5_mclib.py` | Its test (Python 3 only, stand-in printer); the tests are not in the public copy yet ([CONTRIBUTING.md](../../CONTRIBUTING.md)) |
 
 ### Layout
 

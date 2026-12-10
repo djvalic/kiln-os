@@ -58,7 +58,7 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ad5x_ifs_firmware_view.h b/include/ad5x_ifs_firmware_view.h
-index 9ac3a53f..4e1c9a43 100644
+index 9ac3a53..4e1c9a4 100644
 --- a/include/ad5x_ifs_firmware_view.h
 +++ b/include/ad5x_ifs_firmware_view.h
 @@ -6,12 +6,13 @@
@@ -118,7 +118,7 @@ index 9ac3a53f..4e1c9a43 100644
  using Translator = const char* (*)(const char*);
  void set_translator(Translator tr);
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 39fa0a48..19197470 100644
+index 39fa0a4..1919747 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
 @@ -167,8 +167,6 @@ class SettingsPanel : public PanelBase {
@@ -131,7 +131,7 @@ index 39fa0a48..19197470 100644
      // Live status line shown under each stateful root row (settings_panel.xml),
      // refreshed by refresh_status_lines().
 diff --git a/include/ui_settings_ad5x_ifs_firmware.h b/include/ui_settings_ad5x_ifs_firmware.h
-index d965febc..ac71e894 100644
+index d965feb..ac71e89 100644
 --- a/include/ui_settings_ad5x_ifs_firmware.h
 +++ b/include/ui_settings_ad5x_ifs_firmware.h
 @@ -2,18 +2,43 @@
@@ -453,7 +453,7 @@ index d965febc..ac71e894 100644
  };
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index d1deeb24..24fb3ff3 100644
+index dc9c9df..fceb4f5 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -5,6 +5,7 @@
@@ -462,9 +462,9 @@ index d1deeb24..24fb3ff3 100644
  #include "ui_notification.h"
 +#include "ui_settings_ad5x_ifs_firmware.h"
  #include "ui_settings_ad5x_plugins.h"
+ #include "ui_settings_kiln_host.h"
  #include "ui_settings_kiln_memory.h"
- #include "ui_settings_kiln_webui.h"
-@@ -748,6 +749,11 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -753,6 +754,11 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
          // from printer.ad5x_plugins, on every run
          helix::ui::queue_update("ad5x_plugins::watch",
                                  []() { helix::settings::ad5x_watch_plugin_updates(); });
@@ -476,7 +476,7 @@ index d1deeb24..24fb3ff3 100644
          // Kiln OS: the web interface (the Settings > System row) from kiln_os,
          // on every run
          helix::ui::queue_update("kiln_webui::fetch", []() { helix::kiln_webui::model().fetch(); });
-@@ -1645,29 +1651,6 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1650,29 +1656,6 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  
@@ -506,7 +506,7 @@ index d1deeb24..24fb3ff3 100644
      // Kiln OS log detail (ui_settings_ad5x_log.cpp): `mode` and `until`, two
      // small fields that change only with LOG_MODE, so the whole object.
      {
-@@ -1688,6 +1671,20 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1693,6 +1676,20 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  
@@ -528,7 +528,7 @@ index d1deeb24..24fb3ff3 100644
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
 diff --git a/src/application/discovery_steps.cpp b/src/application/discovery_steps.cpp
-index e9cd66b1..22d471fc 100644
+index e9cd66b..22d471f 100644
 --- a/src/application/discovery_steps.cpp
 +++ b/src/application/discovery_steps.cpp
 @@ -11,9 +11,9 @@
@@ -604,7 +604,7 @@ index e9cd66b1..22d471fc 100644
  }
  
 diff --git a/src/ui/ad5x_ifs_firmware_view.cpp b/src/ui/ad5x_ifs_firmware_view.cpp
-index dd78cbd4..4eec4720 100644
+index dd78cbd..4eec472 100644
 --- a/src/ui/ad5x_ifs_firmware_view.cpp
 +++ b/src/ui/ad5x_ifs_firmware_view.cpp
 @@ -4,6 +4,9 @@
@@ -735,7 +735,7 @@ index dd78cbd4..4eec4720 100644
          v.kind = IfsFirmwareViewKind::Progress;
          v.title = tr("Switching IFS firmware…");
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 838b44b3..5a91370b 100644
+index 838b44b..5a91370 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
 @@ -189,9 +189,8 @@ void SettingsPanel::init_subjects() {
@@ -765,7 +765,7 @@ index 838b44b3..5a91370b 100644
      // latest return to the settings root.
      lv_subject_set_string(&settings_status_display_subject_,
 diff --git a/src/ui/ui_settings_ad5x_ifs_firmware.cpp b/src/ui/ui_settings_ad5x_ifs_firmware.cpp
-index b9d6376b..732b9f8a 100644
+index b9d6376..732b9f8 100644
 --- a/src/ui/ui_settings_ad5x_ifs_firmware.cpp
 +++ b/src/ui/ui_settings_ad5x_ifs_firmware.cpp
 @@ -5,44 +5,79 @@
@@ -1521,7 +1521,7 @@ index b9d6376b..732b9f8a 100644
  
  } // namespace helix::settings
 diff --git a/tests/unit/test_ad5x_ifs_firmware.cpp b/tests/unit/test_ad5x_ifs_firmware.cpp
-index 0b2f8185..e3501686 100644
+index 0b2f818..e350168 100644
 --- a/tests/unit/test_ad5x_ifs_firmware.cpp
 +++ b/tests/unit/test_ad5x_ifs_firmware.cpp
 @@ -1,18 +1,37 @@
@@ -2057,7 +2057,7 @@ index 0b2f8185..e3501686 100644
 +    CHECK(ifs_firmware_view(model().status(), true, 0).kind == IfsFirmwareViewKind::Choose);
 +}
 diff --git a/tests/unit/test_job_holds_machine.cpp b/tests/unit/test_job_holds_machine.cpp
-index b55bdaaf..fe832773 100644
+index b55bdaa..fe83277 100644
 --- a/tests/unit/test_job_holds_machine.cpp
 +++ b/tests/unit/test_job_holds_machine.cpp
 @@ -832,12 +832,15 @@ constexpr const char* kNoMachineControlFiles[] = {
@@ -2080,7 +2080,7 @@ index b55bdaaf..fe832773 100644
  
  std::string read_xml(const std::string& path) {
 diff --git a/ui_xml/settings_hardware_overlay.xml b/ui_xml/settings_hardware_overlay.xml
-index 0f9f18f6..faa3e5c3 100644
+index 0f9f18f..faa3e5c 100644
 --- a/ui_xml/settings_hardware_overlay.xml
 +++ b/ui_xml/settings_hardware_overlay.xml
 @@ -77,11 +77,13 @@

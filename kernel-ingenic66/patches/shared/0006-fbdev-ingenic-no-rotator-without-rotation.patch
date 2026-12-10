@@ -1,4 +1,4 @@
-From: AD5X Open OS
+From: djvalic <djvalic@users.noreply.github.com>
 Subject: [PATCH] fbdev: ingenic: no rotator setup without rotation on X2600
 
 Probe always ran rot_ctrl_init() for the RDMA path, even at angle 0,

@@ -1,0 +1,1322 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 14:32:54 -0500
+Subject: [PATCH] settings: the Rust Klipper host switch on System
+
+Settings > System > Rust Klipper host (test) switches kiln-host, Kiln
+OS's Klipper host written in Rust (a test feature), through Moonraker's
+kiln_os component: machine.kiln_os.get_kiln_host and post_kiln_host. The
+row shows where Kiln answers with a kiln-host binary, and only with
+Settings > Advanced settings on (patch 0107). It is asked in the
+discovery sequence (every connect and Klipper restart, so also after the
+switch's own restart) and each time the System page opens.
+
+The line under the switch says which host runs: "Running: kiln-host",
+"Running: Python Klipper", or "On, but running Python Klipper: <reason>".
+The host and reason are printer.kiln_plugins' host and host_reason
+(Kiln's name; ad5x_plugins on releases before v1.3.0), queried once
+after the GET, since Klipper chooses the host at its start only; until
+Klipper answers, the GET's host and reason. Kiln's reason is English: in
+another language the line leaves it out and names the console command
+KILN_HOST instead, so a screen shows one language.
+
+Where the owner never set the switch, the printer's default applies
+(kiln-host on the AD5X from Kiln OS v1.3.0, Python Klipper elsewhere):
+kiln_os says is_default, and the line says so: "Running: kiln-host
+(default)", "Running: Python Klipper (default)" or "On by default, but
+running Python Klipper: <reason>". Older releases send no is_default.
+
+A change asks first, one action: "Switch to kiln-host?" or "Switch back
+to Python Klipper?", Restart Klipper and Cancel. Cancel (or closing the
+dialog) puts the switch back; Restart Klipper posts enable true or false.
+A refusal is a toast with Kiln's reason and the switch back. The switch
+greys while a job holds the machine (kiln_power_locked). HelixScreen's
+browser settings page leaves the row out (set on the screen only).
+
+Kiln OS builds only (HELIX_KILN); other builds ask nothing and keep the
+row hidden. The row needs nothing of a printer's folder, so it is in
+shared/. English and Russian strings.
+
+Tests: tests/unit/test_settings_kiln_host.cpp; test_settings_advanced's
+System list and double_bind_widgets.inc (regenerated) have the row.
+
+---
+ include/ui_settings_kiln_host.h          | 203 ++++++++++
+ src/api/moonraker_discovery_sequence.cpp |   5 +
+ src/application/web_setup_settings.cpp   |   3 +-
+ src/ui/settings/ui_settings_system.cpp   |   9 +
+ src/ui/ui_settings_kiln_host.cpp         | 370 ++++++++++++++++++
+ tests/unit/double_bind_widgets.inc       |   3 +-
+ tests/unit/test_settings_advanced.cpp    |   2 +-
+ tests/unit/test_settings_kiln_host.cpp   | 466 +++++++++++++++++++++++
+ translations/en.yml                      |  16 +
+ translations/ru.yml                      |  16 +
+ ui_xml/settings_system_overlay.xml       |  22 +-
+ 11 files changed, 1111 insertions(+), 4 deletions(-)
+ create mode 100644 include/ui_settings_kiln_host.h
+ create mode 100644 src/ui/ui_settings_kiln_host.cpp
+ create mode 100644 tests/unit/test_settings_kiln_host.cpp
+
+diff --git a/include/ui_settings_kiln_host.h b/include/ui_settings_kiln_host.h
+new file mode 100644
+index 00000000..87f182af
+--- /dev/null
++++ b/include/ui_settings_kiln_host.h
+@@ -0,0 +1,203 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++/**
++ * @file ui_settings_kiln_host.h
++ * @brief Kiln OS: Settings > System > Rust Klipper host (test)
++ *
++ * kiln-host is Kiln OS's second Klipper host, written in Rust, a test
++ * feature (Kiln OS's docs/kiln-host.md). The owner's switch is behind
++ * Moonraker's kiln_os component:
++ *
++ * - `GET /machine/kiln_os/kiln_host` (JSON-RPC `machine.kiln_os.get_kiln_host`):
++ *   {enabled, saved_off, host, reason, restart_needed, binary}. enabled: the
++ *   switch is on; host: "klippy" or "kiln-host", what Klipper's last start
++ *   runs; reason: with the switch on but Python klippy running, why (or
++ *   null); binary: the image has a kiln-host binary.
++ * - `POST /machine/kiln_os/kiln_host` with enable
++ *   (`machine.kiln_os.post_kiln_host`): Kiln's root agent changes the switch
++ *   and restarts Klipper; answers the GET object with changed and message.
++ *   Refused while a print runs or is paused, while an update runs and while
++ *   the IFS firmware is switched ("[reason] text").
++ *
++ * The running host and its reason are read from Klipper's plugin manager,
++ * printer.kiln_plugins (Kiln's name, docs/devices.md "Kiln names"), else
++ * printer.ad5x_plugins (releases before v1.3.0): `host` and `host_reason`.
++ * Klipper chooses the host at its start only, so one query after the GET
++ * is enough; the GET's host and reason stand in when Klipper doesn't answer.
++ *
++ * Fetched in the discovery sequence (every connect and Klipper restart, so
++ * after the switch's own restart) and each time Settings > System opens. The
++ * row shows only where Kiln answers and has a kiln-host binary, and with
++ * Settings > Advanced settings on. It is greyed while a job holds the
++ * machine (kiln_power_locked). A change asks first ("Klipper restarts
++ * now"); Cancel puts the switch back.
++ *
++ * HELIX_KILN builds only: elsewhere nothing is fetched and the row stays
++ * hidden.
++ *
++ * @threading Main thread; Moonraker's answers hop over through lifetime tokens
++ */
++
++#pragma once
++
++#include "async_lifetime_guard.h"
++#include "json_fwd.h"
++#include "lvgl/lvgl.h"
++#include "subject_managed_panel.h"
++
++#include <cstdint>
++#include <functional>
++#include <optional>
++#include <string>
++
++namespace helix {
++class IMoonrakerClient;
++}
++
++namespace helix::kiln_host {
++
++/// The JSON-RPC method of GET /machine/kiln_os/kiln_host
++inline constexpr const char* kGetMethod = "machine.kiln_os.get_kiln_host";
++
++/// The JSON-RPC method of POST /machine/kiln_os/kiln_host
++inline constexpr const char* kSetMethod = "machine.kiln_os.post_kiln_host";
++
++/// Klipper's object query, for the plugin manager's host and host_reason
++inline constexpr const char* kQueryMethod = "printer.objects.query";
++
++/// The plugin manager's names, Kiln's first
++inline constexpr const char* kPluginObjects[] = {"kiln_plugins", "ad5x_plugins"};
++
++/// The POST waits for Kiln's update agent (up to 30 s); a little more here
++inline constexpr uint32_t kTimeoutMs = 45000;
++
++/// The hosts Kiln names
++inline constexpr const char* kKilnHost = "kiln-host";
++inline constexpr const char* kKlippy = "klippy";
++
++/// True on HELIX_KILN builds; tests override it.
++bool built_in();
++void set_built_in_for_test(std::optional<bool> value);
++
++/// Kiln's kiln_host object
++struct State {
++    bool enabled = false;
++    bool binary = false;
++    std::string host = kKlippy; ///< "klippy" or "kiln-host"
++    std::string reason;         ///< empty: none
++    /// The owner never set the switch: the printer's default applies
++    /// (Kiln OS v1.3.0, API 1.21: is_default; false from older releases)
++    bool is_default = false;
++};
++
++/// The running host from Klipper's plugin manager
++struct Running {
++    std::string host;   ///< "klippy" or "kiln-host"
++    std::string reason; ///< empty: none
++};
++
++/// The kiln_host object (a JSON-RPC result); nullopt when @p result is not
++/// one. An unknown host reads as klippy.
++std::optional<State> parse_state(const nlohmann::json& result);
++
++/// printer.objects.query's status: kiln_plugins' host and host_reason, else
++/// ad5x_plugins'; nullopt when neither names a known host.
++std::optional<Running> parse_running(const nlohmann::json& status);
++
++/// The screen's language is English (Kiln's reasons are English)
++bool english_screen();
++
++/// The line under the switch: "Running: kiln-host", "Running: Python
++/// Klipper", or "On, but running Python Klipper: <reason>" (translated; in
++/// another language than English the reason is left out and the line points
++/// at the console's KILN_HOST). With @p is_default (the switch never set:
++/// the printer's default) "(default)" or "On by default, but ...".
++std::string status_text(bool enabled, const std::string& host, const std::string& reason,
++                        bool is_default = false);
++
++/// The question before a change, its text and its button (translated)
++struct Question {
++    std::string title;
++    std::string message;
++    std::string confirm;
++};
++Question question(bool on);
++
++/// The Rust Klipper host row.
++///
++/// Subjects: `kiln_host_available` (1 shows the row), `kiln_host_enabled`
++/// (the switch) and `kiln_host_status` (the line under it).
++class HostModel {
++  public:
++    HostModel() = default;
++    ~HostModel();
++    HostModel(const HostModel&) = delete;
++    HostModel& operator=(const HostModel&) = delete;
++
++    void init_subjects();
++
++    /// Ask Kiln for the switch, then Klipper for the running host, over the
++    /// screen's own Moonraker connection (nothing off a Kiln build, without a
++    /// connection or while a change is on its way).
++    void fetch();
++
++    /// The switch was set to @p on: ask first, then POST it. Nothing before
++    /// Kiln has answered, or while a change is on its way.
++    void set_enabled(bool on);
++
++    /// Kiln's answer: the subjects
++    void apply(const State& state);
++
++    /// Klipper's plugin manager's answer: the line under the switch
++    void apply_running(const Running& running);
++
++    const std::optional<State>& state() const {
++        return state_;
++    }
++    const std::optional<Running>& running() const {
++        return running_;
++    }
++    bool busy() const {
++        return busy_;
++    }
++
++    /// Tests: forget the state (the subjects stay).
++    void reset_for_test();
++    /// Tests: the client the requests go over; nullptr: the screen's own.
++    void set_client_for_test(IMoonrakerClient* client) {
++        client_override_ = client;
++    }
++
++  private:
++    /// The subjects from state_ and running_ (the switch also when unchanged:
++    /// it may show a tap that did not go through)
++    void publish();
++    void query_running(IMoonrakerClient& c);
++    void post(bool on);
++    /// The connected client to ask, else nullptr
++    IMoonrakerClient* client() const;
++
++    SubjectManager subjects_;
++    helix::Subject available_{};
++    helix::Subject enabled_{};
++    helix::Subject status_{};
++    char status_buf_[512] = {};
++    bool subjects_initialized_ = false;
++
++    std::optional<State> state_;
++    std::optional<Running> running_;
++    bool busy_ = false;
++    IMoonrakerClient* client_override_ = nullptr;
++    AsyncLifetimeGuard lifetime_;
++};
++
++HostModel& model();
++
++/// Ask before a change: @p yes runs on the confirm button, @p no on Cancel or
++/// when the dialog is closed otherwise.
++void confirm(bool on, std::function<void()> yes, std::function<void()> no);
++/// Tests: what runs instead of confirm(); empty: confirm().
++void set_confirm_for_test(
++    std::function<void(bool, std::function<void()>, std::function<void()>)> fn);
++
++} // namespace helix::kiln_host
+diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
+index e7605e4e..4e3bdb7c 100644
+--- a/src/api/moonraker_discovery_sequence.cpp
++++ b/src/api/moonraker_discovery_sequence.cpp
+@@ -6,6 +6,7 @@
+ #include "lvgl/src/others/translation/lv_translation.h"
+ #include "ui_notification.h"
+ #include "ui_settings_ad5x_plugins.h"
++#include "ui_settings_kiln_host.h"
+ #include "ui_settings_kiln_memory.h"
+ #include "ui_settings_kiln_webui.h"
+ #include "accel_sensor_manager.h"
+@@ -744,6 +745,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+         // notice) from kiln_os, on every run like the warnings
+         helix::ui::queue_update("kiln_memory::fetch",
+                                 []() { helix::kiln_memory::model().fetch(); });
++        // Kiln OS: the Rust Klipper host (the Settings > System row) from
++        // kiln_os, on every run: Klipper's restart after a switch brings the
++        // new host
++        helix::ui::queue_update("kiln_host::fetch", []() { helix::kiln_host::model().fetch(); });
+         // Kiln OS: the bell notice for tested plugin updates (patch 0118),
+         // from printer.ad5x_plugins, on every run
+         helix::ui::queue_update("ad5x_plugins::watch",
+diff --git a/src/application/web_setup_settings.cpp b/src/application/web_setup_settings.cpp
+index 806766f8..78e4b49e 100644
+--- a/src/application/web_setup_settings.cpp
++++ b/src/application/web_setup_settings.cpp
+@@ -302,7 +302,7 @@ const std::vector<ExcludedRow> kExcluded = {
+     {"row_update_channel",
+      "picks which builds this printer installs; with Install overnight a browser could put a "
+      "Dev build on an unattended printer"},
+-    // Kiln OS's own rows (patches 0007, 0031, 0049, 0074, 0108): set on the screen only
++    // Kiln OS's own rows (patches 0007, 0031, 0049, 0074, 0108, 0125): set on the screen only
+     {"row_printer_sounds", kKilnScreen},
+     {"row_chamber_light_off_on_sleep", kKilnScreen},
+     {"row_log_level", "Kiln OS: the screen's log level follows Klipper's log mode (patch 0049)"},
+@@ -311,6 +311,7 @@ const std::vector<ExcludedRow> kExcluded = {
+     {"row_kiln_extended_memory_bootloader", kKilnScreen},
+     {"row_kiln_webui", kKilnScreen},
+     {"row_kiln_webui_plugin", kKilnScreen},
++    {"row_kiln_host", kKilnScreen},
+ };
+ 
+ const std::vector<HubPage> kHubPages = {
+diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
+index 222a06de..3286b5e2 100644
+--- a/src/ui/settings/ui_settings_system.cpp
++++ b/src/ui/settings/ui_settings_system.cpp
+@@ -9,6 +9,7 @@
+ #include "ui_overlay_performance.h"
+ #include "ui_panel_common.h"
+ #include "ui_settings_ad5x_log.h"
++#include "ui_settings_kiln_host.h"
+ #include "ui_settings_kiln_memory.h"
+ #include "ui_settings_kiln_recovery.h"
+ #include "ui_settings_kiln_rootpw.h"
+@@ -56,9 +57,14 @@ void SystemSettingsOverlay::init_subjects() {
+     helix::kiln_rootpw::row().init_subjects();
+     // Kiln OS: Web interface shows where Kiln reports the webui feature
+     helix::kiln_webui::model().init_subjects();
++    // Kiln OS: Rust Klipper host shows where Kiln has a kiln-host binary
++    helix::kiln_host::model().init_subjects();
+ }
+ 
+ void SystemSettingsOverlay::on_activate() {
++    // Kiln OS: the Klipper host now, each time the page opens (asked first:
++    // the rows below it are added by later patches after the base call)
++    helix::kiln_host::model().fetch();
+     OverlayBase::on_activate();
+     // Kiln OS: the web interface now, each time the page opens
+     helix::kiln_webui::model().fetch();
+@@ -144,6 +150,9 @@ void SystemSettingsOverlay::register_callbacks() {
+         // (machine.kiln_os.post_webui)
+         {"on_kiln_webui_changed",
+          [](lv_event_t* e) { helix::kiln_webui::model().select(event_selected(e)); }},
++        // Kiln OS: the Rust Klipper host on or off (machine.kiln_os.post_kiln_host)
++        {"on_kiln_host_changed",
++         [](lv_event_t* e) { helix::kiln_host::model().set_enabled(helix::ui::event_checked(e)); }},
+         {"on_factory_reset_clicked",
+          [](lv_event_t*) { get_system_settings_overlay().handle_factory_reset_clicked(); }},
+         {"on_restore_stock_screen_clicked",
+diff --git a/src/ui/ui_settings_kiln_host.cpp b/src/ui/ui_settings_kiln_host.cpp
+new file mode 100644
+index 00000000..4bb75dfc
+--- /dev/null
++++ b/src/ui/ui_settings_kiln_host.cpp
+@@ -0,0 +1,370 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "ui_settings_kiln_host.h"
++
++#include "ui_modal.h"
++#include "ui_settings_kiln_recovery.h"
++#include "ui_toast_manager.h"
++
++#include "app_globals.h"
++#include "core/static_panel_registry.h"
++#include "i_moonraker_client.h"
++#include "json_utils.h"
++#include "lvgl/src/others/translation/lv_translation.h"
++#include "moonraker_error.h"
++
++#include <spdlog/fmt/fmt.h>
++#include <spdlog/spdlog.h>
++
++#include <cstring>
++
++namespace helix::kiln_host {
++
++namespace {
++
++// The touch screen is Kiln OS's own (HELIX_KILN, set in
++// buildroot/package/helixscreen/helixscreen.mk); other builds have no
++// kiln_os component to ask.
++#if defined(HELIX_KILN)
++constexpr bool kBuiltIn = true;
++#else
++constexpr bool kBuiltIn = false;
++#endif
++
++std::optional<bool> g_built_in_override;
++std::function<void(bool, std::function<void()>, std::function<void()>)> g_confirm_override;
++
++constexpr uint32_t kToastMs = 6000;
++
++bool connected(const IMoonrakerClient* client) {
++    return client && client->get_connection_state() == ConnectionState::CONNECTED;
++}
++
++std::string string_field(const json& object, const char* key) {
++    const json* v = json_util::find_member(object, key);
++    return v && v->is_string() ? v->get<std::string>() : std::string();
++}
++
++bool known_host(const std::string& host) {
++    return host == kKilnHost || host == kKlippy;
++}
++
++/// Set @p subject, notifying also when the value is unchanged (a switch the
++/// user flipped shows its own state until its subject says otherwise).
++void set_and_notify(lv_subject_t* subject, int value) {
++    if (lv_subject_get_int(subject) == value) {
++        lv_subject_notify(subject);
++    } else {
++        lv_subject_set_int(subject, value);
++    }
++}
++
++} // namespace
++
++bool built_in() {
++    return g_built_in_override.value_or(kBuiltIn);
++}
++
++void set_built_in_for_test(std::optional<bool> value) {
++    g_built_in_override = value;
++}
++
++std::optional<State> parse_state(const json& result) {
++    if (!result.is_object() || !json_util::find_member(result, "enabled") ||
++        !json_util::find_member(result, "host")) {
++        return std::nullopt;
++    }
++    State s;
++    const json* enabled = json_util::find_member(result, "enabled");
++    s.enabled = enabled->is_boolean() && enabled->get<bool>();
++    const json* binary = json_util::find_member(result, "binary");
++    s.binary = binary && binary->is_boolean() && binary->get<bool>();
++    const std::string host = string_field(result, "host");
++    s.host = known_host(host) ? host : kKlippy;
++    s.reason = string_field(result, "reason");
++    const json* is_default = json_util::find_member(result, "is_default");
++    s.is_default = is_default && is_default->is_boolean() && is_default->get<bool>();
++    return s;
++}
++
++std::optional<Running> parse_running(const json& status) {
++    if (!status.is_object()) {
++        return std::nullopt;
++    }
++    for (const char* name : kPluginObjects) {
++        const json* obj = json_util::find_member(status, name);
++        if (!obj || !obj->is_object()) {
++            continue;
++        }
++        const std::string host = string_field(*obj, "host");
++        if (known_host(host)) {
++            return Running{host, string_field(*obj, "host_reason")};
++        }
++    }
++    return std::nullopt;
++}
++
++bool english_screen() {
++    const char* lang = lv_translation_get_language();
++    return !lang || !*lang || std::strncmp(lang, "en", 2) == 0;
++}
++
++std::string status_text(bool enabled, const std::string& host, const std::string& reason,
++                        bool is_default) {
++    // Whole strings for each case (no "(default)" glued on): each language
++    // words them its own way
++    if (host == kKilnHost) {
++        return is_default ? lv_tr("Running: kiln-host (default)") : lv_tr("Running: kiln-host");
++    }
++    if (enabled && !reason.empty()) {
++        // Kiln's reason is English: on another language the line points at
++        // the console's KILN_HOST instead (one language on a screen)
++        if (!english_screen()) {
++            return is_default ? lv_tr("On by default, but running Python Klipper. The console "
++                                      "command KILN_HOST says why.")
++                              : lv_tr("On, but running Python Klipper. The console command "
++                                      "KILN_HOST says why.");
++        }
++        return fmt::format(fmt::runtime(is_default
++                                            ? lv_tr("On by default, but running Python Klipper: {}")
++                                            : lv_tr("On, but running Python Klipper: {}")),
++                           reason);
++    }
++    return is_default ? lv_tr("Running: Python Klipper (default)")
++                      : lv_tr("Running: Python Klipper");
++}
++
++Question question(bool on) {
++    if (on) {
++        return {lv_tr("Switch to kiln-host?"),
++                lv_tr("Klipper restarts now. kiln-host is a test feature: if it can't run this "
++                      "printer's setup, Python Klipper runs the printer as usual."),
++                lv_tr("Restart Klipper")};
++    }
++    return {lv_tr("Switch back to Python Klipper?"), lv_tr("Klipper restarts now."),
++            lv_tr("Restart Klipper")};
++}
++
++HostModel::~HostModel() {
++    lifetime_.invalidate();
++    subjects_.deinit_all();
++}
++
++void HostModel::init_subjects() {
++    if (subjects_initialized_) {
++        return;
++    }
++    UI_MANAGED_SUBJECT_INT(available_, 0, "kiln_host_available", subjects_);
++    UI_MANAGED_SUBJECT_INT(enabled_, 0, "kiln_host_enabled", subjects_);
++    UI_MANAGED_SUBJECT_STRING(status_, status_buf_, "", "kiln_host_status", subjects_);
++    subjects_initialized_ = true;
++    // An answer that came before Settings > System was first opened
++    publish();
++}
++
++void HostModel::publish() {
++    if (!subjects_initialized_) {
++        return;
++    }
++    const bool shown = state_ && state_->binary;
++    lv_subject_set_int(&available_, shown ? 1 : 0);
++    if (!busy_) {
++        // While a change is on its way the switch shows it; the answer decides
++        set_and_notify(&enabled_, state_ && state_->enabled ? 1 : 0);
++    }
++    std::string text;
++    if (state_) {
++        // Klipper's own word on the host when it answered, else Kiln's record
++        const std::string& host = running_ ? running_->host : state_->host;
++        const std::string& reason = running_ ? running_->reason : state_->reason;
++        text = status_text(state_->enabled, host, reason, state_->is_default);
++    }
++    if (text != lv_subject_get_string(&status_)) {
++        lv_subject_set_string(&status_, text.c_str());
++    }
++}
++
++IMoonrakerClient* HostModel::client() const {
++    IMoonrakerClient* c = client_override_ ? client_override_ : get_moonraker_client();
++    return connected(c) ? c : nullptr;
++}
++
++void HostModel::fetch() {
++    IMoonrakerClient* c = built_in() && !busy_ ? client() : nullptr;
++    if (!c) {
++        return;
++    }
++    const auto token = lifetime_.token();
++    c->send_jsonrpc(
++        kGetMethod, json::object(),
++        [this, token](const json& response) {
++            const json* result = json_util::find_member(response, "result");
++            std::optional<State> s = result ? parse_state(*result) : std::nullopt;
++            if (!s) {
++                spdlog::debug("[Kiln host] Unexpected answer to {}", kGetMethod);
++                return;
++            }
++            token.defer("kiln_host::state", [this, state = *s]() {
++                apply(state);
++                if (!state.binary) {
++                    return;
++                }
++                if (IMoonrakerClient* again = client()) {
++                    query_running(*again);
++                }
++            });
++        },
++        [](const MoonrakerError& err) {
++            // A Kiln OS without the switch has no such method
++            spdlog::debug("[Kiln host] {} failed: {}", kGetMethod, err.message);
++        },
++        0, /*silent=*/true);
++}
++
++void HostModel::query_running(IMoonrakerClient& c) {
++    json objects = json::object();
++    for (const char* name : kPluginObjects) {
++        objects[name] = json::array({"host", "host_reason"});
++    }
++    const auto token = lifetime_.token();
++    c.send_jsonrpc(
++        kQueryMethod, json{{"objects", objects}},
++        [this, token](const json& response) {
++            const json* result = json_util::find_member(response, "result");
++            const json* status = result ? json_util::find_member(*result, "status") : nullptr;
++            std::optional<Running> r = status ? parse_running(*status) : std::nullopt;
++            if (!r) {
++                // Klipper not ready, or an older Kiln OS: Kiln's record stands
++                return;
++            }
++            token.defer("kiln_host::running", [this, running = *r]() { apply_running(running); });
++        },
++        [](const MoonrakerError& err) {
++            spdlog::debug("[Kiln host] {} failed: {}", kQueryMethod, err.message);
++        },
++        0, /*silent=*/true);
++}
++
++void HostModel::apply(const State& state) {
++    state_ = state;
++    // A new answer from Kiln: the host is asked again
++    running_.reset();
++    publish();
++}
++
++void HostModel::apply_running(const Running& running) {
++    running_ = running;
++    publish();
++}
++
++void HostModel::set_enabled(bool on) {
++    if (busy_ || !state_ || !state_->binary) {
++        // One change at a time, and none before Kiln has answered: the
++        // switch goes back to what it shows
++        publish();
++        return;
++    }
++    if (on == state_->enabled) {
++        publish();
++        return;
++    }
++    // The switch shows the change while the question is open
++    busy_ = true;
++    if (subjects_initialized_) {
++        lv_subject_set_int(&enabled_, on ? 1 : 0);
++    }
++    const auto token = lifetime_.token();
++    auto yes = [this, token, on]() {
++        if (token.expired()) {
++            return;
++        }
++        post(on);
++    };
++    auto no = [this, token]() {
++        if (token.expired()) {
++            return;
++        }
++        busy_ = false;
++        publish();
++    };
++    if (g_confirm_override) {
++        g_confirm_override(on, yes, no);
++    } else {
++        confirm(on, yes, no);
++    }
++}
++
++void HostModel::post(bool on) {
++    IMoonrakerClient* c = client();
++    if (!c) {
++        busy_ = false;
++        ToastManager::instance().show(ToastSeverity::WARNING, lv_tr("Not connected to the printer"),
++                                      kToastMs);
++        publish();
++        return;
++    }
++    spdlog::info("[Kiln host] kiln-host {}", on ? "on" : "off");
++    const auto token = lifetime_.token();
++    c->send_jsonrpc(
++        kSetMethod, json{{"enable", on}},
++        [this, token](const json& response) {
++            const json* result = json_util::find_member(response, "result");
++            std::optional<State> s = result ? parse_state(*result) : std::nullopt;
++            token.defer("kiln_host::set_done", [this, s]() {
++                busy_ = false;
++                if (!s) {
++                    spdlog::warn("[Kiln host] Unexpected answer to {}", kSetMethod);
++                    ToastManager::instance().show(ToastSeverity::WARNING, lv_tr("Failed"),
++                                                  kToastMs);
++                    publish();
++                    return;
++                }
++                // Klipper restarts now: the discovery after it asks again
++                apply(*s);
++            });
++        },
++        [this, token](const MoonrakerError& err) {
++            spdlog::warn("[Kiln host] Refused ({}, {}): {}", err.code, err.kiln_reason(),
++                         err.message);
++            const std::string why = helix::kiln_recovery::refusal_text(err.message);
++            token.defer("kiln_host::set_refused", [this, why]() {
++                busy_ = false;
++                const std::string text =
++                    why.empty()
++                        ? std::string(lv_tr("Failed"))
++                        : fmt::format(fmt::runtime(lv_tr("Can't switch the Klipper host: {}")),
++                                      why);
++                ToastManager::instance().show(ToastSeverity::WARNING, text.c_str(), kToastMs);
++                publish();
++            });
++        },
++        kTimeoutMs, /*silent=*/true);
++}
++
++void HostModel::reset_for_test() {
++    lifetime_.invalidate();
++    state_.reset();
++    running_.reset();
++    busy_ = false;
++    publish();
++}
++
++HostModel& model() {
++    return helix::lazy_global<HostModel>("KilnHostModel");
++}
++
++void confirm(bool on, std::function<void()> yes, std::function<void()> no) {
++    const Question q = question(on);
++    helix::ui::ConfirmOptions options;
++    options.on_cancel = no;
++    options.on_dismiss = no;
++    helix::ui::modal_confirm(q.title.c_str(), q.message.c_str(), ModalSeverity::Warning,
++                             q.confirm.c_str(), std::move(yes), options);
++}
++
++void set_confirm_for_test(
++    std::function<void(bool, std::function<void()>, std::function<void()>)> fn) {
++    g_confirm_override = std::move(fn);
++}
++
++} // namespace helix::kiln_host
+diff --git a/tests/unit/double_bind_widgets.inc b/tests/unit/double_bind_widgets.inc
+index 7b05a0e3..e18d7edb 100644
+--- a/tests/unit/double_bind_widgets.inc
++++ b/tests/unit/double_bind_widgets.inc
+@@ -95,11 +95,12 @@ static const BindGroup kDoubleBindWidgets[] = {
+     {"settings_system_overlay", "row_kiln_return_stock", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_boot_recovery_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
+     {"settings_system_overlay", "container_kiln_extended_memory", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_extended_memory_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
+     {"settings_system_overlay", "container_kiln_webui", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_webui_state", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
++    {"settings_system_overlay", "container_kiln_host", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_host_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
+     {"spool_wizard", "create_btn", 0, {}, 0, BindKind::State, "disabled", {{"spool_wizard_can_proceed", -1}, {"wizard_creating", 0}}, 2, {{0, 0}, {1, 1}}, 2, true},
+     {"wizard_wifi_setup", "network_list_container", 0, {}, 0, BindKind::State, "disabled", {{"wifi_enabled", -1}, {"wifi_hardware_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
+ };
+ // clang-format on
+ 
+-// Groups in ui_xml/: 76 drivable, 72 that no test can drive (see the header
++// Groups in ui_xml/: 77 drivable, 71 that no test can drive (see the header
+ // comment), 148 total. qc_double_binds fails a commit that leaves this file
+ // behind ui_xml/.
+diff --git a/tests/unit/test_settings_advanced.cpp b/tests/unit/test_settings_advanced.cpp
+index 25697ab3..32e72a57 100644
+--- a/tests/unit/test_settings_advanced.cpp
++++ b/tests/unit/test_settings_advanced.cpp
+@@ -118,7 +118,7 @@ const std::vector<Split>& splits() {
+          {"container_performance", "row_storage", "container_telemetry",
+           "row_telemetry_view_data", "row_log_level", "row_ad5x_log_mode", "container_kiln_rootpw",
+           "row_kiln_boot_recovery", "row_kiln_return_stock", "container_kiln_extended_memory",
+-          "container_kiln_webui"},
++          "container_kiln_webui", "container_kiln_host"},
+          {"row_security", "row_restart_helix", "row_factory_reset", "row_restore_stock_screen"}},
+         {"settings_help_overlay",
+          {"row_debug_bundle", "row_discord", "row_getting_started", "row_user_guide"},
+diff --git a/tests/unit/test_settings_kiln_host.cpp b/tests/unit/test_settings_kiln_host.cpp
+new file mode 100644
+index 00000000..dd9c1f69
+--- /dev/null
++++ b/tests/unit/test_settings_kiln_host.cpp
+@@ -0,0 +1,466 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//
++// Kiln OS: Settings > System > Rust Klipper host (test). Moonraker's kiln_os
++// component answers machine.kiln_os.get_kiln_host and
++// machine.kiln_os.post_kiln_host with {enabled, saved_off, host, reason,
++// restart_needed, binary} (the POST adds changed and message); Klipper's
++// plugin manager (printer.kiln_plugins, ad5x_plugins before v1.3.0) has host
++// and host_reason. A refusal is an error with "[reason] text" as the message.
++
++#include "ui_panel_settings.h"
++#include "ui_settings_kiln_host.h"
++#include "ui_settings_system.h"
++
++#include "../../src/ui/panel_widgets/shutdown_widget.h"
++#include "../fake_moonraker_client.h"
++#include "../lvgl_ui_test_fixture.h"
++#include "../test_helpers/widget_in_tree.h"
++#include "core/update_queue.h"
++#include "helix-xml/src/xml/lv_xml.h"
++#include "lvgl/src/others/translation/lv_translation.h"
++#include "moonraker_error.h"
++#include "settings_manager.h"
++#include "system_settings_manager.h"
++#include "translation_loader.h"
++
++#include <functional>
++#include <string>
++
++#include "../catch_amalgamated.hpp"
++
++using helix::test::FakeMoonrakerClient;
++using nlohmann::json;
++namespace kh = helix::kiln_host;
++
++namespace {
++
++json host_object(bool enabled, const char* host, json reason = nullptr, bool binary = true) {
++    return json{{"enabled", enabled}, {"saved_off", false},      {"host", host},
++                {"reason", reason},   {"restart_needed", false}, {"binary", binary}};
++}
++
++json post_answer(bool enabled, const char* host) {
++    json o = host_object(enabled, host);
++    o["restart_needed"] = true;
++    o["changed"] = true;
++    o["message"] = "kiln-host switched on, Klipper restarts";
++    return o;
++}
++
++json rpc_result(const json& result) {
++    return json{{"jsonrpc", "2.0"}, {"result", result}};
++}
++
++/// printer.objects.query's answer with @p status
++json query_result(const json& status) {
++    return rpc_result(json{{"eventtime", 1.0}, {"status", status}});
++}
++
++MoonrakerError refusal(int code, const char* reason, const char* text) {
++    return MoonrakerError::from_json_rpc({{"code", code},
++                                          {"message", std::string("[") + reason + "] " + text},
++                                          {"data", {{"reason", reason}}}},
++                                         kh::kSetMethod);
++}
++
++int subject(const char* name) {
++    lv_subject_t* s = lv_xml_get_subject(nullptr, name);
++    REQUIRE(s != nullptr);
++    return lv_subject_get_int(s);
++}
++
++std::string string_subject(const char* name) {
++    lv_subject_t* s = lv_xml_get_subject(nullptr, name);
++    REQUIRE(s != nullptr);
++    return lv_subject_get_string(s);
++}
++
++struct KilnHostFixture : LVGLUITestFixture {
++    FakeMoonrakerClient client;
++    int asked = 0;
++    bool asked_on = false;
++    std::function<void()> yes;
++    std::function<void()> no;
++
++    KilnHostFixture() {
++        kh::set_built_in_for_test(true);
++        kh::set_confirm_for_test([this](bool on, std::function<void()> y, std::function<void()> n) {
++            ++asked;
++            asked_on = on;
++            yes = std::move(y);
++            no = std::move(n);
++        });
++        kh::model().init_subjects();
++        kh::model().set_client_for_test(&client);
++        kh::model().reset_for_test();
++    }
++
++    ~KilnHostFixture() override {
++        kh::model().reset_for_test();
++        kh::model().set_client_for_test(nullptr);
++        kh::set_confirm_for_test(nullptr);
++        kh::set_built_in_for_test(std::nullopt);
++        drain();
++    }
++
++    static void drain() {
++        helix::ui::UpdateQueue::instance().drain();
++    }
++
++    /// Fetch; Kiln answers @p result and, when the screen asks Klipper,
++    /// Klipper answers @p status (null: no answer)
++    void fetched(const json& result, const json& status = nullptr) {
++        client.rpc_calls.clear();
++        kh::model().fetch();
++        REQUIRE(client.rpc_calls.size() == 1);
++        CHECK(client.rpc_calls[0].method == kh::kGetMethod);
++        client.rpc_calls[0].success_cb(rpc_result(result));
++        drain();
++        if (client.rpc_calls.size() == 2) {
++            CHECK(client.rpc_calls[1].method == kh::kQueryMethod);
++            if (!status.is_null()) {
++                client.rpc_calls[1].success_cb(query_result(status));
++                drain();
++            }
++        }
++        client.rpc_calls.clear();
++    }
++};
++
++/// The System page built as the overlay builds it, for the row's bindings
++struct HostPageFixture : KilnHostFixture {
++    lv_obj_t* root_ = nullptr;
++    bool advanced_before_ = true;
++
++    HostPageFixture() {
++        SettingsManager::instance().init_subjects();
++        get_global_settings_panel().init_subjects();
++        advanced_before_ = SystemSettingsManager::instance().get_advanced_settings();
++        SystemSettingsManager::instance().set_advanced_settings(true);
++        helix::deinit_kiln_power_lock_subject();
++        helix::init_kiln_power_lock_subject(state(), /*register_xml=*/true);
++        helix::settings::get_system_settings_overlay().init_subjects();
++        helix::settings::get_system_settings_overlay().register_callbacks();
++        root_ = static_cast<lv_obj_t*>(
++            lv_xml_create(test_screen(), "settings_system_overlay", nullptr));
++        REQUIRE(root_ != nullptr);
++        process_lvgl(5);
++    }
++
++    ~HostPageFixture() override {
++        if (root_ && helix::test::widget_in_tree(root_)) {
++            lv_obj_delete(root_);
++        }
++        SystemSettingsManager::instance().set_advanced_settings(advanced_before_);
++        drain();
++        helix::deinit_kiln_power_lock_subject();
++        get_global_settings_panel().deinit_subjects();
++        drain();
++    }
++
++    lv_obj_t* find(const char* name) const {
++        lv_obj_t* obj = lv_obj_find_by_name(root_, name);
++        REQUIRE(obj != nullptr);
++        return obj;
++    }
++
++    lv_obj_t* toggle() const {
++        lv_obj_t* t = lv_obj_find_by_name(find("row_kiln_host"), "toggle");
++        REQUIRE(t != nullptr);
++        return t;
++    }
++};
++
++} // namespace
++
++TEST_CASE("Kiln host: Kiln's object is read field by field", "[kiln][kiln_host]") {
++    const auto s = kh::parse_state(host_object(true, "klippy", "kiln-host: afc: no"));
++    REQUIRE(s.has_value());
++    CHECK(s->enabled);
++    CHECK(s->binary);
++    CHECK(s->host == "klippy");
++    CHECK(s->reason == "kiln-host: afc: no");
++
++    const auto running = kh::parse_state(host_object(false, "kiln-host", nullptr, false));
++    REQUIRE(running.has_value());
++    CHECK_FALSE(running->enabled);
++    CHECK_FALSE(running->binary);
++    CHECK(running->host == "kiln-host");
++    CHECK(running->reason.empty());
++
++    // An unknown host reads as klippy
++    const auto odd = kh::parse_state(host_object(true, "python"));
++    REQUIRE(odd.has_value());
++    CHECK(odd->host == "klippy");
++
++    // Not the kiln_host object
++    CHECK_FALSE(kh::parse_state(json::object()).has_value());
++    CHECK_FALSE(kh::parse_state(json::array()).has_value());
++    CHECK_FALSE(kh::parse_state(json{{"webui", "fluidd"}}).has_value());
++}
++
++TEST_CASE("Kiln host: the running host, Kiln's object name first", "[kiln][kiln_host]") {
++    const auto both =
++        kh::parse_running(json{{"kiln_plugins", {{"host", "kiln-host"}, {"host_reason", ""}}},
++                               {"ad5x_plugins", {{"host", "klippy"}, {"host_reason", "x"}}}});
++    REQUIRE(both.has_value());
++    CHECK(both->host == "kiln-host");
++    CHECK(both->reason.empty());
++
++    // A release before v1.3.0 has only ad5x_plugins; Klipper answers {} for
++    // an object it doesn't have
++    const auto old = kh::parse_running(
++        json{{"kiln_plugins", json::object()},
++             {"ad5x_plugins", {{"host", "klippy"}, {"host_reason", "kiln-host: afc: no"}}}});
++    REQUIRE(old.has_value());
++    CHECK(old->host == "klippy");
++    CHECK(old->reason == "kiln-host: afc: no");
++
++    CHECK_FALSE(kh::parse_running(json::object()).has_value());
++    CHECK_FALSE(kh::parse_running(json{{"kiln_plugins", {{"host", "rust"}}}}).has_value());
++    CHECK_FALSE(kh::parse_running(json::array()).has_value());
++}
++
++TEST_CASE("Kiln host: the line under the switch", "[kiln][kiln_host]") {
++    CHECK(kh::status_text(true, "kiln-host", "") == "Running: kiln-host");
++    // The switch off, Klipper not restarted yet: still the host that runs
++    CHECK(kh::status_text(false, "kiln-host", "") == "Running: kiln-host");
++    CHECK(kh::status_text(false, "klippy", "") == "Running: Python Klipper");
++    CHECK(kh::status_text(true, "klippy", "") == "Running: Python Klipper");
++    CHECK(kh::status_text(true, "klippy", "kiln-host: afc: no") ==
++          "On, but running Python Klipper: kiln-host: afc: no");
++    // A reason left from before the switch was turned off isn't shown
++    CHECK(kh::status_text(false, "klippy", "kiln-host: afc: no") == "Running: Python Klipper");
++}
++
++TEST_CASE("Kiln host: the printer's default says so", "[kiln][kiln_host]") {
++    // The AD5X: on by default (switch never set)
++    CHECK(kh::status_text(true, "kiln-host", "", true) == "Running: kiln-host (default)");
++    CHECK(kh::status_text(true, "klippy", "kiln-host: afc: no", true) ==
++          "On by default, but running Python Klipper: kiln-host: afc: no");
++    // The Creator 5: off by default
++    CHECK(kh::status_text(false, "klippy", "", true) == "Running: Python Klipper (default)");
++
++    json obj = host_object(true, "kiln-host");
++    obj["is_default"] = true;
++    obj["default_host"] = "kiln-host";
++    const auto s = kh::parse_state(obj);
++    REQUIRE(s.has_value());
++    CHECK(s->is_default);
++    // An older Kiln OS (no is_default): not the default
++    const auto old = kh::parse_state(host_object(true, "kiln-host"));
++    REQUIRE(old.has_value());
++    CHECK_FALSE(old->is_default);
++}
++
++TEST_CASE_METHOD(LVGLUITestFixture, "Kiln host: one language on the screen",
++                 "[kiln][kiln_host][i18n]") {
++    struct Restore {
++        ~Restore() {
++            lv_translation_set_language(helix::ui::kIdentityLocale);
++        }
++    } restore;
++    helix::ui::ensure_translation_loaded("ru");
++    lv_translation_set_language("ru");
++    CHECK_FALSE(kh::english_screen());
++    const std::string ru = kh::status_text(true, "klippy", "kiln-host: afc: no");
++    // Kiln's English reason is left out; the line points at KILN_HOST, in Russian
++    CHECK(ru.find("afc") == std::string::npos);
++    CHECK(ru.find("KILN_HOST") != std::string::npos);
++    CHECK(ru.find("Python Klipper") == std::string::npos);
++    CHECK(kh::status_text(false, "klippy", "") == "Работает: Klipper на Python");
++    CHECK(kh::status_text(true, "kiln-host", "", true) == "Работает: kiln-host (по умолчанию)");
++    const std::string ru_default = kh::status_text(true, "klippy", "kiln-host: afc: no", true);
++    CHECK(ru_default.find("afc") == std::string::npos);
++    CHECK(ru_default.find("по умолчанию") != std::string::npos);
++    lv_translation_set_language(helix::ui::kIdentityLocale);
++    CHECK(kh::english_screen());
++}
++
++TEST_CASE("Kiln host: the questions", "[kiln][kiln_host]") {
++    const kh::Question on = kh::question(true);
++    CHECK(on.title == "Switch to kiln-host?");
++    CHECK(on.message.find("Klipper restarts now.") == 0);
++    CHECK(on.confirm == "Restart Klipper");
++    const kh::Question off = kh::question(false);
++    CHECK(off.title == "Switch back to Python Klipper?");
++    CHECK(off.message == "Klipper restarts now.");
++    CHECK(off.confirm == "Restart Klipper");
++}
++
++TEST_CASE_METHOD(KilnHostFixture, "Kiln host: nothing is asked off a Kiln build",
++                 "[kiln][kiln_host]") {
++    kh::set_built_in_for_test(false);
++    kh::model().fetch();
++    CHECK(client.rpc_calls.empty());
++    CHECK(subject("kiln_host_available") == 0);
++}
++
++TEST_CASE_METHOD(KilnHostFixture, "Kiln host: the fetch fills the row's subjects",
++                 "[kiln][kiln_host]") {
++    CHECK(subject("kiln_host_available") == 0);
++
++    // Kiln's record until Klipper answers
++    fetched(host_object(true, "klippy", "kiln-host: afc: no"));
++    CHECK(subject("kiln_host_available") == 1);
++    CHECK(subject("kiln_host_enabled") == 1);
++    CHECK(string_subject("kiln_host_status") ==
++          "On, but running Python Klipper: kiln-host: afc: no");
++
++    // Klipper's plugin manager has the last word on the host
++    fetched(host_object(true, "klippy"),
++            json{{"kiln_plugins", {{"host", "kiln-host"}, {"host_reason", ""}}}});
++    CHECK(string_subject("kiln_host_status") == "Running: kiln-host");
++    REQUIRE(kh::model().running().has_value());
++
++    fetched(host_object(false, "klippy"),
++            json{{"ad5x_plugins", {{"host", "klippy"}, {"host_reason", ""}}}});
++    CHECK(subject("kiln_host_enabled") == 0);
++    CHECK(string_subject("kiln_host_status") == "Running: Python Klipper");
++
++    // No kiln-host binary: hidden, and Klipper isn't asked
++    client.rpc_calls.clear();
++    kh::model().fetch();
++    REQUIRE(client.rpc_calls.size() == 1);
++    client.rpc_calls[0].success_cb(rpc_result(host_object(false, "klippy", nullptr, false)));
++    drain();
++    CHECK(client.rpc_calls.size() == 1);
++    CHECK(subject("kiln_host_available") == 0);
++}
++
++TEST_CASE_METHOD(KilnHostFixture, "Kiln host: an older Kiln OS hides the row",
++                 "[kiln][kiln_host]") {
++    kh::model().fetch();
++    REQUIRE(client.rpc_calls.size() == 1);
++    client.rpc_calls[0].error_cb(MoonrakerError::from_json_rpc(
++        {{"code", -32601}, {"message", "Method not found"}}, kh::kGetMethod));
++    drain();
++    CHECK(subject("kiln_host_available") == 0);
++}
++
++TEST_CASE_METHOD(KilnHostFixture, "Kiln host: a change asks first, then posts it",
++                 "[kiln][kiln_host]") {
++    fetched(host_object(false, "klippy"));
++
++    kh::model().set_enabled(true);
++    CHECK(asked == 1);
++    CHECK(asked_on);
++    // Nothing sent before the answer; the switch shows the change
++    CHECK(client.rpc_calls.empty());
++    CHECK(subject("kiln_host_enabled") == 1);
++    CHECK(kh::model().busy());
++
++    yes();
++    REQUIRE(client.rpc_calls.size() == 1);
++    CHECK(client.rpc_calls[0].method == kh::kSetMethod);
++    CHECK(client.rpc_calls[0].params == json{{"enable", true}});
++    client.rpc_calls[0].success_cb(rpc_result(post_answer(true, "klippy")));
++    drain();
++    CHECK_FALSE(kh::model().busy());
++    CHECK(subject("kiln_host_enabled") == 1);
++
++    // And back
++    client.rpc_calls.clear();
++    kh::model().set_enabled(false);
++    CHECK(asked == 2);
++    CHECK_FALSE(asked_on);
++    yes();
++    REQUIRE(client.rpc_calls.size() == 1);
++    CHECK(client.rpc_calls[0].params == json{{"enable", false}});
++}
++
++TEST_CASE_METHOD(KilnHostFixture, "Kiln host: Cancel puts the switch back, nothing sent",
++                 "[kiln][kiln_host]") {
++    fetched(host_object(false, "klippy"));
++    kh::model().set_enabled(true);
++    REQUIRE(asked == 1);
++    no();
++    CHECK(client.rpc_calls.empty());
++    CHECK_FALSE(kh::model().busy());
++    CHECK(subject("kiln_host_enabled") == 0);
++}
++
++TEST_CASE_METHOD(KilnHostFixture, "Kiln host: no change before Kiln has answered or while one runs",
++                 "[kiln][kiln_host]") {
++    kh::model().set_enabled(true);
++    CHECK(asked == 0);
++    CHECK(subject("kiln_host_enabled") == 0);
++
++    fetched(host_object(false, "klippy"));
++    kh::model().set_enabled(true);
++    REQUIRE(asked == 1);
++    // A second tap while the question is open
++    kh::model().set_enabled(false);
++    CHECK(asked == 1);
++    // A fetch while it is open sends nothing
++    kh::model().fetch();
++    CHECK(client.rpc_calls.empty());
++
++    // The same state again: nothing asked
++    no();
++    kh::model().set_enabled(false);
++    CHECK(asked == 1);
++}
++
++TEST_CASE_METHOD(KilnHostFixture, "Kiln host: a refusal shows why and puts the switch back",
++                 "[kiln][kiln_host]") {
++    fetched(host_object(false, "klippy"));
++    kh::model().set_enabled(true);
++    yes();
++    REQUIRE(client.rpc_calls.size() == 1);
++    client.rpc_calls[0].error_cb(refusal(409, "printing", "A print is running"));
++    drain();
++    CHECK_FALSE(kh::model().busy());
++    CHECK(subject("kiln_host_enabled") == 0);
++}
++
++TEST_CASE_METHOD(HostPageFixture, "Kiln host: the System page's row follows the model",
++                 "[kiln][kiln_host][settings]") {
++    // No answer: hidden
++    CHECK(lv_obj_is_hidden(find("container_kiln_host")));
++
++    fetched(host_object(true, "klippy", "kiln-host: afc: no"));
++    process_lvgl(5);
++    CHECK_FALSE(lv_obj_is_hidden(find("container_kiln_host")));
++    CHECK(lv_obj_has_state(toggle(), LV_STATE_CHECKED));
++    CHECK(std::string(lv_label_get_text(find("kiln_host_status"))) ==
++          "On, but running Python Klipper: kiln-host: afc: no");
++
++    // Advanced settings off hides it
++    SystemSettingsManager::instance().set_advanced_settings(false);
++    drain();
++    process_lvgl(5);
++    CHECK(lv_obj_is_hidden(find("container_kiln_host")));
++    SystemSettingsManager::instance().set_advanced_settings(true);
++    drain();
++    process_lvgl(5);
++    CHECK_FALSE(lv_obj_is_hidden(find("container_kiln_host")));
++
++    // The switch asks; Cancel puts it back
++    lv_obj_remove_state(toggle(), LV_STATE_CHECKED);
++    lv_obj_send_event(toggle(), LV_EVENT_VALUE_CHANGED, nullptr);
++    REQUIRE(asked == 1);
++    CHECK_FALSE(asked_on);
++    no();
++    process_lvgl(5);
++    CHECK(lv_obj_has_state(toggle(), LV_STATE_CHECKED));
++    CHECK(client.rpc_calls.empty());
++
++    // No binary: hidden
++    fetched(host_object(false, "klippy", nullptr, false));
++    process_lvgl(5);
++    CHECK(lv_obj_is_hidden(find("container_kiln_host")));
++}
++
++TEST_CASE_METHOD(HostPageFixture, "Kiln host: greyed while a job holds the machine",
++                 "[kiln][kiln_host][settings]") {
++    fetched(host_object(false, "klippy"));
++    process_lvgl(5);
++    CHECK_FALSE(lv_obj_has_state(toggle(), LV_STATE_DISABLED));
++    lv_subject_set_int(lv_xml_get_subject(nullptr, "kiln_power_locked"), 1);
++    process_lvgl(5);
++    CHECK(lv_obj_has_state(toggle(), LV_STATE_DISABLED));
++    lv_subject_set_int(lv_xml_get_subject(nullptr, "kiln_power_locked"), 0);
++    process_lvgl(5);
++    CHECK_FALSE(lv_obj_has_state(toggle(), LV_STATE_DISABLED));
++}
+diff --git a/translations/en.yml b/translations/en.yml
+index 85555acc..68e05860 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7270,6 +7270,22 @@ translations:
+   'Managed by the mainsail-kiln plugin': 'Managed by the mainsail-kiln plugin'
+   'Web interface is now {}. Reload the printer''s page in your browser.': 'Web interface is now {}. Reload the printer''s page in your browser.'
+   'Can''t switch the web interface: {}': 'Can''t switch the web interface: {}'
++  # Kiln OS: Settings > System > Rust Klipper host (test) (patch 0125)
++  'Rust Klipper host (test)': 'Rust Klipper host (test)'
++  'Klipper on kiln-host, written in Rust. Changing it restarts Klipper.': 'Klipper on kiln-host, written in Rust. Changing it restarts Klipper.'
++  'Running: kiln-host': 'Running: kiln-host'
++  'Running: Python Klipper': 'Running: Python Klipper'
++  'On, but running Python Klipper: {}': 'On, but running Python Klipper: {}'
++  'On, but running Python Klipper. The console command KILN_HOST says why.': 'On, but running Python Klipper. The console command KILN_HOST says why.'
++  'Running: kiln-host (default)': 'Running: kiln-host (default)'
++  'Running: Python Klipper (default)': 'Running: Python Klipper (default)'
++  'On by default, but running Python Klipper: {}': 'On by default, but running Python Klipper: {}'
++  'On by default, but running Python Klipper. The console command KILN_HOST says why.': 'On by default, but running Python Klipper. The console command KILN_HOST says why.'
++  'Switch to kiln-host?': 'Switch to kiln-host?'
++  'Klipper restarts now. kiln-host is a test feature: if it can''t run this printer''s setup, Python Klipper runs the printer as usual.': 'Klipper restarts now. kiln-host is a test feature: if it can''t run this printer''s setup, Python Klipper runs the printer as usual.'
++  'Switch back to Python Klipper?': 'Switch back to Python Klipper?'
++  'Klipper restarts now.': 'Klipper restarts now.'
++  'Can''t switch the Klipper host: {}': 'Can''t switch the Klipper host: {}'
+   # Kiln OS: texts that point at rows Settings > Advanced settings hides (patch 0109)
+   'An internal error occurred. The app continues running. If it repeats, send a debug bundle from Settings > Help & About (turn on Settings > Advanced settings first).': 'An internal error occurred. The app continues running. If it repeats, send a debug bundle from Settings > Help & About (turn on Settings > Advanced settings first).'
+   'Not enough free space on the printer for this file. Free some in Settings > System > Storage (turn on Settings > Advanced settings first).': 'Not enough free space on the printer for this file. Free some in Settings > System > Storage (turn on Settings > Advanced settings first).'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 6fa9cf75..dc06c3df 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2250,6 +2250,22 @@ translations:
+   'Managed by the mainsail-kiln plugin': 'Управляется плагином mainsail-kiln'
+   'Web interface is now {}. Reload the printer''s page in your browser.': 'Теперь веб-интерфейс — {}. Обновите страницу принтера в браузере.'
+   'Can''t switch the web interface: {}': 'Не удалось переключить веб-интерфейс: {}'
++  # Kiln OS: Settings > System > Rust Klipper host (test) (patch 0125)
++  'Rust Klipper host (test)': 'Хост Klipper на Rust (тест)'
++  'Klipper on kiln-host, written in Rust. Changing it restarts Klipper.': 'Klipper на kiln-host, написанном на Rust. При переключении Klipper перезапускается.'
++  'Running: kiln-host': 'Работает: kiln-host'
++  'Running: Python Klipper': 'Работает: Klipper на Python'
++  'On, but running Python Klipper: {}': 'Включено, но работает Klipper на Python: {}'
++  'On, but running Python Klipper. The console command KILN_HOST says why.': 'Включено, но работает Klipper на Python. Причину покажет команда KILN_HOST в консоли.'
++  'Running: kiln-host (default)': 'Работает: kiln-host (по умолчанию)'
++  'Running: Python Klipper (default)': 'Работает: Klipper на Python (по умолчанию)'
++  'On by default, but running Python Klipper: {}': 'Включено по умолчанию, но работает Klipper на Python: {}'
++  'On by default, but running Python Klipper. The console command KILN_HOST says why.': 'Включено по умолчанию, но работает Klipper на Python. Причину покажет команда KILN_HOST в консоли.'
++  'Switch to kiln-host?': 'Перейти на kiln-host?'
++  'Klipper restarts now. kiln-host is a test feature: if it can''t run this printer''s setup, Python Klipper runs the printer as usual.': 'Klipper сейчас перезапустится. kiln-host — тестовая функция: если он не может работать с настройками этого принтера, принтером, как обычно, управляет Klipper на Python.'
++  'Switch back to Python Klipper?': 'Вернуться к Klipper на Python?'
++  'Klipper restarts now.': 'Klipper сейчас перезапустится.'
++  'Can''t switch the Klipper host: {}': 'Не удалось переключить хост Klipper: {}'
+   # Kiln OS: texts that point at rows Settings > Advanced settings hides (patch 0109)
+   'An internal error occurred. The app continues running. If it repeats, send a debug bundle from Settings > Help & About (turn on Settings > Advanced settings first).': 'Произошла внутренняя ошибка. Приложение продолжает работать. Если она повторится, отправьте отладочный пакет из Настройки > Помощь и о программе (сначала включите Настройки > Расширенные настройки).'
+   'Not enough free space on the printer for this file. Free some in Settings > System > Storage (turn on Settings > Advanced settings first).': 'На принтере недостаточно свободного места для этого файла. Освободите место в разделе Настройки > Система > Хранилище (сначала включите Настройки > Расширенные настройки).'
+diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
+index f9a417bd..ea8534f9 100644
+--- a/ui_xml/settings_system_overlay.xml
++++ b/ui_xml/settings_system_overlay.xml
+@@ -2,7 +2,7 @@
+ <!-- Copyright (C) 2025-2026 356C LLC -->
+ <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+ <!-- System Settings Overlay -->
+-<!-- Security, performance, telemetry, log level, restart, reset root password, boot into recovery, return to Flashforge firmware, extended memory and web interface (Kiln OS), factory reset, restore stock screen -->
++<!-- Security, performance, telemetry, log level, restart, reset root password, boot into recovery, return to Flashforge firmware, extended memory, web interface and Rust Klipper host (Kiln OS), factory reset, restore stock screen -->
+ <!-- Kiln OS: an element bound hidden to settings_advanced shows only with Settings > Advanced settings on -->
+ <component>
+   <view name="settings_system_overlay" extends="overlay_panel" title="System" bg_color="#screen_bg">
+@@ -208,6 +208,26 @@
+             <bind_flag_if_not_eq subject="kiln_webui_state" flag="hidden" ref_value="2"/>
+           </setting_dropdown_row>
+         </lv_obj>
++        <!-- Kiln OS: the Rust Klipper host kiln-host, a test feature
++             (machine.kiln_os.get_kiln_host / post_kiln_host,
++             ui_settings_kiln_host.h). Shown where Kiln has a kiln-host
++             binary; greyed while a job holds the machine. A change asks
++             first: Klipper restarts. The line under it says which host
++             runs, and why Python Klipper runs with the switch on. -->
++        <lv_obj name="container_kiln_host"
++                width="100%" height="content" style_pad_all="0" style_bg_opa="0" style_border_width="0"
++                flex_flow="column" scrollable="false">
++          <bind_flag_if_eq subject="settings_advanced" flag="hidden" ref_value="0"/>
++          <bind_flag_if_eq subject="kiln_host_available" flag="hidden" ref_value="0"/>
++          <setting_toggle_row name="row_kiln_host"
++                              label="Rust Klipper host (test)" icon="cog_refresh"
++                              description="Klipper on kiln-host, written in Rust. Changing it restarts Klipper."
++                              subject="kiln_host_enabled" callback="on_kiln_host_changed"
++                              disabled="kiln_power_locked"/>
++          <text_small name="kiln_host_status"
++                      width="100%" long_mode="wrap" style_pad_left="#space_lg" style_pad_right="#space_lg"
++                      style_pad_bottom="#space_lg" style_text_color="#text_muted" bind_text="kiln_host_status"/>
++        </lv_obj>
+         <!-- ================================================================== -->
+         <!-- FACTORY RESET -->
+         <!-- ================================================================== -->

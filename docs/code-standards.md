@@ -161,7 +161,7 @@ in `ad5x` (`buildroot/patches/README.md`).
 | Rule | Example | Today | Check |
 |---|---|---|---|
 | Made with `git format-patch` from the upstream tree: `From:`, `Subject:`, a body that says what and why, then the diff | `buildroot/patches/shared/klipper/0001-*.patch` | 260/305. Also: 17 mail-style headers without the commit line (6.6 kernel, one MCU patch), 9 with a plain description (Moonraker, python-streaming-form-data), 19 bare diffs with no description at all (16 HelixScreen, 3 kernel) | [review] |
-| `From:`/`Signed-off-by:` use djvalic's noreply address for Kiln's own patches; upstream authors' patches keep their author | | 45 HelixScreen patches say `ad5xrecon <ad5xrecon@localhost>`, 16 kernel patches `AD5X Open OS`, 1 MCU patch `ad5x@localhost` | [review] |
+| `From:`/`Signed-off-by:` use djvalic's noreply address for Kiln's own patches; upstream authors' patches keep their author | | All but one: MCU patch 0003 keeps `ad5x <ad5x@localhost>`, since `tools/build_mcu.sh` applies it with `git am` and its commit id is part of the pinned firmware version | [review] |
 | Name: `NNNN-<area>-<what>.patch`; HelixScreen's numbers are grouped (00NN wizard era, 01NN later) | | HelixScreen prefixes: `ad5x-` 62, `kiln-` 31, none 12 | [review] |
 | The upstream code inside a patch follows the upstream's style, never ours | | | [review] |
 | Never reformatted, never touched by an editor's whitespace cleanup | | | `.editorconfig` |

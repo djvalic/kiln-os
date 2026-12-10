@@ -1,4 +1,4 @@
-From: AD5X Open OS
+From: djvalic <djvalic@users.noreply.github.com>
 Subject: [PATCH] watchdog: ingenic: keep a watchdog the boot loader started
 
 Kiln's U-Boot leaves the watchdog counting when it starts this kernel, so

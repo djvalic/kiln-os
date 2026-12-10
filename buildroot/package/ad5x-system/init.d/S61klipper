@@ -1,10 +1,11 @@
 #!/bin/sh
 # Klipper host. Runs as user klipper at nice -10 (stock renices its main
 # thread to -10; the host is a slow MIPS SoC). Python klippy; the Rust
-# kiln-host instead only when the owner switched it on
-# (/data/ad5x/kiln-host.enable) and every enabled plugin can run there
-# (docs/kiln-host.md). Without that file this starts Python klippy as it
-# always has.
+# kiln-host instead when its switch is on and every enabled plugin can run
+# there (docs/kiln-host.md). The switch: on (/data/ad5x/kiln-host.enable),
+# off (kiln-host.enable.off), or neither: the device's default
+# (/etc/kiln/device.json klipper_host; kiln-host on the AD5X, Python
+# klippy elsewhere).
 
 # Files this creates are readable by klipper and www-data, whoever started
 # it (a root SSH session may run with umask 077; issue #31)
@@ -18,10 +19,18 @@ HOSTREC=/run/ad5x/klipper-host
 WATCH=/var/run/kiln-host-watch.pid
 HOSTERR=/run/ad5x/kiln-host.err
 SOCK=$PD/comms/klippy.sock
+KHOST=/data/ad5x/kiln-host.enable
 # The image's Klipper or a newer daily package (lib/apps.sh)
 . /usr/lib/ad5x/apps.sh
 . /usr/lib/ad5x/logs.sh
 KROOT=$(app_root klipper)
+# kiln_host_wanted: the switch is on, or not set and the device's default
+# is kiln-host (ad5x_plugins.py host_switch decides the same)
+kiln_host_wanted() {
+	[ -e $KHOST ] || [ -L $KHOST ] && return 0
+	[ -e $KHOST.off ] || [ -L $KHOST.off ] && return 1
+	grep -qs '"klipper_host": "kiln-host"' /etc/kiln/device.json
+}
 # start_klippy: Python klippy, as user klipper at nice -10
 start_klippy() {
 	HOME=/home/klipper start-stop-daemon -S -b -m -p $PID -c klipper -N -10 \
@@ -103,14 +112,15 @@ start)
 	# unlimited, for klippy only (raised here as root, kept when
 	# start-stop-daemon drops to user klipper). Klipper starts without it.
 	ulimit -l unlimited 2>/dev/null || echo "klipper: memory lock limit not raised"
-	# kiln-host (docs/kiln-host.md), only with the owner's switch:
+	# kiln-host (docs/kiln-host.md), only with the switch on (the owner's,
+	# or the device's default):
 	# ad5x_plugins.py chooses (kiln-host only when its binary runs and
 	# every enabled plugin can run there), records the choice and why in
 	# $HOSTREC and prints it. kiln-host then runs under a watcher, which
 	# starts Python klippy instead when kiln-host stops (also later: it
 	# ends on a config it can't run, at RESTART too), reports an error or
 	# isn't ready in time.
-	if [ -f /data/ad5x/kiln-host.enable ]; then
+	if kiln_host_wanted; then
 		choice=$(plugins_cli host $PD/config/plugins.cfg $KROOT/klippy)
 		case $choice in
 		"kiln-host /"*)

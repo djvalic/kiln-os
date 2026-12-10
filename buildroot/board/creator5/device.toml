@@ -292,6 +292,8 @@ stock_host = "Flashforge Klipper fork under Python 3.8.2 (/usr/prog/klipper)"
 config_dir = "/home/klipper/printer_data/config"
 kiln_config = "TODO(port): klipper/creator5.cfg, not written (bring-up configs only: kernel-ingenic66/creator5/c5-*.cfg)"
 kinematics = "corexy"
+# The Klipper host started by default (docs/devices.md, "Klipper host"):
+# Python klippy until the maintainer has tested kiln-host here
 host = "klippy"
 notes = "310 x 260 x 270 mm. Four tools in docks, picked up by the carriage; one extruder motor drives whichever tool is held. Flashforge modules to rebuild on mainline: mclib, ff_eddy, e_stop, hd_home, pa_adjust, temp_ctrl (docs/creator5/stock-klipper.md)"
 

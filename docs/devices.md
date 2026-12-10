@@ -90,14 +90,16 @@ printer is. The format is kiln-port-kit's device profile
   listed is `false`;
 - version 1's descriptions of the hardware are in `[feature_notes]`;
 - `[updates]` adds `board` (the device id: the update package's SWUpdate
-  board section) and `hw_revision` (`/etc/hwrevision`'s revision).
+  board section) and `hw_revision` (`/etc/hwrevision`'s revision);
+- `[klipper] host` is the Klipper host the printer starts by default
+  (below, "Klipper host").
 
 `buildroot/board/common/kiln_device.py check board/<device>/device.toml`
 checks the Kiln parts (the rest is kiln-port-kit's `kiln-profile`). The
 build makes, from it alone (`board/common/post-build.sh`):
 
 - `/etc/kiln/device.json`: id, codename, name, status, maintainers,
-  features, update board and revision;
+  features, `klipper_host`, update board and revision;
 - os-release's `VERSION_CODENAME` (HelixScreen and `lib/printer.sh` read
   it, PR #118);
 - the device id the update packages carry (`tools/make_swu.sh` reads it
@@ -169,6 +171,22 @@ S05kiln-model) turns kiln-model's answer about the Pro's extras into
 `chamber.door`, `chamber.heater`, `fan.exhaust` and `fan.circulation`. The AD5X has no runtime features and
 no probe.
 
+## Klipper host
+
+`[klipper] host` in `device.toml` says which Klipper host the printer
+starts when its owner never set the kiln-host switch (`docs/kiln-host.md`):
+`"klippy"` (Python Klipper; also when the line isn't there) or
+`"kiln-host"` (Kiln's Rust host; the check refuses it without `[kiln]
+kiln_host = true`). It goes into `device.json` as `klipper_host`;
+`S61klipper`, `ad5x_plugins.py` and Moonraker's kiln_os read it from
+there. The owner's on or off always beats it, and Python klippy still runs
+whenever kiln-host can't run the printer's setup.
+
+A device's maintainer sets `"kiln-host"` only after their own kiln-host
+tests on that printer (prints, its plugins, a Klipper restart and an
+update); for an official device the owner approves it. Today: `kiln-host`
+on the AD5X (owner 2026-12-10, from v1.3.0), `klippy` on the Creator 5.
+
 ## Updates go only to the right printer
 
 An update package names its device in two places, and each printer refuses
@@ -208,7 +226,7 @@ second device ships updates; the other devices' will be
 |---|---|---|
 | official | passes the checklist; the owner releases it | stable and test channel |
 | community | passes the checklist; its maintainer builds its test-channel updates | test channel |
-| experimental | in bring-up | none |
+| experimental | in bring-up: no install or update files are published, not for a printer you rely on | none |
 
 The checklist: kiln-port-kit's `kiln-checks` stages all pass, plus install
 from stock, update A/B and recovery, return to stock, Wi-Fi, camera, a full

@@ -27,7 +27,14 @@ An implementation implies its role (IMPLIES): "filament.ifs" = true makes
 "filament.lanes" true in device.json, "runtime" makes it at least
 "runtime"; a role set false under its implementation is refused.
 
-KEY for get: id, codename, name, status, board, hw_revision.
+[klipper] host is the Klipper host the device starts by default:
+"klippy" (Python, the default when it isn't there) or "kiln-host" (Kiln's
+Rust host, docs/kiln-host.md; only with [kiln] kiln_host = true). The
+device's maintainer sets "kiln-host" after their own kiln-host tests; for
+an official device the owner approves it. The owner's switch on the
+printer beats it either way. device.json has it as klipper_host.
+
+KEY for get: id, codename, name, status, board, hw_revision, klipper_host.
 Python 3.11 or newer (tomllib), standard library only: the build runs it
 with Buildroot's host Python. Exit codes: 0 fine, 1 invalid, 2 usage or
 a file that can't be read.
@@ -72,6 +79,8 @@ RENAMED = {
     "extended_memory": "os.extended_memory",
 }
 RUNTIME = "runtime"
+# [klipper] host: the Klipper hosts a device may start by default
+HOSTS = ("klippy", "kiln-host")
 STATUSES = ("official", "community", "experimental")
 ID_RE = re.compile(r"^[a-z][a-z0-9]*$")
 CODENAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
@@ -154,9 +163,22 @@ def load(path):
     if not isinstance(hw, str) or not re.match(r"^[0-9][0-9.]*$", hw):
         errs.append(f"[updates] hw_revision {hw!r}: a revision such as "
                     "\"1.0\" (/etc/hwrevision)")
+    kl = data.get("klipper", {})
+    host = kl.get("host", HOSTS[0]) if isinstance(kl, dict) else None
+    if host not in HOSTS:
+        errs.append(f"[klipper] host {host!r}: one of " + ", ".join(HOSTS))
+    elif host == "kiln-host" and \
+            data.get("kiln", {}).get("kiln_host") is not True:
+        errs.append("[klipper] host \"kiln-host\" needs [kiln] kiln_host "
+                    "= true (the image has kiln-host)")
     if errs:
         raise Invalid(f"{path}:\n  " + "\n  ".join(errs))
     return data
+
+
+def klipper_host(data):
+    """The Klipper host the device starts by default ([klipper] host)"""
+    return data.get("klipper", {}).get("host", HOSTS[0])
 
 
 def features(data):
@@ -182,6 +204,7 @@ def device_json(data):
         "status": dev["status"],
         "maintainers": list(dev["maintainers"]),
         "features": features(data),
+        "klipper_host": klipper_host(data),
         "updates": {"board": upd["board"],
                     "hw_revision": upd["hw_revision"]},
     }
@@ -192,7 +215,8 @@ def get(data, key):
     dev, upd = data["device"], data["updates"]
     vals = {"id": dev["id"], "codename": dev["codename"],
             "name": dev["name"], "status": dev["status"],
-            "board": upd["board"], "hw_revision": upd["hw_revision"]}
+            "board": upd["board"], "hw_revision": upd["hw_revision"],
+            "klipper_host": klipper_host(data)}
     if key not in vals:
         raise KeyError(key)
     return vals[key]
@@ -211,12 +235,23 @@ def page(data):
         f"{dev['id']}/device.toml` by `buildroot/board/common/"
         f"kiln_device.py page`; edit that file, not this one.",
         "",
+    ]
+    if dev["status"] == "experimental":
+        lines += [
+            "**Experimental.** Kiln OS is in bring-up on this printer: no "
+            "install or update files are published for it, and nothing here "
+            "is for a printer you rely on (`docs/devices.md`, \"Status\").",
+            "",
+        ]
+    lines += [
         "| | |",
         "|---|---|",
         f"| Device id | `{dev['id']}` |",
         f"| Codename | `{dev['codename']}` (os-release `VERSION_CODENAME`) |",
         f"| Status | {dev['status']} |",
         f"| Maintainers | {', '.join(dev['maintainers'])} |",
+        f"| Klipper host by default | `{klipper_host(data)}` "
+        "(`docs/kiln-host.md`) |",
         "",
         "## Features",
         "",

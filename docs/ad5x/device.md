@@ -8,6 +8,7 @@ Generated from `buildroot/board/ad5x/device.toml` by `buildroot/board/common/kil
 | Codename | `AD5X` (os-release `VERSION_CODENAME`) |
 | Status | official |
 | Maintainers | djvalic |
+| Klipper host by default | `kiln-host` (`docs/kiln-host.md`) |
 
 ## Features
 

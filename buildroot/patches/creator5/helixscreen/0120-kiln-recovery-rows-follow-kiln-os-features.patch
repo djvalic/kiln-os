@@ -50,7 +50,7 @@ Upstream: not applicable (Kiln OS specific)
  8 files changed, 281 insertions(+), 27 deletions(-)
 
 diff --git a/include/ui_settings_kiln_recovery.h b/include/ui_settings_kiln_recovery.h
-index c22374f9..d8d3f00b 100644
+index c22374f..d8d3f00 100644
 --- a/include/ui_settings_kiln_recovery.h
 +++ b/include/ui_settings_kiln_recovery.h
 @@ -20,8 +20,14 @@
@@ -152,18 +152,18 @@ index c22374f9..d8d3f00b 100644
  
  RecoveryRow& row();
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index e7605e4e..ea4a6601 100644
+index 4e3bdb7..8c40f5c 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -8,6 +8,7 @@
- #include "ui_settings_ad5x_plugins.h"
+@@ -9,6 +9,7 @@
+ #include "ui_settings_kiln_host.h"
  #include "ui_settings_kiln_memory.h"
  #include "ui_settings_kiln_webui.h"
 +#include "ui_settings_kiln_recovery.h"
  #include "accel_sensor_manager.h"
  #include "ams_backend.h"
  #include "ams_state.h"
-@@ -751,6 +752,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -756,6 +757,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
          // Kiln OS: the web interface (the Settings > System row) from kiln_os,
          // on every run
          helix::ui::queue_update("kiln_webui::fetch", []() { helix::kiln_webui::model().fetch(); });
@@ -175,10 +175,10 @@ index e7605e4e..ea4a6601 100644
      }
  
 diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
-index 222a06de..9ff62780 100644
+index 3286b5e..536544e 100644
 --- a/src/ui/settings/ui_settings_system.cpp
 +++ b/src/ui/settings/ui_settings_system.cpp
-@@ -47,8 +47,8 @@ namespace helix::settings {
+@@ -48,8 +48,8 @@ namespace helix::settings {
  void SystemSettingsOverlay::init_subjects() {
      // Kiln OS: the Log detail row binds these; the model may not be attached yet
      helix::ad5x_log::model().init_subjects();
@@ -189,7 +189,7 @@ index 222a06de..9ff62780 100644
      helix::kiln_recovery::row().init_subjects();
      // Kiln OS: Extended memory shows where the board has 512 MiB
      helix::kiln_memory::model().init_subjects();
-@@ -62,6 +62,8 @@ void SystemSettingsOverlay::on_activate() {
+@@ -68,6 +68,8 @@ void SystemSettingsOverlay::on_activate() {
      OverlayBase::on_activate();
      // Kiln OS: the web interface now, each time the page opens
      helix::kiln_webui::model().fetch();
@@ -199,7 +199,7 @@ index 222a06de..9ff62780 100644
  
  void SystemSettingsOverlay::register_callbacks() {
 diff --git a/src/ui/ui_settings_kiln_recovery.cpp b/src/ui/ui_settings_kiln_recovery.cpp
-index d467870d..88cf35cd 100644
+index d467870..88cf35c 100644
 --- a/src/ui/ui_settings_kiln_recovery.cpp
 +++ b/src/ui/ui_settings_kiln_recovery.cpp
 @@ -17,6 +17,7 @@
@@ -324,7 +324,7 @@ index d467870d..88cf35cd 100644
  
  RecoveryRow& row() {
 diff --git a/tests/unit/double_bind_widgets.inc b/tests/unit/double_bind_widgets.inc
-index 7b05a0e3..bffad1de 100644
+index e18d7ed..ef11bbb 100644
 --- a/tests/unit/double_bind_widgets.inc
 +++ b/tests/unit/double_bind_widgets.inc
 @@ -92,7 +92,7 @@ static const BindGroup kDoubleBindWidgets[] = {
@@ -335,9 +335,9 @@ index 7b05a0e3..bffad1de 100644
 +    {"settings_system_overlay", "row_kiln_return_stock", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_return_stock_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_system_overlay", "container_kiln_extended_memory", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_extended_memory_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_system_overlay", "container_kiln_webui", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_webui_state", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
-     {"spool_wizard", "create_btn", 0, {}, 0, BindKind::State, "disabled", {{"spool_wizard_can_proceed", -1}, {"wizard_creating", 0}}, 2, {{0, 0}, {1, 1}}, 2, true},
+     {"settings_system_overlay", "container_kiln_host", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_host_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
 diff --git a/tests/unit/test_settings_kiln_recovery.cpp b/tests/unit/test_settings_kiln_recovery.cpp
-index 552f5ed4..bb6dc226 100644
+index 552f5ed..bb6dc22 100644
 --- a/tests/unit/test_settings_kiln_recovery.cpp
 +++ b/tests/unit/test_settings_kiln_recovery.cpp
 @@ -8,6 +8,8 @@
@@ -481,7 +481,7 @@ index 552f5ed4..bb6dc226 100644
  #if defined(HELIX_KILN)
      CHECK(recovery::available());
 diff --git a/tests/unit/test_settings_system_callbacks.cpp b/tests/unit/test_settings_system_callbacks.cpp
-index 8a4bc7a9..ec163377 100644
+index 8a4bc7a..ec16337 100644
 --- a/tests/unit/test_settings_system_callbacks.cpp
 +++ b/tests/unit/test_settings_system_callbacks.cpp
 @@ -157,8 +157,9 @@ TEST_CASE_METHOD(SystemCallbacksFixture,
@@ -547,7 +547,7 @@ index 8a4bc7a9..ec163377 100644
      lv_subject_set_int(available, 1);
      process_lvgl(5);
 diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
-index f9a417bd..27ce9268 100644
+index ea8534f..f4ce7db 100644
 --- a/ui_xml/settings_system_overlay.xml
 +++ b/ui_xml/settings_system_overlay.xml
 @@ -129,7 +129,8 @@

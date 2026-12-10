@@ -66,13 +66,13 @@ index 7b05a0e3f1..b5876ac945 100644
      {"settings_panel", "row_plugins", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"settings_plugins_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_printing_overlay", "container_firmware_retraction", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"printer_has_firmware_retraction", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_printing_overlay", "container_ams_settings", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"ams_has_device_ops", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
-@@ -100,6 +104,6 @@ static const BindGroup kDoubleBindWidgets[] = {
+@@ -101,6 +105,6 @@ static const BindGroup kDoubleBindWidgets[] = {
  };
  // clang-format on
  
--// Groups in ui_xml/: 76 drivable, 72 that no test can drive (see the header
+-// Groups in ui_xml/: 77 drivable, 71 that no test can drive (see the header
 -// comment), 148 total. qc_double_binds fails a commit that leaves this file
-+// Groups in ui_xml/: 80 drivable, 72 that no test can drive (see the header
++// Groups in ui_xml/: 81 drivable, 71 that no test can drive (see the header
 +// comment), 152 total. qc_double_binds fails a commit that leaves this file
  // behind ui_xml/.
 diff --git a/tests/unit/test_settings_advanced.cpp b/tests/unit/test_settings_advanced.cpp

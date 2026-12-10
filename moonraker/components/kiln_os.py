@@ -139,7 +139,11 @@
 #                                       while an update runs and while the
 #                                       IFS firmware is switched
 # Klipper's macros KILN_HOST_ON and KILN_HOST_OFF (macros/system.cfg) call
-# the remote method kiln_host, answered in the console.
+# the remote method kiln_host, answered in the console; KILN_HOST calls it
+# without enable (the state only). Each print's history entry records the
+# host it started on: the auxiliary field klipper_host ("kiln-host" or
+# "klippy", provider kiln_os), from printer.kiln_plugins.host
+# (ad5x_plugins on releases before v1.3.0) as read at klippy_ready.
 # Every endpoint answers an object (Moonraker adds HTTP's one "result");
 # errors are KilnError: an HTTP status by kind and "[REASON] text"
 # (docs/api.md, "Errors").
@@ -334,6 +338,11 @@ KILN_HOST_BINS = (pathlib.Path("/usr/bin/kiln-host"),
 KILN_HOSTS = ("klippy", "kiln-host")
 AGENT_KILN_HOST = WORK_DIR / "kiln-host"
 REMOTE_KILN_HOST = "kiln_host"
+# The history entry's field (Moonraker's history auxiliary_data): only the
+# host's name, nothing else about the printer's setup
+HISTORY_HOST_FIELD = "klipper_host"
+# The plugin manager's names (docs/devices.md, "Kiln names"): Kiln's first
+PLUGIN_OBJECTS = ("kiln_plugins", "ad5x_plugins")
 # A Kiln OS release tag (not the daily packages "klipper-v...", not "sources")
 OS_TAG = re.compile(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?")
 
@@ -977,12 +986,37 @@ def read_host_record() -> Tuple[str, str, bool]:
     return rec["host"], rec.get("reason", ""), True
 
 
+def kiln_host_default() -> str:
+    """The device's default Klipper host (device.json klipper_host, from
+    device.toml [klipper] host): "kiln-host" only when it says so"""
+    dev = read_json_object(DEVICE_JSON)
+    if dev is not None and dev.get("klipper_host") == "kiln-host":
+        return "kiln-host"
+    return "klippy"
+
+
+def kiln_host_switch() -> Tuple[bool, bool]:
+    """The switch's three states, as S61klipper and ad5x_plugins.py
+    host_switch read them: (on, explicit). The owner's on
+    (kiln-host.enable) or off (kiln-host.enable.off), else the device's
+    default"""
+    if os.path.lexists(KILN_HOST_ENABLE):
+        return True, True
+    if os.path.lexists(KILN_HOST_OFF):
+        return False, True
+    return kiln_host_default() == "kiln-host", False
+
+
 def kiln_host_status() -> Dict[str, Any]:
     """GET /machine/kiln_os/kiln_host's object"""
-    enabled = KILN_HOST_ENABLE.is_file()
+    enabled, explicit = kiln_host_switch()
     host, reason, there = read_host_record()
     return {
         "enabled": enabled,
+        # API 1.21: the device's default and whether the switch is unset
+        # (the default applies)
+        "default_host": kiln_host_default(),
+        "is_default": not explicit,
         "saved_off": KILN_HOST_OFF.is_file(),
         "host": host,
         "reason": reason or None,
@@ -996,11 +1030,14 @@ def kiln_host_status() -> Dict[str, Any]:
 def kiln_host_report(st: Dict[str, Any]) -> List[str]:
     """The kiln-host state in the G-code console"""
     host = "kiln-host" if st["host"] == "kiln-host" else "Python klippy"
-    lines = [f"kiln-host switch: {'on' if st['enabled'] else 'off'}; "
-             f"Klipper runs on {host}"]
+    default = " (this printer's default)" if st.get("is_default") else ""
+    lines = [f"kiln-host switch: {'on' if st['enabled'] else 'off'}"
+             f"{default}; Klipper runs on {host}"]
     if st["reason"]:
         end = "" if st["reason"].endswith(".") else "."
-        lines.append(f"kiln-host is switched on, but this printer runs on "
+        how = ("on by this printer's default" if st.get("is_default")
+               else "switched on")
+        lines.append(f"kiln-host is {how}, but this printer runs on "
                      f"Python klippy: {st['reason']}{end} Printing works "
                      f"as usual.")
     return lines
@@ -1987,6 +2024,9 @@ class KilnOS:
                                            self._remote_webui)
         self.server.register_remote_method(REMOTE_KILN_HOST,
                                            self._remote_kiln_host)
+        # Each print's history entry: the Klipper host it started on
+        self.klipper_host: Optional[str] = None
+        self._register_history_host()
         # A connection of the web interface that isn't chosen is closed
         self.server.register_event_handler(
             "websockets:client_identified", self._on_client_identified)
@@ -2357,7 +2397,8 @@ class KilnOS:
 
     async def set_kiln_host(self, enable: bool) -> Dict[str, Any]:
         """The kiln-host switch through the agent ("on": the switch file,
-        "off": renamed to .off; then Klipper restarts). Nothing is asked
+        "off": renamed to .off, or an empty .off: the owner's off, which
+        beats the device's default; then Klipper restarts). Nothing is asked
         when the switch and the running host already are what is asked for.
         "on" with the switch on but Klipper on Python klippy restarts
         Klipper (the choice is made again). The reply is the GET object
@@ -2389,6 +2430,55 @@ class KilnOS:
             return await self.set_kiln_host(
                 parse_enable(web_request.get_str("enable", None)))
         return kiln_host_status()
+
+    def _register_history_host(self) -> None:
+        """The history field klipper_host, and the handlers that keep the
+        running host known (Klipper's host is chosen at its start only)"""
+        history = self.server.lookup_component("history", None)
+        if history is None:
+            return
+        try:
+            from ..common import HistoryFieldData
+            history.register_auxiliary_field(HistoryFieldData(
+                HISTORY_HOST_FIELD, "kiln_os", "Klipper host", "basic",
+                reset_callback=self.history_host))
+        except Exception:
+            logging.exception("kiln_os: history field klipper_host")
+            return
+        self.server.register_event_handler(
+            "server:klippy_ready", self._read_klipper_host)
+        self.server.register_event_handler(
+            "server:klippy_disconnect", self._forget_klipper_host)
+
+    async def _read_klipper_host(self) -> None:
+        """printer.kiln_plugins.host (printer.ad5x_plugins.host before
+        v1.3.0) once Klipper is ready"""
+        kapis = self.server.lookup_component("klippy_apis", None)
+        host = None
+        if kapis is not None:
+            try:
+                res = await kapis.query_objects(
+                    {name: ["host"] for name in PLUGIN_OBJECTS}, None)
+            except Exception:
+                logging.exception("kiln_os: reading Klipper's host")
+                res = None
+            for name in PLUGIN_OBJECTS:
+                obj = res.get(name) if isinstance(res, dict) else None
+                val = obj.get("host") if isinstance(obj, dict) else None
+                if val in KILN_HOSTS:
+                    host = val
+                    break
+        self.klipper_host = host
+
+    async def _forget_klipper_host(self) -> None:
+        self.klipper_host = None
+
+    def history_host(self) -> str:
+        """The history field's value at a print's start: the host Klipper
+        reported, else S61klipper's record (the same choice)"""
+        if self.klipper_host in KILN_HOSTS:
+            return self.klipper_host
+        return read_host_record()[0]
 
     async def _remote_kiln_host(self, enable: Any = None) -> None:
         """KILN_HOST_ON / KILN_HOST_OFF (ENABLE=1|0): switch kiln-host; no

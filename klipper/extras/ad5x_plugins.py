@@ -140,11 +140,14 @@
 #   REMOVE_PLUGIN       switched off or removed, whatever it answered
 #
 # Klipper host (plugin API 1.13, docs/kiln-host.md): Kiln OS has two,
-# Python klippy (the default, always there) and the Rust kiln-host, which
-# the owner may switch on with /data/ad5x/kiln-host.enable. Before Klipper
-# starts, S61klipper asks "ad5x_plugins.py host": kiln-host only when the
-# switch is on, Klipper is the image's (not a daily package), kiln-host's
-# binary runs (kiln-host --native-ports, which also lists the plugin
+# Python klippy (always there) and the Rust kiln-host. The owner's switch
+# has three states: on (/data/ad5x/kiln-host.enable), off
+# (kiln-host.enable.off) or not set, which is the device's default
+# (/etc/kiln/device.json klipper_host: kiln-host on the AD5X, klippy
+# elsewhere; host_switch). Before Klipper starts, S61klipper asks
+# "ad5x_plugins.py host": kiln-host only when the switch is on (or not set
+# on a kiln-host device), Klipper is the image's (not a daily package),
+# kiln-host's binary runs (kiln-host --native-ports, which also lists the plugin
 # modules it has native ports of, each with the sha256 of the file the
 # port follows), every plugin that runs can run there (choose_host,
 # kiln_host_problem: plugin.json "hosts", Kiln's list of klippy-only
@@ -184,7 +187,7 @@ import time
 # The plugin API this system offers (docs/plugin-api.md): major.minor.
 # Minor: additions only. Major: something plugins may use changed or went.
 # post-build.sh copies it to /usr/lib/os-release as AD5X_PLUGIN_API.
-PLUGIN_API_VERSION = "1.20"
+PLUGIN_API_VERSION = "1.21"
 
 CONFIG_DIR = "/home/klipper/printer_data/config"
 SHIPPED_DIR = "/usr/share/ad5x/plugins"
@@ -339,6 +342,9 @@ MOONRAKER_HEADER = """\
 # kiln-host to be ready and for kiln-host --native-ports
 HOSTS = ('klippy', 'kiln-host')
 KILN_HOST_ENABLE = "/data/ad5x/kiln-host.enable"
+# The device's default host when the owner's switch is not set
+# (device.json klipper_host, from device.toml [klipper] host)
+DEVICE_JSON = "/etc/kiln/device.json"
 KILN_HOST_BINS = ("/usr/bin/kiln-host", "/data/ad5x/kiln-host/kiln-host")
 IMAGE_KLIPPY_DIR = "/usr/lib/klipper/klippy"
 HOST_FILE = "/run/ad5x/klipper-host"
@@ -1658,10 +1664,41 @@ def read_bytes(path, limit=READ_LIMIT):
         os.close(fd)
     return b"".join(chunks)
 
-def host_options(path=KILN_HOST_ENABLE):
-    """The owner's kiln-host switch: None when it is off (no file), else
-    (options, error). The file may be empty or hold "bin=/path/kiln-host"
-    and "ready_timeout=SECONDS" lines ('#' starts a comment)."""
+def default_host(device_json=DEVICE_JSON):
+    """The device's default Klipper host (device.json klipper_host):
+    'kiln-host' only when it says so, else 'klippy' (also without the
+    file: an image from before v1.3.0 or another build)"""
+    try:
+        dev = json.loads(read_regular(device_json, 1 << 16))
+    except (OSError, ValueError):
+        return 'klippy'
+    if isinstance(dev, dict) and dev.get('klipper_host') == 'kiln-host':
+        return 'kiln-host'
+    return 'klippy'
+
+def host_switch(path=KILN_HOST_ENABLE, device_json=DEVICE_JSON):
+    """The owner's kiln-host switch, three states: (on, explicit). On:
+    path there; off: path + '.off' there (KILN_HOST_OFF, the screen and
+    POST enable=false write it; it keeps its bin= and ready_timeout=
+    lines); neither: the device's default (default_host), explicit
+    False. An owner's choice beats the default and survives updates
+    (/data is kept)."""
+    if os.path.lexists(path):
+        return True, True
+    if os.path.lexists(path + '.off'):
+        return False, True
+    return default_host(device_json) == 'kiln-host', False
+
+def host_options(path=KILN_HOST_ENABLE, device_json=DEVICE_JSON):
+    """The kiln-host switch's options: None when it is off (host_switch),
+    else (options, error). The file may be empty or hold
+    "bin=/path/kiln-host" and "ready_timeout=SECONDS" lines ('#' starts a
+    comment); on by the device's default there is no file: no options."""
+    on, explicit = host_switch(path, device_json)
+    if not on:
+        return None
+    if not explicit:
+        return {}, None
     try:
         text = read_regular(path, 1 << 12)
     except FileNotFoundError:
@@ -2012,11 +2049,13 @@ def choose_host(plugins_file, klippy_dir=IMAGE_KLIPPY_DIR,
                 enable_file=KILN_HOST_ENABLE, shipped_dir=SHIPPED_DIR,
                 user_dir=USER_DIR, catalog_file=CATALOG_FILE, ifs_flag=None,
                 bins=KILN_HOST_BINS, ports_of=native_ports,
-                unported_of=unported, config_file=None):
+                unported_of=unported, config_file=None,
+                device_json=DEVICE_JSON):
     """S61klipper's choice before Klipper starts, as the record it keeps
     (HOST_FILE): {'host', 'reason', 'fallback', 'bin', 'ready_timeout',
-    'native_ports', 'unported', and 'unported_note' when the sections
-    weren't checked}; None when the kiln-host switch is off.
+    'native_ports', 'unported', 'default' (the switch isn't set: the
+    device's default turned it on), and 'unported_note' when the sections
+    weren't checked}; None when the kiln-host switch is off (host_switch).
     kiln-host only when the switch file is usable, Klipper is the image's
     (klippy_dir: not a daily package), kiln-host's binary runs, every
     plugin that runs (plan: skipped ones don't) can run there and no
@@ -2026,13 +2065,14 @@ def choose_host(plugins_file, klippy_dir=IMAGE_KLIPPY_DIR,
     checked when the binary doesn't answer that, 'unported' None); else
     Python klippy and why (the first of those that fails; every plugin
     that can't, each with its reason, then the refused sections)."""
-    opts = host_options(enable_file)
+    opts = host_options(enable_file, device_json)
     if opts is None:
         return None
     opts, err = opts
     rec = {'host': 'klippy', 'reason': '', 'fallback': False, 'bin': '',
            'ready_timeout': opts.get('ready_timeout', HOST_READY_TIMEOUT),
-           'native_ports': {}, 'unported': None}
+           'native_ports': {}, 'unported': None,
+           'default': not host_switch(enable_file, device_json)[1]}
     if err:
         rec['reason'] = one_line("%s: %s" % (enable_file, err))
         return rec
@@ -2327,9 +2367,16 @@ class AD5XPlugins:
         Python klippy, else a log line"""
         if self.host_record is None:
             return
-        if self.host == 'klippy' and self.host_reason:
-            self._warn(host_warning_text(self.host_reason,
-                                         self.host_record.get('fallback')))
+        fallback = self.host_record.get('fallback')
+        if self.host == 'klippy' and self.host_reason and (
+                fallback or not self.host_record.get('default')):
+            self._warn(host_warning_text(self.host_reason, fallback))
+        elif self.host == 'klippy' and self.host_reason:
+            # kiln-host on by the device's default only, and something
+            # (a plugin, a config section) keeps Python klippy: no warning
+            # for a choice the owner never made; host_reason has it
+            logging.info("ad5x_plugins: Python klippy, not kiln-host (the "
+                         "device's default): %s", self.host_reason)
         else:
             logging.info("ad5x_plugins: Klipper host %s (S61klipper's "
                          "choice)", self.host)
@@ -3514,8 +3561,11 @@ def main(argv):
             sys.stderr.write("klipper: config sections not checked before "
                              "kiln-host: %s\n" % (rec['unported_note'],))
         if rec['host'] == 'kiln-host':
-            sys.stderr.write("klipper: kiln-host %s (switched on in %s)\n"
-                             % (rec['bin'], KILN_HOST_ENABLE))
+            how = ("on by default on this printer, %s" % (DEVICE_JSON,)
+                   if rec.get('default') else
+                   "switched on in %s" % (KILN_HOST_ENABLE,))
+            sys.stderr.write("klipper: kiln-host %s (%s)\n"
+                             % (rec['bin'], how))
             sys.stdout.write("kiln-host %s %d\n" % (rec['bin'],
                                                      rec['ready_timeout']))
         else:

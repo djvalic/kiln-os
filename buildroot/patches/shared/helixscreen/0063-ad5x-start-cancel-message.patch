@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: ad5xrecon <ad5xrecon@localhost>
+From: djvalic <djvalic@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 00:20:00 -0500
 Subject: [PATCH] print control: Kiln's cancel during the print start
 
