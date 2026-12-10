@@ -72,6 +72,40 @@ calibrated per printer (OpenCreator's nominal ones are 1-2 mm off on this unit:
 [../borrowed.md](../borrowed.md), "Facts"). The same file holds `x/y/z_station_pos` (28.067,
 213.872, -1.808 on this unit) and the tools' `t0`-`t3_offset_x/y/z`.
 
+**How stock calibrates the docks** (its Klipper log of the factory calibration on our unit,
+`/usr/data/logs/printer.log.2` on the eMMC's `userdata` partition, read read-only; stock's
+`hd_home.py`; the app's strings). The dock places the carriage mechanically, and stock measures
+from there back to the X and Y home switches. Per tool, in order T0-T3:
+
+1. Z homes (three samples on Z's stall flag, PJ11).
+2. The grip motor runs to its endstop twice (`manual_stepper gear_stepper: endstop
+   triggered`): the carriage takes hold of the tool in its dock. How it got there (the moves,
+   and whether X and Y are held or free meanwhile) is not in the log.
+3. `SET_KINEMATIC_POSITION X=295 Y=<n>` declares a round position, Y 80, 130, 180, 230 for
+   T0-T3: any value from which the next moves meet the switches.
+4. `HDHOME AXES=X TARGET=-5`: a probing move toward X −5 at 2 mm/s until the X home switch
+   (main board PA15, `[hd_home X]`) trips; `HDHOME AXES=Y TARGET=0` the same toward the Y switch
+   (toolhead board PA15, `[hd_home Y]`). Each reports where its switch tripped in the declared
+   frame.
+5. The switches are the axes' zero, so the dock is the declared position minus the readings:
+   `x_check_pos = 295 − X`, `y_check_pos = Y declared − Y`.
+6. The grip motor runs again (the tool is let go).
+
+| Tool | Declared | X switch at | Y switch at | Dock X | Dock Y |
+|---|---|---|---|---|---|
+| 0 | 295, 80 | −2.394 | 24.334 | 297.394 | 55.666 |
+| 1 | 295, 130 | −1.971 | 24.640 | 296.971 | 105.360 |
+| 2 | 295, 180 | −1.908 | 24.543 | 296.908 | 155.457 |
+| 3 | 295, 230 | −2.325 | 24.851 | 297.325 | 205.149 |
+
+The results are `extruder.json`'s values to the last digit. The bowl's position as the probe
+pin saw it (`x/y/z_station_pos`, [tool-alignment.md](tool-alignment.md)) is saved in the same file.
+
+Not known: the moves before step 2; what `HDHOME AXES=Y TARGET=260`, `TMCHOME_X_CY` and
+`TMCHOME_Y_CY` (the app's strings, near "x-distance", "y-distance" and "Save X Pos … Y Pos";
+`TMCHOME_*_CY` stops on a Flashforge `probing_move_xy`, most likely the motor stall flags) are
+for; none of them is in the log.
+
 Stock's sequence, from the switches (`extruder_posN` pressed = tool N in its dock,
 `extruder_grabN` pressed = tool N gripped):
 
