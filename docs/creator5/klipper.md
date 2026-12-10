@@ -697,8 +697,14 @@ estimates from stock's log, to check against the bowl.
   above, none checked on our unit yet.
 - **Extruder TMC2209.** The current stock leaves it at; whether the driver is on the carriage
   or in each tool.
-- **Heater, toolhead board firmware.** Whether their stock firmware reports an out-of-range
-  reading as a shutdown (expected, not yet tested).
+- **Heater, toolhead board firmware.** The stock heater board firmware **does not check an
+  analog input's range** (2026-12-10: a hotend thermistor as a `temperature_sensor` with
+  `max_temp: 5` read 26 C for minutes, no shutdown; the same on the main board's bed thermistor,
+  Kiln's firmware: "ADC out of range" at once). It **does enforce an output's `max_duration`**: a
+  `pwm_tool` on a hotend fan pin with `maximum_mcu_duration: 2`, the host killed, left the board
+  in shutdown; without it the board stayed up. So with stock heater board firmware a hotend's
+  temperature limits are not checked on the board; Klipper's heater outputs still turn off when
+  the host stops refreshing them (`max_duration` 3 s). The toolhead board is not tested yet.
 - **Creator 5 vs 5 Pro.** Which parts the Creator 5 lacks (doors, light, chamber fans and
   thermistor are assumed Pro-only) and how the image tells them apart at run time.
 - **Drying box.** It sits on the RS-485 bus (X2600 UART3) with its own protocol, which is not
