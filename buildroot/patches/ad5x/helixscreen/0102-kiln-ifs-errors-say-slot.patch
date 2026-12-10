@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 15:10:00 -0500
+Subject: [PATCH] kiln: the IFS error texts say slot
+
+HelixScreen 1.2's wording for the Flashforge IFS errors
+(flashforge_error_wording.cpp) says lane: "No filament in IFS lane 3",
+"Filament stalled in IFS lane 2", "Check the lane's tube...". The AD5X
+calls these positions slots, on its screen and in Kiln's docs, so the
+texts now say slot: "No filament in IFS slot {1}", "Filament stalled in
+IFS slot {1}", "Insert filament into slot {1}...", "...that slot's
+tube...", and the toolhead runout texts likewise. English is the
+identity locale (1.2 loads no en pack), so the source strings change;
+the msgids in every catalog change with them, translations kept
+(Turkish "yuva"). Test: the IFS error texts carry no "lane".
+
+Upstream: not applicable (AD5X OS specific)
+
+---
+
+diff --git a/src/printer/flashforge_error_wording.cpp b/src/printer/flashforge_error_wording.cpp
+index a352a368..13fbe680 100644
+--- a/src/printer/flashforge_error_wording.cpp
++++ b/src/printer/flashforge_error_wording.cpp
+@@ -55,12 +55,13 @@ constexpr const char* kExtractCause =
+ constexpr const char* kExtractFix =
+     TR_NOOP("Heat the nozzle, pull the filament out by hand at the toolhead and check the cutter "
+             "blade, then try again.");
+-constexpr const char* kNoFilamentSummary = TR_NOOP("No filament in IFS lane {1}");
++// Kiln OS: the AD5X calls its IFS positions slots, as its screen and docs do
++constexpr const char* kNoFilamentSummary = TR_NOOP("No filament in IFS slot {1}");
+ constexpr const char* kNoFilamentCause =
+-    TR_NOOP("Lane {1}'s sensor lost the filament while feeding: the spool is empty, the filament "
++    TR_NOOP("Slot {1}'s sensor lost the filament while feeding: the spool is empty, the filament "
+             "broke, or it never went in past the sensor.");
+ constexpr const char* kNoFilamentFix =
+-    TR_NOOP("Insert filament into lane {1} until the IFS grabs it, then load again.");
++    TR_NOOP("Insert filament into slot {1} until the IFS grabs it, then load again.");
+ constexpr const char* kNoReplySummary = TR_NOOP("The IFS did not answer");
+ constexpr const char* kNoReplyCause =
+     TR_NOOP("The IFS board did not reply in time: a cable problem, a board that hung, or the "
+@@ -71,9 +72,9 @@ constexpr const char* kNoReplyFix =
+ constexpr const char* kStateTimeoutSummary = TR_NOOP("The IFS did not finish moving filament");
+ constexpr const char* kStateTimeoutCause =
+     TR_NOOP("The IFS did not reach the state it was waiting for in time, so the filament is not "
+-            "moving: usually a jam in that lane's tube or at the toolhead entry.");
++            "moving: usually a jam in that slot's tube or at the toolhead entry.");
+ constexpr const char* kStateTimeoutFix =
+-    TR_NOOP("Check the lane's tube and the toolhead entry for a jam. For a load, check that the "
++    TR_NOOP("Check the slot's tube and the toolhead entry for a jam. For a load, check that the "
+             "toolhead sensor works.");
+ constexpr const char* kNozzleHitSummary = TR_NOOP("The nozzle hit the print or the bed");
+ constexpr const char* kResumeHotSummary = TR_NOOP("Heat the nozzle before resuming");
+@@ -134,10 +135,10 @@ constexpr Row kZmodRows[] = {
+     {"FF-I2", "Нет прутка ", " в IFS", "^Нет прутка (\\d+) в IFS", false, C::Filament,
+      S::FollowPrint, kNoFilamentSummary, kNoFilamentCause, kNoFilamentFix},
+     {"FF-I3", "Filament ", " stalled in IFS", "^Filament (\\d+) stalled in IFS", false, C::Filament,
+-     S::FollowPrint, TR_NOOP("Filament stalled in IFS lane {1}"),
+-     TR_NOOP("Lane {1}'s motor turns but its motion sensor sees no movement: a tangle on the "
++     S::FollowPrint, TR_NOOP("Filament stalled in IFS slot {1}"),
++     TR_NOOP("Slot {1}'s motor turns but its motion sensor sees no movement: a tangle on the "
+              "spool, a kinked PTFE tube, or a slipping drive roller."),
+-     TR_NOOP("Check that the spool turns freely and lane {1}'s tube is not kinked, and clear "
++     TR_NOOP("Check that the spool turns freely and slot {1}'s tube is not kinked, and clear "
+              "debris from the pinch roller.")},
+     {"FF-I6", "IFS driver failure", nullptr, nullptr, false, C::Filament, S::FollowPrint,
+      TR_NOOP("IFS driver failure"),
+@@ -154,9 +155,9 @@ constexpr Row kZmodRows[] = {
+      S::FollowPrint, kStateTimeoutSummary, kStateTimeoutCause, kStateTimeoutFix},
+     {"FF-I17", "Filament runout detected (Head)", nullptr, nullptr, false, C::Filament,
+      S::FollowPrint, TR_NOOP("Filament ran out at the toolhead"),
+-     TR_NOOP("The toolhead sensor went empty, and no other lane holds the same type and color, "
++     TR_NOOP("The toolhead sensor went empty, and no other slot holds the same type and color, "
+              "or backup is off."),
+-     TR_NOOP("Load filament into the empty lane or another one, then resume.")},
++     TR_NOOP("Load filament into the empty slot or another one, then resume.")},
+     {"FF-Z7", "Filament runout detected T", nullptr, "^Filament runout detected T(\\d+)", false,
+      C::Filament, S::FollowPrint, TR_NOOP("Filament ran out on head T{1}"),
+      TR_NOOP("Head T{1}'s filament sensor went empty."),
+diff --git a/tests/unit/test_kiln_ifs_slot_wording.cpp b/tests/unit/test_kiln_ifs_slot_wording.cpp
+new file mode 100644
+index 00000000..3d24a8d1
+--- /dev/null
++++ b/tests/unit/test_kiln_ifs_slot_wording.cpp
+@@ -0,0 +1,52 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//
++// Kiln OS: the AD5X calls the IFS's four positions slots, on its screen and in
++// its docs. The Flashforge IFS error texts (flashforge_error_wording.cpp) say
++// slot too, in English (the identity locale shows a source string as written)
++// and in every catalog, whose keys follow the source.
++
++#include "error_wording.h"
++#include "printer_discovery.h"
++
++#include <string>
++
++#include "../catch_amalgamated.hpp"
++#include "../lvgl_test_fixture.h"
++#include "hv/json.hpp"
++
++using namespace helix;
++
++namespace {
++
++PrinterDiscovery ad5x_ifs() {
++    PrinterDiscovery hw;
++    hw.parse_objects(nlohmann::json{"zmod_ifs", "zmod_color", "extruder"});
++    return hw;
++}
++
++bool says_lane(const std::string& text) {
++    return text.find("lane") != std::string::npos || text.find("Lane") != std::string::npos;
++}
++
++} // namespace
++
++TEST_CASE_METHOD(LVGLTestFixture, "Kiln OS: the IFS error texts say slot, not lane",
++                 "[error-wording][flashforge][kiln]") {
++    const PrinterDiscovery hw = ad5x_ifs();
++    for (const char* line : {"No filament 3 in IFS", "Нет прутка 3 в IFS",
++                             "Filament 2 stalled in IFS",
++                             "IFS: Timeout waiting for status 11|5, received 3",
++                             "Filament runout detected (Head)"}) {
++        CAPTURE(line);
++        const auto c = error_wording::classify(line, &hw);
++        REQUIRE(c.has_value());
++        const auto w = error_wording::word(*c);
++        REQUIRE(w.has_value());
++        CHECK_FALSE(says_lane(w->summary));
++        CHECK_FALSE(says_lane(w->cause));
++        CHECK_FALSE(says_lane(w->fix));
++    }
++    const auto c = error_wording::classify("No filament 3 in IFS", &hw);
++    REQUIRE(c.has_value());
++    CHECK(error_wording::word(*c)->summary == "No filament in IFS slot 3");
++}

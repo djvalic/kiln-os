@@ -1,0 +1,618 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Tue, 17 Nov 2026 04:58:29 -0500
+Subject: [PATCH] kiln: Reboot and Shutdown rows each ask for their own action
+
+Advanced's Power section lists Reboot and Shutdown as two rows, but both
+opened the same dialog, which offers Reboot and Shutdown again: tapping
+Reboot still asked which of the two.
+
+On Kiln OS builds (HELIX_KILN, helix::kiln_host_power()) each row now asks
+only for its own action (show_power_entry_dialog): Reboot asks "Restart
+the printer?" with Restart and Cancel, Shutdown asks "Shut down the
+printer?" with Shutdown (styled as danger) and Cancel. A confirmation
+goes through Moonraker's machine.reboot or machine.shutdown as before
+(request_kiln_power, which request_kiln_reboot now calls): Kiln's update
+agent decides, a refusal is a toast with its reason, without a connection
+"Not connected to the printer", and nothing is powered off locally. An
+accepted request shows "Restarting printer..." or "Shutting down
+printer...". The rows stay greyed while a job holds the machine
+(kiln_power_locked).
+
+The home screen's power tile keeps the dialog with both actions: it is the
+one power entry there (the widget is "Shutdown/Reboot", "Shut down or
+restart the host").
+
+Other builds keep upstream's dialog behind both rows. Strings in en and
+ru.
+
+Tests: the questions' texts; on Kiln the real Advanced panel's Reboot row
+asks only to restart and sends machine.reboot on Restart, nothing on
+Cancel, the refusal toast with its reason; the Shutdown row the same for
+machine.shutdown; nothing sent without a connection; other builds open
+upstream's dialog from both rows.
+
+Settings > Safety & Alerts: HelixScreen 1.2's "Confirm shutdown and
+reboot" switch (row_power_confirm) sets whether upstream's power dialog
+asks first. On Kiln the Reboot and Shutdown rows always ask, so the
+switch would do nothing: SafetySettingsOverlay::on_activate() hides the
+row when helix::kiln_host_power() is true. Other builds keep it. Test:
+the row hidden on Kiln, shown elsewhere.
+
+Upstream: not applicable (Kiln OS specific)
+---
+ include/ui_panel_advanced.h              |   1 +
+ include/ui_settings_safety.h             |   2 +
+ src/ui/controls/ui_panel_advanced.cpp    |   7 +-
+ src/ui/panel_widgets/shutdown_widget.cpp |  87 ++++++--
+ src/ui/panel_widgets/shutdown_widget.h   |  38 +++-
+ src/ui/settings/ui_settings_safety.cpp   |  12 ++
+ tests/unit/test_kiln_power_entries.cpp   | 263 +++++++++++++++++++++++
+ translations/en.yml                      |   5 +
+ translations/ru.yml                      |   5 +
+ ui_xml/advanced_panel.xml                |   9 +-
+ 10 files changed, 401 insertions(+), 28 deletions(-)
+ create mode 100644 tests/unit/test_kiln_power_entries.cpp
+
+diff --git a/include/ui_panel_advanced.h b/include/ui_panel_advanced.h
+index e5d45adef0..11190d67bb 100644
+--- a/include/ui_panel_advanced.h
++++ b/include/ui_panel_advanced.h
+@@ -167,6 +167,7 @@ class AdvancedPanel : public PanelBase {
+     // Both POWER rows (Shutdown, Reboot) open the same shared dialog — the
+     // dialog itself presents shutdown vs. reboot buttons and, on dual-host
+     // setups, the printer/screen/both scope. Single handler reflects that.
++    // Kiln OS: each row asks only for its own action (show_power_entry_dialog).
+     void handle_power_clicked(helix::PowerIntent intent);
+ 
+     //
+diff --git a/include/ui_settings_safety.h b/include/ui_settings_safety.h
+index edc8dc8b6d..b7f3bb0482 100644
+--- a/include/ui_settings_safety.h
++++ b/include/ui_settings_safety.h
+@@ -44,6 +44,8 @@ class SafetySettingsOverlay : public OverlayBase {
+     }
+ 
+     void register_callbacks() override;
++    /// Kiln OS: hides Confirm shutdown and reboot, which does nothing there
++    void on_activate() override;
+ };
+ 
+ inline SafetySettingsOverlay& get_safety_settings_overlay() {
+diff --git a/src/ui/controls/ui_panel_advanced.cpp b/src/ui/controls/ui_panel_advanced.cpp
+index aae270d2da..c8bae8e3f1 100644
+--- a/src/ui/controls/ui_panel_advanced.cpp
++++ b/src/ui/controls/ui_panel_advanced.cpp
+@@ -293,9 +293,10 @@ void AdvancedPanel::on_advanced_reboot_clicked(lv_event_t* /*e*/) {
+ // POWER HANDLER — shares the same dialog the home-panel power widget uses
+ 
+ void AdvancedPanel::handle_power_clicked(PowerIntent intent) {
+-    spdlog::debug("[{}] Power row clicked, opening shutdown dialog", get_name());
+-    helix::show_shutdown_dialog(api_, shutdown_modal_, object_lifetime_, lv_screen_active(),
+-                                intent);
++    spdlog::debug("[{}] Power row clicked, opening the power dialog", get_name());
++    // Kiln OS: the row's own action only; other builds open upstream's dialog
++    helix::show_power_entry_dialog(api_, intent == PowerIntent::Reboot, shutdown_modal_,
++                                   object_lifetime_, lv_screen_active());
+ }
+ 
+ // TIMELAPSE SETUP HANDLER
+diff --git a/src/ui/panel_widgets/shutdown_widget.cpp b/src/ui/panel_widgets/shutdown_widget.cpp
+index f038a3127d..d77692477b 100644
+--- a/src/ui/panel_widgets/shutdown_widget.cpp
++++ b/src/ui/panel_widgets/shutdown_widget.cpp
+@@ -5,6 +5,7 @@
+ 
+ #include "ui_callback_helpers.h"
+ #include "ui_event_safety.h"
++#include "ui_modal.h"
+ #include "core/observer_guard.h"
+ #include "ui_shutdown_modal.h"
+ #include "ui_split_button.h"
+@@ -513,29 +514,81 @@ std::string kiln_power_failure_message(const std::string& err_message, bool is_r
+                        why);
+ }
+ 
+-void request_kiln_reboot(IMoonrakerAPI* api) {
++void request_kiln_power(IMoonrakerAPI* api, bool is_reboot) {
++    const char* action = is_reboot ? "reboot" : "shutdown";
+     if (!api || !api->is_connected()) {
+-        spdlog::warn("[ShutdownDialog] Kiln OS: Moonraker not connected, no reboot");
++        spdlog::warn("[ShutdownDialog] Kiln OS: Moonraker not connected, no {}", action);
+         ToastManager::instance().show(ToastSeverity::ERROR, lv_tr("Not connected to the printer"),
+                                       6000);
+         return;
+     }
+-    spdlog::info("[ShutdownDialog] Kiln OS: machine reboot through Moonraker");
+-    api->machine_reboot(
+-        [api]() {
+-            spdlog::info("[ShutdownDialog] Kiln OS: machine reboot accepted");
+-            schedule_host_down_verification(api, /*is_reboot=*/true);
+-        },
+-        [](const MoonrakerError& err) {
+-            spdlog::warn("[ShutdownDialog] Kiln OS: machine reboot refused ({}, {}): {}", err.code,
+-                         err.kiln_reason(), err.message);
+-            const std::string message = err.message;
+-            helix::ui::queue_update("ShutdownDialog::kiln_reboot_refused", [message]() {
+-                ToastManager::instance().show(
+-                    ToastSeverity::ERROR,
+-                    kiln_power_failure_message(message, /*is_reboot=*/true).c_str(), 8000);
+-            });
++    spdlog::info("[ShutdownDialog] Kiln OS: machine {} through Moonraker", action);
++    auto on_ok = [api, is_reboot, action]() {
++        spdlog::info("[ShutdownDialog] Kiln OS: machine {} accepted", action);
++        schedule_host_down_verification(api, is_reboot);
++        helix::ui::queue_update("ShutdownDialog::kiln_power_accepted", [is_reboot]() {
++            ToastManager::instance().show(ToastSeverity::INFO,
++                                          is_reboot ? lv_tr("Restarting printer...")
++                                                    : lv_tr("Shutting down printer..."),
++                                          8000);
+         });
++    };
++    auto on_err = [is_reboot, action](const MoonrakerError& err) {
++        spdlog::warn("[ShutdownDialog] Kiln OS: machine {} refused ({}, {}): {}", action, err.code,
++                     err.kiln_reason(), err.message);
++        const std::string message = err.message;
++        helix::ui::queue_update("ShutdownDialog::kiln_power_refused", [message, is_reboot]() {
++            ToastManager::instance().show(
++                ToastSeverity::ERROR, kiln_power_failure_message(message, is_reboot).c_str(), 8000);
++        });
++    };
++    if (is_reboot) {
++        api->machine_reboot(on_ok, on_err);
++    } else {
++        api->machine_shutdown(on_ok, on_err);
++    }
++}
++
++void request_kiln_reboot(IMoonrakerAPI* api) {
++    request_kiln_power(api, /*is_reboot=*/true);
++}
++
++KilnPowerQuestion kiln_power_question(bool is_reboot) {
++    if (is_reboot) {
++        return {lv_tr("Restart the printer?"),
++                lv_tr("The printer can't be used until it has started again."), lv_tr("Restart"),
++                /*destructive=*/false};
++    }
++    return {lv_tr("Shut down the printer?"),
++            lv_tr("The printer stays off until you switch it on again."), lv_tr("Shutdown"),
++            /*destructive=*/true};
++}
++
++void show_power_entry_dialog(IMoonrakerAPI* api, bool is_reboot, ShutdownModal& modal,
++                             AsyncLifetimeGuard& lifetime, lv_obj_t* parent_screen) {
++    if (!helix::kiln_host_power()) {
++        // Upstream: its dialog, opened for the entry's action
++        show_shutdown_dialog(api, modal, lifetime, parent_screen,
++                             is_reboot ? PowerIntent::Reboot : PowerIntent::Shutdown);
++        return;
++    }
++    // Same backstops as show_shutdown_dialog()
++    if (!helix::platform_host_power_supported()) {
++        spdlog::info("[ShutdownDialog] Platform without host power support — ignoring request");
++        return;
++    }
++    if (!api) {
++        spdlog::warn("[ShutdownDialog] No API available");
++        return;
++    }
++    // Kiln OS: the entry names the action, so the question asks only that
++    const KilnPowerQuestion q = kiln_power_question(is_reboot);
++    helix::ui::ConfirmOptions options;
++    options.destructive = q.destructive;
++    options.owner_token = lifetime.token();
++    helix::ui::modal_confirm(
++        q.title, q.message, ModalSeverity::Warning, q.confirm,
++        [api, is_reboot]() { request_kiln_power(api, is_reboot); }, options);
+ }
+ 
+ bool kiln_power_locked(bool kiln_host_power, bool job_holds_machine) {
+diff --git a/src/ui/panel_widgets/shutdown_widget.h b/src/ui/panel_widgets/shutdown_widget.h
+index bf9f38ade0..faf8507cac 100644
+--- a/src/ui/panel_widgets/shutdown_widget.h
++++ b/src/ui/panel_widgets/shutdown_widget.h
+@@ -108,13 +108,41 @@ ShutdownDialogPlan plan_power_dialog(bool kiln_host_power, bool api_connected,
+ /// "Shutdown failed" when the message is empty.
+ std::string kiln_power_failure_message(const std::string& err_message, bool is_reboot);
+ 
+-/// Kiln OS: machine.reboot through Moonraker only, as the Kiln power dialog
+-/// does, for a caller without that dialog (Settings > System > Extended
+-/// memory's "Restart now?"). Not connected, or Kiln's update agent refuses:
+-/// an error toast ("Not connected to the printer", kiln_power_failure_message()).
+-/// Main thread.
++/// Kiln OS: machine.reboot (@p is_reboot) or machine.shutdown through
++/// Moonraker only, as the Kiln power dialog does, for a caller without that
++/// dialog (Advanced's Reboot and Shutdown rows, Settings > System > Extended
++/// memory's "Restart now?"). Accepted: "Restarting printer..." or "Shutting
++/// down printer..." as a toast. Not connected, or Kiln's update agent
++/// refuses: an error toast ("Not connected to the printer",
++/// kiln_power_failure_message()). Never powers anything off locally. Main
++/// thread.
++void request_kiln_power(IMoonrakerAPI* api, bool is_reboot);
++
++/// request_kiln_power() with is_reboot.
+ void request_kiln_reboot(IMoonrakerAPI* api);
+ 
++/// Kiln OS: what a Reboot or a Shutdown entry asks (kiln_power_question()):
++/// one action and Cancel, not the dialog with both.
++struct KilnPowerQuestion {
++    const char* title;   ///< "Restart the printer?" or "Shut down the printer?"
++    const char* message; ///< What happens next
++    const char* confirm; ///< "Restart" or "Shutdown"
++    bool destructive;    ///< Shutdown: the confirm button is styled as danger
++};
++
++/// Translated texts for @p is_reboot (Reboot) or Shutdown. Pure apart from
++/// lv_tr().
++KilnPowerQuestion kiln_power_question(bool is_reboot);
++
++/// A dedicated Reboot (@p is_reboot) or Shutdown entry: Advanced's Power
++/// rows. On Kiln OS (helix::kiln_host_power()) it asks for that one action
++/// (kiln_power_question()) and, confirmed, sends it with request_kiln_power().
++/// Other builds open show_shutdown_dialog(), upstream's dialog with both
++/// actions, whichever row was tapped. Nothing on platforms without host power
++/// controls or without @p api.
++void show_power_entry_dialog(IMoonrakerAPI* api, bool is_reboot, ShutdownModal& modal,
++                             AsyncLifetimeGuard& lifetime, lv_obj_t* parent_screen);
++
+ /// Kiln OS: whether the power entries are greyed: on a Kiln build
+ /// (@p kiln_host_power) while a job holds the machine (@p job_holds_machine:
+ /// printing, paused or preparing), when Kiln's update agent refuses anyway. Pure.
+diff --git a/src/ui/settings/ui_settings_safety.cpp b/src/ui/settings/ui_settings_safety.cpp
+index ad1c822b71..7b46eb72a5 100644
+--- a/src/ui/settings/ui_settings_safety.cpp
++++ b/src/ui/settings/ui_settings_safety.cpp
+@@ -8,6 +8,7 @@
+ 
+ #include "audio_settings_manager.h"
+ #include "detection_manager.h"
++#include "platform_info.h"
+ #include "safety_settings_manager.h"
+ #include "settings_manager.h"
+ #include "ui/ui_widget_helpers.h"
+@@ -21,6 +22,17 @@ namespace helix::settings {
+ using helix::ui::event_checked;
+ using helix::ui::event_selected;
+ 
++void SafetySettingsOverlay::on_activate() {
++    OverlayBase::on_activate();
++    // Kiln OS: Advanced's Reboot and Shutdown rows always ask first
++    // (show_power_entry_dialog), so the switch for that question does nothing
++    if (helix::kiln_host_power()) {
++        if (lv_obj_t* row = lv_obj_find_by_name(overlay_root_, "row_power_confirm")) {
++            lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
++        }
++    }
++}
++
+ void SafetySettingsOverlay::register_callbacks() {
+     register_xml_callbacks({
+         {"on_estop_confirm_changed",
+diff --git a/tests/unit/test_kiln_power_entries.cpp b/tests/unit/test_kiln_power_entries.cpp
+new file mode 100644
+index 0000000000..1ad11e0fc4
+--- /dev/null
++++ b/tests/unit/test_kiln_power_entries.cpp
+@@ -0,0 +1,263 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++/**
++ * Kiln OS: Advanced's Reboot and Shutdown rows each ask for their own action.
++ *
++ * Upstream both rows open the one dialog with Reboot and Shutdown in it, so
++ * tapping Reboot still asked which of the two. On Kiln builds the Reboot row
++ * asks "Restart the printer?" (Restart, Cancel) and the Shutdown row "Shut
++ * down the printer?" (Shutdown, Cancel); a confirmation goes through
++ * Moonraker's machine.reboot or machine.shutdown, which Kiln's update agent
++ * checks, and a refusal is a toast with its reason. Nothing is powered off
++ * locally. Other builds keep upstream's dialog for both rows.
++ */
++
++#include "ui_modal.h"
++#include "ui_panel_advanced.h"
++#include "ui_settings_safety.h"
++#include "ui_toast_manager.h"
++#include "ui_widget_ref.h"
++
++#include "../../src/ui/panel_widgets/shutdown_widget.h"
++#include "../lvgl_ui_test_fixture.h"
++#include "../test_helpers/modal_answer.h"
++#include "../ui_test_utils.h"
++#include "core/static_panel_registry.h"
++#include "core/update_queue.h"
++#include "moonraker_api.h"
++#include "moonraker_client.h"
++#include "moonraker_error.h"
++#include "platform_info.h"
++#include "settings_manager.h"
++
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "../catch_amalgamated.hpp"
++
++using namespace helix;
++using Catch::Matchers::ContainsSubstring;
++
++namespace {
++
++/// Records machine.reboot / machine.shutdown instead of sending them.
++class PowerRecordingAPI : public MoonrakerAPI {
++  public:
++    using MoonrakerAPI::MoonrakerAPI;
++
++    bool is_connected() const override {
++        return connected;
++    }
++    void machine_reboot(SuccessCallback, ErrorCallback on_error) override {
++        calls.emplace_back("reboot");
++        last_error = std::move(on_error);
++    }
++    void machine_shutdown(SuccessCallback, ErrorCallback on_error) override {
++        calls.emplace_back("shutdown");
++        last_error = std::move(on_error);
++    }
++
++    bool connected = true;
++    std::vector<std::string> calls;
++    ErrorCallback last_error;
++};
++
++/// The real advanced_panel.xml, its callbacks registered as the app does,
++/// with a PowerRecordingAPI behind the panel.
++struct PowerRowsFixture : LVGLUITestFixture {
++    PowerRecordingAPI power_api{*client(), state()};
++    helix::ui::WeakWidget root; // cleared when a case deletes the tree itself
++    std::vector<std::pair<ToastSeverity, std::string>> toasts;
++
++    PowerRowsFixture() {
++        // The rows grey with kiln_power_locked, made before any panel XML
++        deinit_kiln_power_lock_subject();
++        init_kiln_power_lock_subject(state(), /*register_xml=*/true);
++        init_global_advanced_panel(state(), &power_api);
++        get_global_advanced_panel().init_subjects();
++        root = static_cast<lv_obj_t*>(lv_xml_create(test_screen(), "advanced_panel", nullptr));
++        REQUIRE(root != nullptr);
++        process_lvgl(5);
++        helix::ui::set_test_toast_hook([this](ToastSeverity sev, const std::string& text,
++                                              uint32_t) { toasts.emplace_back(sev, text); });
++    }
++
++    ~PowerRowsFixture() override {
++        while (ModalStack::instance().top_dialog() != nullptr) {
++            Modal::hide(ModalStack::instance().top_dialog());
++            process_lvgl(5);
++        }
++        if (root) {
++            lv_obj_delete(root);
++        }
++        helix::ui::UpdateQueue::instance().drain();
++        StaticPanelRegistry::instance().destroy_all();
++        deinit_kiln_power_lock_subject();
++        helix::ui::set_test_toast_hook(nullptr);
++        set_kiln_host_power_override(-1);
++    }
++
++    void tap(const char* row_name) {
++        lv_obj_t* row = lv_obj_find_by_name(root, row_name);
++        REQUIRE(row != nullptr);
++        lv_obj_send_event(row, LV_EVENT_CLICKED, nullptr);
++        helix::ui::UpdateQueue::instance().drain();
++        process_lvgl(20);
++    }
++
++    static std::string button_text(const char* name) {
++        lv_obj_t* dialog = ModalStack::instance().top_dialog();
++        REQUIRE(dialog != nullptr);
++        lv_obj_t* button = lv_obj_find_by_name(dialog, name);
++        REQUIRE(button != nullptr);
++        return test::subtree_text(button);
++    }
++
++    bool toast_shows(ToastSeverity sev, const std::string& text) const {
++        for (const auto& t : toasts) {
++            if (t.first == sev && t.second == text) {
++                return true;
++            }
++        }
++        return false;
++    }
++};
++
++} // namespace
++
++TEST_CASE("Kiln power entries: each question names one action", "[shutdown][power][kiln]") {
++    const KilnPowerQuestion reboot = kiln_power_question(/*is_reboot=*/true);
++    CHECK(std::string(reboot.title) == "Restart the printer?");
++    CHECK(std::string(reboot.confirm) == "Restart");
++    CHECK_FALSE(reboot.destructive);
++    CHECK_THAT(std::string(reboot.message), !ContainsSubstring("off"));
++
++    const KilnPowerQuestion shutdown = kiln_power_question(/*is_reboot=*/false);
++    CHECK(std::string(shutdown.title) == "Shut down the printer?");
++    CHECK(std::string(shutdown.confirm) == "Shutdown");
++    CHECK(shutdown.destructive);
++    CHECK_THAT(std::string(shutdown.message), !ContainsSubstring("start"));
++}
++
++TEST_CASE_METHOD(PowerRowsFixture, "Kiln power entries: Reboot asks only to restart",
++                 "[shutdown][power][kiln]") {
++    set_kiln_host_power_override(1);
++    tap("row_reboot");
++
++    REQUIRE(ModalStack::instance().top_dialog() != nullptr);
++    const std::string text = test::top_modal_text();
++    CHECK_THAT(text, ContainsSubstring("Restart the printer?"));
++    CHECK_THAT(text, !ContainsSubstring("Shut"));
++    // Not upstream's dialog with both actions
++    CHECK_THAT(text, !ContainsSubstring("Shutdown / Reboot"));
++    CHECK_THAT(button_text("btn_primary"), ContainsSubstring("Restart"));
++    CHECK_THAT(button_text("btn_secondary"), ContainsSubstring("Cancel"));
++    CHECK(power_api.calls.empty());
++
++    SECTION("Restart sends machine.reboot, nothing else") {
++        test::answer_top_modal("btn_primary");
++        REQUIRE(power_api.calls == std::vector<std::string>{"reboot"});
++        CHECK(ModalStack::instance().top_dialog() == nullptr);
++
++        // Kiln's update agent refuses: a toast says why
++        MoonrakerError err;
++        err.message = "A print is running";
++        power_api.last_error(err);
++        helix::ui::UpdateQueue::instance().drain();
++        CHECK(toast_shows(ToastSeverity::ERROR, "Can't restart the printer: A print is running"));
++        CHECK(power_api.calls.size() == 1);
++    }
++
++    SECTION("Cancel sends nothing") {
++        test::answer_top_modal("btn_secondary");
++        CHECK(power_api.calls.empty());
++        CHECK(ModalStack::instance().top_dialog() == nullptr);
++    }
++}
++
++TEST_CASE_METHOD(PowerRowsFixture, "Kiln power entries: Shutdown asks only to shut down",
++                 "[shutdown][power][kiln]") {
++    set_kiln_host_power_override(1);
++    tap("row_shutdown");
++
++    REQUIRE(ModalStack::instance().top_dialog() != nullptr);
++    const std::string text = test::top_modal_text();
++    CHECK_THAT(text, ContainsSubstring("Shut down the printer?"));
++    CHECK_THAT(text, !ContainsSubstring("Restart"));
++    CHECK_THAT(text, !ContainsSubstring("Reboot"));
++    CHECK_THAT(button_text("btn_primary"), ContainsSubstring("Shutdown"));
++    CHECK_THAT(button_text("btn_secondary"), ContainsSubstring("Cancel"));
++
++    SECTION("Shutdown sends machine.shutdown, nothing else") {
++        test::answer_top_modal("btn_primary");
++        REQUIRE(power_api.calls == std::vector<std::string>{"shutdown"});
++
++        MoonrakerError err;
++        err.message = "[starting_up] Start-up has not finished yet, try again in a minute";
++        power_api.last_error(err);
++        helix::ui::UpdateQueue::instance().drain();
++        CHECK(toast_shows(ToastSeverity::ERROR,
++                          "Can't shut down the printer: Start-up has not finished yet, try again "
++                          "in a minute"));
++    }
++
++    SECTION("Cancel sends nothing") {
++        test::answer_top_modal("btn_secondary");
++        CHECK(power_api.calls.empty());
++    }
++}
++
++TEST_CASE_METHOD(PowerRowsFixture, "Kiln power entries: not connected, nothing sent",
++                 "[shutdown][power][kiln]") {
++    set_kiln_host_power_override(1);
++    power_api.connected = false;
++    tap("row_reboot");
++    test::answer_top_modal("btn_primary");
++    CHECK(power_api.calls.empty());
++    CHECK(toast_shows(ToastSeverity::ERROR, "Not connected to the printer"));
++}
++
++TEST_CASE_METHOD(PowerRowsFixture, "Kiln power entries: other builds keep upstream's dialog",
++                 "[shutdown][power][kiln]") {
++    set_kiln_host_power_override(0);
++    set_platform_override(0);
++    for (const char* row : {"row_reboot", "row_shutdown"}) {
++        CAPTURE(row);
++        tap(row);
++        REQUIRE(ModalStack::instance().top_dialog() != nullptr);
++        // Upstream's dialog: both actions, whichever row was tapped
++        const std::string text = test::top_modal_text();
++        CHECK_THAT(text, ContainsSubstring("Shutdown / Reboot"));
++        CHECK_THAT(text, !ContainsSubstring("Restart the printer?"));
++        CHECK_THAT(text, !ContainsSubstring("Shut down the printer?"));
++        CHECK(power_api.calls.empty());
++        Modal::hide(ModalStack::instance().top_dialog());
++        process_lvgl(20);
++    }
++    set_platform_override(-1);
++}
++
++// Settings > Safety's "Confirm shutdown and reboot" sets whether upstream's
++// power dialog asks first. Kiln's Reboot and Shutdown rows always ask, so the
++// switch would do nothing there: it is hidden on Kiln, shown elsewhere.
++TEST_CASE_METHOD(LVGLUITestFixture, "Kiln power entries: Safety hides Confirm shutdown and reboot",
++                 "[shutdown][power][kiln][safety]") {
++    SettingsManager::instance().init_subjects();
++    auto& safety = helix::settings::get_safety_settings_overlay();
++    safety.init_subjects();
++    safety.register_callbacks();
++    for (const int kiln : {1, 0}) {
++        CAPTURE(kiln);
++        set_kiln_host_power_override(kiln);
++        lv_obj_t* root = safety.create(test_screen());
++        REQUIRE(root != nullptr);
++        lv_obj_t* row = lv_obj_find_by_name(root, "row_power_confirm");
++        REQUIRE(row != nullptr);
++        safety.on_activate();
++        CHECK(lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN) == (kiln == 1));
++        lv_obj_delete(root);
++        helix::ui::UpdateQueue::instance().drain();
++    }
++    set_kiln_host_power_override(-1);
++}
+diff --git a/translations/en.yml b/translations/en.yml
+index 8b0753a851..4042f4f5e1 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -6829,6 +6829,11 @@ translations:
+   'Extended memory available': 'Extended memory available'
+   'This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, the same on every AD5X. You can switch Extended memory on in Settings > System. It isn''t needed; it is off by default.': 'This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, the same on every AD5X. You can switch Extended memory on in Settings > System. It isn''t needed; it is off by default.'
+   'Restart now?': 'Restart now?'
++  # Reboot or Shutdown asked one at a time on Kiln OS (patch 0075)
++  'Restart the printer?': 'Restart the printer?'
++  'Shut down the printer?': 'Shut down the printer?'
++  'The printer can''t be used until it has started again.': 'The printer can''t be used until it has started again.'
++  'The printer stays off until you switch it on again.': 'The printer stays off until you switch it on again.'
+   # Kiln's tour (patch 0058, tour_steps_kiln.cpp)
+   'Welcome to Kiln OS': 'Welcome to Kiln OS'
+   'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index d4359f292c..9d73b84d8c 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -7179,6 +7179,11 @@ translations:
+   'This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, the same on every AD5X. You can switch Extended memory on in Settings > System. It isn''t needed; it is off by default.': 'В принтере 512 МБ, а Kiln OS на всех AD5X по умолчанию использует 256 МБ. Расширенную память можно включить в Настройки > Система. Это не обязательно.'
+   'Restart now?': 'Перезапустить сейчас?'
+   'Cancel sent. The printer stops its start sequence at the next safe point.': 'Отмена отправлена. Принтер остановит стартовую последовательность в ближайшей безопасной точке.'
++  # Reboot or Shutdown asked one at a time on Kiln OS (patch 0075)
++  'Restart the printer?': 'Перезагрузить принтер?'
++  'Shut down the printer?': 'Выключить принтер?'
++  'The printer can''t be used until it has started again.': 'Принтером нельзя пользоваться, пока он не запустится снова.'
++  'The printer stays off until you switch it on again.': 'Принтер останется выключенным, пока вы снова его не включите.'
+   # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
+   'IFS not detected': 'IFS не обнаружен'
+   'IFS Active: ': 'IFS активен: '
+diff --git a/ui_xml/advanced_panel.xml b/ui_xml/advanced_panel.xml
+index 1077920c83..0bc183e473 100644
+--- a/ui_xml/advanced_panel.xml
++++ b/ui_xml/advanced_panel.xml
+@@ -283,15 +283,18 @@
+       <!-- Both rows open the same dialog the home-panel power widget uses,
+            which handles single-/dual-host scope and confirms the action. With
+            Safety's power confirmation off, a single-host screen skips the
+-           dialog and runs the row's own action.
++           dialog and runs the row's own action. Kiln OS: each row asks only for its
++           own action.
+            Hidden whole (header + rows) on platforms without host power
+            controls (Android) — see platform_host_power_supported in
+            app_globals.cpp. -->
+       <setting_group name="group_power">
+         <bind_flag_if_eq subject="platform_host_power_supported" flag="hidden" ref_value="0"/>
+         <setting_group_header title="POWER" icon="power" hide_icon="false"/>
+-        <!-- Shutdown / Reboot — both rows open the same dialog (which presents
+-           both actions plus, on dual-host, the printer/screen/both scope). -->
++        <!-- Shutdown / Reboot — upstream, both rows open the same dialog (which
++           presents both actions plus, on dual-host, the printer/screen/both
++           scope); Kiln OS asks "Restart the printer?" or "Shut down the
++           printer?" (show_power_entry_dialog). -->
+         <!-- Kiln OS: greyed while a job holds the machine (Kiln's update agent refuses then) -->
+         <setting_action_row name="row_shutdown"
+                             label="Shutdown" icon="power" description="Power off the printer or screen"

@@ -16,7 +16,7 @@ HELIXSCREEN_LICENSE = GPL-3.0+
 HELIXSCREEN_LICENSE_FILES = LICENSE
 # host-python-pyyaml: the build makes the language packs (ui_xml/translations)
 # from translations/*.yml; without PyYAML it keeps upstream's packs and the
-# patched YAML (0030, 0032) never reaches the screen
+# patched YAML (en.yml and ru.yml) never reaches the screen
 HELIXSCREEN_DEPENDENCIES = openssl zlib libdrm host-python3 host-python-pyyaml \
 	host-autoconf host-automake host-libtool host-pkgconf host-bison host-flex
 
@@ -34,15 +34,6 @@ define HELIXSCREEN_GIT_INIT
 endef
 HELIXSCREEN_POST_EXTRACT_HOOKS += HELIXSCREEN_GIT_INIT
 
-# Binary flag images that a text patch cannot carry (the Turkish flag, patch
-# 0034). Copied into the source after the patches, so the source stays whole;
-# the image leaves it out with the other languages' flags (below).
-define HELIXSCREEN_KILN_FLAGS
-	cp $(HELIXSCREEN_PKGDIR)/flags/flag_tr.bin $(HELIXSCREEN_PKGDIR)/flags/flag_tr.png \
-		$(@D)/assets/images/flags/
-endef
-HELIXSCREEN_POST_PATCH_HOOKS += HELIXSCREEN_KILN_FLAGS
-
 # Upstream's unified MIPS target (PLATFORM_TARGET=mips, also called ad5x/k1:
 # fbdev, evdev, RGB565, IFS + CFS) with Buildroot's glibc toolchain instead
 # of its static musl one: dynamic link, our r5 ISA (nan2008/fp64 kept), no
@@ -55,8 +46,11 @@ HELIXSCREEN_POST_PATCH_HOOKS += HELIXSCREEN_KILN_FLAGS
 # (no udev): touch comes from the evdev scan (patch 0057). S70helixscreen
 # picks fbdev for now (HELIX_DISPLAY_BACKEND).
 # The vendored spdlog, not one the build host may have in /usr/include.
-# HELIX_KILN_AD5X: this build is the Kiln OS AD5X image only (upstream's
-# unified MIPS target also serves the K1); patch 0029 keys the AD5X default on it.
+# HELIX_KILN: a Kiln OS image (Kiln's own features: recovery, power through
+# Kiln's agent, Wi-Fi, web interface, ...). HELIX_KILN_AD5X or
+# HELIX_KILN_CREATOR5: the printer it is for (BR2_KILN_PRINTER), for what
+# only that printer has (the AD5X's resistive touch units, its tour, its
+# IFS firmware switch). Upstream's unified MIPS target also serves the K1.
 # CROSS_COMPILE is a bare prefix (host/bin is on PATH): libnl's configure
 # derives --host from it.
 HELIXSCREEN_CFLAGS = -march=mips32r5 -mnan=2008 -mfp64 \
@@ -64,7 +58,8 @@ HELIXSCREEN_CFLAGS = -march=mips32r5 -mnan=2008 -mfp64 \
 	-Os -flto=auto -ffunction-sections -fdata-sections \
 	-fno-omit-frame-pointer -funwind-tables -fmerge-all-constants -fno-ident \
 	-Wno-error=conversion -Wno-error=sign-conversion \
-	-DHELIX_RELEASE_BUILD -DHELIX_PLATFORM_MIPS -DHELIX_KILN_AD5X \
+	-DHELIX_RELEASE_BUILD -DHELIX_PLATFORM_MIPS -DHELIX_KILN \
+	-DHELIX_KILN_$(call UPPERCASE,$(call qstrip,$(BR2_KILN_PRINTER))) \
 	-I$(STAGING_DIR)/usr/include/libdrm -DHELIX_NO_LIBINPUT
 
 HELIXSCREEN_MAKE_OPTS = \
@@ -103,6 +98,16 @@ HELIXSCREEN_INSTDIR = $(TARGET_DIR)/usr/lib/helixscreen
 # Only helix-screen: S70helixscreen starts it directly (no upstream
 # launcher, splash or watchdog). No CA bundle (HTTPS is only for upstream's
 # update/report servers).
+# The printer's own pictures and its filament unit's (the Creator 5 has
+# none: its tool changer is the printer)
+ifeq ($(call qstrip,$(BR2_KILN_PRINTER)),creator5)
+HELIXSCREEN_PRINTER_IMAGES = flashforge-creator-5*
+HELIXSCREEN_UNIT_IMAGES = none
+else
+HELIXSCREEN_PRINTER_IMAGES = flashforge-adventurer-5x*
+HELIXSCREEN_UNIT_IMAGES = ad5x_ifs
+endif
+
 define HELIXSCREEN_INSTALL_TARGET_CMDS
 	rm -rf $(HELIXSCREEN_INSTDIR)
 	$(INSTALL) -D -m 0755 $(@D)/build/mips/bin/helix-screen \
@@ -125,11 +130,11 @@ define HELIXSCREEN_INSTALL_TARGET_CMDS
 	find $(HELIXSCREEN_INSTDIR)/assets -name '*.icns' -delete
 	rm -f "$(HELIXSCREEN_INSTDIR)/assets/images/orcaslicer test cube.PNG"
 	find $(HELIXSCREEN_INSTDIR)/assets/images/printers -maxdepth 1 -name '*.png' \
-		! -name 'flashforge-adventurer-5x*' ! -name 'generic-corexy*' -delete
+		! -name '$(HELIXSCREEN_PRINTER_IMAGES)' ! -name 'generic-corexy*' -delete
 	# HelixScreen 1.2's pictures of other filament units (AMS, Box Turtle,
 	# ERCF, ...): an AD5X only ever shows its IFS (about 20 MB saved)
 	find $(HELIXSCREEN_INSTDIR)/assets/images/units -mindepth 1 -maxdepth 1 \
-		! -name 'ad5x_ifs' -exec rm -rf {} +
+		! -name '$(HELIXSCREEN_UNIT_IMAGES)' -exec rm -rf {} +
 	# The CJK glyphs (all of assets/fonts/cjk: about 9.5 MB for print file
 	# names, 3.8 MB for the screen's Chinese and Japanese text). The screen
 	# offers English and Russian only (patch 0033; Russian is in the linked
@@ -140,8 +145,9 @@ define HELIXSCREEN_INSTALL_TARGET_CMDS
 	# Language packs: English and Russian only, the two the picker offers
 	# (patch 0033). translations.xml (all languages in one, about 3 MB) is a
 	# build step's output: HelixScreen loads ui_xml/translations/<lang>.xml
-	# only. The other languages' translations/*.yml stay in the source, so
-	# one can come back by adding it to the picker and keeping its pack here
+	# only. The other languages' translations/*.yml stay in the source as
+	# upstream's (Kiln's patches change en.yml and ru.yml only), so one can
+	# come back by adding it to the picker and keeping its pack here
 	find $(HELIXSCREEN_INSTDIR)/ui_xml/translations -name '*.xml' \
 		! -name en.xml ! -name ru.xml -delete
 	# The flags of the languages left out (the picker shows en and ru)

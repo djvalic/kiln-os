@@ -1,0 +1,8 @@
+# Creator 5 bring-up root (busybox init)
+::sysinit:/etc/c5-rc
+# Pets the watchdog the initramfs armed (60 s): while this runs, no reset
+::respawn:/sbin/watchdog -F -T 60 -t 10 /dev/watchdog
+ttyS0::respawn:/sbin/getty -L ttyS0 115200 vt100
+::respawn:/usr/sbin/dropbear -F -E -R -s -p 22
+::shutdown:/bin/umount -a -r
+::restart:/sbin/init

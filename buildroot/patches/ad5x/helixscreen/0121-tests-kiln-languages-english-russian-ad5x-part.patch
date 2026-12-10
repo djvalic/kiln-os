@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 09:00:00 -0500
+Subject: [PATCH] tests: the AD5X's language checks cover English and Russian
+
+Kiln OS ships English and Russian, and since 2026-12-09 Kiln's patches
+change only translations/en.yml and ru.yml. The IFS keys are checked in
+en and ru (0066), Boot into recovery and the boot loader notice in
+Russian (0094), and the German cases of the boot loader notice (0094)
+and the wizard offer (0088) are gone: each has a Russian case.
+
+Kiln per-printer split: the AD5X part of
+shared/0121-tests-kiln-languages-english-russian.patch.
+
+---
+ tests/unit/test_kiln_bootloader_notice.cpp | 41 ++----------------------------
+ tests/unit/test_kiln_ifs_wording.cpp       |  8 +++---
+ tests/unit/test_kiln_wizard_offer.cpp      | 27 --------------------
+ 3 files changed, 6 insertions(+), 70 deletions(-)
+
+diff --git a/tests/unit/test_kiln_bootloader_notice.cpp b/tests/unit/test_kiln_bootloader_notice.cpp
+index 0c0cc148f2..7151d2f46e 100644
+--- a/tests/unit/test_kiln_bootloader_notice.cpp
++++ b/tests/unit/test_kiln_bootloader_notice.cpp
+@@ -353,44 +353,6 @@ TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: in Russian, only Russi
+     CHECK_THAT(text, !ContainsSubstring("Read the"));
+ }
+ 
+-TEST_CASE_METHOD(NoticeFixture, "Kiln boot loader notice: in German, German sentences",
+-                 "[kiln][kiln_bl_notice][i18n]") {
+-    struct RestoreLanguage {
+-        ~RestoreLanguage() {
+-            lv_translation_set_language(helix::ui::kIdentityLocale);
+-        }
+-    } restore;
+-    helix::ui::ensure_translation_loaded("de");
+-    lv_translation_set_language("de");
+-
+-    // Settings > System's row is German, and the notice names it so; only
+-    // the recovery screen's entries stay English (that screen shows them in
+-    // English in German)
+-    CHECK(std::string(lv_tr("Boot into recovery")) == "Wiederherstellungssystem starten");
+-    CHECK(std::string(lv_tr("Boot into recovery?")) == "Wiederherstellungssystem starten?");
+-
+-    write_update();
+-    check();
+-    REQUIRE(dialog());
+-    std::string text = test::top_modal_text();
+-    CHECK_THAT(text, ContainsSubstring("Bootloader-Update bereit"));
+-    CHECK_THAT(text, ContainsSubstring("Einstellungen > System > Wiederherstellungssystem starten > "
+-                                       "Reboot / Power > Update Kiln's boot loader"));
+-    CHECK_THAT(text, !ContainsSubstring("Boot into recovery"));
+-    CHECK_THAT(text, !ContainsSubstring("is ready"));
+-    CHECK_THAT(text, !ContainsSubstring("To install it"));
+-    test::answer_top_modal("btn_primary");
+-    settle();
+-
+-    write_install();
+-    check();
+-    REQUIRE(dialog());
+-    text = test::top_modal_text();
+-    CHECK_THAT(text, ContainsSubstring("Einstellungen > System > Wiederherstellungssystem starten > "
+-                                       "Reboot / Power > Install Kiln's boot loader"));
+-    CHECK_THAT(text, !ContainsSubstring("Boot into recovery"));
+-}
+-
+ TEST_CASE("Kiln boot loader notice: Boot into recovery in every language, the notice with it",
+           "[kiln][kiln_bl_notice][i18n]") {
+     struct RestoreLanguage {
+@@ -398,7 +360,8 @@ TEST_CASE("Kiln boot loader notice: Boot into recovery in every language, the no
+             lv_translation_set_language(helix::ui::kIdentityLocale);
+         }
+     } restore;
+-    for (const char* lang : {"de", "es", "fr", "it", "ja", "ko", "pt", "ru", "tr", "zh"}) {
++    // Kiln OS ships English and Russian; the other catalogs stay upstream's
++    for (const char* lang : {"ru"}) {
+         CAPTURE(lang);
+         helix::ui::ensure_translation_loaded(lang);
+         lv_translation_set_language(lang);
+diff --git a/tests/unit/test_kiln_ifs_wording.cpp b/tests/unit/test_kiln_ifs_wording.cpp
+index d5e5ccc4b7..68c2cddef5 100644
+--- a/tests/unit/test_kiln_ifs_wording.cpp
++++ b/tests/unit/test_kiln_ifs_wording.cpp
+@@ -184,11 +184,11 @@ TEST_CASE("Kiln IFS wording: every catalog has the IFS keys", "[kiln][i18n]") {
+         if (entry.path().extension() != ".yml") {
+             continue;
+         }
+-        ++catalogs;
+         const std::string locale = entry.path().stem().string();
+-        if (locale == "en-GB") {
+-            continue; // a regional variant: an empty value inherits en (HelixScreen 1.2)
++        if (locale != "en" && locale != "ru") {
++            continue; // Kiln OS ships English and Russian; the others stay upstream's
+         }
++        ++catalogs;
+         std::ifstream in(entry.path());
+         const std::string yml((std::istreambuf_iterator<char>(in)),
+                               std::istreambuf_iterator<char>());
+@@ -205,5 +205,5 @@ TEST_CASE("Kiln IFS wording: every catalog has the IFS keys", "[kiln][i18n]") {
+             CHECK_FALSE(says_ams(*value));
+         }
+     }
+-    CHECK(catalogs >= 11); // de en es fr it ja ko pt ru tr zh
++    CHECK(catalogs == 2); // en and ru
+ }
+diff --git a/tests/unit/test_kiln_wizard_offer.cpp b/tests/unit/test_kiln_wizard_offer.cpp
+index 51aba1d4fa..a3b8e760a3 100644
+--- a/tests/unit/test_kiln_wizard_offer.cpp
++++ b/tests/unit/test_kiln_wizard_offer.cpp
+@@ -259,30 +259,3 @@ TEST_CASE_METHOD(OfferFixture, "Kiln wizard offer: in Russian, only Russian",
+     CHECK_THAT(skip, !ContainsSubstring("Skip"));
+ }
+ 
+-TEST_CASE_METHOD(OfferFixture, "Kiln wizard offer: in German, only German",
+-                 "[kiln][kiln_wizard_offer][i18n]") {
+-    // Every language with Run and Skip has the question too: no English
+-    // title and text above German buttons
+-    struct RestoreLanguage {
+-        ~RestoreLanguage() {
+-            lv_translation_set_language(helix::ui::kIdentityLocale);
+-        }
+-    } restore;
+-    helix::ui::ensure_translation_loaded("de");
+-    lv_translation_set_language("de");
+-
+-    write_flag();
+-    offer::at_start(false);
+-    settle();
+-    REQUIRE(ModalStack::instance().top_dialog() != nullptr);
+-    const std::string text = test::top_modal_text();
+-    CHECK_THAT(text, ContainsSubstring("Einrichtungsassistenten starten?"));
+-    CHECK_THAT(text, ContainsSubstring("Z-Offset"));
+-    CHECK_THAT(text, !ContainsSubstring("setup wizard"));
+-    CHECK_THAT(text, !ContainsSubstring("kept your settings"));
+-    lv_obj_t* dialog = ModalStack::instance().top_dialog();
+-    CHECK_THAT(test::subtree_text(lv_obj_find_by_name(dialog, "btn_primary")),
+-               ContainsSubstring("Ausführen"));
+-    CHECK_THAT(test::subtree_text(lv_obj_find_by_name(dialog, "btn_secondary")),
+-               ContainsSubstring("Überspringen"));
+-}

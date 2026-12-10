@@ -21,6 +21,11 @@
 # it (a root SSH session may run with umask 077; issue #31)
 umask 022
 
+# The AD5X's only: its boot flag, Kiln's U-Boot's state, the first MiB
+# saved. On another printer nothing at all (lib/printer.sh,
+# docs/creator5/start-scripts.md).
+. ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
+ad5x_only S99ad5x-booted "$1" || exit 0
 . ${AD5X_LIB:-/usr/lib/ad5x}/slot.sh
 # lib/uboot.sh: optional, so that a missing file can't stop this script
 # (the boot flag goes back to this slot here)

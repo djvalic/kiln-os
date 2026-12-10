@@ -1,0 +1,288 @@
+From e267be11ce95b05d113f74684855ac5664d7dbeb Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Wed, 18 Nov 2026 11:48:11 -0700
+Subject: [PATCH] ad5x: About shows the eMMC
+
+AD5X boards come with different eMMC parts (58A398, A31M8C, MMC8GB so
+far), and which one a printer has matters for support. Settings -> About
+now names it:
+
+  eMMC       A31M8C (maker 0xEC), PRV 0x30, 58.2 GiB
+
+The row comes from /sys/block/mmcblk0 (name, manfid, prv and size), so it
+works on every kernel. It is hidden when mmcblk0 is not an eMMC.
+
+Kiln OS builds only (HELIX_KILN); elsewhere the row stays hidden.
+
+Kiln OS ships English and Russian only. On 2026-12-09 this patch's
+lines in the other catalogs (de, en-GB, es, fr, it, ja, ko, pl, pt, tr,
+zh) were dropped: those languages keep upstream's texts. The image
+installs only the en and ru packs, which are unchanged.
+
+Signed-off-by: Hunter Laux <hunterlaux@gmail.com>
+
+---
+ include/system/kiln_hardware.h        | 24 ++++++++++++++
+ include/ui_settings_about.h           |  3 ++
+ src/platform/kiln_hardware.cpp        | 56 ++++++++++++++++++++++++++++++++
+ src/ui/settings/ui_settings_about.cpp | 13 ++++++++
+ tests/unit/test_kiln_hardware.cpp     | 61 +++++++++++++++++++++++++++++++++++
+ translations/en.yml                   |  1 +
+ translations/ru.yml                   |  1 +
+ ui_xml/about_settings_overlay.xml     |  5 +++
+ 8 files changed, 164 insertions(+)
+ create mode 100644 include/system/kiln_hardware.h
+ create mode 100644 src/platform/kiln_hardware.cpp
+ create mode 100644 tests/unit/test_kiln_hardware.cpp
+
+diff --git a/include/system/kiln_hardware.h b/include/system/kiln_hardware.h
+new file mode 100644
+index 0000000000..8f2a254bf2
+--- /dev/null
++++ b/include/system/kiln_hardware.h
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++
++/**
++ * @file kiln_hardware.h
++ * @brief Kiln OS on the AD5X: which parts the printer has.
++ *
++ * AD5X boards differ in parts that matter for support, such as the eMMC
++ * (58A398, A31M8C, MMC8GB so far). The About panel shows it.
++ */
++
++#include <string>
++
++namespace helix::kiln_hardware {
++
++/**
++ * @brief The eMMC row: "A31M8C (maker 0xEC), PRV 0x30, 58.2 GiB".
++ *
++ * From /sys/block/mmcblk0; "" when there is no eMMC there. @p root is the
++ * test seam: the files are read below it.
++ */
++std::string emmc_summary(const std::string& root = "");
++
++} // namespace helix::kiln_hardware
+diff --git a/include/ui_settings_about.h b/include/ui_settings_about.h
+index 9a250d19e3..bcee833622 100644
+--- a/include/ui_settings_about.h
++++ b/include/ui_settings_about.h
+@@ -124,6 +124,8 @@ class AboutSettingsOverlay : public OverlayBase {
+     helix::Subject log_dest_value_subject_{};
+     helix::Subject host_arch_value_subject_{};
+     helix::Subject about_copyright_subject_{};
++    helix::Subject emmc_value_subject_{};
++    helix::Subject has_emmc_subject_{};
+ 
+     // Static buffers for string subjects
+     char version_value_buf_[32];
+@@ -136,6 +138,7 @@ class AboutSettingsOverlay : public OverlayBase {
+     char log_dest_value_buf_[256];
+     char host_arch_value_buf_[64];
+     char about_copyright_buf_[48];
++    char emmc_value_buf_[96];
+ 
+     // Debounce tracker restart on inadvertent re-open
+     std::chrono::steady_clock::time_point last_deactivate_{};
+diff --git a/src/platform/kiln_hardware.cpp b/src/platform/kiln_hardware.cpp
+new file mode 100644
+index 0000000000..567b3c86c8
+--- /dev/null
++++ b/src/platform/kiln_hardware.cpp
+@@ -0,0 +1,56 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "system/kiln_hardware.h"
++
++#include "core/file_io.h"
++#include "core/text_io.h"
++
++#include <spdlog/fmt/fmt.h>
++
++namespace helix::kiln_hardware {
++
++namespace tio = helix::text_io;
++
++namespace {
++
++std::string read_trimmed(const std::string& path) {
++    auto body = tio::read_file(path, 4096);
++    if (!body) {
++        return {};
++    }
++    return std::string(tio::trim(*body));
++}
++
++} // namespace
++
++std::string emmc_summary(const std::string& root) {
++    const std::string block = root + "/sys/block/mmcblk0";
++    const std::string dev = block + "/device";
++    if (read_trimmed(dev + "/type") != "MMC") {
++        return {};
++    }
++    const std::string name = read_trimmed(dev + "/name");
++    if (name.empty()) {
++        return {};
++    }
++
++    std::string text = name;
++    // manfid reads "0x0000ec"
++    const std::string manfid = read_trimmed(dev + "/manfid");
++    if (manfid.size() > 2) {
++        if (auto id = tio::parse_int<unsigned>(manfid.substr(2), 16)) {
++            text += fmt::format(" (maker 0x{:02X})", *id);
++        }
++    }
++    const std::string prv = read_trimmed(dev + "/prv");
++    if (!prv.empty()) {
++        text += fmt::format(", PRV {}", prv);
++    }
++    // 512-byte sectors
++    if (auto sectors = tio::parse_int<unsigned long long>(read_trimmed(block + "/size"))) {
++        text += fmt::format(", {:.1f} GiB", static_cast<double>(*sectors) * 512.0 /
++                                                (1024.0 * 1024.0 * 1024.0));
++    }
++    return text;
++}
++
++} // namespace helix::kiln_hardware
+diff --git a/src/ui/settings/ui_settings_about.cpp b/src/ui/settings/ui_settings_about.cpp
+index a0c9dbd376..1e4526818a 100644
+--- a/src/ui/settings/ui_settings_about.cpp
++++ b/src/ui/settings/ui_settings_about.cpp
+@@ -38,6 +38,7 @@ inline constexpr int kContributorCount = sizeof(kContributors) / sizeof(kContrib
+ #include "lvgl.h"
+ #include "replace_method_callback.h"
+ #include "system/diagnostics.h"
++#include "system/kiln_hardware.h"
+ #include "theme_manager.h"
+ #include "ui/ui_widget_helpers.h"
+ #include "wizard_config_paths.h"
+@@ -103,6 +104,18 @@ void AboutSettingsOverlay::init_subjects() {
+         }
+         UI_MANAGED_SUBJECT_STRING(host_arch_value_subject_, host_arch_value_buf_,
+                                   diag.identity.host_arch.c_str(), "host_arch_value", subjects_);
++
++        // Kiln OS on the AD5X: the eMMC (a part that differs between
++        // boards). The hardware doesn't change while running.
++#if defined(HELIX_KILN)
++        const std::string emmc = helix::kiln_hardware::emmc_summary();
++#else
++        const std::string emmc;
++#endif
++        UI_MANAGED_SUBJECT_STRING(emmc_value_subject_, emmc_value_buf_, emmc.c_str(),
++                                  "about_emmc_value", subjects_);
++        UI_MANAGED_SUBJECT_INT(has_emmc_subject_, emmc.empty() ? 0 : 1, "about_has_emmc",
++                               subjects_);
+     });
+ }
+ 
+diff --git a/tests/unit/test_kiln_hardware.cpp b/tests/unit/test_kiln_hardware.cpp
+new file mode 100644
+index 0000000000..2ca5243647
+--- /dev/null
++++ b/tests/unit/test_kiln_hardware.cpp
+@@ -0,0 +1,61 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++/**
++ * Kiln OS: the About panel names the eMMC, from /sys/block/mmcblk0.
++ * Values below are printer 2's A31M8C.
++ */
++
++#include "system/kiln_hardware.h"
++
++#include <filesystem>
++#include <fstream>
++#include <string>
++
++#include "../catch_amalgamated.hpp"
++
++using namespace helix::kiln_hardware;
++namespace fs = std::filesystem;
++
++namespace {
++
++struct Root {
++    fs::path dir;
++    Root() {
++        dir = fs::temp_directory_path() /
++              ("kiln_hw_" + std::to_string(reinterpret_cast<std::uintptr_t>(this)));
++        fs::remove_all(dir);
++        fs::create_directories(dir);
++    }
++    ~Root() {
++        std::error_code ec;
++        fs::remove_all(dir, ec);
++    }
++    void put(const std::string& rel, const std::string& body) const {
++        const fs::path p = dir / rel;
++        fs::create_directories(p.parent_path());
++        std::ofstream(p, std::ios::binary) << body;
++    }
++    std::string str() const { return dir.string(); }
++};
++
++} // namespace
++
++TEST_CASE("Kiln hardware: the eMMC row", "[kiln][hardware]") {
++    Root r;
++    SECTION("no eMMC: no row") {
++        CHECK(emmc_summary(r.str()).empty());
++    }
++    SECTION("an SD card is not the eMMC") {
++        r.put("sys/block/mmcblk0/device/type", "SD\n");
++        r.put("sys/block/mmcblk0/device/name", "SD32G\n");
++        CHECK(emmc_summary(r.str()).empty());
++    }
++    SECTION("printer 2's A31M8C") {
++        r.put("sys/block/mmcblk0/device/type", "MMC\n");
++        r.put("sys/block/mmcblk0/device/name", "A31M8C\n");
++        r.put("sys/block/mmcblk0/device/manfid", "0x0000ec\n");
++        r.put("sys/block/mmcblk0/device/prv", "0x30\n");
++        r.put("sys/block/mmcblk0/size", "122142720\n");
++        CHECK(emmc_summary(r.str()) == "A31M8C (maker 0xEC), PRV 0x30, 58.2 GiB");
++    }
++}
+diff --git a/translations/en.yml b/translations/en.yml
+index 9d27cba1cd..872aecd6ca 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -6441,6 +6441,7 @@ translations:
+   e.g. Jet Black: e.g. Jet Black
+   e.g. NAME=my_var VALUE=123: e.g. NAME=my_var VALUE=123
+   e.g. Polymaker: e.g. Polymaker
++  eMMC: eMMC
+   eSpooler Mode: eSpooler Mode
+   eSpooler, clog detection, and sensor settings: eSpooler, clog detection, and sensor settings
+   elapsed: elapsed
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 4639d06a79..643e08e23f 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -6745,6 +6745,7 @@ translations:
+   e.g. Jet Black: напр. Чёрный
+   e.g. NAME=my_var VALUE=123: напр. NAME=my_var VALUE=123
+   e.g. Polymaker: напр. Polymaker
++  eMMC: eMMC
+   eSpooler Mode: 'Режим eSpooler'
+   eSpooler, clog detection, and sensor settings: 'Настройки eSpooler, обнаружения засора и датчиков'
+   elapsed: прошло
+diff --git a/ui_xml/about_settings_overlay.xml b/ui_xml/about_settings_overlay.xml
+index 11dac20448..cceac09e7a 100644
+--- a/ui_xml/about_settings_overlay.xml
++++ b/ui_xml/about_settings_overlay.xml
+@@ -69,6 +69,11 @@
+         <bind_flag_if_eq subject="settings_is_android" flag="hidden" ref_value="1"/>
+         <setting_info_row name="row_host_arch" label="Host" icon="sysinfo" bind_value="host_arch_value"/>
+       </lv_obj>
++      <!-- Kiln OS: the eMMC (hidden elsewhere) -->
++      <lv_obj name="container_emmc" width="100%" style_pad_all="0" scrollable="false">
++        <bind_flag_if_eq subject="about_has_emmc" flag="hidden" ref_value="0"/>
++        <setting_info_row name="row_emmc" label="eMMC" icon="sd" bind_value="about_emmc_value"/>
++      </lv_obj>
+       <!-- Install Root (hidden on Android — SDL-sandboxed paths are not user-meaningful) -->
+       <lv_obj name="container_install_root" width="100%" style_pad_all="0" scrollable="false">
+         <bind_flag_if_eq subject="settings_is_android" flag="hidden" ref_value="1"/>

@@ -1,0 +1,33 @@
+#!/bin/sh
+# probe-features: the Creator 5's "runtime" features (device.toml) found at
+# this start, for Moonraker's kiln_os (docs/devices.md, "Features found at
+# start"). Installed as /usr/lib/kiln/device/probe-features by
+# board/creator5/post-build.sh; S05kiln-model runs it after kiln-model.
+#
+# kiln-model has already decided which of the Pro's extras this printer
+# has (/run/kiln/model.env, from files only: docs/creator5/model-detection.md);
+# this only turns its enclosure, chamber_heater and chamber_fans into the
+# feature values (device.toml's dotted names):
+#   /run/kiln/device-features.json  {"chamber.door": B, "chamber.heater": B,
+#                                    "fan.circulation": B, "fan.exhaust": B}
+# A feature kiln-model has no answer for is false: never assumed. Nothing
+# else is read or written. KILN_MODEL_ROOT prefixes the paths (tests).
+
+umask 022
+RUN=${KILN_MODEL_ROOT:-}/run/kiln
+ENV=$RUN/model.env
+
+value() {	# KEY: its last value in model.env, read as text (never sourced)
+	[ -r "$ENV" ] || return 0
+	sed -n "s/^$1=//p" "$ENV" | tail -n 1
+}
+bool() { if [ "$(value "$1")" = yes ]; then echo true; else echo false; fi; }
+
+mkdir -p "$RUN"
+door=$(bool KILN_ENCLOSURE)
+heater=$(bool KILN_CHAMBER_HEATER)
+fans=$(bool KILN_CHAMBER_FANS)
+printf '{"chamber.door": %s, "chamber.heater": %s, "fan.circulation": %s, "fan.exhaust": %s}\n' \
+	"$door" "$heater" "$fans" "$fans" \
+	> "$RUN/device-features.json.tmp" &&
+	mv -f "$RUN/device-features.json.tmp" "$RUN/device-features.json"

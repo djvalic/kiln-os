@@ -1514,7 +1514,7 @@ step_7() {
 		if arm_boards; then
 			say "  stock's board update armed: at its first start stock writes its own board firmware back"
 		else
-			note "couldn't arm stock's board update (usershare): if the boards keep Kiln OS's Klipper, docs/mcu-flashing.md"
+			note "couldn't arm stock's board update (usershare): if the boards keep Kiln OS's Klipper, docs/ad5x/mcu-flashing.md"
 		fi
 		# Kiln OS's record of its eboard flash no longer holds
 		rm -f "$AD5X_DATA/ad5x/mcu/eboard"

@@ -85,6 +85,11 @@
 umask 022
 
 LIB=${AD5X_LIB:-/usr/lib/ad5x}
+# The AD5X's only: Flashforge's 5.10 and the chainload, the AD5X's memory
+# map, start records on the data partition. On another printer nothing at
+# all (lib/printer.sh, docs/creator5/start-scripts.md).
+. $LIB/printer.sh
+ad5x_only S00ad5x-kernel "$1" || exit 0
 . $LIB/kernel.sh
 . $LIB/slot.sh
 . $LIB/memory.sh

@@ -2,7 +2,7 @@
 #
 # The board sits on its own host UART (/dev/ttyS7, 9600 baud) and drives the
 # probe pin; this module only tares it and reads it. Written from the
-# behaviour recorded in docs/bed-weighing-board.md. No vendor code is used.
+# behaviour recorded in docs/ad5x/bed-weighing-board.md. No vendor code is used.
 #
 # Copyright (C) 2026  ad5x-open contributors
 #
@@ -38,7 +38,7 @@ class AD5XWeight:
         # reading is within +/- tare_tolerance (stock: 10 tries, |w| < 31).
         self.tare_attempts = config.getint('tare_attempts', 10, minval=1)
         self.tare_tolerance = config.getint('tare_tolerance', 31, minval=1)
-        # Background reading (plugin API 1.10, docs/bed-weighing-board.md):
+        # Background reading (plugin API 1.10, docs/ad5x/bed-weighing-board.md):
         # WEIGHT_MONITOR START reads the raw count (the fourth field) a few
         # times a second and reports the force in grams above a slow
         # baseline, which follows drift (bed heat, the print's own weight)

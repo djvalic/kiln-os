@@ -1,0 +1,579 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 15:00:00 -0700
+Subject: [PATCH] settings: Boot into recovery and Return to Flashforge show
+ where kiln_os lists them
+
+Boot into recovery (0055) and Return to Flashforge firmware (0072) are
+the AD5X's: its recovery OS in slot A, its stock firmware. They showed
+on every Kiln OS build (HELIX_KILN), so the Creator 5 image offered
+them too. Kiln's kiln_os component now lists boot_recovery and
+return_stock in machine.kiln_os.info's features on the AD5X's image
+only (os-release VERSION_CODENAME), and the rows follow it:
+
+- RecoveryRow asks machine.kiln_os.info in the discovery sequence
+  (every connect and Klipper restart, as Extended memory and Web
+  interface do) and each time Settings > System opens, on HELIX_KILN
+  builds with a connection. kiln_boot_recovery_available is 1 where the
+  features list boot_recovery; the new kiln_return_stock_available,
+  which Return to Flashforge firmware now binds, where they list
+  return_stock. Both start at 0: hidden until kiln_os answers, and
+  hidden again when it fails to answer or the answer has no result.
+- The actions do nothing while their feature isn't listed (a stale
+  callback).
+
+On the AD5X both features are listed, so both rows show as before,
+once the answer from the local Moonraker is in (Settings > System's
+rows are behind Advanced settings, patch 0107, and the answer comes
+with the discovery).
+
+Tests: the features read from the info answer; the rows with both, each
+alone, neither (another printer) and after a failed or empty answer;
+nothing asked off a Kiln build or without a connection, and a stray
+answer shows nothing there; the System page's Return to Flashforge row
+follows its own subject, not Boot into recovery's. The double-bind
+table (tests/unit/double_bind_widgets.inc, what
+scripts/scan_double_binds.py --emit-cpp makes of ui_xml/) gives Return
+to Flashforge firmware's row its new subject.
+
+Upstream: not applicable (Kiln OS specific)
+
+---
+ include/ui_settings_kiln_recovery.h           |  59 +++++++++++-
+ src/api/moonraker_discovery_sequence.cpp      |   5 +
+ src/ui/settings/ui_settings_system.cpp        |   6 +-
+ src/ui/ui_settings_kiln_recovery.cpp          |  72 +++++++++++++--
+ tests/unit/double_bind_widgets.inc            |   2 +-
+ tests/unit/test_settings_kiln_recovery.cpp    | 126 ++++++++++++++++++++++++++
+ tests/unit/test_settings_system_callbacks.cpp |  30 ++++--
+ ui_xml/settings_system_overlay.xml            |   8 +-
+ 8 files changed, 281 insertions(+), 27 deletions(-)
+
+diff --git a/include/ui_settings_kiln_recovery.h b/include/ui_settings_kiln_recovery.h
+index c22374f9..d8d3f00b 100644
+--- a/include/ui_settings_kiln_recovery.h
++++ b/include/ui_settings_kiln_recovery.h
+@@ -20,8 +20,14 @@
+  * firmware back; nothing is written before that is tapped there. It answers
+  * {"state": "rebooting", "result": "rebooting"} and refuses the same way.
+  *
+- * Both rows show on HELIX_KILN builds only (`kiln_boot_recovery_available`)
+- * and are greyed while a print is active (print_active). They go through the
++ * Both are the AD5X's features. Each row shows on HELIX_KILN builds only, and
++ * only once `machine.kiln_os.info` (GET /machine/kiln_os/info) lists its
++ * feature, `boot_recovery` (`kiln_boot_recovery_available`) or `return_stock`
++ * (`kiln_return_stock_available`): kiln_os lists them on the AD5X's image only,
++ * so another printer's image, a failed or missing answer and a lost connection
++ * leave them hidden. The features are asked in the discovery sequence (every
++ * connect and Klipper restart) and each time Settings > System opens. The rows
++ * are greyed while a print is active (print_active). They go through the
+  * screen's own Moonraker connection (127.0.0.1), so they work with the network
+  * down.
+  *
+@@ -30,6 +36,8 @@
+ 
+ #pragma once
+ 
++#include "async_lifetime_guard.h"
++#include "json_fwd.h"
+ #include "lvgl/lvgl.h"
+ #include "subject_managed_panel.h"
+ 
+@@ -53,6 +61,18 @@ inline constexpr const char* kReturnStockMethod = "machine.kiln_os.return_stock"
+ /// Moonraker waits up to 30 s for the update agent; a little more here
+ inline constexpr uint32_t kTimeoutMs = 45000;
+ 
++/// The JSON-RPC method of GET /machine/kiln_os/info
++inline constexpr const char* kInfoMethod = "machine.kiln_os.info";
++
++/// Boot into recovery's feature name in machine.kiln_os.info's features
++inline constexpr const char* kBootRecoveryFeature = "boot_recovery";
++
++/// Return to Flashforge firmware's feature name there
++inline constexpr const char* kReturnStockFeature = "return_stock";
++
++/// Whether machine.kiln_os.info's result lists @p feature
++bool has_feature(const nlohmann::json& info_result, const char* feature);
++
+ /// True on HELIX_KILN builds; tests override it.
+ bool available();
+ void set_available_for_test(std::optional<bool> value);
+@@ -81,7 +101,8 @@ void confirm_and_request();
+ /// request_return_stock, with a toast for the outcome.
+ void confirm_and_request_return_stock();
+ 
+-/// The rows' subject: `kiln_boot_recovery_available` (1 shows them).
++/// The rows' subjects: `kiln_boot_recovery_available` and
++/// `kiln_return_stock_available` (1 shows the row).
+ class RecoveryRow {
+   public:
+     RecoveryRow() = default;
+@@ -91,10 +112,42 @@ class RecoveryRow {
+ 
+     void init_subjects();
+ 
++    /// Ask kiln_os for its features (nothing off a Kiln build or without a
++    /// connection; the rows keep what they show until the answer).
++    void fetch();
++
++    /// Kiln's features: show the rows whose feature @p info_result lists (on
++    /// a Kiln build), hide the others.
++    void apply_info(const nlohmann::json& info_result);
++
++    /// The rows hidden: kiln_os didn't answer
++    void apply_none();
++
++    /// Whether Boot into recovery is offered now
++    bool boot_recovery() const {
++        return boot_recovery_;
++    }
++    /// Whether Return to Flashforge firmware is offered now
++    bool return_stock() const {
++        return return_stock_;
++    }
++
++    /// Tests: the client the request goes over; nullptr: the screen's own.
++    void set_client_for_test(IMoonrakerClient* client) {
++        client_override_ = client;
++    }
++
+   private:
++    void publish();
++
+     SubjectManager subjects_;
+     helix::Subject available_{};
++    helix::Subject return_stock_available_{};
+     bool subjects_initialized_ = false;
++    bool boot_recovery_ = false;
++    bool return_stock_ = false;
++    IMoonrakerClient* client_override_ = nullptr;
++    AsyncLifetimeGuard lifetime_;
+ };
+ 
+ RecoveryRow& row();
+diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
+index e7605e4e..ea4a6601 100644
+--- a/src/api/moonraker_discovery_sequence.cpp
++++ b/src/api/moonraker_discovery_sequence.cpp
+@@ -8,6 +8,7 @@
+ #include "ui_settings_ad5x_plugins.h"
+ #include "ui_settings_kiln_memory.h"
+ #include "ui_settings_kiln_webui.h"
++#include "ui_settings_kiln_recovery.h"
+ #include "accel_sensor_manager.h"
+ #include "ams_backend.h"
+ #include "ams_state.h"
+@@ -751,6 +752,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+         // Kiln OS: the web interface (the Settings > System row) from kiln_os,
+         // on every run
+         helix::ui::queue_update("kiln_webui::fetch", []() { helix::kiln_webui::model().fetch(); });
++        // Kiln OS: Boot into recovery and Return to Flashforge firmware (the
++        // Settings > System rows) where kiln_os lists them, on every run
++        helix::ui::queue_update("kiln_recovery::fetch",
++                                []() { helix::kiln_recovery::row().fetch(); });
+         apply_server_info(seq, *result);
+     }
+ 
+diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
+index 222a06de..9ff62780 100644
+--- a/src/ui/settings/ui_settings_system.cpp
++++ b/src/ui/settings/ui_settings_system.cpp
+@@ -47,8 +47,8 @@ namespace helix::settings {
+ void SystemSettingsOverlay::init_subjects() {
+     // Kiln OS: the Log detail row binds these; the model may not be attached yet
+     helix::ad5x_log::model().init_subjects();
+-    // Kiln OS: Boot into recovery and Return to Flashforge firmware show on the
+-    // AD5X build only
++    // Kiln OS: Boot into recovery and Return to Flashforge firmware show where
++    // kiln_os lists their features (the AD5X)
+     helix::kiln_recovery::row().init_subjects();
+     // Kiln OS: Extended memory shows where the board has 512 MiB
+     helix::kiln_memory::model().init_subjects();
+@@ -62,6 +62,8 @@ void SystemSettingsOverlay::on_activate() {
+     OverlayBase::on_activate();
+     // Kiln OS: the web interface now, each time the page opens
+     helix::kiln_webui::model().fetch();
++    // Kiln OS: Boot into recovery's and Return to Flashforge's features too
++    helix::kiln_recovery::row().fetch();
+ }
+ 
+ void SystemSettingsOverlay::register_callbacks() {
+diff --git a/src/ui/ui_settings_kiln_recovery.cpp b/src/ui/ui_settings_kiln_recovery.cpp
+index d467870d..88cf35cd 100644
+--- a/src/ui/ui_settings_kiln_recovery.cpp
++++ b/src/ui/ui_settings_kiln_recovery.cpp
+@@ -17,6 +17,7 @@
+ #include <spdlog/fmt/fmt.h>
+ #include <spdlog/spdlog.h>
+ 
++#include <algorithm>
+ #include <memory>
+ 
+ namespace helix::kiln_recovery {
+@@ -89,9 +90,10 @@ void send(IMoonrakerClient& client, const char* method, Reply reply, Done done)
+ 
+ /// Confirm, then @p send_request over the screen's own Moonraker client: a
+ /// toast when the printer restarts, else @p error_format with the reason.
+-void confirm_then(const char* title, const char* text,
++/// Nothing when @p offered is false (kiln_os didn't list the feature).
++void confirm_then(bool offered, const char* title, const char* text,
+                   void (*send_request)(IMoonrakerClient&, Done), std::string error_format) {
+-    if (!available()) {
++    if (!available() || !offered) {
+         return;
+     }
+     helix::ui::modal_confirm(
+@@ -132,6 +134,16 @@ std::string refusal_text(const std::string& message) {
+     return text;
+ }
+ 
++bool has_feature(const json& info_result, const char* feature) {
++    const json* features = json_util::find_member(info_result, "features");
++    if (!features || !features->is_array()) {
++        return false;
++    }
++    return std::any_of(features->begin(), features->end(), [feature](const json& f) {
++        return f.is_string() && f.get<std::string>() == feature;
++    });
++}
++
+ void request(IMoonrakerClient& client, Done done) {
+     send(client, kMethod, Reply::State, std::move(done));
+ }
+@@ -141,20 +153,21 @@ void request_return_stock(IMoonrakerClient& client, Done done) {
+ }
+ 
+ void confirm_and_request() {
+-    confirm_then(lv_tr("Boot into recovery?"),
++    confirm_then(row().boot_recovery(), lv_tr("Boot into recovery?"),
+                  lv_tr("The printer restarts into the recovery OS, where it can't print. To come "
+                        "back, tap Boot main OS on its screen."),
+                  &request, lv_tr("Can't boot into recovery: {}"));
+ }
+ 
+ void confirm_and_request_return_stock() {
+-    confirm_then(lv_tr("Return to Flashforge firmware?"),
++    confirm_then(row().return_stock(), lv_tr("Return to Flashforge firmware?"),
+                  lv_tr("The printer restarts into the recovery OS. There, check what it found and "
+                        "tap Return to Flashforge to start. Nothing is changed before that tap."),
+                  &request_return_stock, lv_tr("Can't return to Flashforge firmware: {}"));
+ }
+ 
+ RecoveryRow::~RecoveryRow() {
++    lifetime_.invalidate();
+     subjects_.deinit_all();
+ }
+ 
+@@ -162,11 +175,54 @@ void RecoveryRow::init_subjects() {
+     if (subjects_initialized_) {
+         return;
+     }
+-    // 1 shows Settings > System > Boot into recovery and Return to Flashforge
+-    // firmware (Kiln OS builds)
+-    UI_MANAGED_SUBJECT_INT(available_, available() ? 1 : 0, "kiln_boot_recovery_available",
+-                           subjects_);
++    // 1 shows Settings > System > Boot into recovery, and Return to Flashforge
++    // firmware: Kiln OS builds, where kiln_os lists the feature (the AD5X's)
++    UI_MANAGED_SUBJECT_INT(available_, 0, "kiln_boot_recovery_available", subjects_);
++    UI_MANAGED_SUBJECT_INT(return_stock_available_, 0, "kiln_return_stock_available", subjects_);
+     subjects_initialized_ = true;
++    // An answer that came before Settings > System was first opened
++    publish();
++}
++
++void RecoveryRow::publish() {
++    if (!subjects_initialized_) {
++        return;
++    }
++    lv_subject_set_int(&available_, boot_recovery_ ? 1 : 0);
++    lv_subject_set_int(&return_stock_available_, return_stock_ ? 1 : 0);
++}
++
++void RecoveryRow::fetch() {
++    IMoonrakerClient* c = client_override_ ? client_override_ : get_moonraker_client();
++    if (!available() || !c || c->get_connection_state() != ConnectionState::CONNECTED) {
++        return;
++    }
++    const auto token = lifetime_.token();
++    c->send_jsonrpc(
++        kInfoMethod, json::object(),
++        [this, token](const json& response) {
++            const json* found = json_util::find_member(response, "result");
++            const json result = found ? *found : json::object();
++            token.defer("kiln_recovery::info", [this, result]() { apply_info(result); });
++        },
++        [this, token](const MoonrakerError& err) {
++            // Not a Kiln OS, or one from before machine.kiln_os.info
++            spdlog::debug("[Kiln recovery] {} failed: {}", kInfoMethod, err.message);
++            token.defer("kiln_recovery::no_info", [this]() { apply_none(); });
++        },
++        0, /*silent=*/true);
++}
++
++void RecoveryRow::apply_info(const json& info_result) {
++    boot_recovery_ = available() && has_feature(info_result, kBootRecoveryFeature);
++    return_stock_ = available() && has_feature(info_result, kReturnStockFeature);
++    publish();
++}
++
++void RecoveryRow::apply_none() {
++    boot_recovery_ = false;
++    return_stock_ = false;
++    publish();
+ }
+ 
+ RecoveryRow& row() {
+diff --git a/tests/unit/double_bind_widgets.inc b/tests/unit/double_bind_widgets.inc
+index 7b05a0e3..bffad1de 100644
+--- a/tests/unit/double_bind_widgets.inc
++++ b/tests/unit/double_bind_widgets.inc
+@@ -92,7 +92,7 @@ static const BindGroup kDoubleBindWidgets[] = {
+     {"settings_system_overlay", "row_ad5x_log_mode", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"ad5x_log_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
+     {"settings_system_overlay", "container_kiln_rootpw", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_rootpw_state", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
+     {"settings_system_overlay", "row_kiln_boot_recovery", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_boot_recovery_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
+-    {"settings_system_overlay", "row_kiln_return_stock", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_boot_recovery_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
++    {"settings_system_overlay", "row_kiln_return_stock", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_return_stock_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
+     {"settings_system_overlay", "container_kiln_extended_memory", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_extended_memory_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
+     {"settings_system_overlay", "container_kiln_webui", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_webui_state", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
+     {"spool_wizard", "create_btn", 0, {}, 0, BindKind::State, "disabled", {{"spool_wizard_can_proceed", -1}, {"wizard_creating", 0}}, 2, {{0, 0}, {1, 1}}, 2, true},
+diff --git a/tests/unit/test_settings_kiln_recovery.cpp b/tests/unit/test_settings_kiln_recovery.cpp
+index 552f5ed4..bb6dc226 100644
+--- a/tests/unit/test_settings_kiln_recovery.cpp
++++ b/tests/unit/test_settings_kiln_recovery.cpp
+@@ -8,6 +8,8 @@
+ // Return to Flashforge firmware (machine.kiln_os.return_stock) restarts into the
+ // recovery OS the same way; it answers {"state": "rebooting", "result":
+ // "rebooting"}.
++// Both rows show only where machine.kiln_os.info lists their feature
++// (boot_recovery, return_stock): the AD5X's image, not another printer's.
+ 
+ #include "ui_settings_kiln_recovery.h"
+ #include "core/update_queue.h"
+@@ -238,6 +240,130 @@ TEST_CASE_METHOD(LVGLTestFixture,
+     }
+ }
+ 
++namespace {
++
++json info(std::initializer_list<const char*> features) {
++    json list = json::array({"ifs", "plugins", "webui"});
++    for (const char* f : features) {
++        list.push_back(f);
++    }
++    return json{{"os_version", "v1.2.2"}, {"features", list}};
++}
++
++int subject(const char* name) {
++    lv_subject_t* s = lv_xml_get_subject(nullptr, name);
++    REQUIRE(s != nullptr);
++    return lv_subject_get_int(s);
++}
++
++/// The row on a Kiln build, asking over a fake client; hidden again after
++struct KilnRecoveryRowFixture : LVGLTestFixture {
++    FakeMoonrakerClient client;
++
++    KilnRecoveryRowFixture() {
++        recovery::set_available_for_test(true);
++        recovery::row().init_subjects();
++        recovery::row().set_client_for_test(&client);
++        recovery::row().apply_none();
++    }
++
++    ~KilnRecoveryRowFixture() override {
++        recovery::row().apply_none();
++        recovery::row().set_client_for_test(nullptr);
++        recovery::set_available_for_test(std::nullopt);
++        helix::ui::UpdateQueue::instance().drain();
++    }
++
++    /// Fetch; kiln_os answers the info with @p result
++    void fetched(const json& result) {
++        client.rpc_calls.clear();
++        recovery::row().fetch();
++        REQUIRE(client.rpc_calls.size() == 1);
++        CHECK(client.rpc_calls[0].method == recovery::kInfoMethod);
++        client.rpc_calls[0].success_cb(json{{"jsonrpc", "2.0"}, {"result", result}});
++        helix::ui::UpdateQueue::instance().drain();
++        client.rpc_calls.clear();
++    }
++};
++
++} // namespace
++
++TEST_CASE("Kiln recovery: the features in machine.kiln_os.info", "[kiln][kiln_recovery]") {
++    CHECK(recovery::has_feature(info({"boot_recovery"}), recovery::kBootRecoveryFeature));
++    CHECK_FALSE(recovery::has_feature(info({"boot_recovery"}), recovery::kReturnStockFeature));
++    CHECK(recovery::has_feature(info({"return_stock"}), "return_stock"));
++    CHECK_FALSE(recovery::has_feature(info({}), "boot_recovery"));
++    CHECK_FALSE(recovery::has_feature(json::object(), "boot_recovery"));
++    CHECK_FALSE(recovery::has_feature(json{{"features", "boot_recovery"}}, "boot_recovery"));
++    CHECK_FALSE(recovery::has_feature(json{{"features", {1, 2}}}, "boot_recovery"));
++}
++
++TEST_CASE_METHOD(KilnRecoveryRowFixture, "Kiln recovery: the rows follow kiln_os's features",
++                 "[kiln][kiln_recovery]") {
++    // Before an answer: hidden, and the actions do nothing
++    CHECK(subject("kiln_boot_recovery_available") == 0);
++    CHECK(subject("kiln_return_stock_available") == 0);
++    CHECK_FALSE(recovery::row().boot_recovery());
++
++    SECTION("the AD5X: both") {
++        fetched(info({"boot_recovery", "return_stock"}));
++        CHECK(subject("kiln_boot_recovery_available") == 1);
++        CHECK(subject("kiln_return_stock_available") == 1);
++        CHECK(recovery::row().boot_recovery());
++        CHECK(recovery::row().return_stock());
++    }
++    SECTION("each on its own") {
++        fetched(info({"boot_recovery"}));
++        CHECK(subject("kiln_boot_recovery_available") == 1);
++        CHECK(subject("kiln_return_stock_available") == 0);
++        fetched(info({"return_stock"}));
++        CHECK(subject("kiln_boot_recovery_available") == 0);
++        CHECK(subject("kiln_return_stock_available") == 1);
++    }
++    SECTION("another printer: neither") {
++        fetched(info({"boot_recovery", "return_stock"}));
++        fetched(info({}));
++        CHECK(subject("kiln_boot_recovery_available") == 0);
++        CHECK(subject("kiln_return_stock_available") == 0);
++        CHECK_FALSE(recovery::row().return_stock());
++    }
++    SECTION("no answer hides them") {
++        fetched(info({"boot_recovery", "return_stock"}));
++        recovery::row().fetch();
++        REQUIRE(client.rpc_calls.size() == 1);
++        client.rpc_calls[0].error_cb(MoonrakerError::from_json_rpc(
++            {{"code", 404}, {"message", "Method not found"}}, recovery::kInfoMethod));
++        helix::ui::UpdateQueue::instance().drain();
++        CHECK(subject("kiln_boot_recovery_available") == 0);
++        CHECK(subject("kiln_return_stock_available") == 0);
++    }
++    SECTION("an answer without a result hides them") {
++        fetched(info({"boot_recovery", "return_stock"}));
++        recovery::row().fetch();
++        REQUIRE(client.rpc_calls.size() == 1);
++        client.rpc_calls[0].success_cb(json{{"jsonrpc", "2.0"}});
++        helix::ui::UpdateQueue::instance().drain();
++        CHECK(subject("kiln_return_stock_available") == 0);
++    }
++}
++
++TEST_CASE_METHOD(KilnRecoveryRowFixture, "Kiln recovery: nothing asked off Kiln or offline",
++                 "[kiln][kiln_recovery]") {
++    SECTION("not connected") {
++        client.connection_state = helix::ConnectionState::DISCONNECTED;
++        recovery::row().fetch();
++        CHECK(client.rpc_calls.empty());
++    }
++    SECTION("not a Kiln build: nothing asked, and a stray answer shows nothing") {
++        recovery::set_available_for_test(false);
++        recovery::row().fetch();
++        CHECK(client.rpc_calls.empty());
++        recovery::row().apply_info(info({"boot_recovery", "return_stock"}));
++        CHECK(subject("kiln_boot_recovery_available") == 0);
++        CHECK(subject("kiln_return_stock_available") == 0);
++    }
++}
++
+ TEST_CASE("Kiln recovery: only the Kiln OS build has the row", "[kiln][kiln_recovery]") {
+ #if defined(HELIX_KILN)
+     CHECK(recovery::available());
+diff --git a/tests/unit/test_settings_system_callbacks.cpp b/tests/unit/test_settings_system_callbacks.cpp
+index 8a4bc7a9..ec163377 100644
+--- a/tests/unit/test_settings_system_callbacks.cpp
++++ b/tests/unit/test_settings_system_callbacks.cpp
+@@ -157,8 +157,9 @@ TEST_CASE_METHOD(SystemCallbacksFixture,
+     helix::ui::UpdateQueue::instance().drain();
+ }
+ 
+-// Kiln OS (issue #47): Boot into recovery shows on the AD5X build only
+-// (kiln_boot_recovery_available) and is greyed while a print is active.
++// Kiln OS (issue #47): Boot into recovery shows where kiln_os lists
++// boot_recovery (kiln_boot_recovery_available) and is greyed while a print is
++// active.
+ TEST_CASE_METHOD(SystemCallbacksFixture,
+                  "System page: Boot into recovery shows on Kiln OS and greys during a print",
+                  "[settings][system_callbacks][kiln]") {
+@@ -170,9 +171,9 @@ TEST_CASE_METHOD(SystemCallbacksFixture,
+     lv_obj_t* row = lv_obj_find_by_name(root_, "row_kiln_boot_recovery");
+     REQUIRE(row != nullptr);
+ 
+-    // The test build is not HELIX_KILN: hidden there
+-    CHECK(available_before == (helix::kiln_recovery::available() ? 1 : 0));
+-    CHECK(lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN) == !helix::kiln_recovery::available());
++    // Hidden until kiln_os lists the feature
++    CHECK(available_before == (helix::kiln_recovery::row().boot_recovery() ? 1 : 0));
++    CHECK(lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN) == !helix::kiln_recovery::row().boot_recovery());
+ 
+     lv_subject_set_int(available, 1);
+     process_lvgl(5);
+@@ -269,13 +270,14 @@ TEST_CASE_METHOD(SystemCallbacksFixture,
+     process_lvgl(5);
+ }
+ 
+-// Kiln OS: Return to Flashforge firmware shows with Boot into recovery
+-// (kiln_boot_recovery_available) and is greyed while a print is active.
++// Kiln OS: Return to Flashforge firmware shows where kiln_os lists
++// return_stock (kiln_return_stock_available) and is greyed while a print is
++// active.
+ TEST_CASE_METHOD(SystemCallbacksFixture,
+                  "System page: Return to Flashforge firmware shows on Kiln OS and greys during a "
+                  "print",
+                  "[settings][system_callbacks][kiln]") {
+-    lv_subject_t* available = lv_xml_get_subject(nullptr, "kiln_boot_recovery_available");
++    lv_subject_t* available = lv_xml_get_subject(nullptr, "kiln_return_stock_available");
+     REQUIRE(available != nullptr);
+     lv_subject_t* print_active = lv_xml_get_subject(nullptr, "print_active");
+     REQUIRE(print_active != nullptr);
+@@ -283,8 +285,16 @@ TEST_CASE_METHOD(SystemCallbacksFixture,
+     lv_obj_t* row = lv_obj_find_by_name(root_, "row_kiln_return_stock");
+     REQUIRE(row != nullptr);
+ 
+-    // The test build is not HELIX_KILN: hidden there
+-    CHECK(lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN) == !helix::kiln_recovery::available());
++    // Hidden until kiln_os lists the feature, whatever Boot into recovery shows
++    CHECK(lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN) == !helix::kiln_recovery::row().return_stock());
++    lv_subject_t* recovery = lv_xml_get_subject(nullptr, "kiln_boot_recovery_available");
++    REQUIRE(recovery != nullptr);
++    const int recovery_before = lv_subject_get_int(recovery);
++    lv_subject_set_int(available, 0);
++    lv_subject_set_int(recovery, 1);
++    process_lvgl(5);
++    CHECK(lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN));
++    lv_subject_set_int(recovery, recovery_before);
+ 
+     lv_subject_set_int(available, 1);
+     process_lvgl(5);
+diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
+index f9a417bd..27ce9268 100644
+--- a/ui_xml/settings_system_overlay.xml
++++ b/ui_xml/settings_system_overlay.xml
+@@ -129,7 +129,8 @@
+                         width="100%" long_mode="wrap" style_text_color="#text_muted" bind_text="kiln_rootpw_status"/>
+           </lv_obj>
+         </lv_obj>
+-        <!-- Kiln OS (issue #47): machine.kiln_os.boot_recovery, greyed during a print -->
++        <!-- Kiln OS (issue #47): machine.kiln_os.boot_recovery, greyed during a print;
++             only where kiln_os lists boot_recovery (the AD5X) -->
+         <setting_action_row name="row_kiln_boot_recovery"
+                             label="Boot into recovery" icon="power_cycle"
+                             description="Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)"
+@@ -138,13 +139,14 @@
+           <bind_flag_if_eq subject="kiln_boot_recovery_available" flag="hidden" ref_value="0"/>
+         </setting_action_row>
+         <!-- Kiln OS: machine.kiln_os.return_stock, the recovery OS then offers
+-             Flashforge's firmware back; greyed during a print -->
++             Flashforge's firmware back; greyed during a print; only where
++             kiln_os lists return_stock (the AD5X) -->
+         <setting_action_row name="row_kiln_return_stock"
+                             label="Return to Flashforge firmware" icon="undo"
+                             description="Restart into the recovery OS to put Flashforge's own firmware back"
+                             callback="on_kiln_return_stock_clicked" disabled="print_active">
+           <bind_flag_if_eq subject="settings_advanced" flag="hidden" ref_value="0"/>
+-          <bind_flag_if_eq subject="kiln_boot_recovery_available" flag="hidden" ref_value="0"/>
++          <bind_flag_if_eq subject="kiln_return_stock_available" flag="hidden" ref_value="0"/>
+         </setting_action_row>
+         <!-- Kiln OS: Extended memory, all 512 MiB from the next start
+              (machine.kiln_os.post_memory); only where the board has 512 MiB,

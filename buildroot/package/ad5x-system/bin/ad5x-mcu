@@ -1,5 +1,5 @@
 #!/bin/sh
-# The boards' Klipper firmware (docs/mcu-flashing.md, "Automatic updates").
+# The boards' Klipper firmware (docs/ad5x/mcu-flashing.md, "Automatic updates").
 #
 # Kiln OS needs mainline Klipper on the mainboard and on the toolhead board
 # (eboard), at the version this image was tested against

@@ -90,7 +90,13 @@ rescue-system updater that writes the *other* slot (B):
   also requires an RSA PKCS#1.5 signature with SHA-256 over
   `sw-description`, checked with mbedTLS against `/etc/swupdate/public.pem`.
   `hardware-compatibility` `"1.0"` is checked against `/etc/hwrevision`
-  (`ad5x 1.0`).
+  (`ad5x 1.0`). Since device names, everything SWUpdate installs is in an
+  `ad5x = { ... }` section (the board, the first word of `/etc/hwrevision`)
+  and `kiln_device = "ad5x";` names the printer: another printer's package
+  has no section for this board and SWUpdate refuses it, and
+  `ad5x-swu-apply` refuses it before SWUpdate with "this update is for X,
+  this printer is ad5x" (`lib/kiln-package.sh`; a package that names none,
+  every one before, is the AD5X's; [devices.md](devices.md)).
 - **Handlers.** `raw` writes `/dev/disk/by-partlabel/rootfs2` and `kernel2`,
   and `shellscript` runs `ad5x-slot-b.sh` (in the .swu; source in
   `package/ad5x-recovery/swupdate/`).
@@ -259,7 +265,7 @@ A printer on stock firmware is installed with the installer instead
 (`docs/install.md`: USB stick or SSH; it writes both slots and saves stock).
 The steps below are the manual way used on the first unit.
 
-Prerequisites: a full eMMC backup on the laptop (done, `docs/emmc-backup.md`),
+Prerequisites: a full eMMC backup on the laptop (done, `docs/ad5x/emmc-backup.md`),
 and the main OS running in slot B. Slot A currently holds stock.
 
 1. **Save stock first** (from the main OS in slot B, slot A idle):
@@ -304,7 +310,7 @@ means a manual write, so do that only with the backup from step 2 in hand.
 
 Nothing is written blind. The steps below read first, make a backup, and
 only then (if at all) write. Nothing here is tested on hardware, and the
-restore from a backup in `docs/emmc-backup.md` is untested too.
+restore from a backup in `docs/ad5x/emmc-backup.md` is untested too.
 
 **1. Triage (read only).** Run these on the printer and note the output:
 
@@ -316,7 +322,7 @@ ls -l /data/ad5x/stock                     # saved stock system (rootfs.squashfs
 ```
 
 **2. Back up the eMMC first.** Copy the whole eMMC to a stick or the laptop
-as described in `docs/emmc-backup.md`. Check the copy before going on. The
+as described in `docs/ad5x/emmc-backup.md`. Check the copy before going on. The
 installer's stick backup covers only the first MiB and partitions p1 to p6,
 so take the full image when you can.
 
@@ -346,7 +352,7 @@ The recovery OS travels with the main OS (since v0.0.5). Each main image
 carries the recovery image of the same release in `/usr/share/ad5x/recovery`
 (`rootfs.squashfs`, `.sha256`, and `rootfs.id`, the recovery's content ID);
 the build makes the recovery OS first and puts it into the main image
-(`board/ad5x/post-build.sh`, `AD5X_RECOVERY_IMAGE`; `tools/release.sh`
+(`board/common/post-build.sh`, `AD5X_RECOVERY_IMAGE`; `tools/release.sh`
 refuses a main image that carries another one).
 
 After a complete start (boot flag back on slot B), `S99ad5x-update-recovery`
@@ -762,7 +768,7 @@ anything but `uname -r` 5.10.*), as the main OS does:
 | Wi-Fi (`S42ad5x-wifi`, shared) | `8821cu` (`power_on=PB07`) | rtw88 with its firmware and `regulatory.db` built in; same script, same `wlan0`. Power saving is turned off with `iw`, now in the recovery image too (issue #37) |
 
 The framebuffer is 32 bpp on 6.6 (`panel-kx070.c`: `.bpp = 32`; stride
-3200 since `patches/0003`), the depth the UI is built for (`LV_COLOR_DEPTH
+3200 since `kernel-ingenic66/patches/shared/0003`), the depth the UI is built for (`LV_COLOR_DEPTH
 32` in `recovery-ui/lv_conf.h`). Mainline 7.3 (16 bpp, RGB565) is not a
 target for the recovery OS: `S07ad5x-board` draws no logo there (backlight
 on only) and the UI would not match the framebuffer.
@@ -864,8 +870,12 @@ the touch UI, `ad5x-swu-apply FILE.zip`, and the main OS's `ad5x-update
 FILE.zip`. `ad5x-zip-to-swu` unpacks it under `/data/ad5x/update/.work`,
 checks `SHA256SUMS`, and packs the same `sw-description` (shared generator
 `swupdate/mk-sw-description.sh`) and install script a laptop-built `.swu`
-has, so both formats install the same way. Needs BusyBox `cpio -o`
-(`board/ad5x-recovery/busybox.fragment`).
+has, so both formats install the same way. A zip without `device.txt`
+(every one made before it, up to v1.2.2) is the AD5X's. Any failure ends
+with a `zip-to-swu: FAILED ...` line, and `.work` is removed however the
+conversion ends; one cut short by a power loss is removed at the next
+start (`ad5x-recovery-auto`) or update staged (`ad5x-update`). Needs
+BusyBox `cpio -o` (`board/ad5x-recovery/busybox.fragment`).
 
 ## Install log (the developer's printer, 2026-10-16)
 

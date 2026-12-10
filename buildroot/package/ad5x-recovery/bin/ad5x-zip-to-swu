@@ -2,16 +2,33 @@
 # Turn a .zip update (tools/make_swu.sh --zip) into a .swu for SWUpdate.
 #
 # usage: ad5x-zip-to-swu ZIP OUT.swu
-# The zip holds rootfs.squashfs, optionally kernel.uimage, SHA256SUMS and
-# version.txt. Unpacked under /data/ad5x/update/.work, checked against
+# The zip holds rootfs.squashfs, optionally kernel.uimage, SHA256SUMS,
+# version.txt and device.txt (the printer it is for; none in zips before
+# it: the AD5X's). Unpacked under /data/ad5x/update/.work, checked against
 # SHA256SUMS, then packed with the same sw-description and install script a
-# .swu from the laptop has (mk-sw-description.sh, ad5x-slot-b.sh).
+# .swu from the laptop has (mk-sw-description.sh for that device,
+# ad5x-slot-b.sh): SWUpdate refuses it on another board
+# (docs/devices.md); ad5x-swu-apply has already checked the device.
+# Any failure ends with a "zip-to-swu: FAILED ..." line, and .work (a
+# whole unpacked image) is removed however the script ends.
 set -e
 [ $# -eq 2 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
 ZIP=$1 OUT=$2
-L=/usr/lib/ad5x-recovery
+L=${AD5X_RECOVERY_LIB:-/usr/lib/ad5x-recovery}
 W=${AD5X_DATA:-/data}/ad5x/update/.work
-die() { echo "zip-to-swu: FAILED $*"; rm -rf "$W"; exit 1; }
+said= wrote=
+die() { echo "zip-to-swu: FAILED $*"; said=1; exit 1; }
+# on exit: .work removed (and a half-written OUT after a failure); a
+# failure die() didn't name (set -e) still says FAILED
+finish() {
+	rc=$?
+	set +e
+	rm -rf "$W"
+	[ "$rc" -eq 0 ] || [ -z "$wrote" ] || rm -f "$OUT"
+	[ "$rc" -eq 0 ] || [ -n "$said" ] || echo "zip-to-swu: FAILED (exit $rc)"
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
 [ "$(head -c 4 "$ZIP" | od -An -t x1 | tr -d ' \n')" = 504b0304 ] || die "$ZIP is not a zip file"
 rm -rf "$W"; mkdir -p "$W"
 unzip -q -o "$ZIP" -d "$W" || die "unzip"
@@ -22,16 +39,26 @@ grep -q ' rootfs.squashfs$' "$W/SHA256SUMS" || die "SHA256SUMS doesn't list root
 [ "$(head -c 4 "$W/rootfs.squashfs")" = hsqs ] || die "rootfs.squashfs is not a squashfs image"
 VER=$(sed -n 's/.*version \(.*\)/\1/p' "$W/version.txt" 2>/dev/null | head -1)
 [ -n "$VER" ] || VER=zip-$(sha256sum "$W/rootfs.squashfs" | cut -c1-8)
-cp $L/ad5x-slot-b.sh "$W/ad5x-slot-b.sh"
+# no device.txt (every zip made before it): the AD5X's
+DEV=
+[ ! -f "$W/device.txt" ] || DEV=$(sed -n '1{s/[[:space:]]*$//;p;}' "$W/device.txt") ||
+	die "can't read device.txt"
+case $DEV in
+'') DEV=ad5x ;;
+[!a-z]* | *[!a-z0-9]*) die "device.txt names no device ('$DEV')" ;;
+esac
+cp $L/ad5x-slot-b.sh "$W/ad5x-slot-b.sh" || die "no $L/ad5x-slot-b.sh"
 FILES="sw-description ad5x-slot-b.sh"
 if [ -f "$W/kernel.uimage" ]; then
 	grep -q ' kernel.uimage$' "$W/SHA256SUMS" || die "SHA256SUMS doesn't list kernel.uimage"
-	sh $L/mk-sw-description.sh "$VER" "$W/rootfs.squashfs" "$W/ad5x-slot-b.sh" "$W/kernel.uimage" > "$W/sw-description"
+	KILN_DEVICE=$DEV sh $L/mk-sw-description.sh "$VER" "$W/rootfs.squashfs" "$W/ad5x-slot-b.sh" "$W/kernel.uimage" > "$W/sw-description" ||
+		die "sw-description"
 	FILES="$FILES kernel.uimage"
 else
-	sh $L/mk-sw-description.sh "$VER" "$W/rootfs.squashfs" "$W/ad5x-slot-b.sh" > "$W/sw-description"
+	KILN_DEVICE=$DEV sh $L/mk-sw-description.sh "$VER" "$W/rootfs.squashfs" "$W/ad5x-slot-b.sh" > "$W/sw-description" ||
+		die "sw-description"
 fi
 FILES="$FILES rootfs.squashfs"
+wrote=1
 ( cd "$W" && printf '%s\n' $FILES | cpio -o -H newc 2>/dev/null ) > "$OUT" || die "cpio"
-rm -rf "$W"
-echo "zip-to-swu: $OUT, version $VER"
+echo "zip-to-swu: $OUT, version $VER, device $DEV"

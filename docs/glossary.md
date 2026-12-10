@@ -67,7 +67,7 @@ anything else.
 Moonraker. Its copy in `/data/ad5x/web/fluidd` can update itself.
 
 **HelixScreen** — The touch screen interface (upstream project, with Kiln
-patches in `buildroot/package/helixscreen/`). It talks to Moonraker. See
+patches in `buildroot/patches/*/helixscreen/`). It talks to Moonraker. See
 [helixscreen-integration.md](helixscreen-integration.md).
 
 **IFS** — Flashforge's Intelligent Filament System: the AD5X's 4-slot
@@ -75,8 +75,8 @@ filament changer. Its controller (an N32G455) is on `/dev/ttyS4` over
 RS-485. Kiln OS drives it with `klipper/extras/ifs.py`, on Flashforge's
 firmware by default, or as a Klipper MCU (Settings > Devices > IFS
 firmware with Settings > Advanced settings on, an owner opt-in;
-[mcu-flashing.md](mcu-flashing.md)). See
-[ifs-protocol.md](ifs-protocol.md).
+[mcu-flashing.md](ad5x/mcu-flashing.md)). See
+[ifs-protocol.md](ad5x/ifs-protocol.md).
 
 **Kiln OS** — The product name. Use it in anything people read.
 
@@ -198,7 +198,7 @@ files. Every public build is vendor-free (`tools/check_vendor_free.sh`).
 
 **Weighing board** — The bed's load-cell board on `/dev/ttyS7`, used for
 probing and the soak calibration (`klipper/extras/ad5x_weight.py`). See
-[bed-weighing-board.md](bed-weighing-board.md).
+[bed-weighing-board.md](ad5x/bed-weighing-board.md).
 
 **zMod** — ghzserg's mod for the stock AD5X firmware. Kiln OS replaces the
 whole system instead, but prints G-code sliced for zMod

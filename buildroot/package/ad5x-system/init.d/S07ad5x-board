@@ -15,6 +15,11 @@
 # maximum, after the frame and the pan (7.3 turns the panel on with the
 # first pan).
 # In USB test mode stock has already done both.
+# The heartbeat is the AD5X's only (lib/printer.sh): another printer's PC11
+# is something else (the Creator 5's holds a GPIO regulator low). There
+# the logo and the backlight still come up on our kernel; on Flashforge's
+# kernel nothing at all, as stock's tools are the AD5X's
+# (docs/creator5/start-scripts.md).
 # Test overrides (tools/test_boot_logo.sh): AD5X_LIB (/usr/lib/ad5x),
 # AD5X_SYS (/sys), AD5X_DEV (/dev), AD5X_SHARE (/usr/share/ad5x),
 # AD5X_DATA (/data), AD5X_RUN (/run/ad5x), AD5X_KERNEL (kernel.sh).
@@ -31,6 +36,7 @@ DATA=${AD5X_DATA:-/data}
 RUN=${AD5X_RUN:-/run/ad5x}
 . $LIB/slot.sh
 . $LIB/kernel.sh
+. $LIB/printer.sh
 
 # sysfs GPIO number of PC11: base of the chip labelled GPC + 11
 pc11_sysfs() {
@@ -47,7 +53,9 @@ case "$1" in
 start)
 	[ -n "$SLOT" ] || [ $KERNEL = own ] || exit 0
 	if [ $KERNEL = own ]; then
-		if n=$(pc11_sysfs); then
+		if ! kiln_ad5x; then
+			echo "board: no heartbeat on this printer ($KILN_PRINTER)"
+		elif n=$(pc11_sysfs); then
 			[ -d $SYS/class/gpio/gpio$n ] || echo $n > $SYS/class/gpio/export
 			echo out > $SYS/class/gpio/gpio$n/direction
 			( while true; do
@@ -83,6 +91,7 @@ start)
 		ad5x-bootlog "  logo $logo${early:+ (already shown by S02ad5x-logo)}"
 		exit 0
 	fi
+	ad5x_only S07ad5x-board "$1" || exit 0
 	ad5x-vendor dir tools >/dev/null || {
 		echo "board: no stock board tools (ad5x-vendor status): no heartbeat, no logo"
 		ad5x-bootlog "  no board tools"; exit 0; }

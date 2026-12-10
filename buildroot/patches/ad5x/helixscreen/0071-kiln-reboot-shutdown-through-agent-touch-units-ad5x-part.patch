@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 12:30:00 -0500
+Subject: [PATCH] ad5x: saved touch ranges carry the touch units tag
+
+On the AD5X build (HELIX_KILN_AD5X) kiln_touch_units_tagged() is true,
+so every save of the touch range writes input.ad5x_touch_units: "stock"
+on the 5.10 kernel, "own" on Kiln's kernels. Kiln's ad5x-touch-units
+takes a range without the tag as stock units, so a calibration made on
+Kiln's kernel after a factory reset was converted a second time and
+touch was off. The unit test checks the build's own answer.
+
+Kiln per-printer split (2026-12-09): the AD5X part of
+shared/0071-kiln-reboot-shutdown-through-agent-touch-units.patch.
+
+---
+ src/platform/input/touch_calibration_wrapper.cpp | 4 ++++
+ tests/unit/test_kiln_touch_units.cpp             | 4 ++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/src/platform/input/touch_calibration_wrapper.cpp b/src/platform/input/touch_calibration_wrapper.cpp
+index c2d3be5f27..65bfac4637 100644
+--- a/src/platform/input/touch_calibration_wrapper.cpp
++++ b/src/platform/input/touch_calibration_wrapper.cpp
+@@ -468,7 +468,11 @@ const char* kiln_touch_units(const std::string& kernel_release) {
+ }
+ 
+ bool kiln_touch_units_tagged() {
++#if defined(HELIX_KILN_AD5X)
++    return s_kiln_touch_units_override.value_or(true);
++#else
+     return s_kiln_touch_units_override.value_or(false);
++#endif
+ }
+ 
+ void set_kiln_touch_units_tagged_for_test(std::optional<bool> on) {
+diff --git a/tests/unit/test_kiln_touch_units.cpp b/tests/unit/test_kiln_touch_units.cpp
+index dad76d8ebf..0c3437c840 100644
+--- a/tests/unit/test_kiln_touch_units.cpp
++++ b/tests/unit/test_kiln_touch_units.cpp
+@@ -84,7 +84,11 @@ TEST_CASE("Kiln touch units: tagged on every save on Kiln builds",
+     }
+     SECTION("the build's own answer") {
+         set_kiln_touch_units_tagged_for_test(std::nullopt);
++#if defined(HELIX_KILN_AD5X)
++        CHECK(kiln_touch_units_tagged());
++#else
+         CHECK_FALSE(kiln_touch_units_tagged());
++#endif
+     }
+ 
+     set_kiln_touch_units_tagged_for_test(std::nullopt);

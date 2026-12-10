@@ -18,7 +18,7 @@ with /data/ad5x/netconsole-input too, and only from that one PC's address
     touch /data/ad5x/netconsole-input   # keys from 192.168.1.10 as well
 
 The network rescue (ad5x_emmc_image.py --rescue) always sends its console
-to the PC that serves it, output only. docs/emmc-repair.md, "Netconsole".
+to the PC that serves it, output only. docs/ad5x/emmc-repair.md, "Netconsole".
 """
 import argparse
 import select

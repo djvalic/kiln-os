@@ -1679,4 +1679,10 @@ class AD5XSetup:
                 "listens, else at its next start")
 
 def load_config(config):
-    return AD5XSetup(config)
+    obj = AD5XSetup(config)
+    # Kiln's name too (docs/devices.md, "Kiln names"): [ad5x_setup] is also
+    # printer.kiln_setup on the AD5X, for good; another printer's config has
+    # [kiln_setup] (kiln_setup.py) and only that name
+    if config.get_name() == "ad5x_setup":
+        config.get_printer().add_object("kiln_setup", obj)
+    return obj

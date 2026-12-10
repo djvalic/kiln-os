@@ -1,0 +1,315 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 12:00:00 -0700
+Subject: [PATCH] wizard: Kiln OS never shows the Connection step; it waits for
+ the printer instead
+
+On a Creator 5 (Kiln OS from a USB stick) the setup wizard showed
+"Printer Setup: Connection", Moonraker's host and port form, right after
+the language step. Upstream skips that step only when the Moonraker
+client is already CONNECTED as Next is tapped (preset first run or a
+printer-embedded build); Moonraker took over 10 s to come up there, so a
+quick tap landed on the form. The AD5X has the same race and usually
+wins it.
+
+On a Kiln OS build (HELIX_KILN) Moonraker is always the printer's own,
+127.0.0.1:7125 (S70helixscreen passes --moonraker), and the app
+connects to it at start, wizard or not. So:
+
+- The Connection step's should_skip() is true: Next, Back and the step
+  count never reach it, and a --wizard-step request for it goes to the
+  step after it.
+- A move from a step before Connection (or the wizard's first screen)
+  to one after it waits while the client isn't CONNECTED: the current
+  screen stays, its subtitle reads "Waiting for the printer" (an
+  existing, translated string), Back and Next are held, and a 250 ms
+  timer moves on to the first step after Connection by itself once the
+  client is CONNECTED. The step is taken from the skip vector at that
+  moment, since the connection can change it (detection, discovered
+  hardware), with the filament step's single-sensor auto-config as Next
+  does it.
+- Fallback: when the client gives up (FAILED, its 60 s reconnect
+  limit) or after 90 s, the wizard goes on without the printer, as
+  upstream's escape hatches allow; the steps after it work without one
+  and the home screen shows the connection state. No host or port form
+  in any case.
+- Moves on one side of Connection (Back and Next among the later steps
+  when the connection drops mid-run) are not held, as before.
+
+wizard_passes_connection() (wizard_step_logic) says which moves wait,
+by position in the skip vector. Tests: moves across, within and back
+over Connection, a skipped Connection, a vector without it; the
+registry's Connection step is skipped with HELIX_KILN and shown
+without it.
+
+Upstream: not applicable (Kiln OS specific)
+
+---
+ include/ui_wizard_connection.h        |   7 ++
+ include/wizard_step_logic.h           |   9 +++
+ src/settings/wizard_step_logic.cpp    |  10 +++
+ src/ui/wizard/ui_wizard.cpp           | 117 ++++++++++++++++++++++++++++++++++
+ tests/unit/test_wizard_step_logic.cpp |  53 +++++++++++++++
+ 5 files changed, 196 insertions(+)
+
+diff --git a/include/ui_wizard_connection.h b/include/ui_wizard_connection.h
+index 5be3e57d..263263e0 100644
+--- a/include/ui_wizard_connection.h
++++ b/include/ui_wizard_connection.h
+@@ -75,7 +75,14 @@ class WizardConnectionStep : public helix::wizard::Step {
+         return "Wizard Connection";
+     }
+     bool should_skip([[maybe_unused]] const helix::wizard::StepContext& ctx) const override {
++#if defined(HELIX_KILN)
++        // Kiln OS: Moonraker is the printer's own (127.0.0.1:7125), so there
++        // is no address to ask for; the wizard waits for the connection
++        // where this step would be (ui_wizard.cpp, kiln_wait_for_printer())
++        return true;
++#else
+         return false;
++#endif
+     }
+ 
+     /// Auto-probe state for localhost detection
+diff --git a/include/wizard_step_logic.h b/include/wizard_step_logic.h
+index b0afa413..372df4dc 100644
+--- a/include/wizard_step_logic.h
++++ b/include/wizard_step_logic.h
+@@ -163,4 +163,13 @@ std::optional<wizard::StepId> wizard_prev(wizard::StepId, const std::vector<Step
+ /// True if there is no visible entry after `current`.
+ bool wizard_is_last(wizard::StepId, const std::vector<StepSkip>&);
+ 
++/// Kiln OS: whether a move from @p from (nullopt: the wizard's first screen)
++/// to @p to goes past the Connection step, from a step before it to one after
++/// it. A Kiln build never shows that step (Moonraker is the printer's own,
++/// 127.0.0.1:7125); the wizard waits for the connection on such a move
++/// instead. Positions are the ones in @p steps (the wizard's order); false
++/// when Connection or @p to is not in it.
++bool wizard_passes_connection(std::optional<wizard::StepId> from, wizard::StepId to,
++                              const std::vector<StepSkip>& steps);
++
+ } // namespace helix
+diff --git a/src/settings/wizard_step_logic.cpp b/src/settings/wizard_step_logic.cpp
+index 6169a99f..7f7a43fe 100644
+--- a/src/settings/wizard_step_logic.cpp
++++ b/src/settings/wizard_step_logic.cpp
+@@ -196,6 +196,16 @@ bool wizard_is_last(wizard::StepId current, const std::vector<StepSkip>& steps)
+     return wizard_next(current, steps) == std::nullopt;
+ }
+ 
++bool wizard_passes_connection(std::optional<wizard::StepId> from, wizard::StepId to,
++                              const std::vector<StepSkip>& steps) {
++    const int conn = index_of(wizard::StepId::Connection, steps);
++    const int target = index_of(to, steps);
++    if (conn < 0 || target <= conn) {
++        return false;
++    }
++    return !from || index_of(*from, steps) < conn;
++}
++
+ std::vector<wizard::StepId> wizard_deferred_hardware_steps(const std::vector<StepSkip>& steps) {
+     // Wizard order. PrinterIdentify leads: the model pick drives the preset that
+     // the pickers behind it are collapsed by, so re-running the hardware steps
+diff --git a/src/ui/wizard/ui_wizard.cpp b/src/ui/wizard/ui_wizard.cpp
+index 98e2a444..d88af174 100644
+--- a/src/ui/wizard/ui_wizard.cpp
++++ b/src/ui/wizard/ui_wizard.cpp
+@@ -583,6 +583,113 @@ lv_obj_t* ui_wizard_create_targeted(lv_obj_t* parent, std::vector<helix::wizard:
+     return root;
+ }
+ 
++#if defined(HELIX_KILN)
++// Kiln OS: the Connection step is never shown (its should_skip()): Moonraker
++// is the printer's own, 127.0.0.1:7125, and the app connects to it at start.
++// A move past that step waits for the connection instead. Moonraker can still
++// be starting when Next is tapped (over 10 s on a Creator 5 running from a USB
++// stick), and the steps after it expect a connected printer. The screen stays
++// as it is with "Waiting for the printer" as its subtitle, Back and Next are
++// held, and the move goes on by itself at CONNECTED. It also goes on when the
++// client gives up (FAILED) or after kKilnWaitMs: the steps after it work
++// without the printer, and the home screen shows the connection state.
++static void ui_wizard_maybe_auto_configure_single_sensor(const helix::wizard::StepContext& ctx);
++
++namespace {
++constexpr uint32_t kKilnWaitMs = 90000;
++lv_timer_t* s_kiln_wait_timer = nullptr;
++uint32_t s_kiln_wait_started = 0;
++// The wait ended without a connection: the next move past Connection goes on
++bool s_kiln_wait_over = false;
++
++ConnectionState kiln_connection_state() {
++    IMoonrakerClient* client = get_moonraker_client();
++    return client ? client->get_connection_state() : ConnectionState::DISCONNECTED;
++}
++
++void kiln_wait_stop() {
++    if (s_kiln_wait_timer) {
++        lv_timer_delete(s_kiln_wait_timer);
++        s_kiln_wait_timer = nullptr;
++    }
++}
++
++void kiln_wait_tick(lv_timer_t* /*timer*/) {
++    using helix::wizard::StepId;
++    const ConnectionState state = kiln_connection_state();
++    const bool connected = state == ConnectionState::CONNECTED;
++    if (!connected && state != ConnectionState::FAILED &&
++        lv_tick_elaps(s_kiln_wait_started) < kKilnWaitMs) {
++        return;
++    }
++    kiln_wait_stop();
++    if (!wizard_container) {
++        return;
++    }
++    if (connected) {
++        spdlog::info("[Wizard] Kiln OS: printer connected, going on");
++    } else {
++        spdlog::warn("[Wizard] Kiln OS: no printer connection after {} ms ({}), going on "
++                     "without it",
++                     lv_tick_elaps(s_kiln_wait_started),
++                     state == ConnectionState::FAILED ? "the client gave up" : "time out");
++        s_kiln_wait_over = true;
++    }
++    // The first step after Connection as it is now: the connection can change
++    // the skip vector (detection, discovered hardware)
++    auto ctx = helix::wizard::build_context();
++    auto skips = helix::wizard::skip_vector(ctx);
++    auto next = helix::wizard_next(StepId::Connection, skips);
++    if (!next) {
++        ui_wizard_complete();
++        navigating = false;
++        return;
++    }
++    // The single-sensor auto-config of a filament step jumped over, as Next does
++    if (static_cast<int>(StepId::FilamentSensor) < static_cast<int>(*next)) {
++        ui_wizard_maybe_auto_configure_single_sensor(ctx);
++    }
++    schedule_navigate_to_step(*next);
++}
++
++/// Whether the move to @p step waits for the printer (and starts the wait).
++/// A request for the Connection step itself (--wizard-step) becomes the step
++/// after it.
++bool kiln_wait_for_printer(helix::wizard::StepId& step) {
++    using helix::wizard::StepId;
++    auto ctx = helix::wizard::build_context();
++    auto skips = helix::wizard::skip_vector(ctx);
++    if (step == StepId::Connection) {
++        auto next = helix::wizard_next(StepId::Connection, skips);
++        if (!next) {
++            ui_wizard_complete();
++            navigating = false;
++            return true;
++        }
++        step = *next;
++    }
++    if (s_kiln_wait_timer) {
++        return true; // already waiting; the tick moves on
++    }
++    if (s_kiln_wait_over) {
++        s_kiln_wait_over = false;
++        return false;
++    }
++    if (kiln_connection_state() == ConnectionState::CONNECTED ||
++        !helix::wizard_passes_connection(current_screen_step, step, skips)) {
++        return false;
++    }
++    spdlog::info("[Wizard] Kiln OS: waiting for the printer before {}",
++                 helix::wizard::to_string(step));
++    navigating = true;
++    lv_subject_set_string(&wizard_subtitle, lv_tr("Waiting for the printer"));
++    s_kiln_wait_started = lv_tick_get();
++    s_kiln_wait_timer = lv_timer_create(kiln_wait_tick, 250, nullptr);
++    return true;
++}
++} // namespace
++#endif
++
+ void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
+     using helix::wizard::StepId;
+     spdlog::debug("[Wizard] Navigating to step {}", helix::wizard::to_string(step));
+@@ -609,6 +716,12 @@ void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
+         }
+     }
+ 
++#if defined(HELIX_KILN)
++    if (g_step_subset.empty() && kiln_wait_for_printer(step)) {
++        return;
++    }
++#endif
++
+     // Kiln OS: a forced touch step (--wizard-step 0, --calibrate-touch, the
+     // hold to calibrate) is forced once: leaving it ends that, before the
+     // progress below counts the steps, so later navigation and wizards skip
+@@ -929,6 +1042,10 @@ static void dismiss_wizard_container() {
+     ui_wizard_cleanup_current_screen();
+     // Kiln OS: the wizard is over, so no touch step stays forced
+     force_touch_calibration_step(false);
++#if defined(HELIX_KILN)
++    kiln_wait_stop();
++    s_kiln_wait_over = false;
++#endif
+ 
+     // Dismiss any on-screen keyboard left over from wizard text inputs
+     // (prevents stale textarea focus from wizard_connection step)
+diff --git a/tests/unit/test_wizard_step_logic.cpp b/tests/unit/test_wizard_step_logic.cpp
+index a5e0a80b..83a5de09 100644
+--- a/tests/unit/test_wizard_step_logic.cpp
++++ b/tests/unit/test_wizard_step_logic.cpp
+@@ -500,3 +500,56 @@ TEST_CASE("A Connection escape hatch past discovery still holds the total hidden
+     // Once discovery catches up mid-run, the same step settles.
+     REQUIRE(helix::wizard_total_is_settled(StepId::HeaterSelect, v, false, true));
+ }
++
++// Kiln OS: the Connection step is never shown; a move past it waits for the
++// printer (ui_wizard.cpp). wizard_passes_connection() says which moves wait.
++
++TEST_CASE("Kiln: a move from before Connection to after it passes it", "[wizard][step_logic][kiln]") {
++    auto v = full_vec();
++    CHECK(helix::wizard_passes_connection(StepId::Wifi, StepId::PrinterIdentify, v));
++    CHECK(helix::wizard_passes_connection(StepId::Language, StepId::Telemetry, v));
++    // The wizard's first screen (no step shown yet) that lands after Connection
++    CHECK(helix::wizard_passes_connection(std::nullopt, StepId::Summary, v));
++}
++
++TEST_CASE("Kiln: moves that stay on one side of Connection do not pass it",
++          "[wizard][step_logic][kiln]") {
++    auto v = full_vec();
++    CHECK_FALSE(helix::wizard_passes_connection(StepId::Language, StepId::Wifi, v));
++    CHECK_FALSE(helix::wizard_passes_connection(std::nullopt, StepId::Language, v));
++    // Back and Next between the steps after it (a dropped connection mid-run
++    // holds nothing)
++    CHECK_FALSE(helix::wizard_passes_connection(StepId::Summary, StepId::Telemetry, v));
++    CHECK_FALSE(helix::wizard_passes_connection(StepId::Telemetry, StepId::Summary, v));
++    // Back from after it to before it
++    CHECK_FALSE(helix::wizard_passes_connection(StepId::PrinterIdentify, StepId::Wifi, v));
++    // Connection itself is not after Connection
++    CHECK_FALSE(helix::wizard_passes_connection(StepId::Wifi, StepId::Connection, v));
++}
++
++TEST_CASE("Kiln: a skipped Connection is passed the same way", "[wizard][step_logic][kiln]") {
++    auto v = full_vec();
++    skip_step(v, StepId::Connection);
++    CHECK(helix::wizard_passes_connection(StepId::Wifi, StepId::PrinterIdentify, v));
++    CHECK(helix::wizard_next(StepId::Wifi, v) == StepId::PrinterIdentify);
++    CHECK(helix::wizard_prev(StepId::PrinterIdentify, v) == StepId::Wifi);
++}
++
++TEST_CASE("Kiln: without Connection in the vector nothing passes it", "[wizard][step_logic][kiln]") {
++    std::vector<helix::StepSkip> v{{StepId::Language, false}, {StepId::Summary, false}};
++    CHECK_FALSE(helix::wizard_passes_connection(StepId::Language, StepId::Summary, v));
++}
++
++TEST_CASE("registry: the Connection step is never shown on Kiln builds",
++          "[wizard][step_logic][kiln]") {
++    for (bool has_preset : {false, true}) {
++        for (int printers : {1, 2}) {
++            auto ctx = preset_ctx(has_preset, printers);
++#if defined(HELIX_KILN)
++            CHECK(helix::wizard::step_by_id(StepId::Connection)->should_skip(ctx));
++#else
++            CHECK_FALSE(helix::wizard::step_by_id(StepId::Connection)->should_skip(ctx));
++#endif
++        }
++    }
++}

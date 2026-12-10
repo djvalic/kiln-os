@@ -23,8 +23,10 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 
 ## Our patches
 
-`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.5: 105
-files, `0001` to `0115` (the missing numbers were dropped because upstream
+`buildroot/patches/shared/helixscreen/` and `buildroot/patches/ad5x/helixscreen/` on
+HelixScreen v1.2.0-alpha.5 (the shared folder first; `buildroot/patches/README.md`): 108
+patches for the AD5X, `0001` to `0118`, and two in `buildroot/patches/creator5/helixscreen/`
+for the Creator 5 only, `0119` and `0120` (the AD5X's missing numbers were dropped because upstream
 has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
 1.2 names for what moves (0114 makes them follow the nozzle by default
 again, issue #108), and 0073, a test fix 1.2 has). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
@@ -364,7 +366,7 @@ licence (GPLv3), already measured on hardware (speeds, sensor timing), but it
 is "portions derived from zmod" while ours is written from our own protocol
 notes, and its choreography differs from the stock-recorded swap
 (`docs/ifs-swap-capture.md`). Comparing the two is a separate task; its
-`docs/AD5X_IFS_PROTOCOL.md` is worth reading against `docs/ifs-protocol.md`
+`docs/AD5X_IFS_PROTOCOL.md` is worth reading against `docs/ad5x/ifs-protocol.md`
 either way.
 
 ### (b) New HelixScreen backend for our `ifs`
@@ -554,7 +556,7 @@ routing in `klipper/ad5x.cfg` is for sliced G-code.
 ## Setup wizard (HelixScreen patches, 2026-10-16)
 
 First HelixScreen source changes: three Buildroot patches in
-`buildroot/package/helixscreen/` (design and screens in
+`buildroot/patches/*/helixscreen/` (design and screens in
 `docs/setup-wizard.md`, section "HelixScreen side"). Until now the
 integration was Klipper-side only.
 
@@ -1111,3 +1113,56 @@ within 60 s at the latest (at once when it takes the link down). Test:
 `tests/unit/test_wifi_backend_networkmanager.cpp` ("the status thread
 asks nmcli only when due": the read rule, the percent, the agreement
 between a read and the kernel's view).
+
+## No Moonraker connection step in the setup wizard (implemented: HelixScreen patch 0119, Creator 5 only)
+
+0119 is in `buildroot/patches/creator5/helixscreen/`: the AD5X's wizard is
+as before (owner, 2026-12-08). Kiln OS's Moonraker is always the printer's
+own (127.0.0.1:7125; S70helixscreen passes `--moonraker`), so on the
+Creator 5's build the wizard never shows "Printer Setup: Connection" (the
+host and port form). Upstream skipped it only when the client was already
+connected as Next was tapped; a printer whose Moonraker starts slowly (a
+Creator 5 running from a USB stick, over 10 s) showed the form after a
+quick tap. Now the step is always skipped (Next, Back and the step count
+never reach it), and a move from before it to a step after it waits while
+the client isn't connected: the screen stays, its subtitle reads "Waiting
+for the printer", Back and Next are held, and the wizard goes on by itself
+once the client connects. If the client gives up (its 60 s reconnect
+limit) or after 90 s it goes on without the printer. Tests:
+`tests/unit/test_wizard_step_logic.cpp` ("Kiln: ...", and the registry's
+Connection step skipped with `HELIX_KILN`).
+
+## AD5X features on another printer (implemented: HelixScreen patch 0120, Creator 5 only, and kiln_os)
+
+0120 is in `buildroot/patches/creator5/helixscreen/` (owner, 2026-12-08):
+on the AD5X both rows show as before, without waiting for kiln_os. Some
+shared patches are screens for what only the AD5X has. On another
+printer's image (the Creator 5) each stays hidden unless Kiln reports the
+feature at run time, and the AD5X sees what it saw before:
+
+| Feature | Shown when | On the AD5X | Elsewhere |
+|---|---|---|---|
+| Boot into recovery (0055) | always on the AD5X; on the Creator 5 `machine.kiln_os.info` lists `boot_recovery` (0120) | shown, as before | not listed: hidden, and `POST /machine/kiln_os/boot_recovery` answers 409 `not_available` |
+| Return to Flashforge firmware (0072) | always on the AD5X; on the Creator 5 the info lists `return_stock` (0120: its own subject, `kiln_return_stock_available`) | shown, as before | not listed: hidden, 409 `not_available` |
+| Extended memory (0074) | `GET /machine/kiln_os/memory`'s `available` | as before (512 MiB) | false whatever the RAM: no row, no notice, no announcement |
+| Nozzle-hit guard (0098, 0099) | Klipper has `ad5x_weight` (the AD5X's weighing board, `klipper/ad5x.cfg`), which the nozzle-guard plugin needs | as before | no such object: no rows |
+| Hold to recalibrate touch (0089-0091) | always | as before | as on the AD5X (below) |
+
+kiln_os tells the printer by `/etc/kiln/device.json` (os-release's
+`VERSION_CODENAME` on images without it; `docs/devices.md`); `docs/api.md`,
+"Feature names". On the Creator 5 the rows of 0120 ask in the discovery sequence and when Settings > System
+opens, and stay hidden until kiln_os answers. `ad5x-touch-units` changes
+nothing off the AD5X either.
+
+The hold to recalibrate is kept on every panel: it opens the same
+calibration as Settings > Touch & Input, which upstream offers on every
+real touch panel, capacitive ones included (`supports_touch_calibration`,
+prestonbrown/helixscreen#1259), as the way out of a calibration that
+doesn't fit. It needs 10 s of one press within 8% of the screen, fires once
+per press and only after 3 s without a touch again, and the overlay has
+Cancel and reverts by itself. The parts made for the resistive panel
+(bridged lifts of up to 200 ms) don't fire on a clean capacitive reading.
+On the Creator 5's Goodix a calibration comes out near identity
+(`docs/creator5/bring-up.md`, run 9), and a wrong one (the AD5X's fit
+applied there) is what the hold gets out of. The AD5X's touch units
+(0071, 0093) are `HELIX_KILN_AD5X` only.

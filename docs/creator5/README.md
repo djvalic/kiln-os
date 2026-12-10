@@ -1,0 +1,75 @@
+# Kiln OS on the Flashforge Creator 5 / 5 Pro
+
+One printer for Kiln OS: the Creator 5 Pro is a Creator 5 with extras (enclosure, chamber heater
+and fans), which the image is to find at run time and switch off when they aren't fitted. One
+image, one name (`creator5`) for folders, board and kernel. The unit tested here is a Creator 5 Pro.
+
+**State: not usable yet.** The port has started: the hardware is being documented and the stock
+system backed up. Nothing of Kiln OS runs on a Creator 5 yet. Don't install anything from
+this folder on a printer you rely on.
+
+The Creator 5 is built on the same Ingenic X2600 as the AD5X, so most of Kiln OS (kernel,
+Buildroot image, Moonraker, HelixScreen, the plugin system, the update and recovery design)
+carries over. The motion side doesn't: the printer is a four-tool changer, and its main board
+MCU drives the motors with Flashforge's own motor control.
+
+| Page | What it has |
+|---|---|
+| [hardware.md](hardware.md) | Boards, MCUs, serial ports, pins, USB, display, touch |
+| [emmc-layout.md](emmc-layout.md) | Stock eMMC partitions, boot chain and update mechanism, the backup |
+| [stock-klipper.md](stock-klipper.md) | Stock Klipper configuration and Flashforge's modules, and what each needs on mainline |
+| [port-kit.md](port-kit.md) | The device profile (`buildroot/board/creator5/device.toml`) in djvalic's kiln-port-kit format; what of the kit fits this tree |
+| [bring-up.md](bring-up.md) | Testing Kiln's kernel from RAM: the safety design (no motors, no heaters, no eMMC writes, watchdog back to stock), the pieces, how to run it, the log |
+| [model-detection.md](model-detection.md) | How the image tells the Creator 5 from the 5 Pro and finds the extras at every start (`kiln-model`): the signals, their order, the files, who reads them |
+| [start-scripts.md](start-scripts.md) | Kiln OS's start-up scripts: which are the AD5X's alone (skipped on the Creator 5 by `lib/printer.sh`), which run on both, what an installed Creator 5 still needs |
+| [klipper.md](klipper.md) | The draft Klipper config (`klipper/creator5/`) and `creator5_mclib`, the main board's motor setup: what came from stock, what is left out, open questions, test order |
+| [mainboard-firmware.md](mainboard-firmware.md) | Plan for Kiln's own GD32H7 firmware and open motor control: what is known and unknown about the main board, safe ways to find the rest, stages with exit criteria, safety design, effort |
+| [../borrowed.md](../borrowed.md) | Everything Kiln OS takes from other projects (zMod, Kalico, OpenCreator): code, configuration, facts |
+
+## What differs from the AD5X
+
+| | AD5X | Creator 5 |
+|---|---|---|
+| Main MCU | N32G455 (mainline Klipper) | GD32H7 (no mainline target), runs the motor control itself |
+| Motor drivers | TMC2209 | None for X/Y/Z: field-oriented control in the GD32 |
+| Toolhead | One nozzle; the IFS feeds four filaments into it | Four tools in docks, picked up by the carriage; one extruder motor on the carriage |
+| Other MCUs | Toolhead board, IFS, weighing board | Toolhead board, heater board (four hotends), level board (N32G455, N32G455, N32G430) |
+| Chamber | Not heated | Heater, four fans, light, doors |
+| Probe | Bed weighing (load cells) | Eddy current (toolhead and level board) |
+| Network | Wi-Fi and Ethernet | Wi-Fi only (RTL8821CU) |
+| Display | LVDS panel, TSC2007 touch | 7-inch 800 x 480, Goodix GT9xx touch |
+
+## The plan
+
+Decided with the maintainer on 2026-12-08:
+
+- **Fully open motion.** Klipper firmware built from open source on every board, with open
+  motor control in place of Flashforge's. No closed firmware stays on the printer.
+- **Careful.** Every step is tested from RAM, a USB stick or the spare boot slot before anything
+  permanent is written; the eMMC is backed up first; every MCU flash is a separate, confirmed
+  step.
+
+Order:
+
+1. **Document and back up** (now): this folder; a full eMMC backup of the stock system.
+2. **Kiln OS boots.** A device tree for Kiln's 6.6 kernel (serial ports, eMMC, USB, Wi-Fi,
+   display, touch, sound), booted without writing to the eMMC first, then installed in the same
+   A/B scheme as the AD5X's.
+3. **The three small boards on open Klipper firmware.** Heaters, fans, sensors, docks, probe,
+   accelerometer; a mainline configuration for the tool changer (one extruder motor, four
+   heaters, tool pick-up and drop-off macros).
+4. **The GD32H7.** OpenCreator's Kalico fork
+   ([FlashForge-C5-Modding-Group/kalico](https://github.com/FlashForge-C5-Modding-Group/kalico),
+   GPL-3.0) already has a GD32H7 port, the main board's hardware layer and a clean-room
+   replacement for Flashforge's motor library (`src/stm32/gd32h7*`, `src/stm32/c5_mainboardgd.c`,
+   `src/c5_mclib.c`). Kiln builds on that instead of starting over, as patches on mainline
+   Klipper: Kiln OS doesn't switch to Kalico, it cherry-picks from zMod, Kalico and OpenCreator
+   and records each piece in [../borrowed.md](../borrowed.md). A trial apply of OpenCreator's
+   firmware changes to Kiln's mainline commit took 46 of 52 files cleanly; the rest conflict in
+   about 55 lines. The motors don't move under Kiln OS until this is done.
+   Since the review of OpenCreator's code, the plan is narrower: its motor control looks derived
+   from Flashforge's binary and is not used, and the chip layer is our own too, with OpenCreator's
+   board facts checked on our unit ([mainboard-firmware.md](mainboard-firmware.md)).
+5. **Probe and calibration** on mainline: the eddy probe, bed mesh, input shaper, tool offsets.
+
+Until step 4 is done, a Creator 5 can't print under Kiln OS.

@@ -45,7 +45,7 @@ Protocol:
       before EOT: the bootloader stays (on the IFS the flag page stays
       erased) but waits for the next frame and ignores 'C' until it is
       powered off; after a power-cycle it takes a new write
-      (docs/mcu-flashing.md, "Interrupted eboard flash").
+      (docs/ad5x/mcu-flashing.md, "Interrupted eboard flash").
   - End of Transmission:
     - Host sends EOT (0x04); bootloader acknowledges with ACK (0x06).
     - eboard: host sends 'A' (0x41) to start the application; bootloader

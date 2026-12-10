@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 26 Oct 2026 22:07:08 -0400
+Subject: [PATCH] ad5x: IFS, not AMS, in a few built-in texts
+
+Three English texts in the code named the filament unit AMS: the sample
+low-filament notification, the telemetry data's "AMS:" line and the
+telemetry wizard's feature list. They say IFS, the AD5X's name for it.
+
+---
+ src/ui/notify/ui_notification_history.cpp      | 2 +-
+ src/ui/settings/ui_settings_telemetry_data.cpp | 2 +-
+ src/ui/wizard/ui_wizard_telemetry.cpp          | 2 +-
+ 3 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/ui/notify/ui_notification_history.cpp b/src/ui/notify/ui_notification_history.cpp
+index aa54f3ee77..16a81aa2c3 100644
+--- a/src/ui/notify/ui_notification_history.cpp
++++ b/src/ui/notify/ui_notification_history.cpp
+@@ -158,7 +158,7 @@ void NotificationHistory::seed_test_data() {
+     warning_entry.timestamp_ms = now - (45 * 60 * 1000); // 45 min ago
+     warning_entry.severity = ToastSeverity::WARNING;
+     strncpy(warning_entry.title, "Filament Low", sizeof(warning_entry.title) - 1);
+-    strncpy(warning_entry.message, "AMS slot 1 has less than 10m of filament remaining.",
++    strncpy(warning_entry.message, "IFS slot 1 has less than 10m of filament remaining.",
+             sizeof(warning_entry.message) - 1);
+     warning_entry.was_modal = false;
+     warning_entry.was_read = false;
+diff --git a/src/ui/settings/ui_settings_telemetry_data.cpp b/src/ui/settings/ui_settings_telemetry_data.cpp
+index 816af4fa33..2c04bd5fd3 100644
+--- a/src/ui/settings/ui_settings_telemetry_data.cpp
++++ b/src/ui/settings/ui_settings_telemetry_data.cpp
+@@ -469,7 +469,7 @@ std::vector<TelemetryEventLine> describe_telemetry_event(const nlohmann::json& e
+         }
+         // AMS
+         if (const auto* a = section("ams")) {
+-            std::string line = "AMS:";
++            std::string line = "IFS:";
+             if (auto type = read_field<std::string>(*a, "type")) {
+                 line += " " + *type;
+             }
+diff --git a/src/ui/wizard/ui_wizard_telemetry.cpp b/src/ui/wizard/ui_wizard_telemetry.cpp
+index 36e61b67e7..c0c1ea201b 100644
+--- a/src/ui/wizard/ui_wizard_telemetry.cpp
++++ b/src/ui/wizard/ui_wizard_telemetry.cpp
+@@ -55,7 +55,7 @@ void WizardTelemetryStep::init_info_text_subject() {
+         "- **Printer type** (kinematics, build volume — NOT your printer name)\n"
+         "- **Print outcomes** (completed vs failed, duration, temps)\n"
+         "- **Crash reports** (stack traces to fix bugs)\n"
+-        "- **Feature usage** (which panels you use, AMS, input shaper, etc.)\n\n"
++        "- **Feature usage** (which panels you use, IFS, input shaper, etc.)\n\n"
+         "## What we NEVER collect\n"
+         "- Your name, location, or IP address\n"
+         "- File names or G-code content\n"

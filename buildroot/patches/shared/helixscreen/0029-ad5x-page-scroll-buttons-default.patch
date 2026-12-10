@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Fri, 30 Oct 2026 21:10:04 -0400
+Subject: [PATCH] kiln: page scroll buttons on by default
+
+Upstream turns the page scroll buttons on by default only on ESP
+platforms, where finger-drag scrolling is too slow. The AD5X's resistive
+panel has the same problem, so Kiln OS builds (HELIX_KILN) default them
+on too. Not HELIX_PLATFORM_MIPS alone: upstream's K1 target uses that.
+
+---
+
+diff --git a/src/settings/display_settings_manager.cpp b/src/settings/display_settings_manager.cpp
+index 6c81ac7e..97fb2adf 100644
+--- a/src/settings/display_settings_manager.cpp
++++ b/src/settings/display_settings_manager.cpp
+@@ -206,8 +206,10 @@ static int validate_timeout_option(int value, const int (&options)[N], int defau
+ }
+ 
+ // Page-scroll buttons: opt-in on desktop/embedded Linux; on by default on ESP32,
+-// where finger-drag scrolling is too slow on that panel.
+-#if defined(ESP_PLATFORM)
++// where finger-drag scrolling is too slow on that panel, and on the Kiln OS
++// build (HELIX_KILN, set in buildroot/package/helixscreen/helixscreen.mk).
++// Not HELIX_PLATFORM_MIPS alone: upstream's K1 target uses that too.
++#if defined(ESP_PLATFORM) || defined(HELIX_KILN)
+ static constexpr int kPageScrollDefault = 1;
+ #else
+ static constexpr int kPageScrollDefault = 0;

@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 12:38:47 -0500
+Subject: [PATCH] settings: Kiln OS's web interface, Fluidd or Mainsail, on
+ System
+
+Web Setup's hub list (web_setup_settings.cpp) names the AD5X's hub rows
+that open Kiln's own pages (setup, nozzle, purge, soak, refill) with no
+setting rows, next to the shared Plugins row.
+
+Kiln per-printer split: the ad5x part of shared/0108-kiln-web-interface-switch.patch (what needs the ad5x code).
+
+---
+
+diff --git a/src/application/web_setup_settings.cpp b/src/application/web_setup_settings.cpp
+index 806766f8fe..21952e6036 100644
+--- a/src/application/web_setup_settings.cpp
++++ b/src/application/web_setup_settings.cpp
+@@ -323,7 +323,12 @@ const std::vector<HubPage> kHubPages = {
+     {"row_devices", "settings_hardware_overlay"},
+     {"row_safety", "settings_safety_overlay"},
+     {"row_connection", "settings_connection_overlay"},
+-    // Kiln OS's Plugins row opens its own page (no setting rows to offer)
++    // Kiln OS's AD5X rows open their own pages (no setting rows to offer)
++    {"row_ad5x_setup", ""},
++    {"row_ad5x_nozzle", ""},
++    {"row_ad5x_purge", ""},
++    {"row_ad5x_soak", ""},
++    {"row_ad5x_refill", ""},
+     {"row_ad5x_plugins", ""},
+     {"row_language_time", "settings_language_time_overlay"},
+     {"row_system", "settings_system_overlay"},

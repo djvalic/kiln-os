@@ -226,4 +226,10 @@ class AD5XSound:
 
 
 def load_config(config):
-    return AD5XSound(config)
+    obj = AD5XSound(config)
+    # Kiln's name too (docs/devices.md, "Kiln names"): [ad5x_sound] is also
+    # printer.kiln_sound on the AD5X, for good; another printer's config has
+    # [kiln_sound] (kiln_sound.py) and only that name
+    if config.get_name() == "ad5x_sound":
+        config.get_printer().add_object("kiln_sound", obj)
+    return obj

@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Fri, 30 Oct 2026 21:41:27 -0400
+Subject: [PATCH] translations: the AD5X's Russian names upstream's AMS texts IFS
+
+Upstream's generic tool-system texts ("AMS", "AMS is busy", "No AMS
+Detected", "Identify AMS", the toolhead-has-filament question) say IFS
+in Russian on the AD5X, whose filament unit is the IFS.
+
+Kiln per-printer split (2026-12-09): the AD5X part of
+shared/0030-ad5x-translation-yaml-terms.patch. Another printer keeps
+upstream's Russian AMS wording.
+
+---
+ translations/ru.yml | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 6fa9cf75ad..36b72cf085 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -373,10 +373,10 @@ translations:
+   AFC retracts filament from the toolhead at end of print: AFC выгружает филамент из печатающей головки по завершении печати
+   ALL DEVICES: ВСЕ УСТРОЙСТВА
+   ALL HARDWARE: 'ВСЁ ОБОРУДОВАНИЕ'
+-  AMS: AMS
+-  'AMS Active: ': 'AMS активен: '
+-  AMS is busy: AMS занят
+-  AMS/MMU system not detected: 'Система AMS/MMU не обнаружена'
++  AMS: IFS
++  'AMS Active: ': 'IFS активен: '
++  AMS is busy: IFS занят
++  AMS/MMU system not detected: 'Система IFS/MMU не обнаружена'
+   API Key: 'API-ключ'
+   API Key (if Moonraker requires a login): 'API-ключ (если Moonraker требует входа)'
+   API not available: API недоступен
+@@ -499,7 +499,7 @@ translations:
+   Always Show Bypass Spool: Всегда показывать катушку байпаса
+   Always show Android navigation bar instead of using gestures: Всегда показывать панель навигации Android вместо жестов
+   Ambient Transfer: Теплообмен с окружающей средой
+-  AmsIdentify: Определить AMS
++  AmsIdentify: Определить IFS
+   An earlier install is still finishing...: 'Предыдущая установка ещё завершается...'
+   An API key is 32 characters, each 0-9 or a-f.: 'API-ключ состоит из 32 символов, каждый 0-9 или a-f.'
+   An M112 emergency stop from the console, a macro or the slicer shut the printer down.: Аварийная остановка M112 из консоли, макроса или слайсера выключила принтер.
+@@ -3564,7 +3564,7 @@ translations:
+   Nixie Clock: 'Часы на газоразрядных лампах'
+   'No': Нет
+   No ACE unit was found.: "Блок ACE не найден."
+-  No AMS Detected: 'AMS не обнаружен'
++  No AMS Detected: 'IFS не обнаружен'
+   No API connection: Нет соединения с API
+   No Bluetooth printer selected — pick one in settings: Bluetooth-принтер не выбран — выберите его в настройках
+   No Bluetooth printers found: Bluetooth-принтеры не найдены
+@@ -5963,7 +5963,7 @@ translations:
+   The tool change under way finished, and the tool was not parked: 'Текущая смена инструмента завершена, инструмент не припаркован'
+   The tool change under way finished, and {} was not put back on the carriage: 'Текущая смена инструмента завершена, {} не возвращён на каретку'
+   The tool list is read when HelixScreen connects. Restart now to apply the change.: 'Список инструментов читается при подключении HelixScreen. Перезапустите сейчас, чтобы применить изменение.'
+-  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: В печатающей головке есть филамент, но ни один слот AMS не сообщает о его загрузке. Извлеките его вручную перед печатью. Всё равно начать?
++  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: В печатающей головке есть филамент, но ни один слот IFS не сообщает о его загрузке. Извлеките его вручную перед печатью. Всё равно начать?
+   'The toolhead has filament but no AMS slot reports it loaded. The printer may refuse to load a slot until it is cleared. Start anyway?': 'В печатающей головке есть филамент, но ни один слот IFS не сообщает о его загрузке. Принтер может отказаться загружать слот, пока она не будет очищена. Всё равно начать?'
+   ? The toolhead homes if it needs to, runs the belts once around, and parks where the belts are measured. Its motors stay on, so each belt rings on its own span. Hands off.
+   : 'Голова при необходимости паркуется в ноль, прогоняет ремни один круг и встаёт туда, где ремни измеряются. Моторы остаются включёнными, поэтому каждый ремень звучит на своём участке. Не трогайте принтер.'
