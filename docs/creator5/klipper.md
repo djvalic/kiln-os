@@ -242,8 +242,11 @@ Where it differs from stock's host module, and why:
   parameters it only reports. Lowering `CURRENT` below the hold current lowers the hold current
   with it. Stock's runtime hold check compares amps with milliamps, so it never limits (OpenCreator's
   copy has the same check); ours checks in amps.
-- **Hold current above zero.** Z sits on a geared lead screw; a zero hold current could let it
-  drop. Stock allows 0 in the config.
+- **Hold current above zero.** Z sits on a geared lead screw (2.4:1). Checked on our unit
+  (2026-12-10): unpowered, the bed doesn't move easily by hand; the screw holds it. So Z doesn't
+  drop with the motor off (power-loss resume can count on Z staying put), but a Z move into an
+  obstacle pushes hard instead of slipping: a Z crash check from the motor control comes
+  before Z moves in a print. The floor above zero stays (stock allows 0 in the config).
 - **Stall detection off is 0.** The firmware flags a stall while a low-pass filtered motor
   current is *below* stallthrs/1000 (amps), so 0 never flags. Stock's default is the bus
   voltage already in mV scaled by 1000 again (24 V becomes 24 000 000, i.e. 24 000 A), so on
