@@ -136,9 +136,9 @@ class Creator5Toolchange:
                                            maxval=5.)
         # Names of the config's own objects
         self.dock_buttons = self._names(config, 'dock_buttons',
-                                        "dock1, dock2, dock3, dock4")
+                                        "dock_t0, dock_t1, dock_t2, dock_t3")
         self.grip_buttons = self._names(config, 'grip_buttons',
-                                        "grip1, grip2, grip3, grip4")
+                                        "grip_t0, grip_t1, grip_t2, grip_t3")
         self.extruders = self._names(
             config, 'extruders', "extruder, extruder1, extruder2, extruder3")
         self.fans = self._names(config, 'fans', "fan, fan, fan, fan")

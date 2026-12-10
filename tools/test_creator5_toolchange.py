@@ -193,8 +193,8 @@ class Printer:
         self.objects = {'gcode': self.gcode, 'toolhead': self.toolhead,
                         'gcode_move': GCodeMove()}
         for n in range(4):
-            self.objects['gcode_button dock%d' % (n + 1,)] = Button(True)
-            self.objects['gcode_button grip%d' % (n + 1,)] = Button(False)
+            self.objects['gcode_button dock_t%d' % (n,)] = Button(True)
+            self.objects['gcode_button grip_t%d' % (n,)] = Button(False)
         for name in ('extruder', 'extruder1', 'extruder2', 'extruder3'):
             self.objects[name] = Extruder()
         if grip:
@@ -228,8 +228,8 @@ class Printer:
 
     # The switches of tool n (0-3)
     def set_tool(self, n, dock, grip):
-        self.objects['gcode_button dock%d' % (n + 1,)].pressed = dock
-        self.objects['gcode_button grip%d' % (n + 1,)].pressed = grip
+        self.objects['gcode_button dock_t%d' % (n,)].pressed = dock
+        self.objects['gcode_button grip_t%d' % (n,)].pressed = grip
 
     def heater(self, name):
         return self.objects[name].heater
@@ -661,13 +661,13 @@ for name, opts in (("homed_axes: xa", {'homed_axes': 'xa'}),
         ok = True
     check("config error: %s" % (name,), ok)
 p = Printer()
-del p.objects['gcode_button grip3']
+del p.objects['gcode_button grip_t2']
 tc.load_config(Section(p, dict(GEOMETRY)))
 try:
     p.connect()
     ok = False
 except ConfigError as e:
-    ok = "grip3" in str(e)
+    ok = "grip_t2" in str(e)
 check("config error at connect: a switch missing", ok)
 p = Printer()
 p.objects['toolchanger'] = object()

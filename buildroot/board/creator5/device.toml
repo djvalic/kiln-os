@@ -295,7 +295,7 @@ load_cell = false
 filament_sensor = "per tool: filament present and filament motion (heater board)"
 wifi = "RTL8821CU on USB (rtw88), power PB7"
 ethernet = false
-chamber_light = "main board PB5"
+chamber_light = "main board PB5, Klipper [led chamber_led] (Pro)"
 # Not in the kit's list (kept as extra keys)
 toolchanger = "4 tools in docks: dock switches 'present' and 'gripped' per tool, a grip motor on the carriage"
 probe = "a pin on the toolhead read by an LC sensor (stock's [probe], virtual eboard:PG0, offsets -13, -4); the level board's sensor is the tool alignment bowl, not a bed probe (docs/creator5/hardware.md section 10)"
