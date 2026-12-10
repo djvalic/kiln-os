@@ -72,10 +72,11 @@ effect on the print.
 
 ### Z before each print in Kiln: `KILN_Z_MODE`
 
-Kiln's `PRINT_START` (`macros/print_start.cfg`) does one of three things,
-a saved setting (`KILN_Z_MODE MODE=mesh|auto|stock`, kept as
+Kiln's `PRINT_START` (`macros/print_start.cfg`) does one of four things,
+a saved setting (`KILN_Z_MODE MODE=mesh|auto|stock|none`, kept as
 `kiln_z_mode` in `variables.cfg`; `KILN_Z_MODE` alone shows it; issue
-#111). All three run at standby (140 C) after the brush at the box:
+#111). The first three probe at standby (140 C) after the brush at the
+box:
 
 - `mesh` (the default): a new mesh of the print area
   (`BED_MESH_CALIBRATE ADAPTIVE=1`; the whole bed with `adaptive_mesh:
@@ -97,13 +98,21 @@ a saved setting (`KILN_Z_MODE MODE=mesh|auto|stock`, kept as
   Unlike stock, a drift above `max_rise` (0.5 mm) stops the start: the
   bed is that much higher than the mesh says and the first layer would go
   into it. No saved centre stops it too.
+- `none` (asked on Discord; zMod's `MESH_TEST` 0): no tare, probe or
+  mesh before the print. The saved `default` mesh (the last full
+  `BED_MESH_CALIBRATE`) is loaded and the saved Z offset set; nothing is
+  added. Without a saved `default` mesh the start stops before anything
+  heats or moves. Nothing checks the bed in this mode, so a plate that
+  was moved, changed or has warped since that mesh prints too high or
+  into the bed: run a full `BED_MESH_CALIBRATE` now and then, and after
+  changing the plate.
 
 A file's `PRINT_START LEVEL=1` meshes for that print in any mode;
 `LEVEL=0` runs the centre probe (`auto` in mode auto, `stock` in modes
-mesh and stock). zMod files' `START_PRINT FORCE_KAMP=1` /
+mesh, stock and none). zMod files' `START_PRINT FORCE_KAMP=1` /
 `FORCE_LEVELING=1` (zmod-compat) mesh the print area / the whole bed,
 and zMod's `SAVE_ZMOD_DATA MESH_TEST=` / `PRINT_LEVELING=` set the mode
-(3 and 4 `auto`, 0 to 2 `stock`, `PRINT_LEVELING=1` `mesh`;
+(3 and 4 `auto`, 1 and 2 `stock`, 0 `none`, `PRINT_LEVELING=1` `mesh`;
 `docs/zmod-compat.md`, "Z before each print"). Every start prints one console line saying what ran, for example:
 
     Z before print: mesh of the print area
@@ -111,6 +120,7 @@ and zMod's `SAVE_ZMOD_DATA MESH_TEST=` / `PRINT_LEVELING=` set the mode
     Z before print: auto, centre +0.410 mm is more than 0.30 mm off the saved mesh, meshing the print area instead
     Z before print: auto, no bed centre is saved with the default bed mesh, meshing the print area instead. A full BED_MESH_CALIBRATE (the whole bed) saves one
     Z before print: stock (LEVEL=0 from the file), centre +0.100 mm, not applied (as stock)
+    Z before print: none, the saved default bed mesh and Z offset, nothing probed
 
 and, after it, the Z offset the print uses: the saved one, plus the
 centre drift when one is added (`_APPLY_Z_OFFSET`; also in the factory

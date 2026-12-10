@@ -381,6 +381,12 @@ class Ad5xResume:
         # (M23 only finds files at the top of the gcodes folder)
         out += ["_KILN_RESUME_SELECT FILE=\"%s\"" % (rel,),
                 "M26 S%d" % (st['position'],), "M24"]
+        # The nozzle-hit guard plugin watches the rest of the print as it
+        # did before the power cut (PRINT_START armed it, and isn't run
+        # again): armed once M24 has the file running (plugin API 1.19)
+        guard = self.printer.lookup_object('ad5x_nozzle_guard', None)
+        if guard is not None and getattr(guard, 'enabled', False):
+            out.append("NOZZLE_GUARD ARM=1")
         return out
 
     def cmd_RESUME_INTERRUPTED(self, gcmd):

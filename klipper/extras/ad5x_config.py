@@ -81,7 +81,8 @@ def skipped_message(cmd, mesh_owner=None):
                 % (mesh_owner,))
         else:
             msg += ("To have the slicer's mesh instead, run"
-                    " KILN_Z_MODE MODE=stock (or MODE=auto) once, or remove"
+                    " KILN_Z_MODE MODE=stock (or MODE=auto, or MODE=none:"
+                    " no probing by Kiln) once, or remove"
                     " BED_MESH_CALIBRATE from the slicer's start G-code."
                     " With KAMP's Adaptive_Meshing.cfg included, remove that"
                     " include instead: with its BED_MESH_CALIBRATE no full"
@@ -348,7 +349,7 @@ class AD5XConfig:
                 " screen, setup wizard) runs without Kiln's strain gauge"
                 " tare before probing, and a full mesh no longer saves the"
                 " centre Z that the stock and auto Z checks need (so keep"
-                " KILN_Z_MODE at mesh while it is included). A"
+                " KILN_Z_MODE at mesh or none while it is included). A"
                 " BED_MESH_CALIBRATE from the slicer after PRINT_START's"
                 " mesh is skipped during the print. Remove that include (or"
                 " the section) to get Kiln's macro back." % (where,))

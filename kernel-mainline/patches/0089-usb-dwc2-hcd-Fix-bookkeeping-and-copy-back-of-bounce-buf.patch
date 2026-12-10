@@ -1,0 +1,173 @@
+From ddfb5ce2ee50842bffafe87f738eff5f6e41fe19 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sat, 5 Dec 2026 17:39:26 -0700
+Subject: [PATCH 1/2] usb: dwc2: hcd: Fix bookkeeping and copy-back of bounce
+ buffers
+
+dwc2_map_urb_for_dma() bounces misaligned transfer buffers, and the way
+it does so has several problems:
+
+- The caller's transfer_buffer pointer is stored behind the data, in
+  the cache line after transfer_buffer_length bytes. IN transfers are
+  programmed in whole max-size packets, so the controller can write
+  past transfer_buffer_length and overwrite the pointer; the free path
+  then copies to that address and hands it back as urb->transfer_buffer.
+- For isochronous IN the whole buffer is copied back, so the gaps
+  between frames, and the parts of frames that received less than
+  their length, get the uninitialized kmalloc() buffer's contents.
+- The non-isochronous copy-back uses actual_length, which descriptor
+  DMA does not limit to transfer_buffer_length.
+- URB_NO_TRANSFER_DMA_MAP URBs are bounced, but with DMA the controller
+  writes to the caller's transfer_dma, so for IN the unused bounce
+  buffer is copied over the received data.
+
+Keep the bookkeeping in front of the data instead, in the cache line
+before it: the data still starts on a cache line of its own, and the
+free path finds it at a fixed offset. Leave a cache line behind the
+data, as the old layout left room there for IN transfers that write
+past transfer_buffer_length. For isochronous IN, copy back
+only what each frame received, never copy back more than the caller's
+buffer holds, and zero the bounce buffer. With DMA, don't bounce
+URB_NO_TRANSFER_DMA_MAP URBs; without it they still need the bounce,
+as the FIFO is accessed in words.
+
+Fixes: 3bc04e28a030 ("usb: dwc2: host: Get aligned DMA in a more supported way")
+Fixes: 56406e017a88 ("usb: dwc2: Fix DMA alignment to start at allocated boundary")
+Fixes: 1e111e885238 ("usb: dwc2: Fix inefficient copy of unaligned buffers")
+Cc: stable@vger.kernel.org
+Cc: Doug Anderson <dianders@chromium.org>
+---
+ drivers/usb/dwc2/hcd.c | 83 +++++++++++++++++++++++-------------------
+ 1 file changed, 46 insertions(+), 37 deletions(-)
+
+diff --git a/drivers/usb/dwc2/hcd.c b/drivers/usb/dwc2/hcd.c
+index 40ab50538334af..de3112f86d5702 100644
+--- a/drivers/usb/dwc2/hcd.c
++++ b/drivers/usb/dwc2/hcd.c
+@@ -2452,69 +2452,78 @@ static int dwc2_alloc_split_dma_aligned_buf(struct dwc2_hsotg *hsotg,
+ 
+ #define DWC2_USB_DMA_ALIGN 4
+ 
++/* Kept just in front of the data of a bounce buffer */
++struct dwc2_dma_bounce {
++	void *kmalloc_ptr;
++	void *old_xfer_buffer;
++};
++
+ static void dwc2_free_dma_aligned_buffer(struct urb *urb)
+ {
+-	void *stored_xfer_buffer;
+-	size_t length;
++	struct dwc2_dma_bounce *b;
++	void *buf;
++	int i;
+ 
+ 	if (!(urb->transfer_flags & URB_ALIGNED_TEMP_BUFFER))
+ 		return;
+ 
+-	/* Restore urb->transfer_buffer from the end of the allocated area */
+-	memcpy(&stored_xfer_buffer,
+-	       PTR_ALIGN(urb->transfer_buffer + urb->transfer_buffer_length,
+-			 dma_get_cache_alignment()),
+-	       sizeof(urb->transfer_buffer));
++	buf = urb->transfer_buffer;
++	b = buf - sizeof(*b);
+ 
+ 	if (usb_urb_dir_in(urb)) {
+-		if (usb_pipeisoc(urb->pipe))
+-			length = urb->transfer_buffer_length;
+-		else
+-			length = urb->actual_length;
+-
+-		memcpy(stored_xfer_buffer, urb->transfer_buffer, length);
++		if (usb_pipeisoc(urb->pipe)) {
++			/* Only what was received: the gaps stay as they were */
++			for (i = 0; i < urb->number_of_packets; i++)
++				memcpy(b->old_xfer_buffer +
++				       urb->iso_frame_desc[i].offset,
++				       buf + urb->iso_frame_desc[i].offset,
++				       min(urb->iso_frame_desc[i].actual_length,
++					   urb->iso_frame_desc[i].length));
++		} else {
++			memcpy(b->old_xfer_buffer, buf,
++			       min(urb->actual_length,
++				   urb->transfer_buffer_length));
++		}
+ 	}
+-	kfree(urb->transfer_buffer);
+-	urb->transfer_buffer = stored_xfer_buffer;
++	urb->transfer_buffer = b->old_xfer_buffer;
++	kfree(b->kmalloc_ptr);
+ 
+ 	urb->transfer_flags &= ~URB_ALIGNED_TEMP_BUFFER;
+ }
+ 
+-static int dwc2_alloc_dma_aligned_buffer(struct urb *urb, gfp_t mem_flags)
++static int dwc2_alloc_dma_aligned_buffer(struct usb_hcd *hcd, struct urb *urb,
++					 gfp_t mem_flags)
+ {
+-	void *kmalloc_ptr;
+-	size_t kmalloc_size;
++	struct dwc2_dma_bounce *b;
++	void *kmalloc_ptr, *buf;
+ 
+ 	if (urb->num_sgs || urb->sg ||
+ 	    urb->transfer_buffer_length == 0 ||
+ 	    !((uintptr_t)urb->transfer_buffer & (DWC2_USB_DMA_ALIGN - 1)))
+ 		return 0;
+ 
++	/* With DMA the controller writes to the caller's transfer_dma */
++	if (hcd_uses_dma(hcd) &&
++	    (urb->transfer_flags & URB_NO_TRANSFER_DMA_MAP))
++		return 0;
++
+ 	/*
+-	 * Allocate a buffer with enough padding for original transfer_buffer
+-	 * pointer. This allocation is guaranteed to be aligned properly for
+-	 * DMA
++	 * Data on a cache line of its own, bookkeeping in the line before,
++	 * and a spare line behind for IN transfers that write past the end
+ 	 */
+-	kmalloc_size = urb->transfer_buffer_length +
+-		(dma_get_cache_alignment() - 1) +
+-		sizeof(urb->transfer_buffer);
+-
+-	kmalloc_ptr = kmalloc(kmalloc_size, mem_flags);
++	kmalloc_ptr = kzalloc(sizeof(*b) + 2 * dma_get_cache_alignment() - 1 +
++			      urb->transfer_buffer_length, mem_flags);
+ 	if (!kmalloc_ptr)
+ 		return -ENOMEM;
+ 
+-	/*
+-	 * Position value of original urb->transfer_buffer pointer to the end
+-	 * of allocation for later referencing
+-	 */
+-	memcpy(PTR_ALIGN(kmalloc_ptr + urb->transfer_buffer_length,
+-			 dma_get_cache_alignment()),
+-	       &urb->transfer_buffer, sizeof(urb->transfer_buffer));
++	buf = PTR_ALIGN(kmalloc_ptr + sizeof(*b), dma_get_cache_alignment());
++	b = buf - sizeof(*b);
++	b->kmalloc_ptr = kmalloc_ptr;
++	b->old_xfer_buffer = urb->transfer_buffer;
+ 
+ 	if (usb_urb_dir_out(urb))
+-		memcpy(kmalloc_ptr, urb->transfer_buffer,
+-		       urb->transfer_buffer_length);
+-	urb->transfer_buffer = kmalloc_ptr;
++		memcpy(buf, urb->transfer_buffer, urb->transfer_buffer_length);
++	urb->transfer_buffer = buf;
+ 
+ 	urb->transfer_flags |= URB_ALIGNED_TEMP_BUFFER;
+ 
+@@ -2530,7 +2539,7 @@ static int dwc2_map_urb_for_dma(struct usb_hcd *hcd, struct urb *urb,
+ 	WARN_ON_ONCE(urb->setup_dma &&
+ 		     (urb->setup_dma & (DWC2_USB_DMA_ALIGN - 1)));
+ 
+-	ret = dwc2_alloc_dma_aligned_buffer(urb, mem_flags);
++	ret = dwc2_alloc_dma_aligned_buffer(hcd, urb, mem_flags);
+ 	if (ret)
+ 		return ret;
+ 
+-- 
+2.43.0
+

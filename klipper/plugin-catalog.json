@@ -1,7 +1,7 @@
 {
   "comment": "Plugins in their own repositories that this release offers (INSTALL_PLUGIN, HelixScreen Settings > Plugins) and is tested with (tools/test_plugin_repos.sh). components: Moonraker components that must load (test only). commit: every plugin is pinned (40 hex; plugin API 1.17 for Kiln's own); community plugins (not Kiln's own repositories) also need author (tools/test_plugin_catalog.py, docs/plugins.md). os_line and serial: printers fetch a newer signed copy for their os_line without an OS update (UPDATE_PLUGIN_CATALOG, tools/catalog_publish.py, docs/plugins.md \"Plugin list updates\").",
   "os_line": "1.2",
-  "serial": 2026120505,
+  "serial": 2026120601,
   "plugins": [
     {
       "name": "notify",
@@ -44,7 +44,7 @@
       "title": "Macro pack",
       "description": "Everyday printer macros for Fluidd and Mainsail (light, preheat, park, purge, IFS, calibration, camera snapshots, restart and switch off, a plugins menu), grouped and coloured in their macro panels",
       "url": "https://github.com/djvalic/kiln-macro-pack.git",
-      "commit": "fb87dc88a83d167d49081857a2007c2368a4d70d",
+      "commit": "ed5df8eb38d1d44b9baf907fd5d7e6e0cab9b1a1",
       "requires_os": "1.12",
       "components": ["kiln_macro_pack"]
     },
@@ -53,7 +53,7 @@
       "title": "Sequences",
       "description": "See and edit the print start, colour change and print end as blocks, with time estimates and the IFS slots, per file or as the default; Kiln's own sequences run until you switch yours on (editing needs plugin API 1.13)",
       "url": "https://github.com/djvalic/kiln-sequences.git",
-      "commit": "d9305855e22fc48cb55735b1b1beb43fcd3990f4",
+      "commit": "81da4f617a20ea88a19896106095e606ed616161",
       "requires_os": "1.12",
       "components": ["kiln_sequences"]
     },

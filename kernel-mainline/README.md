@@ -136,6 +136,11 @@ through Klipper, Happy Hare and the IFS, every layer, no kernel warnings.
   driver refuse reads past the 120 bytes, which the nvmem core bounds for
   sysfs only (not for cells or `nvmem_device_read()`); past word 0x3f the
   word address would wrap to word 0.
+- **dwc2 USB host (0089-0090):** the two commits of our upstream
+  submission (v3), unchanged: bounce-buffer bookkeeping and copy-back
+  fixed, and a short IN transfer no longer overruns a DMA bounce buffer
+  into the memory behind it (seen on the X2600 as red zones after short
+  IN transfers). Same patches as the 6.6 kernel's 0020-0021.
 - **SMP:** both cores run. The core control unit (CCU) starts the second
   one and carries the IPIs (a mailbox per core, CPU interrupt line 3);
   each core takes its own OST timer, peripheral interrupts stay on CPU 0.

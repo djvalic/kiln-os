@@ -11,6 +11,238 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.2.2 (2026-12-10)
+
+The v1.2.2 fixes, tested as v1.2.2-rc1 to rc4. Coming from v1.2.1, the main
+changes:
+
+- **Auto-refill works like zMod** (issue #117): the backup spool takes over
+  when the end of the old filament reaches the toolhead, and a colour change
+  right after a spool runs out pushes the old filament out at the purge box
+  instead of stopping the print.
+- **No more layer shifts after a colour change or an auto-refill:** the moves
+  at the purge box accelerate more gently.
+- **A paused print parks over the purge box** instead of oozing onto the part,
+  and resume primes and brushes the nozzle before going back to the print.
+- **Jogs and console moves stay in a safe area**, so a jog can't drive the
+  head into the frame or the bed into the nozzle.
+- **Print start:** the prime line keeps clear of the objects and the brim
+  (`BRIM=`), a fourth Z mode `none`, and the bed-edge scrub as its own steps
+  for your own print starts.
+- **Nozzle brush and wipes:** the brush no longer slows down, more brushing
+  and wiping per filament, and a cancel no longer hits the waste chute lever.
+- **Nozzle-hit guard 1.1.0:** a limit for one print, and it is armed again
+  after a resume or a power-loss resume.
+- **`KILN_POWER_OFF_WHEN_COOL`:** switches the printer off after a print once
+  the nozzle has cooled.
+- **USB memory fix** in both kernels (PR #119, thanks Jolting).
+- **Smaller fixes:** the bed lowers slowly at the end of a print,
+  `UNLOAD_FILAMENT` finds an unknown slot, `CLEAR_NOZZLE` never raises the
+  bed, and plugin updates show an Update button in Fluidd.
+- **For plugin authors:** plugin API 1.19, see `docs/plugin-api.md`.
+
+The test builds' own sections below have every change in detail.
+
+## v1.2.2-rc4 (2026-12-09)
+
+- **Z before print: none** (`KILN_Z_MODE MODE=none`, asked on Discord).
+  A fourth mode that skips every Z test before a print: no mesh of the
+  print area, no probe of the bed centre. The print uses your saved full
+  bed mesh and Z offset, and the console says so. Nothing checks the bed
+  then, so run a full `BED_MESH_CALIBRATE` now and then, and after you
+  change or move the plate. With no full mesh saved, the print stops at
+  the start, before anything heats or moves, and says what to do. The
+  nozzle is still brushed at the purge box. A file's `PRINT_START
+  LEVEL=1` still meshes for that print, and `LEVEL=0` does the stock
+  centre check. zMod's `SAVE_ZMOD_DATA MESH_TEST=0` now sets this mode
+  (before: stock). (zmod-compat 1.5.2.)
+- **Prime line keeps clear of the brim** (Discord report). The line
+  before the print is now drawn 10 mm from the objects (was 5 mm), and a
+  wide brim could still reach it. When the slicer's start line passes the
+  brim width, `PRINT_START ... BRIM=<mm>`, the line also keeps that much
+  further away. A value that is not a number is ignored with a console
+  line and the print starts as usual. `docs/print-start.md` has the
+  OrcaSlicer line. A different distance:
+  `[gcode_macro _PRIME_LINE]` `variable_gap:` in `local.cfg`. zMod's
+  `START_PRINT` passes `BRIM=` on too (zmod-compat 1.5.2).
+
+## v1.2.2-rc3 (2026-12-08)
+
+- **No more layer shifts after a colour change or an auto-refill**
+  (Discord reports, issue #117 thread). Since v1.2.2-rc1 the nozzle brush
+  and the wipes at the purge box ran at the printer's full acceleration,
+  right next to the back of the frame, and a pause or an auto-refill now
+  makes many of those moves in a row. The motors could skip a step there,
+  and the print carried on shifted. The moves at the purge box (the brush,
+  the wipes, a colour change's purge, the pause park's way there and back,
+  zMod's `_GOTO_TRASH` and `_SBROS_TRASH`) now accelerate at 5000 mm/s² at
+  most; a brush pass takes about a third of a second longer. The rest of
+  the print keeps its own acceleration. After an auto-refill the nozzle is
+  brushed once, not twice: the resume no longer brushes again when the
+  swap just did. On the way
+  back into the box after such a swap, the head no longer moves sideways
+  through the box. A purge box offset that would put the box less than
+  1 mm from the end of the Y travel is held back to 1 mm (the console says
+  so). To change the limit, in local.cfg: `[gcode_macro _KILN_BOX_MOTION]`
+  with `variable_accel: 3000`. (zmod-compat 1.5.1.)
+- **USB memory fix** (PR #119, thanks Jolting). When a USB device sent
+  back less data than asked for, the USB controller could write a few
+  bytes past the end of the kernel's buffer, into the memory behind it.
+  Everything on USB goes through it: the Wi-Fi adapter, the camera and USB
+  sticks. Fixed in both kernels (6.6 and the 7.3 test kernel).
+- **Switch the printer off once a print is done and the nozzle has
+  cooled.** Put `KILN_POWER_OFF_WHEN_COOL` in your slicer's end G-code
+  after `PRINT_END` (or type it during a print): when the print has
+  completed and the nozzle is below 50 °C, the printer shuts down. It
+  never does while the print is paused, and cancelling the print or
+  starting a new one forgets it; `KILN_POWER_OFF_WHEN_COOL CANCEL=1` keeps the printer on.
+  `TEMP=` sets another temperature (50-100 °C) and `TIMEOUT=` how long it
+  waits for the nozzle (one hour by default) before giving up. Without the
+  power-relay plugin this only shuts Kiln OS down: the power supply stays
+  on until you switch it off.
+- **The bed-edge scrub as its own step** (for print starts of your own,
+  such as the Kiln Sequences plugin's). `KILN_EDGE_PROBE` probes the
+  bed's front edge and `KILN_EDGE_SCRUB` then wipes the nozzle along it
+  and lets it cool to 140 °C, as the stock print start does. The scrub
+  stops the start with a message if the edge wasn't probed first in the
+  same print, and pauses the nozzle-hit guard while it rubs the bed. The
+  factory print start does the same moves as before.
+- **More wiping after a colour change, per filament** (Discord idea #12).
+  The wipe on the purge box edge after each colour change can be longer
+  for oozy filaments, for example four strokes for PETG instead of two,
+  and can end with the nozzle brush: in local.cfg,
+  `[gcode_macro _KILN_IFS_SWAP_WIPE]` with
+  `variable_material_swap_wipes: {'PETG': 4}` and
+  `variable_material_swap_brush: {'PETG': 1}`. Nothing changes unless you
+  set them.
+- **Nozzle-hit guard: a limit for one print.** `NOZZLE_GUARD
+  PRINT_THRESHOLD=800` during a print (for example in the slicer's start
+  G-code after `PRINT_START`) uses 800 g for that print only; it isn't
+  saved, and the next print uses your saved limit again. `NOZZLE_GUARD`
+  shows both. (nozzle-guard plugin 1.1.0.)
+- **Nozzle-hit guard: armed when it should be.** Turned on during a pause
+  (for example by zMod's `ZCONTROL_ON`), it now starts watching when you
+  resume; before, it stayed off for the rest of the print without a word.
+  It is also on again after resuming a print interrupted by a power cut.
+  `NOZZLE_GUARD ARM=1` with no print running now says "not armed: no
+  print running". The largest push `NOZZLE_GUARD` reports is now always
+  the current print's: it starts at 0 when a print starts, and is no
+  longer cleared by a bed-edge scrub. (nozzle-guard plugin 1.1.0.)
+- **Auto-refill now switches spools when the old one is really used up**
+  (Discord report #13, issue #117). With a backup spool in another slot, the swap
+  started as soon as the IFS saw the slot go empty. By then the end of the
+  old filament was already past the IFS drive, so it couldn't be pulled
+  back: the swap stopped with "filament still in the toolhead" and the
+  print stayed paused, with a long piece of filament left in the tube.
+  Now the printer keeps printing that last piece (the console says which
+  slot takes over), and when its end passes the toolhead sensor the print
+  pauses, the backup slot loads into the empty toolhead, and the print
+  resumes, the way zMod does it. Nothing has to be pulled out by hand.
+  Without a backup spool the print pauses at the toolhead sensor, as
+  before.
+- **A colour change right after a spool ran out no longer stops the
+  print** (Discord report #13, issue #117). When a slot ran empty at the
+  IFS and the print changed to another colour before the end of that
+  filament reached the toolhead, the change tried to pull the old
+  filament back, which the IFS no longer holds, and failed with "filament
+  still in the toolhead". Now the rest of the old filament is pushed out
+  at the purge box, with the usual wipes, until the toolhead sensor is
+  clear, and then the new colour loads. This works with or without
+  auto-refill; with it, that colour's tools also move to the backup
+  slot. If more comes out than the tube can hold, the change stops with a
+  message saying so.
+- **A paused print no longer oozes onto the part** (Discord report #9).
+  Pause now pulls the filament back a little, lowers the bed 5 mm and
+  parks the head over the purge box, so whatever drips falls into the
+  box. Resume heats the nozzle back up if it cooled, pushes a little
+  filament out at the box, brushes the nozzle (as many passes as the
+  brush is set to for that filament, e.g. two for PETG with
+  `variable_material_passes: {'PETG': 2}` on `_NOZZLE_BRUSH`), then goes
+  back over the print with the bed still lowered and only then lowers it
+  onto the print. This is the same for a pause from the screen, Fluidd
+  or Mainsail, a filament runout, the IFS auto-refill, the nozzle-hit
+  guard, a pause at a layer and zMod's `M600`. The nozzle stays at print
+  temperature by default; to let it cool while you're away, set a
+  standby temperature and wait in local.cfg:
+  `[gcode_macro _KILN_PAUSE_PARK]` with `variable_standby_temp: 180` and
+  `variable_standby_wait: 5` (minutes). `variable_retract`,
+  `variable_lift`, `variable_prime` and `variable_wipe: False` change the
+  rest, and `variable_enable: False` brings back the old pause that
+  stays over the print. Without homing (a pause before the print has
+  homed) the head stays where it is, as before. (zmod-compat 1.5.0.)
+- For plugin and macro authors: plugin API 1.19 (the macros above,
+  `_KILN_START_DONE STEP=probe`, `printer.ad5x_nozzle_guard`
+  `print_threshold`, `IFS_RUNOUT`, `printer.ifs` `refill_pending`, the
+  pause park's settings on `_KILN_PAUSE_PARK`; `PAUSE` now moves the
+  head, see docs/plugin-api.md "Changes").
+- **kiln-host (test feature): all of the above.** With kiln-host switched
+  on, auto-refill, the colour change after a spool ran out, the nozzle-hit
+  guard changes, the new macros and plugin API 1.19 work the same as on
+  Python klippy. kiln-host and kiln-agent from kiln-host fd9aa2ba
+  (bleeding-edge 80dccce9).
+
+## v1.2.2-rc1 (2026-12-07)
+
+- **The nozzle brush no longer gets slow after some prints** (Discord
+  report). A print cancelled on its first layer, or a speed set on the
+  screen, left Klipper's speed and acceleration low until a restart. The
+  print start, the end and a cancel now put speed and flow back to 100%
+  and the acceleration back to the printer's own (`_KILN_MOTION_RESET`);
+  the brush and the box wipe always run at full speed. A speed, flow or
+  `SET_VELOCITY_LIMIT` placed before `PRINT_START` in a slicer's start
+  G-code no longer lasts into the print: put it after `PRINT_START`.
+- **More brushing for oozy filaments** (Discord idea). `_NOZZLE_BRUSH` can
+  brush several times, for all filaments or per filament type (for
+  example `variable_material_passes: {'PETG': 2}` in local.cfg), and
+  `PASSES=` sets it for one call. One pass, as before, by default.
+- **A cancel at the purge box no longer hits the waste chute lever**
+  (Discord report #7). Cancelling during the print start, with the head in
+  the purge box, sent it diagonally to the park spot, sideways through the
+  box and into the lever. It now leaves the box straight along Y first, as
+  `KILN_PARK` does.
+- **The bed lowers at 20 mm/s at the end of a print** (Discord idea #8),
+  the speed Z homing uses, instead of 10 mm/s.
+- **Jogs and console moves stay in a safe area** (Discord report #6).
+  Moving the head by hand (the touch screen's jog pad, Fluidd, Mainsail, a
+  `G1` typed in the console) could run it into the frame or drive the bed
+  into the nozzle, because the jog used the printer's full range. Such
+  moves now stay within X 0-220 and Y 0-220, and the bed can't be raised
+  past just below where the probe last touched it. The screen's jog stops
+  at the edge; a move past it gets "Move out of range (safe area ...)".
+  Moves the printer makes itself (print files, the cutter, the purge box,
+  homing, probing, the setup wizard) are unchanged. `SAFE_AREA` shows the
+  area, and `SAFE_AREA ENABLE=0` turns it off until the next restart. For
+  plugin and macro authors: Klipper's `toolhead.axis_minimum/maximum` now
+  report this area (plugin API 1.18).
+- **kiln-host (test feature): the same safe area.** With kiln-host
+  switched on, jogs and console moves stay in the same safe area, with the
+  same messages and `SAFE_AREA` command, and plugin API 1.18. kiln-host
+  also gives v1.2.1's warning when `[save_variables]` points at another
+  file. kiln-host and kiln-agent from kiln-host 2a0d53e4 (bleeding-edge
+  e9eb7b70).
+- **Plugin updates now show an Update button in Fluidd.** Fluidd listed
+  each catalog plugin but never offered Update, because it looks at commits
+  behind rather than the "has update" flag. An update now shows as one
+  commit behind ("Plugin list <serial>: <plugin> <commit>"), and Update runs
+  `UPDATE_PLUGIN` as before. Mainsail 2.19 doesn't list Kiln's update
+  entries, so update plugins from the touch screen or Fluidd there. Two more
+  fixes: a plugin list check that starts while another one runs now waits
+  for its result instead of showing "Busy: check catalog", and a
+  just-published list that GitHub serves with its old signature for a few
+  minutes is fetched once more 10 s later instead of being refused.
+- **`UNLOAD_FILAMENT` finds an unknown slot instead of retracting into the
+  tube** (Discord report). When Kiln has no slot recorded but the toolhead
+  sensor sees filament, it cuts, finds the slot and unloads it
+  (`IFS_FIND_HEAD_SLOT HOME=1`). Before, it retracted 50 mm and left the
+  strand in the tube above the sensor. `UNLOAD_FILAMENT SLOT=n` names the
+  slot, also during a pause. During a print or a pause with the slot
+  unknown it stops with a message asking for `SLOT=`. The 50 mm retract
+  stays for printers without Kiln's IFS and for an empty toolhead sensor.
+- **`CLEAR_NOZZLE` never raises the bed** (Discord report). It lifts to
+  Z 5 only when the nozzle is closer to the bed than that, before moving to
+  the purge box. After homing, or with the bed already lower, Z doesn't
+  move. Before, it always went to Z 5, bringing the bed up from the bottom.
+
 ## v1.2.1 (2026-12-06)
 
 - **Fluidd 1.38.1** (from 1.38.0): Fluidd's sandboxed code now runs in

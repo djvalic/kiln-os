@@ -9,13 +9,13 @@ macro names and parameters, mapped onto this system's own macros:
 | `END_PRINT` | `PRINT_END` (optional IFS unload first, `unload_filament: 1`: the bed goes off before it; a failed unload still switches the heaters and part fan off) |
 | `SAVE_ZMOD_DATA USE_TRASH_ON_PRINT=0|1|2` | the purge mode (`use_trash_on_print`, read by the `nopoop` plugin); other zMod settings: a line says where they are here, nothing saved |
 | `SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=0|1` | the tool map at `START_PRINT` (saved as `auto_assign_colors`): 1 or not set (default) matches the file's tools to the loaded slots for the print, as zMod; 0 keeps the printer's map mode and tool map (fixed, or `IFS_MAP_TOOL` / the screen's choice) |
-| `SAVE_ZMOD_DATA MESH_TEST=0-4`, `PRINT_LEVELING=0|1` | Z before each print, `KILN_Z_MODE`: `MESH_TEST` 3, 4 `auto` (further off than 0.30 mm it meshes the print area, zMod's 3 stops), 0, 1, 2 `stock` (the stock centre check, not zMod's min/max test; 0 has no counterpart without a probe); `PRINT_LEVELING=1` `mesh`, `=0` `stock` from mode mesh. A line says how it differs; another value is refused, nothing saved |
+| `SAVE_ZMOD_DATA MESH_TEST=0-4`, `PRINT_LEVELING=0|1` | Z before each print, `KILN_Z_MODE`: `MESH_TEST` 3, 4 `auto` (further off than 0.30 mm it meshes the print area, zMod's 3 stops), 1, 2 `stock` (the stock centre check, not zMod's min/max test), 0 `none` (no test: the saved mesh and Z offset, nothing probed, as zMod's 0); `PRINT_LEVELING=1` `mesh`, `=0` `stock` from mode mesh. A line says how it differs; another value is refused, nothing saved |
 | `_GOTO_TRASH`, `_SBROS_TRASH` | into the purge box / wipe on its edge |
 | `_DISABLE_SENSOR`, `_ENABLE_SENSOR` | toolhead runout sensor off / back on |
 | `TIMELAPSE_TAKE_FRAME` | nothing (moonraker-timelapse replaces it) |
 | `SET_ACTIVE_SPOOL`, `CLEAR_ACTIVE_SPOOL` | Spoolman, once set up |
 | `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER` | pause at a layer |
-| `M600` | filament change: pause, Z +50 mm (the bed lowers), wait at the purge box; `RESUME` comes back with the bed still lowered (Y, then X), then raises the bed back over the print. The plugin's `PAUSE`/`RESUME` add only that; other pauses resume as without the plugin |
+| `M600` | filament change: pause (every pause parks in the purge box, Kiln OS's pause park), then Z +50 mm at the box (the bed lowers; never raised back toward the nozzle); `RESUME` heats the nozzle back if it cooled, primes and brushes at the box, comes back with the bed still lowered (Y, then X), then raises the bed back over the print. With the park off (`[gcode_macro _KILN_PAUSE_PARK]` `variable_enable: False`) `M600` returns its own way as before and other pauses resume as without the plugin |
 | `LINE_PURGE` | prime line; during a print skipped once `PRINT_START` has drawn its prime line, `LINE_PURGE FORCE=1` draws anyway |
 | `LED_ON`, `LED_OFF`, `LED`, `M300` | chamber light, beep (none) |
 | `NOZZLE_CONTROL WEIGHT=<g>` | the `nozzle-guard` plugin's limit and the guard on (`NOZZLE_GUARD ENABLE=1 THRESHOLD=<g>`); `WEIGHT=0` turns it off; no restart |

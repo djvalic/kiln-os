@@ -11,6 +11,8 @@ Alerts on the touch screen, or `ENABLE_PLUGIN NAME=nozzle-guard`.
 - `NOZZLE_GUARD ENABLE=0|1`: on/off without a restart
 - `NOZZLE_GUARD SENSITIVITY=low|medium|high` (600 / 300 / 150 g) or
   `THRESHOLD=<g>`: saved in variables.cfg
+- `NOZZLE_GUARD PRINT_THRESHOLD=<g>`: a limit for the print running now
+  only, not saved (`0` goes back to the saved one)
 - `NOZZLE_GUARD`: the state and the largest push of this print
 
 Armed by `PRINT_START` after its homing, probing and purge; not watching

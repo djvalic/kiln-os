@@ -25,7 +25,7 @@ PRINT_START BED=[bed_temperature_initial_layer_single] EXTRUDER=[nozzle_temperat
 | `BED` | 60 | Bed temperature |
 | `EXTRUDER` | 220 | Nozzle temperature |
 | `TOOL` | -1 | First slicer tool; IFS channel `tool_map[TOOL]` (`TOOL+1` unless `IFS_MAP_TOOL` changed it). Kiln OS start: loaded while the bed heats, only when it isn't in the nozzle; factory start: always loaded fresh at the end. -1 or no IFS: skipped |
-| `LEVEL` | the saved `KILN_Z_MODE` (mesh: 1, auto and stock: 0); none saved: `mesh_every_print` (1); factory: 0 | 1 = new bed mesh instead of the centre probe, 0 = the centre probe (`auto` in mode auto, else the stock check) |
+| `LEVEL` | the saved `KILN_Z_MODE` (mesh: 1, auto and stock: 0, none: no probing); no mode saved: `mesh_every_print` (1); factory: 0 | 1 = new bed mesh instead of the centre probe, 0 = the centre probe (`auto` in mode auto, else the stock check; in mode none too) |
 | `SOAK` | the calibrated settle time of the nearest calibrated bed temperature, scaled by how far the bed rose (a hotter target never gets less than the calibration), else `soak_per_degree` 3 s per °C it rose; at most `soak_max` 600 s; 0 when the bed was within 5 °C of `BED` already | Bed heat soak in seconds before the Z check / mesh, counted from when the bed reached `BED` (the purge and brushing count). Set it when the slicer heats the bed (`M190`) before `PRINT_START` |
 | `ADAPTIVE` | `adaptive_mesh` (1; factory: 0) | 1 = the mesh covers only the print area (slicer object labels; whole bed without them). Not saved as a profile: the full `default` mesh stays |
 
@@ -98,7 +98,8 @@ Since v1.2. Temperatures for `PRINT_START BED=55 EXTRUDER=220 TOOL=0`.
    the calibration at that bed temperature, at most `soak_max`, `SOAK=`
    in the file wins, `BED_SOAK_ENABLE` switches it). With `soak_mode:
    "probe"` the nozzle settles at 140 first (fan on after a colour
-   change), since that soak probes the bed.
+   change), since that soak probes the bed; in `KILN_Z_MODE` none it
+   soaks by time instead (one console line), as nothing probes there.
 6. The nozzle settled at 140 (after a colour change with the fan on until
    then), brushed tip: `_PRINT_START_MESH`, as `KILN_Z_MODE` says
    (`docs/bed-weighing-board.md`, issue #111). `LEVEL=1` (mode mesh, the
@@ -108,9 +109,18 @@ Since v1.2. Temperatures for `PRINT_START BED=55 EXTRUDER=220 TOOL=0`.
    ("Checking Z"), then `_CHECK_Z_APPLY`: in mode auto the drift from the
    saved mesh added to the Z offset within 0.30 mm, else a mesh of the
    print area ("Bed mesh: print area"); in mode stock the stock check
-   with its bed-centre guard (`max_rise`, below). One console line says
-   which ran: "Z before print: ...", and one after it the Z offset the
-   print uses (`_APPLY_Z_OFFSET`, every path, the factory start's too):
+   with its bed-centre guard (`max_rise`, below). Mode none (no `LEVEL=`
+   in the file): no wait for 140, no tare, probe or mesh; the saved
+   `default` mesh is loaded (`BED_MESH_PROFILE LOAD=default`) and the
+   saved Z offset set ("Z before print: none, the saved default bed mesh
+   and Z offset, nothing probed"). Without a saved `default` mesh,
+   `PRINT_START` stops before it heats or moves anything, asking for a
+   full `BED_MESH_CALIBRATE` or another mode. Nothing checks the bed in
+   this mode: a full `BED_MESH_CALIBRATE` now and then (and after the
+   plate is changed or moved) keeps the saved mesh right. One console
+   line says which ran: "Z before print: ...", and one after it the Z
+   offset the print uses (`_APPLY_Z_OFFSET`, every path, the factory
+   start's too):
    "Z offset for this print: 0.142 mm (saved 0.100 + centre +0.042)",
    or "(saved 0.100)" when no drift is added. No front-edge probe and scrub on any path: it
    only set the scrub height, and the nozzle was brushed at the box. The
@@ -177,13 +187,39 @@ Normal drift is about 0.1 mm.
 
 The prime line (`_PRIME_LINE`, `macros/prime_line.cfg`, "Prime line"):
 back to the plate's front, put back what the start owes, prime 8 mm in
-place (a small puddle that anchors the line), a 60 mm line 5 mm in front
-of the objects at Z 0.3, 2.5 x the nozzle wide (1.5 mm on a 0.6 nozzle,
-about 11 mm of filament at 10 mm/s), then a 10 mm wipe, 0.5 mm retract,
-lift and the 0.5 mm back. Beside the objects when they reach the plate's
-front edge; skipped with a message when there is no room. The old line
-(3 mm before, 6 mm over 60 mm at 20 mm/s) only undid the retract and
-didn't stick. The factory start has no prime line (stock).
+place (a small puddle that anchors the line), a 60 mm line 10 mm
+(`gap`, KAMP's `purge_margin`; 5 mm up to v1.2.2-rc3) in front of the
+objects at Z 0.3, 2.5 x the nozzle wide (1.5 mm on a 0.6 nozzle, about
+11 mm of filament at 10 mm/s), then a 10 mm wipe, 0.5 mm retract, lift
+and the 0.5 mm back. Beside the objects when they reach the plate's front
+edge; skipped with a message when there is no room. The old line (3 mm
+before, 6 mm over 60 mm at 20 mm/s) only undid the retract and didn't
+stick. The factory start has no prime line (stock).
+
+The slicer's object labels are the objects without their brim, so a wide
+brim reached the line at 5 mm (Discord report, v1.2.2-rc3). With
+`BRIM=<mm>` on the `PRINT_START` line the line keeps the brim width
+further away (`gap` + brim). In OrcaSlicer's machine start G-code:
+
+    PRINT_START BED=[bed_temperature_initial_layer_single] EXTRUDER=[nozzle_temperature_initial_layer] TOOL=[initial_tool] BRIM={if brim_type=="no_brim" or brim_type=="inner_only"}0{else}[brim_width]{endif}
+
+OrcaSlicer fills in the print profile's brim type and width (an object's
+own brim setting is not seen there). With brim type Auto it works out the
+width for each object (none, or about 5-18 mm) and `brim_width` is not
+that width: a wide auto brim can still reach the line. The Kiln Orca
+profiles keep brim type Auto and don't pass `BRIM=`: the 10 mm gap clears
+their default 5 mm brim. For a wider brim, add `BRIM=` as above or raise
+`gap`.
+
+`BRIM=` is 0-50 mm (more is taken as 50); a value that is not a number,
+such as a placeholder the slicer left as text, is ignored with a console
+line and the print starts as without it. The width is for that print's
+line only: it is cleared after the line (and when no line draws). zMod's
+`START_PRINT` (zmod-compat) passes `BRIM=` on. A different gap for every
+print goes in `local.cfg`:
+
+    [gcode_macro _PRIME_LINE]
+    variable_gap: 15
 
 ## One mesh and one prime line per print (KAMP, issue #73)
 
@@ -214,7 +250,9 @@ Not skipped: anything outside a print (console, screen, setup wizard);
 let the slicer's mesh run instead of Kiln's, `KILN_Z_MODE MODE=stock`
 (or `LEVEL=0` in the file): `PRINT_START` then does the stock centre Z
 check, and the later mesh runs (also in mode auto, unless auto meshed
-itself because the centre was too far off). Not with KAMP's `Adaptive_Meshing.cfg`
+itself because the centre was too far off, and in mode none: for no
+mesh at all in mode none, take `BED_MESH_CALIBRATE` out of the slicer's
+start G-code). Not with KAMP's `Adaptive_Meshing.cfg`
 included: with its `BED_MESH_CALIBRATE` no full mesh saves the centre Z
 (`ad5x_center_z`), so that check compares against an old one or stops
 the start with "no bed centre is saved with the default bed mesh"
@@ -337,6 +375,35 @@ probing: the calibrated time (the default) is the better choice.
 Before it probes, the nozzle settles at `standby_temp` (140), as for the
 mesh: after a first-colour change it is still cooling from `brush_temp`.
 
+## Pieces for a start or end of your own (plugin API 1.19)
+
+For a print start or end you write yourself (the Kiln Sequences plugin's
+blocks, a `PRINT_START` or `PRINT_END` in `local.cfg`); the macros and
+their checks are in `docs/plugin-api.md`.
+
+- **Bed-edge scrub** (stock's checkZ, step 5 of the factory start, on its
+  own): `KILN_EDGE_PROBE` tares and probes the front edge (X60 Y-3), then
+  `KILN_EDGE_SCRUB` drags the nozzle along it just above that height with
+  the part fan on, cools it to 140 and waits at Z5. Run the probe right
+  before the scrub in the same print: the scrub stops the start with a
+  message otherwise (no edge probe in this print, or a centre probe or
+  mesh in between, which would give it the wrong height). With the
+  nozzle-hit guard armed, it is off during the scrub and armed again
+  after. Heat to the print temperature afterwards. The factory start's
+  `_CHECK_Z` runs the same moves as before.
+- **Power off when cool**: `KILN_POWER_OFF_WHEN_COOL [TEMP=50]
+  [TIMEOUT=3600]` after `PRINT_END` (the slicer's end G-code, or the end
+  sequence). Once the print has completed and the nozzle heater is off and
+  below `TEMP`, Moonraker shuts the system down. Never while paused; a
+  cancel (`CANCEL_PRINT` cancels it at once), an error or a new print forgets it (a Moonraker job queue that
+  starts the next print counts as a new print); `CANCEL=1` forgets it by
+  hand. `TEMP` can't be below the hotend fan's switch-on temperature
+  (50 °C), so the fan keeps cooling the hotend until then. Not cool within
+  `TIMEOUT` seconds of the end: the printer stays on, with a console
+  error. Without the power-relay plugin (a mains relay that opens after
+  Kiln OS powers off) only the system halts: the power supply and its
+  fans stay on until the switch.
+
 ## Not in the macro
 
 - Stock reads the temperatures from the print file's own `M104`/`M109`
@@ -375,7 +442,10 @@ failed on the v1.1 macros. `tools/test_ad5x_soak_cancel.py`: the
 `MAXIMUM=` cooling wait and its cancel. Not run on the printer yet.
 
 `KILN_Z_MODE` (issue #111; `tools/test_print_start.py`, classes `ZMode`,
-`ZModeCommand`, `ZModeDrift`): mesh, auto and stock; auto's limit at
+`ZModeCommand`, `ZModeDrift`): mesh, auto, stock and none (no tare,
+probe, mesh or standby wait, the `default` mesh loaded, the saved
+offset, the start refused before anything moves without a `default`
+mesh, soak by time, `SHOW` with its warning); auto's limit at
 +0.300, -0.300, +0.301, +0.31, -0.31 and `auto_max` from `local.cfg`; no
 saved centre or `default` mesh; the rc5 rise of 1.45 mm (auto meshes,
 stock stops); `LEVEL=1`/`LEVEL=0` against each mode and zmod-compat's
@@ -386,6 +456,16 @@ every path, and one "Z offset for this print:" line after it (class
 `save_variables` does; the
 drift left out of a saved Z offset and cleared by
 `_ZOFFSET_CAL_PREPARE` and the next start. Not run on the printer yet.
+
+Plugin API 1.19 (`tools/test_print_blocks.py`): `_CHECK_Z`'s lines
+compared with v1.2.2-rc1's on the stock and both mesh paths (the same,
+plus the scrub's macro call and the probe mark's reset);
+`KILN_EDGE_SCRUB`'s refusals (not printing, paused, no edge probe, an
+earlier print's mark, the last probe elsewhere), its height from the
+probe and the guard off around it; `KILN_POWER_OFF_WHEN_COOL` through a
+completed, paused, cancelled, errored, cleared and replaced print, a hot
+nozzle, a heater on, Klipper busy, the timeout and the bad values. Not run
+on the printer yet.
 
 Issue #73 (one mesh and one prime line per print): `tools/test_print_start.py`
 runs `PRINT_START`, zmod-compat's `START_PRINT` and the slicer's

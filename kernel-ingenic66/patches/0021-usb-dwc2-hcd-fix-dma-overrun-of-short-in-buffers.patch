@@ -1,0 +1,180 @@
+From 829f9fd966149e7578c60f7cd8420fed500049a6 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sat, 5 Dec 2026 17:39:26 -0700
+Subject: [PATCH 2/2] usb: dwc2: hcd: Fix DMA overrun of short IN buffers
+
+dwc2_hc_start_transfer() programs every IN transfer as a whole number
+of max-size packets, and after a short packet the controller can write
+past the bytes it received; isochronous frames are programmed one at a
+time, at their offsets. dwc2_map_urb_for_dma() bounces only misaligned
+buffers, so an aligned IN buffer too short for that is handed to the
+controller as it is, and the memory after it can be overwritten.
+
+With SLUB red zones this shows at enumeration (64-byte ep0):
+usb_get_device_descriptor()'s 18-byte buffer is written to byte 20, and
+usb_get_configuration()'s 9-byte and, for a hub, usb_get_status()'s
+2-byte buffers to byte 32. Without red zones, and where kmalloc slots
+are at least a cache line (ARCH_DMA_MINALIGN), the extra bytes land in
+the unused rest of the slot.
+
+Also bounce IN buffers that are too short, through a buffer that holds
+whole packets, for isochronous URBs up to the end of the furthest frame.
+A full- or low-speed isochronous frame behind a high-speed hub arrives
+in split transactions, each programmed as a whole packet at the point
+the previous one reached, so allow a packet past the end of each of
+those frames. Map the whole bounce buffer for DMA, not only
+transfer_buffer_length of it, so that IOMMU and swiotlb mappings and
+cache maintenance cover all that the controller can write. Allocate it
+with __GFP_NOWARN, as usbfs does the buffer it replaces, which may no
+longer fit once rounded up. This relies on the previous patch, which
+keeps the bookkeeping out of the controller's reach and copies back
+only what was received. URB_NO_TRANSFER_DMA_MAP buffers with DMA, and
+the single-entry sg URBs of usb_sg_init() (usb-storage, uas), are still
+not protected.
+
+Link: https://lore.kernel.org/linux-usb/20200226210414.28133-2-linux@roeck-us.net/
+Fixes: 7359d482eb4d ("staging: HCD files for the DWC2 driver")
+Cc: stable@vger.kernel.org
+Cc: Guenter Roeck <linux@roeck-us.net>
+Cc: Doug Anderson <dianders@chromium.org>
+---
+ drivers/usb/dwc2/hcd.c | 73 ++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 64 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/usb/dwc2/hcd.c b/drivers/usb/dwc2/hcd.c
+index de3112f86d5702..9d4a314f8c637a 100644
+--- a/drivers/usb/dwc2/hcd.c
++++ b/drivers/usb/dwc2/hcd.c
+@@ -2456,8 +2456,39 @@ static int dwc2_alloc_split_dma_aligned_buf(struct dwc2_hsotg *hsotg,
+ struct dwc2_dma_bounce {
+ 	void *kmalloc_ptr;
+ 	void *old_xfer_buffer;
++	u32 len;
+ };
+ 
++/*
++ * How far the controller can write: IN transfers are programmed in whole
++ * max-size packets, isochronous frames one at a time at their offsets, and
++ * a full/low-speed split transaction can start short of the frame's end.
++ */
++static size_t dwc2_dma_buffer_len(struct urb *urb)
++{
++	size_t len = urb->transfer_buffer_length;
++	unsigned int maxp;
++	int i;
++
++	if (!usb_urb_dir_in(urb))
++		return len;
++	maxp = usb_endpoint_maxp(&urb->ep->desc);
++	if (!maxp)
++		return len;
++	if (!usb_pipeisoc(urb->pipe))
++		return roundup(len, maxp);
++	for (i = 0; i < urb->number_of_packets; i++) {
++		struct usb_iso_packet_descriptor *d = &urb->iso_frame_desc[i];
++
++		if (urb->dev->speed == USB_SPEED_HIGH)
++			len = max_t(size_t, len,
++				    d->offset + roundup(d->length, maxp));
++		else
++			len = max_t(size_t, len, d->offset + d->length + maxp);
++	}
++	return len;
++}
++
+ static void dwc2_free_dma_aligned_buffer(struct urb *urb)
+ {
+ 	struct dwc2_dma_bounce *b;
+@@ -2496,10 +2527,10 @@ static int dwc2_alloc_dma_aligned_buffer(struct usb_hcd *hcd, struct urb *urb,
+ {
+ 	struct dwc2_dma_bounce *b;
+ 	void *kmalloc_ptr, *buf;
++	size_t len;
+ 
+-	if (urb->num_sgs || urb->sg ||
+-	    urb->transfer_buffer_length == 0 ||
+-	    !((uintptr_t)urb->transfer_buffer & (DWC2_USB_DMA_ALIGN - 1)))
++	if (urb->num_sgs || urb->sg || !urb->transfer_buffer ||
++	    urb->transfer_buffer_length == 0)
+ 		return 0;
+ 
+ 	/* With DMA the controller writes to the caller's transfer_dma */
+@@ -2507,12 +2538,15 @@ static int dwc2_alloc_dma_aligned_buffer(struct usb_hcd *hcd, struct urb *urb,
+ 	    (urb->transfer_flags & URB_NO_TRANSFER_DMA_MAP))
+ 		return 0;
+ 
+-	/*
+-	 * Data on a cache line of its own, bookkeeping in the line before,
+-	 * and a spare line behind for IN transfers that write past the end
+-	 */
+-	kmalloc_ptr = kzalloc(sizeof(*b) + 2 * dma_get_cache_alignment() - 1 +
+-			      urb->transfer_buffer_length, mem_flags);
++	/* Aligned and big enough for what the controller writes: use it */
++	len = dwc2_dma_buffer_len(urb);
++	if (len == urb->transfer_buffer_length &&
++	    !((uintptr_t)urb->transfer_buffer & (DWC2_USB_DMA_ALIGN - 1)))
++		return 0;
++
++	/* Data on a cache line of its own, bookkeeping in the line before */
++	kmalloc_ptr = kzalloc(sizeof(*b) + dma_get_cache_alignment() - 1 + len,
++			      mem_flags | __GFP_NOWARN);
+ 	if (!kmalloc_ptr)
+ 		return -ENOMEM;
+ 
+@@ -2520,6 +2554,7 @@ static int dwc2_alloc_dma_aligned_buffer(struct usb_hcd *hcd, struct urb *urb,
+ 	b = buf - sizeof(*b);
+ 	b->kmalloc_ptr = kmalloc_ptr;
+ 	b->old_xfer_buffer = urb->transfer_buffer;
++	b->len = len;
+ 
+ 	if (usb_urb_dir_out(urb))
+ 		memcpy(buf, urb->transfer_buffer, urb->transfer_buffer_length);
+@@ -2530,9 +2565,21 @@ static int dwc2_alloc_dma_aligned_buffer(struct usb_hcd *hcd, struct urb *urb,
+ 	return 0;
+ }
+ 
++/* How much of the transfer buffer is mapped for DMA */
++static u32 dwc2_dma_mapped_len(struct urb *urb)
++{
++	struct dwc2_dma_bounce *b;
++
++	if (!(urb->transfer_flags & URB_ALIGNED_TEMP_BUFFER))
++		return urb->transfer_buffer_length;
++	b = urb->transfer_buffer - sizeof(*b);
++	return b->len;
++}
++
+ static int dwc2_map_urb_for_dma(struct usb_hcd *hcd, struct urb *urb,
+ 				gfp_t mem_flags)
+ {
++	u32 length;
+ 	int ret;
+ 
+ 	/* We assume setup_dma is always aligned; warn if not */
+@@ -2543,7 +2590,11 @@ static int dwc2_map_urb_for_dma(struct usb_hcd *hcd, struct urb *urb,
+ 	if (ret)
+ 		return ret;
+ 
++	/* The controller can write all of a bounce buffer: map all of it */
++	length = urb->transfer_buffer_length;
++	urb->transfer_buffer_length = dwc2_dma_mapped_len(urb);
+ 	ret = usb_hcd_map_urb_for_dma(hcd, urb, mem_flags);
++	urb->transfer_buffer_length = length;
+ 	if (ret)
+ 		dwc2_free_dma_aligned_buffer(urb);
+ 
+@@ -2552,7 +2603,11 @@ static int dwc2_map_urb_for_dma(struct usb_hcd *hcd, struct urb *urb,
+ 
+ static void dwc2_unmap_urb_for_dma(struct usb_hcd *hcd, struct urb *urb)
+ {
++	u32 length = urb->transfer_buffer_length;
++
++	urb->transfer_buffer_length = dwc2_dma_mapped_len(urb);
+ 	usb_hcd_unmap_urb_for_dma(hcd, urb);
++	urb->transfer_buffer_length = length;
+ 	dwc2_free_dma_aligned_buffer(urb);
+ }
+ 
+-- 
+2.43.0
+
