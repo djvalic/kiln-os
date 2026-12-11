@@ -17,6 +17,14 @@
 #   off on any failure. Refused
 #   with dry_run (a hotend is heated only on the carriage), in a print, or
 #   with TARGET above max_temp - 10. SAVE_CONFIG keeps the values.
+# - provides TOOL_RECOVER: a tool left on the carriage with Z unhomed (a
+#   restart; Z can't home with a tool on): the bed down (from the Z saved
+#   at the last clean stop, else recover_lift blind), X/Y homed without
+#   safe_z_home's hop, the tool put back, Z homed on the pin at
+#   safe_z_home's spot. The saved Z: last_z_file (default
+#   creator5_last_z.json next to the printer's config): the bed's Z while
+#   homed, noted once a second, written at a stop, read and removed at the
+#   next start.
 #
 #   [creator5_toolchange]
 #   #enable: False        # no change runs at all until True
@@ -68,7 +76,9 @@
 # Copyright (C) 2026  Kiln OS contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
+import json
 import logging
+import os
 
 TOOLS = 4
 STATE_NAME = "creator5_toolchange"
@@ -176,9 +186,26 @@ class Creator5Toolchange:
             self.printer.add_object('tool T%d' % (n,), ToolView(self, n))
         self.printer.register_event_handler("klippy:connect",
                                             self._handle_connect)
+        # TOOL_RECOVER: the bed's Z at the last clean stop, kept in a file
+        # from one Klipper start to the next
+        self.recover_lift = config.getfloat('recover_lift', 10., above=0.,
+                                            maxval=30.)
+        self.recover_margin = config.getfloat('recover_margin', 1.,
+                                              minval=0., maxval=10.)
+        self.last_z_file = config.get('last_z_file', None)
+        self.saved_z = None
+        # The bed's Z while homed, noted once a second (in memory): the
+        # value written at a stop, since RESTART turns the motors off (Z
+        # unhomed) before Klipper stops
+        self.homed_z = None
+        self.z_timer = None
+        for event, handler in (("klippy:ready", self._handle_ready),
+                               ("klippy:disconnect", self._save_z),
+                               ("klippy:shutdown", self._save_z)):
+            self.printer.register_event_handler(event, handler)
         self.pid_results = {}
         for cmd in ("SELECT_TOOL", "UNSELECT_TOOL", "TOOLCHANGE_INFO",
-                    "TOOLS_PID_CALIBRATE"):
+                    "TOOLS_PID_CALIBRATE", "TOOL_RECOVER"):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=getattr(self, "cmd_%s_help"
                                                      % (cmd,)))
@@ -649,6 +676,138 @@ class Creator5Toolchange:
                     r['pid_kp'], r['pid_ki'], r['pid_kd'])) if r
                 else "no result"))
         gcmd.respond_info("\n".join(lines))
+
+
+    # TOOL_RECOVER: a tool on the carriage with Z unhomed (a restart):
+    # the bed down, X/Y homed, the tool put back, Z homed on the pin
+    def _z_file(self):
+        if self.last_z_file is not None:
+            return self.last_z_file
+        start_args = getattr(self.printer, 'get_start_args', dict)()
+        cfg = start_args.get('config_file')
+        if not cfg:
+            return None
+        return os.path.join(os.path.dirname(cfg), 'creator5_last_z.json')
+
+    def _note_z(self, eventtime):
+        # Kept when Z goes unhomed (RESTART turns the motors off before
+        # Klipper stops): unhomed, the bed only goes down (safe_z_home's
+        # hop) until Z homes again, so the kept value can only shorten
+        # TOOL_RECOVER's first move against a blind one
+        toolhead = self.printer.lookup_object('toolhead')
+        if 'z' in toolhead.get_status(eventtime).get('homed_axes', ''):
+            self.homed_z = toolhead.get_position()[2]
+        return eventtime + 1.
+
+    def _handle_ready(self):
+        if self.z_timer is None:
+            self.z_timer = self.reactor.register_timer(self._note_z,
+                                                       self.reactor.NOW)
+        # Read once and remove: the file only stands for the stop just
+        # before this start (a power cut writes none)
+        path = self._z_file()
+        self.saved_z = None
+        if path is None:
+            return
+        try:
+            with open(path) as f:
+                z = float(json.load(f)['z'])
+            self.saved_z = z
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+    def _save_z(self):
+        path = self._z_file()
+        if path is None or self.homed_z is None:
+            return
+        try:
+            with open(path, 'w') as f:
+                json.dump({'z': self.homed_z}, f)
+        except Exception:
+            logging.exception("creator5_toolchange: saving Z failed")
+
+    def recover_plan(self, zmax):
+        """(z_from, z_to) for the bed's first move down, or None: from the
+        saved Z when there is one (stopping recover_margin short of Z
+        max), else recover_lift blind from wherever it is"""
+        if self.saved_z is None:
+            return 0., self.recover_lift
+        z_to = min(self.saved_z + self.recover_lift,
+                   zmax - self.recover_margin)
+        if z_to <= self.saved_z:
+            return None
+        return self.saved_z, z_to
+
+    cmd_TOOL_RECOVER_help = ("Put back a tool left on the carriage with Z"
+                             " unhomed: bed down, home X/Y, park, home Z")
+
+    def cmd_TOOL_RECOVER(self, gcmd):
+        what = "TOOL_RECOVER"
+        toolhead = self.printer.lookup_object('toolhead')
+        status = toolhead.get_status(self.reactor.monotonic())
+        tool = self.tool_number()
+        if tool == -1:
+            gcmd.respond_info("%s: the carriage is empty; G28 homes as"
+                              " usual" % (what,))
+            return
+        if self.dry_run:
+            raise gcmd.error("%s refused: dry_run is on" % (what,))
+        stats = self.printer.lookup_object('print_stats', None)
+        if stats is not None and stats.get_status(
+                self.reactor.monotonic()).get('state') in ('printing',
+                                                           'paused'):
+            raise gcmd.error("%s refused: a print is running" % (what,))
+        # The same gate as UNSELECT_TOOL, before anything moves (homed
+        # axes aside: this homes them)
+        why = self._gate('')
+        if why is not None:
+            raise gcmd.error("%s refused: %s" % (what, why))
+        szh = self.printer.lookup_object('safe_z_home', None)
+        home = getattr(szh, 'prev_G28', None)
+        if szh is None or home is None:
+            raise gcmd.error("%s refused: needs [safe_z_home]"
+                             " (probe-stock.cfg)" % (what,))
+        kin = toolhead.get_kinematics()
+        # 1. The bed down, Z unhomed: as safe_z_home's hop, from the saved
+        #    Z when there is one
+        if 'z' not in status.get('homed_axes', ''):
+            plan = self.recover_plan(status['axis_maximum'][2])
+            if plan is not None:
+                z_from, z_to = plan
+                gcmd.respond_info("%s: bed down %.1f mm (%s)" % (
+                    what, z_to - z_from, "from the saved Z %.2f"
+                    % (z_from,) if self.saved_z is not None
+                    else "blind: no saved Z"))
+                pos = toolhead.get_position()
+                pos[2] = z_from
+                toolhead.set_position(pos, homing_axes="z")
+                try:
+                    toolhead.manual_move([None, None, z_to], szh.z_hop_speed)
+                    toolhead.wait_moves()
+                finally:
+                    kin.clear_homing_state("z")
+        # 2. X and Y, without safe_z_home's own blind hop
+        home(self.gcode.create_gcode_command("G28", "G28 X Y",
+                                             {'X': '0', 'Y': '0'}))
+        # 3. The tool back in its dock (X and Y homed are enough)
+        self._change(gcmd, "UNSELECT_TOOL", -1)
+        if self.tool_number() != -1:
+            raise gcmd.error("%s: the carriage is not empty after the"
+                             " park" % (what,))
+        # 4. Z on the pin, with the carriage check and safe_z_home's spot
+        #    and lift
+        self.gcode.run_script_from_command(
+            "_KILN_CARRIAGE_EMPTY CMD=%s" % (what,))
+        toolhead.manual_move([szh.home_x_pos, szh.home_y_pos], szh.speed)
+        home(self.gcode.create_gcode_command("G28", "G28 Z", {'Z': '0'}))
+        if szh.z_hop:
+            toolhead.manual_move([None, None, szh.z_hop], szh.z_hop_speed)
+        toolhead.wait_moves()
+        gcmd.respond_info("%s: T%d parked, X/Y/Z homed" % (what, tool))
 
 
 def load_config(config):

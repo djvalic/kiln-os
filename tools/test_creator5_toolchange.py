@@ -76,11 +76,18 @@ class Section:
 
 
 class Reactor:
+    NOW = 0.
+
     def __init__(self):
         self.now = 100.
+        self.timers = []
 
     def monotonic(self):
         return self.now
+
+    def register_timer(self, callback, waketime):
+        self.timers.append(callback)
+        return callback
 
     def pause(self, waketime):
         self.now = max(self.now, waketime)
@@ -868,6 +875,144 @@ for f in ("creator5.cfg", "printer.cfg", "creator5-pro.cfg"):
     check("%s doesn't include toolchanger.cfg or enable a change" % (f,),
           not any("toolchanger.cfg" in ln or "creator5_toolchange" in ln
                   for ln in lines))
+
+# --- TOOL_RECOVER ------------------------------------------------------
+import json  # noqa: E402
+import tempfile  # noqa: E402
+
+
+class Kin:
+    def __init__(self, toolhead):
+        self.toolhead = toolhead
+
+    def clear_homing_state(self, axes):
+        self.toolhead.homed = "".join(a for a in self.toolhead.homed
+                                      if a not in axes)
+
+
+class SafeZHome:
+    def __init__(self, p):
+        self.p = p
+        self.home_x_pos, self.home_y_pos = 130., 130.
+        self.z_hop, self.z_hop_speed, self.speed = 10., 3., 100.
+        self.homed = []
+
+    def prev_G28(self, gcmd):
+        axes = "".join(a.lower() for a in "XYZ" if a in gcmd.params)
+        self.homed.append(axes)
+        self.p.toolhead.homed = "".join(sorted(set(self.p.toolhead.homed)
+                                               | set(axes)))
+        self.p.log.append("HOME " + axes)
+
+
+def recover_printer(homed='', tool=1, saved_z=None, zmax=260.):
+    p, mod = make({'enable': True, 'dry_run': False})
+    p.log = []
+    th = p.toolhead
+    th.homed = homed
+    th.kin = Kin(th)
+    th.get_kinematics = lambda: th.kin
+
+    def set_position(pos, homing_axes=""):
+        th.pos = list(pos)
+        th.homed = "".join(sorted(set(th.homed) | set(homing_axes)))
+        p.log.append("SET Z=%.2f homing=%s" % (pos[2], homing_axes))
+    th.set_position = set_position
+    base_move = th.manual_move
+
+    def manual_move(coord, speed):
+        base_move(coord, speed)
+        p.log.append("MOVE " + " ".join(
+            "%s=%.2f" % (a, v) for a, v in zip("XYZ", coord)
+            if v is not None))
+    th.manual_move = manual_move
+    th.get_status = lambda et: {'homed_axes': th.homed,
+                                'axis_maximum': Coord((305., 255., zmax,
+                                                       0.))}
+    p.gcode.create_gcode_command = (
+        lambda cmd, line, params: GCmd(p.gcode, **params))
+    p.objects['safe_z_home'] = SafeZHome(p)
+    p.set_tool(tool, False, True) if tool >= 0 else None
+    mod.saved_z = saved_z
+
+    def park(gcmd, what, target):
+        p.log.append("%s (homed %s)" % (what, th.homed))
+        if 'x' not in th.homed or 'y' not in th.homed:
+            raise CommandError("park before X/Y homed")
+        p.set_tool(tool, True, False)
+    mod._change = park
+    return p, mod
+
+
+p, mod = recover_printer(tool=-1)
+err = run(p, "TOOL_RECOVER")
+check("TOOL_RECOVER, carriage empty: nothing to do",
+      err is None and not p.log and "carriage is empty" in p.gcode.said[-1])
+
+p, mod = recover_printer()
+mod.dry_run = True
+check("TOOL_RECOVER refused with dry_run",
+      "dry_run" in (run(p, "TOOL_RECOVER") or "") and not p.log)
+
+p, mod = recover_printer()
+p.heater('extruder1').target = 200.
+check("TOOL_RECOVER refused with a heater target set",
+      "target" in (run(p, "TOOL_RECOVER") or "") and not p.log)
+
+p, mod = recover_printer()
+p.objects.pop('safe_z_home')
+check("TOOL_RECOVER refused without [safe_z_home]",
+      "safe_z_home" in (run(p, "TOOL_RECOVER") or "") and not p.log)
+
+p, mod = recover_printer()
+err = run(p, "TOOL_RECOVER")
+check("TOOL_RECOVER, no saved Z: 10 mm down blind, X/Y, park, Z",
+      err is None and p.log == [
+          "SET Z=0.00 homing=z", "MOVE Z=10.00", "HOME xy",
+          "UNSELECT_TOOL (homed xy)", "MOVE X=130.00 Y=130.00", "HOME z",
+          "MOVE Z=10.00"]
+      and "_KILN_CARRIAGE_EMPTY CMD=TOOL_RECOVER" in p.gcode.ran)
+
+p, mod = recover_printer(saved_z=255.)
+run(p, "TOOL_RECOVER")
+check("TOOL_RECOVER, saved Z 255 (Z max 260): down to 259 only",
+      p.log[:2] == ["SET Z=255.00 homing=z", "MOVE Z=259.00"])
+
+p, mod = recover_printer(saved_z=259.5)
+run(p, "TOOL_RECOVER")
+check("TOOL_RECOVER, saved Z within the margin of Z max: no Z move",
+      p.log[0] == "HOME xy")
+
+p, mod = recover_printer(homed='xyz')
+p.toolhead.pos[2] = 40.
+run(p, "TOOL_RECOVER")
+check("TOOL_RECOVER, Z homed: no blind move, X/Y re-homed, park, Z",
+      p.log[0] == "HOME xy" and "HOME z" in p.log)
+
+# The saved Z: written at a stop with Z homed, read and removed at start
+tmp = tempfile.mkdtemp()
+zfile = os.path.join(tmp, 'z.json')
+p, mod = make({'enable': True, 'last_z_file': zfile})
+p.toolhead.pos[2] = 42.5
+p.toolhead.homed = 'xy'
+mod._note_z(0.)
+mod._save_z()
+check("saved Z: nothing written with Z unhomed", not os.path.exists(zfile))
+p.toolhead.homed = 'xyz'
+mod._note_z(0.)
+p.toolhead.homed = ''
+mod._save_z()
+with open(zfile) as f:
+    check("saved Z: the last Z noted while homed is written at a stop"
+          " (even with Z unhomed by then: motors off first)",
+          json.load(f) == {'z': 42.5})
+mod._handle_ready()
+check("saved Z: read at start, and the file removed",
+      mod.saved_z == 42.5 and not os.path.exists(zfile))
+mod._handle_ready()
+check("saved Z: none after a start without a file (a power cut)",
+      mod.saved_z is None)
+os.rmdir(tmp)
 
 print("%d failed" % (fails,) if fails else "all passed")
 sys.exit(1 if fails else 0)
