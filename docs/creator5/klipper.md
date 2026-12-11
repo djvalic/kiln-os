@@ -52,6 +52,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
 | [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the Pro's bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE` ([Tool alignment](#tool-alignment)) |
 | [`tools/test_creator5_toolchange.py`](../../tools/test_creator5_toolchange.py) | Its test (Python 3 only, stand-in printer; nothing moves) |
+| [`klipper/creator5/extras/creator5_nozzle_floor.py`](../../klipper/creator5/extras/creator5_nozzle_floor.py) | The Z floor with a tool on the carriage, `NOZZLE_FLOOR` ([Main board firmware](#main-board-firmware), "The floor with a tool on") |
+| [`tools/test_creator5_nozzle_floor.py`](../../tools/test_creator5_nozzle_floor.py) | Its test (Python 3 only, stand-in printer) |
 | [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's oscillator counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet. Written as a bed probe; the level board turned out to read the alignment bowl ([hardware.md](hardware.md) section 10) ([board-firmware.md](board-firmware.md) section 6) |
 | [`tools/test_creator5_eddy.py`](../../tools/test_creator5_eddy.py) | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
 
@@ -576,9 +578,12 @@ in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing
 **Gates.** Before anything moves, a change is refused unless all of these hold:
 
 1. `enable: True` (default False).
-2. The axes in `homed_axes` (default `xyz`) are homed. Z homes with the carriage empty only
-   (a nozzle sits below the probe pin; [Main board firmware](#main-board-firmware)): `G28`
-   before the first pick-up.
+2. The axes in `homed_axes` (default `xyz`) are homed for a pick-up; `UNSELECT_TOOL` needs
+   only X and Y of them (putting a tool back after a restart: Z can't home with a tool on).
+   Z homes with the carriage empty only (a nozzle sits below the probe pin;
+   [Main board firmware](#main-board-firmware)): `G28` before the first pick-up. With Z
+   homed, a pick-up first lowers the bed to the new tool's floor when it is above it, and
+   leaves it there; with Z unhomed nothing moves Z.
 3. Hotends: no heater has a target set. A nozzle is never heated in its dock; a hot tool with
    its heater off may go in or come out (the owner's rule, 2026-12-10; `allow_hot` and
    `cold_temp` are gone: a config that still sets them stops at start-up).
@@ -590,6 +595,7 @@ in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing
    stay out of a `[creator5_toolchange]` section in `unit.cfg` on purpose: that would load
    the module (and the screen's tool changer view) on every printer, `toolchanger.cfg` or not.
 6. `[manual_stepper gear_stepper]` and `[output_pin grip_motor_vref]` exist.
+7. `[creator5_nozzle_floor]` exists (`creator5.cfg` has it).
 
 Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` and
 `creator5_toolchange.last_plan`, and moves nothing. With `dry_run: False` the same plan runs.
@@ -805,8 +811,23 @@ tool on the carriage. The four tools are fixed, so each must read either in its 
 carriage: a tool reading neither or both stops them too. That covers the first second after a
 restart, when Klipper shows every switch released until the heater board's first switch report.
 Checked on the unit (2026-12-11): `G28` at Ready refused, 2 s later it homed; with T0 picked up,
-all six commands refused with the bed still at Z 60. A tool's nozzle prints at a positive Z of the pin's
-frame (its offset below the pin), so the -2 floor leaves room.
+all six commands refused with the bed still at Z 60 (and, with the rule above, `G28` sent at
+Ready refused: "T0 reads neither in its dock nor on the carriage").
+
+**The floor with a tool on.** A tool's nozzle meets the plate at a positive Z of the pin's frame:
+its drop below the pin. `[creator5_nozzle_floor]` (in `creator5.cfg`) refuses, before anything
+moves, any move ending below that drop while a grip switch shows the tool on the carriage and
+Z is homed ("Move out of range", the floor in the message). Each tool's drop is stock's tool
+calibration from `unit.cfg` (the nozzle's Z at the bowl, `variable_t<n>_z`, minus the pin's,
+`variable_station_z`; 2.84 to 3.05 mm on the tested unit's bowl data), or 5 mm for a tool
+without one or outside 0.5 to 5 mm. `nozzle_drop` sets them in the config; `NOZZLE_FLOOR`
+reports them. A tool change that picks a tool up with the bed above its floor lowers the bed
+to the floor first and leaves it there. With the carriage empty Z keeps its limits, -2 to
+262: the pin is the lowest point then. Checked on the unit (2026-12-11, cold, every drop 5 mm
+by default): with T0 on, `G1 Z4` refused before moving and Z 6 allowed; T1 picked up with the
+bed at Z 3 lowered it to Z 5 first. The bowl data comes from stock's calibration, not the
+plate: a tool's own Z offset for printing (and the floor's final values) waits for the tool
+alignment on the bowl ([Tool alignment](#tool-alignment)).
 `position_min` is -2 (stock -10). `position_max` is 262: on the tested unit the bed reaches its
 bottom stop at about Z 266.9 (a move to 267 at 3 mm/s skipped twice in open loop, about 0.07 mm
 each), about 5 mm below the limit. Stock's 270 counts from its own Z 0 (it homes on the stall

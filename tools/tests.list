@@ -34,6 +34,7 @@ test_creator5_restart_check.py creator5
 test_klippy_soak_report.py   all
 test_c5_mainboard_bench.py   creator5
 test_creator5_mclib.py      creator5
+test_creator5_nozzle_floor.py creator5
 test_creator5_motor.py      creator5
 test_creator5_stock_probe.py creator5
 test_creator5_toolchange.py creator5
