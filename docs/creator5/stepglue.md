@@ -709,3 +709,46 @@ cannot take out; 2× at 30 mm/s (A back 447, B 437 / 357); 3× at 15 mm/s (A for
 (carried) value in its base capture, but the probes stepped from its own stored term, so the
 first pass at each new speed solved against the wrong start. All figures are the bare carriage;
 the tools change the load and want a run of their own.
+
+**R9 (2026-12-11), 1× per direction, solved together, from R8's terms:** each direction's 1× term
+probed on its own (four probe captures) and the pair solved from both directions' responses at
+once, the learned offset's coupling included. h2 to h8 X 2909 nm, Y 2861 (R8 measured three times:
+X 3293 to 3589, Y 3225 to 3533); 1× X 5222, Y 4672 (R8 about 6400, 5800). 1× at 60 mm/s is even
+now: X 650 / 655 nm forward / back (R8 about 500 / 2000), Y 200 / 218. Two bugs on the way: a speed
+not reached yet ran the slower speed's term (every speed of X's 1× ran 15 mm/s's term when no step
+was kept: 1× 33718 nm, not saved), and numpy's first import held the host 0.9 s during a move (a
+'Timer too close' shutdown). The saved per-direction terms then made the MCU config long enough
+that commands timed from its start reached the main board late ('Timer too close' at every start):
+creator5_motor now sends the ripple terms after the config, on connect.
+
+**The noise floor.** MOTOR_RIPPLE_MEASURE gives each reading with its floor (the half orders next
+to it) and the part above it (√(reading² − floor²)). R9: X 2803 nm read, floor 2279, above it 1407;
+Y 3162, 2198, 2332. Most of the floor is at 15 mm/s (3× and 4× about 300 to 450 nm per direction).
+Captures four times as long (`LENGTH=4`) did not lower it, so it is not random noise: the same
+vibration comes back on every pass. A likely source is the belt: 2 mm teeth over 0.806 mm per
+electrical turn mesh at order 0.403, with harmonics next to the half orders (1.61, 2.42, ...) and
+on the even orders (2.02, 4.03, 6.05, 8.06). Every pass runs the same stretch of belt, so this
+doesn't average out. Not tested yet: passes started at different fractions of the tooth pitch
+would average it out and leave the ripple, which follows the motor angle.
+
+**OpenCreator's calibration on this printer (2026-12-11).** Their main board firmware (built from
+their source, not distributed) and host, their motor settings, the eboard on stock firmware, and
+MOTOR_RIPPLE_MEASURE run unchanged on their host (the same moves, accelerometer and analysis as
+R9). Their X endstop as configured (`PA15`) read triggered with the carriage at the centre; `!PA15`
+worked. h2 to h8 in nm:
+
+| | uncorrected | after MCLIB_RIPPLE_CALIBRATE (two measurements) | Kiln R9 |
+|---|---|---|---|
+| X | 39006 | 3759 / 3827 | 2909 / 2803 |
+| Y | 19729 | 5701 / 4362 | 2861 / 3162 |
+
+Their motor control starts about 40 % lower uncorrected (ours 62007 / 34085); after calibration ours
+is 25 to 45 % lower, mostly 2× and 4× (their X: 2× 1500 to 1700, 4× 1200 to 1500 nm; ours 959,
+828). Their 1× ends lower (X 3038 / 3377 against our 4922 / 5222): they calibrate 1× and 2× at the
+speeds a sweep finds most vibration at (X: 10, 15.3, 27.1, 36.1, 63.8, 97.8 mm/s) and 4× to 8× as
+one table over 20 speeds with a fixed lead; their fitted corrections differed across speeds by 3 %
+(X) and 10 % (Y), and our own per-speed 2×, 4×, 6× and 8× terms are nearly flat with speed while 1×
+falls from about 100 to 7 mrad. Their published figures (2344 / 1449) did not come out on this
+printer; their two Y measurements differ by 30 %. Worth taking: 1× at the speeds a sweep picks,
+old and new terms measured alternately when keeping, and one table with a lead for the even
+harmonics.
