@@ -537,8 +537,9 @@ also the real identify against a fake Klipper application) and
 ## Tool change
 
 `klipper/creator5/extras/creator5_toolchange.py`, our own module, configured in
-`toolchanger.cfg` (not included anywhere yet). **Off, and a dry run once enabled. The module
-has not run on a printer yet**; its pick-up sequence has, by hand (Bench pick-up, below).
+`toolchanger.cfg` (not included anywhere yet). **Off, and a dry run once enabled.** It has
+changed all four tools on a bench, cold (Bench runs, below); not yet with Z homed, a hot tool or
+a print.
 
 What it publishes (field names as HelixScreen, Mainsail and Fluidd read klipper-toolchanger's;
 an interface fact in [../borrowed.md](../borrowed.md)):
@@ -629,8 +630,16 @@ moves off and back onto the endstop. Put back (the module's drop steps by hand):
 297, both pressed; release, the grip endstop triggers, both still pressed; out to X 250: dock
 pressed, grip released, T0 docked.
 
-**Before `enable: True`:** a dry run, then the module's own pick-up and drop of one tool,
-cold, someone watching.
+**Module run** (2026-12-10, same bench; the four extruders defined, hotend supply off, Kiln's
+heater board firmware; `enable: True`, `homed_axes: xy`, `travel_speed: 50`, `dock_speed: 10`,
+the docks from stock's `extruder.json`). Refused while X/Y weren't homed. The dry run of
+`SELECT_TOOL T=0` from X 150, Y 130 listed the by-hand sequence above with stock's dock X
+(297.394). Then for real, each from and back to X 150, Y 130, every check passing:
+`SELECT_TOOL T=0` 17 s, `T=1` 30 s (T0 put back, T1 picked up), `T=2` 29 s, `T=3` 30 s,
+`UNSELECT_TOOL` 18 s, all four docked at the end.
+
+**Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
+`homed_axes: xyz` tried; a change with hot tools (`allow_hot`); the speeds raised toward stock's.
 
 ## Tool alignment
 
