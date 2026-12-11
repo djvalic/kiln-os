@@ -39,6 +39,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`tools/test_creator5_mainboard_guard.py`](../../tools/test_creator5_mainboard_guard.py) | Its test (Python 3 only, stand-in printer and reset command) |
 | [`klipper/creator5/extras/creator5_restart_check.py`](../../klipper/creator5/extras/creator5_restart_check.py) | Shuts Klipper down when a board answers that it is no longer configured: asks each board `get_config` every 2 s while ready. Klipper checks only at connect, and missed a main board NRST reset once ([mainboard-firmware.md](mainboard-firmware.md), "Stage A status") |
 | [`tools/test_creator5_restart_check.py`](../../tools/test_creator5_restart_check.py) | Its test (stand-in printer, reactor and boards) |
+| [`klipper/creator5/extras/creator5_temp_guard.py`](../../klipper/creator5/extras/creator5_temp_guard.py) | The host checks min_temp..max_temp for the heaters and sensors on the heater board, whose stock firmware doesn't, and shuts down after four readings in a row outside it ([Heater, toolhead board firmware](#open-questions)) |
+| [`tools/test_creator5_temp_guard.py`](../../tools/test_creator5_temp_guard.py) | Its test (stand-in printer, heaters, sensors and boards) |
 | [`tools/klippy_soak_report.py`](../../tools/klippy_soak_report.py) | Sums up a long idle run from `klippy.log`: lost communication, Timer too close, restarts, retransmits, task time, clock drift, temperatures; exit 0 only when clean (test: `tools/test_klippy_soak_report.py`) |
 | [`klipper/creator5/extras/creator5_boot_stage.py`](../../klipper/creator5/extras/creator5_boot_stage.py) | Our module that wakes the level board after a firmware restart ([below](#the-small-boards-boot-stage)) |
 | [`tools/test_creator5_boot_stage.py`](../../tools/test_creator5_boot_stage.py) | Its test (Python 3 only, stand-in printer and waker) |
@@ -171,12 +173,13 @@ firmware with this config (stock dictionaries, no hardware).
 
 ## New code vs config
 
-Six modules are new: `creator5_mclib`, below; `creator5_mainboard_guard` and `creator5_restart_check` (above);
+Seven modules are new: `creator5_mclib`, below; `creator5_mainboard_guard`, `creator5_restart_check` and
+`creator5_temp_guard` (above);
 `creator5_boot_stage`, which runs the boards' waker after a firmware restart
 ([The small boards' boot stage](#the-small-boards-boot-stage)); `creator5_stock_probe`
 ([The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware)); and
 `creator5_toolchange` ([Tool change](#tool-change)). Everything else
-is mainline Klipper config. A sixth, `creator5_motor`, sets up the motors on Kiln's own main
+is mainline Klipper config. Another, `creator5_motor`, sets up the motors on Kiln's own main
 board firmware instead of `creator5_mclib` ([stepglue.md](stepglue.md) section 11); the draft
 doesn't use it yet (it runs on the stock firmware), and it refuses the stock firmware.
 
@@ -723,7 +726,11 @@ estimates from stock's log, to check against the bowl.
   under 8 % power; T1-T3 stayed at room temperature. `PID_CALIBRATE` at 220 C: 30 to 220 C in
   about 30 s, 224.5 C peak, Kp 21.720 Ki 4.827 Kd 24.434 (stock's SAVE_CONFIG on this unit: 24.142,
   4.299, 33.895). With no range check on the board, the host is the only over-temperature check
-  on stock heater board firmware: a host-side guard is still to write.
+  on stock heater board firmware: `creator5_temp_guard` makes Klipper's range check on the host
+  for the heater board's heaters and sensors (four readings in a row outside min_temp..max_temp,
+  then a shutdown). On the printer (2026-12-10): tool1 with `max_temp: 5` shut Klipper down
+  on its first readings ("tool1: 28.1 C outside 0.0..5.0 C"), the heater board went to shutdown with
+  it; with the real limits T0 held 50 C with no trip.
 - **Creator 5 vs 5 Pro.** Which parts the Creator 5 lacks (doors, light, chamber fans and
   thermistor are assumed Pro-only) and how the image tells them apart at run time.
 - **Drying box.** It sits on the RS-485 bus (X2600 UART3) with its own protocol, which is not
