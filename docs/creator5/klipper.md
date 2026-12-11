@@ -41,6 +41,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`tools/test_creator5_restart_check.py`](../../tools/test_creator5_restart_check.py) | Its test (stand-in printer, reactor and boards) |
 | [`klipper/creator5/extras/creator5_temp_guard.py`](../../klipper/creator5/extras/creator5_temp_guard.py) | The host checks min_temp..max_temp for the heaters and sensors on the heater board, whose stock firmware doesn't, and shuts down after four readings in a row outside it ([Heater, toolhead board firmware](#open-questions)) |
 | [`tools/test_creator5_temp_guard.py`](../../tools/test_creator5_temp_guard.py) | Its test (stand-in printer, heaters, sensors and boards) |
+| [`klipper/creator5/extras/purge_box.py`](../../klipper/creator5/extras/purge_box.py) | The purge spot: a factory position plus an offset saved in `variables.cfg`, `TRASH_OFFSET` as on the AD5X ([Purge location](#purge-location)) |
+| [`tools/test_purge_box.py`](../../tools/test_purge_box.py) | Its test (stand-in printer, save_variables and toolhead) |
 | [`tools/klippy_soak_report.py`](../../tools/klippy_soak_report.py) | Sums up a long idle run from `klippy.log`: lost communication, Timer too close, restarts, retransmits, task time, clock drift, temperatures; exit 0 only when clean (test: `tools/test_klippy_soak_report.py`) |
 | [`klipper/creator5/extras/creator5_boot_stage.py`](../../klipper/creator5/extras/creator5_boot_stage.py) | Our module that wakes the level board after a firmware restart ([below](#the-small-boards-boot-stage)) |
 | [`tools/test_creator5_boot_stage.py`](../../tools/test_creator5_boot_stage.py) | Its test (Python 3 only, stand-in printer and waker) |
@@ -173,8 +175,8 @@ firmware with this config (stock dictionaries, no hardware).
 
 ## New code vs config
 
-Seven modules are new: `creator5_mclib`, below; `creator5_mainboard_guard`, `creator5_restart_check` and
-`creator5_temp_guard` (above);
+Eight modules are new: `creator5_mclib`, below; `creator5_mainboard_guard`, `creator5_restart_check` and
+`creator5_temp_guard` (above); `purge_box` ([Purge location](#purge-location));
 `creator5_boot_stage`, which runs the boards' waker after a firmware restart
 ([The small boards' boot stage](#the-small-boards-boot-stage)); `creator5_stock_probe`
 ([The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware)); and
@@ -653,6 +655,38 @@ it back.
 
 **Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
 `homed_axes: xyz` tried; a change with hot tools (`allow_hot`); the speeds raised toward stock's.
+
+## Purge location
+
+Stock stores no purge position: nothing in `extruder.json`, `general.json`, `print.json` or
+`filament.json` names one, and its app loads and purges at about X 273-275, Y 246-255
+([stock-klipper.md](stock-klipper.md)), behind the last dock. `[purge_box]`
+(`klipper/creator5/extras/purge_box.py`) holds that spot, X 274 Y 250, plus an offset of up
+to 10 mm each way:
+
+- `TRASH_OFFSET X= Y=` (offset), `DX= DY=` (a step), `RESET=1` (the factory spot) saves
+  the offset in `variables.cfg` (`trash_offset`, the AD5X's key and parameters); `MOVE=1`
+  then moves the nozzle there. MOVE needs X and Y homed, goes out to X 250 (`clear_x`, in
+  front of the docks) before any Y move, and leaves Z alone (no `z` set).
+- Its status (`printer.purge_box`: `x`, `y`, `dx`, `dy`, the factory spot and the ranges)
+  is for the screen and, later, the purge in a tool change. Nothing purges there yet: the
+  tool change runs cold.
+- HelixScreen: Settings > Printing > Purge Location (patch `creator5/helixscreen/0125`),
+  on a printer with `purge_box`: the spot, the X and Y offsets (a keypad), 1 mm steps and
+  Move There with X and Y homed, and Factory.
+
+The AD5X keeps its own macros (`_PURGE_BOX_POS`, `TRASH_OFFSET`, `_TRASH_CHECK` in
+`ad5x.cfg`), which its IFS swap, quick actions and setup wizard read; the module stays in
+`klipper/creator5/` until the AD5X moves to it with a test on an AD5X (a file in
+`klipper/shared/` would be in the AD5X's image unused, which `test_ad5x_identity.py`
+refuses).
+
+**Bench (2026-12-10, `purge.cfg`: `toolchange.cfg` with `[save_variables]` and
+`[purge_box]`, carriage empty, bed well below the head):** `TRASH_OFFSET DX=2 DY=-3` saved
+`{'x': 2.0, 'y': -3.0}`; X=11 refused; MOVE=1 refused before homing; after a Klipper
+restart the offset was read back; after `G28 X Y` (home at X 0 Y 0) MOVE=1 went to
+X 276 Y 247 in 6 s, `DX=-1 MOVE=1` to X 275, `RESET=1 MOVE=1` to X 274 Y 250 and saved
+`{}`.
 
 ## Tool alignment
 

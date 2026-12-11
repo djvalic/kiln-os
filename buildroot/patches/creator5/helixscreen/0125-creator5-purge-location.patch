@@ -1,0 +1,729 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Thu, 10 Dec 2026 19:00:00 -0700
+Subject: [PATCH] settings: Purge Location for Kiln's purge_box
+
+Kiln OS's Creator 5 config has a purge spot module, [purge_box]
+(klipper/creator5/extras/purge_box.py): a factory position plus an
+offset saved in variables.cfg, set with TRASH_OFFSET X= Y= / DX= DY= /
+RESET=1, and MOVE=1 to move the nozzle there with X and Y homed. Its
+status (printer.purge_box) has x, y, dx, dy, the factory spot and the
+offset ranges.
+
+Settings > Printing gets a Purge Location row on a printer with the
+purge_box object. Its page shows the spot, the X and Y offsets (a keypad
+each), 1 mm steps (Left, Right, Front, Back), Move There and Factory.
+Every change is saved; with X and Y homed it also moves the nozzle
+there (MOVE=1). Refused while a print runs; the buttons wait for the
+command in flight.
+
+purge_box.cpp holds the status parse and the command line, without
+LVGL, with a unit test (test_purge_box.cpp).
+---
+ include/purge_box.h                       |  54 +++++
+ include/ui_settings_printing.h            |   3 +
+ include/ui_settings_purge_box.h           |  83 ++++++++
+ src/printer/purge_box.cpp                 |  86 ++++++++
+ src/ui/settings/ui_settings_printing.cpp  |   7 +
+ src/ui/settings/ui_settings_purge_box.cpp | 232 ++++++++++++++++++++++
+ tests/unit/test_purge_box.cpp             |  66 ++++++
+ ui_xml/purge_box_overlay.xml              |  56 ++++++
+ ui_xml/settings_printing_overlay.xml      |   6 +
+ 9 files changed, 593 insertions(+)
+ create mode 100644 include/purge_box.h
+ create mode 100644 include/ui_settings_purge_box.h
+ create mode 100644 src/printer/purge_box.cpp
+ create mode 100644 src/ui/settings/ui_settings_purge_box.cpp
+ create mode 100644 tests/unit/test_purge_box.cpp
+ create mode 100644 ui_xml/purge_box_overlay.xml
+
+diff --git a/include/purge_box.h b/include/purge_box.h
+new file mode 100644
+index 0000000000..2847c788d2
+--- /dev/null
++++ b/include/purge_box.h
+@@ -0,0 +1,54 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++/**
++ * @file purge_box.h
++ * @brief Kiln OS's purge spot ([purge_box], klipper/creator5/extras/purge_box.py):
++ *        its status as printer.objects.query reports it, and the TRASH_OFFSET
++ *        line for a change. No LVGL, for the Purge Location page and its tests.
++ */
++
++#pragma once
++
++#include "hv/json.hpp"
++
++#include <string>
++
++namespace helix {
++
++class PrinterDiscovery;
++
++namespace purge_box {
++
++/// Kiln's Klipper object for the purge spot.
++constexpr const char* kObject = "purge_box";
++
++/// Whether the printer has Kiln's purge_box module.
++bool available(const PrinterDiscovery& hw);
++
++/// The spot as the module reports it.
++struct Status {
++    double x = 0.;
++    double y = 0.;
++    double dx = 0.;
++    double dy = 0.;
++    double min_dx = -10.;
++    double max_dx = 10.;
++    double min_dy = -10.;
++    double max_dy = 10.;
++    bool loaded = false;
++    bool xy_homed = false;
++};
++
++/// Status from a printer.objects.query result's "status" member
++/// ({"purge_box": {...}, "toolhead": {"homed_axes": "xy"}}).
++Status parse_status(const nlohmann::json& status);
++
++/// The TRASH_OFFSET line for a change: a step (@p step_x / @p step_y, mm), an
++/// absolute offset (@p set_x / @p set_y, NaN when not set), or the factory
++/// spot (@p reset). MOVE=1 only when X and Y are homed.
++std::string command(double step_x, double step_y, double set_x, double set_y, bool reset,
++                    bool move);
++
++} // namespace purge_box
++
++} // namespace helix
+diff --git a/include/ui_settings_printing.h b/include/ui_settings_printing.h
+index 80b009fc2b..43507a2e36 100644
+--- a/include/ui_settings_printing.h
++++ b/include/ui_settings_printing.h
+@@ -26,6 +26,7 @@
+ 
+ #include "core/observer_factory.h"
+ #include "core/static_panel_registry.h"
++#include "subject_managed_panel.h"
+ #include "lvgl/lvgl.h"
+ #include "overlay_base.h"
+ 
+@@ -61,6 +62,8 @@ class PrintingSettingsOverlay : public OverlayBase {
+     void on_activate() override;
+ 
+   private:
++    /// Kiln OS: the Purge Location row's subject (settings_show_purge_box)
++    SubjectManager subjects_;
+     /// Re-asks the mesh-include status whenever the plr feature publishes a
+     /// non-Absent state, so the rows cannot sit on a stale or missing answer
+     /// while the page is open.
+diff --git a/include/ui_settings_purge_box.h b/include/ui_settings_purge_box.h
+new file mode 100644
+index 0000000000..47b3bcce8a
+--- /dev/null
++++ b/include/ui_settings_purge_box.h
+@@ -0,0 +1,83 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++/**
++ * @file ui_settings_purge_box.h
++ * @brief Settings > Printing > Purge Location (Kiln OS): where the nozzle
++ *        purges, as Kiln's [purge_box] Klipper module holds it (a factory spot
++ *        plus a saved offset). The page sets the offset with TRASH_OFFSET and,
++ *        with X and Y homed, moves the nozzle there to check it.
++ */
++
++#pragma once
++
++#include "core/static_panel_registry.h"
++#include "core/subject.h"
++#include "overlay_base.h"
++#include "purge_box.h"
++#include "subject_managed_panel.h"
++
++#include <string>
++
++namespace helix {
++namespace settings {
++
++class PurgeBoxOverlay : public OverlayBase {
++  public:
++    void init_subjects() override;
++    void register_callbacks() override;
++
++    const char* get_name() const override {
++        return "Purge Location";
++    }
++    const char* xml_component() const override {
++        return "purge_box_overlay";
++    }
++    bool destroy_on_close() const override {
++        return true;
++    }
++
++    /// Move the spot by a step (mm) and, when homed, the nozzle with it.
++    void step(double dx, double dy);
++    /// Open the keypad for the X (@p axis 'x') or Y offset.
++    void edit_offset(char axis);
++    /// Back to the factory spot.
++    void reset();
++    /// Move the nozzle to the spot.
++    void go_there();
++
++  protected:
++    void on_activate() override;
++
++  private:
++    void query();
++    void apply(const purge_box::Status& s);
++    void send(const std::string& cmd);
++    bool refused_now() const;
++
++    SubjectManager subjects_;
++    helix::Subject position_subject_{};
++    helix::Subject dx_subject_{};
++    helix::Subject dy_subject_{};
++    helix::Subject hint_subject_{};
++    helix::Subject busy_subject_{};
++    helix::Subject homed_subject_{};
++    char position_buf_[48]{};
++    char dx_buf_[24]{};
++    char dy_buf_[24]{};
++    char hint_buf_[160]{};
++    purge_box::Status status_;
++    bool busy_ = false;
++    std::string editing_title_; ///< The open keypad's title
++};
++
++inline PurgeBoxOverlay& get_purge_box_overlay() {
++    return lazy_global<PurgeBoxOverlay>("PurgeBoxOverlay");
++}
++
++/// The Printing page's row: shown (settings_show_purge_box = 1) when the
++/// printer has Kiln's purge_box. Registered with the Printing page's subjects.
++void init_purge_box_row_subject(SubjectManager& manager);
++void refresh_purge_box_row();
++
++} // namespace settings
++} // namespace helix
+diff --git a/src/printer/purge_box.cpp b/src/printer/purge_box.cpp
+new file mode 100644
+index 0000000000..4a8036d628
+--- /dev/null
++++ b/src/printer/purge_box.cpp
+@@ -0,0 +1,86 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "purge_box.h"
++
++#include "json_utils.h"
++#include "printer_discovery.h"
++
++#include <spdlog/fmt/fmt.h>
++
++#include <algorithm>
++#include <cmath>
++
++namespace helix {
++namespace purge_box {
++
++bool available(const PrinterDiscovery& hw) {
++    const auto& objects = hw.printer_objects();
++    return std::find(objects.begin(), objects.end(), kObject) != objects.end();
++}
++
++namespace {
++
++double number(const nlohmann::json& obj, const char* key, double fallback) {
++    const auto* v = json_util::find_member(obj, key);
++    return v && v->is_number() ? v->get<double>() : fallback;
++}
++
++void range(const nlohmann::json& obj, const char* key, double& lo, double& hi) {
++    const auto* v = json_util::find_member(obj, key);
++    if (v && v->is_array() && v->size() == 2 && (*v)[0].is_number() && (*v)[1].is_number()) {
++        lo = (*v)[0].get<double>();
++        hi = (*v)[1].get<double>();
++    }
++}
++
++} // namespace
++
++Status parse_status(const nlohmann::json& status) {
++    Status s;
++    const auto* box = json_util::find_member(status, kObject);
++    if (box && box->is_object()) {
++        s.x = number(*box, "x", s.x);
++        s.y = number(*box, "y", s.y);
++        s.dx = number(*box, "dx", s.dx);
++        s.dy = number(*box, "dy", s.dy);
++        range(*box, "offset_x", s.min_dx, s.max_dx);
++        range(*box, "offset_y", s.min_dy, s.max_dy);
++        s.loaded = json_util::find_member(*box, "x") != nullptr;
++    }
++    const auto* toolhead = json_util::find_member(status, "toolhead");
++    const auto* homed = toolhead ? json_util::find_member(*toolhead, "homed_axes") : nullptr;
++    if (homed && homed->is_string()) {
++        const auto& axes = homed->get_ref<const std::string&>();
++        s.xy_homed = axes.find('x') != std::string::npos && axes.find('y') != std::string::npos;
++    }
++    return s;
++}
++
++std::string command(double step_x, double step_y, double set_x, double set_y, bool reset,
++                    bool move) {
++    std::string cmd = "TRASH_OFFSET";
++    if (reset) {
++        cmd += " RESET=1";
++    } else {
++        if (!std::isnan(set_x)) {
++            cmd += fmt::format(" X={:.2f}", set_x);
++        }
++        if (!std::isnan(set_y)) {
++            cmd += fmt::format(" Y={:.2f}", set_y);
++        }
++        if (step_x != 0.) {
++            cmd += fmt::format(" DX={:.2f}", step_x);
++        }
++        if (step_y != 0.) {
++            cmd += fmt::format(" DY={:.2f}", step_y);
++        }
++    }
++    if (move) {
++        cmd += " MOVE=1";
++    }
++    return cmd;
++}
++
++} // namespace purge_box
++
++} // namespace helix
+diff --git a/src/ui/settings/ui_settings_printing.cpp b/src/ui/settings/ui_settings_printing.cpp
+index 9b557ffce6..4fc0aaaf61 100644
+--- a/src/ui/settings/ui_settings_printing.cpp
++++ b/src/ui/settings/ui_settings_printing.cpp
+@@ -20,6 +20,7 @@
+ #include "ui_settings_material_z_offset.h"
+ #include "ui_settings_motion.h"
+ #include "ui_settings_print_cost.h"
++#include "ui_settings_purge_box.h"
+ #include "ui_settings_toolhead.h"
+ #include "ui_spoolman_overlay.h"
+ #include "ui_toast_manager.h"
+@@ -156,6 +157,10 @@ void PrintingSettingsOverlay::register_callbacks() {
+          [](lv_event_t*) {
+              get_print_cost_overlay().show(get_printing_settings_overlay().parent_screen_);
+          }},
++        {"on_purge_box_clicked",
++         [](lv_event_t*) {
++             get_purge_box_overlay().show(get_printing_settings_overlay().parent_screen_);
++         }},
+         {"on_material_z_offset_clicked",
+          [](lv_event_t*) {
+              get_material_z_offset_overlay().show(get_printing_settings_overlay().parent_screen_);
+@@ -246,6 +251,7 @@ void PrintingSettingsOverlay::register_callbacks() {
+ 
+ void PrintingSettingsOverlay::init_subjects() {
+     init_macro_choice_subjects();
++    init_purge_box_row_subject(subjects_);
+ }
+ 
+ void PrintingSettingsOverlay::on_activate() {
+@@ -254,6 +260,7 @@ void PrintingSettingsOverlay::on_activate() {
+     query_plr_mesh_include();
+     // The nozzle-offset picker lists the printer's macros, which may have changed.
+     publish_macro_choices();
++    refresh_purge_box_row();
+ }
+ 
+ } // namespace helix::settings
+diff --git a/src/ui/settings/ui_settings_purge_box.cpp b/src/ui/settings/ui_settings_purge_box.cpp
+new file mode 100644
+index 0000000000..e744e61fb7
+--- /dev/null
++++ b/src/ui/settings/ui_settings_purge_box.cpp
+@@ -0,0 +1,232 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "ui_settings_purge_box.h"
++
++#include "purge_box.h"
++
++#include "ui_callback_helpers.h"
++#include "ui_component_keypad.h"
++#include "ui_toast_manager.h"
++
++#include "app_globals.h"
++#include "core/update_queue.h"
++#include "i_moonraker_api.h"
++#include "i_moonraker_client.h"
++#include "json_utils.h"
++#include "moonraker_error.h"
++#include "printer_discovery.h"
++#include "printer_state.h"
++
++#include <spdlog/fmt/fmt.h>
++#include <spdlog/spdlog.h>
++
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++
++namespace helix {
++
++namespace settings {
++
++namespace {
++
++helix::Subject s_show_row_subject{};
++
++} // namespace
++
++void init_purge_box_row_subject(SubjectManager& manager) {
++    UI_MANAGED_SUBJECT_INT(s_show_row_subject, 0, "settings_show_purge_box", manager);
++}
++
++void refresh_purge_box_row() {
++    lv_subject_set_int(&s_show_row_subject,
++                       purge_box::available(get_printer_state().get_discovery()) ? 1 : 0);
++}
++
++void PurgeBoxOverlay::init_subjects() {
++    UI_MANAGED_SUBJECT_STRING(position_subject_, position_buf_, "", "purge_box_position",
++                              subjects_);
++    UI_MANAGED_SUBJECT_STRING(dx_subject_, dx_buf_, "", "purge_box_dx", subjects_);
++    UI_MANAGED_SUBJECT_STRING(dy_subject_, dy_buf_, "", "purge_box_dy", subjects_);
++    UI_MANAGED_SUBJECT_STRING(hint_subject_, hint_buf_, "", "purge_box_hint", subjects_);
++    UI_MANAGED_SUBJECT_INT(busy_subject_, 0, "purge_box_busy", subjects_);
++    UI_MANAGED_SUBJECT_INT(homed_subject_, 0, "purge_box_homed", subjects_);
++}
++
++void PurgeBoxOverlay::register_callbacks() {
++    register_xml_callbacks({
++        {"on_purge_box_step",
++         [](lv_event_t* e) {
++             // "x:-1", "y:1": the axis and the step in mm
++             const auto* arg = static_cast<const char*>(lv_event_get_user_data(e));
++             if (!arg || (arg[0] != 'x' && arg[0] != 'y') || arg[1] != ':') {
++                 return;
++             }
++             const double mm = std::atof(arg + 2);
++             get_purge_box_overlay().step(arg[0] == 'x' ? mm : 0., arg[0] == 'y' ? mm : 0.);
++         }},
++        {"on_purge_box_offset_clicked",
++         [](lv_event_t* e) {
++             const auto* arg = static_cast<const char*>(lv_event_get_user_data(e));
++             get_purge_box_overlay().edit_offset(arg && arg[0] == 'y' ? 'y' : 'x');
++         }},
++        {"on_purge_box_reset", [](lv_event_t*) { get_purge_box_overlay().reset(); }},
++        {"on_purge_box_go", [](lv_event_t*) { get_purge_box_overlay().go_there(); }},
++    });
++}
++
++void PurgeBoxOverlay::on_activate() {
++    OverlayBase::on_activate();
++    query();
++}
++
++void PurgeBoxOverlay::query() {
++    IMoonrakerClient* client = get_moonraker_client();
++    if (!client) {
++        return;
++    }
++    nlohmann::json params = {
++        {"objects", {{purge_box::kObject, nullptr}, {"toolhead", nlohmann::json::array({"homed_axes"})}}}};
++    const auto token = lifetime_.token();
++    client->send_jsonrpc(
++        "printer.objects.query", params,
++        [this, token](const nlohmann::json& response) {
++            const auto* result = json_util::find_member(response, "result");
++            const auto* status = result ? json_util::find_member(*result, "status") : nullptr;
++            if (!status) {
++                return;
++            }
++            const auto s = purge_box::parse_status(*status);
++            token.defer("PurgeBoxOverlay::status", [this, s]() { apply(s); });
++        },
++        [](const MoonrakerError& err) {
++            spdlog::debug("[Purge Location] query failed: {}", err.message);
++        },
++        0, /*silent=*/true);
++}
++
++void PurgeBoxOverlay::apply(const purge_box::Status& s) {
++    status_ = s;
++    if (!s.loaded) {
++        std::snprintf(position_buf_, sizeof(position_buf_), "%s", lv_tr("Not available"));
++    } else {
++        std::snprintf(position_buf_, sizeof(position_buf_), "X %.1f  Y %.1f", s.x, s.y);
++    }
++    lv_subject_set_string(&position_subject_, position_buf_);
++    std::snprintf(dx_buf_, sizeof(dx_buf_), "%+.1f mm", s.dx);
++    lv_subject_set_string(&dx_subject_, dx_buf_);
++    std::snprintf(dy_buf_, sizeof(dy_buf_), "%+.1f mm", s.dy);
++    lv_subject_set_string(&dy_subject_, dy_buf_);
++    std::snprintf(hint_buf_, sizeof(hint_buf_), "%s",
++                  s.xy_homed ? lv_tr("The nozzle moves to the spot after each change.")
++                             : lv_tr("Home X and Y to move the nozzle to the spot. Changes are "
++                                     "saved either way."));
++    lv_subject_set_string(&hint_subject_, hint_buf_);
++    lv_subject_set_int(&homed_subject_, s.xy_homed ? 1 : 0);
++}
++
++bool PurgeBoxOverlay::refused_now() const {
++    if (busy_) {
++        return true;
++    }
++    if (get_printer_state().print_state().is_print_in_progress()) {
++        ToastManager::instance().show(ToastSeverity::WARNING,
++                                      lv_tr("Cannot move the purge location while printing"), 3000);
++        return true;
++    }
++    return false;
++}
++
++void PurgeBoxOverlay::send(const std::string& cmd) {
++    IMoonrakerAPI* api = get_moonraker_api();
++    if (!api) {
++        return;
++    }
++    spdlog::info("[Purge Location] {}", cmd);
++    busy_ = true;
++    lv_subject_set_int(&busy_subject_, 1);
++    // object_lifetime_: the reply must clear busy_ even after the page closed.
++    const auto token = object_lifetime_.token();
++    api->execute_gcode(
++        cmd,
++        [this, token]() {
++            token.defer("PurgeBoxOverlay::done", [this]() {
++                busy_ = false;
++                lv_subject_set_int(&busy_subject_, 0);
++                query();
++            });
++        },
++        [this, token](const MoonrakerError& err) {
++            const std::string message = err.message;
++            token.defer("PurgeBoxOverlay::error", [this, message]() {
++                busy_ = false;
++                lv_subject_set_int(&busy_subject_, 0);
++                ToastManager::instance().show(ToastSeverity::ERROR, message.c_str(), 5000);
++                query();
++            });
++        },
++        // a move from the far corner of the bed takes some seconds
++        60000);
++}
++
++void PurgeBoxOverlay::step(double dx, double dy) {
++    if (refused_now()) {
++        return;
++    }
++    const double nx = status_.dx + dx;
++    const double ny = status_.dy + dy;
++    if (nx < status_.min_dx - 1e-6 || nx > status_.max_dx + 1e-6 || ny < status_.min_dy - 1e-6 ||
++        ny > status_.max_dy + 1e-6) {
++        ToastManager::instance().show(ToastSeverity::WARNING,
++                                      lv_tr("That is as far as the purge location goes"), 3000);
++        return;
++    }
++    send(purge_box::command(dx, dy, NAN, NAN, false, status_.xy_homed));
++}
++
++void PurgeBoxOverlay::edit_offset(char axis) {
++    if (refused_now()) {
++        return;
++    }
++    const bool is_x = axis == 'x';
++    ui_keypad_config_t config{};
++    config.initial_value = static_cast<float>(is_x ? status_.dx : status_.dy);
++    config.min_value = static_cast<float>(is_x ? status_.min_dx : status_.min_dy);
++    config.max_value = static_cast<float>(is_x ? status_.max_dx : status_.max_dy);
++    config.allow_decimal = true;
++    config.allow_negative = true;
++    config.max_fraction_digits = 1;
++    // The keypad keeps the title pointer while it is open.
++    editing_title_ = is_x ? lv_tr("X offset") : lv_tr("Y offset");
++    config.title_label = editing_title_.c_str();
++    config.unit_label = "mm";
++    config.on_confirm = [this, is_x](float v) {
++        if (refused_now()) {
++            return;
++        }
++        send(purge_box::command(0., 0., is_x ? static_cast<double>(v) : NAN,
++                                is_x ? NAN : static_cast<double>(v), false, status_.xy_homed));
++    };
++    ui_keypad_show(&config);
++}
++
++void PurgeBoxOverlay::reset() {
++    if (refused_now()) {
++        return;
++    }
++    send(purge_box::command(0., 0., NAN, NAN, true, status_.xy_homed));
++}
++
++void PurgeBoxOverlay::go_there() {
++    if (refused_now()) {
++        return;
++    }
++    if (!status_.xy_homed) {
++        ToastManager::instance().show(ToastSeverity::WARNING, lv_tr("Home X and Y first"), 3000);
++        return;
++    }
++    send(purge_box::command(0., 0., NAN, NAN, false, true));
++}
++
++} // namespace settings
++} // namespace helix
+diff --git a/tests/unit/test_purge_box.cpp b/tests/unit/test_purge_box.cpp
+new file mode 100644
+index 0000000000..b0a9d7bf9c
+--- /dev/null
++++ b/tests/unit/test_purge_box.cpp
+@@ -0,0 +1,66 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++// Kiln OS's purge spot (purge_box.h): the status the Purge Location page reads
++// and the TRASH_OFFSET lines it sends.
++
++#include "purge_box.h"
++
++#include <cmath>
++
++#include "../catch_amalgamated.hpp"
++
++using helix::purge_box::command;
++using helix::purge_box::parse_status;
++using nlohmann::json;
++
++TEST_CASE("purge_box status: the module's fields and X/Y homing", "[purge_box]") {
++    const json status = {{"purge_box",
++                          {{"x", 276.0},
++                           {"y", 247.0},
++                           {"dx", 2.0},
++                           {"dy", -3.0},
++                           {"factory_x", 274.0},
++                           {"factory_y", 250.0},
++                           {"offset_x", {-10.0, 10.0}},
++                           {"offset_y", {-14.0, 2.0}}}},
++                         {"toolhead", {{"homed_axes", "xy"}}}};
++    const auto s = parse_status(status);
++    CHECK(s.loaded);
++    CHECK(s.x == 276.0);
++    CHECK(s.y == 247.0);
++    CHECK(s.dx == 2.0);
++    CHECK(s.dy == -3.0);
++    CHECK(s.min_dy == -14.0);
++    CHECK(s.max_dy == 2.0);
++    CHECK(s.xy_homed);
++}
++
++TEST_CASE("purge_box status: X/Y homed needs both axes", "[purge_box]") {
++    CHECK_FALSE(parse_status({{"toolhead", {{"homed_axes", "x"}}}}).xy_homed);
++    CHECK_FALSE(parse_status({{"toolhead", {{"homed_axes", ""}}}}).xy_homed);
++    CHECK(parse_status({{"toolhead", {{"homed_axes", "xyz"}}}}).xy_homed);
++}
++
++TEST_CASE("purge_box status: missing or odd fields keep the defaults", "[purge_box]") {
++    const auto none = parse_status(json::object());
++    CHECK_FALSE(none.loaded);
++    CHECK_FALSE(none.xy_homed);
++    CHECK(none.min_dx == -10.0);
++    const auto odd = parse_status(
++        {{"purge_box", {{"x", "a"}, {"offset_x", {1.0}}}}, {"toolhead", {{"homed_axes", 3}}}});
++    CHECK(odd.loaded);
++    CHECK(odd.x == 0.0);
++    CHECK(odd.min_dx == -10.0);
++    CHECK(odd.max_dx == 10.0);
++    CHECK_FALSE(odd.xy_homed);
++}
++
++TEST_CASE("purge_box command: steps, absolute offsets, reset, move", "[purge_box]") {
++    CHECK(command(1, 0, NAN, NAN, false, false) == "TRASH_OFFSET DX=1.00");
++    CHECK(command(0, -1, NAN, NAN, false, true) == "TRASH_OFFSET DY=-1.00 MOVE=1");
++    CHECK(command(0, 0, 2.5, NAN, false, false) == "TRASH_OFFSET X=2.50");
++    CHECK(command(0, 0, NAN, -3, false, true) == "TRASH_OFFSET Y=-3.00 MOVE=1");
++    CHECK(command(0, 0, NAN, NAN, true, true) == "TRASH_OFFSET RESET=1 MOVE=1");
++    CHECK(command(5, 5, 1, 1, true, false) == "TRASH_OFFSET RESET=1");
++    CHECK(command(0, 0, NAN, NAN, false, true) == "TRASH_OFFSET MOVE=1");
++}
+diff --git a/ui_xml/purge_box_overlay.xml b/ui_xml/purge_box_overlay.xml
+new file mode 100644
+index 0000000000..63d1abebd9
+--- /dev/null
++++ b/ui_xml/purge_box_overlay.xml
+@@ -0,0 +1,56 @@
++<?xml version="1.0"?>
++<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
++<!-- Settings > Printing > Purge Location (Kiln OS): where the nozzle purges, as Kiln's
++     [purge_box] module holds it. Each change is saved (TRASH_OFFSET); with X and Y homed
++     the nozzle moves there. Logic in ui_settings_purge_box.cpp. -->
++<component>
++  <view name="purge_box_overlay" extends="overlay_panel" title="Purge Location" bg_color="#screen_bg">
++    <overlay_panel-overlay_content style_pad_top="0"
++                                   style_pad_left="0" style_pad_right="0" style_pad_bottom="#space_lg" scrollable="true"
++                                   flex_flow="column">
++      <text_small width="100%" bind_text="purge_box_hint"
++                  long_mode="wrap" style_pad_left="#space_md" style_pad_right="#space_md" style_pad_bottom="#space_sm"/>
++      <setting_group name="group_purge_box_spot">
++        <setting_info_row name="row_purge_box_position" label="Purge location" icon="target" bind_value="purge_box_position"/>
++        <setting_value_row name="row_purge_box_dx" label="X offset" description="From the factory spot"
++                           value_subject="purge_box_dx" callback="on_purge_box_offset_clicked" user_data="x"/>
++        <setting_value_row name="row_purge_box_dy" label="Y offset" description="From the factory spot"
++                           value_subject="purge_box_dy" callback="on_purge_box_offset_clicked" user_data="y"/>
++      </setting_group>
++      <!-- One row of 1 mm steps: the labels say which way the spot moves -->
++      <lv_obj name="purge_box_steps"
++              width="100%" height="content" style_pad_hor="#space_md" style_pad_ver="#space_sm" style_pad_gap="#space_sm"
++              style_bg_opa="0" style_border_width="0" flex_flow="row" scrollable="false">
++        <ui_button name="btn_purge_box_left" flex_grow="1" height="#button_height" text="Left">
++          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
++          <event_cb trigger="clicked" callback="on_purge_box_step" user_data="x:-1"/>
++        </ui_button>
++        <ui_button name="btn_purge_box_right" flex_grow="1" height="#button_height" text="Right">
++          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
++          <event_cb trigger="clicked" callback="on_purge_box_step" user_data="x:1"/>
++        </ui_button>
++        <ui_button name="btn_purge_box_front" flex_grow="1" height="#button_height" text="Front">
++          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
++          <event_cb trigger="clicked" callback="on_purge_box_step" user_data="y:-1"/>
++        </ui_button>
++        <ui_button name="btn_purge_box_back" flex_grow="1" height="#button_height" text="Back">
++          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
++          <event_cb trigger="clicked" callback="on_purge_box_step" user_data="y:1"/>
++        </ui_button>
++      </lv_obj>
++      <lv_obj name="purge_box_actions"
++              width="100%" height="content" style_pad_hor="#space_md" style_pad_ver="#space_sm" style_pad_gap="#space_sm"
++              style_bg_opa="0" style_border_width="0" flex_flow="row" scrollable="false">
++        <ui_button name="btn_purge_box_go" flex_grow="1" height="#button_height" text="Move There">
++          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
++          <bind_state_if_eq subject="purge_box_homed" state="disabled" ref_value="0"/>
++          <event_cb trigger="clicked" callback="on_purge_box_go"/>
++        </ui_button>
++        <ui_button name="btn_purge_box_reset" flex_grow="1" height="#button_height" text="Factory" variant="ghost">
++          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
++          <event_cb trigger="clicked" callback="on_purge_box_reset"/>
++        </ui_button>
++      </lv_obj>
++    </overlay_panel-overlay_content>
++  </view>
++</component>
+diff --git a/ui_xml/settings_printing_overlay.xml b/ui_xml/settings_printing_overlay.xml
+index 0a6ba43008..cc694e0fba 100644
+--- a/ui_xml/settings_printing_overlay.xml
++++ b/ui_xml/settings_printing_overlay.xml
+@@ -28,6 +28,12 @@
+         <setting_action_row name="row_toolhead"
+                             label="Toolhead" icon="nozzle" bind_description="toolhead_settings_summary"
+                             description_min_bp="0" callback="on_toolhead_settings_clicked"/>
++        <!-- Kiln OS: where the nozzle purges, on a printer with Kiln's purge_box module -->
++        <setting_action_row name="row_purge_box"
++                            label="Purge Location" icon="target" description="Where the nozzle purges filament"
++                            callback="on_purge_box_clicked">
++          <bind_flag_if_eq subject="settings_show_purge_box" flag="hidden" ref_value="0"/>
++        </setting_action_row>
+         <!-- RETRACTION SETTINGS (conditional) -->
+         <lv_obj name="container_firmware_retraction" width="100%" style_pad_all="0" scrollable="false">
+           <bind_flag_if_eq subject="settings_advanced" flag="hidden" ref_value="0"/>

@@ -55,6 +55,7 @@ preset and the type "FlashForge Creator 5". At the first start HelixScreen merge
 | `0122-creator5-type-follows-kiln-model` | While the saved type is one of the two Creator 5 names, it follows the board identity (os-release, from `kiln-model`), and the preset with it: a Pro shows its name and picture and gets `creator5_pro` |
 | `0123-creator5-home-layout-nozzle-temps` | Home layout for the 800 x 480 panel (`panel_widgets/creator5*/home.json`), below |
 | `0124-creator5-kiln-toolchange-provider` | Kiln's tool change as a tool changer of its own ([below](#the-tool-change)): a provider row in `toolchanger_addon.cpp` and a read-only row in `tool_offsets.cpp`, both detected by the `creator5_toolchange` object, under `HELIX_KILN_CREATOR5` |
+| `0125-creator5-purge-location` | Settings > Printing > Purge Location, on a printer with Kiln's `purge_box` ([klipper.md](klipper.md#purge-location)): the spot, the X and Y offsets, 1 mm steps, Move There (X and Y homed) and Factory, all through `TRASH_OFFSET`; the status parse and the command line in `purge_box.cpp`, with a unit test |
 
 Home layout (tracks of half a cell, 12 x 8):
 
