@@ -653,6 +653,38 @@ the user): the direction (`dir_pin: eboard:PB15`) is right. The amount (`rotatio
 is not measured yet. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
 it back.
 
+**Hotend PID, all four tools: `TOOLS_PID_CALIBRATE [TARGET=220] [TOOLS=0,1,2,3]`.** Per tool:
+pick it up, check it is on the carriage, `PID_CALIBRATE`, heater off, wait below `cold_temp`,
+put it back; on any failure every heater off and nothing more moves. Refused with `dry_run`
+(a hotend is heated only on the carriage, never in its dock), during a print, with a target
+above `max_temp` - 10, or when the change itself would be refused. The values go to Klipper's
+pending `SAVE_CONFIG` items (and `creator5_toolchange.pid_results`); `SAVE_CONFIG` writes them
+after `unit.cfg`'s stock values, so they win.
+
+Bench, 2026-12-10, `extrude.cfg` on Kiln's heater board firmware, 220 C, X/Y homed: a script
+(`/data/c5test/pidall.sh`) did the same steps by hand, then the command ran all four in 28 min
+(about 1.3 min tuning and 5.3 min cooling per tool), each hotend heated with its own tool on
+the carriage, all docked at the end:
+
+| Tool | `TOOLS_PID_CALIBRATE` Kp / Ki / Kd | Script, an hour earlier | Stock's `unit.cfg` |
+|---|---|---|---|
+| T0 | 24.942 / 5.939 / 26.188 | 22.485 / 5.169 / 24.453 | 24.142 / 4.299 / 33.895 |
+| T1 | 26.928 / 6.411 / 28.274 | 23.240 / 5.343 / 25.273 | 23.831 / 4.243 / 33.459 |
+| T2 | 20.523 / 3.508 / 30.015 | 22.969 / 4.030 / 32.731 | 24.705 / 3.990 / 38.243 |
+| T3 | 24.133 / 5.363 / 27.150 | 22.208 / 4.627 / 26.649 | 26.038 / 6.235 / 27.183 |
+
+Run to run 5-15 %, as Klipper's relay tune goes; T2 the slowest each time. The first run's
+results showed "no result": `PID_CALIBRATE` sets `pid_Kp` with a capital K and the lookup was
+lowercase (fixed; the test's stand-in now sets them as Klipper does).
+
+The script's first attempt stopped before any heating: "Motor steps too close" on the main
+board during `G1 X150 Y130 F3000` right after `G28 X`/`G28 Y`, X about 37 mm, Y 32 mm
+(`/data/c5test/klippy-steps-too-close-2.log`). The second time this fault was seen (the first:
+open loop at 120 mm/s, X about 31 mm, `klippy-ol.log`); the glue refuses two steps under 4 us
+apart ([stepglue.md](stepglue.md) section 2) where a 50 mm/s move steps about every 180 us, so
+a step time is wrong, not the move. Open, with the stage C early timer
+([mainboard-firmware.md](mainboard-firmware.md)).
+
 **Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
 `homed_axes: xyz` tried; a change with hot tools (`allow_hot`); the speeds raised toward stock's.
 
