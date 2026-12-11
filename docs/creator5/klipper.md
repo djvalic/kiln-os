@@ -1,8 +1,9 @@
 # Creator 5 Klipper config (draft)
 
 A first mainline Klipper configuration for the Creator 5 / 5 Pro, the modules it needs for the
-main board, and how the small boards are woken from their boot stage. **Draft, untested on a
-printer.** The Creator 5 image is ready to run it once the owner turns Kiln's Klipper on:
+main board, and how the small boards are woken from their boot stage. **Draft:** its parts
+ran on the printer's bench ([Main board firmware](#main-board-firmware)), not yet as a printer
+that prints. The Creator 5 image is ready to run it once the owner turns Kiln's Klipper on:
 
 - the `.cfg` files read-only in `/usr/share/kiln/klipper/creator5/`, `printer.cfg` and
   `unit.cfg` as first-boot files (`board/creator5/post-build.sh`, `S05ad5x-data`:
@@ -65,6 +66,11 @@ macros, shipped plugins, sounds) and `klipper/creator5/` the Creator 5's. `klipp
 (`/usr/share/ad5x/...`) stay as they are.
 
 ## The main board limits
+
+This section is about **Flashforge's** main board firmware. Since 2026-12-11 `creator5.cfg` is
+written for Kiln's own main board firmware ([Main board firmware](#main-board-firmware)), and
+Flashforge's doesn't take it. It stays here for the stock firmware's behavior, which the guard
+and the bring-up were built around.
 
 > **A hung main board stays hung, with its outputs as they were.** Published analysis of the
 > stock GD32 firmware ([../borrowed.md](../borrowed.md), "Facts") says it never starts its
@@ -143,19 +149,19 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[mcu]`, `[mcu eboard]` (460800 baud), `[mcu eheaterboard]` | Same | None |
 | `[mcu levelboard]` | Commented out, with `[creator5_boot_stage]` | Its reset leaves it waiting in its boot stage; `creator5_boot_stage` wakes it after a firmware restart (below), untested; nothing in the draft needs the board |
 | `[board_pins mc_board]` | Left out | Pins written out instead |
-| `[printer]` corexy, 600 mm/s, 30000 mm/s² | 230 mm/s, 5000 mm/s² | Low until the motion tests pass; `max_velocity` under the open-loop speed cap until closed loop ([below](#speed-cap-until-closed-loop)) |
-| `[stepper_x]` PJ4-6, `[stepper_y]` PJ0-2, endstops PA15 and `!eboard:PA15` | Same pins, same switches | `homing_speed` 40 (stock 80) |
-| `[stepper_z]` PJ8-10, 8 mm, 2.4:1 | Same | Homing refused (below) |
-| `[mclib stepper_*]` (Flashforge module) | `[creator5_mclib stepper_*]` (ours) | See next section; the motor is picked by the stepper's port J pins |
-| `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[homing_override]` that refuses Z; Z's `endstop_pin` is the X switch (PA15, `[duplicate_pin_override]`) only to complete the section | The probe isn't mapped yet; `G28` without axes or with Z stops with an error, `G28 X Y` works |
-| `[probe] pin: ^!eboard:PG0` + `[ff_eddy eboard]` | `[probe]` in `probe-stock.cfg`, on the stock toolhead firmware only; `ff_eddy` left out | Z can't be homed, so nothing probes. PG0 is a pin only the stock toolhead firmware provides ([below](#the-probe-and-the-toolhead-firmware)) |
+| `[printer]` corexy, 600 mm/s, 30000 mm/s² | 200 mm/s, 2000 mm/s²; Z 20 mm/s, 300 mm/s² (stock's Z) | The values the bench ran on Kiln's main board firmware; `creator5_motor` refuses a `max_velocity` over the open-loop cap |
+| `[stepper_x]` PJ4-6, `[stepper_y]` PJ0-2, endstops PA15 and `!eboard:PA15` | Kiln's firmware's virtual pins `motor0_*`, `motor1_*`; same switches | `homing_speed` 40 (stock 80) |
+| `[stepper_z]` PJ8-10, 8 mm, 2.4:1, `position_min` -10, `position_max` 270 | `motor2_*`, the same screw; -2 to 250 | Homes on the probe pin ([below](#main-board-firmware)) |
+| `[mclib stepper_*]` (Flashforge module) | `[creator5_motor stepper_*]` (ours, for Kiln's firmware): open loop, X/Y 1.2/1.0 A, Z 1.0/1.0 A | `creator5_mclib` (next section) set up stock's firmware; no config uses it now |
+| `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[safe_z_home]` at stock's X130 Y130 on the probe pin, in `probe-stock.cfg`; a `G28` wrapper there refuses Z with a tool on the carriage. Without a probe, `z-no-probe.cfg`'s `[homing_override]` refuses Z | No stall homing ([Deliberately not copied](#deliberately-not-copied)) |
+| `[probe] pin: ^!eboard:PG0` + `[ff_eddy eboard]` | `[probe]` in `probe-stock.cfg`, on the stock toolhead firmware only; `ff_eddy` left out | Z's endstop and `PROBE`. PG0 is a pin only the stock toolhead firmware provides ([below](#the-probe-and-the-toolhead-firmware)) |
 | `[bed_mesh]` (`printer.mesh.cfg`), stock's mesh in `SAVE_CONFIG` | `[bed_mesh]` with stock's layout; stock's mesh as the `default` profile | Holds the mesh only: nothing can measure one yet ([below](#stock-calibration)) |
 | `[input_shaper]` values in `SAVE_CONFIG` | Kept as data only in `unit.cfg`, commented out: not active | Measured under stock's motor control; [below](#stock-calibration) |
 | `[extruder]`…`[extruder3]`: one motor defined four times on the same pins, with `[duplicate_pin_override]` | The motor in `[extruder]`; `extruder1`-`3` heaters only | Tool change to use `ACTIVATE_EXTRUDER` and `SYNC_EXTRUDER_MOTION` (not written yet). No pin override needed |
 | Hotends: `min_temp: -200`, `min_extrude_temp: -200`, `max_temp: 350`, PID commented out | `min_temp: 0`, `min_extrude_temp: 170`, `max_temp: 330`, PID from the unit's SAVE_CONFIG | -200 hides an open thermistor and allows cold extrusion; the printer's maximum nozzle temperature is 320 C |
 | `[verify_heater extruder]` max_error 400, check_gain_time 4000 (others unset) | Klipper's defaults, written out for all four | Stock's values disable runaway detection in practice |
 | `[output_pin DC24V_CTL]` value 1 (the hotends' 24 V supply switch) | `[output_pin hotend_power]` value 1, `shutdown_value: 0` | Stock keeps the hotends' 24 V on after a shutdown |
-| `[heater_bed]`, `[heater_generic chamber_heater]` | Commented out | Main board limits |
+| `[heater_bed]`, `[heater_generic chamber_heater]` | Commented out | Not yet tested on Kiln's main board firmware (its ADC range check works) |
 | `[temperature_sensor ptcTemp]` (PC0) | Left out | Main board limits |
 | `[heater_fan heat_fan*]`, `[controller_fan pcb_fan]`, `[controller_fan heat_ctl_fan]` | Same pins, clearer names | None |
 | `[fan_generic fanM106]` + stock `M106`/`M107` macros | `[fan]` on eboard:PB5 | Klipper's own `M106`. Chamber fans are `fan_generic` in the Pro file; stock's `M106 P2/P3` mapping is not carried over yet |
@@ -348,11 +354,11 @@ firmware for the same board ([board-firmware.md](board-firmware.md)) has port G 
 too, so Klipper would accept the line and configure PG0 as a real GPIO: what that does is not
 known. So the config is safe for both firmwares this way:
 
-- **`creator5.cfg` has no probe.** Z's endstop is the X switch, shared, only because
-  `[stepper_z]` needs one: a later section can't take `position_endstop` away again, so Z
-  can't switch to the probe's virtual endstop in the probe file. `[homing_override]`
-  refuses Z homing either way; never remove it (`G28 Z` would drive Z to the end of its
-  travel).
+- **`creator5.cfg` has no probe and no Z endstop.** A later section can't take
+  `position_endstop` away again, so each probe file sets Z's endstop and its homing:
+  `probe-stock.cfg` the probe's virtual endstop and `[safe_z_home]`, `z-no-probe.cfg` the X
+  switch as a placeholder and a `[homing_override]` that refuses Z (never remove it: `G28 Z`
+  on the placeholder would drive Z to the end of its travel).
 - **`probe-stock.cfg` has `[probe]`, included only on stock firmware.** At every start, when
   Klipper is on, `S60kiln-boards-wake` runs the waker with `--state /run/kiln/boards`: for each
   board that answers Klipper's identify it records whether the board's dictionary has the
@@ -435,8 +441,9 @@ Rules (`S05ad5x-data`, `ad5x-unit-cfg --printer creator5`, [start-scripts.md](st
   `/tmp/userdata` for this and unmounted again.
 
 The values are the unit's stock calibration, made with stock's probe and motion control.
-Under Kiln they are a start, not a calibration of Kiln's own: Z can't home yet, so the mesh and
-Z offsets aren't used by anything; recalibrate once Kiln can.
+Under Kiln they are a start, not a calibration of Kiln's own: Z homes on the probe pin now
+([Main board firmware](#main-board-firmware)), but no mesh is measured and nothing uses the Z
+offsets yet; recalibrate once the probe and the tool offsets are checked.
 
 ## The small boards' boot stage
 
@@ -569,8 +576,8 @@ in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing
 **Gates.** Before anything moves, a change is refused unless all of these hold:
 
 1. `enable: True` (default False).
-2. The axes in `homed_axes` (default `xyz`) are homed. Z can't home yet, so nothing can run
-   until it can, or until `homed_axes` is lowered by hand for a test.
+2. The axes in `homed_axes` (default `xyz`) are homed. Z homes with the carriage empty only
+   ([Main board firmware](#main-board-firmware)): `G28` before the first pick-up.
 3. Hotends: no heater has a target set. A nozzle is never heated in its dock; a hot tool with
    its heater off may go in or come out (the owner's rule, 2026-12-10; `allow_hot` and
    `cold_temp` are gone: a config that still sets them stops at start-up).
@@ -777,6 +784,41 @@ estimates from stock's log, to check against the bowl.
 - **`ff_eddy`**: a GPL module, but it drives Flashforge's own probe commands on the boards'
   stock firmware; the probe gets mapped on mainline instead (open questions).
 
+## Main board firmware
+
+`creator5.cfg` is written for Kiln's main board firmware (`mainboard-stageb.bin`,
+[stepglue.md](stepglue.md)), decided on 2026-12-11. X, Y and Z are `creator5_motor` channels
+0-2, open loop at the currents the bench ran. Flashforge's main board firmware doesn't take this
+config; there is no config for it any more (`creator5_mclib` stays in `extras/`, unused).
+
+**Z.** Z homes on the toolhead's probe pin, Z 0 where it triggers (stock's probe `z_offset` is
+0 too). `[safe_z_home]` in `probe-stock.cfg` lowers the bed 10 mm, homes X and Y if needed, puts
+the pin over the bed at stock's spot (nozzle X130 Y130, pin X117 Y126), raises the bed until the
+pin triggers (5 mm/s, then 1 mm/s), and lowers it 10 mm. A `G28` wrapper there stops `G28 Z`
+while a grip switch shows a tool on the carriage: every homing so far ran with the carriage
+empty, and whether a tool's nozzle sits above the pin's trigger point is not checked yet.
+`position_min` is -2 (stock -10), `position_max` 250, the build height (stock 270).
+
+Bench runs on the printer (2026-12-11, open loop, Z 1.0 A, carriage empty):
+
+| Run | Result |
+|---|---|
+| `G28 Z` on the pin, then `PROBE` | contact at z = -0.001 mm (one step is 1.04 µm) |
+| Z 5 → 245 → 5 at 10 mm/s, `PROBE` | 48 s; z = -0.001 mm, the same step; peak 1.0 A |
+| The same at 20 mm/s (stock's `max_z_velocity`) | 25 s; z = -0.001 mm |
+| The repo's config as the image includes it (`creator5.cfg`, `probe-stock.cfg`, `creator5-pro.cfg`, `unit.cfg`): `G28` | X, Y, then Z on the pin; ends at X130 Y130 Z10 |
+| Then `PROBE` from Z 5 | z = 0.003 mm (three samples, averaged) |
+| `G1 Z-3` | refused: "Move out of range" |
+
+**Known open fault: "Motor steps too close"** on the first long move after a main board reset:
+5 of 5 resets on the plain build (X/Y at 50 and 120 mm/s, and Z at 10 mm/s). Klipper's
+`stepper_event_full` (this build has no edge-optimized stepping) schedules the next step
+100 ns after a step event that ran about one step interval late (≈178 µs at 50 mm/s), and the
+glue faults on two steps under 4 µs apart. What holds the step timer off that long is not
+found: a build with a small timing probe (a few stores per timer dispatch and per step) never
+faulted in 12 resets, worst step lateness 30 µs, never early. The Z runs above used that
+build. Until it is fixed: `FIRMWARE_RESTART` after the fault, then run the move again.
+
 ## Open questions
 
 - **Tool changer.** `creator5_toolchange` is written ([Tool change](#tool-change)) but off.
@@ -788,7 +830,9 @@ estimates from stock's log, to check against the bowl.
   pushing it moves the toolhead board's sensor reading, checked 2026-12-10). How the stock toolhead
   firmware turns the eddy reading into PG0, what its threshold means (Kiln sends none: what
   PG0 reads in `probe-stock.cfg` is not known), whether mainline's `probe_eddy_current` can
-  drive the sensor once the board runs our firmware. Until then Z can't home.
+  drive the sensor once the board runs our firmware. On the stock toolhead firmware the pin
+  works as Z's endstop as it is ([Main board firmware](#main-board-firmware)); on ours Z can't
+  home until the probe is mapped there.
 - **Stock calibration's meaning.** The tool positions in `extruder.json` are taken as each
   nozzle's position against stock's reference (`*_station_pos`), and `zoffset.json`'s
   `z_offset_t1`-`t4` as tools 0-3; both are our reading of one unit's files, to be checked
@@ -854,7 +898,9 @@ klippy.py printer.cfg -i in.gcode -o out.serial \
     -d mainBoardGD.dict.json -d eboard=eBoard.dict.json -d eheaterboard=heaterBoard.dict.json
 ```
 
-It configures all three MCUs; `G28 X Y` runs, `G28` and `G28 Z` stop with the homing error,
+(That batch run was on Flashforge's main board firmware, before the config moved to Kiln's;
+the run on Kiln's is in [Main board firmware](#main-board-firmware).) It configured all three
+MCUs; `G28 X Y` ran, `G28` and `G28 Z` stopped with the homing error,
 `MCLIB_SET_CURRENT CURRENT=1.0 HOLDCURRENT=0.8` sends 1000/800, `CURRENT=3` is refused, and
 an `endstop_pin: ^PJ3` stops the config. The main board's setup ends
 `mclib_config_stalldetect … stallthrs=0` for all three motors. `toolchanger.cfg` included on top also loads.

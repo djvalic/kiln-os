@@ -171,7 +171,8 @@ is included only when the toolhead answered identify with the stock firmware's p
 at this start, and `[creator5_stock_probe]` stops Klipper before anything is sent if it meets
 our firmware anyway ([klipper.md](klipper.md), "The probe and the toolhead firmware"). On our
 firmware there is no probe until it is mapped there (the open question in
-[klipper.md](klipper.md)); Z can't home, as with the draft today.
+[klipper.md](klipper.md)), so Z can't home there; on the stock toolhead firmware it homes on
+the probe pin ([klipper.md](klipper.md), "Main board firmware").
 
 Lost with stock: the toolhead's eddy probe and Flashforge's pressure-advance helper. Neither
 is used by the draft.
