@@ -77,10 +77,21 @@ def plant(name, k, v, d):
     return ([e * a for a in ax], [g * a for a in ax], [gs * a for a in ax])
 
 
+# 1x: the other direction's term moves it too (the learned sense offset,
+# stepglue.md section 12, R6), by this share of its own gain
+CROSS_1X = 0.6 * cmath.exp(0.7j)
+
+
 def phasor(name, m, k, v, d):
     e, gc, gs = plant(name, k, v, d)
-    c = rc.term_at(m, k, v, rc.DIRS.index(d))
-    return [x + y * c.real + z * c.imag for x, y, z in zip(e, gc, gs)]
+    i = rc.DIRS.index(d)
+    c = rc.term_at(m, k, v, i)
+    out = [x + y * c.real + z * c.imag for x, y, z in zip(e, gc, gs)]
+    if k == 1:
+        o = rc.term_at(m, k, v, 1 - i)
+        out = [x + CROSS_1X * (y * o.real + z * o.imag)
+               for x, y, z in zip(out, gc, gs)]
+    return out
 
 
 def level(name, m, k, v):
@@ -414,6 +425,37 @@ check("solve: cancels an error it can reach exactly (%.3f, %.3f)"
       % (d.real, d.imag), abs(d - complex(-dc, -ds)) < 1e-9)
 check("solve: no response, no step", rc.solve(p0, p0, p0, a) is None)
 
+# solve_n: a coupled pair, exact on a linear model; a direction of the
+# step that moves nothing (a common mode taken back) left out
+gf = [0.4 + 0.1j, 0.2j, -0.3, 0.1]
+gb = [0.1j, 0.5, 0.2 + 0.2j, -0.4j]
+zero = (3. - 2j, -1. + 4j)   # the terms that cancel it
+
+
+def model(tf, tb):
+    return [gx * (tf.real - zero[0].real) + (-1j * gx) * (tf.imag
+            - zero[0].imag) + gy * (tb.real - zero[1].real)
+            + (-1j * gy) * (tb.imag - zero[1].imag) + 0.3 * gx * gy
+            * (tb.real - zero[1].real) for gx, gy in zip(gf, gb)]
+x, nk = rc.solve_n(model(0, 0), [model(a_, 0) for a_ in (a, 1j * a)]
+                   + [model(0, a_) for a_ in (a, 1j * a)], a, 1e-6)
+check("solve_n: the coupled pair's steps reach the model's zero (%s)"
+      % (x,), nk == 4 and abs(complex(x[0], x[1]) - zero[0]) < 1e-9
+      and abs(complex(x[2], x[3]) - zero[1]) < 1e-9)
+r0 = [1 + 2j, -0.5j, 0.3, 2 - 1j]
+
+
+def common(tf, tb):
+    d = tf - tb   # only the difference reaches the phasors
+    return [r + gx * d.real + (-1j * gx) * d.imag for r, gx in zip(r0, gf)]
+x, nk = rc.solve_n(common(0, 0), [common(a_, 0) for a_ in (a, 1j * a)]
+                   + [common(0, a_) for a_ in (a, 1j * a)], a, 1e-3)
+check("solve_n: a step mix that moves nothing is left out (2 of 4 kept,"
+      " the pair moves apart only)", nk == 2
+      and abs(complex(x[0], x[1]) + complex(x[2], x[3])) < 1e-9)
+check("solve_n: nothing moves, no step",
+      rc.solve_n(r0, [r0] * 4, a, 1e-3) == (None, 0))
+
 # ---- MOTOR_RIPPLE_MEASURE: the plant read back ----
 printer, cal, meas = make()
 g = GCmd(STEPPER='stepper_x', SPEEDS='15,60,150')
@@ -425,7 +467,7 @@ for line in g.said[:-1]:
     for part in line.split(': ', 1)[1].split(' | '):
         dname, *hs = part.split()
         for i in range(0, len(hs), 2):
-            k, nm = int(hs[i][1:]), float(hs[i + 1])
+            k, nm = int(hs[i][1:]), float(hs[i + 1].split('/')[0])
             want = rc.norm(phasor('stepper_x', printer.motors['stepper_x'],
                                   k, v, dname)) \
                 / (2 * math.pi * k * fe_of(v)) ** 2 * 1e6
@@ -437,6 +479,28 @@ check("MOTOR_RIPPLE_MEASURE reads each harmonic's displacement per"
       " direction within 5 %% (worst %.1f %%)" % (worst * 100), ok)
 check("MOTOR_RIPPLE_MEASURE: a line per speed and a summary with h2-h8",
       len(g.said) == 4 and "h2-h8" in g.said[-1])
+summ = g.said[-1]
+
+
+def sums(label):
+    part = summ.split(label, 1)[1].split('\n')[0]
+    return float(part.split('h2-h8 ')[1].split()[0])
+floor1 = sums('noise floor:')
+check("MOTOR_RIPPLE_MEASURE: reading, noise floor and above the noise"
+      " summed (%s)" % (summ.replace('\n', ' / '),),
+      sums('above the noise:') <= sums('(nm):') and floor1 > 0.)
+noise_vals = [float(x.split('/')[1]) for line in g.said[:-1]
+              for x in line.split() if '/' in x and x[0].isdigit()]
+check("MOTOR_RIPPLE_MEASURE: each reading with its noise",
+      len(noise_vals) > 20 and all(n >= 0. for n in noise_vals))
+printer, cal, meas = make()
+g4 = GCmd(STEPPER='stepper_x', SPEEDS='15,60,150', LENGTH='4')
+meas(g4)
+summ = g4.said[-1]
+floor4 = sums('noise floor:')
+check("MOTOR_RIPPLE_MEASURE LENGTH=4: the noise floor about halved"
+      " (%.0f to %.0f nm)" % (floor1, floor4),
+      0.3 < floor4 / floor1 < 0.75)
 check("MOTOR_RIPPLE_MEASURE: nothing above 40 % of the sample rate"
       " (150 mm/s: h1 to h3)",
       "h4" not in g.said[2] and "h3" in g.said[2])
@@ -453,23 +517,17 @@ g = GCmd()
 cal(g)
 for n in rc.STEPPERS:
     m = printer.motors[n]
-    rs = [level(n, m, 1, v) / before[(n, 1, v)] for v in rc.SPEEDS
-          if measurable(1, v)]
-    check("%s: 1x (one term both ways) down to a fifth or less at every"
-          " speed it's measurable at (worst %.2f)" % (n, max(rs)),
-          max(rs) <= 0.2)
-    check("%s: 1x the same forward and reverse" % (n,),
-          all(kn[1] == kn[2] for kn in m.knots[0]))
-    for k in (2, 4):
+    for k in (1, 2, 4):
         rs = [rc.norm(phasor(n, m, k, v, d)) / before_d[(n, k, v, d)]
               for v in rc.SPEEDS if measurable(k, v) for d in rc.DIRS]
         check("%s: %dx down to a tenth or less at every speed it's"
               " measurable at, each direction (worst %.2f)"
               % (n, k, max(rs)), max(rs) <= 0.1)
-    check("%s: forward and reverse terms apart (the plant's directions"
-          " differ)" % (n,),
-          all(abs(rc.term_at(m, 2, v, 0) - rc.term_at(m, 2, v, 1)) > 1.
-              for v in rc.SPEEDS))
+    for k in (1, 2):
+        check("%s: %dx forward and reverse terms apart (the plant's"
+              " directions differ)" % (n, k),
+              all(abs(rc.term_at(m, k, v, 0) - rc.term_at(m, k, v, 1)) > 1.
+                  for v in rc.SPEEDS))
     check("%s: no 3x error, every 3x knot left at 0" % (n,),
           all(kn[1:] == ((0., 0.), (0., 0.)) for kn in m.knots[2]))
     k4 = m.knots[3]
@@ -526,6 +584,32 @@ cal(g)
 check("one pass: every step tried is kept",
       not any("not kept" in line for line in g.said)
       and any(" -> " in line for line in g.said))
+
+# Nothing kept: every speed's term as it started (a speed not reached yet
+# runs its own term, not the slower speed's: R9 copied 15 mm/s's 1x to
+# every speed when no 1x step was kept)
+printer, cal, meas = make()
+start = {}
+for n in rc.STEPPERS:
+    m = printer.motors[n]
+    for k in (1, 2, 4):
+        sched = [(v, (10. * k + i, -3. * i), (5. * k - i, 2. * i))
+                 for i, v in enumerate(rc.SPEEDS)]
+        m.set_ripple_schedule(k, sched)
+        start[(n, k)] = [tuple(kn) for kn in m.knots[k - 1]]
+keep = rc.KEEP
+rc.KEEP = -1.
+try:
+    g = GCmd()
+    cal(g)
+finally:
+    rc.KEEP = keep
+diff = [(n, k, kn[0]) for (n, k) in start
+        for kn, kn0 in zip(printer.motors[n].knots[k - 1], start[(n, k)])
+        if tuple(kn) != kn0]
+check("nothing kept: every term as it started, but where the harmonic is"
+      " above the measurable range (carried) %s" % (diff,),
+      all(not measurable(k, v) for _, k, v in diff))
 
 # A failure part way: the terms go back to what was kept
 printer, cal, meas = make()
