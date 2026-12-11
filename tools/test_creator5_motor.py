@@ -167,6 +167,10 @@ class GCmd:
     def get(self, name, default=sentinel):
         return self.params.get(name, default)
 
+    def get_int(self, name, default=sentinel, minval=None, maxval=None):
+        v = self.get_float(name, default, minval, maxval)
+        return v if v is default else int(v)
+
     def respond_info(self, msg):
         self.said.append(msg)
 
@@ -249,7 +253,9 @@ class MCU:
         reply = {creator5_motor.RESP_STATUS: STATUS,
                  creator5_motor.RESP_STAGEC_STATUS: STAGEC_STATUS,
                  creator5_motor.RESP_STAGEC_IDENTIFY:
-                 {'oid': 5, 'ok': 1}}
+                 {'oid': 5, 'ok': 1},
+                 creator5_motor.RESP_OFFSET:
+                 {'oid': 5, 'a_ma': 72, 'b_ma': -3, 'learned_ms': 2000}}
         return Cmd(self.queries, dict(reply[respformat]))
 
     def get_constants(self):
@@ -1021,6 +1027,117 @@ if len(sys.argv) > 2:
     rc, log, sent = batch(klippy, dict_path, "PB0")
     check("batch: PB0 (current sense) refused",
           rc != 0 and "pin PB0 is reserved for motor_sense" in log)
+
+# ---- Ripple correction ----
+RIPPLE_CMDS = KILN_CMDS | set([creator5_motor.CMD_RIPPLE,
+                               creator5_motor.CMD_QUERY_OFFSET])
+obj, printer, mcu, st = make(mcu=MCU(cmds=RIPPLE_CMDS),
+                             extra_options={'ripple_1': '12.5, -3',
+                                            'ripple_3': '0, 4.04'})
+connect(printer, mcu, st)
+check("ripple options sent after the mode, 0.1 mrad counts, zero terms not",
+      mcu.config_cmds[3:] == [
+          "motor_set_ripple oid=5 harmonic=1 cos=125 sin=-30",
+          "motor_set_ripple oid=5 harmonic=3 cos=0 sin=40"])
+check("no ripple options: nothing extra sent",
+      len(make()[0].config_cmds(0)) == 3)
+check("ripple over 300 mrad refused",
+      raises(ConfigError, make, extra_options={'ripple_2': '301, 0'}))
+check("ripple: one number refused",
+      raises(ConfigError, make, extra_options={'ripple_2': '5'}))
+ripple = printer.gcode.mux[("MOTOR_RIPPLE", "STEPPER", "stepper_x")]
+g = GCmd(HARMONIC='4', COS='-7.5', SIN='20')
+mcu.sent[:] = []
+ripple(g)
+check("MOTOR_RIPPLE sets one harmonic live and reports the table and offset",
+      mcu.sent == [[5, 4, -75, 200]] and "4: -7.5, 20.0" in g.said[0]
+      and "1: 12.5, -3.0" in g.said[0] and "+72 / -3 mA" in g.said[0])
+check("MOTOR_RIPPLE harmonic 5 refused",
+      raises(CommandError, ripple, GCmd(HARMONIC='5')))
+check("MOTOR_RIPPLE over 300 mrad refused",
+      raises(CommandError, ripple, GCmd(HARMONIC='1', COS='400')))
+obj, printer, mcu, st = make()
+connect(printer, mcu, st)
+check("MOTOR_RIPPLE on a firmware without it: an error",
+      raises(CommandError, printer.gcode.mux[
+          ("MOTOR_RIPPLE", "STEPPER", "stepper_x")], GCmd()))
+check("ripple options on a firmware without it: refused at connect",
+      raises(Exception, lambda: connect(*make(
+          extra_options={'ripple_1': '1, 0'})[1:])))
+
+# ---- Harmonic 1 by speed ----
+KNOT_CMDS = RIPPLE_CMDS | set([creator5_motor.CMD_RIPPLE_KNOT])
+obj, printer, mcu, st = make(mcu=MCU(cmds=KNOT_CMDS),
+                             extra_options={'ripple_1': '\n50: 30.2, 39.7\n'
+                                            '100: -12, 4\n150: 0, 0',
+                                            'ripple_2': '1, 2'})
+connect(printer, mcu, st)
+check("ripple_1 by speed: knots sent in electrical Hz (40.318 mm/rev, 50"
+      " pole pairs), no constant for harmonic 1",
+      mcu.config_cmds[3:] == [
+          "motor_set_ripple oid=5 harmonic=2 cos=10 sin=20",
+          "motor_set_ripple_knot oid=5 knot=0 hz=62 cos=302 sin=397",
+          "motor_set_ripple_knot oid=5 knot=1 hz=124 cos=-120 sin=40",
+          "motor_set_ripple_knot oid=5 knot=2 hz=186 cos=0 sin=0"])
+check("ripple_1 by speed: SAVE_CONFIG form",
+      obj.ripple_options()['ripple_1']
+      == "\n50: 30.2, 39.7\n100: -12.0, 4.0\n150: 0.0, 0.0")
+for bad, why in (('100: 1, 2\n50: 1, 2', "speeds not rising"),
+                 ('0: 1, 2', "speed 0"),
+                 ('50: 1', "one number"),
+                 ('50: 301, 0', "over 300 mrad"),
+                 ('\n'.join('%d: 0, 0' % (v,) for v in range(10, 80, 10)),
+                  "7 speeds"),
+                 ('50: 1, 2\n50.2: 1, 2', "two speeds, one Hz")):
+    check("ripple_1 by speed: %s refused" % (why,),
+          raises(ConfigError, lambda: connect(*make(
+              mcu=MCU(cmds=KNOT_CMDS),
+              extra_options={'ripple_1': bad})[1:])))
+check("ripple_1 by speed on a firmware without it: refused at connect",
+      raises(Exception, lambda: connect(*make(
+          mcu=MCU(cmds=RIPPLE_CMDS),
+          extra_options={'ripple_1': '50: 1, 0'})[1:])))
+ripple = printer.gcode.mux[("MOTOR_RIPPLE", "STEPPER", "stepper_x")]
+mcu.sent[:] = []
+g = GCmd(SCHEDULE='60: 1, 2; 200: 3, 4')
+ripple(g)
+check("MOTOR_RIPPLE SCHEDULE= sends the knots live and reports them",
+      mcu.sent == [[5, 0, 74, 10, 20], [5, 1, 248, 30, 40]]
+      and "1 by speed: 60 mm/s (1.0, 2.0), 200 mm/s (3.0, 4.0)" in g.said[0])
+mcu.sent[:] = []
+g = GCmd(HARMONIC='1', COS='5', SIN='6')
+ripple(g)
+check("MOTOR_RIPPLE HARMONIC=1 replaces the schedule",
+      mcu.sent == [[5, 1, 50, 60]] and obj.knots == []
+      and "by speed" not in g.said[0] and "1: 5.0, 6.0" in g.said[0])
+check("MOTOR_RIPPLE: a bad SCHEDULE refused",
+      raises(CommandError, ripple, GCmd(SCHEDULE='60: 1, 2; 30: 1, 2')))
+check("MOTOR_RIPPLE: HARMONIC and SCHEDULE together refused",
+      raises(CommandError, ripple, GCmd(HARMONIC='1', SCHEDULE='60: 1, 2')))
+
+# ---- Fixed sense offset ----
+OFS_CMDS = RIPPLE_CMDS | set([creator5_motor.CMD_OFFSET])
+obj, printer, mcu, st = make(mcu=MCU(cmds=OFS_CMDS),
+                             extra_options={'sense_offset': '84.6, -12'})
+connect(printer, mcu, st)
+check("sense_offset sent last, rounded mA, learning off",
+      mcu.config_cmds[-1] == "motor_set_offset oid=5 a_ma=85 b_ma=-12 learn=0")
+check("sense_offset over 200 mA refused",
+      raises(ConfigError, make, extra_options={'sense_offset': '201, 0'}))
+check("sense_offset on a firmware without it: refused at connect",
+      raises(Exception, lambda: connect(*make(
+          mcu=MCU(cmds=RIPPLE_CMDS),
+          extra_options={'sense_offset': '1, 0'})[1:])))
+so = printer.gcode.mux[("MOTOR_SENSE_OFFSET", "STEPPER", "stepper_x")]
+mcu.sent[:] = []
+g = GCmd(A='90')
+so(g)
+check("MOTOR_SENSE_OFFSET A=90: B kept from the firmware, learning off",
+      mcu.sent == [[5, 90, -3, 0]] and "fixed" in g.said[0])
+mcu.sent[:] = []
+so(GCmd(LEARN='1'))
+check("MOTOR_SENSE_OFFSET LEARN=1: learning from the offset in use",
+      mcu.sent == [[5, 72, -3, 1]] and obj.sense_offset is None)
 
 print("%d failure(s)" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)

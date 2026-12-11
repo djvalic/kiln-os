@@ -91,7 +91,7 @@ if arm_toolchain_setup; then
 import json, sys
 d = json.load(open(sys.argv[1]))
 cmds = sorted(c for c in d["commands"] if "motor" in c)
-assert len(cmds) == 4, cmds
+assert len(cmds) == 8, cmds
 assert any(r.startswith("motor_status ") for r in d["responses"])
 assert len([p for p in d["enumerations"]["pin"] if p.startswith("motor")]) == 9
 print("Klipper side: compiled against Klipper's headers, its commands in Klipper's dictionary:")

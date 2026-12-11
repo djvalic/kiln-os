@@ -47,6 +47,12 @@
 #define OFS_TAU_S 2.0f      // s, the learning time constant
 #define OFS_MIN_HZ 10.0f    // electrical Hz: slower, a turn is dropped (not at speed)
 #define OFS_MAX_A 0.2f      // the learned offset's bound
+// Ripple correction (open loop): the commanded angle moved by
+// sum over k of c_k cos(k th) + s_k sin(k th), th the commanded electrical
+// angle, k = 1..STEPGLUE_RIPPLE_K; set per motor from accelerometer
+// measurements (docs/creator5/stepglue.md, "Ripple on the printer")
+#define RIP_UNIT 1e-4f    // rad (electrical) per count of stepglue_set_ripple
+#define RIP_MAX 3000      // counts: 0.3 rad electrical, a fifth of a full step
 
 struct knot {
     uint32_t clock; // when the step happened
@@ -99,6 +105,11 @@ struct channel {
     int8_t ofs_dir;         // its direction, 0 none
     float ofs_s;            // s of whole turns learned so far (capped at OFS_TAU_S)
     float ofs_w0;           // el. rad/s at this turn's start
+    float rip[STEPGLUE_RIPPLE_K][2]; // ripple correction, cos and sin, rad electrical
+    float knot_hz[STEPGLUE_RIPPLE_KNOTS], knot[STEPGLUE_RIPPLE_KNOTS][2]; // harmonic 1 by speed
+    uint8_t knots;                   // in the schedule, 0: harmonic 1 is rip[0]
+    uint8_t rip_on;
+    uint8_t ofs_fixed;      // the sense offset set, not learned
     struct stepglue_debug dbg;
 
     // status since the last query
@@ -311,6 +322,75 @@ int stepglue_set_sense_offset(uint8_t ch, int16_t a_ma, int16_t b_ma)
     c->ofs[1] = b_ma * 0.001f;
     c->ofs_s = OFS_TAU_S;
     return 0;
+}
+
+int stepglue_learn_sense_offset(uint8_t ch, uint8_t on)
+{
+    struct channel *c = lookup(ch);
+    if (!c)
+        return -1;
+    c->ofs_fixed = !on;
+    c->ofs_u[0] = c->ofs_u[1] = c->ofs_th = 0;
+    c->ofs_n = 0;
+    c->ofs_dir = 0;
+    return 0;
+}
+
+int stepglue_get_sense_offset(uint8_t ch, int16_t *a_ma, int16_t *b_ma, uint16_t *learned_ms)
+{
+    struct channel *c = lookup(ch);
+    if (!c)
+        return -1;
+    *a_ma = (int16_t)(c->ofs[0] * 1000.0f);
+    *b_ma = (int16_t)(c->ofs[1] * 1000.0f);
+    *learned_ms = (uint16_t)(c->ofs_s * 1000.0f);
+    return 0;
+}
+
+static void update_rip_on(struct channel *c)
+{
+    uint8_t on = c->knots != 0;
+    for (int i = 0; i < STEPGLUE_RIPPLE_K; i++)
+        on |= c->rip[i][0] != 0 || c->rip[i][1] != 0;
+    c->rip_on = on;
+}
+
+int stepglue_set_ripple(uint8_t ch, uint8_t k, int16_t cos_c, int16_t sin_c)
+{
+    struct channel *c = lookup(ch);
+    if (!c)
+        return STEPGLUE_E_STATE;
+    if (k < 1 || k > STEPGLUE_RIPPLE_K || cos_c > RIP_MAX || cos_c < -RIP_MAX || sin_c > RIP_MAX
+        || sin_c < -RIP_MAX)
+        return STEPGLUE_E_PARAM;
+    // The control interrupt reads these: the caller keeps it out (the
+    // Klipper glue disables interrupts around this call)
+    float rc = cos_c * RIP_UNIT, rs = sin_c * RIP_UNIT;
+    c->rip[k - 1][0] = rc;
+    c->rip[k - 1][1] = rs;
+    if (k == 1)
+        c->knots = 0;
+    update_rip_on(c);
+    return STEPGLUE_OK;
+}
+
+int stepglue_set_ripple_knot(uint8_t ch, uint8_t i, uint16_t hz, int16_t cos_c, int16_t sin_c)
+{
+    struct channel *c = lookup(ch);
+    if (!c)
+        return STEPGLUE_E_STATE;
+    if (i >= STEPGLUE_RIPPLE_KNOTS || (i && i != c->knots) || !hz
+        || (i && hz <= c->knot_hz[i - 1]) || cos_c > RIP_MAX || cos_c < -RIP_MAX
+        || sin_c > RIP_MAX || sin_c < -RIP_MAX)
+        return STEPGLUE_E_PARAM;
+    // As stepglue_set_ripple: the caller keeps the control interrupt out
+    c->knot_hz[i] = hz;
+    c->knot[i][0] = cos_c * RIP_UNIT;
+    c->knot[i][1] = sin_c * RIP_UNIT;
+    c->knots = i + 1;
+    c->rip[0][0] = c->rip[0][1] = 0;
+    update_rip_on(c);
+    return STEPGLUE_OK;
 }
 
 int stepglue_set_mode(uint8_t ch, uint8_t mode)
@@ -595,11 +675,87 @@ STEPGLUE_RAM static void set_energized(uint8_t ch, struct channel *c, uint8_t on
     c->energized = on;
 }
 
+// sin and cos of x (rad, any value) within 2e-4: the ripple correction's
+// harmonics (no libm in the control interrupt)
+STEPGLUE_RAM static void sincos_small(float x, float *sn, float *cs)
+{
+    const float pi = 3.14159265f, tau = 6.2831853f;
+    x -= tau * (float)(int32_t)(x / tau);
+    if (x > pi)
+        x -= tau;
+    else if (x < -pi)
+        x += tau;
+    // cos(x) = sin(x + pi/2), both reduced to [-pi/2, pi/2] by symmetry
+    float y[2] = {x, x + pi / 2};
+    if (y[1] > pi)
+        y[1] -= tau;
+    float r[2];
+    for (int i = 0; i < 2; i++) {
+        float v = y[i];
+        if (v > pi / 2)
+            v = pi - v;
+        else if (v < -pi / 2)
+            v = -pi - v;
+        float v2 = v * v; // Taylor to x^9 on [-pi/2, pi/2]: under 4e-6
+        r[i] = v * (1 - v2 / 6 * (1 - v2 / 20 * (1 - v2 / 42 * (1 - v2 / 72))));
+    }
+    *sn = r[0];
+    *cs = r[1];
+}
+
+// Harmonic 1's terms at electrical frequency hz (either sign) from the
+// schedule: linear between knots, held beyond the ends
+STEPGLUE_RAM static void knot_terms(const struct channel *c, float hz, float r[2])
+{
+    if (hz < 0)
+        hz = -hz;
+    uint8_t n = c->knots, i = 1;
+    if (hz <= c->knot_hz[0] || n == 1) {
+        r[0] = c->knot[0][0];
+        r[1] = c->knot[0][1];
+        return;
+    }
+    while (i < n - 1 && hz > c->knot_hz[i])
+        i++;
+    if (hz >= c->knot_hz[i]) {
+        r[0] = c->knot[i][0];
+        r[1] = c->knot[i][1];
+        return;
+    }
+    float f = (hz - c->knot_hz[i - 1]) / (c->knot_hz[i] - c->knot_hz[i - 1]);
+    r[0] = c->knot[i - 1][0] + f * (c->knot[i][0] - c->knot[i - 1][0]);
+    r[1] = c->knot[i - 1][1] + f * (c->knot[i][1] - c->knot[i - 1][1]);
+}
+
+// The ripple correction at electrical angle th and frequency hz: sum of
+// c_k cos(k th) + s_k sin(k th), the harmonics by the angle sum recurrence
+STEPGLUE_RAM static float ripple_angle(const struct channel *c, float th, float hz)
+{
+    float s1, c1;
+    sincos_small(th, &s1, &c1);
+    float sk = s1, ck = c1, sp = 0, cp = 1, d = 0;
+    float r1[2] = {c->rip[0][0], c->rip[0][1]};
+    if (c->knots)
+        knot_terms(c, hz, r1);
+    for (int k = 0; k < STEPGLUE_RIPPLE_K; k++) {
+        const float *r = k ? c->rip[k] : r1;
+        d += r[0] * ck + r[1] * sk;
+        float sn = 2 * c1 * sk - sp, cn = 2 * c1 * ck - cp;
+        sp = sk;
+        cp = ck;
+        sk = sn;
+        ck = cn;
+    }
+    return d;
+}
+
 // Sense offset learning (OFS_TAU_S), one period: w the commanded speed
 // (mechanical rad/s), u this period's phase voltages. A turn counts only
 // if it ran at speed in one direction throughout.
 STEPGLUE_RAM static void learn_offset(struct channel *c, float w, const float u[2])
 {
+    if (c->ofs_fixed)
+        return;
     float we = w * c->pole_pairs;
     int8_t dir = we > 0 ? 1 : -1;
     float awe = we < 0 ? -we : we;
@@ -741,6 +897,12 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
         if (b < 0)
             b += c->steps_per_rev;
         in.angle = ((float)b + off) * c->rad_per_step;
+        if (c->rip_on)
+            // th: the angle's electrical value (a quarter turn behind the
+            // commanded position: a fixed phase the calibration takes in)
+            in.angle += ripple_angle(c, in.angle * c->pole_pairs,
+                                     w * c->pole_pairs * (0.5f / 3.14159265f))
+                        / c->pole_pairs;
         // The commanded frame: the current on q is the rotor's d axis, so
         // the back-EMF and the inductive drop add up on -d, (ke + p L i) w.
         // Above the speed where that reaches the bus voltage the current
