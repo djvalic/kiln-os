@@ -121,6 +121,9 @@ class Toolhead:
     def get_status(self, eventtime):
         return {"homed_axes": self.homed}
 
+    def get_position(self):
+        return self.pos[:3] + [0.]
+
     def get_last_move_time(self):
         return 0.
 
@@ -147,8 +150,15 @@ class Homing:
     def __init__(self, printer):
         self.printer = printer
 
-    def probing_move(self, endstop, target, speed):
+    def probing_move(self, endstop, target, speed, check_movement=True):
+        # Klipper's check_movement fails a touch that leaves any attached
+        # stepper still, which every touch does
+        if check_movement:
+            raise self.printer.command_error(
+                "Probe triggered prior to movement")
         th = self.printer.toolhead
+        self.printer.targets.append(list(target[:3]))
+        self.printer.touch_zone.append(self.printer.floor.zone)
         hit = self.printer.bowl.first_contact(th.pos[:3], target[:3])
         if hit is None:
             raise self.printer.command_error(
@@ -203,26 +213,54 @@ class Reactor:
         return 0.
 
 
-class Probe:
-    def get_offsets(self):
-        return (-13., -4., 0.)
+class Button:
+    def __init__(self, pressed):
+        self.pressed = pressed
+
+    def get_status(self, eventtime=None):
+        return {"state": "PRESSED" if self.pressed else "RELEASED"}
+
+
+class Floor:
+    """creator5_nozzle_floor's bowl zone: records it"""
+    def __init__(self):
+        self.zone = None
+        self.opened = []
+
+    def bowl_zone(self, cx, cy, radius, min_z):
+        floor = self
+
+        class Zone:
+            def __enter__(self):
+                floor.zone = (cx, cy, radius, min_z)
+                floor.opened.append(floor.zone)
+
+            def __exit__(self, *a):
+                floor.zone = None
+        return Zone()
 
 
 class Printer:
     command_error = CommandError
 
-    def __init__(self, bowl, homed="xyz", closed=False, probe=True,
-                 save_vars=True):
+    def __init__(self, bowl, homed="xyz", closed=False, carriage=0,
+                 save_vars=True, floor=True):
         self.bowl = bowl
         self.toolhead = Toolhead(homed)
         self.endstop = Endstop(closed)
         self.gcode = GCode()
         self.touches = 0
+        self.targets, self.touch_zone = [], []
         self.handlers = {}
+        self.floor = Floor()
         self.objects = {"gcode": self.gcode, "toolhead": self.toolhead,
                         "homing": Homing(self), "pins": Pins(self)}
-        if probe:
-            self.objects["probe"] = Probe()
+        if floor:
+            self.objects["creator5_nozzle_floor"] = self.floor
+        # carriage: the tool on it (the rest docked), None for empty
+        for n in range(4):
+            self.objects["gcode_button dock_t%d" % n] = Button(n != carriage)
+            self.objects["gcode_button grip_t%d" % n] = Button(n == carriage)
         if save_vars:
             self.objects["save_variables"] = object()
 
@@ -238,6 +276,9 @@ class Printer:
 
     def get_reactor(self):
         return Reactor()
+
+    def is_shutdown(self):
+        return False
 
 
 def make(bowl, options=None, **kw):
@@ -325,34 +366,133 @@ check("measure T0: ends at safe_z", close(p.toolhead.pos[2], 6, 1e-9))
 
 # noisy contacts
 random.seed(2)
-p, m = make(Bowl(14.7, 214.6, 7.0, 0.9, noise=0.004))
+p, m = make(Bowl(14.7, 214.6, 7.0, 0.9, noise=0.004), carriage=1)
 g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T1")
 c = m.centers.get("T1")
 check("measure T1 with 4 um noisy contacts: center within 10 um (%s)" % err,
       c is not None and close(c[0], 14.7, 0.01) and close(c[1], 214.6, 0.01))
 
-# the probe pin: the toolhead goes to the bowl minus the pin's offset
-p, m = make(Bowl(28.1, 218.0, 7.05, -1.8))
+# the probe pin, carriage empty: starts at stock's measured pin center
+p, m = make(Bowl(28.07, 213.87, 7.05, -1.81), carriage=None)
 g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="PROBE")
 c = m.centers.get("PROBE")
-check("measure PROBE: starts at the nominal bowl minus [probe]'s offset",
-      close(p.toolhead.moves[1][0], 15.1 + 13, 1e-9)
-      and close(p.toolhead.moves[1][1], 213.6 + 4, 1e-9))
+check("measure PROBE: travels to 28.1, 214.0 at its height, then lowers",
+      p.toolhead.moves[0] == [28.1, 214.0, 50.]
+      and p.toolhead.moves[1] == [28.1, 214.0, 6.])
 check("measure PROBE: center found (%s)" % err,
-      c is not None and close(c[0], 28.1, 1e-3) and close(c[1], 218.0, 1e-3))
+      c is not None and close(c[0], 28.07, 1e-3) and close(c[1], 213.87, 1e-3)
+      and close(c[2], -1.81, 1e-9))
+check("measure PROBE: Z touches search down to -3 (safe_z - z_search)",
+      p.targets[0][2] == -3.)
+check("measure PROBE: every touch inside the bowl's zone, opened once",
+      len(p.floor.opened) == 1 and p.floor.opened[0] == (28.1, 214.0, 10., -3.5)
+      and all(z is not None for z in p.touch_zone))
+check("measure PROBE: the zone closed after", p.floor.zone is None)
+
+# the Z search stops at bowl_min_z
+p, m = make(Bowl(28.07, 213.87, 7.05, -1.81), {"bowl_min_z": -2.5},
+            carriage=None)
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="PROBE")
+check("bowl_min_z -2.5: the Z touch targets -2.5 (%s)" % err,
+      p.targets[0][2] == -2.5)
+
+# a nozzle's Z touch stops at nozzle_z_min (it hangs below the pin)
+p, m = make(Bowl(15.2, 213.7, 7.05, 1.05))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("T0: the Z touches search down to Z 0, not -3 (%s)" % err,
+      err is None and all(t[2] == 0. for t in p.targets
+                          if t[0] == p.targets[0][0] and t[1] == p.targets[0][1]))
+p, m = make(Bowl(15.2, 213.7, 7.05, -0.5))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("T0: a floor below Z 0 is not reached: no trigger (%s)" % err,
+      err is not None and "Z touch" in err)
+
+# the bed higher than safe_z: raised first, then travel
+p, m = make(Bowl(15.2, 213.7, 7.05, 1.05))
+p.toolhead.pos = [100., 100., 3., 0.]
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("bed at Z 3: lowered to safe_z before the X/Y travel",
+      p.toolhead.moves[0] == [100., 100., 6.]
+      and p.toolhead.moves[1] == [15.1, 213.6, 6.])
+
+# a failed touch: the zone closes
+p, m = make(Bowl(15, 214, 12.0, 1), {"search_radius": 10})
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("a failed touch: the zone closed", err is not None
+      and p.floor.zone is None and len(p.floor.opened) == 1)
 
 # --- refusals: nothing moves
 for name, kw, opts, want in (
         ("enable False", {}, {"enable": False}, "enable is False"),
         ("not homed", {"homed": "xy"}, {}, "home X, Y and Z"),
-        ("contact already closed", {"closed": True}, {}, "closed before")):
+        ("contact already closed", {"closed": True}, {}, "closed before"),
+        ("T0 in its dock", {"carriage": None}, {}, "T0 isn't on the carriage"),
+        ("T1 on, not T0", {"carriage": 1}, {}, "T0 isn't on the carriage"),
+        ("no nozzle floor", {"floor": False}, {}, "creator5_nozzle_floor")):
     p, m = make(Bowl(15, 214, 7.05, 1), opts, **kw)
     g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
     check("refused, %s: %s" % (name, err), err is not None and want in err
           and not p.toolhead.moves and p.touches == 0)
+p, m = make(Bowl(15, 214, 7.05, 1), carriage=2)
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="PROBE")
+check("refused: PROBE with T2 on the carriage (%s)" % err, err is not None
+      and "T2 must be in its dock" in err and not p.toolhead.moves)
+p, m = make(Bowl(15, 214, 7.05, 1), carriage=3)
+p.objects["gcode_button dock_t3"].pressed = True
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T3")
+check("refused: T3 reads both docked and on the carriage (%s)" % err,
+      err is not None and "T3 isn't on the carriage" in err)
+p, m = make(Bowl(15, 214, 7.05, 1))
+g, err = run(m, p, "TOOL_ALIGN_QUERY")
+check("TOOL_ALIGN_QUERY: open", g.out == ["bowl contact: open"])
+p.endstop.closed = True
+g, err = run(m, p, "TOOL_ALIGN_QUERY")
+check("TOOL_ALIGN_QUERY: closed", g.out == ["bowl contact: closed"])
 p, m = make(Bowl(15, 214, 7.05, 1))
 g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T9")
 check("refused: an unknown target", err is not None and "TARGET" in err)
+
+# --- the contact closes as a touch starts (no travel): refused
+class StuckBowl(Bowl):
+    def first_contact(self, start, end):
+        return list(start)
+
+
+p, m = make(StuckBowl(15, 214, 7.05, 1))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("a touch that closes without travel is refused (%s)" % err,
+      err is not None and "as the touch started" in err
+      and "T0" not in m.centers and p.floor.zone is None)
+
+# --- a later pass searches only 0.6 past rim_radius
+p, m = make(Bowl(15.4, 213.4, 7.05, 1.1))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+rims = [t for t in p.targets if abs(t[2] - 1.7) < 1e-9]
+d1 = max(math.hypot(t[0] - 15.1, t[1] - 213.6) for t in rims[:8])
+c1 = m.centers["T0"]
+d2 = max(math.hypot(t[0] - c1[0], t[1] - c1[1]) for t in rims[8:])
+check("pass 1 rim touches head 9 mm out, pass 2 7.65 (%s)" % err,
+      err is None and close(d1, 9., 1e-6) and close(d2, 7.65, 0.01))
+class DeadBowl(Bowl):
+    """The contact stops closing after pass 1"""
+    def __init__(self, *a):
+        Bowl.__init__(self, *a)
+        self.rim_hits = 0
+
+    def first_contact(self, start, end):
+        if end[2] == start[2]:
+            self.rim_hits += 1
+            if self.rim_hits > 8:
+                return None
+        return Bowl.first_contact(self, start, end)
+
+
+p, m = make(DeadBowl(15.1, 213.6, 7.05, 1.1))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("the contact dies after pass 1: the touch stops 0.6 past the rim,"
+      " lifted, refused (%s)" % err, err is not None and "rim touch 1" in err
+      and close(p.targets[-1][0] - 15.1, 7.65, 0.01)
+      and p.toolhead.pos[2] == 6.)
 
 # --- a rim out of reach: the touch reports it and the measurement stops
 p, m = make(Bowl(15, 214, 12.0, 1), {"search_radius": 10})
@@ -371,11 +511,64 @@ check("stock's T0 geometry: found from the defaults (%s)" % err,
 check("stock's T0 geometry: the rim touched 0.6 mm above the floor",
       any(close(mv[2], 1.65, 1e-9) for mv in p.toolhead.moves))
 
+# --- filament on a nozzle's tip: touches the floor first, the rim wider
+class BlobBowl(Bowl):
+    def __init__(self, *a, blob=0.):
+        Bowl.__init__(self, *a)
+        self.blob = blob
+
+    def first_contact(self, start, end):
+        if self.blob and end[2] < start[2]:
+            hit = Bowl.first_contact(self, start, end)
+            if hit is not None:
+                hit[2] += self.blob
+            return hit
+        r0 = self.r
+        self.r = r0 + self.blob
+        try:
+            return Bowl.first_contact(self, start, end)
+        finally:
+            self.r = r0
+
+
+def pin_then(nozzle_bowl, carriage=0):
+    p, m = make(Bowl(28.3, 213.85, 7.07, -1.88), carriage=None)
+    run(m, p, "TOOL_ALIGN_MEASURE", TARGET="PROBE")
+    p.bowl = nozzle_bowl
+    for n in range(4):
+        p.objects["gcode_button dock_t%d" % n].pressed = n != carriage
+        p.objects["gcode_button grip_t%d" % n].pressed = n == carriage
+    return p, m
+
+
+p, m = pin_then(BlobBowl(15.9, 213.5, 7.09, 1.37))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("a clean nozzle 0.02 off the pin's radius passes (%s)" % err,
+      err is None and "T0" in m.centers)
+p, m = pin_then(BlobBowl(15.9, 213.5, 7.09, 1.37, blob=0.15))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("a nozzle 0.17 wider than the pin: clean the tip (%s)" % err,
+      err is not None and "clean the nozzle tip" in err
+      and "the pin's 7.07" in err and "T0" not in m.centers)
+p, m = make(BlobBowl(15.9, 213.5, 7.05, 1.37, blob=0.37))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("no pin measured: against rim_radius, still says clean (%s)" % err,
+      err is not None and "expected 7.050" in err
+      and "clean the nozzle tip" in err)
+g, err = run(m, p, "TOOL_ALIGN_CLEAR")
+check("clear forgets the radii too", not m.radii)
+
+# --- an error with the nozzle down in the bowl: lifted to safe_z first
+p, m = make(Bowl(15.1, 213.6, 5.0, 1))
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("an error in the bowl: lifted to safe_z inside the zone, then closed",
+      err is not None and p.toolhead.pos[2] == 6. and p.floor.zone is None)
+
 # --- a circle of the wrong size: refused (not the bowl, or a missed rim)
 p, m = make(Bowl(15.1, 213.6, 5.0, 1))
 g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
 check("a rim 5 mm out is refused against rim_radius 7.05 (%s)" % err,
-      err is not None and "expected 7.05" in err and "T0" not in m.centers)
+      err is not None and "expected 7.050" in err and "T0" not in m.centers)
 
 # --- results and save
 p, m = make(Bowl(15, 214, 7.05, 1))
@@ -386,6 +579,8 @@ check("results: T1's offset line",
       "T1 offset from T0: X -0.337 Y +0.182 Z +0.100" in text)
 check("results: the probe pin's offsets",
       "x_offset -12.845 y_offset -0.296" in text)
+check("results: home Z again once the plate is back on",
+      "home Z again once the plate is back on" in text)
 g, err = run(m, p, "TOOL_ALIGN_SAVE")
 check("save: one SAVE_VARIABLE per offset, no spaces in values",
       len(p.gcode.scripts) == 4 and all(" " not in s.split("VALUE=")[1]

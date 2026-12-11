@@ -1,6 +1,6 @@
-# Creator 5 Pro: tool alignment on the bowl
+# Creator 5: tool alignment on the bowl
 
-How the Creator 5 Pro measures its four nozzles' offsets and its probe pin's offset, as stock
+How the Creator 5 (and the Pro) measures its four nozzles' offsets and its probe pin's offset, as stock
 does it and as Kiln's `creator5_tool_align` does it. Everything here was checked on our unit
 (a Pro) on 2026-12-10 unless a line says otherwise. Our own code; no Flashforge code is copied.
 
@@ -20,11 +20,11 @@ does it and as Kiln's `creator5_tool_align` does it. Everything here was checked
 - **The probe pin** on the toolhead is a different sensor: stock's bed probe (`[probe] pin:
   ^!eboard:PG0`, offsets −13, −4), an LC sensor on the toolhead board. Pushing the pin pulled
   that board's reading down (about 45 525 at rest, to 45 040); the bowl's didn't move.
+- **The Creator 5 without the Pro extras has the bowl too** (the user, 2026-12-11).
 - **The level board** waits in Flashforge's boot stage after every reset; `kiln-boards-wake
   --board levelboard` starts its application (worked on the printer). Kiln's level board
   firmware (patches 0008, 0009) counts the same oscillator ([board-firmware.md](board-firmware.md)
   section 6).
-- Not known: whether a Creator 5 without the Pro extras has the bowl.
 
 ## Stock's routine
 
@@ -116,28 +116,63 @@ the pin; mm):
 
 ## Kiln's routine: `creator5_tool_align`
 
-[klipper.md](klipper.md#tool-alignment) has the commands. What it does, against stock's:
+[klipper.md](klipper.md#tool-alignment) has the commands and the steps. What it does, against
+stock's:
 
 | | Stock | Kiln |
 |---|---|---|
-| Touch | `ESTOP`: one axis, 3 touches within 0.02 mm | Klipper `probing_move` on `PD0` (every kinematic stepper attached), one touch |
+| Touch | `ESTOP`: one axis, 3 touches within 0.02 mm | Klipper `probing_move` on `PD0` (every kinematic stepper attached, Klipper's no-movement check off), one touch; the contact must read open before it and the touch travel 0.01 mm |
 | Rim directions | +X, +Y, −X, −Y | `points` (8) evenly around |
-| Center | midpoints of opposite touches | least-squares circle, one bad contact at most dropped |
-| Passes | 2 | `passes` (2), the second from the first's center |
+| Center | midpoints of opposite touches | least-squares circle; one contact dropped only when the circle is off by more than `max_residual` (0.1 mm) |
+| Passes | 2 | `passes` (2), the second from the first's center, its rim search only 0.6 mm past `rim_radius` |
 | Rim height | floor touch + 0.6 mm | `wall_z` 0.6 |
-| Size check | none seen | the fitted radius against `rim_radius` 7.05 ± `rim_tolerance` 0.3 |
-| Start | not logged (pin: 28.5, 214.5) | `bowl_x`, `bowl_y` 15.1, 213.6; the pin through `[probe]`'s offset |
+| Size check | none seen | the radius against `rim_radius` 7.05 ± 0.3, and a nozzle's against the pin's of the same session ± `nozzle_tolerance` 0.1 (filament on the tip) |
+| Start | not logged (pin: 28.5, 214.5) | `bowl_x`, `bowl_y` (nozzles) and `probe_bowl_x`, `probe_bowl_y` (the pin): stock's centers by default, the unit's measured ones on the bench |
+| Plate | off (it covers the bowl) | off; Z homed on the bare bed for the run, again with the plate back on |
 | Result | `calibration-mgr-test-SN….txt`, applied with `SET_GCODE_OFFSET` | `TOOL_ALIGN_RESULTS`, `TOOL_ALIGN_SAVE` to `[save_variables]`; applying them on a tool change is the tool change's next step |
 
-The defaults are stock's numbers above. Not run on the printer yet: it needs Z, homing and tool
-changes on Kiln's main board firmware, and on Kiln's level board firmware a trigger from the
-oscillator counter in place of stock's `PD0`. `tools/test_creator5_tool_align.py` runs it on a
-simulated bowl, including stock's T0 from the log.
+## Kiln's runs on our unit (2026-12-11)
+
+Stock's main board firmware replaced by Kiln's, stock's level board firmware (`PD0`), plate off,
+Z homed on the bare bed, every tool cold, 8 contacts, 2 passes, the second pass's result:
+
+| Target | Center X | Center Y | Floor Z | Rim radius | Drop below the pin |
+|---|---|---|---|---|---|
+| pin | 28.333 | 213.851 | −1.879 | 7.076 | |
+| T0 | 15.915 | 213.529 | 1.066 | 7.082 | 2.945 |
+| T1 | 15.860 | 213.603 | 1.234 | 6.990 | 3.113 |
+| T2 | 15.771 | 213.433 | 1.266 | 7.106 | 3.145 |
+| T3 | 15.780 | 213.254 | 1.116 | 7.141 | 2.995 |
+
+Offsets from T0 (mm), against stock's factory run 2:
+
+| | Kiln X | Kiln Y | Kiln Z | Stock X | Stock Y | Stock Z |
+|---|---|---|---|---|---|---|
+| T1 | −0.055 | +0.074 | +0.169 | −0.348 | +0.216 | +0.091 |
+| T2 | −0.143 | −0.096 | +0.200 | −0.197 | −0.088 | +0.141 |
+| T3 | −0.134 | −0.275 | +0.050 | −0.133 | −0.239 | −0.014 |
+| pin `x_offset`, `y_offset` | −12.419 | −0.322 | | −12.754 | −0.306 | |
+
+What the runs showed:
+- **Repeatability.** The pin's center over 6 runs within 0.015 mm (X 28.323–28.338), its floor
+  within 0.005 mm. T1 picked up three times: within 0.016 mm in X, 0.006 in Y, 0.020 in Z. So
+  Kiln's pickup seats a tool the same way each time, though not where stock's did: the pin's
+  X offset differs by 0.34 mm and T1's by 0.29.
+- **Filament on a tip.** T0, after a 10-minute soak at 220 °C, touched the floor at Z 1.55 and
+  read the rim at 7.42 mm; heated and wiped, 1.066 and 7.082. T2 with a film of old filament
+  read 7.185 (refused by `nozzle_tolerance`); wiped, 7.106. T1, not cleaned, moved between runs
+  from 1.36 / 7.09 to 1.23 / 6.99 (cause not known).
+- **The contacts' pattern.** The rim contacts sit off a circle by up to ±0.055 mm in a fixed
+  pattern: the 45° and 225° directions read short, 135° and 315° long, the two diagonals 0.09 mm
+  apart in diameter. On a CoreXY those are the directions where only one motor turns: one motor
+  stopping later than the other at the trigger, or a slightly oval cup (stock's log has Y wider
+  than X). Evenly spaced contacts still give the center when all are kept, which is why
+  `max_residual` is 0.1.
+- **The pin's floor touch** on the bare bed, −1.88, is close to stock's −1.81.
 
 ## Open
 
 - The `TARGET`s the app sends, and the nozzles' start points.
 - Whether the app's circle fit is used, and what it does with the radius.
-- Whether the non-Pro has the bowl.
 - The cup's diameter and depth, and the tips' radii (the routine only needs the 7.05 mm
   contact radius).

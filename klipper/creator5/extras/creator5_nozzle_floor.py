@@ -22,13 +22,19 @@
 # mm. A drop outside min_drop..max_drop, or none (a printer without stock's
 # calibration files), counts as default_drop.
 #
+# The bowl: tool alignment (creator5_tool_align) touches a nozzle and the
+# pin to the bowl, which sits in a cutout of the bed below its surface. For
+# one measurement it opens bowl_zone(): moves that start and end within the
+# zone's radius of the bowl's center skip the floor and may go down to its
+# min_z; every other move keeps the floor and the configured Z minimum.
+#
 # Klipper has no hook for an extra move check; this wraps the kinematics'
 # check_move (one more comparison per move).
 #
 # Copyright (C) 2026  Kiln OS contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import logging
+import contextlib, logging, math
 
 TOOLS = 4
 
@@ -61,6 +67,7 @@ class Creator5NozzleFloor:
                         " %.1f..%.1f" % (v, self.min_drop, self.max_drop))
             self.override = vals
         self.grips = None
+        self.zone = None
         self.kin = None
         self._orig_check_move = None
         self.drops = [self.default_drop] * TOOLS
@@ -145,9 +152,43 @@ class Creator5NozzleFloor:
         low, high = self.kin.limits[2]
         return low <= high
 
+    # The bowl's zone, for tool alignment
+    @contextlib.contextmanager
+    def bowl_zone(self, cx, cy, radius, min_z):
+        if not self.z_homed():
+            raise self.printer.command_error(
+                "creator5_nozzle_floor: the bowl's zone needs Z homed")
+        if self.zone is not None:
+            raise self.printer.command_error(
+                "creator5_nozzle_floor: the bowl's zone is already open")
+        low, high = self.kin.limits[2]
+        self.zone = (cx, cy, radius, low)
+        self.kin.limits[2] = (min(min_z, low), high)
+        try:
+            yield
+        finally:
+            self.zone = None
+            # Still homed (a shutdown or motors off clears it): the
+            # configured minimum back
+            if self.z_homed():
+                self.kin.limits[2] = (low, self.kin.limits[2][1])
+
+    def _in_zone(self, pos):
+        cx, cy, radius, low = self.zone
+        return math.hypot(pos[0] - cx, pos[1] - cy) <= radius
+
     def _check_move(self, move):
         if self.z_homed():
-            floor = self.floor()
+            inside = False
+            if self.zone is not None:
+                inside = (self._in_zone(move.start_pos)
+                          and self._in_zone(move.end_pos))
+                low = self.zone[3]
+                if not inside and move.end_pos[2] < low - 0.000001:
+                    raise move.move_error(
+                        "Move out of range: Z %.3f is below Z %.3f away from"
+                        " the bowl" % (move.end_pos[2], low))
+            floor = None if inside else self.floor()
             if floor is not None and move.end_pos[2] < floor - 0.000001:
                 raise move.move_error(
                     "Move out of range: Z %.3f is below the floor %.3f with a"
@@ -160,6 +201,7 @@ class Creator5NozzleFloor:
         return {'floor': floor if floor is not None else 0.,
                 'active': floor is not None,
                 'drops': list(self.drops),
+                'bowl_zone': self.zone is not None,
                 'sources': list(self.sources)}
 
     cmd_NOZZLE_FLOOR_help = ("Report each tool's drop below the probe pin and"
