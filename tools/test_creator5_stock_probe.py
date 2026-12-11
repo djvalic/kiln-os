@@ -98,7 +98,8 @@ check("mcu: another name", err is None)
 err, _ = identify({"mcu": Mcu(STOCK)}, {"mcu": "mcu"})
 check("mcu: the main [mcu]", err is None)
 
-# The config files: the probe only in probe-stock.cfg, with the check
+# The config files: the probe only in probe-stock.cfg, with the check,
+# Z's endstop on it and Z homing
 k5 = os.path.join(ROOT, "klipper", "creator5")
 
 
@@ -108,8 +109,9 @@ def sections(name):
 
 
 ps = sections("probe-stock.cfg")
-check("probe-stock.cfg: the check and the probe",
-      ps == ["[creator5_stock_probe]", "[probe]"])
+check("probe-stock.cfg: the check, the probe, Z's endstop and homing",
+      ps == ["[creator5_stock_probe]", "[probe]", "[stepper_z]",
+             "[safe_z_home]", "[gcode_macro G28]"])
 with open(os.path.join(k5, "probe-stock.cfg")) as f:
     check("probe-stock.cfg: the stock pin", "pin: ^!eboard:PG0\n" in f.read())
 for name in sorted(os.listdir(k5)):
