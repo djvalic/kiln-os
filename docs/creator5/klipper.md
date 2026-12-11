@@ -842,11 +842,15 @@ have run) and re-arms `holdoff` (2 s) after the last one. Stock's toolhead firmw
 pin on a change from where it was armed, in either direction, and reads it as clear outside
 homing: armed with the bed against the pin, the bed moving away tripped it. So it arms only with
 Z homed and the bed at least `arm_min_z` (2 mm) from the pin's trigger point, by the live
-position while moves run; with Z unhomed it stays off. `PIN_GUARD` reports its state. Checked
-on the unit (2026-12-11, carriage empty): armed 120 s idle and through moves, `G28` and
-`PROBE` (each stepped aside and re-armed; not after `PROBE` until the bed left the pin); the bed
-raised into the pin at 1 mm/s from Z 3 tripped it; after `FIRMWARE_RESTART` it stayed off until
-`G28` homed. Not yet checked: drift with hot hotends over a long print.
+position while moves run; with Z unhomed it stays off, and when Z goes unhomed while it is armed
+(`M84`, the idle timeout, `RESTART`) it lets go. `PIN_GUARD` reports its state. Checked on the
+unit (2026-12-11, carriage empty): armed 120 s idle and through moves, `G28` and `PROBE` (each
+stepped aside and re-armed; not after `PROBE` until the bed left the pin); the bed raised into
+the pin at 1 mm/s from Z 3 tripped it; after `FIRMWARE_RESTART` it stayed off until `G28`
+homed. With T0 on the carriage: pushing the nozzle up by hand did not trip it (the tool's mount
+doesn't move the pin), so with a tool on only the floor below keeps the nozzle off the bed; T0
+held at 220 °C for about 10 minutes, bed at Z 60, and through 3 minutes of cooling: no trip.
+Not yet checked: a hot hotend with the bed near the pin, over a long print.
 
 **A tool left on the carriage after a restart.** Z can't home with a tool on, and the bed's
 height is unknown. `TOOL_RECOVER` (in `creator5_toolchange`): heaters' targets off and the switches
