@@ -801,8 +801,12 @@ pin triggers (5 mm/s, then 1 mm/s), and lowers it 10 mm.
 2026-12-11), so with a tool on the carriage the nozzle would strike the plate before the pin
 triggers. Wrappers in `probe-stock.cfg` stop `G28 Z` (and `G28`), `PROBE`, `PROBE_ACCURACY`,
 `PROBE_CALIBRATE` and `BED_MESH_CALIBRATE` before anything moves while a grip switch shows a
-tool on the carriage. A tool's nozzle prints at a positive Z of the pin's frame (its offset
-below the pin), so the -2 floor leaves room.
+tool on the carriage. The four tools are fixed, so each must read either in its dock or on the
+carriage: a tool reading neither or both stops them too. That covers the first second after a
+restart, when Klipper shows every switch released until the heater board's first switch report.
+Checked on the unit (2026-12-11): `G28` at Ready refused, 2 s later it homed; with T0 picked up,
+all six commands refused with the bed still at Z 60. A tool's nozzle prints at a positive Z of the pin's
+frame (its offset below the pin), so the -2 floor leaves room.
 `position_min` is -2 (stock -10). `position_max` is 262: on the tested unit the bed reaches its
 bottom stop at about Z 266.9 (a move to 267 at 3 mm/s skipped twice in open loop, about 0.07 mm
 each), about 5 mm below the limit. Stock's 270 counts from its own Z 0 (it homes on the stall
