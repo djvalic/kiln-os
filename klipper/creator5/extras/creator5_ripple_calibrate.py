@@ -29,7 +29,11 @@
 #   Every harmonic gets a schedule by speed (creator5_motor's ripple_N
 #   lines); at a speed where a harmonic is above the measurable range it
 #   carries the value from the slower speed. PASSES rounds of that (the
-#   first, with more than one, for 1x alone: see COUPLED).
+#   first, with more than one, for 1x alone: see COUPLED). 1x runs at its
+#   own speeds, picked from a sweep before the passes (SWEEP=1, the
+#   default; pick_knots), over PASSES_COUPLED moves, and its decisions
+#   take the scatter of those moves as the noise, not the half orders
+#   (position-locked vibration there reads high: stepglue.md section 12).
 # - Needs: X, Y and Z homed, no tool on the carriage (the measurement is of
 #   the bare carriage), the bed lowered to Z= first (never raised), open
 #   loop. The terms stay in use; SAVE_CONFIG keeps them.
@@ -66,6 +70,18 @@ KEEP = 0.8            # a new term kept at this share of the level or less
 SIGNAL = 3.           # times the noise: a harmonic worth correcting
 PROBE_SEEN = 2.       # times the noise: a probe that moves it
 PASSES = 3            # per direction and capture
+# COUPLED harmonics: more passes, the noise from their scatter (SE_MOVES or
+# more): at 15 and 30 mm/s 1x was 2 to 3 times the half orders' level and
+# left alone, but the half orders there carry the belt teeth (order 0.403),
+# not noise in 1x (stepglue.md section 12, the noise floor)
+PASSES_COUPLED = 8
+SE_MOVES = 6
+# 1x's speeds from a sweep (SWEEP=1): SWEEP_POINTS from SWEEP_LOW to the
+# top speed, then the ends and where 1x is largest, KNOT_RATIO apart
+SWEEP_LOW = 10.
+SWEEP_POINTS = 12
+KNOTS = 6
+KNOT_RATIO = 1.25
 CRUISE_S = 0.5        # s at speed per pass, at least
 CRUISE_TURNS = 10     # electrical turns at speed per pass, at least
 SETTLE_S = 6.         # s of passes at speed before each capture
@@ -160,12 +176,45 @@ def norm(v):
     return math.sqrt(sum(abs(x) ** 2 for x in v))
 
 
+def sweep_speeds(top):
+    """SWEEP_POINTS speeds, SWEEP_LOW to TOP, evenly spaced in log speed
+    (whole mm/s, TOP as given)"""
+    r = (top / SWEEP_LOW) ** (1. / (SWEEP_POINTS - 1))
+    return sorted(set(float(round(SWEEP_LOW * r ** i))
+                      for i in range(SWEEP_POINTS - 1)) | {float(top)})
+
+
+def pick_knots(level, n=KNOTS, ratio=KNOT_RATIO):
+    """Speeds for a schedule from {speed: level}: the lowest and highest,
+    then one at a time the speed furthest (in log speed) from those taken,
+    weighed by its level to the 1/4 (a peak pulls a term towards it, but
+    the range stays covered: the terms are interpolated between), at least
+    RATIO apart, at most N, rising"""
+    vs = sorted(level)
+    out = [vs[0], vs[-1]] if len(vs) > 1 else list(vs)
+    med = sorted(level.values())[len(vs) // 2] or 1.
+
+    def score(v):
+        gap = min(abs(math.log(v / w)) for w in out)
+        if gap < math.log(ratio):
+            return None
+        return gap * (max(level[v], 1e-9) / med) ** 0.25
+    while len(out) < n:
+        cand = [(score(v), v) for v in vs if v not in out]
+        cand = [(sc, v) for sc, v in cand if sc is not None]
+        if not cand:
+            break
+        out.append(max(cand)[1])
+    return sorted(out)
+
+
 class Capture:
     """One capture's harmonic phasors and noise per direction"""
     def __init__(self, fe, fs):
         self.fe, self.fs = fe, fs
         self.p = {}       # (dir, k) -> [3 complex], mm/s^2 amplitude
-        self.noise = {}   # (dir, k) -> mm/s^2
+        self.noise = {}   # (dir, k) -> mm/s^2, the half orders' level
+        self.se = {}      # (dir, k) -> (mm/s^2, moves): the mean's scatter
 
     def measurable(self, d, k):
         return (d, k) in self.p
@@ -180,6 +229,12 @@ class Capture:
 
     def noise_level(self, d, k):
         return self.noise[(d, k)]
+
+    def scatter(self, d, k):
+        """The standard error of harmonic k's mean over the moves (mm/s^2),
+        or None with fewer than SE_MOVES moves"""
+        se, n = self.se.get((d, k), (0., 0))
+        return se if n >= SE_MOVES else None
 
     def nm(self, d, k):
         """Displacement amplitude (nm) of harmonic k in direction d"""
@@ -402,17 +457,23 @@ class RippleCalibrate:
             ph = phasors(acc[sel][keep], theta[keep], all_orders,
                          span if theta[-1] > theta[0] else -span)
             for o, vecs in ph.items():
-                acc_sum = sums.setdefault((d, o), [[0j] * 3, 0])
+                acc_sum = sums.setdefault((d, o), [[0j] * 3, 0, []])
                 acc_sum[0] = [a + b for a, b in zip(acc_sum[0], vecs)]
                 acc_sum[1] += 1
+                acc_sum[2].append(vecs)
         for k in orders:
             if k * fe > FREQ_SHARE * fs:
                 continue
             for d in DIRS:
                 if (d, k) not in sums:
                     continue
-                vec, n = sums[(d, k)]
-                cap.p[(d, k)] = [x / n for x in vec]
+                vec, n, each = sums[(d, k)]
+                mean = [x / n for x in vec]
+                cap.p[(d, k)] = mean
+                if n >= 2:
+                    var = sum(abs(x - mu) ** 2 for v_ in each
+                              for x, mu in zip(v_, mean)) / (n - 1)
+                    cap.se[(d, k)] = (math.sqrt(var / n), n)
                 nz = [norm([x / sums[(d, o)][1] for x in sums[(d, o)][0]])
                       for o in (k - .5, k + .5) if (d, o) in sums]
                 cap.noise[(d, k)] = sum(nz) / len(nz) if nz else 0.
@@ -457,17 +518,41 @@ class RippleCalibrate:
 
     def cmd_CALIBRATE(self, gcmd):
         passes = gcmd.get_int('PASSES', 3, minval=1, maxval=4)
+        sweep = gcmd.get_int('SWEEP', 1, minval=0, maxval=1)
         motors, speeds, chip, dq, path = self._setup(gcmd, True)
         configfile = self.printer.lookup_object('configfile')
         for m in motors:
-            self._calibrate(gcmd, chip, dq, m, speeds, passes, path)
+            spd = {k: list(speeds) for k in HARMONICS}
+            if sweep and speeds[-1] > SWEEP_LOW:
+                knots = self._sweep(gcmd, chip, dq, m, speeds[-1], path)
+                for k in COUPLED:
+                    spd[k] = knots
+            self._calibrate(gcmd, chip, dq, m, spd, passes, path)
             for option, value in sorted(m.ripple_options().items()):
                 configfile.set('creator5_motor ' + m.stepper_name, option,
                                value)
         gcmd.respond_info("MOTOR_RIPPLE_CALIBRATE: done, the terms are in"
                           " use; SAVE_CONFIG keeps them")
 
-    def _calibrate(self, gcmd, chip, dq, m, speeds, passes, path):
+    def _sweep(self, gcmd, chip, dq, m, top, path):
+        """1x over SWEEP_POINTS speeds from SWEEP_LOW to TOP: the speeds
+        for the COUPLED harmonics' terms (pick_knots)"""
+        vs = sweep_speeds(top)
+        level = {}
+        for v in vs:
+            cap = self._capture(chip, dq, m, v, path, COUPLED)
+            level[v] = sum(cap.nm(d, k) for d in DIRS for k in COUPLED
+                           if cap.measurable(d, k))
+        knots = pick_knots(level)
+        line = "%s sweep (nm, %s): %s; terms at %s mm/s" % (
+            m.stepper_name, "+".join("%dx" % k for k in COUPLED),
+            " ".join("%g: %.0f" % (v, level[v]) for v in vs),
+            ", ".join("%g" % v for v in knots))
+        gcmd.respond_info(line)
+        logging.info("MOTOR_RIPPLE_CALIBRATE %s", line)
+        return knots
+
+    def _calibrate(self, gcmd, chip, dq, m, spd, passes, path):
         """Each harmonic and direction on its own (COUPLED harmonics: both
         directions' terms solved together): at speed a direction sees only
         its own terms (the firmware blends the two only below a few Hz),
@@ -479,8 +564,9 @@ class RippleCalibrate:
         groups = [tuple((k, d) for d in range(nd)) if k in COUPLED
                   else ((k, d),) for k in HARMONICS
                   for d in ((None,) if k in COUPLED else range(nd))]
-        # Start from what is in use: terms[u][v], cos + j sin
-        terms = {u: {v: term_at(m, u[0], v, u[1]) for v in speeds}
+        # Start from what is in use: terms[u][v], cos + j sin, at each
+        # harmonic's own speeds spd[k]
+        terms = {u: {v: term_at(m, u[0], v, u[1]) for v in spd[u[0]]}
                  for u in units}
         measurable = {u: set() for u in units}
         # speeds each unit's base capture ran at: only those can carry (a
@@ -501,7 +587,7 @@ class RippleCalibrate:
             measurable at (above the measurable range) carries the slower
             speed's value"""
             out, last = [], None
-            for v in speeds:
+            for v in spd[u[0]]:
                 c = tu[v]
                 if (v in visited[u] and v not in measurable[u]
                         and last is not None and measurable[u]):
@@ -516,7 +602,7 @@ class RippleCalibrate:
                 rev = carried((k, 1), t[(k, 1)])
                 m.set_ripple_schedule(k, [
                     (v, (f.real, f.imag), (r.real, r.imag))
-                    for v, f, r in zip(speeds, fwd, rev)])
+                    for v, f, r in zip(spd[k], fwd, rev)])
 
         def with_step(v, steps):
             t = {u: dict(terms[u]) for u in units}
@@ -532,11 +618,16 @@ class RippleCalibrate:
         a = PROBE_MRAD
         try:
             for p in range(1, passes + 1):
-                for v in speeds:
-                    stage = [g for g in groups if passes == 1
-                             or (g[0][0] in COUPLED) == (p == 1)]
+                pstage = [g for g in groups if passes == 1
+                          or (g[0][0] in COUPLED) == (p == 1)]
+                for v in sorted(set(v for g in pstage
+                                    for v in spd[g[0][0]])):
+                    stage = [g for g in pstage if v in spd[g[0][0]]]
+                    npass = (PASSES_COUPLED if any(
+                        g[0][0] in COUPLED for g in stage) else PASSES)
                     apply(terms)
-                    b0 = self._capture(chip, dq, m, v, path, HARMONICS)
+                    b0 = self._capture(chip, dq, m, v, path, HARMONICS,
+                                       npass)
                     gs = [g for g in stage if meas(b0, g)]
                     for g in stage:
                         for u in g:
@@ -549,7 +640,14 @@ class RippleCalibrate:
                         return norm(vec(b, g))
 
                     def nz(g):
-                        return math.sqrt(sum(b0.noise_level(dn, g[0][0]) ** 2
+                        """The noise in group g's level: its scatter over
+                        the moves when there are enough, the half orders'
+                        level otherwise"""
+                        k = g[0][0]
+                        se = [b0.scatter(dn, k) for dn in gdirs(g)]
+                        if all(x is not None for x in se):
+                            return math.sqrt(sum(x * x for x in se))
+                        return math.sqrt(sum(b0.noise_level(dn, k) ** 2
                                              for dn in gdirs(g)))
                     worth = [g for g in gs if lvl(b0, g) >= SIGNAL * nz(g)]
                     notes = ["%s %.0f (noise %.0f)" % (label(g), lvl(b0, g),
@@ -565,7 +663,8 @@ class RippleCalibrate:
                         ks = sorted(set(g[0][0] for g in rg))
                         for s_ in (a, 1j * a):
                             apply(with_step(v, [(g[i], s_) for g in rg]))
-                            b = self._capture(chip, dq, m, v, path, ks)
+                            b = self._capture(chip, dq, m, v, path, ks,
+                                              npass)
                             for g in rg:
                                 probes.setdefault(g, []).append(b)
                     for g in worth:
@@ -600,7 +699,8 @@ class RippleCalibrate:
                         apply(cand)
                         bv = self._capture(chip, dq, m, v, path,
                                            sorted(set(g[0][0]
-                                                      for g in tried)))
+                                                      for g in tried)),
+                                           npass)
                         for g in tried:
                             after = (lvl(bv, g) if meas(bv, g)
                                      else float('inf'))
