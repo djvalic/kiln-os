@@ -686,3 +686,26 @@ now under 250 nm per harmonic and direction for h2 to h8; what is left is 15 mm/
 1× at 60 mm/s went from 295 / 931 nm (forward / reverse) to 3973 / 2411 with its reverse term
 unchanged. 1× is the sense offset's, and the offset is learned over both directions' turns: a
 forward 1× term moves the learned offset and with it the reverse 1×.
+
+**R7 (2026-12-11), 1× one term for both directions (`JOINT`), from R5's 1× and R6's 2× to 4×:**
+h2 to h8 A 4676 to 4634, B 4436 to 5345; 1× summed A 10277 to 5636, B 12904 to 5953. B's 2× at
+30 and 60 mm/s rose with its terms unchanged: moving 1× moves 2× (the offset's learning again), so
+1× is now solved on its own first and the rest after it with 1× held.
+
+**R8 (2026-12-11), harmonics 1 to 8, staged (pass 1: 1× alone; passes 2 and 3: 2× to 8× per
+direction), from R7's terms:**
+
+| | R7 terms | R8 | OpenCreator after |
+|---|---|---|---|
+| A (stepper_x) | 4766 nm | 3128 nm | X 2344 |
+| B (stepper_y) | 4857 nm | 3736 nm | Y 1449 |
+
+h8 went 634 to 66 (A) and 676 to 86 (B), h7 306 to 39, h6 131 to 42. 1× held (A 6501 to 6691,
+B 4897 to 5710, within run-to-run spread: h2 to h8 sums repeat within 3 to 10 %, 1× within 15 to
+45 %). 1× at 15 mm/s is at the noise floor (about 11 mm/s², 0.8 µm at 18.6 Hz). What is left: 1×
+at 60 mm/s lopsided by direction (A 433 forward, 2013 back; B 377 / 1233), which one joint term
+cannot take out; 2× at 30 mm/s (A back 447, B 437 / 357); 3× at 15 mm/s (A forward 355, B back
+663). Before R8 the calibration had a bug: a speed not yet measured ran the slower speed's
+(carried) value in its base capture, but the probes stepped from its own stored term, so the
+first pass at each new speed solved against the wrong start. All figures are the bare carriage;
+the tools change the load and want a run of their own.
