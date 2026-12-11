@@ -295,6 +295,16 @@ Both boards carry the same boot stage, so recovery doesn't decide the order.
    `buildroot/board/creator5/stock-files.txt` (control 1.2.9's hashes,
    [../stock-files.md](../stock-files.md)).
 3. Power the printer off and on (the unit's remote plug) so the board sits in its boot stage.
+   A plain power cycle is not enough while the bring-up is chainloaded from stock: stock's app
+   (`firmwareExe`) wakes the boards long before Kiln runs, and their `reset` skips the boot
+   stage. On the bring-up, stock's own USB hook does it: `app_startup.sh` mounts the stick at
+   `/mnt` and runs its `runFirmwareExe.sh` before it loads Wi-Fi or starts its app, and stops
+   there when that exits 0. Ours, `kernel-ingenic66/creator5/runFirmwareExe.sh` (stick root), acts
+   only when `kiln-c5/boot-kiln-once` exists on the stick: it deletes that flag and chainloads the
+   bring-up system at once (the jump from `/tmp`, in the foreground, logged to the kernel log),
+   so the boards are still waiting when Kiln comes up (about 20 s after power-on). Without the
+   flag it exits 1 and stock boots as always. Nothing on the eMMC is written. So: `touch
+   /media/kiln-c5/boot-kiln-once`, then power-cycle.
 4. Listen for `Ready` on the board's port (at least 24 s): `kiln-boards-flash detect heater`
    (all three boards: `kiln-boards-flash detect`). No banner: stop.
 5. Sync test (`C` → 0x06): `kiln-boards-flash sync-test heater`; power-cycle, listen again.
@@ -313,6 +323,25 @@ runs alone (Python 3 only): `flash_iap.py --printer creator5 --board heater --de
 8. Klipper by hand with the small boards only (no heater on the main board), the test order in
    [klipper.md](klipper.md): sensors first, then an out-of-range reading to see a shutdown
    reported, then `FIRMWARE_RESTART` (board back without a power cycle), then one hotend.
+
+**Heater board flashed (2026-12-10, Creator 5 Pro, control 1.2.9).** Kiln's
+`v0.13.0-815-g19f331d91` `heaterboard.hex` (sha256 `70384e74…`), with `flash_iap.py --printer
+creator5` from the bring-up system, the boards held in their boot stage by the USB hook (step 3):
+- The hook's first version started the jump in the background (as `chainload-c5.sh go` does) and
+  returned; the kernel was staged but the jump never ran and stock booted on. Running `go-now`
+  from `/tmp` in the foreground fixed it.
+- `--detect`: banner after 0.7-1.1 s. `--sync-test`: `C` answered 0x06 at 8E1. Power cycle
+  (with the hook), `--detect`, `--write`: 42 frames and EOT acked. The answer to the flasher's
+  `A` was `ReXV…`, not 0x06: the boot stage seems to send its banner again after EOT and the `A`
+  landed in it. `kiln-boards-wake --board heater` then heard `Ready`, sent `A`, got 0x06 and
+  identify answered `v0.13.0-815-g19f331d91`.
+- Klipper (host `v0.13.0-827`, the heater board alone): the four hotend thermistors read
+  27-29 C; tool0 with `max_temp: 5` shut the board down at once (`MCU 'eheaterboard' shutdown:
+  ADC out of range`, which stock's firmware never did for a hotend, [klipper.md](klipper.md)
+  "Heater, toolhead board firmware"); with the limit fixed, `FIRMWARE_RESTART` brought it back
+  without a power cycle.
+- The unit's stock images (`heaterBoard.hex`, `eBoard.hex`, `levelBoard.hex`, `md5sum.list`,
+  md5s as listed) are in the bring-up's `/data/c5test/stock/`, the way back.
 
 ### 5.4 Recovery
 
