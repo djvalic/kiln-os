@@ -25,8 +25,8 @@
 #   torque_constant: 0.1729   # V s/rad (= N m/A, the back-EMF constant)
 #   #bus_voltage: 24          # volt
 #   #lead: 0.000075           # s, where on the step path each period aims
-#   #ripple_1: 0, 0           # ripple correction, open loop: harmonic 1..4
-#   #ripple_4: 0, 0           # of the electrical angle, cos and sin, mrad
+#   #ripple_1: 0, 0           # ripple correction, open loop: harmonic 1..8
+#   #ripple_8: 0, 0           # of the electrical angle, cos and sin, mrad
 #                             # electrical (within 300); MOTOR_RIPPLE sets
 #                             # them live, MOTOR_RIPPLE_CALIBRATE measures
 #                             # them (stepglue.md, section 12)
@@ -161,7 +161,7 @@ CMD_QUERY_OFFSET = "motor_query_offset oid=%c"
 RESP_OFFSET = "motor_offset oid=%c a_ma=%hi b_ma=%hi learned_ms=%hu"
 # The ripple correction: harmonics 1..RIPPLE_K, mrad electrical; the
 # firmware takes 1e-4 rad (0.1 mrad) within 3000
-RIPPLE_K = 4
+RIPPLE_K = 8
 RIPPLE_MAX_MRAD = 300.
 CMD_RIPPLE_KNOT = ("motor_set_ripple_knot oid=%c harmonic=%c dir=%c knot=%c"
                    " hz=%hu cos=%hi sin=%hi")

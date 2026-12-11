@@ -841,6 +841,32 @@ int main(int argc, char **argv)
             CHECK(!r.fault && std::fabs(r.h_um - m1) < 0.1 * m0,
                   "the same by speed (harmonic 4's knot at %u Hz): %.2f um", o.knot_hz[0], r.h_um);
         }
+        {
+            // harmonic 8 (the highest) at 15 mm/s, 149 Hz, where the rotor
+            // follows (at 60 mm/s, 595 Hz, it barely does): its term shows
+            // at the 8th harmonic, 0.02 rad electrical = 2.6 um of position
+            static const sg_scenario s8 = {"ripple8", "60 mm at 15 mm/s, 5000 mm/s^2", 0, 1,
+                {{60, 15, 5000, 0}}};
+            Stream st8;
+            make_own(s8, st8);
+            auto h8 = [&](int16_t c) {
+                RunOpts o;
+                o.lead_us = 75;
+                o.rip[7][0] = c;
+                o.h_k = 8;
+                o.h_t0 = SG_LEAD + 0.5;
+                o.h_t1 = SG_LEAD + 60.0 / 15 - 0.5;
+                RunResult r = run(s8, st8, o);
+                return r.fault ? -1.0 : r.h_um;
+            };
+            // the model has its own 8th harmonic: the term's response from
+            // +a and -a, |G a| = sqrt((m+^2 + m-^2) / 2 - m0^2)
+            double n8 = h8(0), p8 = h8(200), q8 = h8(-200);
+            double g8 = std::sqrt(std::max(0.0, (p8 * p8 + q8 * q8) / 2 - n8 * n8));
+            CHECK(n8 >= 0 && p8 >= 0 && q8 >= 0 && g8 > 1.3 && g8 < 5.2,
+                  "harmonic 8's term at 15 mm/s moves the 8th harmonic by %.2f um (2.6 commanded;"
+                  " %.2f, +a %.2f, -a %.2f)", g8, n8, p8, q8);
+        }
     }
     printf("K. harmonic 1 by speed: a 1x error (the sense offset fixed 30 mA short) at 60 mm/s,\n"
            "   corrected as R solves it; a schedule with that knot at 60 mm/s's frequency does as\n"
