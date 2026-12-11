@@ -33,6 +33,7 @@
 #define RUN_HIST 16        // crossings kept for it
 #define REST_GAP_US 50000  // a longer gap between steps is a stop
 #define START_HALF_US 1000 // time assumed from rest to the first crossing
+#define REST_AGE_US 1000000 // a crossing this old is a rest: its age is held there
 #define MIN_STEP_GAP_US 4  // closer steps: not a real move (see the doc)
 #define OVERCURRENT_SAMPLES 3
 #define HOLD_RAMP_MS 50 // run -> hold current ramp
@@ -74,7 +75,7 @@ struct channel {
     float rad_per_step;
     int32_t lead_ticks;
     float run_a, hold_a, trip_a, hold_step_a;
-    uint32_t hold_delay_ticks;
+    uint32_t hold_periods; // control periods without a step before hold
     float (*angle_read)(void);
 
     // step pins (Klipper's step timer)
@@ -98,6 +99,8 @@ struct channel {
     float hist_frac[VEL_WINDOW];
     uint8_t hist_pos;
     uint8_t energized, oc_count;
+    uint16_t quiet_head; // the step count the quiet periods are counted from
+    uint32_t quiet;      // control periods since it changed (held at hold_periods)
     float cur_a;
     float ofs[2]; // learned sense offset, A (sense offset learning)
     float ofs_u[2], ofs_th; // this turn's voltage sum (V) and electrical angle (rad)
@@ -124,7 +127,7 @@ static volatile uint32_t last_sample_clock, loop_ticks_max;
 static uint32_t period_ticks;
 // The time constants above in clock ticks (set by stepglue_configure(),
 // so the interrupts don't divide)
-static uint32_t rest_gap_ticks, start_half_ticks, vel_span_ticks, min_step_gap_ticks;
+static uint32_t rest_gap_ticks, start_half_ticks, vel_span_ticks, min_step_gap_ticks, rest_age_ticks;
 int (*stepglue_test_path)(uint8_t ch, uint32_t t, int32_t *base, float *off);
 
 // The highest winding voltage, V (stepglue_board.vlimit_mv)
@@ -274,6 +277,7 @@ int stepglue_configure(uint8_t ch, const struct stepglue_config *cfg)
     period_ticks = stepglue_board.clock_freq / stepglue_board.control_hz;
     rest_gap_ticks = us_to_ticks(REST_GAP_US);
     start_half_ticks = us_to_ticks(START_HALF_US);
+    rest_age_ticks = us_to_ticks(REST_AGE_US);
     vel_span_ticks = us_to_ticks(VEL_SPAN_US);
     min_step_gap_ticks = us_to_ticks(MIN_STEP_GAP_US);
     c->configured = 1;
@@ -300,7 +304,7 @@ int stepglue_set_current(uint8_t ch, uint16_t run_ma, uint16_t hold_ma, uint16_t
     c->run_a = run_ma * 1e-3f;
     c->hold_a = hold_ma * 1e-3f;
     c->trip_a = trip * 1e-3f;
-    c->hold_delay_ticks = us_to_ticks(hold_delay_ms * 1000u);
+    c->hold_periods = (uint32_t)hold_delay_ms * stepglue_board.control_hz / 1000u;
     c->hold_step_a = (c->run_a - c->hold_a) * 1000.0f
                      / (HOLD_RAMP_MS * (float)stepglue_board.control_hz);
     return STEPGLUE_OK;
@@ -586,6 +590,14 @@ STEPGLUE_RAM static int reconstruct(struct channel *c, uint32_t t, uint32_t now,
         return 0;
     }
     // Offsets from the rest point p0 = k0.pos: k0's crossing is at -d0/2
+    // At rest: hold the crossing's age at REST_AGE_US, long after the
+    // path below has settled. Left to grow, the differences from it wrap
+    // (2^32 ticks, 7.16 s at 600 MHz) and the path replays the stop: a
+    // jump of up to a few steps, a click every 7 s per motor. (A crossing
+    // up to the lead ahead of now is not old.)
+    uint32_t age = now - c->k0.clock;
+    if (age > rest_age_ticks && age < 0u - rest_age_ticks)
+        c->k0.clock = now - rest_age_ticks;
     const float d0 = c->k0.dir;
     *base = c->k0.pos;
     const uint32_t e = t - c->k0.clock;
@@ -845,9 +857,20 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
     if (!c->energized)
         return;
 
-    // Run current while steps come, hold after the delay (ramped down)
-    uint32_t since = sample_clock - c->last_step_clock;
-    if (c->have_step && since < c->hold_delay_ticks) {
+    // Run current while steps come, hold after the delay (ramped down).
+    // Counted in control periods from the last step seen here, not by
+    // the clock: the time since the last step would wrap (2^32 ticks,
+    // 7.16 s at 600 MHz) and bring run current back for the delay.
+    uint16_t head = c->head;
+    if (head != c->quiet_head) {
+        c->quiet_head = head;
+        c->quiet = 0;
+    } else if (c->quiet < c->hold_periods) {
+        c->quiet++;
+    }
+    const uint8_t stepping = c->have_step && c->quiet < c->hold_periods;
+    if (stepping) {
+
         c->cur_a = c->run_a;
     } else if (c->cur_a > c->hold_a) {
         c->cur_a -= c->hold_step_a;
@@ -861,7 +884,7 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
         struct stagec_in si = {
             .ia = ia, .ib = ib, .base = base, .off = off, .vel = vel,
             .cur = c->cur_a, .run = c->run_a, .hold = c->hold_a,
-            .stepping = c->have_step && since < c->hold_delay_ticks,
+            .stepping = stepping,
             // the offset learned (one time constant) or set
             .sense_ok = c->ofs_s >= OFS_TAU_S,
         };
