@@ -797,7 +797,13 @@ the pin over the bed at stock's spot (nozzle X130 Y130, pin X117 Y126), raises t
 pin triggers (5 mm/s, then 1 mm/s), and lowers it 10 mm. A `G28` wrapper there stops `G28 Z`
 while a grip switch shows a tool on the carriage: every homing so far ran with the carriage
 empty, and whether a tool's nozzle sits above the pin's trigger point is not checked yet.
-`position_min` is -2 (stock -10), `position_max` 250, the build height (stock 270).
+`position_min` is -2 (stock -10). `position_max` is 262: on the tested unit the bed reaches its
+bottom stop at about Z 266.9 (a move to 267 at 3 mm/s skipped twice in open loop, about 0.07 mm
+each), about 5 mm below the limit. Stock's 270 counts from its own Z 0 (it homes on the stall
+flag) and would hit the bottom here. `[safe_z_home]`'s first move with Z unhomed lowers the bed
+10 mm blind, as stock's does: from within 10 mm of the bottom (the bed holds wherever it was
+when the power or the main board went) it runs into the bottom stop until the hop ends; homing
+then corrects Z. Seen once from Z 260; left as is for now.
 
 Bench runs on the printer (2026-12-11, open loop, Z 1.0 A, carriage empty):
 
