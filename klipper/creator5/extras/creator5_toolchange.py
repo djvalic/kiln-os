@@ -13,7 +13,8 @@
 #   toolchanger.cfg call SELECT_TOOL), and TOOLCHANGE_INFO (read only);
 # - provides TOOLS_PID_CALIBRATE [TARGET=220] [TOOLS=0,1,2,3]: per tool,
 #   pick it up, check it is on the carriage, PID_CALIBRATE it, heater off,
-#   wait below cold_temp, put it back; heaters off on any failure. Refused
+#   put it back (hot: only heating a docked nozzle is ruled out); heaters
+#   off on any failure. Refused
 #   with dry_run (a hotend is heated only on the carriage), in a print, or
 #   with TARGET above max_temp - 10. SAVE_CONFIG keeps the values.
 #
@@ -28,14 +29,12 @@
 #   #travel_speed: 100    # mm/s
 #   #dock_speed: 20       # mm/s, into and out of a dock
 #   #homed_axes: xyz      # axes that must be homed
-#   #allow_hot: False     # False: every hotend cold, no target set
-#   #cold_temp: 50        # "cold" for allow_hot: False (C)
 #   (sensor, heater and grip motor names and the grip values: below)
 #
 # Every SELECT_TOOL and UNSELECT_TOOL refuses, before anything moves,
-# unless: enable is True; the axes in homed_axes are homed; the hotends are
-# in the allowed state (allow_hot: False: every hotend below cold_temp with
-# no target; True: any temperature); the dock and grip switches agree; the
+# unless: enable is True; the axes in homed_axes are homed; no hotend has a
+# target set (a nozzle is never heated in its dock; a hot tool with its
+# heater off may go in or come out); the dock and grip switches agree; the
 # tool to pick is in its dock; the dock positions are set; the grip motor
 # and its current reference exist (toolchanger.cfg). dry_run (the default)
 # then logs the planned steps (console and klippy.log, and
@@ -136,9 +135,6 @@ class Creator5Toolchange:
         if not self.homed_axes or set(self.homed_axes) - set('xyz'):
             raise config.error("creator5_toolchange: homed_axes: x, y and z"
                                " only")
-        self.allow_hot = config.getboolean('allow_hot', False)
-        self.cold_temp = config.getfloat('cold_temp', 50., minval=0.,
-                                         maxval=100.)
         self.check_delay = config.getfloat('check_delay', 0.2, minval=0.,
                                            maxval=5.)
         # Names of the config's own objects
@@ -277,15 +273,10 @@ class Creator5Toolchange:
         for name in self.extruders:
             heater = self.printer.lookup_object(name).get_heater()
             st = heater.get_status(now)
-            if self.allow_hot:
-                continue
+            # A heater left on would heat a nozzle in its dock
             if st['target'] > 0.:
-                return ("%s has a target set (%.0f C); allow_hot: False"
-                        " needs every hotend off" % (name, st['target']))
-            if st['temperature'] >= self.cold_temp:
-                return ("%s is at %.0f C; allow_hot: False needs every"
-                        " hotend below %.0f C"
-                        % (name, st['temperature'], self.cold_temp))
+                return ("%s has a target set (%.0f C): turn the hotends'"
+                        " heaters off before a change" % (name, st['target']))
         if self.tool_number() == -2:
             return ("the dock and grip switches disagree (%s)"
                     % (", ".join("T%d %s" % (n, s) for n, s in enumerate(
@@ -554,22 +545,6 @@ class Creator5Toolchange:
                              " at most once" % (text, TOOLS - 1))
         return tools
 
-    def _heater_temp(self, n):
-        heater = self.printer.lookup_object(self.extruders[n]).get_heater()
-        return heater.get_status(self.reactor.monotonic())['temperature']
-
-    def _cool(self, n, timeout):
-        """Wait until hotend n reads below cold_temp, its heater off."""
-        end = self.reactor.monotonic() + timeout
-        while self._heater_temp(n) >= self.cold_temp:
-            if getattr(self.printer, 'is_shutdown', lambda: False)():
-                raise self.gcode.error("printer shut down")
-            if self.reactor.monotonic() > end:
-                raise self.gcode.error(
-                    "T%d still %.0f C after %.0f s" % (
-                        n, self._heater_temp(n), timeout))
-            self.reactor.pause(self.reactor.monotonic() + 1.)
-
     def _pid_result(self, name):
         configfile = self.printer.lookup_object('configfile', None)
         if configfile is None:
@@ -586,7 +561,6 @@ class Creator5Toolchange:
         what = "TOOLS_PID_CALIBRATE"
         target = gcmd.get_float('TARGET', 220.)
         tools = self._pid_tools(gcmd)
-        timeout = 900.
         # Never a docked nozzle: no heating without real tool changes
         if not self.enable or self.dry_run:
             raise gcmd.error("%s refused: needs [creator5_toolchange]"
@@ -627,8 +601,6 @@ class Creator5Toolchange:
                 self.gcode.run_script_from_command(
                     "SET_HEATER_TEMPERATURE HEATER=%s TARGET=0" % (name,))
                 self.pid_results['T%d' % (n,)] = self._pid_result(name)
-                self.phase = 'cooling T%d' % (n,)
-                self._cool(n, timeout)
                 self.phase = ''
                 self._change(gcmd, "UNSELECT_TOOL", -1)
         except Exception:

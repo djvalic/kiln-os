@@ -378,10 +378,8 @@ def target(p):
     p.heater('extruder1').target = 200.
 
 
-refused("a hotend hot (allow_hot False)", ON, hot, "SELECT_TOOL",
-        "extruder2 is at 180", T="1")
-refused("a hotend target set (allow_hot False)", ON, target, "SELECT_TOOL",
-        "extruder1 has a target", T="1")
+refused("a hotend target set (would heat a docked nozzle)", ON, target,
+        "SELECT_TOOL", "extruder1 has a target", T="1")
 refused("switches disagree", ON, lambda p: p.set_tool(3, True, True),
         "SELECT_TOOL", "disagree", T="1")
 refused("target not in its dock", ON, lambda p: p.set_tool(1, False, False),
@@ -421,10 +419,9 @@ run(p, "SELECT_TOOL", T="1")
 check("a refusal is in last_error",
       mod.get_status(0.)['last_error'].startswith("SELECT_TOOL T=1 refused"))
 
-p, mod = make({'enable': True, 'allow_hot': True})
+p, mod = make(ON)
 hot(p)
-target(p)
-check("allow_hot: True lets a hot change through (dry run)",
+check("a hot hotend with its heater off doesn't stop a change (dry run)",
       run(p, "SELECT_TOOL", T="1") is None and nothing_moved(p)
       and mod.last_plan)
 
@@ -672,10 +669,11 @@ class PrintStats:
 EXTRUDERS = ['extruder', 'extruder1', 'extruder2', 'extruder3']
 
 
-def pid_bench(options=None, cools=True, carrying=None):
+def pid_bench(options=None, carrying=None):
     """A real-mode module on the stand-in, with the switches following the
     carriage (Docks), PID_CALIBRATE heating its heater and leaving a
-    result, and the hotends cooling while the reactor waits (cools)."""
+    result, and SET_HEATER_TEMPERATURE setting its target (the hotend
+    stays hot)."""
     p, mod = make(dict({'enable': True, 'dry_run': False}, **(options or {})))
     if carrying is not None:
         p.set_tool(carrying, False, True)
@@ -692,20 +690,14 @@ def pid_bench(options=None, cools=True, carrying=None):
             name = line.split("HEATER=")[1].split()[0]
             heated.append((name, status(p, 'toolchanger')['tool_number']))
             p.heater(name).temperature = 222.
+        if line.startswith("SET_HEATER_TEMPERATURE"):
+            name = line.split("HEATER=")[1].split()[0]
+            p.heater(name).target = float(line.split("TARGET=")[1])
             n = EXTRUDERS.index(name)
             # as Klipper's pid_calibrate.py sets them: capital K
             cfg.pending[name] = {'control': 'pid', 'pid_Kp': '2%d.5' % n,
                                  'pid_Ki': '4.%d' % n, 'pid_Kd': '3%d.0' % n}
     p.gcode.hook = hook
-    pause = p.reactor.pause
-
-    def cooling_pause(waketime):
-        if cools:
-            for name in EXTRUDERS:
-                h = p.heater(name)
-                h.temperature = max(30., h.temperature - 20.)
-        return pause(waketime)
-    p.reactor.pause = cooling_pause
     return p, mod, heated
 
 
@@ -721,8 +713,8 @@ for name, opts, setup, contains, params in (
             'print_stats', PrintStats('printing')), "print", {}),
         ("not homed", {}, lambda p: setattr(p.toolhead, 'homed', ''),
          "home", {}),
-        ("a hotend warm", {}, lambda p: setattr(
-            p.heater('extruder2'), 'temperature', 80.), "extruder2", {})):
+        ("a heater on", {}, lambda p: setattr(
+            p.heater('extruder2'), 'target', 80.), "extruder2", {})):
     p, mod, heated = pid_bench(opts)
     if setup:
         setup(p)
@@ -760,12 +752,13 @@ check("PID: TOOLS=2 TARGET=250 tunes T2 only",
       err is None and heated == [('extruder2', 2)]
       and any("TARGET=250" in r for r in p.gcode.ran))
 
-p, mod, heated = pid_bench(cools=False)
-err = run(p, "TOOLS_PID_CALIBRATE", TOOLS="1")
-check("PID: a hotend that doesn't cool stops it, heaters off, tool kept",
-      err is not None and "still" in err
-      and p.gcode.ran[-1] == "TURN_OFF_HEATERS"
-      and status(p, 'toolchanger')['tool_number'] == 1)
+p, mod, heated = pid_bench()
+err = run(p, "TOOLS_PID_CALIBRATE", TOOLS="1,2")
+check("PID: docks each tool hot, heater off, no wait for it to cool",
+      err is None and p.heater('extruder1').temperature == 222.
+      and p.heater('extruder1').target == 0.
+      and heated == [('extruder1', 1), ('extruder2', 2)]
+      and p.reactor.now < 200.)
 
 p, mod, heated = pid_bench()
 hook = p.gcode.hook

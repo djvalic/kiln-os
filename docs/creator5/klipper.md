@@ -571,8 +571,9 @@ in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing
 1. `enable: True` (default False).
 2. The axes in `homed_axes` (default `xyz`) are homed. Z can't home yet, so nothing can run
    until it can, or until `homed_axes` is lowered by hand for a test.
-3. Hotends: with `allow_hot: False` (default) every hotend is below `cold_temp` (50 C) with
-   no target. `allow_hot: True` lifts that.
+3. Hotends: no heater has a target set. A nozzle is never heated in its dock; a hot tool with
+   its heater off may go in or come out (the owner's rule, 2026-12-10; `allow_hot` and
+   `cold_temp` are gone: a config that still sets them stops at start-up).
 4. The switches agree (`tool_number` is not -2), and the tool to pick is in its dock.
 5. The dock positions are known: `dock_x` and `dock_y` (four values each) in the section,
    else `unit.cfg`'s `dock_x_t0`…`dock_y_t3` in `[gcode_macro _KILN_UNIT]` (`unit_macro`),
@@ -658,8 +659,8 @@ holds for all four. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, t
 it back.
 
 **Hotend PID, all four tools: `TOOLS_PID_CALIBRATE [TARGET=220] [TOOLS=0,1,2,3]`.** Per tool:
-pick it up, check it is on the carriage, `PID_CALIBRATE`, heater off, wait below `cold_temp`,
-put it back; on any failure every heater off and nothing more moves. Refused with `dry_run`
+pick it up, check it is on the carriage, `PID_CALIBRATE`, heater off, put it back at once,
+hot (the first version waited below 50 C, about 5.3 min a tool); on any failure every heater off and nothing more moves. Refused with `dry_run`
 (a hotend is heated only on the carriage, never in its dock), during a print, with a target
 above `max_temp` - 10, or when the change itself would be refused. The values go to Klipper's
 pending `SAVE_CONFIG` items (and `creator5_toolchange.pid_results`); `SAVE_CONFIG` writes them
@@ -690,7 +691,8 @@ a step time is wrong, not the move. Open, with the stage C early timer
 ([mainboard-firmware.md](mainboard-firmware.md)).
 
 **Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
-`homed_axes: xyz` tried; a change with hot tools (`allow_hot`); the speeds raised toward stock's.
+`homed_axes: xyz` tried; hot changes in a print (heater off before the drop, on after the
+pick-up: not written yet); the speeds raised toward stock's.
 
 ## Purge location
 
