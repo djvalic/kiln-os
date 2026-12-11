@@ -54,6 +54,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`tools/test_creator5_toolchange.py`](../../tools/test_creator5_toolchange.py) | Its test (Python 3 only, stand-in printer; nothing moves) |
 | [`klipper/creator5/extras/creator5_nozzle_floor.py`](../../klipper/creator5/extras/creator5_nozzle_floor.py) | The Z floor with a tool on the carriage, `NOZZLE_FLOOR` ([Main board firmware](#main-board-firmware), "The floor with a tool on") |
 | [`tools/test_creator5_nozzle_floor.py`](../../tools/test_creator5_nozzle_floor.py) | Its test (Python 3 only, stand-in printer) |
+| [`klipper/creator5/extras/creator5_pin_guard.py`](../../klipper/creator5/extras/creator5_pin_guard.py) | The probe pin armed as a guard outside homing and probing, `PIN_GUARD` ([Main board firmware](#main-board-firmware), "The pin as a guard") |
+| [`tools/test_creator5_pin_guard.py`](../../tools/test_creator5_pin_guard.py) | Its test (Python 3 only, stand-in printer, reactor and endstop) |
 | [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's oscillator counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet. Written as a bed probe; the level board turned out to read the alignment bowl ([hardware.md](hardware.md) section 10) ([board-firmware.md](board-firmware.md) section 6) |
 | [`tools/test_creator5_eddy.py`](../../tools/test_creator5_eddy.py) | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
 
@@ -828,6 +830,38 @@ by default): with T0 on, `G1 Z4` refused before moving and Z 6 allowed; T1 picke
 bed at Z 3 lowered it to Z 5 first. The bowl data comes from stock's calibration, not the
 plate: a tool's own Z offset for printing (and the floor's final values) waits for the tool
 alignment on the bowl ([Tool alignment](#tool-alignment)).
+
+**The pin as a guard.** Nothing should reach the probe pin outside Z homing and probing: with the
+carriage empty the pin is the lowest point, and with a tool on, the nozzle prints below it.
+`[creator5_pin_guard]` (in `probe-stock.cfg`) keeps the probe's endstop armed the rest of the
+time, with the Z motors attached as in a probing move: a trigger stops Z on the boards and shuts
+Klipper down ("the probe pin triggered outside homing or probing"); a dropped link between the
+boards while it is armed stops Z too, and shuts down with its own message. Homing and probing
+moves take the pin over: the guard steps aside at a homing move's start (once the queued moves
+have run) and re-arms `holdoff` (2 s) after the last one. Stock's toolhead firmware triggers the
+pin on a change from where it was armed, in either direction, and reads it as clear outside
+homing: armed with the bed against the pin, the bed moving away tripped it. So it arms only with
+Z homed and the bed at least `arm_min_z` (2 mm) from the pin's trigger point, by the live
+position while moves run; with Z unhomed it stays off. `PIN_GUARD` reports its state. Checked
+on the unit (2026-12-11, carriage empty): armed 120 s idle and through moves, `G28` and
+`PROBE` (each stepped aside and re-armed; not after `PROBE` until the bed left the pin); the bed
+raised into the pin at 1 mm/s from Z 3 tripped it; after `FIRMWARE_RESTART` it stayed off until
+`G28` homed. Not yet checked: drift with hot hotends over a long print.
+
+**A tool left on the carriage after a restart.** Z can't home with a tool on, and the bed's
+height is unknown. `TOOL_RECOVER` (in `creator5_toolchange`): heaters' targets off and the switches
+agreeing, it lowers the bed (from the Z saved at the last clean stop, at most to 1 mm short of Z
+max; 10 mm blind when none was saved, as `safe_z_home`'s hop), homes X and Y without
+`safe_z_home`'s own hop, puts the tool back (`UNSELECT_TOOL` needs only X and Y homed), checks the
+carriage is empty, and homes Z on the pin at `safe_z_home`'s spot with its lift. The bed's Z is
+noted once a second while Z is homed (kept when a `RESTART` turns the motors off first), written
+when Klipper stops or shuts down (`creator5_last_z.json` next to the printer's config, or
+`last_z_file`), and read and removed at the next start: a power cut leaves none. On the bench,
+with T0 on the carriage at Z 60: after `RESTART`, `G28` refused, and `TOOL_RECOVER` lowered the
+bed 10 mm from the saved 60, docked T0 and homed X, Y and Z; with Klipper killed (nothing saved)
+it lowered 10 mm blind and did the same.
+
+
 `position_min` is -2 (stock -10). `position_max` is 262: on the tested unit the bed reaches its
 bottom stop at about Z 266.9 (a move to 267 at 3 mm/s skipped twice in open loop, about 0.07 mm
 each), about 5 mm below the limit. Stock's 270 counts from its own Z 0 (it homes on the stall
