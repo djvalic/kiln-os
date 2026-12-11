@@ -638,6 +638,12 @@ the docks from stock's `extruder.json`). Refused while X/Y weren't homed. The dr
 `SELECT_TOOL T=0` 17 s, `T=1` 30 s (T0 put back, T1 picked up), `T=2` 29 s, `T=3` 30 s,
 `UNSELECT_TOOL` 18 s, all four docked at the end.
 
+**Extruder motor** (same bench, no tool on the carriage, the toolhead board on stock's firmware,
+its TMC2209 on the driver's own defaults as under stock): `FORCE_MOVE STEPPER=extruder` +5 mm
+and -5 mm at 5 mm/s turned it both ways; the toolhead accelerometer's sample-to-sample RMS rose
+from 39-48 mm/s^2 at rest to 282-1046 during the moves. Direction and `rotation_distance` still
+need a tool with filament, hot.
+
 **Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
 `homed_axes: xyz` tried; a change with hot tools (`allow_hot`); the speeds raised toward stock's.
 
