@@ -656,9 +656,13 @@ both directions, OpenCreator's measure):
 The terms match R4's where both have them (ripple_2 A -3.3, 20.2 at 60 mm/s; ripple_4 A -0.6,
 21.1). What is left is low speed: at 15 and 30 mm/s A still has 2× 1390 / 4414 nm, 3× 1715 /
 992, 4× 3982 / 575 (both directions), against 100 mm/s and up where little stays (A: 144 to 261
-nm 1×, under 70 for the rest). The start is the gap: open loop before correction is 12 (A) and
-10 (B) times OpenCreator's own start, which runs stock's field-oriented control; the correction
-alone takes about the same factor off as theirs. At 30 mm/s the first pass's step overshot (2×
+nm 1×, under 70 for the rest). OpenCreator's before is not uncorrected (their earlier tables plus stock's
+damping); the uncorrected readings in their notes are near ours (h4 8200 to 11300 nm at 12.8 mm/s
+against our 7100 at 15; h2 about 3000 at 30 mm/s against our 8350 to 8950). Their measure is the
+same as ours (a Hann-windowed phasor locked to the angle, the norm over three axes, a / (2π k
+fe)²), so the after figures compare directly; theirs is per direction (forward and reverse
+tables), ours one term for both, and A's leftover is lopsided by direction (h3 at 15 mm/s 406
+forward, 1309 back; h1 at 30 mm/s 2590 against 1335). At 30 mm/s the first pass's step overshot (2×
 835 to 5159 on A, not kept), the second recovered: at low speed the response to a term is less
 linear, and more rounds (`PASSES=3`) may help there. Closed loop (stage C) is what closes the
 rest.
