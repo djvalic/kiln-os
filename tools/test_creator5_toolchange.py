@@ -120,6 +120,9 @@ class GCmd:
             raise CommandError("missing %s" % (name,))
         return default
 
+    def get_float(self, name, default=sentinel):
+        return float(self.get(name, default))
+
     def respond_info(self, msg, log=True):
         self.gcode.said.append(msg)
 
@@ -646,6 +649,132 @@ err = run(p, "SELECT_TOOL", T="0")
 check("run: a grip that doesn't close stops the change at the dock",
       err and "T0 is docked, expected %s" % (IN_DOCK,) in err
       and p.toolhead.moves[-1][0] == (DOCK_X[0], DOCK_Y[0], None))
+
+# --- TOOLS_PID_CALIBRATE ---------------------------------------------------
+
+
+class ConfigFile:
+    def __init__(self):
+        self.pending = {}
+
+    def get_status(self, eventtime):
+        return {'save_config_pending_items': self.pending}
+
+
+class PrintStats:
+    def __init__(self, state):
+        self.state = state
+
+    def get_status(self, eventtime):
+        return {'state': self.state}
+
+
+EXTRUDERS = ['extruder', 'extruder1', 'extruder2', 'extruder3']
+
+
+def pid_bench(options=None, cools=True, carrying=None):
+    """A real-mode module on the stand-in, with the switches following the
+    carriage (Docks), PID_CALIBRATE heating its heater and leaving a
+    result, and the hotends cooling while the reactor waits (cools)."""
+    p, mod = make(dict({'enable': True, 'dry_run': False}, **(options or {})))
+    if carrying is not None:
+        p.set_tool(carrying, False, True)
+    docks = Docks(p, carrying)
+    cfg = ConfigFile()
+    p.objects['configfile'] = cfg
+    for name in EXTRUDERS:
+        p.heater(name).max_temp = 330.
+    heated = []
+
+    def hook(line):
+        docks.gcode(line)
+        if line.startswith("PID_CALIBRATE"):
+            name = line.split("HEATER=")[1].split()[0]
+            heated.append((name, status(p, 'toolchanger')['tool_number']))
+            p.heater(name).temperature = 222.
+            n = EXTRUDERS.index(name)
+            # as Klipper's pid_calibrate.py sets them: capital K
+            cfg.pending[name] = {'control': 'pid', 'pid_Kp': '2%d.5' % n,
+                                 'pid_Ki': '4.%d' % n, 'pid_Kd': '3%d.0' % n}
+    p.gcode.hook = hook
+    pause = p.reactor.pause
+
+    def cooling_pause(waketime):
+        if cools:
+            for name in EXTRUDERS:
+                h = p.heater(name)
+                h.temperature = max(30., h.temperature - 20.)
+        return pause(waketime)
+    p.reactor.pause = cooling_pause
+    return p, mod, heated
+
+
+for name, opts, setup, contains, params in (
+        ("dry_run True", {'dry_run': True}, None, "dry_run: False", {}),
+        ("enable False", {'enable': False}, None, "enable: True", {}),
+        ("TARGET above max_temp - 10", {}, None, "TARGET 330", {'TARGET': '330'}),
+        ("TARGET below 100", {}, None, "TARGET 50", {'TARGET': '50'}),
+        ("TOOLS=4", {}, None, "TOOLS", {'TOOLS': '4'}),
+        ("TOOLS=1,1", {}, None, "at most once", {'TOOLS': '1,1'}),
+        ("TOOLS=a", {}, None, "tool numbers", {'TOOLS': 'a'}),
+        ("a print running", {}, lambda p: p.objects.__setitem__(
+            'print_stats', PrintStats('printing')), "print", {}),
+        ("not homed", {}, lambda p: setattr(p.toolhead, 'homed', ''),
+         "home", {}),
+        ("a hotend warm", {}, lambda p: setattr(
+            p.heater('extruder2'), 'temperature', 80.), "extruder2", {})):
+    p, mod, heated = pid_bench(opts)
+    if setup:
+        setup(p)
+    err = run(p, "TOOLS_PID_CALIBRATE", **params)
+    check("PID refused: %s" % (name,), err is not None and contains in err
+          and not p.gcode.ran and not p.toolhead.moves)
+
+p, mod, heated = pid_bench()
+err = run(p, "TOOLS_PID_CALIBRATE")
+check("PID: all four complete", err is None)
+check("PID: each hotend heated only with its own tool on the carriage",
+      heated == [(EXTRUDERS[n], n) for n in range(4)])
+check("PID: TARGET 220 by default",
+      all("TARGET=220" in r for r in p.gcode.ran
+          if r.startswith("PID_CALIBRATE")))
+order = [r.split()[0] for r in p.gcode.ran
+         if r.startswith(("PID_CALIBRATE", "SET_HEATER_TEMPERATURE"))]
+check("PID: heater off right after each tune",
+      order == ["PID_CALIBRATE", "SET_HEATER_TEMPERATURE"] * 4)
+check("PID: every tool back in its dock at the end",
+      status(p, 'toolchanger')['tool_number'] == -1
+      and mod.get_status(0.)['docks'] == ['docked'] * 4)
+res = mod.get_status(0.)['pid_results']
+check("PID: results per tool in the status",
+      sorted(res) == ['T0', 'T1', 'T2', 'T3']
+      and res['T2'] == {'pid_kp': 22.5, 'pid_ki': 4.2, 'pid_kd': 32.0})
+check("PID: the summary names SAVE_CONFIG and all four",
+      "SAVE_CONFIG" in p.gcode.said[-1]
+      and all("T%d %s: pid_Kp" % (n, EXTRUDERS[n]) in p.gcode.said[-1]
+              for n in range(4)))
+
+p, mod, heated = pid_bench()
+err = run(p, "TOOLS_PID_CALIBRATE", TOOLS="2", TARGET="250")
+check("PID: TOOLS=2 TARGET=250 tunes T2 only",
+      err is None and heated == [('extruder2', 2)]
+      and any("TARGET=250" in r for r in p.gcode.ran))
+
+p, mod, heated = pid_bench(cools=False)
+err = run(p, "TOOLS_PID_CALIBRATE", TOOLS="1")
+check("PID: a hotend that doesn't cool stops it, heaters off, tool kept",
+      err is not None and "still" in err
+      and p.gcode.ran[-1] == "TURN_OFF_HEATERS"
+      and status(p, 'toolchanger')['tool_number'] == 1)
+
+p, mod, heated = pid_bench()
+hook = p.gcode.hook
+p.gcode.hook = lambda line: None if line.startswith("MANUAL_STEPPER") \
+    else hook(line)                    # the grip motor does nothing
+err = run(p, "TOOLS_PID_CALIBRATE")
+check("PID: a pick-up that fails heats nothing, heaters off",
+      err is not None and not heated
+      and p.gcode.ran[-1] == "TURN_OFF_HEATERS")
 
 # --- Config ----------------------------------------------------------------
 for name, opts in (("homed_axes: xa", {'homed_axes': 'xa'}),

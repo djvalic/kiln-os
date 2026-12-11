@@ -10,7 +10,12 @@
 #   fields HelixScreen, Mainsail and Fluidd read: an interface fact, logged
 #   in docs/borrowed.md), plus its own `creator5_toolchange` object;
 # - provides SELECT_TOOL T=<n> and UNSELECT_TOOL (the T0-T3 macros in
-#   toolchanger.cfg call SELECT_TOOL), and TOOLCHANGE_INFO (read only).
+#   toolchanger.cfg call SELECT_TOOL), and TOOLCHANGE_INFO (read only);
+# - provides TOOLS_PID_CALIBRATE [TARGET=220] [TOOLS=0,1,2,3]: per tool,
+#   pick it up, check it is on the carriage, PID_CALIBRATE it, heater off,
+#   wait below cold_temp, put it back; heaters off on any failure. Refused
+#   with dry_run (a hotend is heated only on the carriage), in a print, or
+#   with TARGET above max_temp - 10. SAVE_CONFIG keeps the values.
 #
 #   [creator5_toolchange]
 #   #enable: False        # no change runs at all until True
@@ -175,7 +180,9 @@ class Creator5Toolchange:
             self.printer.add_object('tool T%d' % (n,), ToolView(self, n))
         self.printer.register_event_handler("klippy:connect",
                                             self._handle_connect)
-        for cmd in ("SELECT_TOOL", "UNSELECT_TOOL", "TOOLCHANGE_INFO"):
+        self.pid_results = {}
+        for cmd in ("SELECT_TOOL", "UNSELECT_TOOL", "TOOLCHANGE_INFO",
+                    "TOOLS_PID_CALIBRATE"):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=getattr(self, "cmd_%s_help"
                                                      % (cmd,)))
@@ -251,7 +258,8 @@ class Creator5Toolchange:
                 'target_tool': self.target_tool,
                 'docks': [self.tool_state(n) for n in range(TOOLS)],
                 'last_error': self.last_error,
-                'last_plan': list(self.last_plan)}
+                'last_plan': list(self.last_plan),
+                'pid_results': dict(self.pid_results)}
 
     # Gates: every one before anything moves
     def _gate(self):
@@ -525,6 +533,118 @@ class Creator5Toolchange:
                                          else "refused: " + why))
         if self.last_error:
             lines.append("last error: " + self.last_error)
+        gcmd.respond_info("\n".join(lines))
+
+
+    # PID calibration of every hotend, each on the carriage
+    cmd_TOOLS_PID_CALIBRATE_help = ("PID-tune each hotend on the carriage:"
+                                    " TARGET=<C> (220) TOOLS=0,1,2,3")
+
+    def _pid_tools(self, gcmd):
+        text = gcmd.get('TOOLS', "0,1,2,3")
+        try:
+            tools = [int(t) for t in str(text).replace(' ', '').split(',')
+                     if t != '']
+        except ValueError:
+            raise gcmd.error("TOOLS_PID_CALIBRATE: TOOLS=%r: tool numbers"
+                             % (text,))
+        if (not tools or len(set(tools)) != len(tools)
+                or any(not 0 <= t < TOOLS for t in tools)):
+            raise gcmd.error("TOOLS_PID_CALIBRATE: TOOLS=%r: each of 0-%d"
+                             " at most once" % (text, TOOLS - 1))
+        return tools
+
+    def _heater_temp(self, n):
+        heater = self.printer.lookup_object(self.extruders[n]).get_heater()
+        return heater.get_status(self.reactor.monotonic())['temperature']
+
+    def _cool(self, n, timeout):
+        """Wait until hotend n reads below cold_temp, its heater off."""
+        end = self.reactor.monotonic() + timeout
+        while self._heater_temp(n) >= self.cold_temp:
+            if getattr(self.printer, 'is_shutdown', lambda: False)():
+                raise self.gcode.error("printer shut down")
+            if self.reactor.monotonic() > end:
+                raise self.gcode.error(
+                    "T%d still %.0f C after %.0f s" % (
+                        n, self._heater_temp(n), timeout))
+            self.reactor.pause(self.reactor.monotonic() + 1.)
+
+    def _pid_result(self, name):
+        configfile = self.printer.lookup_object('configfile', None)
+        if configfile is None:
+            return None
+        # PID_CALIBRATE sets pid_Kp, pid_Ki and pid_Kd (capital K)
+        pending = {k.lower(): v for k, v in (configfile.get_status(
+            self.reactor.monotonic()).get('save_config_pending_items', {})
+            .get(name) or {}).items()}
+        if 'pid_kp' not in pending:
+            return None
+        return {k: float(pending[k]) for k in ('pid_kp', 'pid_ki', 'pid_kd')}
+
+    def cmd_TOOLS_PID_CALIBRATE(self, gcmd):
+        what = "TOOLS_PID_CALIBRATE"
+        target = gcmd.get_float('TARGET', 220.)
+        tools = self._pid_tools(gcmd)
+        timeout = 900.
+        # Never a docked nozzle: no heating without real tool changes
+        if not self.enable or self.dry_run:
+            raise gcmd.error("%s refused: needs [creator5_toolchange]"
+                             " enable: True and dry_run: False (each hotend"
+                             " is heated only on the carriage)" % (what,))
+        stats = self.printer.lookup_object('print_stats', None)
+        if stats is not None and stats.get_status(
+                self.reactor.monotonic()).get('state') in ('printing',
+                                                           'paused'):
+            raise gcmd.error("%s refused: a print is running" % (what,))
+        for n in tools:
+            heater = self.printer.lookup_object(
+                self.extruders[n]).get_heater()
+            max_temp = getattr(heater, 'max_temp', None)
+            if target < 100. or (max_temp is not None
+                                 and target > max_temp - 10.):
+                raise gcmd.error(
+                    "%s refused: TARGET %.0f: 100 to %s C for %s" % (
+                        what, target, "%.0f" % (max_temp - 10.,)
+                        if max_temp is not None else "max_temp - 10",
+                        self.extruders[n]))
+        why = self._gate()
+        if why is not None:
+            raise gcmd.error("%s refused: %s" % (what, why))
+        self.pid_results = {}
+        try:
+            for n in tools:
+                name = self.extruders[n]
+                self._change(gcmd, "SELECT_TOOL T=%d" % (n,), n)
+                if self.tool_number() != n:
+                    raise gcmd.error("T%d is not on the carriage (%d is)"
+                                     % (n, self.tool_number()))
+                self.phase = 'pid T%d' % (n,)
+                gcmd.respond_info("%s: T%d (%s) to %.0f C"
+                                  % (what, n, name, target))
+                self.gcode.run_script_from_command(
+                    "PID_CALIBRATE HEATER=%s TARGET=%.0f" % (name, target))
+                self.gcode.run_script_from_command(
+                    "SET_HEATER_TEMPERATURE HEATER=%s TARGET=0" % (name,))
+                self.pid_results['T%d' % (n,)] = self._pid_result(name)
+                self.phase = 'cooling T%d' % (n,)
+                self._cool(n, timeout)
+                self.phase = ''
+                self._change(gcmd, "UNSELECT_TOOL", -1)
+        except Exception:
+            self.phase = ''
+            try:
+                self.gcode.run_script_from_command("TURN_OFF_HEATERS")
+            except Exception:
+                logging.exception("creator5_toolchange: heaters off failed")
+            raise
+        lines = ["%s done (SAVE_CONFIG keeps the values):" % (what,)]
+        for n in tools:
+            r = self.pid_results.get('T%d' % (n,))
+            lines.append("T%d %s: %s" % (n, self.extruders[n], (
+                "pid_Kp=%.3f pid_Ki=%.3f pid_Kd=%.3f" % (
+                    r['pid_kp'], r['pid_ki'], r['pid_kd'])) if r
+                else "no result"))
         gcmd.respond_info("\n".join(lines))
 
 
