@@ -109,9 +109,12 @@ def sections(name):
 
 
 ps = sections("probe-stock.cfg")
-check("probe-stock.cfg: the check, the probe, Z's endstop and homing",
+check("probe-stock.cfg: the check, the probe, Z's endstop, homing, the guards",
       ps == ["[creator5_stock_probe]", "[probe]", "[stepper_z]",
-             "[safe_z_home]", "[gcode_macro G28]"])
+             "[safe_z_home]", "[gcode_macro _KILN_CARRIAGE_EMPTY]",
+             "[gcode_macro G28]", "[gcode_macro PROBE]",
+             "[gcode_macro PROBE_ACCURACY]", "[gcode_macro PROBE_CALIBRATE]",
+             "[gcode_macro BED_MESH_CALIBRATE]"])
 with open(os.path.join(k5, "probe-stock.cfg")) as f:
     check("probe-stock.cfg: the stock pin", "pin: ^!eboard:PG0\n" in f.read())
 for name in sorted(os.listdir(k5)):
@@ -123,6 +126,31 @@ for name in sorted(os.listdir(k5)):
         check("%s: no [probe], no PG0, no probe endstop" % name,
               "[probe]" not in live and not any("PG0" in ln for ln in live)
               and not any("probe:z_virtual_endstop" in ln for ln in live))
+
+# Every macro name and rename_existing in the Creator 5 configs reaches
+# Klipper as itself: its parser takes letters then a number as a classic
+# command, so "_C5_X" would run as "_C5" ("Unknown command", only a message:
+# the macro's lines after it run without it)
+import re
+args_r = re.compile('([A-Z_]+|[A-Z*])')
+
+
+def klipper_cmd(line):
+    parts = args_r.split(line.upper())
+    return ''.join(parts[1:3]).strip()
+
+
+for name in sorted(os.listdir(k5)):
+    if not name.endswith(".cfg"):
+        continue
+    with open(os.path.join(k5, name)) as f:
+        text = f.read()
+    names = re.findall(r"^\[gcode_macro (\S+)\]", text, re.M)
+    names += re.findall(r"^rename_existing:\s*(\S+)", text, re.M)
+    for n in names:
+        traditional = re.match(r"^[A-Z]\d", n.upper()) is not None
+        check("%s: %s reaches Klipper as itself" % (name, n),
+              traditional or klipper_cmd(n) == n.upper())
 
 print("%d failed" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)

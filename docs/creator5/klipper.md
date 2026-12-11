@@ -153,7 +153,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[stepper_x]` PJ4-6, `[stepper_y]` PJ0-2, endstops PA15 and `!eboard:PA15` | Kiln's firmware's virtual pins `motor0_*`, `motor1_*`; same switches | `homing_speed` 40 (stock 80) |
 | `[stepper_z]` PJ8-10, 8 mm, 2.4:1, `position_min` -10, `position_max` 270 | `motor2_*`, the same screw; -2 to 250 | Homes on the probe pin ([below](#main-board-firmware)) |
 | `[mclib stepper_*]` (Flashforge module) | `[creator5_motor stepper_*]` (ours, for Kiln's firmware): open loop, X/Y 1.2/1.0 A, Z 1.0/1.0 A | `creator5_mclib` (next section) set up stock's firmware; no config uses it now |
-| `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[safe_z_home]` at stock's X130 Y130 on the probe pin, in `probe-stock.cfg`; a `G28` wrapper there refuses Z with a tool on the carriage. Without a probe, `z-no-probe.cfg`'s `[homing_override]` refuses Z | No stall homing ([Deliberately not copied](#deliberately-not-copied)) |
+| `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[safe_z_home]` at stock's X130 Y130 on the probe pin, in `probe-stock.cfg`; wrappers there refuse Z homing and probing with a tool on the carriage (its nozzle sits below the pin). Without a probe, `z-no-probe.cfg`'s `[homing_override]` refuses Z | No stall homing ([Deliberately not copied](#deliberately-not-copied)) |
 | `[probe] pin: ^!eboard:PG0` + `[ff_eddy eboard]` | `[probe]` in `probe-stock.cfg`, on the stock toolhead firmware only; `ff_eddy` left out | Z's endstop and `PROBE`. PG0 is a pin only the stock toolhead firmware provides ([below](#the-probe-and-the-toolhead-firmware)) |
 | `[bed_mesh]` (`printer.mesh.cfg`), stock's mesh in `SAVE_CONFIG` | `[bed_mesh]` with stock's layout; stock's mesh as the `default` profile | Holds the mesh only: nothing can measure one yet ([below](#stock-calibration)) |
 | `[input_shaper]` values in `SAVE_CONFIG` | Kept as data only in `unit.cfg`, commented out: not active | Measured under stock's motor control; [below](#stock-calibration) |
@@ -577,7 +577,8 @@ in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing
 
 1. `enable: True` (default False).
 2. The axes in `homed_axes` (default `xyz`) are homed. Z homes with the carriage empty only
-   ([Main board firmware](#main-board-firmware)): `G28` before the first pick-up.
+   (a nozzle sits below the probe pin; [Main board firmware](#main-board-firmware)): `G28`
+   before the first pick-up.
 3. Hotends: no heater has a target set. A nozzle is never heated in its dock; a hot tool with
    its heater off may go in or come out (the owner's rule, 2026-12-10; `allow_hot` and
    `cold_temp` are gone: a config that still sets them stops at start-up).
@@ -794,9 +795,14 @@ config; there is no config for it any more (`creator5_mclib` stays in `extras/`,
 **Z.** Z homes on the toolhead's probe pin, Z 0 where it triggers (stock's probe `z_offset` is
 0 too). `[safe_z_home]` in `probe-stock.cfg` lowers the bed 10 mm, homes X and Y if needed, puts
 the pin over the bed at stock's spot (nozzle X130 Y130, pin X117 Y126), raises the bed until the
-pin triggers (5 mm/s, then 1 mm/s), and lowers it 10 mm. A `G28` wrapper there stops `G28 Z`
-while a grip switch shows a tool on the carriage: every homing so far ran with the carriage
-empty, and whether a tool's nozzle sits above the pin's trigger point is not checked yet.
+pin triggers (5 mm/s, then 1 mm/s), and lowers it 10 mm.
+
+**Only with the carriage empty.** A tool's nozzle always sits below the probe pin (the owner,
+2026-12-11), so with a tool on the carriage the nozzle would strike the plate before the pin
+triggers. Wrappers in `probe-stock.cfg` stop `G28 Z` (and `G28`), `PROBE`, `PROBE_ACCURACY`,
+`PROBE_CALIBRATE` and `BED_MESH_CALIBRATE` before anything moves while a grip switch shows a
+tool on the carriage. A tool's nozzle prints at a positive Z of the pin's frame (its offset
+below the pin), so the -2 floor leaves room.
 `position_min` is -2 (stock -10). `position_max` is 262: on the tested unit the bed reaches its
 bottom stop at about Z 266.9 (a move to 267 at 3 mm/s skipped twice in open loop, about 0.07 mm
 each), about 5 mm below the limit. Stock's 270 counts from its own Z 0 (it homes on the stall
