@@ -340,6 +340,8 @@ creator5` from the bring-up system, the boards held in their boot stage by the U
   ADC out of range`, which stock's firmware never did for a hotend, [klipper.md](klipper.md)
   "Heater, toolhead board firmware"); with the limit fixed, `FIRMWARE_RESTART` brought it back
   without a power cycle.
+- One hotend (T0, picked up onto the carriage first, stock's PID): 27 to 48.6 C in 6 s, 51.7 C
+  peak, then 50.3-51.0 C for a minute, as on stock's firmware; put back in its dock afterwards.
 - The unit's stock images (`heaterBoard.hex`, `eBoard.hex`, `levelBoard.hex`, `md5sum.list`,
   md5s as listed) are in the bring-up's `/data/c5test/stock/`, the way back.
 
