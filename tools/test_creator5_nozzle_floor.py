@@ -117,7 +117,13 @@ class Macro:
         return dict(self.variables)
 
 
+class CommandError(Exception):
+    pass
+
+
 class Printer:
+    command_error = CommandError
+
     def __init__(self, unit=None):
         self.gcode = GCode()
         self.toolhead = Toolhead()
@@ -234,6 +240,64 @@ check("T0 on, a move down out of it (Z 1 -> 4) passes",
 p.toolhead.kin.limits[2] = (1., -1.)
 check("Z unhomed: no floor check (Z means nothing yet)",
       try_move(p, 0., 0.) is None)
+
+# --- The bowl's zone (tool alignment) ------------------------------------
+def zmove(p, start, end):
+    try:
+        p.toolhead.kin.check_move(Move(start, end))
+    except MoveError as e:
+        return str(e)
+    return None
+
+
+p, mod = make()
+p.grip(0)
+with mod.bowl_zone(15., 213., 10., -3.5):
+    check("zone: the Z minimum lowered to -3.5",
+          p.toolhead.kin.limits[2] == (-3.5, 262.))
+    check("zone, T0 on: a Z touch at the bowl down to 1.0 passes",
+          zmove(p, (15., 213., 6.), (15., 213., 1.)) is None)
+    check("zone, T0 on: a rim touch inside the zone passes",
+          zmove(p, (15., 213., 1.6), (24., 213., 1.6)) is None)
+    check("zone: the status says so", mod.get_status()['bowl_zone'])
+    said = zmove(p, (15., 213., 6.), (40., 213., 1.))
+    check("zone, T0 on: a move ending outside it keeps the floor",
+          said is not None and "floor" in said)
+    said = zmove(p, (40., 213., 6.), (15., 213., 1.))
+    check("zone, T0 on: a move starting outside it keeps the floor",
+          said is not None and "floor" in said)
+    p.grip(0, False)
+    check("zone, carriage empty: the pin down to -3 in it passes",
+          zmove(p, (15., 214., 6.), (15., 214., -3.)) is None)
+    said = zmove(p, (28., 100., 6.), (28., 100., -2.5))
+    check("zone, carriage empty: below -2 away from the bowl is refused",
+          said is not None and "away from the bowl" in said)
+    try:
+        with mod.bowl_zone(15., 213., 10., -3.5):
+            pass
+        check("zone: a second one at once is refused", False)
+    except CommandError:
+        check("zone: a second one at once is refused", True)
+check("zone closed: the Z minimum back, the floor back",
+      p.toolhead.kin.limits[2] == (-2., 262.) and mod.zone is None
+      and not mod.get_status()['bowl_zone'])
+try:
+    with mod.bowl_zone(15., 213., 10., -3.5):
+        raise ValueError("a touch failed")
+except ValueError:
+    pass
+check("zone closed after an error too", mod.zone is None
+      and p.toolhead.kin.limits[2] == (-2., 262.))
+with mod.bowl_zone(15., 213., 10., -3.5):
+    p.toolhead.kin.limits[2] = (1., -1.)   # motors off mid-measurement
+check("zone: Z unhomed meanwhile stays unhomed",
+      p.toolhead.kin.limits[2] == (1., -1.))
+try:
+    with mod.bowl_zone(15., 213., 10., -3.5):
+        pass
+    check("zone: refused with Z unhomed", False)
+except CommandError:
+    check("zone: refused with Z unhomed", True)
 
 # --- NOZZLE_FLOOR ------------------------------------------------------
 p, mod = make()

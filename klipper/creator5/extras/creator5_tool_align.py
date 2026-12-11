@@ -1,7 +1,7 @@
-# Creator 5 Pro tool alignment with the bowl (docs/creator5/klipper.md,
-# "Tool alignment"). DRAFT, UNTESTED ON A PRINTER.
+# Creator 5 tool alignment with the bowl (docs/creator5/klipper.md,
+# "Tool alignment"; our unit's runs in docs/creator5/tool-alignment.md).
 #
-# Under the build plate of the Creator 5 Pro sits a bowl whose rim trips
+# Under the build plate of the Creator 5 (and the Pro) sits a bowl whose rim trips
 # the level board's PD0 when something touches it: stock's level board
 # firmware reports PD0 as a virtual pin, its detector on the bowl's LC
 # sensor (docs/creator5/tool-alignment.md). Stock aligns its four nozzles
@@ -14,23 +14,32 @@
 #   [creator5_tool_align]
 #   #enable: False          # no measurement moves anything until True
 #   #pin: ^!levelboard:PD0  # the bowl's contact (stock's e_stop pin)
-#   #bowl_x: 15.1           # nominal bowl center, T0's nozzle (mm)
+#   #bowl_x: 15.1           # nominal bowl center, a nozzle (mm)
 #   #bowl_y: 213.6
-#   #safe_z: 6              # Z to travel at above the bowl (mm)
+#   #probe_bowl_x: 28.1     # nominal bowl center, the probe pin (mm)
+#   #probe_bowl_y: 214.0
+#   #safe_z: 6              # Z to lower to above the bowl (mm)
 #   #z_search: 9            # how far below safe_z a Z touch may go (mm);
 #                           # stock's log: nozzles touch at Z ~1.1, the pin
 #                           # at ~-1.8, so the default reaches -3
+#   #bowl_min_z: -3.5       # lowest Z over the bowl (below position_min)
+#   #nozzle_z_min: 0.0      # a nozzle's Z touch searches no lower (mm):
+#                           # stock's nozzles met the floor at Z 1.03-1.24,
+#                           # and a nozzle hangs ~2.9 mm below the pin
 #   #wall_z: 0.6            # above the Z touch, where the rim is touched (mm)
-#   #search_radius: 9       # how far out a rim touch may go (mm)
+#   #search_radius: 9       # how far out a first-pass rim touch may go (mm);
+#                           # later passes, from the fitted center, go to
+#                           # rim_radius + 0.6
 #   #rim_radius: 7.05       # where the rim meets a nozzle or the pin (mm)
 #   #rim_tolerance: 0.3     # a fitted radius off by more is refused (mm)
+#   #nozzle_tolerance: 0.1  # a nozzle's radius off the pin's (measured this
+#                           # session) by more is refused: clean the tip (mm)
 #   #points: 8              # rim touches per circle, evenly around it
 #   #passes: 2              # circles; each pass starts at the last center
-#   #max_residual: 0.05     # worst contact's distance off the circle (mm)
+#   #max_residual: 0.1      # worst contact's distance off the circle (mm)
 #   #speed: 5               # touching speed (mm/s)
 #   #travel_speed: 50       # moves between touches (mm/s)
 #   #retract: 1.0           # back off after a touch (mm)
-#   #probe_offset: -13, -4  # nominal pin offset when [probe] has none
 #
 # TOOL_ALIGN_MEASURE TARGET=T0|T1|T2|T3|PROBE measures the bowl's center for
 # the nozzle on the carriage (or the probe pin), with the carriage already
@@ -45,17 +54,37 @@
 # for the pin: it and a nozzle touch a bowl at different heights by their
 # shapes alone. TOOL_ALIGN_SAVE writes them to [save_variables]
 # (tool_align_t<n>: [x, y, z], tool_align_probe: [x, y]).
-# TOOL_ALIGN_CLEAR forgets this session's measurements.
+# TOOL_ALIGN_CLEAR forgets this session's measurements. TOOL_ALIGN_QUERY
+# reports the contact (open or closed).
+#
+# The bowl sits in a cutout of the bed, below its surface. The toolhead
+# travels at its height (raised to safe_z first if lower), lowers to safe_z
+# over the bowl, and only then opens creator5_nozzle_floor's bowl zone:
+# inside search_radius + 1 mm of the nominal center, moves skip the nozzle
+# floor and may go down to bowl_min_z; everywhere else the floor and
+# position_min stay. The zone closes when the measurement ends or fails.
 #
 # Refused before anything moves unless: enable is True; X, Y and Z are
-# homed; the contact reads open. A touch that finds nothing within its
+# homed; the carriage holds what is measured (PROBE: every tool in its
+# dock; Tn: Tn on the carriage, the others in their docks, by the dock and
+# grip switches); creator5_nozzle_floor is loaded; the contact reads open. A touch that finds nothing within its
 # distance, a contact already closed before a touch moves, or a circle that
 # stays off by more than max_residual is an error, and the measurement
 # stops. Choosing a tool is the tool change's job (SELECT_TOOL); this module
 # doesn't change tools, and applying the offsets after a change is the
 # tool change's too (next).
 #
-# The defaults are stock's, from its Klipper log of the factory calibration
+# On our unit (2026-12-11, the pin, 3 runs) the rim contacts are off a
+# circle in a fixed pattern, up to +/-0.055 mm: the two diagonals where only
+# one CoreXY motor moves read 0.09 mm apart in diameter (one motor stopping
+# later, or a slightly oval cup; stock's log has Y wider than X). Evenly
+# spaced contacts still give the true center when all are kept, so
+# max_residual (0.1) is above that pattern and drops only a bad touch.
+# The centers repeated within 0.009 mm.
+#
+# The pin's nominal center is stock's measured one (stock's [probe] y_offset
+# of -4 puts it 3.6 mm off, too far for search_radius). The defaults are
+# stock's, from its Klipper log of the factory calibration
 # on our unit (docs/creator5/tool-alignment.md): the rim touched 0.6 mm
 # above the floor touch, the contacts 7.0-7.1 mm from the center for every
 # nozzle and the pin, the centers at X 14.9-15.3, Y 213.3-213.9 (the pin at
@@ -74,6 +103,8 @@ import logging
 import math
 
 TARGETS = ("T0", "T1", "T2", "T3", "PROBE")
+LATER_REACH = 0.6   # mm past rim_radius a later pass's rim touch may go
+MIN_TRAVEL = 0.01   # mm a touch must travel before the contact closes
 
 
 class FitError(Exception):
@@ -175,23 +206,26 @@ class Creator5ToolAlign:
         self.enable = config.getboolean('enable', False)
         self.bowl = (config.getfloat('bowl_x', 15.1),
                      config.getfloat('bowl_y', 213.6))
+        self.probe_bowl = (config.getfloat('probe_bowl_x', 28.1),
+                           config.getfloat('probe_bowl_y', 214.0))
+        self.bowl_min_z = config.getfloat('bowl_min_z', -3.5)
+        self.nozzle_z_min = config.getfloat('nozzle_z_min', 0.)
         self.safe_z = config.getfloat('safe_z', 6., above=0.)
         self.z_search = config.getfloat('z_search', 9., above=0.)
         self.wall_z = config.getfloat('wall_z', 0.6, above=0.)
         self.search_radius = config.getfloat('search_radius', 9., above=0.)
         self.rim_radius = config.getfloat('rim_radius', 7.05, above=0.)
         self.rim_tolerance = config.getfloat('rim_tolerance', 0.3, above=0.)
+        self.nozzle_tolerance = config.getfloat('nozzle_tolerance', 0.1,
+                                                above=0.)
         self.points = config.getint('points', 8, minval=5)
         self.passes = config.getint('passes', 2, minval=1)
-        self.max_residual = config.getfloat('max_residual', 0.05, above=0.)
+        self.max_residual = config.getfloat('max_residual', 0.1, above=0.)
         self.speed = config.getfloat('speed', 5., above=0.)
         self.travel_speed = config.getfloat('travel_speed', 50., above=0.)
         self.retract = config.getfloat('retract', 1., above=0.)
-        po = config.get('probe_offset', '-13, -4').split(',')
-        if len(po) != 2:
-            raise config.error("probe_offset: X, Y")
-        self.probe_offset_default = (float(po[0]), float(po[1]))
         self.centers = {}
+        self.radii = {}
         self.last = {}
         self.endstop = None
         if self.enable:
@@ -201,7 +235,7 @@ class Creator5ToolAlign:
             self.printer.register_event_handler('klippy:mcu_identify',
                                                 self._handle_mcu_identify)
         for cmd in ("TOOL_ALIGN_MEASURE", "TOOL_ALIGN_RESULTS",
-                    "TOOL_ALIGN_SAVE", "TOOL_ALIGN_CLEAR"):
+                    "TOOL_ALIGN_SAVE", "TOOL_ALIGN_CLEAR", "TOOL_ALIGN_QUERY"):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=getattr(self, "help_" + cmd))
 
@@ -212,14 +246,32 @@ class Creator5ToolAlign:
         for stepper in kin.get_steppers():
             self.endstop.add_stepper(stepper)
 
-    def _probe_offset(self):
-        probe = self.printer.lookup_object('probe', None)
-        if probe is not None and hasattr(probe, 'get_offsets'):
-            off = probe.get_offsets()
-            return (off[0], off[1])
-        return self.probe_offset_default
+    def _switch(self, kind, n):
+        obj = self.printer.lookup_object('gcode_button %s_t%d' % (kind, n),
+                                         None)
+        if obj is None:
+            raise self.gcode.error(
+                "TOOL_ALIGN_MEASURE: no [gcode_button %s_t%d]" % (kind, n))
+        return obj.get_status().get('state') == 'PRESSED'
 
-    def _check(self, toolhead):
+    def _check_carriage(self, target):
+        """PROBE: every tool docked; Tn: Tn on the carriage, the rest
+        docked"""
+        want = None if target == "PROBE" else int(target[1])
+        for n in range(4):
+            dock, grip = self._switch('dock', n), self._switch('grip', n)
+            if n == want:
+                if not grip or dock:
+                    raise self.gcode.error(
+                        "TOOL_ALIGN_MEASURE %s: T%d isn't on the carriage"
+                        " (SELECT_TOOL T=%d first)" % (target, n, n))
+            elif grip or not dock:
+                raise self.gcode.error(
+                    "TOOL_ALIGN_MEASURE %s: T%d must be in its dock%s"
+                    % (target, n, " (the pin is measured with the carriage"
+                       " empty)" if want is None else ""))
+
+    def _check(self, toolhead, target):
         if not self.enable:
             raise self.gcode.error(
                 "creator5_tool_align: enable is False; nothing moves")
@@ -227,6 +279,10 @@ class Creator5ToolAlign:
             self.printer.get_reactor().monotonic())['homed_axes']
         if any(a not in homed for a in "xyz"):
             raise self.gcode.error("TOOL_ALIGN_MEASURE: home X, Y and Z first")
+        self._check_carriage(target)
+        if self.printer.lookup_object('creator5_nozzle_floor', None) is None:
+            raise self.gcode.error(
+                "TOOL_ALIGN_MEASURE: needs [creator5_nozzle_floor]")
         if self._contact_closed(toolhead):
             raise self.gcode.error(
                 "TOOL_ALIGN_MEASURE: the bowl's contact is closed before"
@@ -236,11 +292,24 @@ class Creator5ToolAlign:
         return bool(self.endstop.query_endstop(toolhead.get_last_move_time()))
 
     def _touch(self, toolhead, target, what):
+        # Klipper's own "triggered prior to movement" check needs every
+        # attached stepper to move, and a touch moves Z or X/Y, never all:
+        # the contact must read open before the touch, and the touch must
+        # travel before it closes
+        if self._contact_closed(toolhead):
+            raise self.gcode.error("TOOL_ALIGN_MEASURE: %s: the contact is"
+                                   " closed before the touch" % (what,))
+        start = toolhead.get_position()[:3]
         phoming = self.printer.lookup_object('homing')
         try:
-            epos = phoming.probing_move(self.endstop, target, self.speed)
+            epos = phoming.probing_move(self.endstop, target, self.speed,
+                                        check_movement=False)
         except self.printer.command_error as e:
             raise self.gcode.error("TOOL_ALIGN_MEASURE: %s: %s" % (what, e))
+        travel = math.sqrt(sum((epos[i] - start[i]) ** 2 for i in range(3)))
+        if travel < MIN_TRAVEL:
+            raise self.gcode.error("TOOL_ALIGN_MEASURE: %s: the contact closed"
+                                   " as the touch started" % (what,))
         return epos
 
     def _move(self, toolhead, xyz, speed):
@@ -248,29 +317,86 @@ class Creator5ToolAlign:
 
     def measure(self, gcmd, target):
         toolhead = self.printer.lookup_object('toolhead')
-        self._check(toolhead)
-        nominal = list(self.bowl)
-        if target == "PROBE":
-            # put the pin over the bowl: the toolhead minus the pin's offset
-            px, py = self._probe_offset()
-            nominal = [nominal[0] - px, nominal[1] - py]
-        cx, cy = nominal
-        self._move(toolhead, [None, None, self.safe_z], self.travel_speed)
+        self._check(toolhead, target)
+        cx, cy = self.probe_bowl if target == "PROBE" else self.bowl
+        # Travel at the bed's height (at least safe_z), then lower over the
+        # bowl
+        if toolhead.get_position()[2] < self.safe_z:
+            self._move(toolhead, [None, None, self.safe_z], self.travel_speed)
         self._move(toolhead, [cx, cy, None], self.travel_speed)
-        z_low = self.safe_z - self.z_search
+        self._move(toolhead, [None, None, self.safe_z], self.travel_speed)
+        floor = self.printer.lookup_object('creator5_nozzle_floor')
+        with floor.bowl_zone(cx, cy, self.search_radius + 1., self.bowl_min_z):
+            try:
+                cx, cy, cz, circle = self._measure_in_bowl(
+                    gcmd, toolhead, target, cx, cy)
+            except self.printer.command_error:
+                # Out of the bowl before the zone closes (a nozzle down in
+                # it sits below the floor); straight up is always clear
+                if not self.printer.is_shutdown():
+                    try:
+                        self._move(toolhead, [None, None, self.safe_z],
+                                   self.travel_speed)
+                    except self.printer.command_error as e:
+                        logging.info("creator5_tool_align: no lift after"
+                                     " the error: %s", e)
+                raise
+        self.centers[target] = (cx, cy, cz)
+        self.radii[target] = circle[0]
+        self.last = {"target": target, "radius": circle[0],
+                     "worst": circle[1], "dropped": circle[2]}
+        gcmd.respond_info("%s: bowl center %.3f, %.3f, Z %.3f"
+                          % (target, cx, cy, cz))
+        logging.info("creator5_tool_align: %s center %.4f %.4f %.4f",
+                     target, cx, cy, cz)
+
+    def _check_radius(self, target, r):
+        """The rim's radius as this target met it: near rim_radius, and a
+        nozzle's near the pin's from this session. Filament on a nozzle's
+        tip touches the floor first and puts the rim touches higher up the
+        wall: wider (seen on our unit, 2026-12-11: T0 with ooze 7.42, clean
+        nozzles and the pin 7.07-7.09)."""
+        nozzle = target != "PROBE"
+        if nozzle and "PROBE" in self.radii:
+            ref, tol, what = (self.radii["PROBE"], self.nozzle_tolerance,
+                              "the pin's")
+        else:
+            ref, tol, what = self.rim_radius, self.rim_tolerance, "expected"
+        if abs(r - ref) <= tol:
+            return
+        hint = ("clean the nozzle tip (heat it, wipe the filament off, let it"
+                " cool) and measure again" if nozzle else "not the bowl?")
+        raise self.gcode.error(
+            "TOOL_ALIGN_MEASURE %s: the rim was met %.3f mm from the center,"
+            " %s %.3f +/- %.2f: %s" % (target, r, what, ref, tol, hint))
+
+    def _measure_in_bowl(self, gcmd, toolhead, target, cx, cy):
+        z_low = max(self.safe_z - self.z_search, self.bowl_min_z)
+        if target != "PROBE":
+            z_low = max(z_low, self.nozzle_z_min)
         circle = None
         for n in range(self.passes):
             ztouch = self._touch(toolhead, [cx, cy, z_low],
                                  "Z touch at %.2f, %.2f" % (cx, cy))[2]
+            logging.info("creator5_tool_align: %s pass %d Z touch at %.4f,"
+                         " %.4f: %.4f", target, n + 1, cx, cy, ztouch)
             wz = ztouch + self.wall_z
             self._move(toolhead, [None, None, wz], self.travel_speed)
             contacts = []
+            # After the first pass the start is the fitted center: search
+            # only a little past the rim, so a contact that never closes
+            # pushes the bowl little
+            reach = (self.search_radius if n == 0 else
+                     min(self.search_radius, self.rim_radius + LATER_REACH))
             for i, (tx, ty) in enumerate(rim_targets(
-                    cx, cy, self.search_radius, self.points)):
+                    cx, cy, reach, self.points)):
                 self._move(toolhead, [cx, cy, wz], self.travel_speed)
                 epos = self._touch(toolhead, [tx, ty, wz],
                                    "rim touch %d" % (i + 1,))
                 contacts.append((epos[0], epos[1]))
+                logging.info("creator5_tool_align: %s pass %d rim %d toward"
+                             " %.1f deg: %.4f, %.4f", target, n + 1, i + 1,
+                             360. * i / self.points, epos[0], epos[1])
                 # back off toward the center before the next one
                 dx, dy = cx - epos[0], cy - epos[1]
                 d = math.hypot(dx, dy) or 1.
@@ -283,11 +409,7 @@ class Creator5ToolAlign:
             except FitError as e:
                 raise self.gcode.error(
                     "TOOL_ALIGN_MEASURE %s: %s" % (target, e))
-            if abs(r - self.rim_radius) > self.rim_tolerance:
-                raise self.gcode.error(
-                    "TOOL_ALIGN_MEASURE %s: the rim was met %.3f mm from the"
-                    " center, expected %.2f +/- %.2f (not the bowl?)"
-                    % (target, r, self.rim_radius, self.rim_tolerance))
+            self._check_radius(target, r)
             circle = (r, worst, len(dropped))
             gcmd.respond_info(
                 "%s pass %d: center %.3f, %.3f, radius %.3f, worst contact"
@@ -298,13 +420,7 @@ class Creator5ToolAlign:
         cz = self._touch(toolhead, [cx, cy, z_low],
                          "final Z touch at %.2f, %.2f" % (cx, cy))[2]
         self._move(toolhead, [None, None, self.safe_z], self.travel_speed)
-        self.centers[target] = (cx, cy, cz)
-        self.last = {"target": target, "radius": circle[0],
-                     "worst": circle[1], "dropped": circle[2]}
-        gcmd.respond_info("%s: bowl center %.3f, %.3f, Z %.3f"
-                          % (target, cx, cy, cz))
-        logging.info("creator5_tool_align: %s center %.4f %.4f %.4f",
-                     target, cx, cy, cz)
+        return cx, cy, cz, circle
 
     help_TOOL_ALIGN_MEASURE = ("Measure the bowl's center for the nozzle on"
                                " the carriage (TARGET=T0..T3) or the probe pin"
@@ -335,6 +451,8 @@ class Creator5ToolAlign:
                          % off["PROBE"])
         if "T0" not in self.centers:
             lines.append("(offsets need T0 measured)")
+        lines.append("The bowl is measured with the build plate off: home Z again"
+                     " once the plate is back on")
         gcmd.respond_info("\n".join(lines))
 
     help_TOOL_ALIGN_SAVE = "Save the offsets to [save_variables]"
@@ -354,10 +472,20 @@ class Creator5ToolAlign:
                 "SAVE_VARIABLE VARIABLE=%s VALUE=%s" % (name, value))
         gcmd.respond_info("TOOL_ALIGN_SAVE: saved %s" % ", ".join(sorted(off)))
 
+    help_TOOL_ALIGN_QUERY = "Report the bowl's contact (open or closed)"
+
+    def cmd_TOOL_ALIGN_QUERY(self, gcmd):
+        if self.endstop is None:
+            raise gcmd.error("creator5_tool_align: enable is False")
+        toolhead = self.printer.lookup_object('toolhead')
+        gcmd.respond_info("bowl contact: %s" % (
+            "closed" if self._contact_closed(toolhead) else "open"))
+
     help_TOOL_ALIGN_CLEAR = "Forget this session's measurements"
 
     def cmd_TOOL_ALIGN_CLEAR(self, gcmd):
         self.centers = {}
+        self.radii = {}
         self.last = {}
         gcmd.respond_info("TOOL_ALIGN_CLEAR: done")
 

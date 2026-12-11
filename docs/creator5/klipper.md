@@ -50,7 +50,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/extras/creator5_stock_probe.py`](../../klipper/creator5/extras/creator5_stock_probe.py) | Stops Klipper before anything is sent when `probe-stock.cfg` meets a toolhead without the stock firmware |
 | [`tools/test_creator5_stock_probe.py`](../../tools/test_creator5_stock_probe.py) | Its test (Python 3 only, stand-in printer), and that only `probe-stock.cfg` has the probe |
 | [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
-| [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the Pro's bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE` ([Tool alignment](#tool-alignment)) |
+| [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE`, `_QUERY`, `_CLEAR` ([Tool alignment](#tool-alignment)) |
 | [`tools/test_creator5_toolchange.py`](../../tools/test_creator5_toolchange.py) | Its test (Python 3 only, stand-in printer; nothing moves) |
 | [`klipper/creator5/extras/creator5_nozzle_floor.py`](../../klipper/creator5/extras/creator5_nozzle_floor.py) | The Z floor with a tool on the carriage, `NOZZLE_FLOOR` ([Main board firmware](#main-board-firmware), "The floor with a tool on") |
 | [`tools/test_creator5_nozzle_floor.py`](../../tools/test_creator5_nozzle_floor.py) | Its test (Python 3 only, stand-in printer) |
@@ -744,36 +744,64 @@ X 276 Y 247 in 6 s, `DX=-1 MOVE=1` to X 275, `RESET=1 MOVE=1` to X 274 Y 250 and
 
 ## Tool alignment
 
-Stock's routine and its factory data in full: [tool-alignment.md](tool-alignment.md).
+Stock's routine, its factory data and our unit's runs in full: [tool-alignment.md](tool-alignment.md).
 
-The Creator 5 Pro has a bowl under its build plate whose rim trips the level board's PD0 when
-touched: stock's level board firmware reports PD0 as a virtual pin, its detector on the bowl's
-LC sensor ([hardware.md](hardware.md), section 10). On Kiln's level board firmware the same
+The Creator 5 and the Pro have a bowl under the build plate whose rim trips the level board's PD0
+when touched: stock's level board firmware reports PD0 as a virtual pin, its detector on the
+bowl's LC sensor ([hardware.md](hardware.md), section 10). On Kiln's level board firmware the same
 sensor is read by the oscillator counter (`creator5_eddy`); the module then needs a trigger from
-it instead of PD0. Stock aligns the four nozzles and the probe pin
-on it: its calibration log on our unit has the bowl's center as each one saw it, and the
-differences are the tool offsets and the probe's X/Y offset. `creator5_tool_align` does the same
-with Klipper's probing moves, PD0 as the endstop (every kinematic stepper attached):
+it instead of PD0. `creator5_tool_align` measures the bowl's center as the probe pin and each
+nozzle see it, with Klipper's probing moves and PD0 as the endstop (every kinematic stepper
+attached); the differences are the tool offsets and the probe's X/Y offset.
 
-1. `TOOL_ALIGN_MEASURE TARGET=T0` (`T1`-`T3`, or `PROBE` for the pin, which the toolhead puts
-   over the bowl through the probe's offset) with that tool on the carriage: from `safe_z` above
-   the nominal center, a Z touch down; at `wall_z` above it, the rim touched at `points` angles
-   (each back off by `retract` toward the center); a least-squares circle, one bad contact at
-   most dropped when the circle is off by more than `max_residual`; `passes` circles, each from
-   the last center; a final Z touch at the center.
-2. `TOOL_ALIGN_RESULTS`: each nozzle's X/Y/Z offset from T0 (positive X: that nozzle sees the bowl
-   further in X), and the pin's `x_offset`/`y_offset` (T0's center minus the pin's). No Z for the
-   pin: it and a nozzle meet a bowl at heights set by their shapes. From stock's log, T1 is -0.337,
-   +0.182, +0.100 from T0, and the pin's X offset -12.84 (stock's `[probe]` has -13).
-3. `TOOL_ALIGN_SAVE` writes `tool_align_t1`..`t3` and `tool_align_probe` to `[save_variables]`.
+**Calibrating** (the level board in the config and woken, `enable: True`):
 
-Refused before anything moves unless `enable: True`, X, Y and Z homed and the contact open; a
-touch that finds nothing, or a circle off by more than `max_residual` after one drop, stops the
-measurement. It doesn't change tools (`SELECT_TOOL`) and doesn't yet apply the offsets after a
-change: that is the tool change's next step. `tools/test_creator5_tool_align.py` runs it on a
-simulated bowl. **Not run on a printer**: it needs Z, homing and tool changes on Kiln's main board
-firmware first, and the defaults (`safe_z`, `z_search`, `wall_z`, `search_radius`) are
-estimates from stock's log, to check against the bowl.
+1. Clean every nozzle: heat it out of its dock (in hand, or on the carriage), wipe the filament
+   off the tip, let it cool. Filament on a tip touches the floor first and reads the rim wider:
+   on our unit T0 with ooze read 7.42 mm against the pin's 7.08, T2 with a thin film 7.19.
+2. Take the build plate off (it covers the bowl) and home with the carriage empty: Z homes on
+   the bare bed.
+3. `TOOL_ALIGN_MEASURE TARGET=PROBE` with the carriage empty, then `SELECT_TOOL T=n` and
+   `TOOL_ALIGN_MEASURE TARGET=Tn` for each tool, cold.
+4. `TOOL_ALIGN_RESULTS`: each nozzle's X/Y/Z offset from T0 (positive X: that nozzle sees the
+   bowl further in X), and the pin's `x_offset`/`y_offset` (T0's center minus the pin's).
+   `TOOL_ALIGN_SAVE` writes `tool_align_t1`..`t3` and `tool_align_probe` to `[save_variables]`.
+5. Put the plate back on and home Z again before printing (the results say so too).
+
+**One measurement:** the toolhead travels at its height (raised to `safe_z` first if lower),
+lowers to `safe_z` over the nominal center, and opens the floor's bowl zone (below). There: a Z
+touch down; at `wall_z` above it the rim touched at `points` angles, each backing off by `retract`;
+a least-squares circle; `passes` circles, each from the last center; a final Z touch at the
+center; back up to `safe_z`. `TOOL_ALIGN_QUERY` reads the contact.
+
+**Checks.** Refused before anything moves unless `enable: True`; X, Y and Z homed; the carriage
+holding what is measured (`PROBE`: all four tools docked; `Tn`: Tn on the carriage, the others
+docked); `creator5_nozzle_floor` loaded; the contact open. Before every touch the contact must
+read open, and a touch must travel 0.01 mm before it closes (Klipper's own "triggered prior to
+movement" check is off: it needs every attached stepper to move, and a touch moves Z or X/Y). A
+circle off by more than `max_residual` (0.1 mm) after one dropped contact, a radius off
+`rim_radius` by more than `rim_tolerance`, or a nozzle's radius off the pin's of the same session
+by more than `nozzle_tolerance` (0.1 mm: "clean the nozzle tip") stops the measurement, and the
+toolhead lifts back to `safe_z` before the zone closes.
+
+**Keeping the bowl safe.** It is a flexure on an LC sensor, and a contact that never closed would
+let a touch push it as far as the search goes. The searches are short: a Z touch stops at
+`bowl_min_z` (pin) or `nozzle_z_min` (nozzles: they hang about 3 mm below the pin, so a miss
+would otherwise reach the bed); a rim touch after the first pass, from the fitted center, goes
+only 0.6 mm past `rim_radius`. With the start points set to the measured centers (the bench's
+`bowl_x`/`bowl_y`/`probe_bowl_x`/`probe_bowl_y`, `search_radius` 8, `bowl_min_z` -2.5,
+`nozzle_z_min` 0.8) a contact that never closes pushes the bowl less than 1 mm.
+
+**The bowl zone** (`creator5_nozzle_floor.bowl_zone()`): the bowl sits in a cutout below the
+bed's surface, under the nozzle floor and `position_min`. While a measurement runs, moves that
+start and end within `search_radius` + 1 mm of the nominal center skip the floor and may go to
+`bowl_min_z`; everywhere else the floor and `position_min` stay.
+
+**Checked on our unit** (2026-12-11, plate off, cold, 8 contacts, 2 passes): the pin's center
+repeated within 0.015 mm over 6 runs, T1's within 0.016 mm over three pickups (Kiln's pickup
+seats a tool the same way each time, not where stock's did: the offsets differ from stock's
+factory ones); results in [tool-alignment.md](tool-alignment.md). Offsets are saved, not yet
+applied after a tool change: that is the tool change's next step.
 
 ## Deliberately not copied
 
