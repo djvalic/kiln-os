@@ -204,7 +204,8 @@ struct RunOpts {
     double sense_ofs = 0;  // A the sense reads high while the bridge is on (both phases)
     double dc_t0 = -1, dc_t1 = -1; // s: the plant's mean phase currents over this window
     int16_t rip[STEPGLUE_RIPPLE_K][2] = {}; // the ripple correction (stepglue_set_ripple)
-    int knots = 0;                 // harmonic 1 by speed instead (stepglue_set_ripple_knot)
+    int knots = 0;                 // harmonic knot_k by speed instead (stepglue_set_ripple_knot)
+    uint8_t knot_k = 1;
     uint16_t knot_hz[STEPGLUE_RIPPLE_KNOTS] = {};
     int16_t knot[STEPGLUE_RIPPLE_KNOTS][2] = {};
     bool fixed_ofs = false;        // the sense offset set to fixed_ma, learning off
@@ -287,7 +288,7 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
     for (int k = 0; k < STEPGLUE_RIPPLE_K; k++)
         if (stepglue_set_ripple(0, (uint8_t)(k + 1), o.rip[k][0], o.rip[k][1])) { res.fault = -3; return res; }
     for (int i = 0; i < o.knots; i++)
-        if (stepglue_set_ripple_knot(0, (uint8_t)i, o.knot_hz[i], o.knot[i][0], o.knot[i][1])) {
+        if (stepglue_set_ripple_knot(0, o.knot_k, (uint8_t)i, o.knot_hz[i], o.knot[i][0], o.knot[i][1])) {
             res.fault = -3;
             return res;
         }
@@ -590,6 +591,7 @@ static void unit_checks()
     tick(clk);
     stepglue_get_debug(0, &d);
     CHECK(std::fabs(d.current - 1.2f) < 1e-4, "run current at once on the next step: %.3f A", d.current);
+
     // at rest across clock wraps (2^32 ticks, 7.16 s at 600 MHz): the
     // path and the hold current stay put (they jumped once a wrap, a
     // click every 7 s per motor)
@@ -821,6 +823,23 @@ int main(int argc, char **argv)
         CHECK(m0 > 0 && m1 >= 0 && m1 < m0 / 5,
               "4th harmonic %.2f um; +a %.2f, -a %.2f, +ja %.2f; correction (%+.0f, %+.0f) x 1e-4 rad: %.2f um",
               m0, mp, mm, mj, cc, cs, m1);
+        {
+            // the same as harmonic 4's schedule, its knot at the run's frequency
+            RunOpts o;
+            o.lead_us = 75;
+            o.knot_k = 4;
+            o.knots = 2;
+            o.knot_hz[0] = (uint16_t)std::lround(60.0 / MM_PER_RAD * 50 / (2 * M_PI));
+            o.knot[0][0] = (int16_t)std::lround(cc);
+            o.knot[0][1] = (int16_t)std::lround(cs);
+            o.knot_hz[1] = (uint16_t)(3 * o.knot_hz[0]);
+            o.h_k = 4;
+            o.h_t0 = SG_LEAD + 0.5;
+            o.h_t1 = SG_LEAD + 240.0 / 60 - 0.5;
+            RunResult r = run(sr, st, o);
+            CHECK(!r.fault && std::fabs(r.h_um - m1) < 0.1 * m0,
+                  "the same by speed (harmonic 4's knot at %u Hz): %.2f um", o.knot_hz[0], r.h_um);
+        }
     }
     printf("K. harmonic 1 by speed: a 1x error (the sense offset fixed 30 mA short) at 60 mm/s,\n"
            "   corrected as R solves it; a schedule with that knot at 60 mm/s's frequency does as\n"
@@ -870,14 +889,18 @@ int main(int argc, char **argv)
         CHECK(s_mid >= 0 && std::fabs(s_mid - m1) < 0.1 * m0, "halfway between 0 at %u Hz and twice at %u: %.2f um",
               hz / 2, hz / 2 + hz, s_mid);
         // the schedule's rules
-        CHECK(stepglue_set_ripple_knot(0, 0, 100, 0, 0) == STEPGLUE_OK
-                  && stepglue_set_ripple_knot(0, 2, 300, 0, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, 1, 100, 0, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, 1, 200, 3001, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, 0, 0, 0, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, STEPGLUE_RIPPLE_KNOTS, 900, 0, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, 1, 200, -3000, 3000) == STEPGLUE_OK,
-              "knots in order only, rising hz, within range");
+        CHECK(stepglue_set_ripple_knot(0, 1, 0, 100, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 1, 2, 300, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, 1, 100, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, 1, 200, 3001, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, 0, 0, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, STEPGLUE_RIPPLE_KNOTS, 900, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, 1, 200, -3000, 3000) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 0, 0, 100, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, STEPGLUE_RIPPLE_K + 1, 0, 100, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 3, 0, 50, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 1, 2, 300, 0, 0) == STEPGLUE_OK,
+              "knots per harmonic, in order only, rising hz, within range");
     }
     printf("\n%s\n", g_fail ? "FAIL" : "ok");
     return g_fail;

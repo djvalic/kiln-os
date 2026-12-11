@@ -1065,23 +1065,28 @@ check("ripple options on a firmware without it: refused at connect",
       raises(Exception, lambda: connect(*make(
           extra_options={'ripple_1': '1, 0'})[1:])))
 
-# ---- Harmonic 1 by speed ----
+# ---- Ripple by speed ----
 KNOT_CMDS = RIPPLE_CMDS | set([creator5_motor.CMD_RIPPLE_KNOT])
 obj, printer, mcu, st = make(mcu=MCU(cmds=KNOT_CMDS),
                              extra_options={'ripple_1': '\n50: 30.2, 39.7\n'
                                             '100: -12, 4\n150: 0, 0',
-                                            'ripple_2': '1, 2'})
+                                            'ripple_2': '1, 2',
+                                            'ripple_4': '15: 5, 6'})
 connect(printer, mcu, st)
-check("ripple_1 by speed: knots sent in electrical Hz (40.318 mm/rev, 50"
-      " pole pairs), no constant for harmonic 1",
+check("ripple by speed: knots sent per harmonic in electrical Hz (40.318"
+      " mm/rev, 50 pole pairs), no constant for those harmonics",
       mcu.config_cmds[3:] == [
           "motor_set_ripple oid=5 harmonic=2 cos=10 sin=20",
-          "motor_set_ripple_knot oid=5 knot=0 hz=62 cos=302 sin=397",
-          "motor_set_ripple_knot oid=5 knot=1 hz=124 cos=-120 sin=40",
-          "motor_set_ripple_knot oid=5 knot=2 hz=186 cos=0 sin=0"])
-check("ripple_1 by speed: SAVE_CONFIG form",
-      obj.ripple_options()['ripple_1']
-      == "\n50: 30.2, 39.7\n100: -12.0, 4.0\n150: 0.0, 0.0")
+          "motor_set_ripple_knot oid=5 harmonic=1 knot=0 hz=62 cos=302 sin=397",
+          "motor_set_ripple_knot oid=5 harmonic=1 knot=1 hz=124 cos=-120"
+          " sin=40",
+          "motor_set_ripple_knot oid=5 harmonic=1 knot=2 hz=186 cos=0 sin=0",
+          "motor_set_ripple_knot oid=5 harmonic=4 knot=0 hz=19 cos=50 sin=60"])
+check("ripple by speed: SAVE_CONFIG form",
+      obj.ripple_options() == {
+          'ripple_1': "\n50: 30.2, 39.7\n100: -12.0, 4.0\n150: 0.0, 0.0",
+          'ripple_2': "1.0, 2.0", 'ripple_3': "0.0, 0.0",
+          'ripple_4': "\n15: 5.0, 6.0"})
 for bad, why in (('100: 1, 2\n50: 1, 2', "speeds not rising"),
                  ('0: 1, 2', "speed 0"),
                  ('50: 1', "one number"),
@@ -1089,31 +1094,34 @@ for bad, why in (('100: 1, 2\n50: 1, 2', "speeds not rising"),
                  ('\n'.join('%d: 0, 0' % (v,) for v in range(10, 80, 10)),
                   "7 speeds"),
                  ('50: 1, 2\n50.2: 1, 2', "two speeds, one Hz")):
-    check("ripple_1 by speed: %s refused" % (why,),
+    check("ripple by speed: %s refused" % (why,),
           raises(ConfigError, lambda: connect(*make(
               mcu=MCU(cmds=KNOT_CMDS),
-              extra_options={'ripple_1': bad})[1:])))
-check("ripple_1 by speed on a firmware without it: refused at connect",
+              extra_options={'ripple_3': bad})[1:])))
+check("ripple by speed on a firmware without it: refused at connect",
       raises(Exception, lambda: connect(*make(
           mcu=MCU(cmds=RIPPLE_CMDS),
-          extra_options={'ripple_1': '50: 1, 0'})[1:])))
+          extra_options={'ripple_2': '50: 1, 0'})[1:])))
 ripple = printer.gcode.mux[("MOTOR_RIPPLE", "STEPPER", "stepper_x")]
 mcu.sent[:] = []
-g = GCmd(SCHEDULE='60: 1, 2; 200: 3, 4')
+g = GCmd(HARMONIC='3', SCHEDULE='60: 1, 2; 200: 3, 4')
 ripple(g)
-check("MOTOR_RIPPLE SCHEDULE= sends the knots live and reports them",
-      mcu.sent == [[5, 0, 74, 10, 20], [5, 1, 248, 30, 40]]
-      and "1 by speed: 60 mm/s (1.0, 2.0), 200 mm/s (3.0, 4.0)" in g.said[0])
+check("MOTOR_RIPPLE HARMONIC=3 SCHEDULE= sends the knots live and reports"
+      " them",
+      mcu.sent == [[5, 3, 0, 74, 10, 20], [5, 3, 1, 248, 30, 40]]
+      and "3 by speed: 60 mm/s (1.0, 2.0), 200 mm/s (3.0, 4.0)" in g.said[0])
 mcu.sent[:] = []
 g = GCmd(HARMONIC='1', COS='5', SIN='6')
 ripple(g)
-check("MOTOR_RIPPLE HARMONIC=1 replaces the schedule",
-      mcu.sent == [[5, 1, 50, 60]] and obj.knots == []
-      and "by speed" not in g.said[0] and "1: 5.0, 6.0" in g.said[0])
+check("MOTOR_RIPPLE HARMONIC=1 COS= SIN= replaces harmonic 1's schedule"
+      " only",
+      mcu.sent == [[5, 1, 50, 60]] and obj.knots[0] == []
+      and "1: 5.0, 6.0" in g.said[0] and "3 by speed" in g.said[0])
 check("MOTOR_RIPPLE: a bad SCHEDULE refused",
-      raises(CommandError, ripple, GCmd(SCHEDULE='60: 1, 2; 30: 1, 2')))
-check("MOTOR_RIPPLE: HARMONIC and SCHEDULE together refused",
-      raises(CommandError, ripple, GCmd(HARMONIC='1', SCHEDULE='60: 1, 2')))
+      raises(CommandError, ripple,
+             GCmd(HARMONIC='1', SCHEDULE='60: 1, 2; 30: 1, 2')))
+check("MOTOR_RIPPLE: SCHEDULE without HARMONIC refused",
+      raises(CommandError, ripple, GCmd(SCHEDULE='60: 1, 2')))
 
 # ---- Fixed sense offset ----
 OFS_CMDS = RIPPLE_CMDS | set([creator5_motor.CMD_OFFSET])

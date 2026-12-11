@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 # Test of klipper/creator5/extras/creator5_ripple_calibrate.py
-# (MOTOR_RIPPLE_CALIBRATE) on a stand-in printer: the accelerometer reads a
-# plant whose vibration at harmonic k of the electrical angle is
-# |E_k(v) + G_k c_k| for the motor's terms in use (creator5_motor's own
-# methods set them). Python 3 with numpy (skipped without it, as
+# (MOTOR_RIPPLE_CALIBRATE, MOTOR_RIPPLE_MEASURE) on a stand-in printer: the
+# toolhead plans trapezoid moves into a move history (trapq) as Klipper
+# does, and the accelerometer reads, along those moves, a plant whose
+# vibration at harmonic k of the motor's electrical angle is
+# Re(P e^jk angle), P = E(speed, direction) + G_cos cos_k + G_sin sin_k for
+# the terms in use at that speed (creator5_motor's own methods set them),
+# per axis, plus noise. Python 3 with numpy (skipped without it, as
 # Klipper's own SHAPER_CALIBRATE needs it too).
 #
 # Copyright (C) 2026  Hunter Laux
@@ -48,36 +51,41 @@ def raises(fn, *args):
 
 
 # ---- the plant ----
-ROT, PP, FS = 40.318, 50, 1600.
+ROT, PP, FS, ACCEL = 40.318, 50, 1600., 5000.
+NOISE = 20.  # mm/s^2 RMS per axis, white
+AX = {1: (1., .4j, .2), 2: (.3, 1., .5j), 3: (.6, .6, .3), 4: (.2j, .5, 1.),
+      5: (1., 0, 0), 6: (0, 1., 0), 7: (0, 0, 1.), 8: (.5, .5, 0)}
 
 
-def e1(v):
-    """harmonic 1's vibration without correction: falls and turns with
-    speed (mm/s^2, complex)"""
-    return 1500. * (60. / v) ** 0.6 * cmath.exp(1j * (0.4 + v / 120.))
+def err_amp(k, v):
+    """mm/s^2 without correction: 1x falls with speed, 4x peaks low, 3x is
+    none at all"""
+    return {1: 900. * (60. / v) ** 0.5, 2: 500. + 4. * v,
+            3: 0., 4: 1200. * math.exp(-((v - 20.) / 25.) ** 2) + 200.,
+            5: 60., 6: 40., 7: 0., 8: 0.}[k]
 
 
-PLANT = {
-    'stepper_x': {1: (e1, 50. * cmath.exp(0.7j)),
-                  2: (lambda v: 900. * cmath.exp(2.0j), 40. * cmath.exp(-1.1j)),
-                  3: (lambda v: 0j, 20. * cmath.exp(0.3j)),
-                  4: (lambda v: 1000. * cmath.exp(-0.5j), 50. * cmath.exp(2.5j))},
-}
-PLANT['stepper_y'] = {k: (lambda v, f=f: 0.7 * f(v), g * 1j)
-                      for k, (f, g) in PLANT['stepper_x'].items()}
-NOISE = 8.  # mm/s^2 RMS per axis, white
+def plant(name, k, v, d):
+    """(E, G_cos, G_sin) as 3-vectors of complex, per mrad"""
+    s = 0.7 if name == 'stepper_y' else 1.
+    ph = 0.3 * k + v / 90. + (0.8 if d == 'back' else 0.)
+    e = s * err_amp(k, v) * cmath.exp(1j * ph)
+    g = 30. * (1. + v / 100.) * cmath.exp(1j * (1.1 * k + v / 150.
+                                               + (0.5 if d == 'back' else 0)))
+    gs = -1j * g * (1. + 0.15j)  # not quite -j g: no complex-gain shortcut
+    ax = AX[k]
+    return ([e * a for a in ax], [g * a for a in ax], [gs * a for a in ax])
 
 
-def terms(m, v):
-    out = {k: complex(*m.ripple[k - 1]) for k in (1, 2, 3, 4)}
-    if m.knots:
-        out[1] = rc.interp_knots(m.knots, v)
-    return out
+def phasor(name, m, k, v, d):
+    e, gc, gs = plant(name, k, v, d)
+    c = rc.term_at(m, k, v) if k <= 4 else 0j
+    return [x + y * c.real + z * c.imag for x, y, z in zip(e, gc, gs)]
 
 
-def level(name, m, v, k):
-    f, g = PLANT[name][k]
-    return abs(f(v) + g * terms(m, v)[k])
+def level(name, m, k, v):
+    return rc.norm(phasor(name, m, k, v, 'fwd') + phasor(name, m, k, v,
+                                                         'back'))
 
 
 # ---- the stand-in printer ----
@@ -110,10 +118,15 @@ class FakeMotor:
         self.travel_per_rev = ROT
         self.pole_pairs = PP
         self.ripple = [(0., 0.)] * 4
-        self.knots = []
+        self.knots = [[] for _ in range(4)]
 
     def speed_cap(self, run_current):
         return 250. / self.speed_factor
+
+
+class Seg:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
 
 
 class Toolhead:
@@ -121,7 +134,8 @@ class Toolhead:
         self.printer = printer
         self.pos = [130., 130., 10., 0.]
         self.moves = []   # (from, to, speed)
-        self.time = 0.
+        self.segs = []    # the trapq
+        self.time = 1.
         self.homed = 'xyz'
 
     def get_position(self):
@@ -133,9 +147,25 @@ class Toolhead:
             if c is not None:
                 new[i] = c
         self.moves.append((list(self.pos), list(new), speed))
-        dist = math.sqrt(sum((a - b) ** 2 for a, b in zip(self.pos[:3],
-                                                           new[:3])))
-        self.time += dist / speed
+        d = [b - a for a, b in zip(self.pos[:3], new[:3])]
+        dist = math.sqrt(sum(x * x for x in d))
+        if dist:
+            r = [x / dist for x in d]
+            v = min(speed, math.sqrt(ACCEL * dist))
+            ta, da = v / ACCEL, v * v / (2. * ACCEL)
+            dc = dist - 2. * da
+            at = 0.
+            for t, sv, acc in ((ta, 0., ACCEL), (dc / v, v, 0.),
+                               (ta, v, -ACCEL)):
+                if t <= 0.:
+                    continue
+                p = [a + ri * at for a, ri in zip(self.pos[:3], r)]
+                self.segs.append(Seg(print_time=self.time, move_t=t,
+                                     start_v=sv, accel=acc, start_x=p[0],
+                                     start_y=p[1], start_z=p[2], x_r=r[0],
+                                     y_r=r[1], z_r=r[2]))
+                at += sv * t + .5 * acc * t * t
+                self.time += t
         self.pos = new
 
     def wait_moves(self):
@@ -145,7 +175,7 @@ class Toolhead:
         return self.time
 
     def get_max_velocity(self):
-        return 300., 20000.
+        return 300., ACCEL
 
     def get_status(self, eventtime):
         return {'homed_axes': self.homed,
@@ -153,35 +183,64 @@ class Toolhead:
                 'axis_maximum': (260., 260., 262., 0.)}
 
 
+class DumpTrapQ:
+    def __init__(self, toolhead):
+        self.toolhead = toolhead
+
+    def extract_trapq(self, start, end):
+        return ([s for s in self.toolhead.segs
+                 if s.print_time < end and s.print_time + s.move_t > start],
+                None)
+
+
+class MotionReport:
+    def __init__(self, toolhead):
+        self.dtrapqs = {'toolhead': DumpTrapQ(toolhead)}
+
+
 class Client:
     def __init__(self, chip):
         self.chip = chip
-        self.start = len(chip.printer.toolhead.moves)
+        self.start = chip.printer.toolhead.time
         self.samples = None
 
     def finish_measurements(self):
-        th = self.chip.printer.toolhead
-        self.chip.captures += 1
-        if self.chip.fail_at == self.chip.captures:
+        chip = self.chip
+        th = chip.printer.toolhead
+        chip.captures += 1
+        if chip.fail_at == chip.captures:
             raise CommandError("accelerometer gone")
-        runs = th.moves[self.start:]
-        (x0, y0, _, _), (x1, y1, _, _), feed = runs[0]
-        name = 'stepper_x' if (x1 - x0) * (y1 - y0) > 0 else 'stepper_y'
-        self.chip.seen.append((name, runs))
-        v = feed * math.sqrt(2.)
-        m = self.chip.printer.motors[name]
-        dur = sum(math.hypot(b[0] - a[0], b[1] - a[1]) / s
-                  for a, b, s in runs)
-        t = np.arange(int(dur * FS)) / FS
-        rng = self.chip.rng
-        acc = rng.normal(0., NOISE, (t.size, 3))
-        fe = v / ROT * PP
-        for k in (1, 2, 3, 4):
-            if k * fe >= FS / 2:
+        t = np.arange(self.start, th.time, 1. / FS)
+        acc = chip.rng.normal(0., NOISE, (t.size, 3))
+        segs = [s for s in th.segs if s.print_time + s.move_t > self.start]
+        names = set()
+        for s in segs:
+            sel = (t >= s.print_time) & (t < s.print_time + s.move_t)
+            if not sel.any():
                 continue
-            a = level(name, m, v, k) * math.sqrt(2.)
-            ph = rng.uniform(0, 2 * math.pi)
-            acc[:, k % 3] += a * np.sin(2 * math.pi * k * fe * t + ph)
+            dt = t[sel] - s.print_time
+            dist = s.start_v * dt + .5 * s.accel * dt * dt
+            speed = s.start_v + s.accel * dt
+            x = s.start_x + s.x_r * dist
+            y = s.start_y + s.y_r * dist
+            name = 'stepper_x' if s.x_r * s.y_r > 0 else 'stepper_y'
+            names.add(name)
+            m = chip.printer.motors[name]
+            mm = x + y if name == 'stepper_x' else x - y
+            theta = 2. * math.pi * PP * mm / ROT
+            along = s.x_r + (s.y_r if name == 'stepper_x' else -s.y_r)
+            d = 'fwd' if along > 0 else 'back'
+            # the plant at the pass's speed (it changes only on the ramps)
+            vk = max(speed.max() * math.sqrt(2.), 1.)
+            fe = vk / ROT * PP
+            for k in AX:
+                if k * fe >= FS / 2:
+                    continue
+                p = phasor(name, m, k, vk, d)
+                e = np.exp(1j * k * theta)
+                for i in range(3):
+                    acc[sel, i] += (p[i] * e).real
+        chip.seen.append((names, self.start, th.time))
         self.samples = [(ti,) + tuple(r) for ti, r in zip(t, acc)]
 
     def has_valid_samples(self):
@@ -198,11 +257,10 @@ class Chip:
         self.captures = 0
         self.fail_at = None
         self.seen = []
-        self.settle_speeds = []
+        self.settled = []
 
     def start_internal_client(self):
-        moves = self.printer.toolhead.moves
-        self.settle_speeds.append(moves[-1][2] if moves else None)
+        self.settled.append(list(self.printer.toolhead.moves))
         return Client(self)
 
 
@@ -272,6 +330,7 @@ class Printer:
         self.chip = Chip(self)
         self.configfile = Configfile()
         self.toolchange = Toolchange()
+        self.motion_report = MotionReport(self.toolhead)
         self.motors = {n: FakeMotor(n) for n in rc.STEPPERS}
 
     def get_reactor(self):
@@ -280,10 +339,14 @@ class Printer:
     def command_error(self, text):
         return CommandError(text)
 
+    def load_object(self, config, name):
+        return self.lookup_object(name)
+
     def lookup_object(self, name, default=None):
         objs = {'gcode': self.gcode, 'toolhead': self.toolhead,
                 'lis2dw': self.chip, 'configfile': self.configfile,
-                'creator5_toolchange': self.toolchange}
+                'creator5_toolchange': self.toolchange,
+                'motion_report': self.motion_report}
         for n, m in self.motors.items():
             objs['creator5_motor ' + n] = m
         return objs.get(name, default)
@@ -312,103 +375,138 @@ class Config:
 def make(kinematics='corexy'):
     printer = Printer(kinematics)
     rc.load_config(Config(printer))
-    return printer, printer.gcode.commands['MOTOR_RIPPLE_CALIBRATE']
+    return (printer, printer.gcode.commands['MOTOR_RIPPLE_CALIBRATE'],
+            printer.gcode.commands['MOTOR_RIPPLE_MEASURE'])
 
 
-# ---- the band measure and the solve ----
-t = np.arange(16000) / FS
-sig = np.zeros((t.size, 3))
-sig[:, 0] = 300. * math.sqrt(2.) * np.sin(2 * math.pi * 74.4 * t)
-b = rc.bands(np.column_stack([t, sig]), 74.4)
-check("bands: an RMS 300 sine at the electrical frequency reads 300 at 1x,"
-      " nothing at 2x..4x (%.1f, %.2f)" % (b[1], b[2]),
-      abs(b[1] - 300.) < 6. and b[2] < 1. and b[3] < 1. and b[4] < 1.)
-check("bands: a harmonic above the band limit is None",
-      rc.bands(np.column_stack([t, sig]), 250.)[4] is None)
-H, G = 700. * cmath.exp(0.3j), 40. * cmath.exp(-1.2j)
-c0, a = 5 + 2j, 20.
-lv = [abs(H + G * (c0 + d)) for d in (0, a, -a, 1j * a)]
-d = rc.solve(lv[0], lv[1], lv[2], lv[3], a)
-check("solve: the step to the c that cancels H + c G exactly",
-      d is not None and abs(H + G * (c0 + d)) < 1e-6)
-check("solve: no gain seen, no step", rc.solve(10., 10., 10., 10., a) is None)
+def fe_of(v):
+    return v / ROT * PP
+
+
+def measurable(k, v):
+    return k * fe_of(v) <= rc.FREQ_SHARE * FS
+
+
+# ---- the solve ----
+rng = np.random.default_rng(7)
+p0 = list(rng.normal(size=6) + 1j * rng.normal(size=6))
+u = list(rng.normal(size=6) + 1j * rng.normal(size=6))
+w = list(rng.normal(size=6) + 1j * rng.normal(size=6))
+dc, ds = 3.5, -7.25
+target = [p - (x * dc + y * ds) for p, x, y in zip(p0, u, w)]
+a = 20.
+d = rc.solve(target, [t + x * a for t, x in zip(target, u)],
+             [t + y * a for t, y in zip(target, w)], a)
+check("solve: the least-squares (cos, sin) step, exact on a linear model"
+      " (%.3f, %.3f)" % (d.real, d.imag),
+      abs(d - complex(-dc, -ds)) > 0 and rc.norm(
+          [t + x * d.real + y * d.imag for t, x, y in zip(target, u, w)])
+      <= rc.norm([t + x * (d.real + .01) + y * d.imag
+                  for t, x, y in zip(target, u, w)]))
+exact = [x * dc + y * ds for x, y in zip(u, w)]
+d = rc.solve(exact, [t + x * a for t, x in zip(exact, u)],
+             [t + y * a for t, y in zip(exact, w)], a)
+check("solve: cancels an error it can reach exactly (%.3f, %.3f)"
+      % (d.real, d.imag), abs(d - complex(-dc, -ds)) < 1e-9)
+check("solve: no response, no step", rc.solve(p0, p0, p0, a) is None)
+
+# ---- MOTOR_RIPPLE_MEASURE: the plant read back ----
+printer, cal, meas = make()
+g = GCmd(STEPPER='stepper_x', SPEEDS='15,60,150')
+meas(g)
+ok = True
+worst = 0.
+for line in g.said[:-1]:
+    v = float(line.split()[1])
+    for part in line.split(': ', 1)[1].split(' | '):
+        dname, *hs = part.split()
+        for i in range(0, len(hs), 2):
+            k, nm = int(hs[i][1:]), float(hs[i + 1])
+            want = rc.norm(phasor('stepper_x', printer.motors['stepper_x'],
+                                  k, v, dname)) \
+                / (2 * math.pi * k * fe_of(v)) ** 2 * 1e6
+            if want > 50.:
+                err = abs(nm - want) / want
+                worst = max(worst, err)
+                ok &= err < 0.05
+check("MOTOR_RIPPLE_MEASURE reads each harmonic's displacement per"
+      " direction within 5 %% (worst %.1f %%)" % (worst * 100), ok)
+check("MOTOR_RIPPLE_MEASURE: a line per speed and a summary with h2-h8",
+      len(g.said) == 4 and "h2-h8" in g.said[-1])
+check("MOTOR_RIPPLE_MEASURE: nothing above 40 % of the sample rate"
+      " (150 mm/s: h1 to h3)",
+      "h4" not in g.said[2] and "h3" in g.said[2])
 
 # ---- a calibration ----
-printer, cal = make()
+printer, cal, meas = make()
 th = printer.toolhead
-mx, my = printer.motors['stepper_x'], printer.motors['stepper_y']
-before = {(n, v, k): level(n, printer.motors[n], v, k)
-          for n in rc.STEPPERS for v in rc.SPEEDS for k in (1, 2, 3, 4)}
+before = {(n, k, v): level(n, printer.motors[n], k, v)
+          for n in rc.STEPPERS for k in rc.HARMONICS for v in rc.SPEEDS}
 g = GCmd()
 cal(g)
-after = {(n, v, k): level(n, printer.motors[n], v, k)
-         for n in rc.STEPPERS for v in rc.SPEEDS for k in (1, 2, 3, 4)}
 for n in rc.STEPPERS:
-    r1 = max(after[(n, v, 1)] / before[(n, v, 1)] for v in rc.SPEEDS)
-    check("%s: 1x down to a fifth or less at every speed (worst %.2f)"
-          % (n, r1), r1 <= 0.2)
-    for k in (2, 4):
-        r = max(after[(n, v, k)] / before[(n, v, k)] for v in rc.SPEEDS)
-        check("%s: %dx down to a fifth or less (worst %.2f)" % (n, k, r),
-              r <= 0.2)
     m = printer.motors[n]
-    check("%s: no error at 3x, no 3x term kept (%.1f, %.1f)"
-          % ((n,) + m.ripple[2]), m.ripple[2] == (0., 0.))
-    check("%s: harmonic 1 by speed, one knot per speed"
-          % (n,), [kn[0] for kn in m.knots] == list(rc.SPEEDS))
+    for k in (1, 2, 4):
+        rs = [level(n, m, k, v) / before[(n, k, v)] for v in rc.SPEEDS
+              if measurable(k, v)]
+        check("%s: %dx down to a fifth or less at every speed it's"
+              " measurable at (worst %.2f)" % (n, k, max(rs)), max(rs) <= 0.2)
+    check("%s: no 3x error, every 3x knot left at 0" % (n,),
+          all(kn[1:] == (0., 0.) for kn in m.knots[2]))
+    k4 = m.knots[3]
+    check("%s: 4x carried from 100 mm/s at 150 and 200 (above 640 Hz)"
+          % (n,), k4[4][1:] == k4[3][1:] and k4[5][1:] == k4[3][1:])
     opts = {o: v for (s, o), v in printer.configfile.saved.items()
             if s == 'creator5_motor ' + n}
-    check("%s: SAVE_CONFIG gets ripple_1 by speed and ripple_2..4" % (n,),
+    check("%s: SAVE_CONFIG gets every harmonic by speed" % (n,),
           sorted(opts) == ['ripple_1', 'ripple_2', 'ripple_3', 'ripple_4']
-          and opts['ripple_1'].count('\n') == len(rc.SPEEDS)
-          and creator5_motor.Creator5Motor.parse_ripple_schedule(
-              opts['ripple_1']) == m.knots)
+          and all(creator5_motor.Creator5Motor.parse_ripple_schedule(
+              opts['ripple_%d' % k]) == m.knots[k - 1] for k in (1, 2, 3, 4)))
 moves = th.moves
 check("the bed lowered to Z 100 first, X/Y left alone in that move",
       moves[0][1][2] == 100. and moves[0][0][:2] == moves[0][1][:2])
-check("Z untouched after that",
-      all(mv[1][2] == 100. for mv in moves))
+check("Z untouched after that", all(mv[1][2] == 100. for mv in moves))
+check("each capture runs one motor alone",
+      all(len(names) == 1 for names, _, _ in printer.chip.seen))
 ok_diag = True
-for name, runs in printer.chip.seen:
-    for a, b_, s in runs:
-        dx, dy = b_[0] - a[0], b_[1] - a[1]
-        sgn = 1 if name == 'stepper_x' else -1
-        ok_diag &= abs(abs(dx) - abs(dy)) < 1e-9 and dx * dy * sgn > 0
-check("each capture runs one motor alone: (1, 1) for stepper_x, (1, -1)"
-      " for stepper_y", ok_diag and len(printer.chip.seen) > 0)
-check("each capture follows a settling run at its own speed",
-      all(s == runs[0][2] for s, (_, runs) in
-          zip(printer.chip.settle_speeds, printer.chip.seen)))
-speeds = sorted(set(round(s * math.sqrt(2.), 6)
-                    for _, runs in printer.chip.seen for _, _, s in runs))
-check("captures at the motor speeds asked (toolhead at v / sqrt 2)",
+for a_, b_, s in moves[1:]:
+    dx, dy = b_[0] - a_[0], b_[1] - a_[1]
+    ok_diag &= s == rc.TRAVEL_SPEED or abs(abs(dx) - abs(dy)) < 1e-9
+check("every pass on a diagonal (travel between them aside)", ok_diag)
+speeds = sorted(set(round(s * math.sqrt(2.), 6) for _, _, s in moves[1:]
+                    if s != rc.TRAVEL_SPEED))
+check("passes at the motor speeds asked (toolhead at v / sqrt 2)",
       speeds == list(rc.SPEEDS))
+settle_ok = True
+prev = 0
+for moves_then in printer.chip.settled:
+    new = moves_then[prev:]
+    prev = len(moves_then)
+    run = [mv for mv in new if mv[2] not in (rc.TRAVEL_SPEED, rc.Z_SPEED)]
+    if not run:
+        settle_ok = False
+        continue
+    sp = run[-1][2]
+    tsum = sum(math.hypot(b_[0] - a_[0], b_[1] - a_[1]) / s
+               for a_, b_, s in run if s == sp)
+    settle_ok &= tsum >= rc.SETTLE_S
+check("each capture follows at least SETTLE_S of passes at its speed",
+      settle_ok)
 check("all moves inside the axis limits less the edge",
-      all(rc.EDGE <= p <= 260. - rc.EDGE
-          for mv in moves for p in mv[1][:2]))
-check("a line per motor, pass and speed, and a closing line",
-      len(g.said) == 2 * 2 * len(rc.SPEEDS) + 2 + 1
+      all(rc.EDGE <= p <= 260. - rc.EDGE for mv in moves for p in mv[1][:2]))
+check("a line per motor, pass and speed, and one per motor and a closing"
+      " line", len(g.said) == 2 * (2 * len(rc.SPEEDS) + 1) + 1
       and "SAVE_CONFIG" in g.said[-1])
 
-# A second run starts from what the first left: nothing much to gain
-printer.chip.seen[:] = []
-lv0 = level('stepper_x', mx, 100., 1)
-g = GCmd(STEPPER='stepper_x', PASSES='1')
-cal(g)
-check("a second run on stepper_x alone keeps it (1x at 100 mm/s %.1f ->"
-      " %.1f)" % (lv0, level('stepper_x', mx, 100., 1)),
-      level('stepper_x', mx, 100., 1) <= max(lv0, 3 * NOISE)
-      and all(n == 'stepper_x' for n, _ in printer.chip.seen))
-
 # A failure part way: the terms go back to what was kept
-printer, cal = make()
+printer, cal, meas = make()
 mx = printer.motors['stepper_x']
 mx.set_ripple(2, (3., 4.))
-printer.chip.fail_at = 3  # in the +a / -a probes of the first speed
+printer.chip.fail_at = 2  # the cos probe of the first speed
 check("a failed capture: an error", raises(cal, GCmd()))
-check("... and the terms in use back to the start",
-      mx.ripple[1] == (3., 4.) and mx.ripple[0] == (0., 0.)
-      and all(kn[1:] == (0., 0.) for kn in mx.knots))
+check("... and the terms in use back to the start (2x 3, 4 at every speed)",
+      all(kn[1:] == (3., 4.) for kn in mx.knots[1])
+      and all(kn[1:] == (0., 0.) for kn in mx.knots[0]))
 
 # Refusals
 for what, setup, params in (
@@ -417,20 +515,21 @@ for what, setup, params in (
          lambda p: setattr(p.toolchange, 'tool', 2), {}),
         ("stepper_z", None, {'STEPPER': 'stepper_z'}),
         ("speeds not rising", None, {'SPEEDS': '100,50'}),
+        ("7 speeds", None, {'SPEEDS': '10,20,30,40,50,60,70'}),
         ("a speed over the open-loop cap", None, {'SPEEDS': '50,300'}),
         ("a motor in hybrid mode",
          lambda p: setattr(p.motors['stepper_y'], 'mode', 'hybrid'), {}),
         ("no accelerometer", None, {'CHIP': 'adxl345'})):
-    printer, cal = make()
+    printer, cal, meas = make()
     if setup:
         setup(printer)
     check("refused: %s, nothing moved" % (what,),
           raises(cal, GCmd(**params)) and not printer.toolhead.moves)
-printer, cal = make('cartesian')
+printer, cal, meas = make('cartesian')
 check("refused: not CoreXY", raises(cal, GCmd()))
-printer, cal = make()
+printer, cal, meas = make()
 printer.toolhead.pos[2] = 150.
-cal(GCmd(STEPPER='stepper_y', PASSES='1', SPEEDS='120'))
+meas(GCmd(STEPPER='stepper_y', SPEEDS='120'))
 check("a bed already lower stays (never raised)",
       all(mv[1][2] == 150. for mv in printer.toolhead.moves))
 

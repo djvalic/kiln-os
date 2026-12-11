@@ -599,28 +599,29 @@ there but isn't what makes the vibration, so the model was taken out again. A fi
 offset (learning off, solved for the least 1× at 60 mm/s: +66/+63 mA against the learned
 +86/+93) was worse than learning at speed: 1× wants something that changes with speed.
 
-**Harmonic 1 by speed.** So `ripple_1` can be a schedule instead of a constant: up to 6 lines
-`mm/s: cos, sin`, sent as electrical Hz (`motor_set_ripple_knot`), interpolated between knots
-and held beyond the ends (stepglue_sim's test K). `MOTOR_RIPPLE STEPPER= SCHEDULE='50: c, s;
-100: c, s'` sets one live; `HARMONIC=1` goes back to a constant.
+**Harmonics by speed.** So each `ripple_k` can be a schedule instead of a constant: up to 6
+lines `mm/s: cos, sin`, sent as electrical Hz (`motor_set_ripple_knot`, per harmonic),
+interpolated between knots and held beyond the ends (stepglue_sim's tests K and R).
+`MOTOR_RIPPLE STEPPER= HARMONIC=k SCHEDULE='50: c, s; 100: c, s'` sets one live; `HARMONIC=k
+COS= SIN=` goes back to a constant.
 
 **MOTOR_RIPPLE_CALIBRATE** (`klipper/creator5/extras/creator5_ripple_calibrate.py`) does the
 whole of it on the printer, for stepper_x and stepper_y (or `STEPPER=`): X, Y and Z homed, no
 tool on the carriage, the bed lowered to Z 100 (`Z=`, never raised), open loop. At each speed
-(`SPEEDS=`, motor mm/s, default 50, 100, 150, 200) one motor alone runs the diagonal at that
-speed for at least 8 s per capture; four captures (as is, +a, -a, +ja, all the terms of that
-speed moved together: they show at different frequencies) solve harmonic 1's knot there, and at
-the first speed also harmonics 2 to 4; a fifth capture with the new terms keeps each only if
-its band fell by 20 % or more (as OpenCreator keep a change). `PASSES=` rounds (default 2:
-the terms pull on each other a little). The terms stay in use and SAVE_CONFIG writes
-`ripple_1` (by speed) to `ripple_4`. Test: `tools/test_creator5_ripple_calibrate.py`.
-
-Each capture comes after a settling run at its speed (6 s): the sense offset learning (section
-4, time constant 2 s) moves when a term changes, and so does 1×. Without it the first capture
-after a change read up to 60 % off (611 against 380 settled at 100 mm/s on motor A); settled,
-captures repeat within 1 %. With the offset frozen they repeat too, but read another system
-(985 against 345 for the same knot): printing runs with the learning on, so the calibration
-does too.
+(`SPEEDS=`, motor mm/s, default 15, 30, 60, 100, 150, 200) one motor alone runs its diagonal.
+The measurement is coherent: the motor's electrical angle at each accelerometer sample comes
+from the toolhead's move history (motion_report's trapq), and each harmonic's phasor is taken
+over whole turns of the cruise (a Hann window over them: plain whole turns, missing by up to a
+sample at the ends, leak 0.1 % of each harmonic into the others), three passes each way,
+averaged per direction; the noise is read at k ± 0.5. Three captures (as is, +a cos, +a sin
+for every harmonic at once, a = 20 mrad) give each harmonic's response, and a least-squares
+step over both directions and the three axes; a fourth capture keeps it only if the harmonic
+fell by 20 % or more (as OpenCreator keep a change). A harmonic too weak to measure (under
+3 times the noise) or above 40 % of the sample rate takes the slower speed's terms. `PASSES=`
+rounds (default 2). The terms stay in use and SAVE_CONFIG writes `ripple_1` to `ripple_4`,
+each by speed. **MOTOR_RIPPLE_MEASURE** reports the same phasors as displacement (nm, a / (2π
+k fe)²) per harmonic, direction and speed, summed as OpenCreator do (h2 to h8, both directions,
+all speeds). Test: `tools/test_creator5_ripple_calibrate.py`.
 
 **R4 (2026-12-11), MOTOR_RIPPLE_CALIBRATE from no terms, defaults (about 25 min):**
 
@@ -640,4 +641,24 @@ summed over the speeds, terms off against on:
 
 Left: 3× (B up to 560 at 75 mm/s; no 3× term helped), B's 4× at low speed (496 at 50 mm/s,
 from 1305), and 1× between knots (A 668 at 75, B 613 at 125): more knots (`SPEEDS=`, up to 6)
-would take the last.
+would take the last. (R4 ran the earlier band-level calibration: harmonic 1 by speed, 2 to 4 as
+constants, from the magnitudes alone.)
+
+**R5 (2026-12-11), the coherent calibration from no terms, defaults (21 min), measured with
+MOTOR_RIPPLE_MEASURE before and after** (h2 to h8 displacement summed over 15 to 200 mm/s and
+both directions, OpenCreator's measure):
+
+| | before | after | OpenCreator before / after |
+|---|---|---|---|
+| A (stepper_x) | 62007 nm | 16834 nm (3.7 times) | X 5103 / 2344 |
+| B (stepper_y) | 34085 nm | 13109 nm (2.6 times) | Y 3575 / 1449 |
+
+The terms match R4's where both have them (ripple_2 A -3.3, 20.2 at 60 mm/s; ripple_4 A -0.6,
+21.1). What is left is low speed: at 15 and 30 mm/s A still has 2× 1390 / 4414 nm, 3× 1715 /
+992, 4× 3982 / 575 (both directions), against 100 mm/s and up where little stays (A: 144 to 261
+nm 1×, under 70 for the rest). The start is the gap: open loop before correction is 12 (A) and
+10 (B) times OpenCreator's own start, which runs stock's field-oriented control; the correction
+alone takes about the same factor off as theirs. At 30 mm/s the first pass's step overshot (2×
+835 to 5159 on A, not kept), the second recovered: at low speed the response to a term is less
+linear, and more rounds (`PASSES=3`) may help there. Closed loop (stage C) is what closes the
+rest.
