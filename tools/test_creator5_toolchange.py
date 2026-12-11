@@ -187,6 +187,15 @@ class Extruder:
         return self.heater
 
 
+class Floor:
+    """[creator5_nozzle_floor]: each tool's drop below the probe pin"""
+    def __init__(self):
+        self.drops = [2.9, 3.0, 2.8, 3.1]
+
+    def floor_for(self, n):
+        return self.drops[n]
+
+
 class Printer:
     def __init__(self, grip=True):
         self.reactor = Reactor()
@@ -194,7 +203,8 @@ class Printer:
         self.toolhead = Toolhead()
         self.handlers = {}
         self.objects = {'gcode': self.gcode, 'toolhead': self.toolhead,
-                        'gcode_move': GCodeMove()}
+                        'gcode_move': GCodeMove(),
+                        'creator5_nozzle_floor': Floor()}
         for n in range(4):
             self.objects['gcode_button dock_t%d' % (n,)] = Button(True)
             self.objects['gcode_button grip_t%d' % (n,)] = Button(False)
@@ -368,6 +378,16 @@ refused("homed_axes: xy, nothing homed",
         {'enable': True, 'homed_axes': 'xy'},
         lambda p: setattr(p.toolhead, 'homed', ''), "SELECT_TOOL",
         "xy not homed", T="1")
+refused("UNSELECT_TOOL: X/Y not homed", ON,
+        lambda p: (p.set_tool(0, False, True),
+                   setattr(p.toolhead, 'homed', 'z')),
+        "UNSELECT_TOOL", "xy not homed")
+refused("T0 -> T1 with Z unhomed (a pickup needs Z)", ON,
+        lambda p: (p.set_tool(0, False, True), unhomed(p)),
+        "SELECT_TOOL", "z not homed", T="1")
+refused("no [creator5_nozzle_floor]", ON,
+        lambda p: p.objects.pop('creator5_nozzle_floor'), "SELECT_TOOL",
+        "creator5_nozzle_floor", T="1")
 
 
 def hot(p):
@@ -487,6 +507,29 @@ check("dry run: plan on the console and in status",
       and mod.get_status(0.)['last_plan'] == mod.last_plan)
 check("dry run: status stays ready",
       status(p, 'toolchanger')['status'] == 'ready')
+
+# The bed above the new tool's floor (Z 1 against T1's drop of 3.0): down
+# to the floor first, and it stays there
+p, mod = make(ON)
+p.toolhead.pos[2] = 1.
+run(p, "SELECT_TOOL", T="1")
+check("dry run: below T1's floor, the bed goes down to it first and stays",
+      mod.last_plan == [SAVE, "MOVE Z=3.000 SPEED=20.0"] + pick(1)
+      + ["PHASE done", "MOVE Y=100.000 SPEED=100.0",
+         "MOVE X=150.000 SPEED=100.0", "MOVE Z=3.000 SPEED=10.0",
+         "RESTORE_GCODE_STATE NAME=creator5_toolchange MOVE=0"])
+
+# Putting a tool back with Z unhomed (the recovery after a restart): X/Y
+# only, no Z move anywhere
+p, mod = make(ON)
+p.set_tool(1, False, True)
+p.toolhead.homed = 'xy'
+err = run(p, "UNSELECT_TOOL")
+check("dry run: UNSELECT_TOOL with Z unhomed docks T1, no Z move",
+      err is None and mod.last_plan == [SAVE] + drop(1)
+      + ["PHASE done", "MOVE Y=100.000 SPEED=100.0",
+         "MOVE X=150.000 SPEED=100.0",
+         "RESTORE_GCODE_STATE NAME=creator5_toolchange MOVE=0"])
 
 p, mod = make(ON)
 p.set_tool(2, False, True)

@@ -258,15 +258,21 @@ class Creator5Toolchange:
                 'pid_results': dict(self.pid_results)}
 
     # Gates: every one before anything moves
-    def _gate(self):
-        """None when a change may run, else why not."""
+    def _gate(self, axes=None):
+        """None when a change may run, else why not. `axes`: the axes that
+        must be homed (homed_axes when None)."""
         if not self.enable:
             return ("tool change is off ([creator5_toolchange] enable:"
                     " False)")
+        if self.printer.lookup_object('creator5_nozzle_floor', None) is None:
+            return ("no [creator5_nozzle_floor] (creator5.cfg has it): a"
+                    " tool's Z floor can't be kept")
         now = self.reactor.monotonic()
         toolhead = self.printer.lookup_object('toolhead')
         homed = toolhead.get_status(now).get('homed_axes', '')
-        missing = [a for a in self.homed_axes if a not in homed]
+        if axes is None:
+            axes = self.homed_axes
+        missing = [a for a in axes if a not in homed]
         if missing:
             return "home the printer first (%s not homed)" % (
                 "".join(missing),)
@@ -369,14 +375,25 @@ class Creator5Toolchange:
         """Steps from `current` (-1: none) to `target` (-1: none)."""
         toolhead = self.printer.lookup_object('toolhead')
         now = self.reactor.monotonic()
+        status = toolhead.get_status(now)
         pos = toolhead.get_position()
         docks = self.docks()
+        z_homed = 'z' in status.get('homed_axes', '')
+        # The tool picked up must not end below its floor (its nozzle's
+        # drop below the probe pin): the bed goes down to it first, and
+        # stays there
+        floor_obj = self.printer.lookup_object('creator5_nozzle_floor', None)
+        ret_z = pos[2]
+        if z_homed and target >= 0 and floor_obj is not None:
+            ret_z = max(ret_z, floor_obj.floor_for(target))
         steps = [('gcode', "SAVE_GCODE_STATE NAME=%s" % (STATE_NAME,))]
-        if self.z_hop > 0.:
-            # As the IFS swap's lift on the AD5X: at most to just below
-            # the top of Z
-            zmax = toolhead.get_status(now)['axis_maximum'][2]
-            z = min(pos[2] + self.z_hop, zmax - 0.001)
+        if z_homed:
+            z = ret_z
+            if self.z_hop > 0.:
+                # As the IFS swap's lift on the AD5X: at most to just below
+                # the top of Z
+                zmax = status['axis_maximum'][2]
+                z = max(z, min(pos[2] + self.z_hop, zmax - 0.001))
             if z > pos[2]:
                 steps.append(('move', None, None, z, self.dock_speed))
         if current >= 0:
@@ -384,12 +401,20 @@ class Creator5Toolchange:
         if target >= 0:
             steps += self._pick_steps(docks, target)
         # Back as the IFS swap returns on the AD5X: Y, then X, then Z (and
-        # the G-code state) with the restore
+        # the G-code state) with the restore. Z stays where it is when it
+        # isn't homed, and at the new tool's floor when that is lower
         steps += [('phase', '', -1),
                   ('move', None, pos[1], None, self.travel_speed),
-                  ('move', pos[0], None, None, self.travel_speed),
-                  ('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=1"
-                   " MOVE_SPEED=%.3f" % (STATE_NAME, self.return_speed))]
+                  ('move', pos[0], None, None, self.travel_speed)]
+        if z_homed and ret_z == pos[2]:
+            steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=1"
+                          " MOVE_SPEED=%.3f" % (STATE_NAME,
+                                                self.return_speed)))
+        else:
+            if z_homed:
+                steps.append(('move', None, None, ret_z, self.return_speed))
+            steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=0"
+                          % (STATE_NAME,)))
         return steps
 
     @staticmethod
@@ -434,7 +459,13 @@ class Creator5Toolchange:
 
     def _change(self, gcmd, what, target):
         self.last_error = ''
-        why = self._gate()
+        # Putting a tool back needs X and Y only (the recovery after a
+        # restart: Z can't home with a tool on the carriage); picking one
+        # up needs homed_axes
+        axes = self.homed_axes
+        if target < 0:
+            axes = "".join(a for a in self.homed_axes if a in 'xy')
+        why = self._gate(axes)
         current = self.tool_number()
         if why is None and target >= 0 and current != target:
             if self.tool_state(target) != DOCKED:
