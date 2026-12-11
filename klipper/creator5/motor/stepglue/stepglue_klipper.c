@@ -297,24 +297,25 @@ command_motor_set_ripple(uint32_t *args)
 {
     struct motor *m = motor_oid_lookup(args[0]);
     irq_disable();
-    int ret = stepglue_set_ripple(m->ch, args[1], args[2], args[3]);
+    int ret = stepglue_set_ripple(m->ch, args[1], args[2], args[3], args[4]);
     irq_enable();
     check(ret);
 }
 DECL_COMMAND(command_motor_set_ripple,
-             "motor_set_ripple oid=%c harmonic=%c cos=%hi sin=%hi");
+             "motor_set_ripple oid=%c harmonic=%c dir=%c cos=%hi sin=%hi");
 
 void
 command_motor_set_ripple_knot(uint32_t *args)
 {
     struct motor *m = motor_oid_lookup(args[0]);
     irq_disable();
-    int ret = stepglue_set_ripple_knot(m->ch, args[1], args[2], args[3], args[4], args[5]);
+    int ret = stepglue_set_ripple_knot(m->ch, args[1], args[2], args[3], args[4], args[5],
+                                       args[6]);
     irq_enable();
     check(ret);
 }
 DECL_COMMAND(command_motor_set_ripple_knot,
-             "motor_set_ripple_knot oid=%c harmonic=%c knot=%c hz=%hu cos=%hi sin=%hi");
+             "motor_set_ripple_knot oid=%c harmonic=%c dir=%c knot=%c hz=%hu cos=%hi sin=%hi");
 
 void
 command_motor_query_offset(uint32_t *args)

@@ -53,6 +53,7 @@
 // angle, k = 1..STEPGLUE_RIPPLE_K; set per motor from accelerometer
 // measurements (docs/creator5/stepglue.md, "Ripple on the printer")
 #define RIP_UNIT 1e-4f    // rad (electrical) per count of stepglue_set_ripple
+#define RIP_BLEND_HZ 6.0f // electrical: forward and reverse terms blend below this
 #define RIP_MAX 3000      // counts: 0.3 rad electrical, a fifth of a full step
 
 struct knot {
@@ -108,11 +109,12 @@ struct channel {
     int8_t ofs_dir;         // its direction, 0 none
     float ofs_s;            // s of whole turns learned so far (capped at OFS_TAU_S)
     float ofs_w0;           // el. rad/s at this turn's start
-    float rip[STEPGLUE_RIPPLE_K][2]; // ripple correction, cos and sin, rad electrical
-    // harmonic k by speed: knots[k] in its schedule, 0: rip[k] holds
-    float knot_hz[STEPGLUE_RIPPLE_K][STEPGLUE_RIPPLE_KNOTS];
-    float knot[STEPGLUE_RIPPLE_K][STEPGLUE_RIPPLE_KNOTS][2];
-    uint8_t knots[STEPGLUE_RIPPLE_K];
+    // ripple correction per harmonic and direction (forward, reverse):
+    // cos and sin, rad electrical; by speed: knots in its schedule, 0: rip
+    float rip[STEPGLUE_RIPPLE_K][2][2];
+    float knot_hz[STEPGLUE_RIPPLE_K][2][STEPGLUE_RIPPLE_KNOTS];
+    float knot[STEPGLUE_RIPPLE_K][2][STEPGLUE_RIPPLE_KNOTS][2];
+    uint8_t knots[STEPGLUE_RIPPLE_K][2];
     uint8_t rip_on;
     uint8_t ofs_fixed;      // the sense offset set, not learned
     struct stepglue_debug dbg;
@@ -357,47 +359,58 @@ static void update_rip_on(struct channel *c)
 {
     uint8_t on = 0;
     for (int i = 0; i < STEPGLUE_RIPPLE_K; i++)
-        on |= c->knots[i] != 0 || c->rip[i][0] != 0 || c->rip[i][1] != 0;
+        for (int d = 0; d < 2; d++)
+            on |= c->knots[i][d] != 0 || c->rip[i][d][0] != 0 || c->rip[i][d][1] != 0;
     c->rip_on = on;
 }
 
-int stepglue_set_ripple(uint8_t ch, uint8_t k, int16_t cos_c, int16_t sin_c)
+int stepglue_set_ripple(uint8_t ch, uint8_t k, uint8_t dir, int16_t cos_c, int16_t sin_c)
 {
     struct channel *c = lookup(ch);
     if (!c)
         return STEPGLUE_E_STATE;
-    if (k < 1 || k > STEPGLUE_RIPPLE_K || cos_c > RIP_MAX || cos_c < -RIP_MAX || sin_c > RIP_MAX
-        || sin_c < -RIP_MAX)
+    if (k < 1 || k > STEPGLUE_RIPPLE_K || dir > STEPGLUE_RIP_BOTH || cos_c > RIP_MAX
+        || cos_c < -RIP_MAX || sin_c > RIP_MAX || sin_c < -RIP_MAX)
         return STEPGLUE_E_PARAM;
     // The control interrupt reads these: the caller keeps it out (the
     // Klipper glue disables interrupts around this call)
-    float rc = cos_c * RIP_UNIT, rs = sin_c * RIP_UNIT;
-    c->rip[k - 1][0] = rc;
-    c->rip[k - 1][1] = rs;
-    c->knots[k - 1] = 0;
+    for (uint8_t d = 0; d < 2; d++) {
+        if (dir != STEPGLUE_RIP_BOTH && dir != d)
+            continue;
+        c->rip[k - 1][d][0] = cos_c * RIP_UNIT;
+        c->rip[k - 1][d][1] = sin_c * RIP_UNIT;
+        c->knots[k - 1][d] = 0;
+    }
     update_rip_on(c);
     return STEPGLUE_OK;
 }
 
-int stepglue_set_ripple_knot(uint8_t ch, uint8_t k, uint8_t i, uint16_t hz, int16_t cos_c,
-                             int16_t sin_c)
+int stepglue_set_ripple_knot(uint8_t ch, uint8_t k, uint8_t dir, uint8_t i, uint16_t hz,
+                             int16_t cos_c, int16_t sin_c)
 {
     struct channel *c = lookup(ch);
     if (!c)
         return STEPGLUE_E_STATE;
-    if (k < 1 || k > STEPGLUE_RIPPLE_K)
+    if (k < 1 || k > STEPGLUE_RIPPLE_K || dir > STEPGLUE_RIP_BOTH)
         return STEPGLUE_E_PARAM;
     uint8_t h = k - 1;
-    if (i >= STEPGLUE_RIPPLE_KNOTS || (i && i != c->knots[h]) || !hz
-        || (i && hz <= c->knot_hz[h][i - 1]) || cos_c > RIP_MAX || cos_c < -RIP_MAX
+    if (i >= STEPGLUE_RIPPLE_KNOTS || !hz || cos_c > RIP_MAX || cos_c < -RIP_MAX
         || sin_c > RIP_MAX || sin_c < -RIP_MAX)
         return STEPGLUE_E_PARAM;
+    for (uint8_t d = 0; d < 2; d++)
+        if ((dir == STEPGLUE_RIP_BOTH || dir == d)
+            && ((i && i != c->knots[h][d]) || (i && hz <= c->knot_hz[h][d][i - 1])))
+            return STEPGLUE_E_PARAM;
     // As stepglue_set_ripple: the caller keeps the control interrupt out
-    c->knot_hz[h][i] = hz;
-    c->knot[h][i][0] = cos_c * RIP_UNIT;
-    c->knot[h][i][1] = sin_c * RIP_UNIT;
-    c->knots[h] = i + 1;
-    c->rip[h][0] = c->rip[h][1] = 0;
+    for (uint8_t d = 0; d < 2; d++) {
+        if (dir != STEPGLUE_RIP_BOTH && dir != d)
+            continue;
+        c->knot_hz[h][d][i] = hz;
+        c->knot[h][d][i][0] = cos_c * RIP_UNIT;
+        c->knot[h][d][i][1] = sin_c * RIP_UNIT;
+        c->knots[h][d] = i + 1;
+        c->rip[h][d][0] = c->rip[h][d][1] = 0;
+    }
     update_rip_on(c);
     return STEPGLUE_OK;
 }
@@ -720,13 +733,20 @@ STEPGLUE_RAM static void sincos_small(float x, float *sn, float *cs)
     *cs = r[1];
 }
 
-// Harmonic h's terms (h = k - 1) at electrical frequency hz (0 or more)
-// from its schedule: linear between knots, held beyond the ends
-STEPGLUE_RAM static void knot_terms(const struct channel *c, uint8_t h, float hz, float r[2])
+// Harmonic h's terms (h = k - 1) in direction d at electrical frequency hz
+// (0 or more): its constant, or from its schedule, linear between knots
+// and held beyond the ends
+STEPGLUE_RAM static void dir_terms(const struct channel *c, uint8_t h, uint8_t d, float hz,
+                                   float r[2])
 {
-    const float *kh = c->knot_hz[h];
-    const float(*kv)[2] = c->knot[h];
-    uint8_t n = c->knots[h], i = 1;
+    uint8_t n = c->knots[h][d], i = 1;
+    if (!n) {
+        r[0] = c->rip[h][d][0];
+        r[1] = c->rip[h][d][1];
+        return;
+    }
+    const float *kh = c->knot_hz[h][d];
+    const float(*kv)[2] = c->knot[h][d];
     if (hz <= kh[0] || n == 1) {
         r[0] = kv[0][0];
         r[1] = kv[0][1];
@@ -744,19 +764,31 @@ STEPGLUE_RAM static void knot_terms(const struct channel *c, uint8_t h, float hz
     r[1] = kv[i - 1][1] + f * (kv[i][1] - kv[i - 1][1]);
 }
 
-// The ripple correction at electrical angle th and frequency hz: sum of
-// c_k cos(k th) + s_k sin(k th), the harmonics by the angle sum recurrence
+// The ripple correction at electrical angle th and frequency hz (signed:
+// the direction): sum of c_k cos(k th) + s_k sin(k th), the harmonics by
+// the angle sum recurrence. Below RIP_BLEND_HZ the forward and reverse
+// terms blend linearly (their mean at rest): no step at a reversal.
 STEPGLUE_RAM static float ripple_angle(const struct channel *c, float th, float hz)
 {
     float s1, c1;
     sincos_small(th, &s1, &c1);
     float sk = s1, ck = c1, sp = 0, cp = 1, d = 0;
+    float wf = 0.5f + hz * (0.5f / RIP_BLEND_HZ); // forward's weight
+    wf = wf > 1.0f ? 1.0f : wf < 0.0f ? 0.0f : wf;
     if (hz < 0)
         hz = -hz;
     for (int k = 0; k < STEPGLUE_RIPPLE_K; k++) {
-        float r[2] = {c->rip[k][0], c->rip[k][1]};
-        if (c->knots[k])
-            knot_terms(c, (uint8_t)k, hz, r);
+        float r[2], q[2];
+        if (wf >= 1.0f) {
+            dir_terms(c, (uint8_t)k, STEPGLUE_RIP_FWD, hz, r);
+        } else if (wf <= 0.0f) {
+            dir_terms(c, (uint8_t)k, STEPGLUE_RIP_REV, hz, r);
+        } else {
+            dir_terms(c, (uint8_t)k, STEPGLUE_RIP_FWD, hz, r);
+            dir_terms(c, (uint8_t)k, STEPGLUE_RIP_REV, hz, q);
+            r[0] = q[0] + wf * (r[0] - q[0]);
+            r[1] = q[1] + wf * (r[1] - q[1]);
+        }
         d += r[0] * ck + r[1] * sk;
         float sn = 2 * c1 * sk - sp, cn = 2 * c1 * ck - cp;
         sp = sk;

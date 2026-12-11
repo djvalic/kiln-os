@@ -154,10 +154,11 @@ int stepglue_set_current(uint8_t ch, uint16_t r, uint16_t h, uint16_t d)
 { (void)ch; (void)r; (void)h; (void)d; return STEPGLUE_OK; }
 int stepglue_set_mode(uint8_t ch, uint8_t mode)
 { (void)ch; (void)mode; return STEPGLUE_OK; }
-int stepglue_set_ripple(uint8_t ch, uint8_t k, int16_t c, int16_t s)
-{ (void)ch; (void)k; (void)c; (void)s; return STEPGLUE_OK; }
-int stepglue_set_ripple_knot(uint8_t ch, uint8_t k, uint8_t i, uint16_t hz, int16_t c, int16_t s)
-{ (void)ch; (void)k; (void)i; (void)hz; (void)c; (void)s; return STEPGLUE_OK; }
+int stepglue_set_ripple(uint8_t ch, uint8_t k, uint8_t d, int16_t c, int16_t s)
+{ (void)ch; (void)k; (void)d; (void)c; (void)s; return STEPGLUE_OK; }
+int stepglue_set_ripple_knot(uint8_t ch, uint8_t k, uint8_t d, uint8_t i, uint16_t hz, int16_t c,
+                             int16_t s)
+{ (void)ch; (void)k; (void)d; (void)i; (void)hz; (void)c; (void)s; return STEPGLUE_OK; }
 int stepglue_set_sense_offset(uint8_t ch, int16_t a, int16_t b)
 { (void)ch; (void)a; (void)b; return 0; }
 int stepglue_learn_sense_offset(uint8_t ch, uint8_t on)

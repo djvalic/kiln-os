@@ -32,7 +32,9 @@
 #                             # them (stepglue.md, section 12)
 #   #ripple_1:                # or by motor speed (any harmonic): up to 6
 #   #   50: 30.2, 39.7        # lines of mm/s: cos, sin, speeds rising;
-#   #   100: 12.0, 20.5       # interpolated, held beyond the ends
+#   #   100: 12.0, 20.5       # interpolated, held beyond the ends.
+#                             # 'cos, sin / cos, sin': forward / reverse
+#                             # (the stepper's position counting up / down)
 #   #sense_offset: 0, 0       # mA, phases A and B: the current sense's
 #                             # offset fixed (not learned), as calibrated;
 #                             # unset: learned while moving
@@ -154,16 +156,19 @@ CMD_CURRENT = ("motor_set_current oid=%c run_ma=%hu hold_ma=%hu"
                " hold_delay_ms=%hu")
 CMD_MODE = "motor_set_mode oid=%c mode=%c"
 CMD_QUERY = "motor_query oid=%c"
-CMD_RIPPLE = "motor_set_ripple oid=%c harmonic=%c cos=%hi sin=%hi"
+CMD_RIPPLE = "motor_set_ripple oid=%c harmonic=%c dir=%c cos=%hi sin=%hi"
 CMD_QUERY_OFFSET = "motor_query_offset oid=%c"
 RESP_OFFSET = "motor_offset oid=%c a_ma=%hi b_ma=%hi learned_ms=%hu"
 # The ripple correction: harmonics 1..RIPPLE_K, mrad electrical; the
 # firmware takes 1e-4 rad (0.1 mrad) within 3000
 RIPPLE_K = 4
 RIPPLE_MAX_MRAD = 300.
-CMD_RIPPLE_KNOT = ("motor_set_ripple_knot oid=%c harmonic=%c knot=%c hz=%hu"
-                   " cos=%hi sin=%hi")
+CMD_RIPPLE_KNOT = ("motor_set_ripple_knot oid=%c harmonic=%c dir=%c knot=%c"
+                   " hz=%hu cos=%hi sin=%hi")
 RIPPLE_KNOTS = 6
+ZERO_TERM = ((0., 0.), (0., 0.))  # (forward, reverse), each (cos, sin)
+# The firmware's directions (its position counting up, down, both)
+FW_FWD, FW_REV, FW_BOTH = 0, 1, 2
 CMD_OFFSET = "motor_set_offset oid=%c a_ma=%hi b_ma=%hi learn=%c"
 OFFSET_MAX_MA = 200
 CMD_PROBE = ("motor_probe channel=%c input=%c window=%hu settle=%hu"
@@ -400,8 +405,9 @@ class Creator5Motor:
                                             self.run_current, above=0.,
                                             maxval=self.run_current)
         read = [self._read_ripple(config, k) for k in range(1, RIPPLE_K + 1)]
-        self.ripple = [r[0] for r in read]   # constants, per harmonic
-        self.knots = [r[1] for r in read]    # schedules by speed, per harmonic
+        # per harmonic, each term a (forward, reverse) pair of (cos, sin):
+        self.ripple = [r[0] for r in read]   # constants
+        self.knots = [r[1] for r in read]    # schedules [(mm/s, fwd, rev)]
         self.sense_offset = self._read_offset(config)
         self.hold_delay = config.getfloat('hold_delay', 0.5, minval=0.,
                                           maxval=MAX_HOLD_DELAY)
@@ -464,9 +470,19 @@ class Creator5Motor:
         return pair
 
     @classmethod
+    def parse_ripple_dirs(cls, text):
+        """'cos, sin' (both directions) or 'cos, sin / cos, sin' (forward /
+        reverse) -> (fwd, rev) pairs; ValueError if not that."""
+        parts = text.split('/')
+        if len(parts) > 2:
+            raise ValueError("'cos, sin' or 'cos, sin / cos, sin'")
+        pairs = tuple(cls.parse_ripple_pair(p) for p in parts)
+        return (pairs[0], pairs[-1])
+
+    @classmethod
     def parse_ripple_schedule(cls, text):
-        """Lines (or ';'-separated) 'mm/s: cos, sin' -> [(v, c, s)];
-        ValueError if not that."""
+        """Lines (or ';'-separated) 'mm/s: cos, sin [/ cos, sin]' ->
+        [(v, fwd, rev)]; ValueError if not that."""
         knots = []
         for item in text.replace(';', '\n').split('\n'):
             if not item.strip():
@@ -477,23 +493,23 @@ class Creator5Motor:
             v = float(v)
             if v <= 0. or (knots and v <= knots[-1][0]):
                 raise ValueError("speeds above 0 and rising")
-            knots.append((v,) + cls.parse_ripple_pair(rest))
+            knots.append((v,) + cls.parse_ripple_dirs(rest))
         if not 1 <= len(knots) <= RIPPLE_KNOTS:
             raise ValueError("1 to %d speeds" % (RIPPLE_KNOTS,))
         return knots
 
     @classmethod
     def _read_ripple(cls, config, k):
-        """ripple_K: a constant pair, or a schedule by speed (then the
-        constant is 0) -> (pair, knots)"""
+        """ripple_K: a constant, or a schedule by speed (then the constant
+        is 0) -> ((fwd, rev), knots)"""
         option = 'ripple_%d' % (k,)
         text = config.get(option, None)
         try:
             if text is None:
-                return (0., 0.), []
+                return ZERO_TERM, []
             if ':' in text:
-                return (0., 0.), cls.parse_ripple_schedule(text)
-            return cls.parse_ripple_pair(text), []
+                return ZERO_TERM, cls.parse_ripple_schedule(text)
+            return cls.parse_ripple_dirs(text), []
         except ValueError as e:
             raise config.error("%s: %s" % (option, e))
 
@@ -501,46 +517,79 @@ class Creator5Motor:
         """Electrical Hz at a motor speed (mm/s)"""
         return speed / self.travel_per_rev * self.pole_pairs
 
+    def fw_dirs(self):
+        """The firmware's directions for forward and reverse (Klipper's
+        position counting up, down): swapped on an inverted dir pin"""
+        inverted = self.stepper is not None and \
+            self.stepper.get_dir_inverted()[0]
+        return (FW_REV, FW_FWD) if inverted else (FW_FWD, FW_REV)
+
     def knot_args(self, knots):
-        """[(i, hz, cos, sin)] for the firmware; ValueError if two speeds
-        round to one hz"""
-        out = []
-        for i, (v, c, s) in enumerate(knots):
+        """[(dir, i, hz, cos, sin)] for the firmware: one schedule for both
+        directions when they agree, else one each; ValueError if two
+        speeds round to one hz"""
+        hzs = []
+        for v, _, _ in knots:
             hz = int(round(self.ripple_hz(v)))
-            if hz < 1 or hz > 65535 or (out and hz <= out[-1][1]):
+            if hz < 1 or hz > 65535 or (hzs and hz <= hzs[-1]):
                 raise ValueError("%.1f mm/s: %d Hz electrical, not usable"
                                  % (v, hz))
-            out.append((i, hz) + self.ripple_counts((c, s)))
+            hzs.append(hz)
+        if all(f == r for _, f, r in knots):
+            return [(FW_BOTH, i, hz) + self.ripple_counts(kn[1])
+                    for i, (hz, kn) in enumerate(zip(hzs, knots))]
+        out = []
+        for side, d in enumerate(self.fw_dirs()):
+            out += [(d, i, hz) + self.ripple_counts(kn[1 + side])
+                    for i, (hz, kn) in enumerate(zip(hzs, knots))]
         return out
 
-    def set_ripple(self, k, pair):
-        """Harmonic k's constant, live (drops its schedule)"""
-        self.ripple_cmd.send([self.oid, k] + list(self.ripple_counts(pair)))
-        self.ripple[k - 1] = tuple(pair)
+    def term_args(self, term):
+        """[(dir, cos, sin)] for the firmware's constant"""
+        fwd, rev = term
+        if fwd == rev:
+            return [(FW_BOTH,) + self.ripple_counts(fwd)]
+        return [(d,) + self.ripple_counts(p)
+                for d, p in zip(self.fw_dirs(), (fwd, rev))]
+
+    def set_ripple(self, k, term):
+        """Harmonic k's constant (a (fwd, rev) pair of pairs), live (drops
+        its schedule)"""
+        term = (tuple(term[0]), tuple(term[1]))
+        for a in self.term_args(term):
+            self.ripple_cmd.send([self.oid, k] + list(a))
+        self.ripple[k - 1] = term
         self.knots[k - 1] = []
 
     def set_ripple_schedule(self, k, knots):
-        """Harmonic k by speed, live; ValueError if unusable"""
+        """Harmonic k by speed ([(v, fwd, rev)]), live; ValueError if
+        unusable"""
         if self.knot_cmd is None:
             raise ValueError("the firmware has no ripple schedule"
                              " (motor_set_ripple_knot)")
         args = self.knot_args(knots)
         for a in args:
             self.knot_cmd.send([self.oid, k] + list(a))
-        self.knots[k - 1] = list(knots)
-        self.ripple[k - 1] = (0., 0.)
+        self.knots[k - 1] = [(v, tuple(f), tuple(r)) for v, f, r in knots]
+        self.ripple[k - 1] = ZERO_TERM
+
+    @staticmethod
+    def term_text(fwd, rev):
+        if fwd == rev:
+            return "%.1f, %.1f" % fwd
+        return "%.1f, %.1f / %.1f, %.1f" % (fwd + rev)
 
     def ripple_text(self):
         """The correction in use, for reports"""
         terms = []
         for k in range(1, RIPPLE_K + 1):
-            c, s = self.ripple[k - 1]
             if self.knots[k - 1]:
                 terms.append("%d by speed: %s" % (k, ", ".join(
-                    "%.0f mm/s (%.1f, %.1f)" % kn
-                    for kn in self.knots[k - 1])))
-            elif c or s:
-                terms.append("%d: %.1f, %.1f" % (k, c, s))
+                    "%.0f mm/s (%s)" % (v, self.term_text(f, r))
+                    for v, f, r in self.knots[k - 1])))
+            elif self.ripple[k - 1] != ZERO_TERM:
+                terms.append("%d: %s" % (k, self.term_text(
+                    *self.ripple[k - 1])))
         return "; ".join(terms) or "off"
 
     def ripple_options(self):
@@ -549,9 +598,11 @@ class Creator5Motor:
         for k in range(1, RIPPLE_K + 1):
             if self.knots[k - 1]:
                 opts['ripple_%d' % (k,)] = "\n" + "\n".join(
-                    "%.0f: %.1f, %.1f" % kn for kn in self.knots[k - 1])
+                    "%.0f: %s" % (v, self.term_text(f, r))
+                    for v, f, r in self.knots[k - 1])
             else:
-                opts['ripple_%d' % (k,)] = "%.1f, %.1f" % self.ripple[k - 1]
+                opts['ripple_%d' % (k,)] = self.term_text(
+                    *self.ripple[k - 1])
         return opts
 
     @staticmethod
@@ -734,14 +785,15 @@ class Creator5Motor:
                                            self.hold_current)),
             "motor_set_mode oid=%d mode=%d" % (oid, MODES[self.mode]),
         ]
-        for k, pair in enumerate(self.ripple, 1):
-            if pair != (0., 0.):
-                cmds.append("motor_set_ripple oid=%d harmonic=%d cos=%d sin=%d"
-                            % ((oid, k) + self.ripple_counts(pair)))
+        for k, term in enumerate(self.ripple, 1):
+            if term != ZERO_TERM:
+                for a in self.term_args(term):
+                    cmds.append("motor_set_ripple oid=%d harmonic=%d dir=%d"
+                                " cos=%d sin=%d" % ((oid, k) + a))
         for k, knots in enumerate(self.knots, 1):
             for a in self.knot_args(knots):
-                cmds.append("motor_set_ripple_knot oid=%d harmonic=%d knot=%d"
-                            " hz=%d cos=%d sin=%d" % ((oid, k) + a))
+                cmds.append("motor_set_ripple_knot oid=%d harmonic=%d dir=%d"
+                            " knot=%d hz=%d cos=%d sin=%d" % ((oid, k) + a))
         if self.sense_offset is not None:
             cmds.append("motor_set_offset oid=%d a_ma=%d b_ma=%d learn=0"
                         % ((oid,) + self.sense_offset))
@@ -772,7 +824,7 @@ class Creator5Motor:
                 " the motor control counts every toggle of the step pin as"
                 " a step" % (self.stepper_name,))
         for wanted, fmt, what in (
-                (any(p != (0., 0.) for p in self.ripple), CMD_RIPPLE,
+                (any(t != ZERO_TERM for t in self.ripple), CMD_RIPPLE,
                  "ripple_N set, but MCU '%s' has no ripple correction"
                  " (motor_set_ripple)"),
                 (any(self.knots), CMD_RIPPLE_KNOT,
@@ -888,7 +940,7 @@ class Creator5Motor:
             lim = RIPPLE_MAX_MRAD
             pair = (gcmd.get_float('COS', 0., minval=-lim, maxval=lim),
                     gcmd.get_float('SIN', 0., minval=-lim, maxval=lim))
-            self.set_ripple(k, pair)
+            self.set_ripple(k, (pair, pair))
         with self.query_mutex:
             params = self.offset_cmd.send([self.oid])
         gcmd.respond_info(
