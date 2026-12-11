@@ -601,7 +601,11 @@ offset (learning off, solved for the least 1× at 60 mm/s: +66/+63 mA against th
 
 **Harmonics by speed.** So each `ripple_k` can be a schedule instead of a constant: up to 6
 lines `mm/s: cos, sin`, sent as electrical Hz (`motor_set_ripple_knot`, per harmonic),
-interpolated between knots and held beyond the ends (stepglue_sim's tests K and R).
+interpolated between knots and held beyond the ends (stepglue_sim's tests K and R). Each term
+can differ by direction (`mm/s: cos, sin / cos, sin`, forward / reverse, forward the stepper's
+position counting up): the firmware takes the commanded speed's sign, blends the two linearly
+below 6 Hz electrical (their mean at rest, so a reversal has no step), and the host maps forward
+and reverse onto the firmware's directions through the dir pin's inversion.
 `MOTOR_RIPPLE STEPPER= HARMONIC=k SCHEDULE='50: c, s; 100: c, s'` sets one live; `HARMONIC=k
 COS= SIN=` goes back to a constant.
 
@@ -666,3 +670,19 @@ forward, 1309 back; h1 at 30 mm/s 2590 against 1335). At 30 mm/s the first pass'
 835 to 5159 on A, not kept), the second recovered: at low speed the response to a term is less
 linear, and more rounds (`PASSES=3`) may help there. Closed loop (stage C) is what closes the
 rest.
+
+**R6 (2026-12-11), per direction, from R5's terms (21 min):** each harmonic and direction solved
+and kept on its own (one probe capture serves both: at speed each direction sees only its own
+terms). h2 to h8 summed, MEASURE before and after:
+
+| | R5 terms (both directions) | R6 (per direction) | OpenCreator after |
+|---|---|---|---|
+| A (stepper_x) | 17180 nm | 4597 nm | X 2344 |
+| B (stepper_y) | 13300 nm | 4736 nm | Y 1449 |
+
+R5's terms measured again on the new firmware read within 2 % of R5's after. 30 mm/s and up is
+now under 250 nm per harmonic and direction for h2 to h8; what is left is 15 mm/s and h5 to h8
+(uncorrected, about 1400 to 1800 nm of each sum). But 1× is not independent per direction: B's
+1× at 60 mm/s went from 295 / 931 nm (forward / reverse) to 3973 / 2411 with its reverse term
+unchanged. 1× is the sense offset's, and the offset is learned over both directions' turns: a
+forward 1× term moves the learned offset and with it the reverse 1×.

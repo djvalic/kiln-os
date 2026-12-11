@@ -311,6 +311,10 @@ class Stepper:
         self.pulse = pulse
         self.req_both = False
         self.both = False
+        self.inverted = False
+
+    def get_dir_inverted(self):
+        return self.inverted, self.inverted
 
     def get_mcu(self):
         return self.mcu
@@ -1037,8 +1041,8 @@ obj, printer, mcu, st = make(mcu=MCU(cmds=RIPPLE_CMDS),
 connect(printer, mcu, st)
 check("ripple options sent after the mode, 0.1 mrad counts, zero terms not",
       mcu.config_cmds[3:] == [
-          "motor_set_ripple oid=5 harmonic=1 cos=125 sin=-30",
-          "motor_set_ripple oid=5 harmonic=3 cos=0 sin=40"])
+          "motor_set_ripple oid=5 harmonic=1 dir=2 cos=125 sin=-30",
+          "motor_set_ripple oid=5 harmonic=3 dir=2 cos=0 sin=40"])
 check("no ripple options: nothing extra sent",
       len(make()[0].config_cmds(0)) == 3)
 check("ripple over 300 mrad refused",
@@ -1050,7 +1054,7 @@ g = GCmd(HARMONIC='4', COS='-7.5', SIN='20')
 mcu.sent[:] = []
 ripple(g)
 check("MOTOR_RIPPLE sets one harmonic live and reports the table and offset",
-      mcu.sent == [[5, 4, -75, 200]] and "4: -7.5, 20.0" in g.said[0]
+      mcu.sent == [[5, 4, 2, -75, 200]] and "4: -7.5, 20.0" in g.said[0]
       and "1: 12.5, -3.0" in g.said[0] and "+72 / -3 mA" in g.said[0])
 check("MOTOR_RIPPLE harmonic 5 refused",
       raises(CommandError, ripple, GCmd(HARMONIC='5')))
@@ -1076,12 +1080,15 @@ connect(printer, mcu, st)
 check("ripple by speed: knots sent per harmonic in electrical Hz (40.318"
       " mm/rev, 50 pole pairs), no constant for those harmonics",
       mcu.config_cmds[3:] == [
-          "motor_set_ripple oid=5 harmonic=2 cos=10 sin=20",
-          "motor_set_ripple_knot oid=5 harmonic=1 knot=0 hz=62 cos=302 sin=397",
-          "motor_set_ripple_knot oid=5 harmonic=1 knot=1 hz=124 cos=-120"
-          " sin=40",
-          "motor_set_ripple_knot oid=5 harmonic=1 knot=2 hz=186 cos=0 sin=0",
-          "motor_set_ripple_knot oid=5 harmonic=4 knot=0 hz=19 cos=50 sin=60"])
+          "motor_set_ripple oid=5 harmonic=2 dir=2 cos=10 sin=20",
+          "motor_set_ripple_knot oid=5 harmonic=1 dir=2 knot=0 hz=62 cos=302"
+          " sin=397",
+          "motor_set_ripple_knot oid=5 harmonic=1 dir=2 knot=1 hz=124"
+          " cos=-120 sin=40",
+          "motor_set_ripple_knot oid=5 harmonic=1 dir=2 knot=2 hz=186 cos=0"
+          " sin=0",
+          "motor_set_ripple_knot oid=5 harmonic=4 dir=2 knot=0 hz=19 cos=50"
+          " sin=60"])
 check("ripple by speed: SAVE_CONFIG form",
       obj.ripple_options() == {
           'ripple_1': "\n50: 30.2, 39.7\n100: -12.0, 4.0\n150: 0.0, 0.0",
@@ -1108,20 +1115,58 @@ g = GCmd(HARMONIC='3', SCHEDULE='60: 1, 2; 200: 3, 4')
 ripple(g)
 check("MOTOR_RIPPLE HARMONIC=3 SCHEDULE= sends the knots live and reports"
       " them",
-      mcu.sent == [[5, 3, 0, 74, 10, 20], [5, 3, 1, 248, 30, 40]]
+      mcu.sent == [[5, 3, 2, 0, 74, 10, 20], [5, 3, 2, 1, 248, 30, 40]]
       and "3 by speed: 60 mm/s (1.0, 2.0), 200 mm/s (3.0, 4.0)" in g.said[0])
 mcu.sent[:] = []
 g = GCmd(HARMONIC='1', COS='5', SIN='6')
 ripple(g)
 check("MOTOR_RIPPLE HARMONIC=1 COS= SIN= replaces harmonic 1's schedule"
       " only",
-      mcu.sent == [[5, 1, 50, 60]] and obj.knots[0] == []
+      mcu.sent == [[5, 1, 2, 50, 60]] and obj.knots[0] == []
       and "1: 5.0, 6.0" in g.said[0] and "3 by speed" in g.said[0])
 check("MOTOR_RIPPLE: a bad SCHEDULE refused",
       raises(CommandError, ripple,
              GCmd(HARMONIC='1', SCHEDULE='60: 1, 2; 30: 1, 2')))
 check("MOTOR_RIPPLE: SCHEDULE without HARMONIC refused",
       raises(CommandError, ripple, GCmd(SCHEDULE='60: 1, 2')))
+
+# ---- Ripple per direction ----
+for inverted, fw in ((False, (0, 1)), (True, (1, 0))):
+    obj, printer, mcu, st = make(mcu=MCU(cmds=KNOT_CMDS),
+                                 extra_options={
+                                     'ripple_1': '\n50: 1, 2 / 3, 4\n'
+                                     '100: 5, 6 / 7, 8',
+                                     'ripple_2': '1, 2 / -1, -2'})
+    st.inverted = inverted
+    connect(printer, mcu, st)
+    check("per direction (dir pin %s): forward to the firmware's %s, reverse"
+          " to its %s, a schedule each" % (
+              "inverted" if inverted else "as is",
+              ("up", "down")[fw[0]], ("up", "down")[fw[1]]),
+          mcu.config_cmds[3:] == [
+              "motor_set_ripple oid=5 harmonic=2 dir=%d cos=10 sin=20"
+              % (fw[0],),
+              "motor_set_ripple oid=5 harmonic=2 dir=%d cos=-10 sin=-20"
+              % (fw[1],),
+              "motor_set_ripple_knot oid=5 harmonic=1 dir=%d knot=0 hz=62"
+              " cos=10 sin=20" % (fw[0],),
+              "motor_set_ripple_knot oid=5 harmonic=1 dir=%d knot=1 hz=124"
+              " cos=50 sin=60" % (fw[0],),
+              "motor_set_ripple_knot oid=5 harmonic=1 dir=%d knot=0 hz=62"
+              " cos=30 sin=40" % (fw[1],),
+              "motor_set_ripple_knot oid=5 harmonic=1 dir=%d knot=1 hz=124"
+              " cos=70 sin=80" % (fw[1],)])
+check("per direction: SAVE_CONFIG form and report",
+      obj.ripple_options()['ripple_1']
+      == "\n50: 1.0, 2.0 / 3.0, 4.0\n100: 5.0, 6.0 / 7.0, 8.0"
+      and obj.ripple_options()['ripple_2'] == "1.0, 2.0 / -1.0, -2.0"
+      and "2: 1.0, 2.0 / -1.0, -2.0" in obj.ripple_text()
+      and "50 mm/s (1.0, 2.0 / 3.0, 4.0)" in obj.ripple_text())
+check("per direction: a schedule line with both the same reads as one",
+      creator5_motor.Creator5Motor.parse_ripple_schedule("50: 1, 2 / 1, 2")
+      == [(50., (1., 2.), (1., 2.))])
+check("per direction: three pairs refused",
+      raises(ConfigError, make, extra_options={'ripple_2': '1, 2 / 3, 4 / 5, 6'}))
 
 # ---- Fixed sense offset ----
 OFS_CMDS = RIPPLE_CMDS | set([creator5_motor.CMD_OFFSET])

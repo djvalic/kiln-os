@@ -206,6 +206,7 @@ struct RunOpts {
     int16_t rip[STEPGLUE_RIPPLE_K][2] = {}; // the ripple correction (stepglue_set_ripple)
     int knots = 0;                 // harmonic knot_k by speed instead (stepglue_set_ripple_knot)
     uint8_t knot_k = 1;
+    uint8_t knot_dir = STEPGLUE_RIP_BOTH; // the schedule's direction
     uint16_t knot_hz[STEPGLUE_RIPPLE_KNOTS] = {};
     int16_t knot[STEPGLUE_RIPPLE_KNOTS][2] = {};
     bool fixed_ofs = false;        // the sense offset set to fixed_ma, learning off
@@ -286,9 +287,9 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
     if (o.fixed_ofs && (stepglue_set_sense_offset(0, o.fixed_ma, o.fixed_ma)
                         || stepglue_learn_sense_offset(0, 0))) { res.fault = -4; return res; }
     for (int k = 0; k < STEPGLUE_RIPPLE_K; k++)
-        if (stepglue_set_ripple(0, (uint8_t)(k + 1), o.rip[k][0], o.rip[k][1])) { res.fault = -3; return res; }
+        if (stepglue_set_ripple(0, (uint8_t)(k + 1), STEPGLUE_RIP_BOTH, o.rip[k][0], o.rip[k][1])) { res.fault = -3; return res; }
     for (int i = 0; i < o.knots; i++)
-        if (stepglue_set_ripple_knot(0, o.knot_k, (uint8_t)i, o.knot_hz[i], o.knot[i][0], o.knot[i][1])) {
+        if (stepglue_set_ripple_knot(0, o.knot_k, o.knot_dir, (uint8_t)i, o.knot_hz[i], o.knot[i][0], o.knot[i][1])) {
             res.fault = -3;
             return res;
         }
@@ -888,19 +889,45 @@ int main(int argc, char **argv)
               2 * hz, 3 * hz, s_away, m0);
         CHECK(s_mid >= 0 && std::fabs(s_mid - m1) < 0.1 * m0, "halfway between 0 at %u Hz and twice at %u: %.2f um",
               hz / 2, hz / 2 + hz, s_mid);
+        // per direction: the move counts the position up (forward)
+        auto sched_dir = [&](uint8_t dir) {
+            RunOpts o;
+            o.knot_dir = dir;
+            o.knots = 1;
+            o.knot_hz[0] = hz;
+            o.knot[0][0] = cc;
+            o.knot[0][1] = cs;
+            return amp(o);
+        };
+        double s_fwd = sched_dir(STEPGLUE_RIP_FWD), s_rev = sched_dir(STEPGLUE_RIP_REV);
+        CHECK(s_fwd >= 0 && std::fabs(s_fwd - m1) < 0.1 * m0 && s_rev >= 0 && std::fabs(s_rev - m0) < 0.1 * m0,
+              "the knot forward only: %.2f um; reverse only (this move doesn't use it): %.2f um", s_fwd, s_rev);
         // the schedule's rules
-        CHECK(stepglue_set_ripple_knot(0, 1, 0, 100, 0, 0) == STEPGLUE_OK
-                  && stepglue_set_ripple_knot(0, 1, 2, 300, 0, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, 1, 1, 100, 0, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, 1, 1, 200, 3001, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, 1, 0, 0, 0, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, 1, STEPGLUE_RIPPLE_KNOTS, 900, 0, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, 1, 1, 200, -3000, 3000) == STEPGLUE_OK
-                  && stepglue_set_ripple_knot(0, 0, 0, 100, 0, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, STEPGLUE_RIPPLE_K + 1, 0, 100, 0, 0) == STEPGLUE_E_PARAM
-                  && stepglue_set_ripple_knot(0, 3, 0, 50, 0, 0) == STEPGLUE_OK
-                  && stepglue_set_ripple_knot(0, 1, 2, 300, 0, 0) == STEPGLUE_OK,
+        const uint8_t B = STEPGLUE_RIP_BOTH, F = STEPGLUE_RIP_FWD, R = STEPGLUE_RIP_REV;
+        CHECK(stepglue_set_ripple_knot(0, 1, B, 0, 100, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 1, B, 2, 300, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, B, 1, 100, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, B, 1, 200, 3001, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, B, 0, 0, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, B, STEPGLUE_RIPPLE_KNOTS, 900, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, B, 1, 200, -3000, 3000) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 0, B, 0, 100, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, STEPGLUE_RIPPLE_K + 1, B, 0, 100, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 3, B, 0, 50, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 1, B, 2, 300, 0, 0) == STEPGLUE_OK,
               "knots per harmonic, in order only, rising hz, within range");
+        CHECK(stepglue_set_ripple_knot(0, 2, 3, 0, 100, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple(0, 2, 3, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 2, F, 0, 100, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 2, F, 1, 200, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 2, R, 0, 50, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 2, B, 2, 300, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 2, R, 1, 60, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 2, B, 2, 300, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple(0, 2, F, 10, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 2, R, 3, 400, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 2, F, 1, 400, 0, 0) == STEPGLUE_E_PARAM,
+              "per direction: a schedule each, both only where both are at that knot");
     }
     printf("\n%s\n", g_fail ? "FAIL" : "ok");
     return g_fail;

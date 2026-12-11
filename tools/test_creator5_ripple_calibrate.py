@@ -79,7 +79,7 @@ def plant(name, k, v, d):
 
 def phasor(name, m, k, v, d):
     e, gc, gs = plant(name, k, v, d)
-    c = rc.term_at(m, k, v) if k <= 4 else 0j
+    c = rc.term_at(m, k, v, rc.DIRS.index(d)) if k <= 4 else 0j
     return [x + y * c.real + z * c.imag for x, y, z in zip(e, gc, gs)]
 
 
@@ -106,6 +106,9 @@ class FakeMotor:
     ripple_text = creator5_motor.Creator5Motor.ripple_text
     ripple_options = creator5_motor.Creator5Motor.ripple_options
     ripple_counts = staticmethod(creator5_motor.Creator5Motor.ripple_counts)
+    fw_dirs = creator5_motor.Creator5Motor.fw_dirs
+    term_args = creator5_motor.Creator5Motor.term_args
+    term_text = staticmethod(creator5_motor.Creator5Motor.term_text)
 
     def __init__(self, name):
         self.stepper_name = name
@@ -117,7 +120,8 @@ class FakeMotor:
         self.speed_factor = math.sqrt(2.)
         self.travel_per_rev = ROT
         self.pole_pairs = PP
-        self.ripple = [(0., 0.)] * 4
+        self.stepper = None
+        self.ripple = [creator5_motor.ZERO_TERM] * 4
         self.knots = [[] for _ in range(4)]
 
     def speed_cap(self, run_current):
@@ -442,17 +446,25 @@ printer, cal, meas = make()
 th = printer.toolhead
 before = {(n, k, v): level(n, printer.motors[n], k, v)
           for n in rc.STEPPERS for k in rc.HARMONICS for v in rc.SPEEDS}
+before_d = {(n, k, v, d): rc.norm(phasor(n, printer.motors[n], k, v, d))
+            for n in rc.STEPPERS for k in rc.HARMONICS for v in rc.SPEEDS
+            for d in rc.DIRS}
 g = GCmd()
 cal(g)
 for n in rc.STEPPERS:
     m = printer.motors[n]
     for k in (1, 2, 4):
-        rs = [level(n, m, k, v) / before[(n, k, v)] for v in rc.SPEEDS
-              if measurable(k, v)]
-        check("%s: %dx down to a fifth or less at every speed it's"
-              " measurable at (worst %.2f)" % (n, k, max(rs)), max(rs) <= 0.2)
+        rs = [rc.norm(phasor(n, m, k, v, d)) / before_d[(n, k, v, d)]
+              for v in rc.SPEEDS if measurable(k, v) for d in rc.DIRS]
+        check("%s: %dx down to a tenth or less at every speed it's"
+              " measurable at, each direction (worst %.2f)"
+              % (n, k, max(rs)), max(rs) <= 0.1)
+    check("%s: forward and reverse terms apart (the plant's directions"
+          " differ)" % (n,),
+          all(abs(rc.term_at(m, 1, v, 0) - rc.term_at(m, 1, v, 1)) > 1.
+              for v in rc.SPEEDS))
     check("%s: no 3x error, every 3x knot left at 0" % (n,),
-          all(kn[1:] == (0., 0.) for kn in m.knots[2]))
+          all(kn[1:] == ((0., 0.), (0., 0.)) for kn in m.knots[2]))
     k4 = m.knots[3]
     check("%s: 4x carried from 100 mm/s at 150 and 200 (above 640 Hz)"
           % (n,), k4[4][1:] == k4[3][1:] and k4[5][1:] == k4[3][1:])
@@ -501,12 +513,12 @@ check("a line per motor, pass and speed, and one per motor and a closing"
 # A failure part way: the terms go back to what was kept
 printer, cal, meas = make()
 mx = printer.motors['stepper_x']
-mx.set_ripple(2, (3., 4.))
+mx.set_ripple(2, ((3., 4.), (3., 4.)))
 printer.chip.fail_at = 2  # the cos probe of the first speed
 check("a failed capture: an error", raises(cal, GCmd()))
 check("... and the terms in use back to the start (2x 3, 4 at every speed)",
-      all(kn[1:] == (3., 4.) for kn in mx.knots[1])
-      and all(kn[1:] == (0., 0.) for kn in mx.knots[0]))
+      all(kn[1:] == ((3., 4.), (3., 4.)) for kn in mx.knots[1])
+      and all(kn[1:] == ((0., 0.), (0., 0.)) for kn in mx.knots[0]))
 
 # Refusals
 for what, setup, params in (
