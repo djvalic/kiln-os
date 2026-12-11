@@ -715,10 +715,22 @@ estimates from stock's log, to check against the bowl.
   above, none checked on our unit yet.
 - **Extruder TMC2209.** The current stock leaves it at; whether the driver is on the carriage
   or in each tool.
-- **Heater, toolhead board firmware.** The stock heater board firmware **does not check an
-  analog input's range** (2026-12-10: a hotend thermistor as a `temperature_sensor` with
+- **Heater, toolhead board firmware.** The stock heater board firmware **does not check the
+  hotend thermistors' range** (2026-12-10: a hotend thermistor as a `temperature_sensor` with
   `max_temp: 5` read 26 C for minutes, no shutdown; the same on the main board's bed thermistor,
-  Kiln's firmware: "ADC out of range" at once). It **does enforce an output's `max_duration`**: a
+  Kiln's firmware: "ADC out of range" at once). Why, from its image (binary-derived,
+  [../borrowed.md](../borrowed.md) "Facts"): Flashforge replaced Klipper's ADC driver with DMA
+  sampling of five channels (each read the mean of the last 10), and Klipper's range check is
+  skipped for exactly the four hotend thermistor pins (PC0, PA4, PA5, PA7; any other ADC pin is
+  still checked). In its place a 100 ms timer shuts the board down ("ADC out of range") when a
+  hotend reads at most 50 of 4095 for about 1.1 s, about 408 C on the Generic 3950 curve with
+  the 4.7 kOhm pull-up (320 C is about 116); with a flag in RAM set (likely the shut-down
+  state) it drives PA3, the hotends' 24 V supply, low. Only that end is checked: an open thermistor (reads near 4095) never trips it,
+  and stock's host config sets the hotends' `min_temp` to -200 as well. So stock tolerates a
+  hotend that reads open or far below room temperature, and catches a short or a hotend past
+  roughly 400 C. Why Flashforge wanted an open hotend tolerated is not known: a tool unplugged or
+  taken off for service would read open, and Klipper's check would then shut the whole printer
+  down; nothing we have says that is the reason. It **does enforce an output's `max_duration`**: a
   `pwm_tool` on a hotend fan pin with `maximum_mcu_duration: 2`, the host killed, left the board
   in shutdown; without it the board stayed up. So with stock heater board firmware a hotend's
   temperature limits are not checked on the board; Klipper's heater outputs still turn off when
