@@ -649,8 +649,12 @@ from 39-48 mm/s^2 at rest to 282-1046 during the moves.
 fans as `creator5.cfg`'s, the hotend supply on): `M109 S230`, then 10 mm at 2 mm/s, 10 mm at 3
 mm/s and 1 mm back. T3's filament switch (PA2) stayed pressed; its motion sensor (PB12) changed
 state once per 10 mm pushed (two edges for 20 mm). Plastic came out of T3's nozzle (seen by
-the user): the direction (`dir_pin: eboard:PB15`) is right. The amount (`rotation_distance`)
-is not measured yet. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
+the user): the direction (`dir_pin: eboard:PB15`) is right. The amount: `rotation_distance`
+18.2 (with stock's `gear_ratio: 6.5:1`), measured on T3 at 230 C and 2 mm/s
+(2026-12-10), a mark on the filament against a fixed point, `SET_EXTRUDER_ROTATION_DISTANCE`
+between runs: stock's 19.15 pushed about 75 mm of 80; 17.95 about 83 of 80; 18.3 about 179 of
+180 (mark at 200 mm, read to a millimeter). One extruder motor drives every tool, so the value
+holds for all four. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
 it back.
 
 **Hotend PID, all four tools: `TOOLS_PID_CALIBRATE [TARGET=220] [TOOLS=0,1,2,3]`.** Per tool:
