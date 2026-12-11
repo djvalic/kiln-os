@@ -534,3 +534,32 @@ at most once a minute) and reports it in its status and with `MOTOR_STATUS STEPP
 runs `MOTOR_PROBE` (above). The
 draft `creator5.cfg` still runs on the stock firmware with `creator5_mclib`; a config for Kiln's
 firmware comes with the bench tests.
+
+## 12. Ripple on the printer
+
+Measured with the toolhead's LIS2DW (1600 Hz) on the production config (open loop X/Y/Z, build
+plate on, carriage empty), the moves of stock's captures: X 30 to 180 and back three times at
+each speed; and each motor alone, along the CoreXY diagonals ((1,1) turns only A, (1,-1) only
+B) at the same motor speed. Band RMS (±4 Hz, mm/s²) at multiples of the electrical frequency
+fe = v / 40.318 mm × 50 (v the motor's speed in mm/s); stock from the same moves under
+Flashforge's firmware.
+
+**R1 baseline (2026-12-11), X moves:**
+
+| mm/s | fe Hz | 1× Kiln / stock | 2× | 3× | 4× | total |
+|---|---|---|---|---|---|---|
+| 60 | 74 | 1901 / 332 | 2293 / 638 | 577 / 107 | 1567 / 1411 | 3431 / 2532 |
+| 80 | 99 | 1292 / 327 | 969 / 1419 | 555 / 175 | 1277 / 1355 | 2347 / 2050 |
+| 100 | 124 | 666 / 399 | 1931 / 1979 | 435 / 86 | 469 / 465 | 2390 / 2251 |
+| 120 | 149 | 1439 / 218 | 1334 / 1462 | 370 / 56 | 361 / 401 | 2414 / 1982 |
+| 140 | 174 | 546 / 357 | 566 / 977 | 131 / 47 | 229 / 328 | 1635 / 1730 |
+| 160 | 198 | 420 / 443 | 974 / 1690 | 119 / 48 | 55 / 143 | 1918 / 2241 |
+| 200 | 248 | 704 / 443 | 351 / 528 | 28 / 32 | above Nyquist | 2073 / 1931 |
+
+4× (mostly the motor's detent) is stock's; 2× is at or below stock's from 80 mm/s up; 1× and 3×
+are 2 to 7 times stock's below 140 mm/s, and make the difference (60 mm/s: 35 % over stock in
+all; 140 and 160 mm/s: under it). A 1× ripple is what a phase current offset or gain mismatch
+makes (section 4, sense offset learning). Motor A alone is rougher than B at most speeds (2×:
+1047 against 404 at 40 mm/s, 1423 against 470 at 140): the correction is per motor. x-140 run
+twice: within 3 %. Next: an angle correction per motor, Σ A_k cos(kθ + φ_k) on the open loop's
+angle for k = 1 to 4, off by default, tuned from these measurements.
