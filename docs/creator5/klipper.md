@@ -625,7 +625,9 @@ values): the endstop opens, both switches pressed. Out to X 250: dock released, 
 T0 on the carriage. With the grip motor off (disabled, reference 0) the grip still holds the
 tool: in to the dock, motor off, out again, the tool stayed on the carriage. So a Klipper
 restart or a toolhead board reset doesn't drop a tool. Empty carriage: grip then release
-moves off and back onto the endstop.
+moves off and back onto the endstop. Put back (the module's drop steps by hand): in along X to
+297, both pressed; release, the grip endstop triggers, both still pressed; out to X 250: dock
+pressed, grip released, T0 docked.
 
 **Before `enable: True`:** a dry run, then the module's own pick-up and drop of one tool,
 cold, someone watching.
