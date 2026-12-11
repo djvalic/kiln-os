@@ -456,6 +456,32 @@ check("solve_n: a step mix that moves nothing is left out (2 of 4 kept,"
 check("solve_n: nothing moves, no step",
       rc.solve_n(r0, [r0] * 4, a, 1e-3) == (None, 0))
 
+# ---- the sweep's speeds and the terms' speeds ----
+vs = rc.sweep_speeds(200.)
+check("sweep speeds: %d from %g to 200, rising, in log steps (%s)"
+      % (rc.SWEEP_POINTS, rc.SWEEP_LOW, vs),
+      len(vs) == rc.SWEEP_POINTS and vs[0] == rc.SWEEP_LOW
+      and vs[-1] == 200. and vs == sorted(vs))
+gap_ok = lambda ks: all(b / a >= rc.KNOT_RATIO - 1e-9
+                        for a, b in zip(ks, ks[1:]))
+ks = rc.pick_knots({v: 1. for v in vs})
+check("pick_knots, flat: the ends and %d spread between (%s)"
+      % (rc.KNOTS - 2, ks), len(ks) == rc.KNOTS and ks[0] == vs[0]
+      and ks[-1] == vs[-1] and gap_ok(ks))
+ks = rc.pick_knots({v: 1e6 * v ** -2.5 for v in vs})
+check("pick_knots, falling: more terms at the slow end (%s)" % (ks,),
+      len(ks) == rc.KNOTS and gap_ok(ks)
+      and sum(v < 50. for v in ks) > sum(v >= 50. for v in ks))
+peaks = {v: 100. for v in vs}
+peaks[39.] = peaks[88.] = 2000.
+ks = rc.pick_knots(peaks)
+check("pick_knots: the peaks taken (%s)" % (ks,),
+      39. in ks and 88. in ks and gap_ok(ks))
+check("pick_knots: fewer speeds than terms, all of them",
+      rc.pick_knots({10.: 1., 20.: 5., 40.: 2.}) == [10., 20., 40.])
+check("pick_knots: speeds closer than the ratio, not both",
+      rc.pick_knots({10.: 1., 11.: 9., 100.: 1.}) == [10., 100.])
+
 # ---- MOTOR_RIPPLE_MEASURE: the plant read back ----
 printer, cal, meas = make()
 g = GCmd(STEPPER='stepper_x', SPEEDS='15,60,150')
@@ -513,11 +539,27 @@ before = {(n, k, v): level(n, printer.motors[n], k, v)
 before_d = {(n, k, v, d): rc.norm(phasor(n, printer.motors[n], k, v, d))
             for n in rc.STEPPERS for k in rc.HARMONICS for v in rc.SPEEDS
             for d in rc.DIRS}
+start_m = make()[0].motors
 g = GCmd()
 cal(g)
 for n in rc.STEPPERS:
     m = printer.motors[n]
-    for k in (1, 2, 4):
+    k1 = [kn[0] for kn in m.knots[0]]
+    check("%s: 1x's speeds from the sweep: %s (the ends, 6, at least %.2f"
+          " times apart)" % (n, k1, rc.KNOT_RATIO),
+          len(k1) == rc.KNOTS and k1[0] == rc.SWEEP_LOW
+          and k1[-1] == rc.SPEEDS[-1]
+          and all(b / a >= rc.KNOT_RATIO - 1e-9 for a, b in zip(k1, k1[1:])))
+    rs = [rc.norm(phasor(n, m, 1, v, d))
+          / rc.norm(phasor(n, start_m[n], 1, v, d))
+          for v in k1 if measurable(1, v) for d in rc.DIRS]
+    check("%s: 1x down to a tenth or less at its speeds, each direction"
+          " (worst %.2f)" % (n, max(rs)), max(rs) <= 0.1)
+    rs = [rc.norm(phasor(n, m, 1, v, d)) / before_d[(n, 1, v, d)]
+          for v in rc.SPEEDS if measurable(1, v) for d in rc.DIRS]
+    check("%s: 1x down to a third or less between them (interpolated, worst"
+          " %.2f)" % (n, max(rs)), max(rs) <= 0.33)
+    for k in (2, 4):
         rs = [rc.norm(phasor(n, m, k, v, d)) / before_d[(n, k, v, d)]
               for v in rc.SPEEDS if measurable(k, v) for d in rc.DIRS]
         check("%s: %dx down to a tenth or less at every speed it's"
@@ -552,8 +594,9 @@ for a_, b_, s in moves[1:]:
 check("every pass on a diagonal (travel between them aside)", ok_diag)
 speeds = sorted(set(round(s * math.sqrt(2.), 6) for _, _, s in moves[1:]
                     if s != rc.TRAVEL_SPEED))
-check("passes at the motor speeds asked (toolhead at v / sqrt 2)",
-      speeds == list(rc.SPEEDS))
+check("passes at the motor speeds asked and the sweep's (toolhead at"
+      " v / sqrt 2)", set(rc.SPEEDS) <= set(speeds)
+      and set(speeds) <= set(rc.SPEEDS) | set(rc.sweep_speeds(rc.SPEEDS[-1])))
 settle_ok = True
 prev = 0
 for moves_then in printer.chip.settled:
@@ -571,8 +614,9 @@ check("each capture follows at least SETTLE_S of passes at its speed",
       settle_ok)
 check("all moves inside the axis limits less the edge",
       all(rc.EDGE <= p <= 260. - rc.EDGE for mv in moves for p in mv[1][:2]))
-check("a line per motor, pass and speed, and one per motor and a closing"
-      " line", len(g.said) == 2 * (3 * len(rc.SPEEDS) + 1) + 1
+check("per motor a sweep line, a line per 1x speed (pass 1), a line per"
+      " pass and speed (passes 2, 3) and a summary; then a closing line",
+      len(g.said) == 2 * (1 + rc.KNOTS + 2 * len(rc.SPEEDS) + 1) + 1
       and "SAVE_CONFIG" in g.said[-1])
 
 # One pass from no terms on the (linear) plant: every step it tries is kept
@@ -600,7 +644,7 @@ for n in rc.STEPPERS:
 keep = rc.KEEP
 rc.KEEP = -1.
 try:
-    g = GCmd()
+    g = GCmd(SWEEP='0')
     cal(g)
 finally:
     rc.KEEP = keep
