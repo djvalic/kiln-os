@@ -26,7 +26,8 @@
 #   noise, or one the probe doesn't move by twice it, is left as it is.
 #   Every harmonic gets a schedule by speed (creator5_motor's ripple_N
 #   lines); at a speed where a harmonic is above the measurable range it
-#   carries the value from the slower speed. PASSES rounds of that.
+#   carries the value from the slower speed. PASSES rounds of that (the
+#   first, with more than one, for 1x alone: see JOINT).
 # - Needs: X, Y and Z homed, no tool on the carriage (the measurement is of
 #   the bare carriage), the bed lowered to Z= first (never raised), open
 #   loop. The terms stay in use; SAVE_CONFIG keeps them.
@@ -43,7 +44,14 @@ STEPPERS = ('stepper_x', 'stepper_y')
 # CoreXY: stepper_x turns with x + y, stepper_y with x - y
 DIAGONAL = {'stepper_x': (1., 1.), 'stepper_y': (1., -1.)}
 SPEEDS = (15., 30., 60., 100., 150., 200.)  # motor mm/s
-HARMONICS = (1, 2, 3, 4)                     # the firmware's terms
+HARMONICS = (1, 2, 3, 4, 5, 6, 7, 8)         # the firmware's terms
+# One term for both directions: 1x comes from the current sense offset,
+# learned over both directions' turns, so a term in one direction moves
+# the other's 1x too (stepglue.md section 12, R6)
+JOINT = (1,)
+# 1x and the rest pull on each other (moving 1x moved B's 2x by 4 times,
+# R7): with more than one pass, the first solves the JOINT harmonics alone,
+# the others the rest with those held
 MEASURED = (1, 2, 3, 4, 5, 6, 7, 8)          # MOTOR_RIPPLE_MEASURE
 # Along the diagonal (DIAGONAL's sign): the motor's position counting up,
 # creator5_motor's forward (its terms are (forward, reverse) pairs)
@@ -396,7 +404,7 @@ class RippleCalibrate:
     # ---- MOTOR_RIPPLE_CALIBRATE ----
 
     def cmd_CALIBRATE(self, gcmd):
-        passes = gcmd.get_int('PASSES', 2, minval=1, maxval=4)
+        passes = gcmd.get_int('PASSES', 3, minval=1, maxval=4)
         motors, speeds, chip, dq, path = self._setup(gcmd, True)
         configfile = self.printer.lookup_object('configfile')
         for m in motors:
@@ -408,15 +416,39 @@ class RippleCalibrate:
                           " use; SAVE_CONFIG keeps them")
 
     def _calibrate(self, gcmd, chip, dq, m, speeds, passes, path):
-        """Each harmonic and direction on its own: at speed a direction
-        sees only its own terms (the firmware blends the two only below a
-        few Hz), so one probe of both serves both"""
+        """Each harmonic and direction on its own (JOINT harmonics: one
+        term for both): at speed a direction sees only its own terms (the
+        firmware blends the two only below a few Hz), so one probe of both
+        serves both"""
         name = m.stepper_name
-        units = [(k, d) for k in HARMONICS for d in range(len(DIRS))]
-        # Start from what is in use: terms[(k, d)][v], cos + j sin
-        terms = {u: {v: term_at(m, u[0], v, u[1]) for v in speeds}
-                 for u in units}
+        # units (k, d): d a DIRS index, or None for both (JOINT)
+        units = []
+        for k in HARMONICS:
+            units += [(k, None)] if k in JOINT else [
+                (k, d) for d in range(len(DIRS))]
+
+        def dirs(u):
+            return [DIRS[d] for d in
+                    (range(len(DIRS)) if u[1] is None else (u[1],))]
+
+        def start(u, v):
+            if u[1] is not None:
+                return term_at(m, u[0], v, u[1])
+            ts = [term_at(m, u[0], v, d) for d in range(len(DIRS))]
+            return clamp(sum(ts) / len(ts))
+        # Start from what is in use: terms[u][v], cos + j sin
+        terms = {u: {v: start(u, v) for v in speeds} for u in units}
         measurable = {u: set() for u in units}
+
+        def term(t, k, d):
+            """unit's terms for harmonic k in direction d (DIRS index)"""
+            return t[(k, None)] if (k, None) in t else t[(k, d)]
+
+        def meas(b, u):
+            return all(b.measurable(dn, u[0]) for dn in dirs(u))
+
+        def vec(b, u):
+            return [x for dn in dirs(u) for x in b.vec(dn, u[0])]
 
         def carried(u, tu):
             """tu at each speed; a speed u isn't measured at carries the
@@ -433,8 +465,10 @@ class RippleCalibrate:
 
         def apply(t):
             for k in HARMONICS:
-                fwd, rev = carried((k, 0), t[(k, 0)]), carried((k, 1),
-                                                                t[(k, 1)])
+                uf = (k, None) if (k, None) in t else (k, 0)
+                ur = (k, None) if (k, None) in t else (k, 1)
+                fwd = carried(uf, term(t, k, 0))
+                rev = carried(ur, term(t, k, 1))
                 m.set_ripple_schedule(k, [
                     (v, (f.real, f.imag), (r.real, r.imag))
                     for v, f, r in zip(speeds, fwd, rev)])
@@ -446,24 +480,34 @@ class RippleCalibrate:
             return t
 
         def label(u):
-            return "%dx %s" % (u[0], DIRS[u[1]])
+            return "%dx" % (u[0],) if u[1] is None else "%dx %s" % (
+                u[0], DIRS[u[1]])
 
         a = PROBE_MRAD
         try:
             for p in range(1, passes + 1):
                 for v in speeds:
+                    stage = [u for u in units if passes == 1
+                             or (u[0] in JOINT) == (p == 1)]
+                    # A speed not measured yet runs the slower speed's
+                    # value (carried): make that its term, so the probes
+                    # below step from what the base capture ran
+                    for u in stage:
+                        if v not in measurable[u] and measurable[u]:
+                            terms[u][v] = carried(u, terms[u])[
+                                speeds.index(v)]
                     apply(terms)
                     b0 = self._capture(chip, dq, m, v, path, HARMONICS)
-                    us = [u for u in units
-                          if b0.measurable(DIRS[u[1]], u[0])]
+                    us = [u for u in stage if meas(b0, u)]
                     for u in us:
                         measurable[u].add(v)
 
                     def lvl(b, u):
-                        return b.level(DIRS[u[1]], u[0])
+                        return norm(vec(b, u))
 
                     def nz(u):
-                        return b0.noise_level(DIRS[u[1]], u[0])
+                        return math.sqrt(sum(b0.noise_level(dn, u[0]) ** 2
+                                             for dn in dirs(u)))
                     worth = [u for u in us if lvl(b0, u) >= SIGNAL * nz(u)]
                     notes = ["%s %.0f (noise %.0f)" % (label(u), lvl(b0, u),
                                                        nz(u))
@@ -477,22 +521,20 @@ class RippleCalibrate:
                         apply(with_step(v, worth, 1j * a))
                         bs = self._capture(chip, dq, m, v, path, ks)
                         for u in worth:
-                            dn, k = DIRS[u[1]], u[0]
-                            if not (bc.measurable(dn, k)
-                                    and bs.measurable(dn, k)):
+                            if not (meas(bc, u) and meas(bs, u)):
                                 notes.append("%s: lost in a probe"
                                              % (label(u),))
                                 continue
-                            p0 = b0.vec(dn, k)
+                            p0 = vec(b0, u)
                             moved = max(norm([x - y for x, y in
-                                              zip(b.vec(dn, k), p0)])
+                                              zip(vec(b, u), p0)])
                                         for b in (bc, bs))
                             if moved < PROBE_SEEN * nz(u):
                                 notes.append("%s %.0f: the probe doesn't"
                                              " move it" % (label(u),
                                                            lvl(b0, u)))
                                 continue
-                            step = solve(p0, bc.vec(dn, k), bs.vec(dn, k), a)
+                            step = solve(p0, vec(bc, u), vec(bs, u), a)
                             if step is None:
                                 notes.append("%s %.0f: no solution"
                                              % (label(u), lvl(b0, u)))
@@ -504,8 +546,7 @@ class RippleCalibrate:
                         bv = self._capture(chip, dq, m, v, path,
                                            sorted(set(u[0] for u in tried)))
                         for u in tried:
-                            dn, k = DIRS[u[1]], u[0]
-                            after = (bv.level(dn, k) if bv.measurable(dn, k)
+                            after = (lvl(bv, u) if meas(bv, u)
                                      else float('inf'))
                             kept = after <= KEEP * lvl(b0, u)
                             if kept:

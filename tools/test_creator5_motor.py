@@ -1056,8 +1056,8 @@ ripple(g)
 check("MOTOR_RIPPLE sets one harmonic live and reports the table and offset",
       mcu.sent == [[5, 4, 2, -75, 200]] and "4: -7.5, 20.0" in g.said[0]
       and "1: 12.5, -3.0" in g.said[0] and "+72 / -3 mA" in g.said[0])
-check("MOTOR_RIPPLE harmonic 5 refused",
-      raises(CommandError, ripple, GCmd(HARMONIC='5')))
+check("MOTOR_RIPPLE harmonic 9 refused",
+      raises(CommandError, ripple, GCmd(HARMONIC='9')))
 check("MOTOR_RIPPLE over 300 mrad refused",
       raises(CommandError, ripple, GCmd(HARMONIC='1', COS='400')))
 obj, printer, mcu, st = make()
@@ -1093,7 +1093,9 @@ check("ripple by speed: SAVE_CONFIG form",
       obj.ripple_options() == {
           'ripple_1': "\n50: 30.2, 39.7\n100: -12.0, 4.0\n150: 0.0, 0.0",
           'ripple_2': "1.0, 2.0", 'ripple_3': "0.0, 0.0",
-          'ripple_4': "\n15: 5.0, 6.0"})
+          'ripple_4': "\n15: 5.0, 6.0", 'ripple_5': "0.0, 0.0",
+          'ripple_6': "0.0, 0.0", 'ripple_7': "0.0, 0.0",
+          'ripple_8': "0.0, 0.0"})
 for bad, why in (('100: 1, 2\n50: 1, 2', "speeds not rising"),
                  ('0: 1, 2', "speed 0"),
                  ('50: 1', "one number"),

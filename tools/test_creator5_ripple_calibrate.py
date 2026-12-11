@@ -79,7 +79,7 @@ def plant(name, k, v, d):
 
 def phasor(name, m, k, v, d):
     e, gc, gs = plant(name, k, v, d)
-    c = rc.term_at(m, k, v, rc.DIRS.index(d)) if k <= 4 else 0j
+    c = rc.term_at(m, k, v, rc.DIRS.index(d))
     return [x + y * c.real + z * c.imag for x, y, z in zip(e, gc, gs)]
 
 
@@ -121,8 +121,8 @@ class FakeMotor:
         self.travel_per_rev = ROT
         self.pole_pairs = PP
         self.stepper = None
-        self.ripple = [creator5_motor.ZERO_TERM] * 4
-        self.knots = [[] for _ in range(4)]
+        self.ripple = [creator5_motor.ZERO_TERM] * 8
+        self.knots = [[] for _ in range(8)]
 
     def speed_cap(self, run_current):
         return 250. / self.speed_factor
@@ -453,7 +453,14 @@ g = GCmd()
 cal(g)
 for n in rc.STEPPERS:
     m = printer.motors[n]
-    for k in (1, 2, 4):
+    rs = [level(n, m, 1, v) / before[(n, 1, v)] for v in rc.SPEEDS
+          if measurable(1, v)]
+    check("%s: 1x (one term both ways) down to a fifth or less at every"
+          " speed it's measurable at (worst %.2f)" % (n, max(rs)),
+          max(rs) <= 0.2)
+    check("%s: 1x the same forward and reverse" % (n,),
+          all(kn[1] == kn[2] for kn in m.knots[0]))
+    for k in (2, 4):
         rs = [rc.norm(phasor(n, m, k, v, d)) / before_d[(n, k, v, d)]
               for v in rc.SPEEDS if measurable(k, v) for d in rc.DIRS]
         check("%s: %dx down to a tenth or less at every speed it's"
@@ -461,7 +468,7 @@ for n in rc.STEPPERS:
               % (n, k, max(rs)), max(rs) <= 0.1)
     check("%s: forward and reverse terms apart (the plant's directions"
           " differ)" % (n,),
-          all(abs(rc.term_at(m, 1, v, 0) - rc.term_at(m, 1, v, 1)) > 1.
+          all(abs(rc.term_at(m, 2, v, 0) - rc.term_at(m, 2, v, 1)) > 1.
               for v in rc.SPEEDS))
     check("%s: no 3x error, every 3x knot left at 0" % (n,),
           all(kn[1:] == ((0., 0.), (0., 0.)) for kn in m.knots[2]))
@@ -471,9 +478,9 @@ for n in rc.STEPPERS:
     opts = {o: v for (s, o), v in printer.configfile.saved.items()
             if s == 'creator5_motor ' + n}
     check("%s: SAVE_CONFIG gets every harmonic by speed" % (n,),
-          sorted(opts) == ['ripple_1', 'ripple_2', 'ripple_3', 'ripple_4']
+          sorted(opts) == ['ripple_%d' % k for k in range(1, 9)]
           and all(creator5_motor.Creator5Motor.parse_ripple_schedule(
-              opts['ripple_%d' % k]) == m.knots[k - 1] for k in (1, 2, 3, 4)))
+              opts['ripple_%d' % k]) == m.knots[k - 1] for k in range(1, 9)))
 moves = th.moves
 check("the bed lowered to Z 100 first, X/Y left alone in that move",
       moves[0][1][2] == 100. and moves[0][0][:2] == moves[0][1][:2])
@@ -507,8 +514,18 @@ check("each capture follows at least SETTLE_S of passes at its speed",
 check("all moves inside the axis limits less the edge",
       all(rc.EDGE <= p <= 260. - rc.EDGE for mv in moves for p in mv[1][:2]))
 check("a line per motor, pass and speed, and one per motor and a closing"
-      " line", len(g.said) == 2 * (2 * len(rc.SPEEDS) + 1) + 1
+      " line", len(g.said) == 2 * (3 * len(rc.SPEEDS) + 1) + 1
       and "SAVE_CONFIG" in g.said[-1])
+
+# One pass from no terms on the (linear) plant: every step it tries is kept
+# (a speed measured the first time steps from the value it ran, not from
+# the one it was carrying)
+printer, cal, meas = make()
+g = GCmd(PASSES='1')
+cal(g)
+check("one pass: every step tried is kept",
+      not any("not kept" in line for line in g.said)
+      and any(" -> " in line for line in g.said))
 
 # A failure part way: the terms go back to what was kept
 printer, cal, meas = make()

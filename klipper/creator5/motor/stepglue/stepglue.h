@@ -112,7 +112,7 @@ int stepglue_get_sense_offset(uint8_t ch, int16_t *a_ma, int16_t *b_ma, uint16_t
 // Per direction of the commanded motion (dir: STEPGLUE_RIP_FWD, the
 // position counting up, STEPGLUE_RIP_REV, or STEPGLUE_RIP_BOTH); below
 // a few Hz electrical the two blend, at rest their mean.
-#define STEPGLUE_RIPPLE_K 4
+#define STEPGLUE_RIPPLE_K 8
 #define STEPGLUE_RIP_FWD 0
 #define STEPGLUE_RIP_REV 1
 #define STEPGLUE_RIP_BOTH 2
