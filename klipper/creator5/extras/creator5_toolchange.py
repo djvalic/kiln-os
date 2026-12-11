@@ -1,5 +1,5 @@
-# Creator 5 tool change (docs/creator5/klipper.md, "Tool change"). DRAFT,
-# UNTESTED ON A PRINTER.
+# Creator 5 tool change (docs/creator5/klipper.md, "Tool change"). DRAFT:
+# run on a bench (all four tools, cold, X/Y homed), not yet in a print.
 #
 # The Creator 5 has four tools in four docks and one carriage with a small
 # grip motor (docs/creator5/stock-klipper.md "The tool changer"). This
