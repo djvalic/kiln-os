@@ -79,6 +79,10 @@ at the time `t = sample + lead` from the queued crossings:
   stepcompress's early steps), but not past the next crossing before now: no step has come, so
   the path hasn't reached it. A step overdue by half an interval is a stop: the target settles
   on the rest point p, which is within half a step of where Klipper stopped.
+- **At rest.** The last crossing's age is held at 1 s once it gets there (long after the path
+  settled). Left to grow, the 32-bit clock differences from it wrap every 7.16 s (2³² ticks at
+  600 MHz) and the path replayed the stop: a jump of up to three steps, a click every 7 s from
+  each holding motor (heard and seen on the accelerometer, 2026-12-11).
 - **Lead.** One signed parameter, `lead_us` (−2000 to +500). Ahead (> 0) the glue extrapolates
   and makes up for its own delays; behind (< 0) it interpolates between known steps and the motor
   runs that much late (bad for the extruder's sync and the corners on the toolhead's own MCU).
@@ -117,7 +121,9 @@ at the time `t = sample + lead` from the queued crossings:
   with the path's velocity as `feed_forward_velocity` and the back-EMF fed forward on q. Only the
   simulation has a sensor (the model's angle); it shows what stage C gains.
 - **Run and hold.** Run current while steps come; after `hold_delay_ms` without a step, down to
-  hold over 50 ms; back to run at once on the next step.
+  hold over 50 ms; back to run at once on the next step. The delay counts control periods since
+  the step count last changed, not clock time (which wraps every 7.16 s and brought run current
+  back for the delay once a wrap).
 - **Enable.** A channel is energized only with its enable pin set, its mode not off, and
   SimpleFOC's start-up done. It energizes at the current commanded position; like any stepper
   driver, the rotor snaps to the nearest equilibrium of that field (within two full steps).

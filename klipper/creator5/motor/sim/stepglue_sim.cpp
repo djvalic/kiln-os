@@ -590,6 +590,35 @@ static void unit_checks()
     tick(clk);
     stepglue_get_debug(0, &d);
     CHECK(std::fabs(d.current - 1.2f) < 1e-4, "run current at once on the next step: %.3f A", d.current);
+    // at rest across clock wraps (2^32 ticks, 7.16 s at 600 MHz): the
+    // path and the hold current stay put (they jumped once a wrap, a
+    // click every 7 s per motor)
+    for (int16_t lead : {-500, 75}) {
+        setup_bare(STEPGLUE_MODE_OPEN_LOOP, lead);
+        stepglue_pin_enable(0, 1);
+        clk = g_clock;
+        uint32_t t0 = clk + 3000;
+        int n = 0;
+        for (int k = 0; k < 40; k++) {
+            uint32_t next = clk + 30000;
+            while (t0 + n * 15000u <= next && n < 30) { g_clock = t0 + n * 15000u; stepglue_pin_step(0); n++; }
+            g_clock = next;
+            tick(clk);
+        }
+        tick(clk, 4000); // 200 ms: settled, hold current
+        stepglue_debug d0;
+        stepglue_get_debug(0, &d0);
+        double dp = 0, di = 0;
+        for (long k = 0; k < 315000; k++) { // 2.2 wraps
+            tick(clk);
+            stepglue_get_debug(0, &d);
+            dp = std::max(dp, std::fabs((d.pos_int - d0.pos_int) + (double)(d.pos_frac - d0.pos_frac)));
+            di = std::max(di, (double)std::fabs(d.current - d0.current));
+        }
+        CHECK(dp < 1e-4 && std::fabs(d0.current - 0.6f) < 1e-4 && di < 1e-4,
+              "lead %d us, 15.8 s at rest (2.2 clock wraps): path moved %.3f steps, current %.3f A",
+              lead, dp, di);
+    }
     printf("\n");
 }
 
