@@ -292,6 +292,58 @@ command_motor_query(uint32_t *args)
 }
 DECL_COMMAND_FLAGS(command_motor_query, HF_IN_SHUTDOWN, "motor_query oid=%c");
 
+void
+command_motor_set_ripple(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    irq_disable();
+    int ret = stepglue_set_ripple(m->ch, args[1], args[2], args[3]);
+    irq_enable();
+    check(ret);
+}
+DECL_COMMAND(command_motor_set_ripple,
+             "motor_set_ripple oid=%c harmonic=%c cos=%hi sin=%hi");
+
+void
+command_motor_set_ripple_knot(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    irq_disable();
+    int ret = stepglue_set_ripple_knot(m->ch, args[1], args[2], args[3], args[4]);
+    irq_enable();
+    check(ret);
+}
+DECL_COMMAND(command_motor_set_ripple_knot,
+             "motor_set_ripple_knot oid=%c knot=%c hz=%hu cos=%hi sin=%hi");
+
+void
+command_motor_query_offset(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    int16_t a, b;
+    uint16_t learned;
+    irq_disable();
+    stepglue_get_sense_offset(m->ch, &a, &b, &learned);
+    irq_enable();
+    sendf("motor_offset oid=%c a_ma=%hi b_ma=%hi learned_ms=%hu", args[0], a, b, learned);
+}
+DECL_COMMAND_FLAGS(command_motor_query_offset, HF_IN_SHUTDOWN, "motor_query_offset oid=%c");
+
+void
+command_motor_set_offset(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    // The offset as given, then learning on (it goes on from there) or off
+    irq_disable();
+    int ret = stepglue_set_sense_offset(m->ch, (int16_t)args[1], (int16_t)args[2]);
+    if (!ret)
+        ret = stepglue_learn_sense_offset(m->ch, args[3] != 0);
+    irq_enable();
+    check(ret ? STEPGLUE_E_PARAM : STEPGLUE_OK);
+}
+DECL_COMMAND(command_motor_set_offset,
+             "motor_set_offset oid=%c a_ma=%hi b_ma=%hi learn=%c");
+
 #if STEPGLUE_STAGEC
 /****************************************************************
  * Stage C (mode 3, hybrid; docs/creator5/stagec.md)

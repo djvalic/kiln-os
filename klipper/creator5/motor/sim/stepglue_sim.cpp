@@ -11,6 +11,7 @@
 //     its own (the same crossing times, without Klipper's compression).
 //   --csv DIR: one CSV per run.
 // Exit status 1 if a check misses its limit (the CHECK lines).
+#include <array>
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
@@ -202,6 +203,14 @@ struct RunOpts {
     const char *csv = nullptr;
     double sense_ofs = 0;  // A the sense reads high while the bridge is on (both phases)
     double dc_t0 = -1, dc_t1 = -1; // s: the plant's mean phase currents over this window
+    int16_t rip[STEPGLUE_RIPPLE_K][2] = {}; // the ripple correction (stepglue_set_ripple)
+    int knots = 0;                 // harmonic 1 by speed instead (stepglue_set_ripple_knot)
+    uint16_t knot_hz[STEPGLUE_RIPPLE_KNOTS] = {};
+    int16_t knot[STEPGLUE_RIPPLE_KNOTS][2] = {};
+    bool fixed_ofs = false;        // the sense offset set to fixed_ma, learning off
+    int16_t fixed_ma = 0;
+    int h_k = 0;                   // the position error's harmonic h_k of the electrical angle
+    double h_t0 = -1, h_t1 = -1;   // s: ... over this window (its magnitude only)
 };
 
 struct RunResult {
@@ -214,6 +223,7 @@ struct RunResult {
     int fault = 0;
     uint32_t blocking = 0;
     double dc_a = 0, dc_b = 0;              // the plant's mean phase currents over dc_t0..dc_t1
+    double h_um = 0;                        // the error's h_k harmonic, amplitude
 };
 
 struct Stats {
@@ -272,6 +282,15 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
     if (stepglue_set_mode(0, o.mode)) { res.fault = -2; return res; }
     // SimpleFOC's start-up, stepped as a Klipper timer would
     for (uint32_t w; (w = stepglue_init_step(0));) g_clock += (uint32_t)(w * (FREQ / 1e6));
+    if (o.fixed_ofs && (stepglue_set_sense_offset(0, o.fixed_ma, o.fixed_ma)
+                        || stepglue_learn_sense_offset(0, 0))) { res.fault = -4; return res; }
+    for (int k = 0; k < STEPGLUE_RIPPLE_K; k++)
+        if (stepglue_set_ripple(0, (uint8_t)(k + 1), o.rip[k][0], o.rip[k][1])) { res.fault = -3; return res; }
+    for (int i = 0; i < o.knots; i++)
+        if (stepglue_set_ripple_knot(0, (uint8_t)i, o.knot_hz[i], o.knot[i][0], o.knot[i][1])) {
+            res.fault = -3;
+            return res;
+        }
     stepglue_test_path = o.ideal ? ideal_path : nullptr;
     stepglue_pin_enable(0, 1);
 
@@ -295,6 +314,8 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
     long hold_n = 0;
     double dc_sa = 0, dc_sb = 0;
     long dc_n = 0;
+    double h_c = 0, h_s = 0;
+    long h_n = 0;
     struct stepglue_status stat;
     stepglue_get_status(0, &stat);
     for (int k = 0; k < N; k++) {
@@ -333,6 +354,12 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
             dc_sb += plant.s.ib;
             dc_n++;
         }
+        if (o.h_k && tn > o.h_t0 && tn < o.h_t1) {
+            double th = o.h_k * st.ref_at(tn) / MM_PER_RAD * 50; // 50 pole pairs
+            h_c += e * std::cos(th);
+            h_s += e * std::sin(th);
+            h_n++;
+        }
         if (tn > hold_t0 && tn < hold_t1) {
             hold_e.add(e);
             hold_i2 += plant.s.ia * plant.s.ia + plant.s.ib * plant.s.ib;
@@ -366,6 +393,7 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
     res.blocking = stepglue_foc_blocking_calls;
     res.dc_a = dc_n ? dc_sa / dc_n : 0;
     res.dc_b = dc_n ? dc_sb / dc_n : 0;
+    res.h_um = h_n ? 2 * std::hypot(h_c, h_s) / h_n : 0;
     stepglue_test_path = nullptr;
     return res;
 }
@@ -706,6 +734,121 @@ int main(int argc, char **argv)
                   "sense %+.0f mA: the last pass's mean phase current %+.1f / %+.1f mA%s",
                   ofs * 1e3, r.dc_a * 1e3, r.dc_b * 1e3, r.fault ? ", fault" : "");
         }
+    }
+    printf("F. the sense offset fixed (learning off): it stays as set; set to what the sense\n"
+           "   reads (75 mA) the motor's DC current is 0, set 30 mA short it stays (the four passes)\n");
+    {
+        static const sg_scenario so = {"offset", "4 x 240 mm at 150 mm/s, 5000 mm/s^2", 0, 4,
+            {{240, 150, 5000, 0}, {-240, 150, 5000, 0}, {240, 150, 5000, 0}, {-240, 150, 5000, 0.05}}};
+        Stream st;
+        make_own(so, st);
+        double dc[2] = {0, 0};
+        for (int i = 0; i < 2; i++) {
+            RunOpts o;
+            o.lead_us = 75;
+            o.sense_ofs = 0.075;
+            o.fixed_ofs = true;
+            o.fixed_ma = i ? 45 : 75;
+            o.dc_t1 = SG_LEAD + 4 * (240.0 / 150 + 150.0 / 5000) - 0.2;
+            o.dc_t0 = o.dc_t1 - 1.0;
+            RunResult r = run(so, st, o);
+            dc[i] = r.fault ? 1 : (r.dc_a + r.dc_b) / 2;
+            int16_t a, b;
+            uint16_t l;
+            stepglue_get_sense_offset(0, &a, &b, &l);
+            CHECK(!r.fault && a == o.fixed_ma && b == o.fixed_ma, "fixed at %d mA: still %d / %d mA after the passes",
+                  o.fixed_ma, a, b);
+        }
+        CHECK(std::fabs(dc[0]) < 0.015 && std::fabs(dc[1] + 0.030) < 0.010,
+              "DC current: %+.1f mA at the right offset, %+.1f mA 30 mA short", dc[0] * 1e3, dc[1] * 1e3);
+    }
+    printf("R. ripple correction: the model's detent (one full step, the 4th harmonic of the\n"
+           "   electrical angle) at 60 mm/s; its magnitude alone at no correction, +a, -a and\n"
+           "   +ja (as an accelerometer measures it) gives the correction (as the host's\n"
+           "   calibration solves it), which cuts it to under a fifth\n");
+    {
+        static const sg_scenario sr = {"ripple", "240 mm at 60 mm/s, 5000 mm/s^2", 0, 1,
+            {{240, 60, 5000, 0}}};
+        Stream st;
+        make_own(sr, st);
+        auto amp = [&](int16_t c, int16_t sn) {
+            RunOpts o;
+            o.lead_us = 75;
+            o.rip[3][0] = c;
+            o.rip[3][1] = sn;
+            o.h_k = 4;
+            o.h_t0 = SG_LEAD + 0.5;
+            o.h_t1 = SG_LEAD + 240.0 / 60 - 0.5;
+            RunResult r = run(sr, st, o);
+            return r.fault ? -1.0 : r.h_um;
+        };
+        const int16_t a = 200; // 0.02 rad electrical
+        double m0 = amp(0, 0), mp = amp(a, 0), mm = amp(-a, 0), mj = amp(0, a);
+        // |H0 + c G|^2 at c = 0, a, -a, ja: G^2, Re(H0* G), Im(H0* G); best c = -conj(H0* G) / |G|^2
+        double g2 = ((mp * mp + mm * mm) / 2 - m0 * m0) / (a * a);
+        double re = (mp * mp - mm * mm) / (4 * a), im = -(mj * mj - m0 * m0 - a * a * g2) / (2 * a);
+        double cc = -re / g2, cs = im / g2; // c = -conj(re + j im) / g2
+        double m1 = g2 > 0 ? amp((int16_t)std::lround(cc), (int16_t)std::lround(cs)) : -1;
+        CHECK(m0 > 0 && m1 >= 0 && m1 < m0 / 5,
+              "4th harmonic %.2f um; +a %.2f, -a %.2f, +ja %.2f; correction (%+.0f, %+.0f) x 1e-4 rad: %.2f um",
+              m0, mp, mm, mj, cc, cs, m1);
+    }
+    printf("K. harmonic 1 by speed: a 1x error (the sense offset fixed 30 mA short) at 60 mm/s,\n"
+           "   corrected as R solves it; a schedule with that knot at 60 mm/s's frequency does as\n"
+           "   well as the constant, knots away from it don't, halfway between two it's the mean\n");
+    {
+        static const sg_scenario sk = {"ripple1", "240 mm at 60 mm/s, 5000 mm/s^2", 0, 1,
+            {{240, 60, 5000, 0}}};
+        Stream st;
+        make_own(sk, st);
+        const double fe = 60.0 / MM_PER_RAD * 50 / (2 * M_PI); // electrical Hz at 60 mm/s
+        const uint16_t hz = (uint16_t)std::lround(fe);
+        auto amp = [&](RunOpts o) {
+            o.lead_us = 75;
+            o.sense_ofs = 0.075;
+            o.fixed_ofs = true;
+            o.fixed_ma = 45;
+            o.h_k = 1;
+            o.h_t0 = SG_LEAD + 0.5;
+            o.h_t1 = SG_LEAD + 240.0 / 60 - 0.5;
+            RunResult r = run(sk, st, o);
+            return r.fault ? -1.0 : r.h_um;
+        };
+        auto cst = [&](int16_t c, int16_t s) { RunOpts o; o.rip[0][0] = c; o.rip[0][1] = s; return amp(o); };
+        const int16_t a = 200;
+        double m0 = cst(0, 0), mp = cst(a, 0), mm = cst(-a, 0), mj = cst(0, a);
+        double g2 = ((mp * mp + mm * mm) / 2 - m0 * m0) / (a * a);
+        double re = (mp * mp - mm * mm) / (4 * a), im = -(mj * mj - m0 * m0 - a * a * g2) / (2 * a);
+        int16_t cc = (int16_t)std::lround(g2 > 0 ? -re / g2 : 0), cs = (int16_t)std::lround(g2 > 0 ? im / g2 : 0);
+        double m1 = cst(cc, cs);
+        CHECK(m0 > 0 && m1 >= 0 && m1 < m0 / 3, "1x %.2f um; constant (%+d, %+d) x 1e-4 rad: %.2f um", m0, cc, cs, m1);
+        auto sched = [&](std::initializer_list<std::array<int, 3>> ks) {
+            RunOpts o;
+            for (auto &k : ks) {
+                o.knot_hz[o.knots] = (uint16_t)k[0];
+                o.knot[o.knots][0] = (int16_t)k[1];
+                o.knot[o.knots][1] = (int16_t)k[2];
+                o.knots++;
+            }
+            return amp(o);
+        };
+        double s_at = sched({{hz, cc, cs}, {(int)(3 * hz), 0, 0}});
+        double s_away = sched({{2 * hz, 0, 0}, {(int)(3 * hz), cc, cs}});
+        double s_mid = sched({{hz / 2, 0, 0}, {hz / 2 + hz, 2 * cc, 2 * cs}});
+        CHECK(s_at >= 0 && std::fabs(s_at - m1) < 0.1 * m0, "knot at %u Hz: %.2f um (the constant %.2f)", hz, s_at, m1);
+        CHECK(s_away >= 0 && std::fabs(s_away - m0) < 0.1 * m0, "knots at %u and %u Hz: %.2f um (none %.2f)",
+              2 * hz, 3 * hz, s_away, m0);
+        CHECK(s_mid >= 0 && std::fabs(s_mid - m1) < 0.1 * m0, "halfway between 0 at %u Hz and twice at %u: %.2f um",
+              hz / 2, hz / 2 + hz, s_mid);
+        // the schedule's rules
+        CHECK(stepglue_set_ripple_knot(0, 0, 100, 0, 0) == STEPGLUE_OK
+                  && stepglue_set_ripple_knot(0, 2, 300, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, 100, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, 200, 3001, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 0, 0, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, STEPGLUE_RIPPLE_KNOTS, 900, 0, 0) == STEPGLUE_E_PARAM
+                  && stepglue_set_ripple_knot(0, 1, 200, -3000, 3000) == STEPGLUE_OK,
+              "knots in order only, rising hz, within range");
     }
     printf("\n%s\n", g_fail ? "FAIL" : "ok");
     return g_fail;

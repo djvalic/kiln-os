@@ -561,5 +561,77 @@ are 2 to 7 times stock's below 140 mm/s, and make the difference (60 mm/s: 35 % 
 all; 140 and 160 mm/s: under it). A 1× ripple is what a phase current offset or gain mismatch
 makes (section 4, sense offset learning). Motor A alone is rougher than B at most speeds (2×:
 1047 against 404 at 40 mm/s, 1423 against 470 at 140): the correction is per motor. x-140 run
-twice: within 3 %. Next: an angle correction per motor, Σ A_k cos(kθ + φ_k) on the open loop's
-angle for k = 1 to 4, off by default, tuned from these measurements.
+twice: within 3 %.
+
+**The correction.** On the open loop's commanded electrical angle θ the firmware adds
+Σ c_k cos(kθ) + s_k sin(kθ), k = 1 to 4 (`ripple_1` to `ripple_4`, mrad electrical, within 300;
+`MOTOR_RIPPLE` sets them live). Each term is found from the vibration's magnitude alone: the
+band level at the terms in use, and with that term moved by +a, -a and +ja (a = 20 mrad), fits
+|H + cG|² and gives the c that cancels it (stepglue_sim's test R checks the solve on the
+model's detent: 1.07 µm to 0.06 µm).
+
+**R2 (2026-12-11), all four terms, solved at 60 mm/s per motor, each motor alone:** 2× to 4×
+summed over 40 to 200 mm/s fell from 15506 to 4162 on motor A (3.7 times) and from 10055 to
+4397 on B (2.3 times); OpenCreator report 2.2 times on X and 2.5 on Y for harmonics 2 to 8
+against their earlier tables (their tuning notes, read 2026-12-11). X moves at 60 mm/s: 1062
+in all against stock's 2532. But the 1× term, right at 60 mm/s, overshoots from 120 mm/s up
+(X at 200 mm/s: 1× 2405, 704 without it): the 1× error changes with speed.
+
+**R3, 1× off:** 1× back at R1's levels, the rest as R2 (X: 2053, 1715, 1670, 1962 at 60,
+120, 160, 200 mm/s; stock 2532, 1982, 2241, 1931).
+
+**Where 1× comes from: not the sampling.** The sense samples 0.5 µs before the period's end,
+inside the forward window, so it reads the current's ripple there and not the period's mean;
+in closed form, for windows a = reverse/T and b = forward/T and lead l = 0.5 µs/T, the sample
+reads L⁻¹·Vb·T·((a+b)/2 − l − (a²+b²)/2 + (b−a)·l) above the mean (13 mA at 0 V, 53 mA at
+10 V). Modeled, that error grows with speed and makes 1× and 3×, as seen. Subtracting it in the
+firmware (with a gain, swept on motor A at 120 mm/s) did move the learned offset (+89 mA without,
++51 with), and stopped it drifting with speed, but did not fix 1×: 1× was 1145 without, 1872 at
+gain 1, 833 at the best gain (-0.5), where 3× doubled (128 to 241); 1× and 3× wanted opposite
+gains. Fitted to the sweep, the model's 1× sits about 56° off the real error. The effect is
+there but isn't what makes the vibration, so the model was taken out again. A fixed sense
+offset (learning off, solved for the least 1× at 60 mm/s: +66/+63 mA against the learned
++86/+93) was worse than learning at speed: 1× wants something that changes with speed.
+
+**Harmonic 1 by speed.** So `ripple_1` can be a schedule instead of a constant: up to 6 lines
+`mm/s: cos, sin`, sent as electrical Hz (`motor_set_ripple_knot`), interpolated between knots
+and held beyond the ends (stepglue_sim's test K). `MOTOR_RIPPLE STEPPER= SCHEDULE='50: c, s;
+100: c, s'` sets one live; `HARMONIC=1` goes back to a constant.
+
+**MOTOR_RIPPLE_CALIBRATE** (`klipper/creator5/extras/creator5_ripple_calibrate.py`) does the
+whole of it on the printer, for stepper_x and stepper_y (or `STEPPER=`): X, Y and Z homed, no
+tool on the carriage, the bed lowered to Z 100 (`Z=`, never raised), open loop. At each speed
+(`SPEEDS=`, motor mm/s, default 50, 100, 150, 200) one motor alone runs the diagonal at that
+speed for at least 8 s per capture; four captures (as is, +a, -a, +ja, all the terms of that
+speed moved together: they show at different frequencies) solve harmonic 1's knot there, and at
+the first speed also harmonics 2 to 4; a fifth capture with the new terms keeps each only if
+its band fell by 20 % or more (as OpenCreator keep a change). `PASSES=` rounds (default 2:
+the terms pull on each other a little). The terms stay in use and SAVE_CONFIG writes
+`ripple_1` (by speed) to `ripple_4`. Test: `tools/test_creator5_ripple_calibrate.py`.
+
+Each capture comes after a settling run at its speed (6 s): the sense offset learning (section
+4, time constant 2 s) moves when a term changes, and so does 1×. Without it the first capture
+after a change read up to 60 % off (611 against 380 settled at 100 mm/s on motor A); settled,
+captures repeat within 1 %. With the offset frozen they repeat too, but read another system
+(985 against 345 for the same knot): printing runs with the learning on, so the calibration
+does too.
+
+**R4 (2026-12-11), MOTOR_RIPPLE_CALIBRATE from no terms, defaults (about 25 min):**
+
+| | stepper_x (A) | stepper_y (B) |
+|---|---|---|
+| ripple_1, mm/s: cos, sin | 50: 21.6, 53.9; 100: 22.4, 54.9; 150: 7.0, 29.9; 200: 4.8, 24.6 | 50: 26.5, 50.4; 100: 18.8, 40.5; 150: 8.8, 19.9; 200: 4.1, 14.9 |
+| ripple_2 / ripple_4 | -3.3, 19.6 / -1.5, 20.5 | 2.5, 7.2 / 2.4, 11.5 |
+| 3× | no term kept | no term kept |
+
+Each motor alone at 50, 75, 100, 125, 150 and 200 mm/s (75 and 125 between knots), bands
+summed over the speeds, terms off against on:
+
+| | 1× | 2× to 4× | all |
+|---|---|---|---|
+| A | 6590 to 2462 (2.7 times) | 11140 to 3446 (3.2 times) | 17730 to 5908 (3.0 times) |
+| B | 5510 to 2164 (2.5 times) | 7026 to 3424 (2.1 times) | 12536 to 5588 (2.2 times) |
+
+Left: 3× (B up to 560 at 75 mm/s; no 3× term helped), B's 4× at low speed (496 at 50 mm/s,
+from 1305), and 1× between knots (A 668 at 75, B 613 at 125): more knots (`SPEEDS=`, up to 6)
+would take the last.
