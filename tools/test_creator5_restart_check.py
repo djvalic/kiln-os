@@ -249,13 +249,14 @@ p.reactor.run_async()
 check("a fresh start checks and stays ready", not p.shutdown_msgs and
       obj.checks == 1)
 
-# 7. The draft config enables it for the four boards
+# 7. The draft config enables it for the boards it declares (the level
+# board stays out until creator5.cfg has its [mcu levelboard])
 with open(os.path.join(ROOT, "klipper", "creator5", "creator5.cfg")) as f:
     cfg = f.read()
 sec = cfg.split("[creator5_restart_check]", 1)
 check("creator5.cfg has [creator5_restart_check]", len(sec) == 2)
-check("for the main board and the three small boards", len(sec) == 2 and
-      "mcus: mcu, eboard, eheaterboard, levelboard" in sec[1].split("\n[")[0])
+check("for the main board, toolhead and heater boards", len(sec) == 2 and
+      "mcus: mcu, eboard, eheaterboard\n" in sec[1].split("\n[")[0])
 
 print("%s: %d failed" % (os.path.basename(__file__), fails))
 sys.exit(1 if fails else 0)
