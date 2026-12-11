@@ -315,6 +315,37 @@ p.send("homing:homing_move_begin", None)
 check("homing start while not armed: nothing to stop",
       p.toolhead.waits == 0 and not p.endstop.waits)
 
+# --- Z unhomed while armed (idle timeout, M84, RESTART) -------------------
+# Seen on the unit, 2026-12-11: the idle timeout turned the motors off and
+# the guard stayed armed with Z unhomed
+p, mod = make()
+p.reactor.now += 2.5
+p.reactor.run_timers()
+p.toolhead.homed = ''
+p.send("stepper_enable:motor_off")
+check("motors off: disarmed at once, without a shutdown",
+      not mod.armed and len(p.endstop.waits) == 1
+      and p.shutdown_msg is None)
+p.reactor.run_callbacks()
+p.reactor.run_timers()
+check("then waits for Z homed", not mod.armed
+      and mod.get_status()['state'] == 'waiting: Z not homed'
+      and p.shutdown_msg is None)
+
+p, mod = make()
+p.reactor.now += 2.5
+p.reactor.run_timers()
+p.toolhead.homed = 'xy'
+p.reactor.run_timers()
+p.reactor.run_callbacks()
+check("Z unhomed some other way: the check disarms it",
+      not mod.armed and len(p.endstop.waits) == 1
+      and p.shutdown_msg is None)
+p.reactor.run_timers()
+p.reactor.run_callbacks()
+check("disarmed once only", len(p.endstop.waits) == 1
+      and mod.get_status()['state'] == 'waiting: Z not homed')
+
 # --- Config ------------------------------------------------------------
 try:
     pg.load_config(Section(Printer(probe=False), {})).printer.send(

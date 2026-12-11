@@ -16,7 +16,8 @@
 # against the pin, the bed moving away tripped it), and reads it as clear
 # outside homing. So the guard arms only with Z homed and the bed at least
 # arm_min_z below the pin's trigger point (the live position while moves
-# run): with Z unhomed (after a restart) it stays off.
+# run): with Z unhomed (after a restart) it stays off, and when Z goes
+# unhomed while armed (M84, the idle timeout, RESTART) it lets go.
 #
 #   [creator5_pin_guard]
 #   #holdoff: 2.0       # s after a homing/probing move before re-arming
@@ -70,6 +71,8 @@ class Creator5PinGuard:
                                             self._handle_homing_begin)
         self.printer.register_event_handler("homing:homing_move_end",
                                             self._handle_homing_end)
+        self.printer.register_event_handler("stepper_enable:motor_off",
+                                            self._disarm)
         gcode = self.printer.lookup_object('gcode')
         gcode.register_command('PIN_GUARD', self.cmd_PIN_GUARD,
                                desc=self.cmd_PIN_GUARD_help)
@@ -99,6 +102,11 @@ class Creator5PinGuard:
     def _check(self, eventtime):
         if self.printer.is_shutdown():
             return self.reactor.NEVER
+        if self.armed and not self.disarming and not self._z_homed(eventtime):
+            # Z unhomed some way other than motor_off: let go of the pin
+            # (in a callback: disarming waits for queued moves)
+            self.reactor.register_callback(lambda et: self._disarm())
+            return eventtime + CHECK_TIME
         if (self.armed or self.homing
                 or eventtime < self.last_homing + self.holdoff):
             return eventtime + CHECK_TIME
@@ -148,12 +156,15 @@ class Creator5PinGuard:
                 return pos[2]
         return toolhead.get_position()[2]
 
+    def _z_homed(self, eventtime):
+        toolhead = self.printer.lookup_object('toolhead')
+        return 'z' in toolhead.get_status(eventtime).get('homed_axes', '')
+
     def _not_clear(self, eventtime):
         """None when the bed is known to be clear of the pin, else why not:
         stock's pin triggers on a change from where it was armed, so it is
         armed only with nothing near it"""
-        toolhead = self.printer.lookup_object('toolhead')
-        if 'z' not in toolhead.get_status(eventtime).get('homed_axes', ''):
+        if not self._z_homed(eventtime):
             return 'waiting: Z not homed'
         if self._bed_z(eventtime) < self.arm_min_z:
             return ('waiting: the bed within %.1f mm of the pin'
@@ -189,7 +200,7 @@ class Creator5PinGuard:
         self.last_homing = self.reactor.monotonic()
 
     def _disarm(self):
-        if not self.armed:
+        if not self.armed or self.disarming:
             return
         self.disarming = True
         try:
