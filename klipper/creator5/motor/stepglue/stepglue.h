@@ -111,13 +111,14 @@ int stepglue_get_sense_offset(uint8_t ch, int16_t *a_ma, int16_t *b_ma, uint16_t
 // to it, in 1e-4 rad electrical (within +-3000); all 0 (the default): off
 #define STEPGLUE_RIPPLE_K 4
 int stepglue_set_ripple(uint8_t ch, uint8_t k, int16_t cos_c, int16_t sin_c);
-// Harmonic 1 by speed instead: knot i (0.. STEPGLUE_RIPPLE_KNOTS - 1) at
+// Harmonic k by speed instead: knot i (0.. STEPGLUE_RIPPLE_KNOTS - 1) at
 // hz, the electrical frequency (either direction), interpolated in between
 // and held beyond the first and last. Knot 0 starts a new schedule; each
-// next one must follow on at a higher hz. stepglue_set_ripple(k = 1) drops
-// the schedule, a schedule replaces harmonic 1's constant
+// next one must follow on at a higher hz. stepglue_set_ripple(k) drops
+// harmonic k's schedule, a schedule replaces its constant
 #define STEPGLUE_RIPPLE_KNOTS 6
-int stepglue_set_ripple_knot(uint8_t ch, uint8_t i, uint16_t hz, int16_t cos_c, int16_t sin_c);
+int stepglue_set_ripple_knot(uint8_t ch, uint8_t k, uint8_t i, uint16_t hz, int16_t cos_c,
+                             int16_t sin_c);
 // SimpleFOC's start-up in steps: returns microseconds to wait before the
 // next call, 0 when done (then STEPGLUE_ST_READY or a fault).
 uint32_t stepglue_init_step(uint8_t ch);
