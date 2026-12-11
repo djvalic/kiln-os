@@ -641,8 +641,14 @@ the docks from stock's `extruder.json`). Refused while X/Y weren't homed. The dr
 **Extruder motor** (same bench, no tool on the carriage, the toolhead board on stock's firmware,
 its TMC2209 on the driver's own defaults as under stock): `FORCE_MOVE STEPPER=extruder` +5 mm
 and -5 mm at 5 mm/s turned it both ways; the toolhead accelerometer's sample-to-sample RMS rose
-from 39-48 mm/s^2 at rest to 282-1046 during the moves. Direction and `rotation_distance` still
-need a tool with filament, hot.
+from 39-48 mm/s^2 at rest to 282-1046 during the moves.
+
+**Extrusion** (T3, the only tool with filament; picked up with `SELECT_TOOL T=3`, the four hotend
+fans as `creator5.cfg`'s, the hotend supply on): `M109 S230`, then 10 mm at 2 mm/s, 10 mm at 3
+mm/s and 1 mm back. T3's filament switch (PA2) stayed pressed; its motion sensor (PB12) changed
+state once per 10 mm pushed (two edges for 20 mm). The single-channel sensor can't tell the
+direction. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
+it back.
 
 **Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
 `homed_axes: xyz` tried; a change with hot tools (`allow_hot`); the speeds raised toward stock's.
@@ -743,9 +749,8 @@ estimates from stock's log, to check against the bowl.
   state) it drives PA3, the hotends' 24 V supply, low. Only that end is checked: an open thermistor (reads near 4095) never trips it,
   and stock's host config sets the hotends' `min_temp` to -200 as well. So stock tolerates a
   hotend that reads open or far below room temperature, and catches a short or a hotend past
-  roughly 400 C. Why Flashforge wanted an open hotend tolerated is not known: a tool unplugged or
-  taken off for service would read open, and Klipper's check would then shut the whole printer
-  down; nothing we have says that is the reason. It **does enforce an output's `max_duration`**: a
+  roughly 400 C. Why Flashforge wanted an open hotend tolerated is not known. Not an unplugged
+  tool: the tools stay wired in their docks, so their thermistors are always connected. It **does enforce an output's `max_duration`**: a
   `pwm_tool` on a hotend fan pin with `maximum_mcu_duration: 2`, the host killed, left the board
   in shutdown; without it the board stayed up. So with stock heater board firmware a hotend's
   temperature limits are not checked on the board; Klipper's heater outputs still turn off when
