@@ -454,6 +454,8 @@ def connect(printer, mcu, st):
     st.build_config()
     for cb in mcu.callbacks:
         cb()
+    for cb in printer.handlers.get("klippy:connect", []):
+        cb()
 
 
 def raises(exc, func, *args, **kwargs):
@@ -1040,9 +1042,17 @@ obj, printer, mcu, st = make(mcu=MCU(cmds=RIPPLE_CMDS),
                                             'ripple_3': '0, 4.04'})
 connect(printer, mcu, st)
 check("ripple options sent after the mode, 0.1 mrad counts, zero terms not",
-      mcu.config_cmds[3:] == [
+      obj.ripple_cmds(5) == [
           "motor_set_ripple oid=5 harmonic=1 dir=2 cos=125 sin=-30",
           "motor_set_ripple oid=5 harmonic=3 dir=2 cos=0 sin=40"])
+check("ripple terms not in the config (they held it up: a 'Timer too"
+      " close' at start), sent after it",
+      mcu.config_cmds[3:] == [] and mcu.sent[:2] == [[5, 1, 2, 125, -30],
+                                                     [5, 2, 2, 0, 0]])
+check("... every harmonic, zeros too (an MCU kept over a RESTART has the"
+      " terms last set)",
+      sorted(a[1] for a in mcu.sent) == list(range(1, 9))
+      and [5, 3, 2, 0, 40] in mcu.sent and [5, 8, 2, 0, 0] in mcu.sent)
 check("no ripple options: nothing extra sent",
       len(make()[0].config_cmds(0)) == 3)
 check("ripple over 300 mrad refused",
@@ -1079,7 +1089,7 @@ obj, printer, mcu, st = make(mcu=MCU(cmds=KNOT_CMDS),
 connect(printer, mcu, st)
 check("ripple by speed: knots sent per harmonic in electrical Hz (40.318"
       " mm/rev, 50 pole pairs), no constant for those harmonics",
-      mcu.config_cmds[3:] == [
+      sorted(obj.ripple_cmds(5)) == sorted([
           "motor_set_ripple oid=5 harmonic=2 dir=2 cos=10 sin=20",
           "motor_set_ripple_knot oid=5 harmonic=1 dir=2 knot=0 hz=62 cos=302"
           " sin=397",
@@ -1088,7 +1098,7 @@ check("ripple by speed: knots sent per harmonic in electrical Hz (40.318"
           "motor_set_ripple_knot oid=5 harmonic=1 dir=2 knot=2 hz=186 cos=0"
           " sin=0",
           "motor_set_ripple_knot oid=5 harmonic=4 dir=2 knot=0 hz=19 cos=50"
-          " sin=60"])
+          " sin=60"]))
 check("ripple by speed: SAVE_CONFIG form",
       obj.ripple_options() == {
           'ripple_1': "\n50: 30.2, 39.7\n100: -12.0, 4.0\n150: 0.0, 0.0",
@@ -1145,7 +1155,7 @@ for inverted, fw in ((False, (0, 1)), (True, (1, 0))):
           " to its %s, a schedule each" % (
               "inverted" if inverted else "as is",
               ("up", "down")[fw[0]], ("up", "down")[fw[1]]),
-          mcu.config_cmds[3:] == [
+          sorted(obj.ripple_cmds(5)) == sorted([
               "motor_set_ripple oid=5 harmonic=2 dir=%d cos=10 sin=20"
               % (fw[0],),
               "motor_set_ripple oid=5 harmonic=2 dir=%d cos=-10 sin=-20"
@@ -1157,7 +1167,7 @@ for inverted, fw in ((False, (0, 1)), (True, (1, 0))):
               "motor_set_ripple_knot oid=5 harmonic=1 dir=%d knot=0 hz=62"
               " cos=30 sin=40" % (fw[1],),
               "motor_set_ripple_knot oid=5 harmonic=1 dir=%d knot=1 hz=124"
-              " cos=70 sin=80" % (fw[1],)])
+              " cos=70 sin=80" % (fw[1],)]))
 check("per direction: SAVE_CONFIG form and report",
       obj.ripple_options()['ripple_1']
       == "\n50: 1.0, 2.0 / 3.0, 4.0\n100: 5.0, 6.0 / 7.0, 8.0"

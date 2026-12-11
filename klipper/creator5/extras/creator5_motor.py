@@ -431,6 +431,8 @@ class Creator5Motor:
         self.printer.load_object(config, 'creator5_ripple_calibrate')
         self.printer.register_event_handler("klippy:mcu_identify",
                                             self._handle_mcu_identify)
+        self.printer.register_event_handler("klippy:connect",
+                                            self._handle_connect)
         self.printer.register_event_handler("klippy:ready",
                                             self._handle_ready)
         gcode = self.printer.lookup_object('gcode')
@@ -785,15 +787,8 @@ class Creator5Motor:
                                            self.hold_current)),
             "motor_set_mode oid=%d mode=%d" % (oid, MODES[self.mode]),
         ]
-        for k, term in enumerate(self.ripple, 1):
-            if term != ZERO_TERM:
-                for a in self.term_args(term):
-                    cmds.append("motor_set_ripple oid=%d harmonic=%d dir=%d"
-                                " cos=%d sin=%d" % ((oid, k) + a))
-        for k, knots in enumerate(self.knots, 1):
-            for a in self.knot_args(knots):
-                cmds.append("motor_set_ripple_knot oid=%d harmonic=%d dir=%d"
-                            " knot=%d hz=%d cos=%d sin=%d" % ((oid, k) + a))
+        # The ripple terms aren't here: sent after the config (ripple_sends),
+        # see _handle_connect
         if self.sense_offset is not None:
             cmds.append("motor_set_offset oid=%d a_ma=%d b_ma=%d learn=0"
                         % ((oid,) + self.sense_offset))
@@ -810,6 +805,38 @@ class Creator5Motor:
                    1 if sc['stall_shutdown'] else 0,
                    round(sc['primed_time'] * 1000.)))
         return cmds
+
+    def ripple_sends(self, clear=False):
+        """The ripple terms as [(knot, args)], knot False for
+        motor_set_ripple (a constant), True for motor_set_ripple_knot;
+        args after the oid. clear: zero constants too (a constant drops
+        the harmonic's schedule in the firmware)"""
+        out = []
+        for k, (term, knots) in enumerate(zip(self.ripple, self.knots), 1):
+            if knots:
+                out += [(True, [k] + list(a)) for a in self.knot_args(knots)]
+            elif term != ZERO_TERM or clear:
+                out += [(False, [k] + list(a)) for a in self.term_args(term)]
+        return out
+
+    def ripple_cmds(self, oid):
+        """ripple_sends() as command text"""
+        return [("motor_set_ripple_knot oid=%d harmonic=%d dir=%d knot=%d"
+                 " hz=%d cos=%d sin=%d" if knot else
+                 "motor_set_ripple oid=%d harmonic=%d dir=%d cos=%d sin=%d")
+                % tuple([oid] + a) for knot, a in self.ripple_sends()]
+
+    def _handle_connect(self):
+        """The ripple terms, after the config: a few hundred knots in the
+        config itself held it up long enough that commands timed from its
+        start (queue_digital_out) reached the MCU late, a 'Timer too close'
+        shutdown at every start (R9, docs/creator5/stepglue.md section 12).
+        Every harmonic is sent, zeros too: an MCU kept over a RESTART still
+        has the terms last set."""
+        if self.ripple_cmd is None:
+            return
+        for knot, a in self.ripple_sends(clear=True):
+            (self.knot_cmd if knot else self.ripple_cmd).send([self.oid] + a)
 
     def _current_args(self, run_current, hold_current):
         return (round(run_current * 1000.), round(hold_current * 1000.),
