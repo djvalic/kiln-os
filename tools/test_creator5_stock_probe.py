@@ -152,5 +152,71 @@ for name in sorted(os.listdir(k5)):
         check("%s: %s reaches Klipper as itself" % (name, n),
               traditional or klipper_cmd(n) == n.upper())
 
+# _KILN_CARRIAGE_EMPTY rendered as Klipper renders it: it stops the command
+# with a tool on the carriage, and while no switch reads pressed (Klipper
+# shows them all released until the first switch report after a restart)
+def macro_gcode(cfg, macro):
+    with open(os.path.join(k5, cfg)) as f:
+        lines = f.read().splitlines()
+    i = lines.index("[gcode_macro %s]" % macro) + 1
+    while not lines[i].startswith("gcode:"):
+        i += 1
+    body = []
+    for ln in lines[i + 1:]:
+        if ln and not ln[0].isspace():
+            break
+        body.append(ln)
+    return "\n".join(body)
+
+
+try:
+    import jinja2
+except ImportError:
+    jinja2 = None
+    print("skip _KILN_CARRIAGE_EMPTY render (no jinja2)")
+if jinja2 is not None:
+    class MacroError(Exception):
+        pass
+
+    def raise_error(msg):
+        raise MacroError(msg)
+
+    env = jinja2.Environment('{%', '%}', '{', '}',
+                             extensions=['jinja2.ext.do'])
+    guard = env.from_string(macro_gcode("probe-stock.cfg",
+                                        "_KILN_CARRIAGE_EMPTY"))
+
+    def guard_says(dock, grip):
+        printer = {}
+        for n in range(4):
+            printer['gcode_button dock_t%d' % n] = {
+                'state': 'PRESSED' if n in dock else 'RELEASED'}
+            printer['gcode_button grip_t%d' % n] = {
+                'state': 'PRESSED' if n in grip else 'RELEASED'}
+        try:
+            guard.render(printer=printer, params={'CMD': 'PROBE'},
+                         action_raise_error=raise_error)
+        except MacroError as e:
+            return str(e)
+        return None
+
+    check("_KILN_CARRIAGE_EMPTY: all four docked, it runs",
+          guard_says({0, 1, 2, 3}, set()) is None)
+    said = guard_says({0, 2, 3}, {1}) or ""
+    check("_KILN_CARRIAGE_EMPTY: T1 on the carriage, it stops",
+          said.startswith("PROBE: T1 is on the carriage"))
+    said = guard_says(set(), set()) or ""
+    check("_KILN_CARRIAGE_EMPTY: no switch pressed (not reported yet), it"
+          " stops", said.startswith("PROBE: T0 reads neither"))
+    said = guard_says({0, 1, 3}, set()) or ""
+    check("_KILN_CARRIAGE_EMPTY: T2 neither docked nor on the carriage, it"
+          " stops", said.startswith("PROBE: T2 reads neither"))
+    said = guard_says({0, 1, 2, 3}, {3}) or ""
+    check("_KILN_CARRIAGE_EMPTY: T3 docked and on the carriage, it stops",
+          said.startswith("PROBE: T3 reads both"))
+    said = guard_says({0, 1, 3}, {2}) or ""
+    check("_KILN_CARRIAGE_EMPTY: T2 on the carriage, the rest docked, it"
+          " stops", said.startswith("PROBE: T2 is on the carriage"))
+
 print("%d failed" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)
