@@ -148,7 +148,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[bed_mesh]` (`printer.mesh.cfg`), stock's mesh in `SAVE_CONFIG` | `[bed_mesh]` with stock's layout; stock's mesh as the `default` profile | Holds the mesh only: nothing can measure one yet ([below](#stock-calibration)) |
 | `[input_shaper]` values in `SAVE_CONFIG` | Kept as data only in `unit.cfg`, commented out: not active | Measured under stock's motor control; [below](#stock-calibration) |
 | `[extruder]`…`[extruder3]`: one motor defined four times on the same pins, with `[duplicate_pin_override]` | The motor in `[extruder]`; `extruder1`-`3` heaters only | Tool change to use `ACTIVATE_EXTRUDER` and `SYNC_EXTRUDER_MOTION` (not written yet). No pin override needed |
-| Hotends: `min_temp: -200`, `min_extrude_temp: -200`, `max_temp: 350`, PID commented out | `min_temp: 0`, `min_extrude_temp: 170`, `max_temp: 310`, PID from the unit's SAVE_CONFIG | -200 hides an open thermistor and allows cold extrusion; the hotends are rated 300 C |
+| Hotends: `min_temp: -200`, `min_extrude_temp: -200`, `max_temp: 350`, PID commented out | `min_temp: 0`, `min_extrude_temp: 170`, `max_temp: 330`, PID from the unit's SAVE_CONFIG | -200 hides an open thermistor and allows cold extrusion; the printer's maximum nozzle temperature is 320 C |
 | `[verify_heater extruder]` max_error 400, check_gain_time 4000 (others unset) | Klipper's defaults, written out for all four | Stock's values disable runaway detection in practice |
 | `[output_pin DC24V_CTL]` value 1 (the hotends' 24 V supply switch) | `[output_pin hotend_power]` value 1, `shutdown_value: 0` | Stock keeps the hotends' 24 V on after a shutdown |
 | `[heater_bed]`, `[heater_generic chamber_heater]` | Commented out | Main board limits |
@@ -534,8 +534,8 @@ also the real identify against a fake Klipper application) and
 ## Tool change
 
 `klipper/creator5/extras/creator5_toolchange.py`, our own module, configured in
-`toolchanger.cfg` (not included anywhere yet). **Off, and a dry run once enabled. Not tested on
-a printer.**
+`toolchanger.cfg` (not included anywhere yet). **Off, and a dry run once enabled. The module
+has not run on a printer yet**; its pick-up sequence has, by hand (Bench pick-up, below).
 
 What it publishes (field names as HelixScreen, Mainsail and Fluidd read klipper-toolchanger's;
 an interface fact in [../borrowed.md](../borrowed.md)):
@@ -550,7 +550,11 @@ No per-tool offsets yet (no `gcode_*_offset` fields).
 
 The tool on the carriage comes from the switches, never from the last command: per tool, dock
 pressed and grip released is docked, grip pressed and dock released is on the carriage, both
-released is away (taken out, or in transit), both pressed is a disagreement.
+released is away (taken out, or in transit), both pressed is a disagreement. The grip switch
+says the tool is seated against the carriage, not that the grip is closed: it closes as the
+carriage reaches the tool in its dock, before the grip motor moves (2026-12-10). Both pressed
+is therefore also the carriage at a dock with the grip open or closed; the checks expect it
+only there.
 
 Commands: `SELECT_TOOL T=<n>` (also `T=T1`, `TOOL=1`, `TOOL="tool T1"`), `UNSELECT_TOOL`,
 `TOOLCHANGE_INFO` (switches and whether a change would be allowed now; read only). `T0`-`T3`
@@ -610,9 +614,18 @@ handled yet; moving the checks out of `ifs.py` would change the AD5X's module wi
 tests (`test_ifs.py` is not in this tree) and add a file to its image. Once `klipper/shared/`
 exists (Layout, above), the checks are the first candidate.
 
-**Before `enable: True`:** the positions and the switch order are watched on stock; still to
-learn: the grip motor's moves and what holds a tool unpowered. Then a dry run, then
-one tool, by hand, cold, a hand on the power switch.
+**Bench pick-up** (2026-12-10, Creator 5 Pro, Kiln's main board firmware, X/Y open loop, the
+bed about 32 mm below the head, cold): the module's pick-up steps run by hand as G-code. X/Y
+homed, X 250, Y 55.666 (stock's dock 0), grip open (already at its endstop), in along X to 297
+at 10 mm/s: dock and grip switch both pressed, grip endstop still triggered. Grip (stock's
+values): the endstop opens, both switches pressed. Out to X 250: dock released, grip pressed,
+T0 on the carriage. With the grip motor off (disabled, reference 0) the grip still holds the
+tool: in to the dock, motor off, out again, the tool stayed on the carriage. So a Klipper
+restart or a toolhead board reset doesn't drop a tool. Empty carriage: grip then release
+moves off and back onto the endstop.
+
+**Before `enable: True`:** a dry run, then the module's own pick-up and drop of one tool,
+cold, someone watching.
 
 ## Tool alignment
 
@@ -705,6 +718,12 @@ estimates from stock's log, to check against the bowl.
   in shutdown; without it the board stayed up. So with stock heater board firmware a hotend's
   temperature limits are not checked on the board; Klipper's heater outputs still turn off when
   the host stops refreshing them (`max_duration` 3 s). The toolhead board is not tested yet.
+  T0 on the carriage, heater on PC6 (thermistor PC0) with Klipper's `heater_generic` and
+  stock's PID (2026-12-10): 26 to 49 C in 5 s at full power, 51.7 C peak, then 49.8-50.5 C at
+  under 8 % power; T1-T3 stayed at room temperature. `PID_CALIBRATE` at 220 C: 30 to 220 C in
+  about 30 s, 224.5 C peak, Kp 21.720 Ki 4.827 Kd 24.434 (stock's SAVE_CONFIG on this unit: 24.142,
+  4.299, 33.895). With no range check on the board, the host is the only over-temperature check
+  on stock heater board firmware: a host-side guard is still to write.
 - **Creator 5 vs 5 Pro.** Which parts the Creator 5 lacks (doors, light, chamber fans and
   thermistor are assumed Pro-only) and how the image tells them apart at run time.
 - **Drying box.** It sits on the RS-485 bus (X2600 UART3) with its own protocol, which is not

@@ -52,7 +52,8 @@
 # stops on the endstop at the open end, then 0.05 after 1 s. The order of
 # the moves and what the switches say along the way are stock's, observed:
 # pick up = X to approach_x, Y to the dock, in along X to the dock, grip
-# (dock and grip switch both closed), out along X to approach_x (the dock
+# (dock and grip switch both closed; the grip switch closes on arrival, before
+# the grip moves), out along X to approach_x (the dock
 # switch opens); put back = the same way in (the dock switch closes),
 # release, out (the grip switch opens). Opening the grip before going in
 # to pick up is our own, unobserved (the switches don't show it).
@@ -67,7 +68,8 @@ import logging
 
 TOOLS = 4
 STATE_NAME = "creator5_toolchange"
-# What a tool's two switches say (dock: tool present; grip: tool gripped)
+# What a tool's two switches say (dock: tool in its dock; grip: tool seated
+# against the carriage, which closes before the grip motor moves)
 DOCKED, CARRIAGE, AWAY, CONFLICT = "docked", "carriage", "away", "conflict"
 # Both switches closed: normal only with the carriage at that tool's dock
 # (gripped, not yet out; or back in, not yet released). A check step's
