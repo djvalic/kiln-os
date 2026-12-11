@@ -25,8 +25,12 @@
 #   #rest_time: 0.0002  # s between the pin's checks on the toolhead board
 #
 # Armed, a dropped link between the boards stops Z too (Klipper's homing
-# timeout): that also shuts down, with its own message. PIN_GUARD reports
-# the state.
+# timeout): that also shuts down, with its own message. Klipper lets a
+# two-board homing link go 50 ms without word from the host; the guard is
+# armed for hours, and a host stall that long happened on the unit
+# (2026-12-11, the accelerometer streaming from the toolhead board), so it
+# arms with LINK_TIMEOUT instead: that only sets how long Z keeps moving
+# when the link is really gone. PIN_GUARD reports the state.
 #
 # It uses Klipper's endstop API (home_start / home_wait) as homing does,
 # on [probe]'s endstop; it needs probe-stock.cfg's probe. Our own code.
@@ -36,10 +40,13 @@
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
 
+import mcu as klipper_mcu
+
 SAMPLE_TIME = 0.000015
 SAMPLE_COUNT = 4
 CHECK_TIME = 0.5
 ARM_DELAY = 0.050
+LINK_TIMEOUT = 0.250   # Klipper's own for a one-board homing link
 
 
 class Creator5PinGuard:
@@ -128,9 +135,7 @@ class Creator5PinGuard:
                 return eventtime + CHECK_TIME
             print_time = mcu.estimated_print_time(
                 self.reactor.monotonic()) + ARM_DELAY
-            completion = self.mcu_endstop.home_start(
-                print_time, SAMPLE_TIME, SAMPLE_COUNT, self.rest_time,
-                triggered=True)
+            completion = self._home_start(print_time)
         except self.printer.command_error as e:
             logging.info("creator5_pin_guard: not armed: %s", e)
             self.state = 'error'
@@ -141,6 +146,18 @@ class Creator5PinGuard:
         self.reactor.register_callback(
             lambda et, c=completion: self._wait_trigger(c))
         return eventtime + CHECK_TIME
+
+    def _home_start(self, print_time):
+        # Klipper reads its link expiry from a module constant; nothing
+        # else runs while home_start does (it never waits)
+        saved = klipper_mcu.TRSYNC_TIMEOUT
+        klipper_mcu.TRSYNC_TIMEOUT = LINK_TIMEOUT
+        try:
+            return self.mcu_endstop.home_start(
+                print_time, SAMPLE_TIME, SAMPLE_COUNT, self.rest_time,
+                triggered=True)
+        finally:
+            klipper_mcu.TRSYNC_TIMEOUT = saved
 
     def _bed_z(self, eventtime):
         """Where the bed is now: the live position while moves run, else

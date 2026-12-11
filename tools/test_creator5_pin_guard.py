@@ -9,9 +9,14 @@ usage: python3 tools/test_creator5_pin_guard.py
 """
 import os
 import sys
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "klipper", "creator5", "extras"))
+# Klipper's mcu module: only its multi-board trsync expiry is used
+klipper_mcu = types.ModuleType("mcu")
+klipper_mcu.TRSYNC_TIMEOUT = 0.050
+sys.modules["mcu"] = klipper_mcu
 import creator5_pin_guard as pg  # noqa: E402
 
 fails = 0
@@ -101,7 +106,7 @@ class Mcu:
 class Endstop:
     def __init__(self):
         self.pressed = False
-        self.starts, self.waits = [], []
+        self.starts, self.waits, self.expiries = [], [], []
         self.completion = None
 
     def get_mcu(self):
@@ -113,6 +118,7 @@ class Endstop:
     def home_start(self, print_time, sample_time, sample_count, rest_time,
                    triggered=True):
         self.starts.append((print_time, rest_time, triggered))
+        self.expiries.append(klipper_mcu.TRSYNC_TIMEOUT)
         self.completion = Completion()
         return self.completion
 
@@ -233,6 +239,12 @@ check("armed after the holdoff, the pin clear",
       and mod.get_status()['state'] == 'armed')
 p.reactor.run_timers()
 check("armed once only", len(p.endstop.starts) == 1)
+# Armed for hours, not seconds: a short host stall must not expire the
+# link between the boards (seen at 50 ms on the unit, 2026-12-11)
+check("armed with the guard's longer link expiry",
+      p.endstop.expiries == [pg.LINK_TIMEOUT] and pg.LINK_TIMEOUT >= 0.25)
+check("Klipper's own expiry left as it was",
+      klipper_mcu.TRSYNC_TIMEOUT == 0.050)
 
 p, mod = make()
 p.endstop.pressed = True

@@ -880,6 +880,18 @@ doesn't move the pin), so with a tool on only the floor below keeps the nozzle o
 held at 220 °C for about 10 minutes, bed at Z 60, and through 3 minutes of cooling: no trip.
 Not yet checked: a hot hotend with the bed near the pin, over a long print.
 
+The link between the boards is Klipper's homing link (trsync): the host keeps extending each
+board's expiry from the other's reports, and a board that isn't extended in time stops Z. Klipper
+uses 50 ms for a two-board link (patch `0010`); armed for hours, the guard met a host stall
+longer than that (2026-12-11: the host read nothing from the toolhead board for about 45 ms while
+the accelerometer streamed from it, and the board stopped Z with "the link to the toolhead board
+dropped"). The pin had not triggered: the board reports the reason, a timeout (4), not a contact
+(1). So the guard arms with a 250 ms expiry, Klipper's own for a one-board link; it only sets how
+long Z keeps moving when the link is really gone. Klipper sent each extension 100 ms before the
+new expiry, which with 250 ms was after the old one: creator5 patch `0013` sends it at once.
+Checked: armed through G28, a Z move and 20 s idle, then the 140 to 200 mm/s accelerometer
+sweeps (X and both diagonals), no trip.
+
 **A tool left on the carriage after a restart.** Z can't home with a tool on, and the bed's
 height is unknown. `TOOL_RECOVER` (in `creator5_toolchange`): heaters' targets off and the switches
 agreeing, it lowers the bed (from the Z saved at the last clean stop, at most to 1 mm short of Z
