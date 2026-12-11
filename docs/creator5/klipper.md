@@ -646,8 +646,9 @@ from 39-48 mm/s^2 at rest to 282-1046 during the moves.
 **Extrusion** (T3, the only tool with filament; picked up with `SELECT_TOOL T=3`, the four hotend
 fans as `creator5.cfg`'s, the hotend supply on): `M109 S230`, then 10 mm at 2 mm/s, 10 mm at 3
 mm/s and 1 mm back. T3's filament switch (PA2) stayed pressed; its motion sensor (PB12) changed
-state once per 10 mm pushed (two edges for 20 mm). The single-channel sensor can't tell the
-direction. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
+state once per 10 mm pushed (two edges for 20 mm). Plastic came out of T3's nozzle (seen by
+the user): the direction (`dir_pin: eboard:PB15`) is right. The amount (`rotation_distance`)
+is not measured yet. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
 it back.
 
 **Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
