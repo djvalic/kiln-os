@@ -395,7 +395,7 @@ class Creator5Toolchange:
     def _release_steps(self):
         return [self._pin(self.release_vref),
                 ('gcode', "MANUAL_STEPPER STEPPER=%s ENABLE=1 SET_POSITION=0"
-                 " MOVE=%.3f SPEED=%.3f ACCEL=%.3f STOP_ON_ENDSTOP=1"
+                 " MOVE=%.3f SPEED=%.3f ACCEL=%.3f STOP_ON_ENDSTOP=home"
                  % (self.grip_stepper, -self.release_move,
                     self.release_speed, self.release_accel)),
                 ('gcode', "G4 P%d" % (round(self.rest_delay * 1000.),)),

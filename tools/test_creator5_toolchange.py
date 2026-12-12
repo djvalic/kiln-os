@@ -475,7 +475,7 @@ check("a hot hotend with its heater off doesn't stop a change (dry run)",
 # --- Dry run: the plans ----------------------------------------------------
 RELEASE = ["SET_PIN PIN=grip_motor_vref VALUE=0.35",
            "MANUAL_STEPPER STEPPER=gear_stepper ENABLE=1 SET_POSITION=0"
-           " MOVE=-0.100 SPEED=0.500 ACCEL=1.500 STOP_ON_ENDSTOP=1",
+           " MOVE=-0.100 SPEED=0.500 ACCEL=1.500 STOP_ON_ENDSTOP=home",
            "G4 P1000",
            "SET_PIN PIN=grip_motor_vref VALUE=0.05"]
 GRIP = ["SET_PIN PIN=grip_motor_vref VALUE=0.25",
