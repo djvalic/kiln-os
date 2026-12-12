@@ -24,7 +24,10 @@ does it and as Kiln's `creator5_tool_align` does it. Everything here was checked
 - **The level board** waits in Flashforge's boot stage after every reset; `kiln-boards-wake
   --board levelboard` starts its application (worked on the printer). Kiln's level board
   firmware (patches 0008, 0009) counts the same oscillator ([board-firmware.md](board-firmware.md)
-  section 6).
+  section 6) and has no PD0. On it (2026-12-12): about 1 391 450 Hz at rest, noise about
+  80 Hz; a touch on the rim raises it by 2.4 to 24 kHz, and it settles back over a few seconds
+  after a firm one. `creator5_tool_align` triggers on that rise (`creator5_rise_trigger`, the
+  same trigger as the probe pin's on Kiln's toolhead firmware).
 
 ## Stock's routine
 
@@ -121,7 +124,7 @@ stock's:
 
 | | Stock | Kiln |
 |---|---|---|
-| Touch | `ESTOP`: one axis, 3 touches within 0.02 mm | Klipper `probing_move` on `PD0` (every kinematic stepper attached, Klipper's no-movement check off), one touch; the contact must read open before it and the touch travel 0.01 mm |
+| Touch | `ESTOP`: one axis, 3 touches within 0.02 mm | Klipper `probing_move` (every kinematic stepper attached, Klipper's no-movement check off), one touch; on `PD0` (stock's level board firmware) or on the frequency's rise (Kiln's: armed at rest plus `trigger_delta` before each touch); the contact must read open before it and the touch travel 0.01 mm |
 | Rim directions | +X, +Y, −X, −Y | `points` (8) evenly around |
 | Center | midpoints of opposite touches | least-squares circle; one contact dropped only when the circle is off by more than `max_residual` (0.1 mm) |
 | Passes | 2 | `passes` (2), the second from the first's center, its rim search only 0.6 mm past `rim_radius` |
@@ -176,3 +179,5 @@ What the runs showed:
 - Whether the app's circle fit is used, and what it does with the radius.
 - The cup's diameter and depth, and the tips' radii (the routine only needs the 7.05 mm
   contact radius).
+- A run on Kiln's level board firmware (the rise trigger): whether the centers match the PD0
+  runs', and whether the bowl's settling after a touch trips the held check.

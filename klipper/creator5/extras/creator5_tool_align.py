@@ -1,19 +1,26 @@
 # Creator 5 tool alignment with the bowl (docs/creator5/klipper.md,
 # "Tool alignment"; our unit's runs in docs/creator5/tool-alignment.md).
 #
-# Under the build plate of the Creator 5 (and the Pro) sits a bowl whose rim trips
-# the level board's PD0 when something touches it: stock's level board
-# firmware reports PD0 as a virtual pin, its detector on the bowl's LC
-# sensor (docs/creator5/tool-alignment.md). Stock aligns its four nozzles
+# Under the build plate of the Creator 5 (and the Pro) sits a bowl on an LC
+# sensor that the level board reads: a touch on its rim raises the
+# sensor's frequency (docs/creator5/tool-alignment.md). On Kiln's level
+# board firmware the touch is creator5_rise_trigger's (the frequency
+# counter and trigger_analog, armed before every touch at the rest value
+# plus trigger_delta); on stock's firmware it is PD0, a virtual pin whose
+# detector stock's firmware runs. Stock aligns its four nozzles
 # and the probe pin on it: each one goes into the bowl and touches the rim
 # from several directions, a circle through the contacts gives the bowl's
 # center as the toolhead sees it, and the centers' differences are the
 # offsets. This
-# module does the same with Klipper's probing moves, PD0 as the endstop:
+# module does the same with Klipper's probing moves:
 #
 #   [creator5_tool_align]
 #   #enable: False          # no measurement moves anything until True
-#   #pin: ^!levelboard:PD0  # the bowl's contact (stock's e_stop pin)
+#   #freqcount_mcu: levelboard  # Kiln's level board firmware: the rise
+#   #freqcount_mode: frequency  # trigger (creator5_rise_trigger's options:
+#   #trigger_delta: 2000        # trigger_delta, rest_time, ...)
+#   #pin: ^!levelboard:PD0  # without freqcount_mcu: the contact pin
+#                           # (stock's e_stop pin, stock's firmware only)
 #   #bowl_x: 15.1           # nominal bowl center, a nozzle (mm)
 #   #bowl_y: 213.6
 #   #probe_bowl_x: 28.1     # nominal bowl center, the probe pin (mm)
@@ -202,6 +209,12 @@ def offsets(centers):
     return out
 
 
+def _make_rise(config):
+    # Imported here: only Kiln's level board firmware needs it
+    from .creator5_rise_trigger import RiseTrigger
+    return RiseTrigger(config, "bowl")
+
+
 class Creator5ToolAlign:
     def __init__(self, config):
         self.printer = config.get_printer()
@@ -231,10 +244,14 @@ class Creator5ToolAlign:
         self.radii = {}
         self.last = {}
         self.endstop = None
+        self.rise = None
         if self.enable:
-            ppins = self.printer.lookup_object('pins')
-            self.endstop = ppins.setup_pin(
-                'endstop', config.get('pin', '^!levelboard:PD0'))
+            if config.get('freqcount_mcu', None) is not None:
+                self.rise = self.endstop = _make_rise(config)
+            else:
+                ppins = self.printer.lookup_object('pins')
+                self.endstop = ppins.setup_pin(
+                    'endstop', config.get('pin', '^!levelboard:PD0'))
             self.printer.register_event_handler('klippy:mcu_identify',
                                                 self._handle_mcu_identify)
         for cmd in ("TOOL_ALIGN_MEASURE", "TOOL_ALIGN_RESULTS",
@@ -286,7 +303,8 @@ class Creator5ToolAlign:
         if self.printer.lookup_object('creator5_nozzle_floor', None) is None:
             raise self.gcode.error(
                 "TOOL_ALIGN_MEASURE: needs [creator5_nozzle_floor]")
-        if self._contact_closed(toolhead):
+        # The rise trigger checks before every touch (arm)
+        if self.rise is None and self._contact_closed(toolhead):
             raise self.gcode.error(
                 "TOOL_ALIGN_MEASURE: the bowl's contact is closed before"
                 " anything moved (something touching the rim?)")
@@ -299,7 +317,11 @@ class Creator5ToolAlign:
         # attached stepper to move, and a touch moves Z or X/Y, never all:
         # the contact must read open before the touch, and the touch must
         # travel before it closes
-        if self._contact_closed(toolhead):
+        if self.rise is not None:
+            # Rest measured with the toolhead still; refused while the
+            # rim still reads pressed
+            self.rise.arm("TOOL_ALIGN_MEASURE: %s" % (what,))
+        elif self._contact_closed(toolhead):
             raise self.gcode.error("TOOL_ALIGN_MEASURE: %s: the contact is"
                                    " closed before the touch" % (what,))
         start = toolhead.get_position()[:3]
@@ -330,6 +352,8 @@ class Creator5ToolAlign:
         self._move(toolhead, [None, None, self.safe_z], self.travel_speed)
         floor = self.printer.lookup_object('creator5_nozzle_floor')
         with floor.bowl_zone(cx, cy, self.search_radius + 1., self.bowl_min_z):
+            if self.rise is not None:
+                self.rise.start_session()
             try:
                 cx, cy, cz, circle = self._measure_in_bowl(
                     gcmd, toolhead, target, cx, cy)
@@ -344,6 +368,9 @@ class Creator5ToolAlign:
                         logging.info("creator5_tool_align: no lift after"
                                      " the error: %s", e)
                 raise
+            finally:
+                if self.rise is not None:
+                    self.rise.end_session()
         self.centers[target] = (cx, cy, cz)
         self.radii[target] = circle[0]
         self.last = {"target": target, "radius": circle[0],
@@ -480,6 +507,17 @@ class Creator5ToolAlign:
     def cmd_TOOL_ALIGN_QUERY(self, gcmd):
         if self.endstop is None:
             raise gcmd.error("creator5_tool_align: enable is False")
+        if self.rise is not None:
+            self.rise.start_session()
+            try:
+                now = self.rise.rest_value()
+            finally:
+                self.rise.end_session()
+            armed = self.rise.last_armed
+            gcmd.respond_info("bowl: %.0f Hz now%s" % (
+                now, "" if armed is None else ", %s (trigger at %.0f Hz)"
+                % ("closed" if now > armed else "open", armed)))
+            return
         toolhead = self.printer.lookup_object('toolhead')
         gcmd.respond_info("bowl contact: %s" % (
             "closed" if self._contact_closed(toolhead) else "open"))
@@ -494,10 +532,13 @@ class Creator5ToolAlign:
 
     def get_status(self, eventtime):
         off = offsets(self.centers)
-        return {"enabled": self.enable,
-                "centers": {t: list(v) for t, v in self.centers.items()},
-                "offsets": {t: list(v) for t, v in off.items()},
-                "last": dict(self.last)}
+        status = {"enabled": self.enable,
+                  "centers": {t: list(v) for t, v in self.centers.items()},
+                  "offsets": {t: list(v) for t, v in off.items()},
+                  "last": dict(self.last)}
+        if self.rise is not None:
+            status.update(self.rise.get_status())
+        return status
 
 
 def load_config(config):

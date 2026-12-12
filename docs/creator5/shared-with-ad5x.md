@@ -274,7 +274,7 @@ does not run, so the agent's requests answer 503 there.
 |---|---|---|
 | Klipper source and host patches | `patches/shared/klipper` (10) | the same 10, then `patches/creator5/klipper` (1: `0011`) |
 | Config | `klipper/ad5x/ad5x.cfg`, `ifs.cfg`, `setup.cfg`, `unit.cfg`, `macros/`, `plugins/`, `plugins.cfg` | `klipper/creator5/`: `creator5.cfg`, `creator5-pro.cfg`, `printer.cfg`, `unit.cfg`, `probe-kiln.cfg`, `probe-stock.cfg`, `probe-common.cfg`, `z-no-probe.cfg`, `toolchanger.cfg` (drafts; `toolchanger.cfg` is not included by `printer.cfg`) |
-| Modules | `klipper/shared/extras/` (7, both images), `klipper/ad5x/extras/` (7: `ifs.py`, `ad5x_weight`, ...) | `klipper/creator5/extras/` (14): `creator5_boot_stage`, `creator5_mainboard_guard`, `creator5_mclib`, `creator5_toolchange`, `creator5_eddy`, `creator5_stock_probe`, `creator5_pin_probe`, and others |
+| Modules | `klipper/shared/extras/` (7, both images), `klipper/ad5x/extras/` (7: `ifs.py`, `ad5x_weight`, ...) | `klipper/creator5/extras/` (15): `creator5_boot_stage`, `creator5_mainboard_guard`, `creator5_mclib`, `creator5_toolchange`, `creator5_eddy`, `creator5_stock_probe`, `creator5_pin_probe`, `creator5_rise_trigger`, and others |
 | Modules installed | `klippy/extras` (`klipper.mk`: shared, then the printer's) | `klippy/extras` (`klipper.mk`'s per-printer step, Creator 5 image only) |
 | Config installed | `/usr/share/ad5x/config`, `/usr/share/ad5x/defaults` (`board/ad5x/post-build.sh`) | `/usr/share/kiln/klipper/creator5`, `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`) |
 

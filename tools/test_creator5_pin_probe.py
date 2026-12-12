@@ -57,7 +57,7 @@ class DescendToEndstopHelper:
         self.results = []
         LOG.append(('descend_helper', mcu_probe))
     def descend_until_trigger(self, gcmd):
-        LOG.append(('descend', self.mcu_probe.trig.trigger))
+        LOG.append(('descend', self.mcu_probe.rise.trig.trigger))
         self.results.append('pos')
     def pull_trigger_positions(self):
         r, self.results = self.results, []
@@ -116,12 +116,14 @@ def load():
                        ("trigger_analog", STUB_TRIGGER)):
         with open(os.path.join(ext, name + ".py"), "w") as f:
             f.write(text)
-    for name in ("creator5_eddy.py", "creator5_pin_probe.py"):
+    for name in ("creator5_eddy.py", "creator5_rise_trigger.py",
+                 "creator5_pin_probe.py"):
         shutil.copy(os.path.join(EXTRAS, name), ext)
     sys.path.insert(0, pkg)
     import kextras.creator5_pin_probe as mod
+    import kextras.creator5_rise_trigger as rise
     import kextras.probe as probe
-    return pkg, mod, probe
+    return pkg, mod, rise, probe
 
 
 class CommandError(Exception):
@@ -206,7 +208,7 @@ class Printer:
         return self.reactor
 
     def sensor(self):
-        return self.objects['probe'].mcu_probe.sensor
+        return self.objects['probe'].mcu_probe.rise.sensor
 
 
 class Config:
@@ -260,15 +262,15 @@ def raises(fn, text):
 
 
 def main():
-    pkg, mod, probe = load()
-    mod.FreqCountSensor = FakeSensor
+    pkg, mod, rise, probe = load()
+    rise.FreqCountSensor = FakeSensor
     try:
         # Config
         printer, obj = make(mod)
         check("load_config: the probe object", printer.objects['probe'] is obj)
         mp = obj.mcu_probe
         check("trigger_delta 2000 Hz, rest_time 0.3 s by default",
-              mp.delta == 2000. and mp.rest_time == .3)
+              mp.rise.delta == 2000. and mp.rise.rest_time == .3)
         check("probe:z_virtual_endstop at z_offset",
               ('virtual_endstop', 0.) in probe.LOG)
         check("the descend helper probes with this mcu_probe",
@@ -290,16 +292,16 @@ def main():
         session.run_probe(Gcmd())
         rest = 1581870.
         check("rest = median after the moves stop (toolhead.wait_moves)",
-              mp.last_rest == rest and printer.objects['toolhead'].waits == 1)
+              mp.rise.last_rest == rest and printer.objects['toolhead'].waits == 1)
         check("armed 'gt' at rest + 2000 Hz, in raw",
-              mp.trig.trigger == ('gt', sensor.convert_frequency_to_raw(
+              mp.rise.trig.trigger == ('gt', sensor.convert_frequency_to_raw(
                   rest + 2000.)))
         check("descended with that trigger",
-              probe.LOG == [('descend', mp.trig.trigger)])
+              probe.LOG == [('descend', mp.rise.trig.trigger)])
         check("no filter, unit scale",
-              mp.trig.sos.design is None
-              and mp.trig.sos.offset_scale == (0, 1.))
-        lo, hi = mp.trig.range
+              mp.rise.trig.sos.design is None
+              and mp.rise.trig.sos.offset_scale == (0, 1.))
+        lo, hi = mp.rise.trig.range
         check("raw range +-10 %% of rest (%d..%d)" % (lo, hi),
               lo == sensor.convert_frequency_to_raw(rest * .9)
               and hi == sensor.convert_frequency_to_raw(rest * 1.1))
@@ -307,14 +309,14 @@ def main():
         sensor.samples = [1582500.] * 9
         session.run_probe(Gcmd())
         check("second sample: rest measured again (+630 Hz drift allowed)",
-              mp.last_rest == 1582500.
-              and mp.trig.trigger[1] == sensor.convert_frequency_to_raw(
+              mp.rise.last_rest == 1582500.
+              and mp.rise.trig.trigger[1] == sensor.convert_frequency_to_raw(
                   1584500.))
         sensor.samples = [rest + 1001.] * 9
         del probe.LOG[:]
         check("rest over the first by more than delta/2: the pin is held,"
               " refused, nothing descends",
-              raises(lambda: session.run_probe(Gcmd()), "still reads pushed")
+              raises(lambda: session.run_probe(Gcmd()), "still reads pressed")
               and probe.LOG == [])
         sensor.samples = [1582500.] * 9
         check("still one client through the session", len(sensor.clients) == 1)
@@ -323,7 +325,7 @@ def main():
         sensor.samples = [rest + 5000.] * 9
         s2.run_probe(Gcmd())
         check("a new session starts its own first rest value",
-              mp.last_rest == rest + 5000.)
+              mp.rise.last_rest == rest + 5000.)
         s2.end_probe_session()
         sensor.samples = [1582500.] * 9
         sensor.deliver()
