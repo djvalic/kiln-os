@@ -1,9 +1,9 @@
 # Creator 5 small boards: Kiln's Klipper firmware
 
 Mainline Klipper firmware for the Creator 5's heater board, toolhead board (`eboard`) and
-level board, in place of Flashforge's Klipper builds. **Built, not flashed.** Nothing here has
-run on a Creator 5 yet; flashing is a separate step with the maintainer at the printer
-(section 5; the tools for it are written and tested against fake boards only). The firmware is provided as is, at your own risk; it describes what the boards
+level board, in place of Flashforge's Klipper builds. **Flashed on the maintainer's Creator 5
+Pro** (heater board 2026-12-10, toolhead and level board 2026-12-12; section 5.2), with the
+maintainer at the printer. The firmware is provided as is, at your own risk; it describes what the boards
 do, it doesn't promise anything about a printer.
 
 Why the heater and toolhead boards first: they run the four hotends (heater board) and the
@@ -308,8 +308,22 @@ Tests: `tools/test_flash_iap.py` (fake boards on ptys; nothing touches a real po
      angle sensors, accelerometers other than its LIS2DW). MCU patch 0019 offers that menu on
      the N32G455 without `-Os`; the heater board's config keeps every feature, and its build
      is unchanged.
-3. **Level board**, last: the chip support is our own and nothing of it has run on an
-   N32G430 yet (section 6). Its boot stage acks `A` with 0x01.
+3. **Level board**, last: the chip support is our own (section 6). Its boot stage acks `A`
+   with 0x01.
+   - **Flashed (2026-12-12, Creator 5 Pro).** `v0.13.0-819-g80b9f5793` `levelboard.hex`
+     (13,416 bytes, 14 blocks). Into the boot stage: the running stock firmware's `reset`
+     command the first time, a power cycle with the stick's `boot-kiln-once` flag after that.
+     The boot stage answered EOT with `V` or 0x00 instead of an ack (exit 1); the image ran
+     anyway. Klipper connected to it at 230400, with the other three boards.
+   - **The first image (818) sent but never received**: identify got no answer while the
+     board's `stats` messages arrived intact. A bench build that reported its own registers
+     showed PA10 (receive) back at its reset state (alternate function 0, no pull-up) and one
+     byte received: our `gpio_clock_enable` pulsed the GPIO port's reset each time a pin was
+     set up, so setting up PA9 (transmit) undid PA10. MCU patch 0020 only turns the clock on,
+     as mainline does for other chips. Not explained: PA9's mode bits also read back at their
+     reset value, while its AF5 held and transmit worked. The boot stage leaves USART1's
+     receive DMA off (CTRL3 0, no DMA channel enabled; read at the application's first
+     instruction).
 
 Both boards carry the same boot stage, so recovery doesn't decide the order.
 
@@ -538,8 +552,8 @@ starts the counter and arms `trigger_analog` with the calibrated threshold.
 
 ### 6.4 Not known yet (check before relying on it)
 
-- **Whether the boot stage starts our image.** Its layout is stock's (start, stack pointer, no
-  gaps, start record), checked by the build; nothing else of what it checks is known.
+- **Whether the boot stage starts our image.** It does (section 5.2, 2026-12-12); what it
+  answers EOT with (`V`, 0x00) is not understood.
 - **The oscillator**: its frequency (one recovery estimates about 1 MHz from stock's timing;
   `min_sensor_hz`/`max_sensor_hz` leave room), and whether it drops (period mode, what the same
   recovery reads) or rises near its target.
