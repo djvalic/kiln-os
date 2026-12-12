@@ -607,5 +607,93 @@ st = m.get_status(0)
 check("status: centers and offsets", set(st["centers"]) == set(log)
       and "T3" in st["offsets"] and "PROBE" in st["offsets"])
 
+# --- the rise trigger (Kiln's level board firmware): freqcount_mcu set,
+# creator5_rise_trigger armed before every touch, one session per
+# measurement
+class FakeRise(Endstop):
+    REST = 1391450.
+
+    def __init__(self, printer, held_after=None):
+        Endstop.__init__(self)
+        self.printer = printer
+        self.log = []
+        self.session = False
+        self.arms = 0
+        self.held_after = held_after
+        self.last_armed = None
+
+    def start_session(self):
+        self.session = True
+        self.log.append("start")
+
+    def end_session(self):
+        self.session = False
+        self.log.append("end")
+
+    def arm(self, what):
+        if not self.session:
+            raise CommandError("armed outside a session")
+        self.arms += 1
+        self.log.append(("arm", self.printer.touches))
+        if self.held_after is not None and self.arms > self.held_after:
+            raise CommandError("%s: the bowl still reads pressed" % (what,))
+        self.last_armed = self.REST + 2000.
+        return self.REST
+
+    def rest_value(self):
+        if not self.session:
+            raise CommandError("read outside a session")
+        return self.REST
+
+    def get_status(self):
+        return {"rest_hz": self.REST, "trigger_hz": self.last_armed}
+
+
+made = []
+
+
+def fake_rise(config, held_after=None):
+    r = FakeRise(config.get_printer(), held_after)
+    made.append(r)
+    return r
+
+
+ta._make_rise = fake_rise
+RISE = {"freqcount_mcu": "levelboard", "freqcount_mode": "frequency"}
+p, m = make(Bowl(16.2, 213.1, 7.05, 1.1), RISE)
+rise = made[-1]
+check("rise: no contact pin set up", not hasattr(p, "pin"))
+check("rise: the trigger gets every kinematic stepper",
+      len(rise.steppers) == 3)
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+c = m.centers.get("T0")
+check("rise: measure T0, no error (%s)" % err, err is None)
+check("rise: center within 1 um of the bowl's",
+      c is not None and close(c[0], 16.2, 1e-3) and close(c[1], 213.1, 1e-3))
+check("rise: armed once before every touch (%d arms, %d touches)"
+      % (rise.arms, p.touches),
+      rise.arms == p.touches == 2 * 8 + 3
+      and [e[1] for e in rise.log if e[0] == "arm"] == list(range(p.touches)))
+check("rise: one session around the measurement",
+      rise.log[0] == "start" and rise.log[-1] == "end"
+      and rise.log.count("start") == 1)
+check("rise: status carries the rest and trigger values",
+      m.get_status(0).get("trigger_hz") == FakeRise.REST + 2000.)
+g, err = run(m, p, "TOOL_ALIGN_QUERY")
+check("rise: TOOL_ALIGN_QUERY reports Hz and open, session closed (%s)"
+      % (g.out,), err is None and g.out and "1391450 Hz now" in g.out[0]
+      and "open" in g.out[0] and not rise.session)
+
+ta._make_rise = lambda config: fake_rise(config, held_after=3)
+p, m = make(Bowl(16.2, 213.1, 7.05, 1.1), RISE)
+rise = made[-1]
+g, err = run(m, p, "TOOL_ALIGN_MEASURE", TARGET="T0")
+check("rise: the rim still pressed at the 4th touch: refused (%s)" % err,
+      err is not None and "still reads pressed" in err and p.touches == 3)
+check("rise: after the refusal, the session ends and the toolhead is back"
+      " at safe_z",
+      rise.log[-1] == "end" and not rise.session
+      and close(p.toolhead.pos[2], 6, 1e-9) and "T0" not in m.centers)
+
 print("%s: %d failed" % (os.path.basename(__file__), fails))
 sys.exit(1 if fails else 0)
