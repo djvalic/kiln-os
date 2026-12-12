@@ -70,6 +70,15 @@
 # release, out (the grip switch opens). Opening the grip before going in
 # to pick up is our own, unobserved (the switches don't show it).
 #
+# Filament motion sensors (motion_sensors, one per tool): each counts its
+# tool's filament against the one extruder motor, which turns for whichever
+# tool is on the carriage. So only that tool's sensor is enabled: a pick-up
+# ends by enabling it, a put-back starts by disabling it, and at start the
+# sensors follow the carriage once its switches have reported. A docked
+# tool's sensor would otherwise see the motor turn with no filament moving
+# and report a runout. The filament switches (filament_t<n>) watch each
+# tool's own filament, docked or not, and stay as they are.
+#
 # Our own code; no klipper-toolchanger, Reforge, OpenCreator or Flashforge
 # code.
 #
@@ -156,6 +165,11 @@ class Creator5Toolchange:
             config, 'extruders', "extruder, extruder1, extruder2, extruder3")
         self.fans = self._names(config, 'fans', "fan, fan, fan, fan")
         self.extruder_motor = config.get('extruder_motor', 'extruder')
+        self.motion_sensors = self._names(
+            config, 'motion_sensors',
+            "motion_t0, motion_t1, motion_t2, motion_t3")
+        self.sensor_delay = config.getfloat('sensor_delay', 3., minval=0.,
+                                            maxval=30.)
         self.grip_stepper = config.get('grip_stepper', 'gear_stepper')
         self.grip_vref_pin = config.get('grip_vref_pin', 'grip_motor_vref')
         # Grip motor, stock's printer.motor.cfg values (header)
@@ -244,6 +258,29 @@ class Creator5Toolchange:
             if self.printer.lookup_object(name, None) is None:
                 raise self.printer.config_error(
                     "creator5_toolchange: no [%s]" % (name,))
+        for name in self.motion_sensors:
+            if self._motion_sensor(name) is None:
+                raise self.printer.config_error(
+                    "creator5_toolchange: no [filament_motion_sensor %s]"
+                    % (name,))
+
+    def _motion_sensor(self, name):
+        return self.printer.lookup_object('filament_motion_sensor ' + name,
+                                          None)
+
+    def _sensor_step(self, n, enable):
+        return ('gcode', "SET_FILAMENT_SENSOR SENSOR=%s ENABLE=%d"
+                % (self.motion_sensors[n], 1 if enable else 0))
+
+    def follow_carriage(self, eventtime=None):
+        """Each motion sensor on only while its tool is on the carriage
+        (none when the switches disagree)"""
+        tool = self.tool_number()
+        for n, name in enumerate(self.motion_sensors):
+            sensor = self._motion_sensor(name)
+            if sensor is not None:
+                sensor.runout_helper.sensor_enabled = (n == tool)
+        return self.reactor.NEVER
 
     # What the switches say
     def _pressed(self, index):
@@ -378,7 +415,7 @@ class Creator5Toolchange:
         return ('move', self.approach_x, docks[1][n], None, self.dock_speed)
 
     def _drop_steps(self, docks, n):
-        return ([('phase', 'dropping', n)]
+        return ([('phase', 'dropping', n), self._sensor_step(n, False)]
                 + self._to_dock(docks, n)
                 + [('check', n, IN_DOCK)]
                 + self._release_steps()
@@ -396,7 +433,8 @@ class Creator5Toolchange:
                    ('gcode', "ACTIVATE_EXTRUDER EXTRUDER=%s"
                     % (self.extruders[n],)),
                    ('gcode', "SYNC_EXTRUDER_MOTION EXTRUDER=%s MOTION_QUEUE=%s"
-                    % (motor, self.extruders[n]))])
+                    % (motor, self.extruders[n])),
+                   self._sensor_step(n, True)])
 
     def plan(self, current, target):
         """Steps from `current` (-1: none) to `target` (-1: none)."""
@@ -700,6 +738,11 @@ class Creator5Toolchange:
         return eventtime + 1.
 
     def _handle_ready(self):
+        # The heater board reports its switches shortly after the start
+        # (until then every one reads released): follow the carriage then
+        self.reactor.register_timer(
+            self.follow_carriage,
+            self.reactor.monotonic() + self.sensor_delay)
         if self.z_timer is None:
             self.z_timer = self.reactor.register_timer(self._note_z,
                                                        self.reactor.NOW)

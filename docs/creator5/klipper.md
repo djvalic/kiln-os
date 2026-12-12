@@ -605,14 +605,14 @@ Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` 
 
 1. `SAVE_GCODE_STATE`; a lift of `z_hop` (default 0) capped just below Z max, as the AD5X's IFS
    swap lifts.
-2. Drop the mounted tool: X to `approach_x`, Y to the dock's, in along X to the dock at
-   `dock_speed`, check dock and grip switch both pressed, release, out to `approach_x`, check
-   it reads docked.
+2. Drop the mounted tool: its filament motion sensor off (`SET_FILAMENT_SENSOR ENABLE=0`), X
+   to `approach_x`, Y to the dock's, in along X to the dock at `dock_speed`, check dock and
+   grip switch both pressed, release, out to `approach_x`, check it reads docked.
 3. Pick the new tool: X to `approach_x`, Y to the dock's, release (open), in along X to the
    dock, grip, check both switches pressed, out to `approach_x`, check it reads on the
    carriage; `ACTIVATE_EXTRUDER EXTRUDER=extruderN` and
    `SYNC_EXTRUDER_MOTION EXTRUDER=extruder MOTION_QUEUE=extruderN` (the one motor follows the
-   tool's heater).
+   tool's heater); its filament motion sensor on (`SET_FILAMENT_SENSOR ENABLE=1`).
 4. Back as the IFS swap returns on the AD5X: Y, then X, then `RESTORE_GCODE_STATE MOVE=1`
    (Z and the G-code state).
 
@@ -672,6 +672,21 @@ between runs: stock's 19.15 pushed about 75 mm of 80; 17.95 about 83 of 80; 18.3
 180 (mark at 200 mm, read to a millimeter). One extruder motor drives every tool, so the value
 holds for all four. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
 it back.
+
+**Filament sensors.** Each tool has a filament switch (`filament_t<n>`, filament present) and a
+motion sensor (`motion_t<n>`, a wheel the filament turns). The motion sensors follow
+`[extruder]`: Klipper compares a sensor's pulses with that extruder's stepper position, and the
+one motor turns for whichever tool is on the carriage. So a docked tool's motion sensor sees the
+motor turn with no filament moving and reads a runout: only the carriage's tool's sensor is
+enabled (the plan's steps above; at start `creator5_toolchange` sets them once the heater board
+has reported its switches, `sensor_delay` 3 s after ready). The switches watch each tool's own
+filament and stay enabled. Runout pauses nothing yet (`pause_on_runout: False`).
+
+Checked on our unit (2026-12-12, T3 the only tool with filament, the main board on Kiln's
+firmware): at start every motion sensor off; `SELECT_TOOL T=3` turned `motion_t3` on only;
+`M109 S230`, then 60 mm at 3 mm/s (past the 50 mm `detection_length`): `filament_t3` and
+`motion_t3` read filament throughout, while T0-T2's sensors (off) read no filament from 50 mm on,
+the runouts this avoids; 1 mm back, heater off, docked at 118 C; then every motion sensor off.
 
 **Hotend PID, all four tools: `TOOLS_PID_CALIBRATE [TARGET=220] [TOOLS=0,1,2,3]`.** Per tool:
 pick it up, check it is on the carriage, `PID_CALIBRATE`, heater off, put it back at once,

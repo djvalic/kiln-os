@@ -77,6 +77,7 @@ class Section:
 
 class Reactor:
     NOW = 0.
+    NEVER = 9999999999999999.
 
     def __init__(self):
         self.now = 100.
@@ -194,6 +195,16 @@ class Extruder:
         return self.heater
 
 
+class RunoutHelper:
+    def __init__(self):
+        self.sensor_enabled = True
+
+
+class MotionSensor:
+    def __init__(self):
+        self.runout_helper = RunoutHelper()
+
+
 class Floor:
     """[creator5_nozzle_floor]: each tool's drop below the probe pin"""
     def __init__(self):
@@ -217,6 +228,9 @@ class Printer:
             self.objects['gcode_button grip_t%d' % (n,)] = Button(False)
         for name in ('extruder', 'extruder1', 'extruder2', 'extruder3'):
             self.objects[name] = Extruder()
+        for n in range(4):
+            self.objects['filament_motion_sensor motion_t%d' % (n,)] = (
+                MotionSensor())
         if grip:
             self.objects['manual_stepper gear_stepper'] = object()
             self.objects['output_pin grip_motor_vref'] = object()
@@ -494,11 +508,13 @@ def pick(n):
             + ["CHECK T%d %s" % (n, IN_DOCK), out(n),
                "CHECK T%d carriage" % n,
                "ACTIVATE_EXTRUDER EXTRUDER=%s" % ext,
-               "SYNC_EXTRUDER_MOTION EXTRUDER=extruder MOTION_QUEUE=%s" % ext])
+               "SYNC_EXTRUDER_MOTION EXTRUDER=extruder MOTION_QUEUE=%s" % ext,
+               "SET_FILAMENT_SENSOR SENSOR=motion_t%d ENABLE=1" % n])
 
 
 def drop(n):
-    return (["PHASE dropping"] + front(n) + [inside(n)]
+    return (["PHASE dropping", "SET_FILAMENT_SENSOR SENSOR=motion_t%d ENABLE=0"
+             % n] + front(n) + [inside(n)]
             + ["CHECK T%d %s" % (n, IN_DOCK)] + RELEASE
             + [out(n), "CHECK T%d docked" % n])
 
@@ -832,6 +848,46 @@ for name, opts in (("homed_axes: xa", {'homed_axes': 'xa'}),
     except ConfigError:
         ok = True
     check("config error: %s" % (name,), ok)
+p = Printer()
+del p.objects['filament_motion_sensor motion_t3']
+tc.load_config(Section(p, dict(GEOMETRY)))
+try:
+    p.connect()
+    ok = False
+except ConfigError as e:
+    ok = "filament_motion_sensor motion_t3" in str(e)
+check("config error at connect: a motion sensor missing", ok)
+
+# The motion sensors follow the carriage
+p, mod = make(ON)
+ready_timers = len(p.reactor.timers)
+for cb in p.handlers.get("klippy:ready", []):
+    cb()
+follow = [t for t in p.reactor.timers[ready_timers:]
+          if getattr(t, '__name__', '') == 'follow_carriage']
+
+
+def enabled(p):
+    return [p.objects['filament_motion_sensor motion_t%d' % n]
+            .runout_helper.sensor_enabled for n in range(4)]
+
+
+p.set_tool(3, False, True)
+for t in follow:
+    t(p.reactor.monotonic())
+check("at start (a timer after ready): only the carriage's tool's motion"
+      " sensor enabled (T3 on: %s)" % (enabled(p),),
+      len(follow) == 1 and enabled(p) == [False, False, False, True])
+p.set_tool(3, True, False)
+mod.follow_carriage()
+check("nothing on the carriage: every motion sensor off",
+      enabled(p) == [False] * 4)
+p.set_tool(3, False, True)
+p.set_tool(1, False, True)
+mod.follow_carriage()
+check("the switches disagree (two tools on): every motion sensor off",
+      enabled(p) == [False] * 4)
+
 p = Printer()
 del p.objects['gcode_button grip_t2']
 tc.load_config(Section(p, dict(GEOMETRY)))
