@@ -63,7 +63,7 @@
 # Speed cap until closed loop (docs/creator5/stepglue.md, section 4): open
 # loop runs out of the bus voltage early, the back-EMF and the inductive
 # drop adding up on one axis (about 430 mm/s of belt at 1.2 A, 345 mm/s at
-# 1.8 A on the 22.08 V the board's drive makes of 24 V, DRIVE_SHARE). The
+# 1.8 A on the 21.6 V the board's drive makes of 24 V, DRIVE_SHARE). The
 # config is refused when the toolhead could ask a motor
 # for more than OPEN_LOOP_MARGIN of that top speed at the run current
 # (CoreXY: a 45 degree move runs one motor sqrt(2) times faster than the
@@ -124,16 +124,16 @@ MAX_HOLD_DELAY = 60.
 # (a 10 % margin)
 OPEN_LOOP_MARGIN = 0.9
 # The highest winding voltage the board's drive makes, as a share of the
-# bus: two minimum windows of 2 us in each 50 us period go to the current
-# sense (creator5_motor.c, stepglue_board.vlimit_mv 22080 of 24000)
-DRIVE_SHARE = 0.92
+# bus: two minimum windows of 2.5 us in each 50 us period go to the current
+# sense (creator5_motor.c, stepglue_board.vlimit_mv 21600 of 24000)
+DRIVE_SHARE = 0.9
 
 # MOTOR_PROBE: the board's PWM period (timer ticks, seconds), the window
 # limits the firmware takes (WINDOW_MIN to PROBE_WINDOW_MAX), and the
 # sense scale it assumes (4096 counts = 1.1 A)
 PWM_TICKS = 15000
 PWM_PERIOD = 0.00005
-PROBE_WINDOW_MIN, PROBE_WINDOW_MAX = 600, 1875
+PROBE_WINDOW_MIN, PROBE_WINDOW_MAX = 750, 1875
 SENSE_AMPS_PER_COUNT = 1.1 / 4096.
 PROBE_NOT_READY = 1
 PROBE_STATUS = {0: 'ok', 1: 'not ready (no zero measured: is the sense'

@@ -16,8 +16,8 @@ as before.
   voltage is made with a forward window at the end of the period
   (input A low, PWM mode 0) and a reverse one at its start (input B
   low, PWM mode 1), braked between, never both low (open); the
-  forward window is never shorter than 2us, so the sense always has
-  one to read in. That leaves 92% of the supply as the highest
+  forward window is never shorter than 2.5us, so the sense always has
+  one to read in. That leaves 90% of the supply as the highest
   winding voltage (stepglue_board.vlimit_mv). A channel's pins stay
   plain outputs driven low until the glue energizes it, and go back
   to that on every stop and shutdown.
@@ -264,7 +264,7 @@ index 000000000..12b41fdb8
 +//   drives, positive when the current flows the way the bridge drives
 +//   it. Every phase is sampled in its forward window, after it has had
 +//   SETTLE_TICKS to settle: one sign, every period. The extra pulse
-+//   pair costs a ripple of 24V x 2us / 2.6mH, under 20mA. Each motor's
++//   pair costs a ripple of 24V x 2.5us / 2.6mH, under 25mA. Each motor's
 +//   sample comes SAMPLE_LEAD ticks before its timer's period ends,
 +//   TIMER4's compare events starting the ADCs through TRIGSEL as stock
 +//   routes them: channel 2
@@ -298,7 +298,7 @@ index 000000000..12b41fdb8
 +    // X, Y 2.0A; Z 1.5A (Kiln OS docs/creator5/mainboard-firmware.md 6.2)
 +    .max_run_ma = {2000, 2000, 1500},
 +    .trip_ma = {2500, 2500, 2000},
-+    .vlimit_mv = 22080, // 24V x (1 - 2 x WINDOW_MIN / PWM_PERIOD)
++    .vlimit_mv = 21600, // 24V x (1 - 2 x WINDOW_MIN / PWM_PERIOD)
 +};
 +
 +struct power_stage {
@@ -323,8 +323,8 @@ index 000000000..12b41fdb8
 +// count, per channel: X last (its interrupt runs the control step).
 +static const uint16_t sample_at[3] = { 7500, 4500, 1500 };
 +#define SAMPLE_LEAD 150      // from a sample to its timer's period end
-+#define SETTLE_TICKS 450     // a window's start to the earliest good sample
-+#define WINDOW_MIN (SAMPLE_LEAD + SETTLE_TICKS) // 2us, 4% of the supply
++#define SETTLE_TICKS 600     // a window's start to the earliest good sample (450: Z phase A read 1/4)
++#define WINDOW_MIN (SAMPLE_LEAD + SETTLE_TICKS) // 2.5us, 5% of the supply
 +#define DRIVE_MAX (PWM_PERIOD - 2 * WINDOW_MIN) // the largest net window
 +#define CV_HIGH PWM_PERIOD   // PWM mode 0: above the period, always high
 +// Timer channel modes: A inputs (0, 2) PWM mode 0, low for a window at

@@ -826,8 +826,8 @@ start/stop, reversals, hold and input shaping; built for the M7 (16.6 KiB, 8-15 
 for three motors, estimated). Found on the way: **open loop runs out of bus voltage early**, about
 460 mm/s at 1.2 A and 370 mm/s at 1.8 A on 24 V (back-EMF and inductive drop add up on one axis);
 the glue cuts the current above that instead of losing control, but stock's 600 mm/s needs
-stage C. Until then the config caps the speed (219.5 mm/s at 1.8 A with a 10 % margin on the
-22.08 V the board's drive makes; 238.9 on 24 V; checked
+stage C. Until then the config caps the speed (214.6 mm/s at 1.8 A with a 10 % margin on the
+21.6 V the board's drive makes; 238.9 on 24 V; checked
 at config time: [klipper.md](klipper.md#speed-cap-until-closed-loop)). Since then wired into
 the firmware as a build option, with the power stage driver and the host module ("Stage B
 status" below); nothing on hardware.
@@ -983,8 +983,8 @@ enabled), stopped, the board reset by command before each start so every start c
 inputs of a motor as half-bridge legs; the bridges turned out to be AT8236s (two inputs per
 winding, 0/0 open, a sense resistor that reads only while the bridge drives). The driver now
 makes each winding's voltage from a forward window at the end of the period and a reverse one at
-its start, never open, with a forward window of at least 2 µs for the sense to read in. That
-leaves 22.08 V of the 24 V as the highest winding voltage, and the speed cap is computed on that.
+its start, never open, with a forward window of at least 2.5 µs for the sense to read in. That
+leaves 21.6 V of the 24 V as the highest winding voltage, and the speed cap is computed on that.
 A `motor_probe` command and `MOTOR_PROBE` find the input pairs, sense pins, sign and scale on the
 printer without a scope. Details and the simulation's numbers: [stepglue.md](stepglue.md),
 section 11. Build `v0.13.0-811-gc7efe737f`: `mainboard-stageb.bin` 47,308 bytes, sha256
