@@ -481,7 +481,7 @@ check("both edges asked for, at 100 ns", st.req_both and st.pulse == 1e-7)
 check("status before a query",
       obj.get_status() == {'channel': 0, 'mode': 'open_loop',
                            'run_current': 1.8, 'hold_current': 1.5,
-                           'max_current': 2.0, 'speed_cap': 219.5})
+                           'max_current': 2.0, 'speed_cap': 214.6})
 
 # Rounded, not cut: 0.0029 H * 1e6 is 2899.999... in floating point
 obj = make(extra_options={'phase_inductance': '0.0029',
@@ -558,7 +558,7 @@ check("no [stepper_x] section refused",
                      STOCK_XY, {'printer': PRINTER})))
 
 # ---- Current limits in the config ----
-check("X run current 2.0 A (limit) taken (at 200 mm/s: cap 205.8)",
+check("X run current 2.0 A (limit) taken (at 200 mm/s: cap 201.2)",
       make(extra_options={'run_current': '2.0'},
            printer_opts={'max_velocity': '200'})[0].run_current == 2.0)
 check("X run current 2.1 A refused",
@@ -693,8 +693,8 @@ check("HOLDCURRENT 0 refused",
       raises(CommandError, cmd, GCmd(HOLDCURRENT='0')) and not mcu.sent)
 printer.toolhead.max_velocity = 210.
 err = raises(CommandError, cmd, GCmd(CURRENT='2.0'))
-check("CURRENT 2.0 refused at 210 mm/s (cap 205.8): %s" % err,
-      err and "205.8" in err and not mcu.sent)
+check("CURRENT 2.0 refused at 210 mm/s (cap 201.2): %s" % err,
+      err and "201.2" in err and not mcu.sent)
 printer.toolhead.max_velocity = 200.
 cmd(GCmd(CURRENT='2.0'))
 check("CURRENT 2.0 taken after SET_VELOCITY_LIMIT 200",
@@ -748,24 +748,24 @@ check("no polling in batch mode", not printer.reactor.timers)
 
 # ---- Speed cap (stepglue.md section 4; klipper.md, the same table) ----
 cap = make()[0].speed_cap
-check("cap at 1.8 A: 219.5 mm/s (22.08 V)", round(cap(1.8), 1) == 219.5)
-check("cap at 1.2 A: 273.0 mm/s", round(cap(1.2), 1) == 273.0)
-check("cap at 2.0 A: 205.8 mm/s", round(cap(2.0), 1) == 205.8)
+check("cap at 1.8 A: 214.6 mm/s (21.60 V)", round(cap(1.8), 1) == 214.6)
+check("cap at 1.2 A: 267.0 mm/s", round(cap(1.2), 1) == 267.0)
+check("cap at 2.0 A: 201.2 mm/s", round(cap(2.0), 1) == 201.2)
 err = raises(ConfigError, make, printer_opts={'max_velocity': '300'})
 check("max_velocity 300 at 1.8 A refused (%s)" % err,
-      err and "219.5" in err and "22.08 V" in err)
-check("max_velocity 280 at 1.2 A refused (cap 273.0)",
+      err and "214.6" in err and "21.60 V" in err)
+check("max_velocity 280 at 1.2 A refused (cap 267.0)",
       raises(ConfigError, make, extra_options={'run_current': '1.2',
                                                'hold_current': '1.0'},
              printer_opts={'max_velocity': '280'}))
-check("cartesian: no sqrt(2), 300 at 1.8 A taken (cap 310.4)",
+check("cartesian: no sqrt(2), 300 at 1.8 A taken (cap 303.5)",
       round(make(printer_opts={'max_velocity': '300',
                                'kinematics': 'cartesian'})[0]
-            .speed_cap(1.8), 1) == 310.4)
+            .speed_cap(1.8), 1) == 303.5)
 z = make('stepper_z', extra_options={'run_current': '1.2',
                                      'hold_current': '1.0'})[0]
-check("Z at 1.2 A: max_z_velocity cap 31.9 mm/s",
-      round(z.speed_cap(1.2), 1) == 31.9)
+check("Z at 1.2 A: max_z_velocity cap 31.2 mm/s",
+      round(z.speed_cap(1.2), 1) == 31.2)
 err = raises(ConfigError, make, 'stepper_z', extra_options={
     'run_current': '1.2', 'hold_current': '1.0'},
     printer_opts={'max_z_velocity': '40'})

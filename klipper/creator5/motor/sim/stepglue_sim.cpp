@@ -34,8 +34,8 @@ static const double SENSE_LSB = 10.0 / 4096;
 static const uint16_t RUN_MA = 1200, HOLD_MA = 600, HOLD_DELAY_MS = 500;
 
 // 24 V, the whole of it usable: the glue's reference. The Creator 5's
-// board makes at most 22.08 V of it (creator5_motor.c, two 2 us minimum
-// windows per period): build with FLAGS=-DSG_VLIMIT_MV=22080 for that
+// board makes at most 21.6 V of it (creator5_motor.c, two 2.5 us minimum
+// windows per period): build with FLAGS=-DSG_VLIMIT_MV=21600 for that
 // (docs/creator5/stepglue.md section 11 has both runs).
 #ifndef SG_VLIMIT_MV
 #define SG_VLIMIT_MV 0

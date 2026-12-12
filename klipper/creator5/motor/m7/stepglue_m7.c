@@ -20,7 +20,7 @@ STEPGLUE_VISIBLE const struct stepglue_board stepglue_board = {
     // X, Y 2.0 A; Z 1.5 A (mainboard-firmware.md, 6.2)
     .max_run_ma = {2000, 2000, 1500},
     .trip_ma = {2500, 2500, 2000},
-    .vlimit_mv = 22080, // as the board's (creator5_motor.c)
+    .vlimit_mv = 21600, // as the board's (creator5_motor.c)
 };
 
 struct sg_m7_inputs {

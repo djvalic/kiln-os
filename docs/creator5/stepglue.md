@@ -112,7 +112,7 @@ at the time `t = sample + lead` from the queued crossings:
   integrator clamp there: no windup). The 500 mm/s move then peaks at 1.6 A. Periods where the
   current is cut this way are counted (`saturated` in the status) for the host to warn about.
   Until stage C the config caps the speed below this point: `max_velocity` at most 90 % of the
-  top speed at the run current, over √2 for CoreXY (219.5 mm/s at 1.8 A on the 22.08 V the
+  top speed at the run current, over √2 for CoreXY (214.6 mm/s at 1.8 A on the 21.6 V the
   Creator 5's drive makes, section 11), checked by
   `creator5_motor` at config time ([klipper.md](klipper.md#speed-cap-until-closed-loop)). At
   speed the motor has less torque in open loop than stock's field-oriented control: stock speeds
@@ -404,7 +404,7 @@ after them (`tools/test_creator5_motor.py KLIPPY DICT`).
 
 | Interface item | On the GD32H7 |
 |---|---|
-| `stepglue_board` | 3 channels, 600 MHz clock (Klipper's DWT clock), 20 kHz, PWM delay 1 period, 24 V (not measured), run current at most 2.0/2.0/1.5 A, trip 2.5/2.5/2.0 A, highest winding voltage 22.08 V (below) |
+| `stepglue_board` | 3 channels, 600 MHz clock (Klipper's DWT clock), 20 kHz, PWM delay 1 period, 24 V (not measured), run current at most 2.0/2.0/1.5 A, trip 2.5/2.5/2.0 A, highest winding voltage 21.6 V (below) |
 | channel → power stage | 0: TIMER3, PB6-PB9 (AF2); 1: TIMER7, PC6-PC9 (AF3); 2: TIMER1, PA0-PA3 (AF1). Timer channels 0 and 1 the inputs of phase A's bridge, 2 and 3 phase B's: **assumed**, `MOTOR_PROBE` checks it |
 | `stepglue_hw_pwm_setup()` | The first call starts the whole power stage: the three PWM timers out of reset, edge aligned, 15,000 ticks (20 kHz), channels 0 and 2 in PWM mode 0, 1 and 3 in PWM mode 1, compare values preloaded, outputs disabled; TIMER4 (the sample timer); ADC0/ADC1 and their DMA; the interrupt. The four timers are started together, each PWM timer's counter set so its period ends 150 ticks after its channel's sample. The pins stay plain outputs, low |
 | `stepglue_hw_pwm_on()` | Zero volts: each winding a 2 µs forward and a 2 µs reverse window (written through, not preloaded), the four outputs enabled, then the four pins switched to the timer in one write of the port's mode register. Not before the channel's current zero is measured; a `motor_probe` of the channel ends first |
@@ -431,21 +431,27 @@ and a sample taken while the bridge brakes reads nothing. Now:
   period: the bridge drives forward (A low, B high). **Input B** (channels 1 and 3, PWM mode 1)
   goes low for a window at the *start*: reverse. In between both are high: brake. Both are never
   low together.
-- The forward window is never shorter than 600 ticks (2 µs). A phase voltage *u* (as a share of
+- The forward window is never shorter than 750 ticks (2.5 µs). A phase voltage *u* (as a share of
   the supply) gets a forward window of max(*u*, 2 µs) and a reverse window making up the
   difference, so the average voltage is *u* × 24 V whatever the current does. At zero volts that
-  is 2 µs forward and 2 µs reverse. The ripple this adds is 24 V × 2 µs / 2.6 mH, under 20 mA.
-- So the highest winding voltage is 24 V less two minimum windows: 22.08 V
+  is 2.5 µs forward and 2.5 µs reverse. The ripple this adds is 24 V × 2.5 µs / 2.6 mH, under 25 mA.
+- So the highest winding voltage is 24 V less two minimum windows: 21.6 V
   (`stepglue_board.vlimit_mv`). The glue gives SimpleFOC that as its voltage limit and uses it
   for the feed-forward share, and the host's speed cap uses it
   ([klipper.md](klipper.md#speed-cap-until-closed-loop)).
 - Every phase is sampled in its forward window, 150 ticks before the window (and the period)
-  ends, after at least 450 ticks (1.5 µs) of drive: one sign, every period, no sample skipped.
-  How long the amplifier takes to settle is not known: `SETTLE_TICKS` is a guess that
-  `MOTOR_PROBE` readings at different voltages can check (a reading that grows with the window
-  past what V/R explains hasn't settled).
+  ends, after at least 600 ticks (2 µs) of drive: one sign, every period, no sample skipped.
+  `SETTLE_TICKS` was first a guess of 450 ticks (1.5 µs). `MOTOR_PROBE` showed it too short
+  (2026-12-12): at that minimum window (1.0 V) Z's phase A read 25-28 % of V/R and X's sense hit
+  the rail, while from 660 ticks (1.1 V) up every phase read 97-99 %. The open loop uses the
+  minimum window on every phase near and below zero volts, so the current loop chased wrong
+  readings there: Z (whose phase voltage stays near 1.5 V) peaked at 1.6 A at a 1.0 A setting
+  and shook 2-11 times more than stock's firmware. With 600 ticks every phase of all three
+  motors reads 97-102 % at the new minimum (1.25 V), Z peaks at 1.02 A, and Z's vibration without
+  ripple terms is stock's (2 / 5 / 10 mm/s: 190 / 447 / 184 mm/s² rms against stock's
+  180 / 471 / 173, and 354 / 1011 / 1889 before).
 
-In the simulation (24 V reference and the board's 22.08 V, `FLAGS=-DSG_VLIMIT_MV=22080`) every
+In the simulation (24 V reference and the board's 22.08 V of the 2 µs minimum, `FLAGS=-DSG_VLIMIT_MV=22080`; not rerun at 21.6 V) every
 scenario below the voltage limit gives the same numbers (within 0.1 µm): medium 12.4 / 53.0 µm, slow 12.5 / 26.5,
 reversal 14.3 / 52.9, hold 5.9 / 39.3 with 0.60 A at rest, ideal path. Only the 500 mm/s
 scenarios, above the speed cap, change: they hit the lower limit harder, and the shaped one
@@ -489,7 +495,7 @@ a bridge, which sense pin reads it, the amplifier's sign and the scale are assum
 firmware's `motor_probe channel input window settle periods` puts one drive window at the end of
 the period on one input of a stopped channel (the other three high: that winding drives forward
 or backward, the other brakes), waits `settle` periods and sums both sense readings (raw minus
-zero) over `periods` periods. The window is 600-1875 ticks (1-3 V), at most 2 s, and refused
+zero) over `periods` periods. The window is 750-1875 ticks (1.25-3 V), at most 2 s, and refused
 while the channel is energized or its zero isn't measured. It needs no motor set up: the first
 probe starts the power stage (outputs off) when no motor has, and the host asks again after the
 51 ms the zeros take. So it works with every motor in mode off, where nothing else can
