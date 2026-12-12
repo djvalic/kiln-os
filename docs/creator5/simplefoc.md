@@ -28,7 +28,7 @@ problems below (section 6); re-pin to the release that carries them.
 | Path | What | License |
 |---|---|---|
 | `klipper/mcu-deps/simplefoc/simplefoc.pins` | URLs and commits | GPLv3 (ours) |
-| `klipper/mcu-deps/simplefoc/patches/<repository>/NNNN-*.patch` | Kiln's changes to SimpleFOC, `git am` format, one folder per repository, numbered in writing order | **MIT** (SimpleFOC's), `SPDX-License-Identifier: MIT` in each message |
+| `klipper/mcu-deps/simplefoc/patches/<repository>/NNNN-*.patch` | Kiln's changes to SimpleFOC, `git am` format, one folder per repository, numbered in writing order | **MIT** (SimpleFOC's), `SPDX-License-Identifier: MIT` in each message; the folder's `LICENSE` and `README.md` say so |
 | `klipper/creator5/motor/shim/` | The Arduino stand-in and the backend interface | GPLv3 (ours) |
 | `klipper/creator5/motor/simplefoc.mk` | The library build, shared by `sim/` and `m7/` | GPLv3 (ours) |
 | `klipper/creator5/motor/sim/` | Motor model, scenarios, plot script, Makefile | GPLv3 (ours) |
