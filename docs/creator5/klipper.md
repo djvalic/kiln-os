@@ -760,7 +760,7 @@ to 10 mm each way:
 - Its status (`printer.purge_box`: `x`, `y`, `dx`, `dy`, the factory spot and the ranges)
   is for the screen and, later, the purge in a tool change. Nothing purges there yet: the
   tool change runs cold.
-- HelixScreen: Settings > Printing > Purge Location (patch `creator5/helixscreen/0125`),
+- HelixScreen: Settings > Printing > Purge Location (patch `creator5/helixscreen/0128`),
   on a printer with `purge_box`: the spot, the X and Y offsets (a keypad), 1 mm steps and
   Move There with X and Y homed, and Factory.
 
