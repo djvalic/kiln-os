@@ -178,6 +178,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | (stock app: the tool change itself) | `[creator5_toolchange]` in `toolchanger.cfg`, off | Ours ([Tool change](#tool-change)) |
 | `[hd_home]`, `[e_stop]`, `[pa_adjust]`, `[temp_ctrl]`, `[stepper_resonance_tester]` | Left out | See below |
 | `[gcode_arcs]`, `[exclude_object]`, `[pause_resume]`, `[idle_timeout]` | Same | None |
+| (stock app: cancel) | `[gcode_macro CANCEL_PRINT]` over Klipper's: heaters and fans off, the file stopped, the bed 10 mm down if Z is homed; the tool stays on the carriage. `[display_status]` for progress and M117 | As the AD5X's, without its park |
 
 The batch check below shows mainline Klipper's host configuring all three boards' stock
 firmware with this config (stock dictionaries, no hardware).
