@@ -218,8 +218,9 @@ script-by-script reasons.
 | Creator 5-only (3) | `S05kiln-model`, `S59kiln-mainboard-reset`, `S60kiln-boards-wake` (from `buildroot/board/creator5/*/`, installed by `board/creator5/post-build.sh`) |
 
 `S60kiln-boards-wake` runs only when Klipper is on (`/data/ad5x/klipper.enable`, as
-`S61klipper`). It also writes `/run/kiln/klipper/probe.cfg`, which includes `probe-stock.cfg`
-only when the toolhead board answered with the stock firmware's probe commands at this start.
+`S61klipper`). It also writes `/run/kiln/klipper/probe.cfg`, which includes `probe-kiln.cfg`
+when the toolhead board answered with Kiln's frequency counter at this start, `probe-stock.cfg`
+when it answered with the stock firmware's probe commands, and `z-no-probe.cfg` otherwise.
 
 `S05ad5x-data`'s per-printer parts (`KILN_PRINTER` from `lib/printer.sh`):
 
@@ -272,8 +273,8 @@ does not run, so the agent's requests answer 503 there.
 | | AD5X | Creator 5 |
 |---|---|---|
 | Klipper source and host patches | `patches/shared/klipper` (10) | the same 10, then `patches/creator5/klipper` (1: `0011`) |
-| Config | `klipper/ad5x/ad5x.cfg`, `ifs.cfg`, `setup.cfg`, `unit.cfg`, `macros/`, `plugins/`, `plugins.cfg` | `klipper/creator5/`: `creator5.cfg`, `creator5-pro.cfg`, `printer.cfg`, `unit.cfg`, `probe-stock.cfg`, `toolchanger.cfg` (drafts; `toolchanger.cfg` is not included by `printer.cfg`) |
-| Modules | `klipper/shared/extras/` (7, both images), `klipper/ad5x/extras/` (7: `ifs.py`, `ad5x_weight`, ...) | `klipper/creator5/extras/` (6): `creator5_boot_stage`, `creator5_mainboard_guard`, `creator5_mclib`, `creator5_toolchange`, `creator5_eddy`, `creator5_stock_probe` |
+| Config | `klipper/ad5x/ad5x.cfg`, `ifs.cfg`, `setup.cfg`, `unit.cfg`, `macros/`, `plugins/`, `plugins.cfg` | `klipper/creator5/`: `creator5.cfg`, `creator5-pro.cfg`, `printer.cfg`, `unit.cfg`, `probe-kiln.cfg`, `probe-stock.cfg`, `probe-common.cfg`, `z-no-probe.cfg`, `toolchanger.cfg` (drafts; `toolchanger.cfg` is not included by `printer.cfg`) |
+| Modules | `klipper/shared/extras/` (7, both images), `klipper/ad5x/extras/` (7: `ifs.py`, `ad5x_weight`, ...) | `klipper/creator5/extras/` (14): `creator5_boot_stage`, `creator5_mainboard_guard`, `creator5_mclib`, `creator5_toolchange`, `creator5_eddy`, `creator5_stock_probe`, `creator5_pin_probe`, and others |
 | Modules installed | `klippy/extras` (`klipper.mk`: shared, then the printer's) | `klippy/extras` (`klipper.mk`'s per-printer step, Creator 5 image only) |
 | Config installed | `/usr/share/ad5x/config`, `/usr/share/ad5x/defaults` (`board/ad5x/post-build.sh`) | `/usr/share/kiln/klipper/creator5`, `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`) |
 
@@ -323,7 +324,7 @@ Creator 5 only. `tools/test_creator5_simplefoc.sh` finds the Arm toolchain with 
 | `tools/test_mainboard_reset.sh` | only the printer gate | yes |
 | `tools/test_kiln_boards_wake.py` | | yes (both acks, an ack followed by the application's bytes) |
 | `tools/test_creator5_boot_stage.py`, `_mainboard_guard.py`, `_mclib.py` | | yes |
-| `tools/test_creator5_toolchange.py`, `_eddy.py`, `_stock_probe.py` | | yes |
+| `tools/test_creator5_toolchange.py`, `_eddy.py`, `_stock_probe.py`, `_pin_probe.py` | | yes |
 | `tools/test_creator5_simplefoc.sh` | | yes (host simulation; Cortex-M7 build with an Arm toolchain) |
 | `tools/test_c5_emmc_inspect.py` | | yes |
 | `tools/check_patch_order.py` | every series, all folders | every series, all folders |
@@ -370,7 +371,7 @@ that runs the old and new code on the same inputs and compares calls, output and
 | Candidate | AD5X side | Creator 5 side | Why left |
 |---|---|---|---|
 | Boot-stage waker | `tools/boot_eboard.py` (`boot_eboard`, used by `ad5x-mcu`) | `kiln-boards-wake`, written from it: the same "Ready" / `A` / ack exchange | The Creator 5's waker listens up to 24 s for "Ready". Using it on the AD5X could add up to 24 s to every AD5X start, and needs an AD5X test first |
-| Probe macros | `_CHECK_Z`, the print start Z check in `ad5x.cfg` | `creator5_eddy` (level board), `probe-stock.cfg` (stock toolhead firmware) | The AD5X's macros are built around its nozzle-contact probe and the weighing board's tare. The Creator 5 has no counterpart yet ([board-firmware.md](board-firmware.md) §6.5) |
+| Probe macros | `_CHECK_Z`, the print start Z check in `ad5x.cfg` | `creator5_eddy` (level board), `probe-kiln.cfg` / `creator5_pin_probe` (Kiln's toolhead firmware), `probe-stock.cfg` (stock's) | The AD5X's macros are built around its nozzle-contact probe and the weighing board's tare. The Creator 5 has no counterpart yet ([board-firmware.md](board-firmware.md) §6.5) |
 | Tool change checks | the homed and printing checks in `ifs.py` | `creator5_toolchange` | Candidates for sharing once AD5X tests can run: moving them changes the AD5X's module without its tests (`test_ifs.py` is not in this tree) ([klipper.md](klipper.md)) |
 | N32 MCU code | N32G455 (mainline's STM32F1 code) | N32G430 (`creator5/` `0008`, `0009`) | The code paths differ: the N32G430 doesn't have the STM32F1 RCC, GPIO and AFIO layout |
 | A shared MCU patch for the level board | | | A new shared patch adds a commit to the AD5X's chain and changes its firmware version string, even if no AD5X byte changes |

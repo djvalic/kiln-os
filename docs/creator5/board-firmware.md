@@ -170,12 +170,11 @@ what that does is not known. The config keeps it out: `[probe]` is in `probe-sto
 is included only when the toolhead answered identify with the stock firmware's probe commands
 at this start, and `[creator5_stock_probe]` stops Klipper before anything is sent if it meets
 our firmware anyway ([klipper.md](klipper.md), "The probe and the toolhead firmware"). On our
-firmware there is no probe until it is mapped there (the open question in
-[klipper.md](klipper.md)), so Z can't home there; on the stock toolhead firmware it homes on
-the probe pin ([klipper.md](klipper.md), "Main board firmware").
+firmware the pin is read through Kiln's frequency counter instead and `probe-kiln.cfg`'s
+`[creator5_pin_probe]` homes Z and probes on it (section 5.2 below).
 
-Lost with stock: the toolhead's eddy probe and Flashforge's pressure-advance helper. Neither
-is used by the draft.
+Lost with stock: Flashforge's pressure-advance helper, which the draft doesn't use.
+
 
 ## 4. What changes for the user
 
@@ -279,7 +278,8 @@ Tests: `tools/test_flash_iap.py` (fake boards on ptys; nothing touches a real po
 2. **Toolhead** (ttyS5), after the heater board has run Klipper's test steps 1 and 4
    ([klipper.md](klipper.md)).
    - New for our build: 460800 baud, the TMC2209's UART and the accelerometer on our firmware.
-   - Loses the eddy probe (PG0) and needs the config change in section 3 first.
+   - Loses stock's PG0 probe pin and needs the config change in section 3 first; the probe
+     comes back through the frequency counter (below).
    - The probe pin's sensor on our firmware (MCU patch 0018): stock's registers, read on the
      board (2026-12-12), show TIM1 in external clock mode 2 counting PA12 (TIM1_ETR, no
      remap, a floating input), an update every 500 counts, and DMA1 channel 5 copying TIM8's
@@ -298,6 +298,11 @@ Tests: `tools/test_flash_iap.py` (fake boards on ptys; nothing touches a real po
      and `kiln-boards-wake --board eboard`, as on the heater board (the flasher's own `A`
      lands in the banner again). The probe pin's sensor at rest: 1,581,822 Hz, within
      ±40 Hz over 2 s (804 samples).
+   - **Z homing and probing on it (2026-12-12).** A push raises the frequency (up to +28 kHz;
+     a light touch +11 kHz). `creator5_pin_probe` arms mainline's `trigger_analog` at the rest
+     value plus 2000 Hz before each probing move ([klipper.md](klipper.md), "The probe and the
+     toolhead firmware"). On the unit: no trigger with the pin untouched (armed 3 s, twice);
+     `G28` homed Z on the pin; `PROBE_ACCURACY SAMPLES=5` at 2 mm/s, range 0.0083 mm.
    - **The image has to stay small** (section 5.4, "Too large"): the toolhead's config leaves out the
      drivers the board can't use (displays, neopixel, thermocouples, load cell ADCs, LDC1612,
      angle sensors, accelerometers other than its LIS2DW). MCU patch 0019 offers that menu on
@@ -418,7 +423,7 @@ creator5` from the bring-up system, the boards held in their boot stage by the U
 | Wrong crystal or USART guess: board silent | Low (two sources, pin cross-check) | Power-cycle, reflash stock |
 | Boot stage rejects the image (stack, size) | Low: stack and layout as stock | Same |
 | Parity or ack byte differs from the AD5X | Medium | `detect` and `sync-test` first; the tool takes the board's own ack (0x06, 0x01 on the level board), and an unexpected one is checked with identify before anything else |
-| `PG0` probe on our toolhead firmware | Certain if the draft config is used as is | Remove `[probe]` first (section 3) |
+| `PG0` probe on our toolhead firmware | Certain if `probe-stock.cfg` is included by hand | `S60kiln-boards-wake` includes `probe-kiln.cfg` instead, and `[creator5_stock_probe]` stops Klipper on a stale include (section 3) |
 | Boot stage damaged by a write | Unknown, not seen on the AD5X | No way back but SWD: find the headers before the toolhead, if possible |
 | Stock app started by mistake after flashing | Harmless: protocol error | Flash stock back to use stock |
 

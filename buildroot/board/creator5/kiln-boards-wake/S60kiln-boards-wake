@@ -14,13 +14,14 @@
 # reach. Its log: /run/kiln/boards-wake.log.
 #
 # The toolhead's probe: /run/kiln/klipper/probe.cfg (which printer.cfg
-# includes) includes probe-stock.cfg only when the toolhead board answered
-# identify at this start with the stock firmware's probe commands
-# (kiln-boards-wake --state), and stepper_z's endstop is then the probe;
-# otherwise, and when it didn't answer, it includes z-no-probe.cfg: no
-# probe, a placeholder Z endstop, Z can't home. Its pin is one only the
-# stock firmware fakes (docs/creator5/klipper.md, "The probe and the
-# toolhead firmware").
+# includes) includes, from what the toolhead board answered identify with
+# at this start (kiln-boards-wake --state):
+#   probe-stock.cfg  the stock firmware's probe commands (its pin is one
+#                    only the stock firmware fakes);
+#   probe-kiln.cfg   Kiln's frequency counter (creator5_pin_probe);
+# and stepper_z's endstop is then the probe. Otherwise, and when it didn't
+# answer, z-no-probe.cfg: no probe, a placeholder Z endstop, Z can't home
+# (docs/creator5/klipper.md, "The probe and the toolhead firmware").
 
 umask 022
 
@@ -28,6 +29,7 @@ LOG=/run/kiln/boards-wake.log
 STATE=/run/kiln/boards
 PROBE=/run/kiln/klipper/probe.cfg
 STOCK_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/probe-stock.cfg
+KILN_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/probe-kiln.cfg
 NO_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/z-no-probe.cfg
 
 case "$1" in
@@ -46,10 +48,15 @@ start | restart)
 		mkdir -p "${PROBE%/*}"
 		echo "[include $STOCK_PROBE]" > "$PROBE"
 		echo "kiln-boards-wake: toolhead on stock firmware: its probe configured"
+	elif grep -qx 'firmware=kiln' "$STATE/eboard" 2>/dev/null &&
+			[ -f "$KILN_PROBE" ]; then
+		mkdir -p "${PROBE%/*}"
+		echo "[include $KILN_PROBE]" > "$PROBE"
+		echo "kiln-boards-wake: toolhead on Kiln firmware: probe pin configured"
 	elif [ -f "$NO_PROBE" ]; then
 		mkdir -p "${PROBE%/*}"
 		echo "[include $NO_PROBE]" > "$PROBE"
-		echo "kiln-boards-wake: toolhead firmware not stock (or no answer): no probe, Z can't home"
+		echo "kiln-boards-wake: toolhead firmware without a probe (or no answer): no probe, Z can't home"
 	else
 		echo "kiln-boards-wake: no probe and no z-no-probe.cfg: Klipper won't start (stepper_z has no endstop)"
 	fi

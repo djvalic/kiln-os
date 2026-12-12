@@ -31,8 +31,10 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/creator5.cfg`](../../klipper/creator5/creator5.cfg) | Hardware every Creator 5 has: MCUs, CoreXY X/Y, Z, the motor control setup, the extruder and four hotends, fans, docks, filament sensors, accelerometer. Bed heater present but commented out |
 | [`klipper/creator5/creator5-pro.cfg`](../../klipper/creator5/creator5-pro.cfg) | Creator 5 Pro only: doors, chamber light and fans, chamber thermistor. Chamber heater present but commented out |
 | [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | The tool grip motor, `[creator5_toolchange]` (off) and `T0`-`T3`; not included anywhere ([Tool change](#tool-change)) |
-| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`; `/run/kiln/klipper/*.cfg`, that is `creator5-pro.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)) and `probe-stock.cfg` where the toolhead runs stock firmware; then `unit.cfg` |
+| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`; `/run/kiln/klipper/*.cfg`, that is `creator5-pro.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)) and the toolhead's probe file (`probe-kiln.cfg` on Kiln's toolhead firmware, `probe-stock.cfg` on stock's, `z-no-probe.cfg` without either); then `unit.cfg` |
+| [`klipper/creator5/probe-kiln.cfg`](../../klipper/creator5/probe-kiln.cfg) | The probe pin on Kiln's toolhead firmware: `[creator5_pin_probe]`, Z's endstop on it ([below](#the-probe-and-the-toolhead-firmware)) |
 | [`klipper/creator5/probe-stock.cfg`](../../klipper/creator5/probe-stock.cfg) | The toolhead's probe as the stock toolhead firmware offers it (`pin: ^!eboard:PG0`), with `[creator5_stock_probe]` ([below](#the-probe-and-the-toolhead-firmware)) |
+| [`klipper/creator5/probe-common.cfg`](../../klipper/creator5/probe-common.cfg) | What both probe files include: `[safe_z_home]` on the pin and the carriage-empty wrappers on `G28`, `PROBE` and the rest |
 | [`klipper/creator5/unit.cfg`](../../klipper/creator5/unit.cfg) | The first-boot `unit.cfg` without stock's calibration (`ad5x-unit-cfg --printer creator5`'s default: zeros, no PID) |
 | [`klipper/creator5/extras/creator5_mclib.py`](../../klipper/creator5/extras/creator5_mclib.py) | Our module for the main board's motor setup |
 | [`tools/test_creator5_mclib.py`](../../tools/test_creator5_mclib.py) | Its test (Python 3 only, stand-in printer) |
@@ -48,7 +50,9 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/extras/creator5_boot_stage.py`](../../klipper/creator5/extras/creator5_boot_stage.py) | Our module that wakes the level board after a firmware restart ([below](#the-small-boards-boot-stage)) |
 | [`tools/test_creator5_boot_stage.py`](../../tools/test_creator5_boot_stage.py) | Its test (Python 3 only, stand-in printer and waker) |
 | [`klipper/creator5/extras/creator5_stock_probe.py`](../../klipper/creator5/extras/creator5_stock_probe.py) | Stops Klipper before anything is sent when `probe-stock.cfg` meets a toolhead without the stock firmware |
-| [`tools/test_creator5_stock_probe.py`](../../tools/test_creator5_stock_probe.py) | Its test (Python 3 only, stand-in printer), and that only `probe-stock.cfg` has the probe |
+| [`tools/test_creator5_stock_probe.py`](../../tools/test_creator5_stock_probe.py) | Its test (Python 3 only, stand-in printer), and that only `probe-stock.cfg` has stock's probe |
+| [`klipper/creator5/extras/creator5_pin_probe.py`](../../klipper/creator5/extras/creator5_pin_probe.py) | The probe pin on Kiln's toolhead firmware as Klipper's `probe`: armed at the rest frequency plus `trigger_delta` before each probing move; refuses every probing move unless the carriage reads empty ([below](#the-probe-and-the-toolhead-firmware)) |
+| [`tools/test_creator5_pin_probe.py`](../../tools/test_creator5_pin_probe.py) | Its test (Python 3 only, stand-ins for Klipper's probe helpers, trigger_analog and the counter) |
 | [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
 | [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE`, `_QUERY`, `_CLEAR` ([Tool alignment](#tool-alignment)) |
 | [`tools/test_creator5_toolchange.py`](../../tools/test_creator5_toolchange.py) | Its test (Python 3 only, stand-in printer; nothing moves) |
@@ -185,11 +189,11 @@ firmware with this config (stock dictionaries, no hardware).
 
 ## New code vs config
 
-Eight modules are new: `creator5_mclib`, below; `creator5_mainboard_guard`, `creator5_restart_check` and
+Nine modules are new: `creator5_mclib`, below; `creator5_mainboard_guard`, `creator5_restart_check` and
 `creator5_temp_guard` (above); `purge_box` ([Purge location](#purge-location));
 `creator5_boot_stage`, which runs the boards' waker after a firmware restart
-([The small boards' boot stage](#the-small-boards-boot-stage)); `creator5_stock_probe`
-([The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware)); and
+([The small boards' boot stage](#the-small-boards-boot-stage)); `creator5_stock_probe` and
+`creator5_pin_probe` ([The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware)); and
 `creator5_toolchange` ([Tool change](#tool-change)). Everything else
 is mainline Klipper config. Another, `creator5_motor`, sets up the motors on Kiln's own main
 board firmware instead of `creator5_mclib` ([stepglue.md](stepglue.md) section 11); the draft
@@ -360,7 +364,8 @@ known. So the config is safe for both firmwares this way:
 
 - **`creator5.cfg` has no probe and no Z endstop.** A later section can't take
   `position_endstop` away again, so each probe file sets Z's endstop and its homing:
-  `probe-stock.cfg` the probe's virtual endstop and `[safe_z_home]`, `z-no-probe.cfg` the X
+  `probe-kiln.cfg` and `probe-stock.cfg` the probe's virtual endstop and, through
+  `probe-common.cfg`, `[safe_z_home]` and the carriage-empty wrappers; `z-no-probe.cfg` the X
   switch as a placeholder and a `[homing_override]` that refuses Z (never remove it: `G28 Z`
   on the placeholder would drive Z to the end of its travel).
 - **`probe-stock.cfg` has `[probe]`, included only on stock firmware.** At every start, when
@@ -372,6 +377,20 @@ known. So the config is safe for both firmwares this way:
   `/run/kiln/klipper/*.cfg` picks up. Mainline firmware, no answer, Klipper off, a run without
   the waker (Klipper started by hand): no file, no probe. `S05kiln-model restart` rebuilds the
   folder without it, which also means no probe until the next start.
+- **`probe-kiln.cfg`, on Kiln's toolhead firmware.** The waker records `firmware=kiln` when the
+  toolhead's dictionary has Kiln's frequency counter (`query_freqcount` and
+  `freqcount_attach_trigger_analog`), and `probe.cfg` then includes `probe-kiln.cfg`:
+  `[creator5_pin_probe]` reads the pin's oscillator through the counter (TIM1, PA12) and stops
+  Z with mainline's `trigger_analog` on the toolhead board. A push raises the frequency, so
+  before every probing move it takes the median over 0.3 s with Z standing still and arms at
+  that plus `trigger_delta` (2000 Hz; rest noise about 3 Hz, a light touch +11 kHz). Within one
+  session (`G28 Z`'s two touches, `PROBE`'s samples) a rest value more than half
+  `trigger_delta` over the first stops the command (the pin still held), and values more than
+  10 % off rest stop the move on the board (a stopped oscillator). It refuses every probing
+  move unless `toolchanger` reads the carriage empty (`tool_number` -1), on top of
+  `probe-common.cfg`'s wrappers. Checked on the unit (2026-12-12): `G28` homed X, Y and Z on
+  the pin (48 s from unhomed); `PROBE_ACCURACY SAMPLES=5` at 2 mm/s, range 0.0083 mm, standard
+  deviation 0.0029 mm.
 - **`[creator5_stock_probe]` in `probe-stock.cfg` checks again inside Klipper.** At identify,
   before any config is sent to a board, it stops Klipper with a config error unless the
   toolhead's dictionary has both commands. That covers a stale include (a toolhead reflashed
@@ -851,13 +870,13 @@ paper's thickness.
 config; there is no config for it any more (`creator5_mclib` stays in `extras/`, unused).
 
 **Z.** Z homes on the toolhead's probe pin, Z 0 where it triggers (stock's probe `z_offset` is
-0 too). `[safe_z_home]` in `probe-stock.cfg` lowers the bed 10 mm, homes X and Y if needed, puts
+0 too). `[safe_z_home]` in `probe-common.cfg` lowers the bed 10 mm, homes X and Y if needed, puts
 the pin over the bed at stock's spot (nozzle X130 Y130, pin X117 Y126), raises the bed until the
 pin triggers (5 mm/s, then 1 mm/s), and lowers it 10 mm.
 
 **Only with the carriage empty.** A tool's nozzle always sits below the probe pin (the owner,
 2026-12-11), so with a tool on the carriage the nozzle would strike the plate before the pin
-triggers. Wrappers in `probe-stock.cfg` stop `G28 Z` (and `G28`), `PROBE`, `PROBE_ACCURACY`,
+triggers. Wrappers in `probe-common.cfg` stop `G28 Z` (and `G28`), `PROBE`, `PROBE_ACCURACY`,
 `PROBE_CALIBRATE` and `BED_MESH_CALIBRATE` before anything moves while a grip switch shows a
 tool on the carriage. The four tools are fixed, so each must read either in its dock or on the
 carriage: a tool reading neither or both stops them too. That covers the first second after a
@@ -959,11 +978,12 @@ minutes of the same moves: no stall.
   firmware turns the eddy reading into PG0, what its threshold means (Kiln sends none: what
   PG0 reads in `probe-stock.cfg` is not known), whether mainline's `probe_eddy_current` can
   drive the sensor once the board runs our firmware. On the stock toolhead firmware the pin
-  works as Z's endstop as it is ([Main board firmware](#main-board-firmware)); on ours Z can't
-  home until the probe is mapped there. Found under stock (2026-12-12): the sensor is an LC
-  oscillator (about 1.58 MHz) that the toolhead's TIM1 counts on PA12, stock's reading being
-  TIM8's ticks per 500 counts; Kiln's frequency counter builds for it (MCU patch 0018,
-  [board-firmware.md](board-firmware.md) section 5.2). Open: the trip, calibration and Z homing on it.
+  works as Z's endstop as it is ([Main board firmware](#main-board-firmware)). On Kiln's
+  toolhead firmware it homes Z and probes through `creator5_pin_probe`
+  ([The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware)): an LC
+  oscillator (about 1.58 MHz) that the toolhead's TIM1 counts on PA12 (MCU patch 0018,
+  [board-firmware.md](board-firmware.md) section 5.2). Open: whether `trigger_delta` holds
+  over temperature and on other units; the bowl offsets measured again on it.
 - **Stock calibration's meaning.** The tool positions in `extruder.json` are taken as each
   nozzle's position against stock's reference (`*_station_pos`), and `zoffset.json`'s
   `z_offset_t1`-`t4` as tools 0-3; both are our reading of one unit's files, to be checked

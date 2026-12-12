@@ -3,7 +3,7 @@
 with a stand-in printer: at identify it lets the stock toolhead firmware's
 probe pin through only when the MCU's dictionary has the stock firmware's
 probe commands, and stops Klipper with a config error otherwise; and
-probe-stock.cfg, the only file with the probe, uses it.
+probe-stock.cfg, the only file with stock's probe, uses it.
 
 usage: python3 tools/test_creator5_stock_probe.py
 """
@@ -108,15 +108,21 @@ def sections(name):
         return [ln.strip() for ln in f if ln.startswith("[")]
 
 
-ps = sections("probe-stock.cfg")
-check("probe-stock.cfg: the check, the probe, Z's endstop, homing, the"
+COMMON = ["[safe_z_home]", "[gcode_macro _KILN_CARRIAGE_EMPTY]",
+          "[gcode_macro G28]", "[gcode_macro PROBE]",
+          "[gcode_macro PROBE_ACCURACY]", "[gcode_macro PROBE_CALIBRATE]",
+          "[gcode_macro BED_MESH_CALIBRATE]"]
+check("probe-stock.cfg: the check, the probe, Z's endstop, the shared"
+      " homing and guards",
+      sections("probe-stock.cfg") == [
+          "[creator5_stock_probe]", "[probe]", "[stepper_z]",
+          "[include probe-common.cfg]"])
+check("probe-kiln.cfg: the pin probe, Z's endstop, the shared homing and"
       " guards",
-      ps == ["[creator5_stock_probe]", "[probe]",
-             "[stepper_z]",
-             "[safe_z_home]", "[gcode_macro _KILN_CARRIAGE_EMPTY]",
-             "[gcode_macro G28]", "[gcode_macro PROBE]",
-             "[gcode_macro PROBE_ACCURACY]", "[gcode_macro PROBE_CALIBRATE]",
-             "[gcode_macro BED_MESH_CALIBRATE]"])
+      sections("probe-kiln.cfg") == [
+          "[creator5_pin_probe]", "[stepper_z]", "[include probe-common.cfg]"])
+check("probe-common.cfg: Z homing and the carriage guards",
+      sections("probe-common.cfg") == COMMON)
 with open(os.path.join(k5, "probe-stock.cfg")) as f:
     check("probe-stock.cfg: the stock pin", "pin: ^!eboard:PG0\n" in f.read())
 for name in sorted(os.listdir(k5)):
@@ -125,9 +131,16 @@ for name in sorted(os.listdir(k5)):
             text = f.read()
         live = [ln for ln in text.splitlines()
                 if not ln.lstrip().startswith("#")]
-        check("%s: no [probe], no PG0, no probe endstop" % name,
+        # probe-kiln.cfg: Kiln's own probe (creator5_pin_probe), never
+        # stock's [probe] or its PG0
+        endstop_ok = (name == "probe-kiln.cfg"
+                      or not any("probe:z_virtual_endstop" in ln
+                                 for ln in live))
+        check("%s: no [probe], no PG0%s" % (
+                  name, "" if name == "probe-kiln.cfg"
+                  else ", no probe endstop"),
               "[probe]" not in live and not any("PG0" in ln for ln in live)
-              and not any("probe:z_virtual_endstop" in ln for ln in live))
+              and endstop_ok)
 
 # Every macro name and rename_existing in the Creator 5 configs reaches
 # Klipper as itself: its parser takes letters then a number as a classic
@@ -185,7 +198,7 @@ if jinja2 is not None:
 
     env = jinja2.Environment('{%', '%}', '{', '}',
                              extensions=['jinja2.ext.do'])
-    guard = env.from_string(macro_gcode("probe-stock.cfg",
+    guard = env.from_string(macro_gcode("probe-common.cfg",
                                         "_KILN_CARRIAGE_EMPTY"))
 
     def guard_says(dock, grip):
