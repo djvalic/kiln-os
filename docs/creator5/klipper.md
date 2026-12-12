@@ -163,7 +163,8 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | Hotends: `min_temp: -200`, `min_extrude_temp: -200`, `max_temp: 350`, PID commented out | `min_temp: 0`, `min_extrude_temp: 170`, `max_temp: 330`, PID from the unit's SAVE_CONFIG | -200 hides an open thermistor and allows cold extrusion; the printer's maximum nozzle temperature is 320 C |
 | `[verify_heater extruder]` max_error 400, check_gain_time 4000 (others unset) | Klipper's defaults, written out for all four | Stock's values disable runaway detection in practice |
 | `[output_pin DC24V_CTL]` value 1 (the hotends' 24 V supply switch) | `[output_pin hotend_power]` value 1, `shutdown_value: 0` | Stock keeps the hotends' 24 V on after a shutdown |
-| `[heater_bed]`, `[heater_generic chamber_heater]` | Commented out | Not yet tested on Kiln's main board firmware (its ADC range check works) |
+| `[heater_bed]` | Same pin, sensor and PID; `max_temp` 120 (stock 130); `[verify_heater heater_bed]` 120 / 60 s (stock's 200 / 4000 s turn the checks off in practice) | Tested on Kiln's main board firmware ([Bed heater](#bed-heater)); the heater board's fan follows it too |
+| `[heater_generic chamber_heater]` | Commented out | Not yet tested on Kiln's main board firmware (its ADC range check works) |
 | `[temperature_sensor ptcTemp]` (PC0) | Left out | Main board limits |
 | `[heater_fan heat_fan*]`, `[controller_fan pcb_fan]`, `[controller_fan heat_ctl_fan]` | Same pins, clearer names | None |
 | `[fan_generic fanM106]` + stock `M106`/`M107` macros | `[fan]` on eboard:PB5 | Klipper's own `M106`. Chamber fans are `fan_generic` in the Pro file; stock's `M106 P2/P3` mapping is not carried over yet |
@@ -394,7 +395,7 @@ Stock keeps each unit's calibration on `userdata` (stock's `/usr/data`, Kiln's `
 |---|---|---|
 | `config/printer.cfg`, `SAVE_CONFIG` `[extruder]`…`[extruder3]` | Hotend PID | `unit.cfg`: `[extruder]`… `pid_Kp/Ki/Kd`, over `creator5.cfg`'s |
 | same, `[input_shaper]` | Shaper type and frequency, X and Y | `unit.cfg`: `[input_shaper]` **commented out** (data only, not active) |
-| same, `[heater_bed]` | Bed heater PID | `unit.cfg`: `[heater_bed]` `control: pid`, `pid_Kp/Ki/Kd` **commented out** (data only: the bed heater is off) |
+| same, `[heater_bed]` | Bed heater PID | `unit.cfg`: `[heater_bed]` `pid_Kp/Ki/Kd`, over `creator5.cfg`'s |
 | same, `[bed_mesh MESH_DATA]` (or `default`) | 10 x 10 mesh | `printer.cfg`'s `SAVE_CONFIG` `[bed_mesh default]`, with `[bed_mesh]` in `creator5.cfg` |
 | same, `[probe] z_offset` | Probe Z offset, where stock saved one | `unit.cfg`: `variable_probe_z_offset` |
 | `firmwareRes/config/extruder.json`, `tN_offset_x/y/z`, `x/y/z_station_pos` | Each tool's nozzle position from stock's tool calibration, and its reference position | `unit.cfg`: `variable_t0_x` … `variable_t3_z`, `variable_station_x/y/z` |
@@ -403,8 +404,8 @@ Stock keeps each unit's calibration on `userdata` (stock's `/usr/data`, Kiln's `
 | `firmwareRes/config/general.json`, `zAxisOffset` | Z offset set on the screen | `unit.cfg`: `variable_z_offset` |
 
 `unit.cfg` holds `[gcode_macro _KILN_UNIT]` (the variables, for the tool change and print
-start macros still to be written), the hotends' PID sections and, commented out, stock's input
-shaper and bed PID. It is the AD5X's `unit.cfg` mechanism
+start macros still to be written), the hotends' and the bed's PID sections and, commented out,
+stock's input shaper. It is the AD5X's `unit.cfg` mechanism
 (`ad5x-unit-cfg`, `[gcode_macro _AD5X_UNIT]` from `Adventurer5M.json`) with the Creator 5's
 sources: the same tool, the same form, the same rule (written once when missing, the image's
 default otherwise, never replaced). Not carried over: stock's widened limits, `levelData` (the same mesh in another row
@@ -417,14 +418,14 @@ the values there). The mesh is set nowhere else, so it goes into `printer.cfg`'s
 `SAVE_CONFIG` block as the `default` profile, where `BED_MESH_PROFILE SAVE` can replace it
 later. Nothing loads it on its own: `BED_MESH_PROFILE LOAD=default` does.
 
-**Data only, not active:** stock's input shaper and bed PID. Klipper applies an
+**Data only, not active:** stock's input shaper. Klipper applies an
 `[input_shaper]` from anywhere in its config, `SAVE_CONFIG` included, and stock's was measured
-under stock's motor control, which Kiln's own (stage B's open loop) replaces; the bed heater is
-off. So both go
-into `unit.cfg` as commented-out sections, each after a comment saying it is not active and how
-to turn it on: remove the `#` in front of the section's lines (the shaper applies from the next
-start; the bed PID only once `[heater_bed]` is configured in `creator5.cfg`, else Klipper stops
-on the incomplete section). To measure Kiln's own shaper instead, leave them commented and run
+under stock's motor control, which Kiln's own (stage B's open loop) replaces. So it goes
+into `unit.cfg` as a commented-out section, after a comment saying it is not active and how
+to turn it on: remove the `#` in front of the section's lines (it applies from the next
+start). A `unit.cfg` written before the bed heater was enabled has the bed PID commented out
+the same way; `creator5.cfg`'s values (this unit's stock ones) apply until the `#` are
+removed. To measure Kiln's own shaper instead, leave it commented and run
 `SHAPER_CALIBRATE` then `SAVE_CONFIG`, which writes `printer.cfg`'s block (Klipper refuses that
 while `unit.cfg` sets the shaper).
 
@@ -977,6 +978,25 @@ build. Until it is fixed: `FIRMWARE_RESTART` after the fault, then run the move 
   thermistor are assumed Pro-only) and how the image tells them apart at run time.
 - **Drying box.** It sits on the RS-485 bus (X2600 UART3) with its own protocol, which is not
   documented yet.
+
+## Bed heater
+
+`[heater_bed]` in `creator5.cfg`, on the main board (PD2, the AC board's triac; PC3 the
+thermistor), enabled 2026-12-12 after these checks on our unit with Kiln's main board
+firmware, the bed at Z 120, the tools docked and cold:
+
+- 35 to 60 °C in 42 s at full power (about 0.6 °C/s), 2 °C over, then 60.0 ± 0.2 °C at about
+  10 % power. The heater board's fan (PE14) runs while the bed heats.
+- `M112` at full power: the temperature peaked 3 s later (the thermistor's lag) and fell from
+  then on.
+- The host killed (`kill -9` on klippy) at full power: the main board turned the heater off by
+  itself (Klipper's `max_duration`, 3 s; at the next start "MCU still in shutdown"). 81 s
+  later the bed was 1.6 °C cooler than at the kill.
+
+The bed heater draws mains power at full power: the first try tripped the UPS the printer was
+on (an overcurrent alarm, then the UPS cut it). Not yet tested: an unplugged thermistor with the
+heater on (the range check itself is: "ADC out of range" at once), the watchdog with the heater
+on, long holds, temperatures above 62 °C.
 
 ## Testing on the hardware
 

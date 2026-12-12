@@ -238,18 +238,18 @@ def test_creator5(tmp):
     shaper = ("#[input_shaper]\n#shaper_type_x: 2hump_ei\n"
               "#shaper_freq_x: 70.0\n#shaper_type_y: mzv\n"
               "#shaper_freq_y: 50.25\n")
-    bed = ("#[heater_bed]\n#control: pid\n#pid_Kp: 60.5\n#pid_Ki: 1.25\n"
-           "#pid_Kd: 700.0\n")
+    bed = "[heater_bed]\npid_Kp: 60.5\npid_Ki: 1.25\npid_Kd: 700.0\n"
     check("Creator 5: the shaper as data only, commented out, after the"
           " hotends (Klipper's default type where unset)",
           shaper in out and out.index(shaper) > out.index("[extruder1]")
           and "Stock's input shaper (its SAVE_CONFIG), kept as data only:"
           " NOT active" in out, out)
-    check("Creator 5: the bed PID as data only, commented out",
-          bed in out and "the bed heater is off" in out, out)
-    check("Creator 5: no active input_shaper or heater_bed section",
-          not any(ln.startswith("[input_shaper") or
-                  ln.startswith("[heater_bed")
+    check("Creator 5: the bed PID over creator5.cfg's, after the hotends,"
+          " before the shaper's data",
+          bed in out and out.index("[extruder1]") < out.index(bed)
+          < out.index("# Stock's input shaper"), out)
+    check("Creator 5: no active input_shaper section",
+          not any(ln.startswith("[input_shaper")
                   for ln in out.splitlines()))
     check("Creator 5: every data-only line is a comment",
           all(ln.startswith("#") for ln in

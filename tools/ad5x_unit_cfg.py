@@ -14,9 +14,9 @@ The Creator 5 (docs/creator5/start-scripts.md): stock keeps it on userdata
 SAVE_CONFIG block and in firmwareRes/config/*.json. unit.cfg gets the
 numbers under Kiln's names: the tools' measured positions and Z offsets
 and the four tool docks (for creator5_toolchange) as variables, the
-hotends' PID values over creator5.cfg's, and stock's input
-shaper and bed heater PID as data only (commented-out sections: not
-active, each with how to turn it on). --save-config prints a SAVE_CONFIG
+hotends' and the bed's PID values over creator5.cfg's, and stock's input
+shaper as data only (a commented-out section: not active, with how to
+turn it on). --save-config prints a SAVE_CONFIG
 block for Kiln's printer.cfg instead (the bed mesh as the "default"
 profile), or nothing. Only
 numbers (and the shaper and mesh types, from Klipper's lists) move, each
@@ -311,13 +311,6 @@ SHAPER_INTRO = (
     "start. To measure Kiln's own instead, leave them commented and run",
     "SHAPER_CALIBRATE, then SAVE_CONFIG (into printer.cfg; Klipper refuses",
     "that while this file sets the shaper).")
-BED_PID_INTRO = (
-    "Stock's bed heater PID (its SAVE_CONFIG), kept as data only: NOT",
-    "active, the bed heater is off (creator5.cfg's [heater_bed] is",
-    "commented out). Once [heater_bed] is configured, remove the \"#\" in",
-    "front of the section's lines below to start from stock's values.")
-
-
 def render_c5(stock):
     """The Creator 5's unit.cfg"""
     sc = configparser.RawConfigParser()
@@ -333,8 +326,11 @@ def render_c5(stock):
         rows += stock_docks(stock)
     extra = ""
     pids = hotend_pids(sc)
+    bed = stock_pid(sc, "heater_bed")
+    if bed:
+        pids.append(("heater_bed",) + bed)
     if pids:
-        extra = ("\n# The hotends' PID values from stock's SAVE_CONFIG, over"
+        extra = ("\n# The heaters' PID values from stock's SAVE_CONFIG, over"
                  " creator5.cfg's.\n# Klipper's SAVE_CONFIG can't change"
                  " them here (an included file):\n# after PID_CALIBRATE,"
                  " put the new values in this file.\n")
@@ -345,11 +341,6 @@ def render_c5(stock):
     shaper = stock_shaper(sc)
     if shaper:
         extra += data_only(SHAPER_INTRO, "input_shaper", shaper)
-    bed = stock_pid(sc, "heater_bed")
-    if bed:
-        extra += data_only(BED_PID_INTRO, "heater_bed", [
-            ("control", "pid"), ("pid_Kp", round(bed[0], 4)),
-            ("pid_Ki", round(bed[1], 4)), ("pid_Kd", round(bed[2], 4))])
     return render_unit("stock's calibration files", source, C5_MACRO, rows,
                        extra)
 

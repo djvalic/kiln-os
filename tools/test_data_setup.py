@@ -533,17 +533,17 @@ def test_creator5_stock(shell, tmp, img, bins):
                      "variable_probe_z_offset: 1.25",
                      "[gcode_macro _KILN_UNIT]",
                      "[extruder]\npid_Kp: 20.5\npid_Ki: 2.25\n"
-                     "pid_Kd: 30.125\n"):
+                     "pid_Kd: 30.125\n",
+                     "[heater_bed]\npid_Kp: 11.0\npid_Ki: 1.0\n"
+                     "pid_Kd: 99.0\n"):
             check("%s: unit.cfg has %r" % (kind, line), line in unit, unit)
         for line in ("#[input_shaper]\n#shaper_type_x: zv\n"
                      "#shaper_freq_x: 41.5\n#shaper_type_y: ei\n"
-                     "#shaper_freq_y: 55.0\n",
-                     "#[heater_bed]\n#control: pid\n#pid_Kp: 11.0\n"
-                     "#pid_Ki: 1.0\n#pid_Kd: 99.0\n"):
+                     "#shaper_freq_y: 55.0\n",):
             check("%s: unit.cfg has, commented out (data only), %r"
                   % (kind, line), line in unit, unit)
-        check("%s: unit.cfg: no active shaper or bed heater section" % kind,
-              not any(ln.startswith(("[input_shaper", "[heater_bed"))
+        check("%s: unit.cfg: no active shaper section" % kind,
+              not any(ln.startswith("[input_shaper")
                       for ln in unit.splitlines()), unit)
         check("%s: unit.cfg: no unusable or foreign values" % kind,
               "[extruder2]" not in unit and "1000000000" not in unit

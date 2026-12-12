@@ -36,7 +36,7 @@ preset and the type "FlashForge Creator 5". At the first start HelixScreen merge
 |---|---|---|
 | Name and picture | Creator 5 on both models | The seed's type is never revisited: detection runs only while no type is saved, and the board identity (Kiln's `kiln-model` sets `Creator5Pro`) doesn't touch it |
 | Home: temperatures | One Nozzle Temperature tile (the active extruder, `extruder`) | No tool changer object, so upstream's layout for a single-nozzle printer |
-| Home: bed | Bed Temperature reads 0 | It reads `heater_bed` only; the draft has `temperature_sensor bed` (the bed heater is off until the main board runs Kiln's firmware) |
+| Home: bed | Bed Temperature reads 0 (before 2026-12-12) | It reads `heater_bed` only; the draft had `temperature_sensor bed` until the bed heater was enabled |
 | Home: chamber | Nothing on a Creator 5; on a Pro no chamber temperature (the filament sensor and the light take the slot's two cells) | Gated on the objects, which follow kiln-model's extras (`creator5-pro.cfg`) |
 | Fans | Part and hotend fan roles named objects Kiln lacks (healed at discovery where HelixScreen can guess the replacement) | Stock names in the preset |
 | Light | "Configured LED strip not found" on the Creator 5 | The preset names `led chamber_led`, which the Creator 5 lacks (no light): patch 0121 clears it there. The 5 Pro's light is Kiln's `led chamber_led` too, so its preset keeps the name |
@@ -110,8 +110,7 @@ A change from the screen is refused with the module's message until the owner en
 - Per-tool filament: the four runout switches already carry their lanes; the motion sensors
   (`motion_t0..3`) all follow `extruder`, which is only right for the mounted tool. Map them to
   tools when the tool change sets the active extruder.
-- Bed Temperature: becomes right by itself once `heater_bed` is enabled. Until then the bed
-  thermistor shows in the temperature graph and Temperature Sensors, not on the bed tile.
+- Bed Temperature: right since `heater_bed` is enabled (2026-12-12), with no screen change.
 - `enclosed`: the database marks the Creator 5 enclosed; Kiln treats the enclosure as a Pro
   extra. It only decides whether a chamber tile is offered (the tile still needs a sensor) and
   the bed drying wording. Change it in the database if it matters.
