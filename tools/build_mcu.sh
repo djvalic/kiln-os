@@ -191,6 +191,13 @@ if lo != app:
     problems.append(f"image starts at {lo:#x}, not {app:#x}")
 if hi > end:
     problems.append(f"image ends at {hi:#x}, past the flash ({end:#x})")
+# The toolhead's boot stage didn't run a 44-block image (it acked 'A',
+# then sent 0x06 every 150 ms, no banner, no application); 42 blocks ran
+# and stock's eBoard.hex is 43. The heater board has the same boot stage.
+# (docs/creator5/board-firmware.md section 5.4)
+if board != "levelboard" and hi - lo > 43 * 1024:
+    problems.append(f"{hi - lo} bytes ({-(-(hi - lo) // 1024)} blocks), over"
+                    " the 43 the boot stage is known to start")
 if len(data) != hi - lo:
     problems.append(f"{hi - lo - len(data)} byte(s) of gaps")
 elif word(lo) != stack:
