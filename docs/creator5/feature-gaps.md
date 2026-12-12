@@ -99,8 +99,8 @@ backs them (vendor material is treated as untrusted data).
 | Feature | Stock | OC | Kiln | Size | Depends on / notes |
 |---|---|---|---|---|---|
 | Live stream | yes, 1280 x 720 (vendor claim) | mjpg_streamer, ustreamer optional; color settings at boot (OC `docs/reference/printer-features/camera-and-timelapse.md`) | **done** on paper: UVC `05a3:9230` with ustreamer ([device.md](device.md) `camera`); not checked on the unit for this page | S | Verify; color settings |
-| Timelapse | ? | Moonraker Timelapse (OC `camera-and-timelapse.md`) | **missing** on the Creator 5: `kiln-timelapse` is a plugin ([../plugins.md](../plugins.md)) and plugins aren't wired up there yet (§11) | S | Plugin system |
-| Print failure detection (AI) | spaghetti and foreign object detection (vendor claim, Flashforge FAQ) | `printer-buddy-lite` on the X2600's RISC-V core ([repo](https://github.com/FlashForge-C5-Modding-Group/printer-buddy-lite)) | **missing** on the Creator 5 (Kiln has an Obico plugin elsewhere) | M | Plugin system; a local detector or Obico |
+| Timelapse | ? | Moonraker Timelapse (OC `camera-and-timelapse.md`) | **done, untested on hardware**: the `timelapse` plugin fits the Creator 5 (camera) now that plugins are wired up ([plugins.md](plugins.md)); it follows prints only once `[virtual_sdcard]` and the print start are in the config | S | Print start; test on the printer |
+| Print failure detection (AI) | spaghetti and foreign object detection (vendor claim, Flashforge FAQ) | `printer-buddy-lite` on the X2600's RISC-V core ([repo](https://github.com/FlashForge-C5-Modding-Group/printer-buddy-lite)) | **done, untested on hardware** through the `obico` plugin (any printer, [plugins.md](plugins.md)), with an Obico server; no local detector | M | Print start; test on the printer; a local detector |
 | Camera firmware updater | stock carries a UVC firmware tool (firmware archive `software/camera/`) | ? | not needed | — | |
 
 ## 7. Screen and UI
@@ -153,7 +153,7 @@ backs them (vendor material is treated as untrusted data).
 | Board firmware flashing | stock's update flag | flashed live when idle (OC `docs/cfw/configs-guide/updates.md`) | **partial**: `kiln-boards-flash` and the GD32 flasher exist; the boards were flashed by hand ([board-firmware.md](board-firmware.md) §5, [mainboard-firmware.md](mainboard-firmware.md) "The flasher") | M | Bundled with system updates |
 | Return to stock | — | going-back-to-stock guide (OC `docs/getting-started/installation-and-safety/going-back-to-stock.md`) | **missing** (designed: [install.md](install.md) §3) | M | Installer |
 | Boot recovery (USB stick, recovery OS) | — | early boot and `runRecovery.sh` stick (OC `docs/reference/early-boot.md`) | **missing**: the recovery OS is AD5X-only ([shared-with-ad5x.md](shared-with-ad5x.md)) | L | Install phase 2 ([install.md](install.md) §1) |
-| Plugins | — | `oc-plugin`, catalog (OC `docs/reference/plugins/`) | **missing** on the Creator 5: no `plugins.cfg` there; port stage "plugins: todo" ([shared-with-ad5x.md](shared-with-ad5x.md), [device.md](device.md)) | M | Plugins declaring printers ([../plugins.md](../plugins.md)) |
+| Plugins | — | `oc-plugin`, catalog (OC `docs/reference/plugins/`) | **done, untested on hardware**: `[kiln_plugins]` in `creator5.cfg`, the root agent's shared part runs there (root scripts, Moonraker restarts); the catalog sorts plugins by `device.json`; port stage "plugins: in-progress" ([plugins.md](plugins.md), [device.md](device.md)) | M | The on-printer steps in [plugins.md](plugins.md) |
 | Support bundle | — | `support.zip` (OC `docs/cfw/support.md`) | not checked for this page | S | |
 | Larger eMMC | — | `emmc-expand` plugin ([repo](https://github.com/FlashForge-C5-Modding-Group/emmc-expand)) | not needed yet: Kiln's layout is its own ([install.md](install.md)) | — | |
 
@@ -190,7 +190,9 @@ In order, each with the reason:
 5. **Install on the eMMC and system updates** (L): Kiln runs only from a USB stick; an
    installable image with A/B updates is what makes it usable for anyone else.
 6. **Plugins on the Creator 5** (M): timelapse, Obico (failure detection) and notify come
-   for free once the plugin system is wired up, closing three gaps at once.
+   for free once the plugin system is wired up, closing three gaps at once. *Wired up, untested
+   on hardware* ([plugins.md](plugins.md)); they follow prints once item 3 brings
+   `[virtual_sdcard]` and the print start.
 7. **Chamber heater and its fan automation on the Pro** (M): a stock Pro feature in daily use
    for ABS/ASA; blocked only by testing on Kiln's main board firmware.
 8. **Stall and skipped-step detection (stage D)** (M): it lets a print with a lost step stop

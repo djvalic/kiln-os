@@ -31,6 +31,7 @@ Three words are used throughout:
 | Runtime identity | Shared helper, per-printer value | os-release `VERSION_CODENAME`, `lib/printer.sh` (both printers' scripts), `kiln_os.py` |
 | Stock calibration import | Shared tool, per-printer sources | `tools/ad5x_unit_cfg.py` (`ad5x-unit-cfg`, `--printer creator5`), run by `S05ad5x-data` on the AD5X and `S05kiln-data` on the Creator 5 |
 | Moonraker components and API | Shared, AD5X features hidden elsewhere | `moonraker/components/kiln_os.py`, `kiln_lanes.py` |
+| Plugins | Shared system, per-printer config section and fit | `klipper/extras/ad5x_plugins.py` (`[ad5x_plugins]` / `[kiln_plugins]`), `device.json`, `S68ad5x-update-agent`'s shared part ([plugins.md](plugins.md)) |
 | HelixScreen | Shared build, per-printer define, patches and settings | `helixscreen.mk`, `patches/*/helixscreen`, `board/creator5/helixscreen-settings.json` |
 | Klipper host (config, modules) | Shared install step, per-printer modules and config | `klipper.mk`; `klipper/*.cfg`, `klipper/extras/` vs `klipper/creator5/` |
 | MCU firmware (boards) | Per printer configs and patches, shared Klipper source and toolchain lookup | `klipper/mcu-configs/`, `tools/build_mcu.sh --printer`, `tools/arm_toolchain.sh` |
@@ -207,8 +208,8 @@ script-by-script reasons.
 
 | Group | Scripts |
 |---|---|
-| AD5X-only, gated (9) | `S00ad5x-kernel`, `S01ad5x-tryboot`, `S35ad5x-sound`, `S60ad5x-eboard`, `S68ad5x-update-agent`, `S99ad5x-booted`, `S99ad5x-install-recovery`, `S99ad5x-stock-copy`, `S99ad5x-update-recovery` |
-| Partly gated (1) | `S07ad5x-board`: PC11 heartbeat and stock tools AD5X-only; logo and backlight on both |
+| AD5X-only, gated (8) | `S00ad5x-kernel`, `S01ad5x-tryboot`, `S35ad5x-sound`, `S60ad5x-eboard`, `S99ad5x-booted`, `S99ad5x-install-recovery`, `S99ad5x-stock-copy`, `S99ad5x-update-recovery` |
+| Partly gated (2) | `S07ad5x-board`: PC11 heartbeat and stock tools AD5X-only; logo and backlight on both. `S68ad5x-update-agent`: updates, daily packages, boot flag, kernel retry, memory mode, IFS firmware and the Rust agent AD5X-only (refused elsewhere); plugin root scripts, Moonraker's restarts, services, reboot, shutdown, web UI, kiln-host and the screen's requests on both ([plugins.md](plugins.md)) |
 | AD5X-only, not gated (1) | `S06ad5x-modules`: the recovery OS installs it unchanged; does nothing on Kiln's kernel |
 | Shared, AD5X steps gated (1) | `S05ad5x-data`: the Creator 5's own steps are `S05kiln-data` |
 | Shared (18) | `S02ad5x-logo`, `S04ad5x-memory`, `S05ad5x-watchdog`, `S06ad5x-early-hooks`, `S40ad5x-network`, `S41ad5x-eth`, `S42ad5x-wifi`, `S46ad5x-wifi-log`, `S51ad5x-clock`, `S61ad5x-web`, `S61klipper`, `S62moonraker`, `S63nginx`, `S64ad5x-camera`, `S65ad5x-screen`, `S66ad5x-fluidd-defaults`, `S69ad5x-plugin-boot`, `S70helixscreen` |
@@ -229,7 +230,7 @@ in its own `S05kiln-data` (gated with `kiln_creator5`), after it:
 | "Current `printer.cfg`" test | includes `/usr/share/ad5x/config/ad5x.cfg` | includes `creator5.cfg` |
 | `unit.cfg` from stock's calibration (once, when missing) | `ad5x-unit-cfg` from `Adventurer5M.json` on usershare | `ad5x-unit-cfg --printer creator5` from stock's files on userdata (its Klipper `printer.cfg`, `firmwareRes/config/*.json`); in USB test mode userdata is mounted `ro,noload` at `/tmp/userdata`, only read |
 | `SAVE_CONFIG` block | carried over from an old full `printer.cfg` when it is converted | stock's bed mesh and input shaper (`--save-config`), once, into the untouched first-boot `printer.cfg` |
-| `plugins.cfg` | yes | no |
+| `plugins.cfg` | yes (zmod-compat, nopoop) | no: none of the shipped plugins is the Creator 5's; `ENABLE_PLUGIN` writes it |
 
 An unknown codename gets the shared steps only.
 
@@ -251,7 +252,23 @@ An unknown codename gets the shared steps only.
 Moonraker, its 13 shared patches, `moonraker.conf` and both Kiln components (`kiln_os.py`,
 `kiln_lanes.py`) are the same files in both images. The printer difference is runtime only: the
 feature list and the `model` field above (`docs/api.md`). On the Creator 5 `S68ad5x-update-agent`
-does not run, so the agent's requests answer 503 there.
+runs its shared part: service restarts, reboot, shutdown, the web UI and kiln-host switches and
+the plugins' requests are answered as on the AD5X; the AD5X's own (updates, kernel retry, boot
+recovery, return to stock, memory mode, IFS firmware) are refused there too, behind Moonraker's
+409 `not_available`.
+
+## Plugins
+
+One plugin system: the plugin manager (`ad5x_plugins.py`), plugin API 1.22, the catalog, the root
+scripts (`lib/plugin-root.sh`, `S68ad5x-update-agent`, `S69ad5x-plugin-boot`) and the Moonraker
+parts are the same files in both images. The printer difference is the config section and which
+plugins fit:
+
+| | AD5X | Creator 5 |
+|---|---|---|
+| Section | `[ad5x_plugins]` in `ad5x.cfg` (also `printer.kiln_plugins`) | `[kiln_plugins]` at the end of `creator5.cfg` (`printer.kiln_plugins` only) |
+| Which plugins fit | all (the AD5X counts as made for every plugin) | from `device.json`: `devices` naming `flashforge,creator5` or `*`, and the `hardware` they need ([plugins.md](plugins.md)) |
+| First-boot `plugins.cfg` | zmod-compat, nopoop (zMod's choices carried over) | none |
 
 ## HelixScreen
 
@@ -271,7 +288,7 @@ does not run, so the agent's requests answer 503 there.
 | | AD5X | Creator 5 |
 |---|---|---|
 | Klipper source and host patches | `patches/shared/klipper` (10) | the same 10, then `patches/creator5/klipper` (1: `0011`) |
-| Config | `klipper/ad5x/ad5x.cfg`, `ifs.cfg`, `setup.cfg`, `unit.cfg`, `macros/`, `plugins/`, `plugins.cfg` | `klipper/creator5/`: `creator5.cfg`, `creator5-pro.cfg`, `printer.cfg`, `unit.cfg`, `probe-kiln.cfg`, `probe-stock.cfg`, `probe-common.cfg`, `z-no-probe.cfg`, `toolchanger.cfg` (drafts; `toolchanger.cfg` is not included by `printer.cfg`) |
+| Config | `klipper/ad5x/ad5x.cfg`, `ifs.cfg`, `setup.cfg`, `unit.cfg`, `macros/`, `plugins/`, `plugins.cfg` | `klipper/creator5/`: `creator5.cfg` (with `[kiln_plugins]`), `creator5-pro.cfg`, `printer.cfg`, `unit.cfg`, `probe-kiln.cfg`, `probe-stock.cfg`, `probe-common.cfg`, `z-no-probe.cfg`, `toolchanger.cfg` (drafts; `toolchanger.cfg` is not included by `printer.cfg`) |
 | Modules | `klipper/shared/extras/` (7, both images), `klipper/ad5x/extras/` (7: `ifs.py`, `ad5x_weight`, ...) | `klipper/creator5/extras/` (15): `creator5_boot_stage`, `creator5_mainboard_guard`, `creator5_mclib`, `creator5_toolchange`, `creator5_eddy`, `creator5_stock_probe`, `creator5_pin_probe`, `creator5_rise_trigger`, and others |
 | Modules installed | `klippy/extras` (`klipper.mk`: shared, then the printer's) | `klippy/extras` (`klipper.mk`'s per-printer step, Creator 5 image only) |
 | Config installed | `/usr/share/ad5x/config`, `/usr/share/ad5x/defaults` (`board/common/post-build.sh`) | `/usr/share/kiln/klipper/creator5`, `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`) |
