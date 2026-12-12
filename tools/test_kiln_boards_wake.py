@@ -451,17 +451,26 @@ for answer, want in (((True, "v1 x", "flashforge"),
     check("--state, %r: one file, no temporary left" % (answer,),
           os.listdir(os.path.join(st, "boards")) == ["eboard"])
     shutil.rmtree(st)
-check("firmware_kind: stock's probe commands or not",
-      wake.firmware_kind(type("MP", (), {
-          "lookup_command": lambda self, f: f})()) == "flashforge"
-      and wake.firmware_kind(type("MP", (), {
-          "lookup_command": lambda self, f: 1 / 0})()) == "other")
+def mp_with(cmds):
+    def lookup(self, f):
+        if f not in cmds:
+            raise KeyError(f)
+        return f
+    return type("MP", (), {"lookup_command": lookup})()
+
+
+check("firmware_kind: stock's probe commands, Kiln's counter, or neither",
+      wake.firmware_kind(mp_with(wake.FLASHFORGE_PROBE)) == "flashforge"
+      and wake.firmware_kind(mp_with(wake.KILN_PROBE)) == "kiln"
+      and wake.firmware_kind(mp_with(wake.KILN_PROBE[:1])) == "other"
+      and wake.firmware_kind(mp_with(())) == "other")
 
 # 15c. S60kiln-boards-wake: the probe include from the toolhead's firmware
 S60 = os.path.join(os.path.dirname(WAKER), "S60kiln-boards-wake")
 
 
-def s60(state, enable=True, probe_file=True, stale=False, noprobe_file=True):
+def s60(state, enable=True, probe_file=True, stale=False, noprobe_file=True,
+        kiln_file=True):
     """Runs S60 on a fixture root with a kiln-boards-wake stand-in that
     writes STATE (the toolhead's file) or nothing; returns (root, stdout)"""
     r = tempfile.mkdtemp()
@@ -471,6 +480,8 @@ def s60(state, enable=True, probe_file=True, stale=False, noprobe_file=True):
         open(os.path.join(k5, "probe-stock.cfg"), "w").close()
     if noprobe_file:
         open(os.path.join(k5, "z-no-probe.cfg"), "w").close()
+    if kiln_file:
+        open(os.path.join(k5, "probe-kiln.cfg"), "w").close()
     os.makedirs(os.path.join(r, "data/ad5x"))
     if enable:
         open(os.path.join(r, "data/ad5x/klipper.enable"), "w").close()
@@ -502,7 +513,16 @@ def s60(state, enable=True, probe_file=True, stale=False, noprobe_file=True):
 for name, kw, want in (
         ("stock toolhead", dict(state="status=running\nfirmware=flashforge\n"),
          "probe-stock.cfg"),
-        ("mainline toolhead", dict(state="status=running\nfirmware=other\n"),
+        ("Kiln toolhead", dict(state="status=running\nfirmware=kiln\n"),
+         "probe-kiln.cfg"),
+        ("Kiln toolhead, but no probe-kiln.cfg in the image",
+         dict(state="status=running\nfirmware=kiln\n", kiln_file=False),
+         "z-no-probe.cfg"),
+        ("stale stock include, Kiln now",
+         dict(state="status=running\nfirmware=kiln\n", stale=True),
+         "probe-kiln.cfg"),
+        ("mainline toolhead without the counter",
+         dict(state="status=running\nfirmware=other\n"),
          "z-no-probe.cfg"),
         ("no answer", dict(state="status=silent\n"), "z-no-probe.cfg"),
         ("no state file", dict(state=None), "z-no-probe.cfg"),

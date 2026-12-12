@@ -41,7 +41,8 @@ One line per board on stdout: NAME PORT STATUS [details], STATUS one of
 "status=STATUS", and after an answer to identify "version=" (the
 firmware's) and "firmware=flashforge" (its dictionary has the stock
 firmware's probe commands, set_trigger_threshold and
-endstop_recover_state) or "firmware=other". S60kiln-boards-wake picks the
+endstop_recover_state), "firmware=kiln" (Kiln's frequency counter,
+query_freqcount and freqcount_attach_trigger_analog) or "firmware=other". S60kiln-boards-wake picks the
 toolhead's probe config by it (docs/creator5/klipper.md).
 
 Exit status: 0 when every board asked for is started or running, else the
@@ -83,6 +84,11 @@ USAGE_ERROR = 8
 # STOCK_PROBE_CMDS, klipper/creator5/extras); mainline Klipper has neither
 FLASHFORGE_PROBE = ("set_trigger_threshold threshold=%i",
                     "endstop_recover_state oid=%c")
+# Kiln's frequency counter with its trigger_analog link (the probe pin
+# with Kiln's toolhead firmware: creator5_pin_probe)
+KILN_PROBE = ("query_freqcount oid=%c rest_ticks=%u flags=%c shift=%c"
+              " filter=%c prescale=%c",
+              "freqcount_attach_trigger_analog oid=%c trigger_analog_oid=%c")
 OK = ("started", "running")
 
 
@@ -244,13 +250,20 @@ def handshake(boards, listen):
 
 
 def firmware_kind(msgparser):
-    """flashforge: the dictionary has the stock probe commands"""
-    for fmt in FLASHFORGE_PROBE:
-        try:
-            msgparser.lookup_command(fmt)
-        except Exception:
-            return "other"
-    return "flashforge"
+    """flashforge: the dictionary has the stock probe commands; kiln:
+    Kiln's frequency counter and its trigger link; else other"""
+    def has(fmts):
+        for fmt in fmts:
+            try:
+                msgparser.lookup_command(fmt)
+            except Exception:
+                return False
+        return True
+    if has(FLASHFORGE_PROBE):
+        return "flashforge"
+    if has(KILN_PROBE):
+        return "kiln"
+    return "other"
 
 
 def identify(port, baud, klippy=KLIPPY):
