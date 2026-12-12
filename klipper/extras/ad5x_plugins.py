@@ -187,7 +187,7 @@ import time
 # The plugin API this system offers (docs/plugin-api.md): major.minor.
 # Minor: additions only. Major: something plugins may use changed or went.
 # post-build.sh copies it to /usr/lib/os-release as AD5X_PLUGIN_API.
-PLUGIN_API_VERSION = "1.21"
+PLUGIN_API_VERSION = "1.22"
 
 CONFIG_DIR = "/home/klipper/printer_data/config"
 SHIPPED_DIR = "/usr/share/ad5x/plugins"
@@ -270,7 +270,7 @@ MODULE_DIRS_KEPT = ('extras', 'python', 'moonraker', 'root')
 # reported by tools/check_plugin.py
 PLUGIN_JSON_KEYS = ('name', 'description', 'version', 'author', 'url',
                     'requires_os', 'requires', 'conflicts', 'owns_ifs',
-                    'module_dirs', 'hosts')
+                    'module_dirs', 'hosts', 'devices', 'hardware', 'parts')
 # Name prefixes kept for Kiln OS and its official plugins (plugin API 1.6,
 # docs/plugin-api.md "Names"): Klipper modules, Moonraker components,
 # plugin.cfg sections and macros of any other plugin starting with them
@@ -365,6 +365,60 @@ KLIPPY_ONLY = {
                   "motion code",
 }
 
+# Which printers a plugin is for (plugin API 1.22, docs/plugin-api.md
+# "Which printers", device support spec section 5). plugin.json (and a
+# catalog entry, which wins for a catalog install) may say "devices" (the
+# printers' compatible names, "*" for any) and "hardware" (features from
+# the registry, klipper/common/features.toml: requires, requires_any,
+# uses, params), and list "parts" (config files with their own requires).
+# The device: DEVICE_JSON (compatible, features, feature_params) with its
+# "runtime" features answered by DEVICE_FEATURES (no answer yet: None,
+# unknown); which features an owner can add: FEATURES_FILE. Without a
+# usable DEVICE_JSON the printer is the AD5X (an image from before it, or
+# a broken one), with the AD5X's features and parameters (AD5X_FEATURES,
+# AD5X_FEATURE_PARAMS).
+# A plugin whose requires_os is below RULES_API, with no catalog entry
+# carrying the fields, is a legacy plugin: today's rules.
+DEVICE_FEATURES = "/run/kiln/device-features.json"
+FEATURES_FILE = "/usr/share/kiln/features.json"
+AD5X_ID = "ad5x"
+AD5X_COMPATIBLE = ("flashforge,ad5x",)
+# The AD5X's features and their parameters as read_device reads them from
+# the AD5X's device.json, for when there is none (buildroot/board/ad5x/
+# device.toml is the source; tools/test_plugin_devices.py checks these
+# equal what it builds to)
+AD5X_FEATURES = {
+    'air.quality': False, 'bed.mesh': True, 'bed.plate_detect': False,
+    'camera': True, 'chamber.door': False, 'chamber.filter': False,
+    'chamber.heater': False, 'chamber.sensor': False, 'display.touch': True,
+    'fan.aux': False, 'fan.board': True, 'fan.circulation': False,
+    'fan.exhaust': False, 'fan.part': True, 'filament.ifs': True,
+    'filament.lanes': True, 'filament.runout': True, 'home.z': True,
+    'light.chamber': True, 'motion.accelerometer': True,
+    'motion.belt_adjust': False, 'motion.belt_measure': True,
+    'motion.current_control': True, 'motion.drivers': True,
+    'motion.stall_detect': True, 'net.ethernet': True, 'net.wifi': True,
+    'nozzle.clean': True, 'os.boot_recovery': True,
+    'os.extended_memory': True, 'os.own_bootloader': True,
+    'os.return_stock': True, 'power.button': True, 'power.relay': True,
+    'print.power_loss_resume': True, 'probe.bed': True, 'probe.eddy': False,
+    'probe.load_cell': True, 'probe.tare': True, 'probe.tool_offset': False,
+    'probe.z_reference': False, 'purge.location': True,
+    'safety.nozzle_force': True, 'sound.buzzer': True, 'tool.multi': False,
+    'z.multi': False}
+AD5X_FEATURE_PARAMS = {'filament.lanes': {'count': 4}}
+RULES_API = (1, 22)
+ANY_DEVICE = "*"
+COMPATIBLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*,[a-z0-9][a-z0-9_.-]*$")
+FEATURE_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$")
+PARAM_RE = re.compile(r"^\s*(>=|<=|==|!=|>|<)?\s*(\S.*?)\s*$")
+PART_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*"
+                     r"(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*\.cfg$")
+HARDWARE_KEYS = ('requires', 'requires_any', 'uses', 'params')
+PART_KEYS = ('requires', 'requires_any', 'params')
+# The fields 1.22 adds to plugin.json and catalog entries
+DECLARE_KEYS = ('devices', 'hardware', 'parts')
+
 # Most a plugin file or plugins.cfg can hold (read_regular)
 READ_LIMIT = 1 << 20
 
@@ -408,6 +462,7 @@ def read_metadata(plugin_dir, name):
     meta = {'name': name, 'description': "", 'version': "", 'author': "",
             'url': "", 'requires_os': "", 'requires': [], 'conflicts': [],
             'owns_ifs': False, 'module_dirs': [], 'hosts': None,
+            'devices': None, 'hardware': None, 'parts': None,
             'error': None}
     path = os.path.join(plugin_dir, 'plugin.json')
     try:
@@ -440,7 +495,459 @@ def read_metadata(plugin_dir, name):
             meta['requires_os'],)
     elif dirs_error:
         meta['error'] = "plugin.json: module_dirs: %s" % (dirs_error,)
+    # plugin API 1.22: which printers. A legacy plugin (requires_os below
+    # RULES_API) keeps today's rules: its fields are not read (an older
+    # Kiln OS doesn't either), and a bad one is no error
+    if not is_legacy(meta['requires_os']):
+        for key, val, err in declare_fields(data):
+            meta[key] = val
+            if err and not meta['error']:
+                meta['error'] = "plugin.json: %s: %s" % (key, err)
     return meta
+
+def is_legacy(requires_os):
+    """A plugin written for the rules before RULES_API (docs/plugin-api.md
+    "Legacy plugins"): requires_os below it, or none"""
+    req = parse_version(requires_os)
+    return req is None or req < RULES_API
+
+def parse_devices(val):
+    """(list, error) for "devices": compatible names ("vendor,model") or
+    "*" (any printer), each once; (None, None) when absent"""
+    if val is None:
+        return None, None
+    if not isinstance(val, list) or not val or not all(
+            isinstance(v, str) and (v == ANY_DEVICE or COMPATIBLE_RE.match(v))
+            for v in val):
+        return None, ("a list of printers' compatible names "
+                      "(\"flashforge,ad5x\") or [\"*\"]")
+    out = []
+    for v in val:
+        if v not in out:
+            out.append(v)
+    return out, None
+
+def _names(val, what):
+    if not isinstance(val, list) or not all(
+            isinstance(v, str) and FEATURE_RE.match(v) for v in val):
+        raise ValueError("%s: a list of feature names" % (what,))
+    return list(val)
+
+def _needs(val, keys, what):
+    """requires / requires_any / uses / params of "hardware" or a part;
+    ValueError when malformed"""
+    if isinstance(val, list):
+        val = {'requires': val}
+    if not isinstance(val, dict):
+        raise ValueError("a list of feature names or a table of %s"
+                         % (", ".join(keys),))
+    unknown = sorted(k for k in val if k not in keys)
+    if unknown:
+        raise ValueError("%s can't have %s" % (what, ", ".join(unknown)))
+    out = {'requires': _names(val.get('requires', []), 'requires'),
+           'requires_any': [], 'params': {}}
+    if 'uses' in keys:
+        out['uses'] = _names(val.get('uses', []), 'uses')
+    groups = val.get('requires_any', [])
+    if not isinstance(groups, list):
+        raise ValueError("requires_any: a list of lists of feature names")
+    for g in groups:
+        out['requires_any'].append(_names(g, 'requires_any'))
+        if not g:
+            raise ValueError("requires_any: an empty choice")
+    params = val.get('params', {})
+    if not isinstance(params, dict):
+        raise ValueError("params: a table of \"feature.parameter\": value")
+    for k, v in params.items():
+        feat, _, pname = k.rpartition('.')
+        if not FEATURE_RE.match(feat) or not pname or \
+                parse_param(v) is None:
+            raise ValueError("params: %s: \"feature.parameter\": a number, "
+                             "a word or \">=4\"" % (k,))
+        out['params'][k] = v
+    return out
+
+def parse_hardware(val):
+    """(needs, error) for "hardware": a plain list means requires;
+    (None, None) when absent"""
+    if val is None:
+        return None, None
+    try:
+        return _needs(val, HARDWARE_KEYS, 'hardware'), None
+    except ValueError as e:
+        return None, str(e)
+
+def parse_parts(val):
+    """(file -> needs, error) for "parts": config files inside the plugin
+    (not plugin.cfg), each with requires, requires_any, params (no
+    devices: a plugin for one printer says so at the top)"""
+    if val is None:
+        return None, None
+    if not isinstance(val, dict):
+        return None, "a table of \"file.cfg\": {\"requires\": [...]}"
+    out = {}
+    for fn, needs in val.items():
+        if not PART_RE.match(fn) or '..' in fn.split('/') or \
+                fn == 'plugin.cfg':
+            return None, "%s: a .cfg file inside the plugin" % (fn,)
+        try:
+            out[fn] = _needs(needs, PART_KEYS, 'a part')
+        except ValueError as e:
+            return None, "%s: %s" % (fn, e)
+    return out, None
+
+def declare_fields(data):
+    """(key, value, error) for each of DECLARE_KEYS in a plugin.json or a
+    catalog entry; a malformed one's value is None"""
+    return [('devices',) + parse_devices(data.get('devices')),
+            ('hardware',) + parse_hardware(data.get('hardware')),
+            ('parts',) + parse_parts(data.get('parts'))]
+
+def parse_param(val):
+    """(op, value) for a "params" value: a bare number or version means
+    at least (">="); None when it isn't one"""
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return ('>=', val)
+    if not isinstance(val, str):
+        return None
+    m = PARAM_RE.match(val)
+    if m is None:
+        return None
+    op, v = m.group(1), m.group(2)
+    num = _number(v)
+    if op is None:
+        return ('>=', num) if num is not None else ('==', v)
+    if op in ('>=', '<=', '>', '<') and num is None:
+        return None
+    return (op, num if num is not None else v)
+
+def _number(text):
+    try:
+        return float(text) if '.' in text else int(text)
+    except ValueError:
+        return None
+
+def read_features_file(path=FEATURES_FILE):
+    """The features an owner can add (the registry's addable, from the
+    build's features.json); empty when it can't be read (nothing counts
+    as addable then)"""
+    try:
+        data = json.loads(read_regular(path))
+        feats = data['features']
+        return frozenset(n for n, e in feats.items()
+                         if isinstance(e, dict) and e.get('addable') is True)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return frozenset()
+
+def read_device(device_file=DEVICE_JSON, features_file=DEVICE_FEATURES,
+                registry_file=FEATURES_FILE):
+    """The printer, for the plugin rules: id, ad5x (True on the AD5X,
+    where nothing of the rules changes anything), compatible, features
+    (name -> True, False, or None for a "runtime" one with no answer yet
+    in features_file), params (feature -> its parameters) and addable.
+    Without a usable device_file: the AD5X with its own features and
+    parameters (AD5X_FEATURES, AD5X_FEATURE_PARAMS; source 'none')."""
+    try:
+        dev = json.loads(read_regular(device_file, 1 << 16))
+        if not isinstance(dev, dict) or not isinstance(dev.get('id'), str) \
+                or not isinstance(dev.get('features'), dict):
+            raise ValueError("not a device.json")
+    except (OSError, ValueError):
+        return {'id': AD5X_ID, 'ad5x': True,
+                'compatible': list(AD5X_COMPATIBLE),
+                'features': dict(AD5X_FEATURES),
+                'params': {k: dict(v)
+                           for k, v in AD5X_FEATURE_PARAMS.items()},
+                'addable': read_features_file(registry_file),
+                'source': 'none'}
+    try:
+        found = json.loads(read_regular(features_file, 1 << 16))
+        if not isinstance(found, dict):
+            found = {}
+    except (OSError, ValueError):
+        found = {}
+    feats = {}
+    for name, val in dev['features'].items():
+        if val == "runtime":
+            ans = found.get(name)
+            feats[name] = ans if isinstance(ans, bool) else None
+        else:
+            feats[name] = val is True
+    comp = dev.get('compatible')
+    if not isinstance(comp, list) or not all(isinstance(c, str)
+                                             for c in comp):
+        comp = list(AD5X_COMPATIBLE) if dev['id'] == AD5X_ID else []
+    params = dev.get('feature_params')
+    if not isinstance(params, dict):
+        params = {}
+    return {'id': dev['id'], 'ad5x': dev['id'] == AD5X_ID,
+            'compatible': list(comp), 'features': feats,
+            'params': {k: v for k, v in params.items()
+                       if isinstance(v, dict)},
+            'addable': read_features_file(registry_file),
+            'source': 'device.json'}
+
+def devices_match(devices, device):
+    """Whether a "devices" list names this printer: "*", or any entry of
+    its compatible list; no list: any printer (hardware decides)"""
+    if devices is None:
+        return True
+    return ANY_DEVICE in devices or any(c in device['compatible']
+                                         for c in devices)
+
+def _param_holds(op, want, have):
+    if op == '==':
+        return have == want
+    if op == '!=':
+        return have != want
+    if isinstance(have, bool) or not isinstance(have, (int, float)):
+        return False
+    return {'>=': have >= want, '<=': have <= want, '>': have > want,
+            '<': have < want}[op]
+
+def needs_choices(needs, device):
+    """(choices, pending, addable) for requires / requires_any / params on
+    this printer: choices, the needs that don't hold, each a list of its
+    alternatives (["power.relay"], ["probe.load_cell", "probe.eddy"] for a
+    requires_any group, ["filament.lanes.count >= 4"]; a parameter
+    device.json doesn't publish for a feature it has is missing too);
+    pending, the features not known yet (a "runtime" feature without an
+    answer, and a parameter of one); addable, whether every missing need
+    could be fitted (a requires_any group when one of its choices could, a
+    parameter when its feature could; never a parameter the printer's
+    feature doesn't publish: the owner can't add that)."""
+    feats, can_add = device['features'], device['addable']
+    choices, pending, addable = [], [], True
+    for name in needs.get('requires', []):
+        have = feats.get(name, False)
+        if have is None:
+            pending.append(name)
+        elif not have:
+            choices.append([name])
+            addable &= name in can_add
+    for group in needs.get('requires_any', []):
+        haves = [feats.get(n, False) for n in group]
+        if any(h is True for h in haves):
+            continue
+        if any(h is None for h in haves):
+            pending.extend(n for n, h in zip(group, haves) if h is None)
+            continue
+        choices.append(list(group))
+        addable &= any(n in can_add for n in group)
+    for key, val in sorted(needs.get('params', {}).items()):
+        feat, _, pname = key.rpartition('.')
+        op, want = parse_param(val)
+        have_feat = feats.get(feat, False)
+        params = device['params'].get(feat, {})
+        if have_feat is None:
+            pending.append(key)
+        elif have_feat and pname not in params:
+            choices.append(["%s %s %s" % (key, op, want)])
+            addable = False
+        elif not have_feat or not _param_holds(op, want, params[pname]):
+            choices.append(["%s %s %s" % (key, op, want)])
+            addable &= feat in can_add
+    return choices, pending, addable
+
+def choice_text(choice):
+    """A missing need as English text (console messages, the status's
+    missing): its alternatives joined with "or" ("a or b")"""
+    return " or ".join(choice)
+
+def needs_check(needs, device):
+    """(missing, pending, addable) as needs_choices, each missing need as
+    one English text ("power.relay", "probe.load_cell or probe.eddy",
+    "filament.lanes.count >= 4")"""
+    choices, pending, addable = needs_choices(needs, device)
+    return [choice_text(c) for c in choices], pending, addable
+
+def sort_plugin(devices, hardware, device):
+    """The plugin list's group for a plugin on this printer (device
+    support spec section 5, owner 2026-12-10): a dict with
+      group    'fits' (devices match, requires hold), 'addable' (devices
+               match, every need that doesn't hold could be fitted:
+               "Needs extra hardware") or 'other' (made for another
+               printer, or a need that can't be fitted: hidden behind
+               "Show plugins for other printers")
+      missing  the needs that don't hold, as English text ("a or b")
+      missing_choices  the same needs, each a list of its alternatives
+               (["a", "b"] for a requires_any group, one item otherwise):
+               for a screen that joins them in its own language
+      reason   'device' (made for another printer), 'hardware' (not for
+               this printer's hardware) or '' (fits, addable)
+      pending  features not known yet (a probe hasn't answered): they
+               don't change the group; enabling waits for them
+      uses_missing  "uses" this printer lacks (only for "works better
+               with"; uses never filter)
+    A plugin that declares nothing fits (who it is for is the
+    confirmation's business, not the group's)."""
+    out = {'group': 'fits', 'missing': [], 'missing_choices': [],
+           'reason': '', 'pending': [], 'uses_missing': []}
+    if hardware is not None:
+        out['uses_missing'] = [u for u in hardware.get('uses', [])
+                               if device['features'].get(u) is not True]
+    if not devices_match(devices, device):
+        out.update(group='other', reason='device')
+        return out
+    if hardware is None:
+        return out
+    choices, pending, addable = needs_choices(hardware, device)
+    out.update(missing=[choice_text(c) for c in choices],
+               missing_choices=choices, pending=pending)
+    if choices:
+        out.update(group='addable' if addable else 'other',
+                   reason='' if addable else 'hardware')
+    return out
+
+# Confirmations (plugin API 1.22): on a printer that isn't the AD5X, a
+# plugin that doesn't say it is for this printer stays off until its owner
+# confirms it (ENABLE_PLUGIN NAME= FORCE=1). Kept in the user plugin
+# folder (klipper's; /data/ad5x is root's), plugin -> the key of the copy
+# confirmed (plugin_key): asked again when the plugin changes. Root keeps
+# its own marker of the key in its copy of root/ (lib/plugin-root.sh:
+# boot scripts run only while the plugin is that copy).
+CONFIRM_NAME = ".confirmed.json"
+CONFIRM_KEY_RE = re.compile(r"^(commit:[0-9a-f]{40}|files:[0-9a-f]{64})$")
+# What the owner is told (spec section 5): a plugin that names no printer
+# and no hardware, and one made for other printers only
+CONFIRM_TEXT = {
+    'undeclared': "This plugin doesn't say it supports this printer. It "
+                  "may have been made for the AD5X. Check its pins and "
+                  "settings first.",
+    'other': "Made for %s. It may drive the wrong pins on this printer.",
+}
+# Printers' names for that text (others: the compatible name itself)
+PRINTER_NAMES = {'flashforge,ad5x': "AD5X",
+                 'flashforge,creator5': "Creator 5"}
+
+def files_hash(plugin_dir):
+    """sha256 over the plugin's files as lib/plugin-root.sh's pr_key
+    makes it: each regular file (no links, nothing in .git, no
+    __pycache__ contents) as a sha256sum line ("HASH  ./path"), lines in
+    byte order, the whole hashed. OSError when a file can't be read."""
+    paths = []
+    for top, dirs, files in os.walk(plugin_dir):
+        rel_top = os.path.relpath(top, plugin_dir)
+        parts = [] if rel_top == '.' else rel_top.split(os.sep)
+        if '.git' in parts or '__pycache__' in parts:
+            dirs[:] = []
+            continue
+        for fn in files:
+            full = os.path.join(top, fn)
+            if fn == '.git' or not stat.S_ISREG(os.lstat(full).st_mode):
+                continue
+            paths.append("./" + "/".join(parts + [fn]))
+    out = hashlib.sha256()
+    for p in sorted(paths, key=lambda s: s.encode('utf-8',
+                                                   'surrogateescape')):
+        h = hashlib.sha256()
+        with open(os.path.join(plugin_dir, *p[2:].split('/')), 'rb') as f:
+            for chunk in iter(lambda: f.read(1 << 16), b''):
+                h.update(chunk)
+        out.update(("%s  %s\n" % (h.hexdigest(), p)).encode(
+            'utf-8', 'surrogateescape'))
+    return out.hexdigest()
+
+def plugin_key(info):
+    """The key of the plugin's copy a confirmation is for: its git commit
+    ("commit:..."), or for a copy without git a hash of its files
+    ("files:..."); '' when it can't be made"""
+    if info.get('commit'):
+        return 'commit:' + info['commit']
+    try:
+        return 'files:' + files_hash(info['dir'])
+    except OSError:
+        return ''
+
+def read_confirmed(path):
+    """plugin -> the confirmed key ({} when missing or unusable)"""
+    try:
+        data = json.loads(read_regular(path))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str)
+            and isinstance(v, str) and CONFIRM_KEY_RE.match(v)}
+
+def confirm_kind(info, device):
+    """'' when the plugin runs on this printer without a confirmation
+    (always on the AD5X), else why it needs one: 'undeclared' (no
+    devices, no hardware) or 'other' (devices name other printers only)"""
+    if device['ad5x']:
+        return ''
+    if not info['declared']:
+        return 'undeclared'
+    if not devices_match(info['devices'], device):
+        return 'other'
+    return ''
+
+def made_for(devices):
+    """Who a "devices" list is for, in English: "the AD5X", "the AD5X or
+    the Creator 5", "another printer" when it names none ("*" left out)"""
+    names = ["the " + PRINTER_NAMES.get(d, d) for d in devices or ()
+             if d != ANY_DEVICE]
+    return " or ".join(names) or "another printer"
+
+def confirm_text(info):
+    """What the owner reads before confirming"""
+    if info['confirm'] == 'other':
+        return CONFIRM_TEXT['other'] % (made_for(info['devices']),)
+    return CONFIRM_TEXT['undeclared']
+
+def gate_reason(info, device):
+    """Why the plugin can't run on this printer now (plan skips it,
+    ENABLE_PLUGIN refuses it), or None. Never on the AD5X. A need that
+    doesn't hold (FORCE=1 doesn't change that), then a confirmation not
+    given for this copy, then a feature not known yet (enabling waits)."""
+    if device['ad5x']:
+        return None
+    missing, pending, _ = needs_check(info['hardware'] or {}, device)
+    if missing:
+        return "needs %s; this printer has none" % (", ".join(missing),)
+    if info['confirm'] and not info['confirmed']:
+        return ("not confirmed for this printer: %s To run it anyway: "
+                "ENABLE_PLUGIN NAME=%s FORCE=1" % (confirm_text(info),
+                                                   info['name']))
+    if pending:
+        return "waiting for %s to be detected" % (", ".join(pending),)
+    return None
+
+def origin_url(plugin_dir):
+    """The git install's remote.origin.url, read from .git/config (root
+    reads it too); '' when there is none"""
+    try:
+        text = read_regular(os.path.join(plugin_dir, '.git', 'config'))
+    except (OSError, ValueError):
+        return ''
+    inside = False
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith('['):
+            inside = line.replace(' ', '').lower() == '[remote"origin"]'
+        elif inside and '=' in line:
+            k, v = line.split('=', 1)
+            if k.strip().lower() == 'url':
+                return v.strip()
+    return ''
+
+def declaration(info, entry):
+    """The plugin's effective declaration (plugin API 1.22): (devices,
+    hardware, parts, source). A catalog install (pinned, from the entry's
+    repository) takes each field its catalog entry carries ("catalog"),
+    the rest from plugin.json ("plugin"); a legacy plugin's plugin.json
+    fields don't count (read_metadata doesn't read them)."""
+    out = {k: info.get(k) for k in DECLARE_KEYS}
+    source = 'plugin' if any(v is not None for v in out.values()) else None
+    if entry and info.get('pinned') and same_repo(
+            origin_url(info['dir']), entry['url']):
+        for k in DECLARE_KEYS:
+            if entry.get(k) is not None:
+                out[k] = entry[k]
+                source = 'catalog'
+    return out['devices'], out['hardware'], out['parts'], source
 
 def parse_module_dirs(val):
     """(folders, error) for plugin.json module_dirs: a list of folders
@@ -592,16 +1099,23 @@ def is_core_module(mod, core_dir):
 
 def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
          roots_dir=PLUGINS_ROOT_DIR, catalog_file=CATALOG_FILE,
-         catalog_download=None):
+         catalog_download=None, device=None):
     """name -> info for every directory holding a plugin.cfg; user plugins
     replace shipped ones of the same name. 'root': the plugin has root
     scripts; 'root_installed': root has its copy of them (roots_dir).
     'official': shipped, or from Kiln's own repositories (catalog_file);
     any other plugin with names kept for Kiln OS gets an 'error'.
     'update' (plugin API 1.17): installed pinned and the catalog names
-    another commit (UPDATE_PLUGIN moves it there)."""
+    another commit (UPDATE_PLUGIN moves it there).
+    Plugin API 1.22, on this printer (device, default read_device()):
+    'sort' (sort_plugin), 'confirm' (confirm_kind), 'confirm_key' and
+    'confirmed' (the owner confirmed this copy, CONFIRM_NAME in
+    user_dir), 'blocked' (gate_reason: plan skips it)."""
     found = {}
     catalog = read_catalog(catalog_file, catalog_download)
+    if device is None:
+        device = read_device()
+    confirmed = read_confirmed(os.path.join(user_dir, CONFIRM_NAME))
     for source, base in (("shipped", shipped_dir), ("user", user_dir)):
         try:
             names = sorted(os.listdir(base))
@@ -641,6 +1155,25 @@ def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
             info['update'] = bool(
                 info['pinned'] and entry and entry['commit'] and
                 info['commit'] not in ('', entry['commit']))
+            # plugin API 1.22: which printers (declaration). Legacy: written
+            # for the older rules and not tagged by the catalog. Declared:
+            # it names its printers or its hardware
+            devices, hardware, parts, decl = declaration(info, entry)
+            info.update({'devices': devices, 'hardware': hardware,
+                         'parts': parts, 'declared_by': decl,
+                         'legacy': is_legacy(info['requires_os'])
+                         and decl != 'catalog',
+                         'declared': devices is not None
+                         or hardware is not None})
+            info['sort'] = sort_plugin(devices, hardware, device)
+            info['confirm'] = confirm_kind(info, device)
+            info['confirm_key'] = plugin_key(info) if info['confirm'] \
+                else ''
+            info['confirmed'] = bool(
+                info['confirm_key']
+                and confirmed.get(name) == info['confirm_key'])
+            info['blocked'] = gate_reason(info, device)
+            info['parts_on'] = parts_on(info, device)
             found[name] = info
     return found
 
@@ -688,6 +1221,9 @@ def plan(names, found, dirs=None, ifs_flag=None):
         elif not info['compatible']:
             skipped[name] = "needs plugin API %s, this system has %s" % (
                 info['requires_os'], PLUGIN_API_VERSION)
+        elif info.get('blocked'):
+            # plugin API 1.22: not for this printer (never on the AD5X)
+            skipped[name] = info['blocked']
         elif info['owns_ifs']:
             if on_klipper is None:
                 on_klipper = ifs_klipper(ifs_flag)
@@ -721,17 +1257,36 @@ def plan(names, found, dirs=None, ifs_flag=None):
 def active_path(plugins_file):
     return os.path.join(os.path.dirname(plugins_file), ACTIVE_NAME)
 
-def active_text(lines, skipped):
+def parts_on(info, device):
+    """The plugin's parts (plugin API 1.22) that load on this printer:
+    the files there whose needs hold; a feature not known yet leaves its
+    part out until it is. Decided at every write of plugins-active.cfg."""
+    out = []
+    for fn, needs in sorted((info.get('parts') or {}).items()):
+        missing, pending, _ = needs_check(needs, device)
+        if missing or pending:
+            continue
+        if os.path.isfile(os.path.join(info['dir'], *fn.split('/'))):
+            out.append(fn)
+    return out
+
+def active_text(lines, skipped, found=None):
     """plugins-active.cfg: plugins.cfg's lines, a skipped plugin's include
-    line commented out with the reason."""
+    line commented out with the reason; under a plugin's line, its parts
+    that load on this printer (parts_on, plugin API 1.22)."""
     out = ACTIVE_HEADER.splitlines()
     for line in lines or []:
         m = INCLUDE_RE.match(line)
         if m is not None and m.group('name') in skipped:
             out.append("# skipped (%s): %s" % (
                 " ".join(skipped[m.group('name')].split()), line.strip()))
-        else:
-            out.append(line)
+            continue
+        out.append(line)
+        info = (found or {}).get(m.group('name')) if m is not None else None
+        if info is not None and os.path.dirname(m.group('path')) == \
+                info['dir']:
+            out.extend("[include %s/%s]" % (info['dir'], fn)
+                       for fn in info.get('parts_on', ()))
     return "\n".join(out) + "\n"
 
 def effective_lines(text):
@@ -740,12 +1295,14 @@ def effective_lines(text):
             if l.strip() and not l.lstrip().startswith(('#', ';'))]
 
 def write_active(plugins_file, shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
-                 found=None, catalog_file=CATALOG_FILE, ifs_flag=None):
+                 found=None, catalog_file=CATALOG_FILE, ifs_flag=None,
+                 device=None):
     """Write plugins-active.cfg from plugins.cfg as it is now. Returns
     (active names, skipped, the file's text before (None when it wasn't
     there), its text now). OSError when it can't be written."""
     if found is None:
-        found = scan(shipped_dir, user_dir, catalog_file=catalog_file)
+        found = scan(shipped_dir, user_dir, catalog_file=catalog_file,
+                     device=device)
     names, lines = read_enabled(plugins_file)
     active, skipped = plan(names, found, (shipped_dir, user_dir), ifs_flag)
     path = active_path(plugins_file)
@@ -753,7 +1310,7 @@ def write_active(plugins_file, shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
         before = read_regular(path)
     except (OSError, ValueError):
         before = None
-    text = active_text(lines, skipped)
+    text = active_text(lines, skipped, found)
     write_if_changed(path, text)
     return active, skipped, before, text
 
@@ -778,6 +1335,16 @@ def before_config_read(printer=None):
     src.update(_ACTIVE_SOURCE)
     if not uses_active(src.pop('factory_cfg')):
         return
+    # the device files of the last start, else the ones the config names
+    # (plugin API 1.22)
+    files = src.pop('device_files', None)
+    if not files:
+        config_file = None
+        if printer is not None:
+            config_file = printer.get_start_args().get('config_file')
+        files = config_device_files(
+            config_file or os.path.join(CONFIG_DIR, 'printer.cfg'))
+    src['device'] = read_device(*files)
     try:
         write_active(**src)
     except OSError as e:
@@ -1167,7 +1734,8 @@ def head_commit(plugin_dir):
 
 def read_catalog(path, download=None):
     """name -> {title, description, url, requires_os, author, commit,
-    community, old_urls} of the catalog's valid entries (https git URLs;
+    community, old_urls, devices, hardware, parts} of the catalog's valid
+    entries (https git URLs;
     file:// for tests; commit, when given, 40 hex digits); a missing file
     is empty. community: not from one of Kiln's own repositories.
     download: a fetched catalog used instead of path when it is newer
@@ -1205,6 +1773,11 @@ def read_catalog(path, download=None):
                      'commit': commit,
                      'community': not url.startswith(OFFICIAL_URL_PREFIXES),
                      'old_urls': old_urls(p.get('old_urls'))}
+        # plugin API 1.22: Kiln's tags for the plugin (devices, hardware,
+        # parts), which win over its plugin.json for a catalog install; a
+        # malformed one is left out (tools/test_plugin_catalog.py checks)
+        for key, val, err in declare_fields(p):
+            out[name][key] = None if err else val
     return out
 
 def old_urls(value):
@@ -1750,21 +2323,36 @@ def _as_klipper():
 
 class _klipper_ids:
     """While in it: effective user and groups klipper's when root (no
-    such user, or not root: unchanged), as Klipper would read its config"""
+    such user, or not root: unchanged), as Klipper would read its config.
+    A root that may not change its ids (a container or emulator without
+    the capabilities) reads as itself: unchanged, nothing raised."""
     def __enter__(self):
         self.saved = None
         ids = _as_klipper()
         if ids:
-            self.saved = os.getgroups()
-            os.setgroups([])
-            os.setegid(ids['group'])
-            os.seteuid(ids['user'])
+            saved = os.getgroups()
+            try:
+                os.setgroups([])
+                os.setegid(ids['group'])
+                os.seteuid(ids['user'])
+            except OSError as e:
+                self._restore(saved)
+                logging.info("ad5x_plugins: reading as root, not klipper: %s",
+                             e)
+            else:
+                self.saved = saved
         return self
+    @staticmethod
+    def _restore(groups):
+        for step in (lambda: os.seteuid(0), lambda: os.setegid(0),
+                     lambda: os.setgroups(groups)):
+            try:
+                step()
+            except OSError:
+                pass
     def __exit__(self, *exc):
         if self.saved is not None:
-            os.seteuid(0)
-            os.setegid(0)
-            os.setgroups(self.saved)
+            self._restore(self.saved)
         return False
 
 def native_ports(binary, timeout=HOST_CHECK_TIMEOUT):
@@ -2045,12 +2633,37 @@ def kiln_host_problem(name, info, ports):
                     "(%s %s)" % (fn, port['plugin'], port['version']))
     return None
 
+def config_device_files(config_file):
+    """The device files (read_device's three) that config_file's
+    [ad5x_plugins] section, else its [kiln_plugins] one, names
+    (device_file, device_features_file, features_file), each the default
+    when not set: the plugin list written before Klipper reads its config
+    (S61klipper, the first config read in a process) is for the printer
+    the section will read (plugin API 1.22)."""
+    sections = read_config_sections(config_file)[0]
+    sec = sections.get('ad5x_plugins') or sections.get('kiln_plugins') or {}
+    opts = sec.get('opts', {})
+    return tuple(opts[k][0] if k in opts else d for k, d in (
+        ('device_file', DEVICE_JSON),
+        ('device_features_file', DEVICE_FEATURES),
+        ('features_file', FEATURES_FILE)))
+
+def cli_device(plugins_file, config_file=None):
+    """read_device() for the command line before Klipper starts: the
+    device files of the config (config_file, default printer.cfg next to
+    plugins_file), read as Klipper's user"""
+    if config_file is None:
+        config_file = os.path.join(
+            os.path.dirname(os.path.abspath(plugins_file)), 'printer.cfg')
+    with _klipper_ids():
+        return read_device(*config_device_files(config_file))
+
 def choose_host(plugins_file, klippy_dir=IMAGE_KLIPPY_DIR,
                 enable_file=KILN_HOST_ENABLE, shipped_dir=SHIPPED_DIR,
                 user_dir=USER_DIR, catalog_file=CATALOG_FILE, ifs_flag=None,
                 bins=KILN_HOST_BINS, ports_of=native_ports,
                 unported_of=unported, config_file=None,
-                device_json=DEVICE_JSON):
+                device_json=DEVICE_JSON, device=None):
     """S61klipper's choice before Klipper starts, as the record it keeps
     (HOST_FILE): {'host', 'reason', 'fallback', 'bin', 'ready_timeout',
     'native_ports', 'unported', 'default' (the switch isn't set: the
@@ -2087,7 +2700,10 @@ def choose_host(plugins_file, klippy_dir=IMAGE_KLIPPY_DIR,
         rec['reason'] = one_line("kiln-host: " + why)
         return rec
     rec['native_ports'] = ports
-    found = scan(shipped_dir, user_dir, catalog_file=catalog_file)
+    if device is None:
+        device = cli_device(plugins_file, config_file)
+    found = scan(shipped_dir, user_dir, catalog_file=catalog_file,
+                 device=device)
     active = plan(read_enabled(plugins_file)[0], found,
                   (shipped_dir, user_dir), ifs_flag)[0]
     problems = []
@@ -2259,6 +2875,14 @@ class AD5XPlugins:
         self.host_file = config.get('host_file', HOST_FILE)
         self.host, self.host_reason, self.host_record = read_host(
             self.host_file)
+        # The printer (plugin API 1.22): device.json, the answers of its
+        # probe, the feature registry
+        self.device_files = (
+            config.get('device_file', DEVICE_JSON),
+            config.get('device_features_file', DEVICE_FEATURES),
+            config.get('features_file', FEATURES_FILE))
+        self.device = read_device(*self.device_files)
+        self.confirm_file = os.path.join(self.user_dir, CONFIRM_NAME)
         self.root_done = None
         self.root_updates = []
         self.catalog = read_catalog(self.catalog_file, self.catalog_download)
@@ -2315,8 +2939,9 @@ class AD5XPlugins:
                                         desc=getattr(self, "cmd_%s_help" % cmd))
     # Startup
     def _scan(self):
+        self.device = read_device(*self.device_files)
         return scan(self.shipped_dir, self.user_dir, self.roots_dir,
-                    self.catalog_file, self.catalog_download)
+                    self.catalog_file, self.catalog_download, self.device)
     def _warn(self, msg):
         logging.warning("ad5x_plugins: %s", msg)
         self.warnings.append(msg)
@@ -2346,7 +2971,8 @@ class AD5XPlugins:
                               user_dir=self.user_dir,
                               factory_cfg=self.factory_cfg,
                               catalog_file=self.catalog_file,
-                              ifs_flag=self.ifs_klipper_flag)
+                              ifs_flag=self.ifs_klipper_flag,
+                              device_files=self.device_files)
         if not self.uses_active:
             return
         try:
@@ -2761,13 +3387,20 @@ class AD5XPlugins:
             raise self.printer.command_error(
                 "Plugin %s: its root/ folder can't be packed: %s"
                 % (name, e))
+        # plugin API 1.22: for a plugin that runs on this printer by its
+        # owner's confirmation, the key of the confirmed copy: root marks
+        # its copy with it, and runs the plugin's boot scripts only while
+        # the plugin is that copy (lib/plugin-root.sh)
+        info = self.found.get(name) or {}
+        key = info.get('confirm_key', '') if info.get('confirm') and \
+            action != 'uninstall' else ''
         try:
             # an answer to an older request (Klipper restarted meanwhile)
             unlink_quiet(os.path.join(self.agent_dir, "plugin-status"))
             if action != 'uninstall':
                 write_new(tar, data)
-            write_new(request, ("%s\n%s\n%s\n" % (action, name, sha))
-                      .encode())
+            write_new(request, ("%s\n%s\n%s\n%s" % (
+                action, name, sha, key + "\n" if key else "")).encode())
         except OSError as e:
             unlink_quiet(tar)
             raise self.printer.command_error(
@@ -2902,7 +3535,7 @@ class AD5XPlugins:
         self.gcode.run_script("RESTART")
         return msg
     cmd_INSTALL_PLUGIN_help = ("Install a plugin from the catalog: NAME= "
-                               "[ENABLE=1 [ROOT=1]]")
+                               "[ENABLE=1 [ROOT=1] [FORCE=1]]")
     def _pin(self, d, commit, then, name, action, cleanup=None):
         """Pinned catalog entries (plugin API 1.11): check out commit in d
         (detached HEAD), fetching it from origin first when the clone or
@@ -2951,6 +3584,23 @@ class AD5XPlugins:
             raise gcmd.error("Plugin %s needs plugin API %s; this system "
                              "has %s" % (name, entry['requires_os'],
                                          PLUGIN_API_VERSION))
+        force = gcmd.get_int('FORCE', 0)
+        # plugin API 1.22: the catalog's plugins that don't fit this
+        # printer aren't installed from it (never on the AD5X)
+        self.device = read_device(*self.device_files)
+        if not self.device['ad5x']:
+            srt = sort_plugin(entry['devices'], entry['hardware'],
+                              self.device)
+            if srt['group'] == 'addable':
+                raise gcmd.error("Plugin %s needs %s; this printer has "
+                                 "none" % (name, ", ".join(srt['missing'])))
+            if srt['group'] == 'other':
+                raise gcmd.error(
+                    "Plugin %s is made for %s"
+                    % (name, made_for(entry['devices']))
+                    if srt['reason'] == 'device' else
+                    "Plugin %s is not for this printer's hardware (%s)"
+                    % (name, ", ".join(srt['missing'])))
         if enable:
             self._check_idle(gcmd)
         tmp = os.path.join(self.staging_dir, name)
@@ -3017,8 +3667,9 @@ class AD5XPlugins:
                 self.job.update({'state': 'done',
                                  'message': "installed and enabled"})
                 self._save_job()
-                self.gcode.run_script("ENABLE_PLUGIN NAME=%s%s" % (
-                    name, " ROOT=1" if root else ""))
+                self.gcode.run_script("ENABLE_PLUGIN NAME=%s%s%s" % (
+                    name, " ROOT=1" if root else "",
+                    " FORCE=1" if force else ""))
                 if has_root:
                     return "installed, enabling"
                 return "installed and enabled"
@@ -3070,6 +3721,53 @@ class AD5XPlugins:
         on = name in read_enabled(self.plugins_file)[0]
         if on:
             self._check_idle(gcmd)
+        # plugin API 1.22: a plugin that runs on this printer by its
+        # owner's confirmation is switched off first (its root/
+        # uninstall.sh runs), so the owner is asked again for the new copy
+        self.found = self._scan()
+        info = self.found.get(name)
+        if on and info is not None and info['confirm'] and \
+                info['confirmed']:
+            def off():
+                self._save_confirm(name)
+                self._write_enabled(disable=[name])
+                self._write_moonraker(read_enabled(self.plugins_file)[0])
+            msg = ("Plugin %s runs here by your confirmation: switched off "
+                   "for the update; ENABLE_PLUGIN NAME=%s FORCE=1 after it "
+                   "confirms the new copy" % (name, name))
+            if os.path.isdir(self._root_copy(name)):
+                def done(answer):
+                    off()
+                    self._end_job('done' if answer == 'ok' else 'failed',
+                                  "root/uninstall.sh %s; %s" % (answer, msg))
+                    self._update(None, name, d, True, reask=True)
+                self._root_request(gcmd, name, 'uninstall', done)
+                return
+            try:
+                off()
+            except OSError as e:
+                raise gcmd.error("Can't switch plugin %s off: %s" % (name,
+                                                                     e))
+            gcmd.respond_info(msg)
+            self._update(gcmd, name, d, True, reask=True)
+            return
+        self._update(gcmd, name, d, on)
+    def _job(self, gcmd, name, action, argv, done):
+        """_start_job, or from a background step (gcmd None): the job
+        started here, its first message in the console"""
+        if gcmd is not None:
+            return self._start_job(gcmd, name, action, argv, done)
+        self._spawn(name, action, argv, done)
+        self.gcode.respond_info(self.job['message'])
+    def _update(self, gcmd, name, d, on, reask=False):
+        """UPDATE_PLUGIN's work; gcmd None: from a background step (root's
+        answer). on: Klipper restarts after a change; reask: the plugin
+        was switched off for it (a confirmed one), Klipper restarts even
+        when nothing changed"""
+        def error(msg):
+            return gcmd.error(msg) if gcmd is not None else Exception(msg)
+        respond = (gcmd.respond_info if gcmd is not None
+                   else self.gcode.respond_info)
         # Installed pinned from the catalog (plugin API 1.11): fetch, then
         # the catalog's commit. A clone made by hand isn't pinned. Kiln's
         # own plugins (plugin API 1.17: pinned in the catalog too) get
@@ -3094,10 +3792,9 @@ class AD5XPlugins:
                 rc, out = run_git(["git", "-C", d, "remote", "set-url",
                                    "origin", entry['url']])
                 if rc != 0:
-                    raise gcmd.error("Plugin %s: can't move its origin to "
-                                     "%s: %s" % (name, entry['url'],
-                                                 out[-200:]))
-                gcmd.respond_info("Plugin %s moved: %s -> %s" % (
+                    raise error("Plugin %s: can't move its origin to "
+                                "%s: %s" % (name, entry['url'], out[-200:]))
+                respond("Plugin %s moved: %s -> %s" % (
                     name, origin.strip(), entry['url']))
                 origin = entry['url']
             if rc != 0 or same_repo(origin, entry['url']) is False:
@@ -3158,6 +3855,10 @@ class AD5XPlugins:
             self.found = self._scan()
             subs_changed = submodule_state(d) != subs_before
             if after[0] == before and not subs_changed:
+                if reask:
+                    return self._restart_after(self.found.get(name),
+                                               "up to date (%s)" % (
+                                                   after[0],))
                 return "up to date (%s)" % (after[0],)
             if after[0] == before:
                 msg = "submodules updated (%s)" % (after[0],)
@@ -3175,14 +3876,14 @@ class AD5XPlugins:
                 if rc != 0:
                     raise Exception("git fetch failed: %s" % (out[-300:],))
                 return self._pin(d, commit, pinned, name, "update")
-            self._start_job(gcmd, name, "update",
-                            ["git", "-C", d, "fetch", "-q",
-                             "--no-recurse-submodules", "origin"], fetched)
+            self._job(gcmd, name, "update",
+                      ["git", "-C", d, "fetch", "-q",
+                       "--no-recurse-submodules", "origin"], fetched)
             return
         # Submodules only in the step after, with only https allowed
-        self._start_job(gcmd, name, "update",
-                        ["git", "-C", d, "pull", "-q", "--ff-only",
-                         "--no-recurse-submodules"], done)
+        self._job(gcmd, name, "update",
+                  ["git", "-C", d, "pull", "-q", "--ff-only",
+                   "--no-recurse-submodules"], done)
     def _go_back(self, d, commit):
         """After a failed submodule step of UPDATE_PLUGIN: the plugin back
         at commit (the version before the pull; local changes kept, as
@@ -3272,6 +3973,12 @@ class AD5XPlugins:
                    % ("switched off, " if on else "", d, e, d, rest))
             state = 'failed'
             logging.warning("ad5x_plugins: REMOVE_PLUGIN %s: %s", name, e)
+        else:
+            # plugin API 1.22: its confirmation goes with it
+            try:
+                self._save_confirm(name)
+            except OSError as e:
+                logging.info("ad5x_plugins: %s: %s", self.confirm_file, e)
         self.found = self._scan()
         self.job = {'name': name, 'action': 'remove', 'state': state,
                     'message': msg}
@@ -3287,8 +3994,77 @@ class AD5XPlugins:
                 self.gcode.run_script_from_command("RESTART")
             else:
                 self.gcode.run_script("RESTART")
+    # Plugin API 1.22: which printers
+    def _save_confirm(self, name, key=None):
+        """The owner's confirmation of this copy of the plugin (key), or
+        none (key None). OSError when it can't be saved."""
+        data = read_confirmed(self.confirm_file)
+        if key:
+            data[name] = key
+        elif name not in data:
+            return
+        else:
+            del data[name]
+        write_if_changed(self.confirm_file,
+                         json.dumps(data, indent=2, sort_keys=True) + "\n")
+    def _device_gate(self, gcmd, name, info):
+        """ENABLE_PLUGIN on a printer that isn't the AD5X (nothing on the
+        AD5X): refused when a need doesn't hold (FORCE=1 doesn't change
+        that), when it needs its owner's confirmation and FORCE=1 isn't
+        given, or while a feature it needs isn't known yet. True when this
+        ENABLE_PLUGIN confirms it."""
+        if self.device['ad5x']:
+            return False
+        missing, pending, _ = needs_check(info['hardware'] or {},
+                                          self.device)
+        if missing:
+            raise gcmd.error("Plugin %s needs %s; this printer has none"
+                             % (name, ", ".join(missing)))
+        confirm = bool(info['confirm'] and not info['confirmed'])
+        if confirm and not gcmd.get_int('FORCE', 0):
+            raise gcmd.error("Plugin %s: %s To turn it on anyway: "
+                             "ENABLE_PLUGIN NAME=%s FORCE=1"
+                             % (name, confirm_text(info), name))
+        if pending:
+            raise gcmd.error("Plugin %s: waiting for %s to be detected; "
+                             "try again once it is" % (
+                                 name, ", ".join(pending)))
+        if confirm and not info['confirm_key']:
+            raise gcmd.error("Plugin %s: its files can't be read, so this "
+                             "copy can't be confirmed" % (name,))
+        return confirm
+    def _confirm_enabled(self, gcmd, name, info):
+        """FORCE=1 for a plugin that is on in plugins.cfg but skipped
+        until confirmed: the confirmation saved (with root scripts after
+        root's install.sh, or update.sh when root has a copy, said ok),
+        then Klipper restarts"""
+        if info['root']:
+            self._root_gate(gcmd, name, info)
+            restart = gcmd.get_int('RESTART', 1)
+            action = 'update' if info['root_installed'] else 'install'
+            def done(answer):
+                if answer != 'ok':
+                    raise Exception("root/%s.sh %s; not confirmed"
+                                    % (action, answer))
+                self._save_confirm(name, info['confirm_key'])
+                # scanned again: the confirmed plugin runs (plan)
+                self.found = self._scan()
+                self._end_job('done', "root/%s.sh ok; %s confirmed for "
+                              "this printer" % (action, name))
+                self._apply(None, restart=restart)
+            self._root_request(gcmd, name, action, done)
+            return
+        try:
+            self._save_confirm(name, info['confirm_key'])
+        except OSError as e:
+            raise gcmd.error("Can't save the confirmation in %s: %s"
+                             % (self.confirm_file, e))
+        # scanned again: plugins-active.cfg has it from now on
+        self.found = self._scan()
+        gcmd.respond_info("Plugin %s confirmed for this printer" % (name,))
+        self._apply(gcmd)
     cmd_ENABLE_PLUGIN_help = ("Enable a plugin and restart Klipper: NAME= "
-                              "[ROOT=1] [RESTART=0]")
+                              "[ROOT=1] [FORCE=1] [RESTART=0]")
     def cmd_ENABLE_PLUGIN(self, gcmd):
         self.found = self._scan()
         name = gcmd.get('NAME').strip().lower()
@@ -3298,6 +4074,14 @@ class AD5XPlugins:
                 name, ", ".join(sorted(self.found)) or "none"))
         enabled = read_enabled(self.plugins_file)[0]
         if name in enabled:
+            if info['confirm'] and not info['confirmed'] and \
+                    not info['error'] and info['compatible']:
+                # plugin API 1.22: on, but skipped on this printer until
+                # its owner confirms it (FORCE=1)
+                self._device_gate(gcmd, name, info)
+                self._check_idle(gcmd)
+                self._confirm_enabled(gcmd, name, info)
+                return
             if info['root'] and info['root_installed'] and \
                     self._root_changed(name, info):
                 # root/ changed in a way that doesn't run by itself
@@ -3314,6 +4098,8 @@ class AD5XPlugins:
             raise gcmd.error("Plugin %s needs plugin API %s; this system "
                              "has %s" % (name, info['requires_os'],
                                          PLUGIN_API_VERSION))
+        # plugin API 1.22: its hardware, its printers (never on the AD5X)
+        confirm = self._device_gate(gcmd, name, info)
         missing = [r for r in info['requires'] if r not in enabled]
         if missing:
             raise gcmd.error("Plugin %s needs %s: enable it first" % (
@@ -3345,13 +4131,25 @@ class AD5XPlugins:
                 if answer != 'ok':
                     raise Exception("root/install.sh %s; the plugin stays "
                                     "off" % (answer,))
+                if confirm:
+                    self._save_confirm(name, info['confirm_key'])
+                    self.found = self._scan()
                 self._end_job('done', "root/install.sh ok; %s %s enabled "
                               "(%s)" % (name, info['version'], info['source']))
                 self._apply(None, enable=[name], restart=restart)
             self._root_request(gcmd, name, 'install', done)
             return
-        gcmd.respond_info("Plugin %s %s enabled (%s)" % (
-            name, info['version'], info['source']))
+        if confirm:
+            try:
+                self._save_confirm(name, info['confirm_key'])
+            except OSError as e:
+                raise gcmd.error("Can't save the confirmation in %s: %s"
+                                 % (self.confirm_file, e))
+            # scanned again: plugins-active.cfg has it from now on
+            self.found = self._scan()
+        gcmd.respond_info("Plugin %s %s enabled (%s)%s" % (
+            name, info['version'], info['source'],
+            ", confirmed for this printer" if confirm else ""))
         self._apply(gcmd, enable=[name])
     cmd_DISABLE_PLUGIN_help = ("Disable a plugin and restart Klipper: NAME= "
                                "[RESTART=0]")
@@ -3425,6 +4223,8 @@ class AD5XPlugins:
                 notes.append("root scripts installed" if
                              info['root_installed'] else
                              "runs code as root: ENABLE_PLUGIN ROOT=1")
+            if not self.device['ad5x']:
+                notes.extend(self._printer_notes(info))
             if name in self.skipped and on:
                 notes.append("skipped" if info['error'] or not
                              info['compatible'] else
@@ -3438,6 +4238,30 @@ class AD5XPlugins:
                 " [%s]" % ("; ".join(notes),) if notes else ""))
         lines.append("ENABLE_PLUGIN NAME=<name> / DISABLE_PLUGIN NAME=<name>")
         gcmd.respond_info("\n".join(lines))
+    def _printer_notes(self, info):
+        """LIST_PLUGINS' notes on this printer (plugin API 1.22; never on
+        the AD5X)"""
+        srt, notes = info['sort'], []
+        if srt['group'] == 'addable':
+            notes.append("needs extra hardware: " + ", ".join(
+                srt['missing']))
+        elif srt['group'] == 'other':
+            notes.append("made for " + made_for(info['devices'])
+                         if srt['reason'] == 'device' else
+                         "not for this printer's hardware: "
+                         + ", ".join(srt['missing']))
+        if srt['pending']:
+            notes.append("waiting for " + ", ".join(srt['pending']))
+        if info['confirm'] == 'undeclared' and not info['confirmed']:
+            notes.append("doesn't say which printers: ENABLE_PLUGIN "
+                         "FORCE=1")
+        elif info['confirm'] == 'other' and not info['confirmed']:
+            notes.append("ENABLE_PLUGIN FORCE=1")
+        elif info['confirmed']:
+            notes.append("confirmed for this printer")
+        if info['parts_on']:
+            notes.append("parts " + ", ".join(info['parts_on']))
+        return notes
     def _rescan_if_changed(self, eventtime):
         if eventtime < self.next_dir_check:
             return
@@ -3461,24 +4285,63 @@ class AD5XPlugins:
                         # plugin API 1.11: not Kiln OS's own (installed
                         # by hand, or a community catalog entry)
                         community=not is_official(n, i['source'],
-                                                  self.catalog))
+                                                  self.catalog),
+                        # plugin API 1.22: on this printer
+                        **self._printer_keys(i))
                 for n, i in self.found.items()},
             'ifs_owner': self.ifs_owner,
             # plugin API 1.17: which catalog is used and its serial
             'catalog_info': catalog_info(self.catalog_file,
                                          self.catalog_download),
             'catalog': {
-                n: dict({k: v for k, v in e.items() if k != 'old_urls'},
+                n: dict({k: v for k, v in e.items()
+                         if k != 'old_urls'},
                         compatible=api_compatible(e['requires_os']),
                         installed=n in self.found
-                        and self.found[n]['source'] == 'user')
+                        and self.found[n]['source'] == 'user',
+                        # plugin API 1.22: its group on this printer
+                        **self._catalog_keys(e))
                 for n, e in self.catalog.items()},
             'job': dict(self.job),
             'warnings': list(self.warnings),
             # plugin API 1.13: the Klipper host of this start and why
             # ("" when the owner's choice was used)
             'host': self.host,
-            'host_reason': self.host_reason}
+            'host_reason': self.host_reason,
+            # plugin API 1.22: the printer the groups are for
+            'device': {'id': self.device['id'], 'ad5x': self.device['ad5x'],
+                       'compatible': list(self.device['compatible'])}}
+    def _sort_keys(self, srt):
+        return {'group': srt['group'], 'missing': list(srt['missing']),
+                # plugin API 1.22: each missing need's alternatives
+                'missing_choices': [list(c) for c in
+                                    srt['missing_choices']],
+                'reason': srt['reason'], 'pending': list(srt['pending']),
+                'uses_missing': list(srt['uses_missing'])}
+    def _printer_keys(self, info):
+        """available.<name>'s keys for this printer (plugin API 1.22)"""
+        out = self._sort_keys(info['sort'])
+        # devices: the effective declaration (null: names no printer), for
+        # "Made for the {printer}" on a plugin installed by hand
+        out.update(devices=list(info['devices']) if info['devices']
+                   is not None else None,
+                   legacy=info['legacy'], declared=info['declared'],
+                   confirm=info['confirm'], confirmed=info['confirmed'],
+                   blocked=info['blocked'] or '',
+                   parts={fn: fn in info['parts_on']
+                          for fn in sorted(info['parts'] or {})})
+        return out
+    def _catalog_keys(self, entry):
+        """catalog.<name>'s keys for this printer (plugin API 1.22); an
+        entry with devices or hardware is declared (owner 2026-12-10)"""
+        declared = entry.get('devices') is not None or \
+            entry.get('hardware') is not None
+        out = self._sort_keys(sort_plugin(entry.get('devices'),
+                                          entry.get('hardware'),
+                                          self.device))
+        out.update(declared=declared,
+                   legacy=not declared and is_legacy(entry['requires_os']))
+        return out
 
 def load_config(config):
     obj = AD5XPlugins(config)
@@ -3574,14 +4437,15 @@ def main(argv):
             sys.stdout.write("klippy\n")
         return 0
     if argv[1] == "klipper":
-        skipped = write_active(plugins_file, SHIPPED_DIR, USER_DIR)[1]
+        skipped = write_active(plugins_file, SHIPPED_DIR, USER_DIR,
+                               device=cli_device(plugins_file))[1]
         for name in read_enabled(plugins_file)[0]:
             if name in skipped:
                 sys.stdout.write("plugin %s skipped: %s\n"
                                  % (name, skipped[name]))
         return 0
     if argv[1] == "ifs-mcu":
-        found = scan(SHIPPED_DIR, USER_DIR)
+        found = scan(SHIPPED_DIR, USER_DIR, device=cli_device(plugins_file))
         names = plan(read_enabled(plugins_file)[0], found)[0]
         sync_ifs_mcu(names, found, IFS_MCU_DIR, IFS_KLIPPER_FLAG,
                      GENERIC_IFS_CFG)
@@ -3591,7 +4455,8 @@ def main(argv):
         return 0
     if argv[1] == "env":
         names = read_enabled(plugins_file)[0]
-        sys.stdout.write(env_text(names, scan(SHIPPED_DIR, USER_DIR)))
+        sys.stdout.write(env_text(names, scan(
+            SHIPPED_DIR, USER_DIR, device=cli_device(plugins_file))))
         return 0
     out = argv[3] if len(argv) > 3 else os.path.join(
         CONFIG_DIR, 'moonraker-plugins.conf')
@@ -3599,7 +4464,7 @@ def main(argv):
     # owner's (klipper's) to do
     drop_to_owner(os.path.dirname(os.path.abspath(out)))
     names = read_enabled(plugins_file)[0]
-    found = scan(SHIPPED_DIR, USER_DIR)
+    found = scan(SHIPPED_DIR, USER_DIR, device=cli_device(plugins_file))
     write_moonraker(out, names, found)
     return 0
 

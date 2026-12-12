@@ -167,7 +167,7 @@ A section in your own config has no plugin name in front:
 `[temperature_sensor box] (local.cfg:12): sensor type BME280 is not ported to kiln-host yet`.
 
 Native ports today: `spoolman_slots` (the spoolman plugin 1.1.1) and
-`ad5x_nozzle_guard` (the shipped nozzle guard 1.0.2).
+`ad5x_nozzle_guard` (the shipped nozzle guard 1.1.0).
 
 ## If kiln-host stops
 

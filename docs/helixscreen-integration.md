@@ -24,8 +24,8 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 ## Our patches
 
 `buildroot/patches/shared/helixscreen/` and `buildroot/patches/ad5x/helixscreen/` on
-HelixScreen v1.2.0-alpha.5 (the shared folder first; `buildroot/patches/README.md`): 108
-patches for the AD5X, `0001` to `0125`, and two in `buildroot/patches/creator5/helixscreen/`
+HelixScreen v1.2.0-alpha.5 (the shared folder first; `buildroot/patches/README.md`): 109
+patches for the AD5X, `0001` to `0126`, and two in `buildroot/patches/creator5/helixscreen/`
 for the Creator 5 only, `0119` and `0120` (`0122` to `0124` are not used on this line: the
 Creator 5 build branch has them; the AD5X's other missing numbers were dropped because upstream
 has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
@@ -1063,6 +1063,53 @@ pinned. Settings > Plugins shows it:
 The Firmware Update page lists the plugins' own entries from Kiln OS's
 Moonraker component (`configured_type` `kiln_plugin`) as any other entry:
 an update when the versions differ.
+
+## The plugin list for this printer (implemented: HelixScreen patch 0126)
+
+Plugin API 1.22 (`docs/plugin-api.md` "Which printers"): `printer.ad5x_plugins`
+says how each installed and catalog plugin stands on this printer (`group`,
+`missing`, `missing_choices`, `reason`, `pending`, `uses_missing`, `legacy`,
+`declared`, and for installed plugins `devices`, `confirm`, `confirmed` and
+`parts`). The screen reads `ad5x_plugins` where Klipper has it (the AD5X, which
+also has it as `kiln_plugins`), else `kiln_plugins` (another printer, such as
+the Creator 5, has only that name), so the Plugins row shows there too.
+Settings > Plugins shows it:
+
+- AVAILABLE lists the catalog plugins that fit (`group` `fits`). Those that need
+  hardware the printer could get (`addable`) are greyed under NEEDS EXTRA
+  HARDWARE with what is missing ("needs power.relay; this printer has none").
+  A need with a choice (`requires_any`) is joined on the screen from
+  `missing_choices` as "probe.load_cell / probe.eddy", never Kiln's English
+  "or" (`missing`, read only when `missing_choices` is absent).
+- The rest (`other`) are hidden behind a "Show plugins for other printers"
+  switch (off each time the page opens; the switch itself is hidden when the
+  tab has none). Switched on, they show greyed with the reason: "made for
+  the AD5X" (`reason` `device`, the printers from the catalog entry's
+  `devices`; "made for another printer" when they name none) or "not for
+  this printer's hardware (filament.ifs)" (`hardware`). Install is greyed:
+  Kiln refuses them.
+- Rows add a "Legacy plugin" pill with its line for a plugin on the old rules
+  that nothing declares (`legacy` and not `declared`; a catalog entry with
+  `devices` or `hardware` declares it), a "Not declared for this printer" pill
+  once its owner confirmed it, "Works better with ..." (`uses_missing`), the
+  parts this printer doesn't get ("ifs.cfg only on printers with
+  filament.ifs", what a part needs taken from the catalog entry's `parts`),
+  and "Waiting for ... to be detected" (`pending`). An installed plugin
+  missing a need can't be switched on; switched on, it can go off.
+- Switching on a plugin that needs its owner's confirmation (`confirm` set,
+  not `confirmed`) shows the warning first ("This plugin doesn't say it
+  supports this printer. ..." or "Made for the AD5X. It may drive the wrong
+  pins on this printer.", the printer from the installed plugin's `devices`,
+  so a plugin installed by hand too, else the catalog entry's),
+  then 0097's root lines when it has root scripts. Several printers are
+  joined as Kiln's `made_for()` joins them, "the AD5X or the Creator 5",
+  from translated strings ("made for the {}", "{} or the {}"; Russian
+  "AD5X или Creator 5"), never with ", ". Turn on anyway sends
+  `ENABLE_PLUGIN NAME=<name> FORCE=1`, with `ROOT=1` when it has root scripts.
+
+Without these keys (a Kiln OS before 1.22) every plugin fits and the page is
+as before; on the AD5X, where every plugin fits, nothing new shows. English and
+Russian.
 
 ## Tips and problems behind Advanced settings (implemented: HelixScreen patch 0109)
 

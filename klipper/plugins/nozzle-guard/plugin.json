@@ -4,7 +4,9 @@
   "version": "1.1.0",
   "author": "ad5x-open",
   "url": "docs/nozzle-guard.md",
-  "requires_os": "1.10",
+  "requires_os": "1.22",
+  "devices": ["flashforge,ad5x"],
+  "hardware": ["probe.load_cell"],
   "requires": [],
   "conflicts": []
 }

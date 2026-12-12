@@ -240,7 +240,7 @@ curl http://PRINTER/machine/kiln_os/info
 ```json
 {"result": {
   "os_version": "v1.0.0",
-  "api_version": "1.21",
+  "api_version": "1.22",
   "kernel": "6.6.18-ad5x",
   "features": ["ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
                "boot_recovery", "3mf_upload", "print_error", "return_stock",
@@ -250,7 +250,10 @@ curl http://PRINTER/machine/kiln_os/info
              "name": "Flashforge Adventurer 5X", "status": "official",
              "features": {"filament.ifs": true, "filament.lanes": true,
                           "probe.load_cell": true, "tool.multi": false,
-                          "...": "..."}}
+                          "...": "..."},
+             "compatible": ["flashforge,ad5x", "ingenic,x2600"],
+             "pending": [],
+             "feature_params": {"filament.lanes": {"count": 4}}}
 }}
 ```
 
@@ -261,7 +264,7 @@ curl http://PRINTER/machine/kiln_os/info
 | `kernel` | string | The running kernel's release (`uname -r`): `5.10.*` stock, `6.6.*` Kiln's default, `7.3.*` the opt-in mainline kernel |
 | `features` | list of strings | See [Feature names](#feature-names) |
 | `update_channel` | string | `stable` (default) or `test`: which Kiln OS releases the update manager offers (see [POST /machine/kiln_os/channel](#post-machinekiln_oschannel)) |
-| `device` | object | The printer this image is for ([devices.md](devices.md)): `id` (`ad5x`, `creator5`), `codename` (os-release's `VERSION_CODENAME`), `name`, `status` (`official`, `community`, `experimental`) and `features`: each feature name ([devices.md](devices.md), "Feature names": dotted, such as `filament.ifs`, `probe.bed`, `os.boot_recovery`) `true` or `false`, the ones found at start (the Creator 5 Pro's `chamber.heater`, `chamber.door`, `fan.exhaust`, `fan.circulation`) as found. From `/etc/kiln/device.json`; on an image without it `id` and `codename` come from os-release and `name`, `status` and `features` are null. API 1.20 |
+| `device` | object | The printer this image is for ([devices.md](devices.md)): `id` (`ad5x`, `creator5`), `codename` (os-release's `VERSION_CODENAME`), `name`, `status` (`official`, `community`, `experimental`) and `features`: each feature name ([devices.md](devices.md), "Feature names": dotted, such as `filament.ifs`, `probe.bed`, `os.boot_recovery`) `true` or `false`, the ones found at start (the Creator 5 Pro's `chamber.heater`, `chamber.door`, `fan.exhaust`, `fan.circulation`) as found. From `/etc/kiln/device.json`; on an image without it `id` and `codename` come from os-release and `name`, `status` and `features` are null. API 1.20. API 1.22: `compatible` (the printer's `vendor,model` names, the ones a plugin's `devices` list matches, docs/plugin-api.md "Which printers") and `pending` (the features found at start that the start's check hasn't answered yet: `false` in `features` until it does); both null without `/etc/kiln/device.json`. Also `feature_params`: each feature's parameters as `device.json` gives them (`{"filament.lanes": {"count": 4}}`; `{}` when it gives none), the values a plugin's `hardware` `params` are checked against; null without `/etc/kiln/device.json` |
 | `model` | object | Creator 5 image only, when `kiln-model` ran at this start: `printer`, `model` (`Creator5` or `Creator5Pro`), `source` (how it was found: override, stock, stock config, cache, default) and `extras` (`enclosure`, `chamber_heater`, `chamber_fans`, each `{present, source}`), as in `/run/kiln/model.json` ([creator5/model-detection.md](creator5/model-detection.md)). Never on the AD5X. |
 
 Since v0.1.0-rc1.

@@ -6,10 +6,12 @@
 #
 # kiln-model has already decided which of the Pro's extras this printer
 # has (/run/kiln/model.env, from files only: docs/creator5/model-detection.md);
-# this only turns its enclosure, chamber_heater and chamber_fans into the
+# this only turns its enclosure (doors and light), chamber_heater and chamber_fans into the
 # feature values (device.toml's dotted names):
 #   /run/kiln/device-features.json  {"chamber.door": B, "chamber.heater": B,
-#                                    "fan.circulation": B, "fan.exhaust": B}
+#                                    "fan.circulation": B, "fan.exhaust": B,
+#                                    "light.chamber": B}
+# (the chamber light is in creator5-pro.cfg, loaded with the enclosure)
 # A feature kiln-model has no answer for is false: never assumed. Nothing
 # else is read or written. KILN_MODEL_ROOT prefixes the paths (tests).
 
@@ -27,7 +29,7 @@ mkdir -p "$RUN"
 door=$(bool KILN_ENCLOSURE)
 heater=$(bool KILN_CHAMBER_HEATER)
 fans=$(bool KILN_CHAMBER_FANS)
-printf '{"chamber.door": %s, "chamber.heater": %s, "fan.circulation": %s, "fan.exhaust": %s}\n' \
-	"$door" "$heater" "$fans" "$fans" \
+printf '{"chamber.door": %s, "chamber.heater": %s, "fan.circulation": %s, "fan.exhaust": %s, "light.chamber": %s}\n' \
+	"$door" "$heater" "$fans" "$fans" "$door" \
 	> "$RUN/device-features.json.tmp" &&
 	mv -f "$RUN/device-features.json.tmp" "$RUN/device-features.json"

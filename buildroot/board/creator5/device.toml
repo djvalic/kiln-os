@@ -302,8 +302,8 @@ notes = "310 x 260 x 270 mm. Four tools in docks, picked up by the carriage; one
 # optional, found at start (the Pro's extras: kiln-model, probe-features),
 # false or not listed = never. Dotted names are quoted
 "filament.ifs" = false
-# one lane per tool's spool
-"filament.lanes" = true
+# filament.lanes not listed: nothing on the Creator 5 publishes lane
+# data yet (each of the 4 tools has its own spool)
 "tool.multi" = true
 # the bed probe is a contact pin on the toolhead, not an eddy probe
 # (Jolting's tests on his Creator 5 Pro, device support spec draft 5)
@@ -329,9 +329,35 @@ camera = true
 "os.return_stock" = false
 "os.boot_recovery" = false
 "os.extended_memory" = false
+# Added with the feature registry (plugin API 1.22,
+# klipper/common/features.toml); values from device support spec
+# section 4. Not listed until Jolting has checked them (the spec's "?" and
+# "unknown" cells): probe.z_reference, probe.tool_offset (the Pro's bowl;
+# the non-Pro is unknown), nozzle.clean, purge.location, bed.plate_detect,
+# motion.belt_measure, chamber.sensor and chamber.filter (the Pro's;
+# probe-features doesn't answer them yet), air.quality,
+# print.power_loss_resume
+"filament.runout" = true
+# on the contact pin after X and Y: planned, not verified
+"home.z" = true
+"bed.mesh" = true
+"z.multi" = false
+"motion.accelerometer" = true
+"motion.belt_adjust" = false
+"fan.part" = true
+"fan.aux" = false
+"fan.board" = true
+# the light is in creator5-pro.cfg, which kiln-model loads with the
+# enclosure: found at run time (probe-features)
+"light.chamber" = "runtime"
+# the amplifier is there, but no Creator 5 config drives it yet
+"sound.buzzer" = false
+"power.button" = true
+"net.wifi" = true
+"os.own_bootloader" = false
+"display.touch" = true
 
 [feature_notes]
-"filament.lanes" = "4, one per tool's spool"
 "tool.multi" = "4 tools in docks: dock switches 'present' and 'gripped' per tool, a grip motor on the carriage"
 "probe.bed" = "a contact pin on the toolhead, 13 mm left of and 4 mm in front of the nozzle, read by an LC sensor; virtual endstop eboard:PG0"
 "probe.tare" = "stock REMOVE_PEEL_*"
@@ -343,6 +369,13 @@ camera = "USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer)"
 "chamber.door" = "optional (Pro), found at run time: front door switch PE0 (main board), top door switch PC2 (heater board); TODO(port): how a missing enclosure reads"
 "fan.exhaust" = "optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (circulation, heater, loop, cooling)"
 "fan.circulation" = "optional (Pro), found at run time with the chamber heater (the fans above)"
+"filament.runout" = "per tool: filament present and filament motion (heater board)"
+"bed.mesh" = "10x10"
+"motion.accelerometer" = "LIS2DW on the toolhead board (SPI1)"
+"light.chamber" = "optional (Pro), found at run time with the enclosure: main board PB5 (creator5-pro.cfg)"
+"sound.buzzer" = "not yet: the X2600 internal codec and amplifier enable PE17 are there, no config drives them"
+"power.button" = "X2600 PB11 (KEY_POWER2)"
+"net.wifi" = "RTL8821CU on USB (rtw88), power PB7"
 mmu = "none"
 nfc = "no"
 sound = "X2600 internal codec, amplifier enable PE17"

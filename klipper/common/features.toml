@@ -1,0 +1,296 @@
+# Kiln OS feature names: the registry (docs/devices.md, "Feature names").
+#
+# Every name a device.toml may list under [features], and every name a
+# plugin may ask for in plugin.json "hardware" (docs/plugin-api.md), is
+# here first. buildroot/board/common/kiln_device.py reads this file: it
+# refuses a device.toml with a name or a parameter not listed here, and the
+# build installs it as /usr/share/kiln/features.json, which the plugin
+# manager (ad5x_plugins.py) reads for "addable".
+#
+# Each entry, a quoted dotted name:
+#   meaning     one line: what having it means
+#   params      the parameters a device may give it, name = type; a type is
+#               "int", "number", "string", "bool", "list", or a list of the
+#               allowed words
+#   implements  only for an implementation: the roles it gives (a printer
+#               with an IFS has filament lanes); the build adds the role.
+#               Entries without it are roles: plugins ask for roles unless
+#               they speak one implementation's protocol
+#   since       the plugin API version that added the name
+#   addable     true: an owner can fit it to a printer that doesn't have
+#               it, so a plugin that needs it is shown under "Needs extra
+#               hardware" (owner, 2026-12-10). Missing counts as false: a
+#               new name hides a plugin rather than promise a part nobody
+#               can fit
+#
+# A name is added only when a plugin or a screen needs it; everything else
+# is a parameter. Names are never removed or redefined within 1.x.
+
+registry_version = 1
+
+["filament.lanes"]
+meaning = "filament lanes the printer feeds from (an IFS, an MMU, one spool per tool)"
+params = { count = "int", primary = "string", eject = "bool", prefeed = "bool", auto_refill = "bool", rfid = "bool", dryer = "bool", bypass = "bool" }
+since = "1.20"
+addable = true
+
+["filament.ifs"]
+meaning = "Flashforge's IFS filament unit"
+params = { level = "string", bus = "string" }
+implements = ["filament.lanes"]
+since = "1.20"
+addable = false
+
+["filament.runout"]
+meaning = "filament runout or motion sensors"
+params = { count = "int", where = "string" }
+since = "1.22"
+addable = true
+
+["tool.multi"]
+meaning = "more than one tool"
+params = { count = "int", kind = ["docked_head", "full_tool", "nozzle_swap", "fixed_nozzle", "idex_carriage"] }
+since = "1.20"
+addable = false
+
+["home.z"]
+meaning = "Z homes on its own (how: kind)"
+params = { kind = ["max_switch", "probe", "stall", "sensorless"], order = "string" }
+since = "1.22"
+addable = false
+
+["probe.bed"]
+meaning = "a bed probe (any kind)"
+params = { type = ["contact", "load_cell", "eddy"], contact = "bool", probe_temp = "number" }
+since = "1.20"
+addable = true
+
+["probe.load_cell"]
+meaning = "a load cell probe"
+params = { where = ["bed", "nozzle"], transport = ["klipper", "vendor_serial"], sensors = "int" }
+implements = ["probe.bed"]
+since = "1.20"
+addable = false
+
+["probe.eddy"]
+meaning = "an eddy current probe"
+params = { tap = "bool" }
+implements = ["probe.bed"]
+since = "1.20"
+addable = true
+
+["probe.tare"]
+meaning = "the probe can be zeroed before probing"
+since = "1.20"
+addable = false
+
+["probe.z_reference"]
+meaning = "a fixed Z reference point (vendor)"
+params = { type = "string" }
+since = "1.22"
+addable = false
+
+["probe.tool_offset"]
+meaning = "tool offsets can be measured"
+params = { type = ["pin", "bowl"] }
+since = "1.22"
+addable = false
+
+["bed.mesh"]
+meaning = "a bed mesh"
+params = { adaptive = "bool", points = "string" }
+since = "1.22"
+addable = false
+
+["z.multi"]
+meaning = "more than one Z motor levelled by Klipper"
+params = { kind = "string", count = "int" }
+since = "1.22"
+addable = false
+
+["nozzle.clean"]
+meaning = "a place to clean the nozzle"
+params = { kind = ["brush", "silicone", "bed_edge", "none"] }
+since = "1.22"
+addable = true
+
+["purge.location"]
+meaning = "a place to purge filament"
+params = { kind = ["box", "chute", "bed_line", "none"], x = "number", y = "number" }
+since = "1.22"
+addable = true
+
+["safety.nozzle_force"]
+meaning = "a push on the nozzle can be felt during a print"
+params = { source = ["load_cell", "motion"], threshold_g = "number" }
+since = "1.20"
+addable = false
+
+["bed.plate_detect"]
+meaning = "the printer knows whether the build plate is on"
+since = "1.22"
+addable = false
+
+["motion.drivers"]
+meaning = "stepper drivers Kiln can set"
+params = { type = ["tmc", "integrated"] }
+since = "1.20"
+addable = false
+
+["motion.current_control"]
+meaning = "motor currents can be set"
+params = { command = "string" }
+since = "1.20"
+addable = false
+
+["motion.stall_detect"]
+meaning = "the drivers report a stall"
+params = { command = "string" }
+since = "1.20"
+addable = false
+
+["motion.accelerometer"]
+meaning = "an accelerometer (input shaping)"
+params = { chip = "string", where = "string" }
+since = "1.22"
+addable = true
+
+["motion.belt_measure"]
+meaning = "belt tension can be measured"
+params = { method = ["accelerometer", "tension_module"] }
+since = "1.22"
+addable = true
+
+["motion.belt_adjust"]
+meaning = "belt tension can be adjusted by the printer"
+params = { method = ["accelerometer", "tension_module"] }
+since = "1.22"
+addable = false
+
+["fan.part"]
+meaning = "a part cooling fan"
+params = { count = "int" }
+since = "1.22"
+addable = false
+
+["fan.aux"]
+meaning = "an auxiliary part cooling fan"
+params = { count = "int" }
+since = "1.22"
+addable = true
+
+["fan.exhaust"]
+meaning = "an exhaust fan"
+params = { count = "int" }
+since = "1.20"
+addable = true
+
+["fan.circulation"]
+meaning = "a chamber circulation fan"
+params = { count = "int" }
+since = "1.20"
+addable = true
+
+["fan.board"]
+meaning = "a fan cooling the electronics"
+params = { count = "int" }
+since = "1.22"
+addable = false
+
+["light.chamber"]
+meaning = "a chamber light"
+params = { dimmable = "bool" }
+since = "1.22"
+addable = true
+
+["chamber.sensor"]
+meaning = "a chamber temperature sensor"
+params = { source = "string" }
+since = "1.22"
+addable = true
+
+["chamber.heater"]
+meaning = "a chamber heater"
+params = { max_temp = "number" }
+since = "1.20"
+addable = false
+
+["chamber.filter"]
+meaning = "a chamber air filter"
+params = { modes = "list" }
+since = "1.22"
+addable = false
+
+["chamber.door"]
+meaning = "door switches on the enclosure"
+params = { count = "int" }
+since = "1.20"
+addable = false
+
+["air.quality"]
+meaning = "an air quality sensor"
+since = "1.22"
+addable = false
+
+["sound.buzzer"]
+meaning = "a speaker or buzzer"
+since = "1.22"
+addable = false
+
+["power.relay"]
+meaning = "a relay that switches the printer's power"
+since = "1.20"
+addable = true
+
+["power.button"]
+meaning = "a power button the OS reads"
+since = "1.22"
+addable = false
+
+["print.power_loss_resume"]
+meaning = "a print can resume after a power loss"
+params = { z_holds = "bool" }
+since = "1.22"
+addable = false
+
+["net.ethernet"]
+meaning = "wired network"
+since = "1.20"
+addable = false
+
+["net.wifi"]
+meaning = "Wi-Fi"
+since = "1.22"
+addable = false
+
+["camera"]
+meaning = "a camera"
+params = { count = "int" }
+since = "1.20"
+addable = true
+
+["os.return_stock"]
+meaning = "Kiln OS can put the vendor's firmware back"
+since = "1.20"
+addable = false
+
+["os.boot_recovery"]
+meaning = "a recovery OS to boot into"
+since = "1.20"
+addable = false
+
+["os.extended_memory"]
+meaning = "Extended memory mode (512 MiB boards)"
+since = "1.20"
+addable = false
+
+["os.own_bootloader"]
+meaning = "Kiln's own boot loader can be installed"
+since = "1.22"
+addable = false
+
+["display.touch"]
+meaning = "a touch screen"
+params = { type = "string", size = "string", rotation = "int", backlight = "bool" }
+since = "1.22"
+addable = false

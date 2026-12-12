@@ -181,6 +181,10 @@ KILN_DEVICE_PY=$BR2_EXTERNAL_AD5X_PATH/board/common/kiln_device.py
 	{ echo "post-build: $DEVICE_TOML is not BR2_KILN_PRINTER's ($KILN_PRINTER)" >&2; exit 1; }
 mkdir -p "$TARGET/etc/kiln"
 "$HOST_DIR/bin/python3" "$KILN_DEVICE_PY" json "$DEVICE_TOML" > "$TARGET/etc/kiln/device.json"
+# The feature registry (klipper/common/features.toml) for readers on the
+# printer: the plugin manager reads which features an owner can add
+mkdir -p "$TARGET/usr/share/kiln"
+"$HOST_DIR/bin/python3" "$KILN_DEVICE_PY" features > "$TARGET/usr/share/kiln/features.json"
 CODENAME=$("$HOST_DIR/bin/python3" "$KILN_DEVICE_PY" get "$DEVICE_TOML" codename)
 echo "VERSION_CODENAME=\"$CODENAME\"" >> "$TARGET/usr/lib/os-release"
 # The OS name Fluidd/Moonraker show (ID stays buildroot)

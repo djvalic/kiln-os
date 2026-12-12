@@ -282,7 +282,7 @@ notes = "Upstream Klipper pinned in buildroot/package/klipper/klipper.mk; kiln-h
 # optional, found at start, false or not listed = never. Dotted names are
 # quoted (TOML would read filament.ifs as a table)
 "filament.ifs" = true
-"filament.lanes" = true
+"filament.lanes" = { present = true, count = 4 }
 "tool.multi" = false
 "probe.bed" = true
 "probe.load_cell" = true
@@ -302,6 +302,34 @@ camera = true
 "os.return_stock" = true
 "os.boot_recovery" = true
 "os.extended_memory" = true
+# Added with the feature registry (plugin API 1.22,
+# klipper/common/features.toml); values from device support spec
+# section 4. probe.z_reference is not known yet, so not listed
+"filament.runout" = true
+"home.z" = true
+"probe.tool_offset" = false
+"bed.mesh" = true
+"z.multi" = false
+"nozzle.clean" = true
+"purge.location" = true
+"bed.plate_detect" = false
+"motion.accelerometer" = true
+"motion.belt_measure" = true
+"motion.belt_adjust" = false
+"fan.part" = true
+# the PB7 header takes a fan, but only the aux-fan plugin makes it one
+"fan.aux" = false
+"fan.board" = true
+"light.chamber" = true
+"chamber.sensor" = false
+"chamber.filter" = false
+"air.quality" = false
+"sound.buzzer" = true
+"power.button" = true
+"print.power_loss_resume" = true
+"net.wifi" = true
+"os.own_bootloader" = true
+"display.touch" = true
 
 [feature_notes]
 "filament.ifs" = "4-slot filament unit on /dev/ttyS4 (klipper/extras/ifs.py, docs/ad5x/ifs-protocol.md)"
@@ -319,6 +347,23 @@ camera = "USB UVC, at most two (ustreamer, S64ad5x-camera)"
 "os.return_stock" = "Return to Flashforge firmware from the recovery OS (ad5x-return-stock)"
 "os.boot_recovery" = "the recovery OS in slot A (docs/recovery-os.md)"
 "os.extended_memory" = "512 MiB boards only: kiln_os lists memory_mode there (docs/memory.md)"
+"filament.runout" = "toolhead filament and cutter sensors (ADC, klipper/ad5x.cfg)"
+"home.z" = "a switch at Z max; Z homes first, then X and Y"
+"bed.mesh" = "5x5"
+"nozzle.clean" = "a brush at the purge box, and the bed edge"
+"purge.location" = "the purge box"
+"motion.accelerometer" = "LIS2DW on the toolhead"
+"motion.belt_measure" = "with the accelerometer (HelixScreen's Belt Tension)"
+"fan.part" = "[fan_generic fanM106] (the part fan)"
+"fan.aux" = "the PB7 header: the aux-fan plugin (docs/plugins.md)"
+"fan.board" = "mainboard fan"
+"light.chamber" = "chamber LED"
+"sound.buzzer" = "piezo speaker on PC12 (docs/sound.md)"
+"power.button" = "the power key"
+"print.power_loss_resume" = "ad5x_resume; Z holds its position without power"
+"net.wifi" = "RTL8821CU on USB (rtw88)"
+"os.own_bootloader" = "Kiln's own SPL and U-Boot, installed only on request (docs/own-boot-loader.md)"
+"display.touch" = "800x480 LVDS panel, TSC2007 touch"
 mmu = "ifs, 4 slots"
 nfc = "no reader on the board; the LaneTag plugin works with a USB NFC reader (docs/plugins.md)"
 sound = "piezo speaker on PC12, PWM channel 13 (docs/sound.md)"

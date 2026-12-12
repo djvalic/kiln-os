@@ -363,8 +363,11 @@ installs or updates by itself.
 
 - **What is fetched.** `https://raw.githubusercontent.com/djvalic/kiln-catalog/main/<os_line>.json`
   and its signature (`.json.sig`). `os_line` is the Kiln OS line the image's
-  catalog names (`"1.2"`): a 1.2 printer only ever takes a 1.2 list, the
-  one tested with 1.2 builds.
+  catalog names (`"1.2"` on v1.2.x, `"1.3"` from v1.3.0-rc3): a 1.2
+  printer only ever takes a 1.2 list, the one tested with 1.2 builds. The
+  1.3 list's entries say which printers each plugin is for (`devices`,
+  `hardware`; docs/plugin-api.md "Which printers"), which v1.2.x would
+  ignore.
 - **Signed.** RSA (3072 bits) PKCS#1 v1.5 with SHA-256, by Kiln OS's
   catalog key; the printer has the public key
   (`/usr/share/ad5x/catalog-key.json`, `klipper/catalog-key.json`). A list

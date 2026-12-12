@@ -487,8 +487,14 @@ def read_json_object(path: pathlib.Path) -> Optional[Dict[str, Any]]:
 def read_device() -> Dict[str, Any]:
     """The device this image is for: id, codename, name, status and
     features ({name: bool}, the "runtime" ones merged from
-    DEVICE_FEATURES), source "device.json". Without a usable DEVICE_JSON:
-    id and codename from os-release (none counts as the AD5X), features
+    DEVICE_FEATURES), source "device.json"; API 1.22: compatible (its
+    "vendor,model" names, the ones a plugin's devices match), pending
+    (the "runtime" features the start's probe hasn't answered: false in
+    features until it does) and feature_params (feature -> its
+    parameters, device.json's feature_params, only the ones that are
+    objects, as Klipper's ad5x_plugins reads them; {} without them).
+    Without a usable DEVICE_JSON: id and codename from os-release (none
+    counts as the AD5X), features, compatible, pending and feature_params
     None (unknown: the AD5X-only features follow is_ad5x), source
     "os-release"."""
     dev = read_json_object(DEVICE_JSON)
@@ -500,17 +506,33 @@ def read_device() -> Dict[str, Any]:
         return {"id": (AD5X_ID if codename in ("", AD5X_CODENAME)
                        else codename.lower()),
                 "codename": codename or AD5X_CODENAME, "name": None,
-                "status": None, "features": None, "source": "os-release"}
+                "status": None, "features": None, "compatible": None,
+                "pending": None, "feature_params": None,
+                "source": "os-release"}
     found = read_json_object(DEVICE_FEATURES) or {}
     merged: Dict[str, bool] = {}
+    pending: List[str] = []
     for name, val in feats.items():
         if val == "runtime":
             merged[name] = found.get(name) is True
+            if not isinstance(found.get(name), bool):
+                pending.append(name)
         else:
             merged[name] = val is True
+    compatible = dev.get("compatible")
+    if not isinstance(compatible, list) or \
+            not all(isinstance(c, str) for c in compatible):
+        compatible = []
+    params = dev.get("feature_params")
+    if not isinstance(params, dict):
+        params = {}
     return {"id": dev["id"], "codename": str(dev.get("codename") or ""),
             "name": dev.get("name"), "status": dev.get("status"),
-            "features": merged, "source": "device.json"}
+            "features": merged, "compatible": compatible,
+            "pending": sorted(pending),
+            "feature_params": {k: v for k, v in params.items()
+                               if isinstance(v, dict)},
+            "source": "device.json"}
 
 
 def is_ad5x() -> bool:
@@ -2170,8 +2192,11 @@ class KilnOS:
             "features": features,
             "update_channel": await self.get_channel(),
             # The device and its hardware features (docs/devices.md)
+            # API 1.22: compatible, pending and feature_params
             "device": {k: dev[k] for k in ("id", "codename", "name",
-                                           "status", "features")},
+                                           "status", "features",
+                                           "compatible", "pending",
+                                           "feature_params")},
         }
         if not ad5x:
             # The Creator 5's model and extras (kiln-model); the AD5X's

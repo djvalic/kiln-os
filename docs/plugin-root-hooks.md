@@ -267,7 +267,14 @@ Klipper runs as user `klipper`, so it asks root through the update agent's
 folder `/data/ad5x/kiln-update`: it packs the plugin's `root/` into
 `plugin-<name>.tar` (the same files always give the same tar), then writes
 `plugin-request` with three lines: the action, the plugin name and the tar's
-sha256 (empty for `uninstall`). The agent:
+sha256 (empty for `uninstall`). Plugin API 1.22: a fourth line for a plugin
+that runs on a printer other than the AD5X by its owner's `FORCE=1`
+(docs/plugin-api.md "Which printers"): the key of the confirmed copy
+(`commit:<40 hex>` or `files:<64 hex>`). Root writes it into `.confirmed` in
+its copy and, at each boot, runs the plugin's boot scripts (`init.d` and
+`init.d-early`) only while the plugin's folder still has that key; it logs
+"skipped: plugin <name> changed since its owner confirmed it" otherwise. The
+agent:
 
 1. moves both files into its own staging folder before it opens them (a link
    or a FIFO put there can't point root elsewhere or block it), and refuses

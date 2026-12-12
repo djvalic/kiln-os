@@ -24,6 +24,14 @@
 # $D/plugin-status, one line: "ok", "failed: exit N", "timed out" or
 # "refused: ...". Klipper waits for it (360 s at most).
 #
+# A fourth line (plugin API 1.22), only for a plugin that runs on this
+# printer by its owner's confirmation (a printer that isn't the AD5X, a
+# plugin that doesn't say it is for it): the key of the confirmed copy of
+# the plugin, "commit:<40 hex>" or "files:<64 hex>" (pr_key). Root keeps it
+# as .confirmed in its copy, and runs the plugin's boot scripts only while
+# the plugin's folder still is that copy: a plugin changed outside Kiln
+# (a git pull) waits for its owner again, like its Klipper part.
+#
 # What root keeps: /data/ad5x/plugins-root/NAME, root's own copy of the
 # plugin's root/ folder (root:root, nothing writable by group or others,
 # no set-user-ID bits), with .sha256, the sha256 of the tar it came from
@@ -142,6 +150,39 @@ pr_result() {
 	esac
 }
 
+# pr_key DIR: the key of the plugin copy in DIR, as Klipper makes it
+# (ad5x_plugins.py plugin_key): "commit:" and the checked-out commit of a
+# git install, else "files:" and a sha256 over its files (each regular
+# file outside .git and __pycache__ as a sha256sum line, in byte order).
+# The folder is klipper's: only read, never run.
+pr_key() {
+	local d=$1 hd c=
+	if [ -e "$d/.git/HEAD" ]; then
+		hd=$(head -c 200 "$d/.git/HEAD" 2>/dev/null)
+		case $hd in
+		'ref: refs/'*)
+			c=$(head -c 100 "$d/.git/${hd#ref: }" 2>/dev/null)
+			[ -n "$c" ] || c=$(grep " ${hd#ref: }\$" "$d/.git/packed-refs" 2>/dev/null |
+				head -n 1 | cut -d' ' -f1) ;;
+		*) c=$hd ;;
+		esac
+		case $c in *[!0-9a-f]*) c= ;; esac
+		[ ${#c} = 40 ] && { echo "commit:$c"; return; }
+	fi
+	echo "files:$(cd "$d" 2>/dev/null && find . -type f |
+		grep -v -e '/\.git/' -e '/\.git$' -e '/__pycache__/' | LC_ALL=C sort |
+		while IFS= read -r f; do sha256sum "$f"; done | sha256sum | cut -d' ' -f1)"
+}
+
+# pr_confirmed NAME: no confirmation asked for (no .confirmed in root's
+# copy), or the plugin's folder is the copy its owner confirmed
+pr_confirmed() {
+	local m=$PR_DIR/$1/.confirmed
+	[ -e "$m" ] || [ -L "$m" ] || return 0
+	pr_safe "$m" && [ -f "$m" ] &&
+		[ "$(head -n 1 "$m")" = "$(pr_key "$(pr_plugin_dir "$1")")" ]
+}
+
 # pr_scripts DIR: the boot scripts in DIR ($PR_INITD or $PR_INITD_EARLY)
 # that may run, in name order, one per line. Each skipped one is logged
 # once per call, with the reason (PR_TAG before it: "early: " for DIR's
@@ -166,6 +207,8 @@ pr_scripts() {
 			pr_log "${PR_TAG:-}$base skipped: plugin $plugin's root files are not installed"
 		elif [ -L "$f" ] || [ ! -f "$f" ] || ! pr_safe "$f"; then
 			pr_log "${PR_TAG:-}$base skipped: not a plain file of root's (owned by root, not writable by group or others)"
+		elif ! pr_confirmed "$plugin"; then
+			pr_log "${PR_TAG:-}$base skipped: plugin $plugin changed since its owner confirmed it for this printer (ENABLE_PLUGIN NAME=$plugin FORCE=1)"
 		else
 			echo "$f"
 		fi
@@ -306,7 +349,7 @@ pr_swap() {
 # subshell: ANSWER (S68's say) stays plugin-status only here, and
 # Moonraker's "status" is never touched.
 plugin_request() {
-	local req r act name sum tar new
+	local req r act name sum key tar new
 	ANSWER="plugin-status"
 	if ! req=$(stage plugin-request); then
 		pr_log "ignored a plugin request that is not a plain file"
@@ -317,10 +360,23 @@ plugin_request() {
 	act=$(printf '%s\n' "$r" | sed -n 1p)
 	name=$(printf '%s\n' "$r" | sed -n 2p)
 	sum=$(printf '%s\n' "$r" | sed -n 3p)
+	key=$(printf '%s\n' "$r" | sed -n 4p)
 	case $act in install|update|uninstall) ;; *) act= ;; esac
 	if [ -z "$act" ] || ! pr_name "$name" ||
 	   { [ $act != uninstall ] && ! good_sum "$sum"; }; then
 		pr_log "ignored a plugin request without an action, a plugin name and a sha256"
+		say "failed: bad request"; return
+	fi
+	case $key in
+	'') ;;
+	commit:*) case ${key#commit:} in *[!0-9a-f]*) key=bad ;; esac
+		[ ${#key} = 47 ] || key=bad ;;
+	files:*) case ${key#files:} in *[!0-9a-f]*) key=bad ;; esac
+		[ ${#key} = 70 ] || key=bad ;;
+	*) key=bad ;;
+	esac
+	if [ "$key" = bad ]; then
+		pr_log "ignored a plugin request with a bad confirmation key"
 		say "failed: bad request"; return
 	fi
 	# Not while a print may run (S68's busy: printing, paused, the state
@@ -344,8 +400,12 @@ plugin_request() {
 		say "failed: the plugin's root files are missing"; return
 	fi
 	new=$(pr_unpack "$name" "$sum" "$tar") || return
+	if [ -n "$key" ]; then
+		printf '%s\n' "$key" > "$new/.confirmed"
+		chmod 644 "$new/.confirmed"
+	fi
 	pr_swap "$new" "$name"
-	pr_log "$name: $act, root files $sum"
+	pr_log "$name: $act, root files $sum${key:+, confirmed copy $key}"
 	if pr_hook "$name" $act; then
 		say ok
 	elif [ $act = install ]; then

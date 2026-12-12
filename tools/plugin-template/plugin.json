@@ -5,6 +5,7 @@
   "author": "",
   "url": "",
   "requires_os": "__API__",
+  "devices": ["flashforge,ad5x"],
   "requires": [],
   "conflicts": []
 }

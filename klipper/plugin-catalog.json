@@ -1,7 +1,7 @@
 {
   "comment": "Plugins in their own repositories that this release offers (INSTALL_PLUGIN, HelixScreen Settings > Plugins) and is tested with (tools/test_plugin_repos.sh). components: Moonraker components that must load (test only). commit: every plugin is pinned (40 hex; plugin API 1.17 for Kiln's own); community plugins (not Kiln's own repositories) also need author (tools/test_plugin_catalog.py, docs/plugins.md). os_line and serial: printers fetch a newer signed copy for their os_line without an OS update (UPDATE_PLUGIN_CATALOG, tools/catalog_publish.py, docs/plugins.md \"Plugin list updates\").",
-  "os_line": "1.2",
-  "serial": 2026120808,
+  "os_line": "1.3",
+  "serial": 2026121201,
   "plugins": [
     {
       "name": "notify",
@@ -10,6 +10,7 @@
       "url": "https://github.com/djvalic/kiln-notify.git",
       "commit": "b34e3689c52b33bfa69edf33beff6ea3e126f4da",
       "requires_os": "1.3",
+      "devices": ["*"],
       "components": ["kiln_notify"]
     },
     {
@@ -19,6 +20,8 @@
       "url": "https://github.com/djvalic/kiln-timelapse.git",
       "commit": "78cd0e962dd11eb95cb69250b69d8c66a79b7fbe",
       "requires_os": "1.3",
+      "devices": ["*"],
+      "hardware": ["camera"],
       "components": ["timelapse"]
     },
     {
@@ -28,6 +31,8 @@
       "url": "https://github.com/djvalic/kiln-spoolman.git",
       "commit": "7ca4caabdd9a4405dcf31b450dd55eadf4408e94",
       "requires_os": "1.3",
+      "devices": ["*"],
+      "hardware": ["filament.lanes"],
       "components": ["spoolman_slots"]
     },
     {
@@ -37,6 +42,7 @@
       "url": "https://github.com/djvalic/kiln-microspool.git",
       "commit": "06264fdf8305c311c832d88f1a5e82510ed3725b",
       "requires_os": "1.4",
+      "devices": ["*"],
       "components": ["microspool"]
     },
     {
@@ -44,8 +50,9 @@
       "title": "Macro pack",
       "description": "Everyday printer macros for Fluidd and Mainsail (light, preheat, park, purge, IFS, calibration, camera snapshots, restart and switch off, a plugins menu), grouped and coloured in their macro panels",
       "url": "https://github.com/djvalic/kiln-macro-pack.git",
-      "commit": "ed5df8eb38d1d44b9baf907fd5d7e6e0cab9b1a1",
+      "commit": "5c36d76320b99e6a76ec12d3258d79ac775a10b5",
       "requires_os": "1.12",
+      "devices": ["flashforge,ad5x"],
       "components": ["kiln_macro_pack"]
     },
     {
@@ -53,8 +60,9 @@
       "title": "Sequences",
       "description": "See and edit the print start, colour change and print end as blocks, with time estimates and the IFS slots, per file or as the default; Kiln's own sequences run until you switch yours on (editing needs plugin API 1.13)",
       "url": "https://github.com/djvalic/kiln-sequences.git",
-      "commit": "3ec9123e45d30213396e27eb876a80cafa425d4b",
+      "commit": "2113924ad52f68991e4b38f9abec585344b9e7dd",
       "requires_os": "1.12",
+      "devices": ["flashforge,ad5x"],
       "components": ["kiln_sequences"]
     },
     {
@@ -64,6 +72,7 @@
       "url": "https://github.com/djvalic/kiln-webslicer.git",
       "commit": "4e78dd44cd29124eb6f55fa418cf249e6cabfc2a",
       "requires_os": "1.6",
+      "devices": ["flashforge,ad5x"],
       "components": ["webslicer"]
     },
     {
@@ -73,7 +82,19 @@
       "url": "https://github.com/djvalic/kiln-edge.git",
       "commit": "ad3a520fefacad437c53e55dc8518d8508b9c7c5",
       "requires_os": "1.14",
+      "devices": ["flashforge,ad5x"],
       "components": ["kiln_edge"]
+    },
+    {
+      "name": "taglet",
+      "title": "Taglet (name tags and gift tags)",
+      "description": "Type a name and print a gift tag (To and From) or a door sign from your phone or browser, with Christmas, birthday and other holiday themes, keychain, ornament, candy cane and label templates; one colour, or more where the printer has more than one filament, purging into the purge box or a tower as the printer is set. Page in Mainsail's menu",
+      "url": "https://github.com/djvalic/taglet.git",
+      "commit": "7f53c94c284768d1c110e03fda05439fd7c51e65",
+      "author": "djvalic",
+      "requires_os": "1.22",
+      "devices": ["*"],
+      "components": ["taglet"]
     },
     {
       "name": "tailscale",
@@ -82,6 +103,8 @@
       "url": "https://github.com/djvalic/kiln-tailscale.git",
       "commit": "cf72a9d54f324a1636110b811b62a41ca1ea6bbc",
       "requires_os": "1.8",
+      "devices": ["*"],
+      "hardware": ["os.extended_memory"],
       "components": ["tailscale"]
     },
     {
@@ -91,6 +114,8 @@
       "url": "https://github.com/djvalic/kiln-power-relay.git",
       "commit": "1f200cd436a593e0cdf715d8b5bb80713e178705",
       "requires_os": "1.16",
+      "devices": ["flashforge,ad5x"],
+      "hardware": ["power.relay"],
       "components": []
     },
     {
@@ -101,6 +126,8 @@
       "commit": "846cedeb8858d4e712051c41c204cbe783dc0f33",
       "author": "moggieuk (Happy Hare), Hunter Laux (AD5X IFS)",
       "requires_os": "1.5",
+      "devices": ["flashforge,ad5x"],
+      "hardware": ["filament.ifs"],
       "components": [],
       "follow": "tags"
     },
@@ -113,6 +140,8 @@
       "follow": "tags",
       "author": "DIEHARDave",
       "requires_os": "1.7",
+      "devices": ["flashforge,ad5x"],
+      "hardware": ["filament.ifs"],
       "components": []
     },
     {
@@ -125,6 +154,7 @@
       "follow": "tags",
       "author": "DIEHARDave",
       "requires_os": "1.6",
+      "devices": ["flashforge,ad5x"],
       "name_optional": true,
       "components": []
     },
@@ -138,6 +168,7 @@
       "follow": "tags",
       "author": "DIEHARDave",
       "requires_os": "1.6",
+      "devices": ["flashforge,ad5x"],
       "name_optional": true,
       "components": []
     },
@@ -150,6 +181,7 @@
       "follow": "tags",
       "author": "DIEHARDave (pushraker by noon92)",
       "requires_os": "1.6",
+      "devices": ["*"],
       "components": ["pushraker", "pushraker_cards", "pushraker_updates"]
     },
     {
@@ -161,6 +193,7 @@
       "follow": "tags",
       "author": "Hunter Laux (Kiln OS plugin), the Obico team (moonraker-obico)",
       "requires_os": "1.3",
+      "devices": ["*"],
       "components": ["obico_agent"]
     },
     {
@@ -171,6 +204,7 @@
       "commit": "de3588423435b88f2a240dbbf1f789765663cdf2",
       "author": "djvalic (Kiln OS); wiring and config by VoronKor (zMod), idea from twitchingLeg",
       "requires_os": "1.15",
+      "devices": ["flashforge,ad5x"],
       "components": []
     }
   ]

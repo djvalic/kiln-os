@@ -86,8 +86,13 @@ printer is. The format is kiln-port-kit's device profile
 - `[features]` has the feature names below, quoted because they are
   dotted (`"filament.ifs" = true`; TOML reads an unquoted `filament.ifs`
   as a table, and the check says so), each `true` (always there),
-  `false` (never) or `"runtime"` (optional, found at start); a name not
-  listed is `false`;
+  `false` (never) or `"runtime"` (optional, found at start), or an
+  inline table with that value as `present` and the feature's parameters
+  from the registry (`"filament.lanes" = { present = true, count = 4 }`);
+  a name not listed is `false`;
+- `[device] dt_compatible` (the device tree's `compatible` list, the
+  printer's own `"vendor,model"` first) is what plugins' `devices` match
+  (`docs/plugin-api.md`);
 - version 1's descriptions of the hardware are in `[feature_notes]`;
 - `[updates]` adds `board` (the device id: the update package's SWUpdate
   board section) and `hw_revision` (`/etc/hwrevision`'s revision);
@@ -99,7 +104,12 @@ checks the Kiln parts (the rest is kiln-port-kit's `kiln-profile`). The
 build makes, from it alone (`board/common/post-build.sh`):
 
 - `/etc/kiln/device.json`: id, codename, name, status, maintainers,
-  features, `klipper_host`, update board and revision;
+  features, `klipper_host`, update board and revision; from plugin API
+  1.22 also `compatible` (from `dt_compatible`) and `feature_params`
+  (feature -> the parameters `device.toml` gives it, today only
+  `filament.lanes` `count`). Its `schema` stays 1: fields are only added;
+- `/usr/share/kiln/features.json`: the feature registry (below), the
+  same on every printer (`kiln_device.py features`);
 - os-release's `VERSION_CODENAME` (HelixScreen and `lib/printer.sh` read
   it, PR #118);
 - the device id the update packages carry (`tools/make_swu.sh` reads it
@@ -111,37 +121,84 @@ build makes, from it alone (`board/common/post-build.sh`):
 
 ## Feature names
 
-| Feature | AD5X | Creator 5 | Used by |
-|---|---|---|---|
-| `filament.ifs` | yes | no | IFS screens and macros, kiln-happy-hare, slot plugins; kiln_os `ifs`, `ifs_firmware`, `lane_data` |
-| `filament.lanes` | yes (the IFS's 4) | yes (one per tool) | lane plugins, `lane_data` readers |
-| `tool.multi` | no | yes | tool macros (to come) |
-| `probe.bed` | yes (load cell) | yes (contact pin) | probe and mesh macros |
-| `probe.load_cell` | yes | no | Z from force, weighing board calibration |
-| `probe.eddy` | no | no | probe macros (to come) |
-| `probe.tare` | yes | yes | tare before probing |
-| `safety.nozzle_force` | yes | no | nozzle-hit guard |
-| `motion.drivers` | yes (TMC2209) | yes (integrated) | driver settings |
-| `motion.current_control` | yes | yes | Z current setting |
-| `motion.stall_detect` | yes | no | StallGuard features |
-| `chamber.heater`, `chamber.door` | no | found at start (the Pro) | chamber screens and macros, door policy |
-| `fan.exhaust`, `fan.circulation` | no | found at start (the Pro) | chamber fan screens and macros |
-| `power.relay` | yes | no | early hooks (#98) |
-| `net.ethernet` | yes | no | network screens |
-| `camera` | yes | yes | timelapse, webcam |
-| `os.return_stock` | yes | no | Return to Flashforge (kiln_os `return_stock`; the Creator 5's HelixScreen 0120) |
-| `os.boot_recovery` | yes | no | Boot into recovery (kiln_os `boot_recovery`; the Creator 5's HelixScreen 0120) |
-| `os.extended_memory` | yes | no | Extended memory (kiln_os `memory_mode`, 512 MiB boards) |
+The names are a registry, `klipper/common/features.toml` (plugin API
+1.22): each name with what it means, its parameters and their types,
+whether it is an implementation of another name, the plugin API version
+that added it, and whether an owner can add it to a printer that doesn't
+have it ("addable"). The build installs it on the printer as
+`/usr/share/kiln/features.json`, where the plugin manager reads
+"addable" (a plugin that needs a feature the printer lacks but could
+have is shown under "Needs extra hardware", `docs/plugin-api.md`). A name
+without `addable` counts as not addable.
+
+| Feature | Meaning | AD5X | Creator 5 | Addable | Since | Used by |
+|---|---|---|---|---|---|---|
+| `filament.lanes` | filament lanes the printer feeds from (an IFS, an MMU, one spool per tool) | yes | yes | yes | 1.20 | lane plugins, `lane_data` readers |
+| `filament.ifs` | Flashforge's IFS filament unit | yes | no | no | 1.20 | IFS screens and macros, kiln-happy-hare, slot plugins; kiln_os `ifs`, `ifs_firmware`, `lane_data` |
+| `filament.runout` | filament runout or motion sensors | yes | yes | yes | 1.22 | |
+| `tool.multi` | more than one tool | no | yes | no | 1.20 | tool macros (to come) |
+| `home.z` | Z homes on its own (how: kind) | yes | yes | no | 1.22 | |
+| `probe.bed` | a bed probe (any kind) | yes | yes | yes | 1.20 | probe and mesh macros |
+| `probe.load_cell` | a load cell probe | yes | no | no | 1.20 | Z from force, weighing board calibration |
+| `probe.eddy` | an eddy current probe | no | no | yes | 1.20 | probe macros (to come) |
+| `probe.tare` | the probe can be zeroed before probing | yes | yes | no | 1.20 | tare before probing |
+| `probe.z_reference` | a fixed Z reference point (vendor) | no | no | no | 1.22 | |
+| `probe.tool_offset` | tool offsets can be measured | no | no | no | 1.22 | |
+| `bed.mesh` | a bed mesh | yes | yes | no | 1.22 | |
+| `z.multi` | more than one Z motor levelled by Klipper | no | no | no | 1.22 | |
+| `nozzle.clean` | a place to clean the nozzle | yes | no | yes | 1.22 | |
+| `purge.location` | a place to purge filament | yes | no | yes | 1.22 | |
+| `safety.nozzle_force` | a push on the nozzle can be felt during a print | yes | no | no | 1.20 | nozzle-hit guard |
+| `bed.plate_detect` | the printer knows whether the build plate is on | no | no | no | 1.22 | |
+| `motion.drivers` | stepper drivers Kiln can set | yes | yes | no | 1.20 | driver settings |
+| `motion.current_control` | motor currents can be set | yes | yes | no | 1.20 | Z current setting |
+| `motion.stall_detect` | the drivers report a stall | yes | no | no | 1.20 | StallGuard features |
+| `motion.accelerometer` | an accelerometer (input shaping) | yes | yes | yes | 1.22 | |
+| `motion.belt_measure` | belt tension can be measured | yes | no | yes | 1.22 | |
+| `motion.belt_adjust` | belt tension can be adjusted by the printer | no | no | no | 1.22 | |
+| `fan.part` | a part cooling fan | yes | yes | no | 1.22 | |
+| `fan.aux` | an auxiliary part cooling fan | no | no | yes | 1.22 | |
+| `fan.exhaust` | an exhaust fan | no | found at start | yes | 1.20 | chamber fan screens and macros |
+| `fan.circulation` | a chamber circulation fan | no | found at start | yes | 1.20 | chamber fan screens and macros |
+| `fan.board` | a fan cooling the electronics | yes | yes | no | 1.22 | |
+| `light.chamber` | a chamber light | yes | yes | yes | 1.22 | |
+| `chamber.sensor` | a chamber temperature sensor | no | no | yes | 1.22 | |
+| `chamber.heater` | a chamber heater | no | found at start | no | 1.20 | chamber screens and macros, door policy |
+| `chamber.filter` | a chamber air filter | no | no | no | 1.22 | |
+| `chamber.door` | door switches on the enclosure | no | found at start | no | 1.20 | chamber screens and macros, door policy |
+| `air.quality` | an air quality sensor | no | no | no | 1.22 | |
+| `sound.buzzer` | a speaker or buzzer | yes | yes | no | 1.22 | |
+| `power.relay` | a relay that switches the printer's power | yes | no | yes | 1.20 | early hooks (#98) |
+| `power.button` | a power button the OS reads | yes | yes | no | 1.22 | |
+| `print.power_loss_resume` | a print can resume after a power loss | yes | no | no | 1.22 | |
+| `net.ethernet` | wired network | yes | no | no | 1.20 | network screens |
+| `net.wifi` | Wi-Fi | yes | yes | no | 1.22 | |
+| `camera` | a camera | yes | yes | yes | 1.20 | timelapse, webcam |
+| `os.return_stock` | Kiln OS can put the vendor's firmware back | yes | no | no | 1.20 | Return to Flashforge (kiln_os `return_stock`; the Creator 5's HelixScreen 0120) |
+| `os.boot_recovery` | a recovery OS to boot into | yes | no | no | 1.20 | Boot into recovery (kiln_os `boot_recovery`; the Creator 5's HelixScreen 0120) |
+| `os.extended_memory` | Extended memory mode (512 MiB boards) | yes | no | no | 1.20 | Extended memory (kiln_os `memory_mode`, 512 MiB boards) |
+| `os.own_bootloader` | Kiln's own boot loader can be installed | yes | no | no | 1.22 | |
+| `display.touch` | a touch screen | yes | yes | no | 1.22 | |
+
+"no" for a Creator 5 feature also means "not checked yet": the device
+support spec's unknown cells (`probe.z_reference`, `probe.tool_offset`,
+`nozzle.clean`, `purge.location`, `bed.plate_detect`,
+`motion.belt_measure`, `chamber.sensor`, `chamber.filter`,
+`air.quality`, `print.power_loss_resume`) are left out of its
+`device.toml` until its maintainer has checked them. The AD5X's aux fan
+header (`fan.aux`) is a fan only with the aux-fan plugin.
 
 An implementation implies its role: `filament.ifs` gives `filament.lanes`,
-`probe.load_cell` and `probe.eddy` give `probe.bed` (the build adds the
-role to `device.json`; a `device.toml` that sets the role `false` under
-its implementation is refused). The details (driver chip, probe type,
-lane count) are in each `device.toml`'s `[feature_notes]` for now.
+`probe.load_cell` and `probe.eddy` give `probe.bed` (the registry's
+`implements`; the build adds the role to `device.json`; a `device.toml`
+that sets the role `false` under its implementation is refused). The
+details (driver chip, probe type, lane count) are in each `device.toml`'s
+`[feature_notes]` for now.
 
-A new name is added here and in `kiln_device.py` (`FEATURES`) first, then
-to the `device.toml` files that have it, so devices, plugins and screens
-use the same word. The first draft's short names (`ifs`, `tool_changer`,
+A new name is added to the registry and here first, then to the
+`device.toml` files that have it, so devices, plugins and screens use the
+same word. Names are only added within 1.x, never removed or redefined.
+The first draft's short names (`ifs`, `tool_changer`,
 `load_cell`, ...) were never published: the check refuses them and names
 the dotted name to use. Kiln OS's own feature list in
 `/machine/kiln_os/info` (`ifs`, `boot_recovery`, `return_stock`, ...)
@@ -151,7 +208,9 @@ is a different list, of what the OS offers clients, and keeps its names.
 
 `GET /machine/kiln_os/info` has a `device` object: `id`, `codename`,
 `name`, `status` and `features` (each dotted name `true` or `false`),
-from `device.json` (`docs/api.md`). Its `features` list (Kiln OS's own
+from `device.json` (`docs/api.md`); plugin API 1.22 adds `compatible`,
+`pending` and `feature_params` (each feature's parameters, such as
+`filament.lanes` `count`). Its `features` list (Kiln OS's own
 feature names) follows the device: `ifs`, `ifs_firmware` and `lane_data`
 need `filament.ifs`, `boot_recovery` and `return_stock`
 `os.boot_recovery` and `os.return_stock`, `memory_mode`
