@@ -1123,7 +1123,23 @@ check("ripple by speed on a firmware without it: refused at connect",
           extra_options={'ripple_2': '50: 1, 0'})[1:])))
 ripple = printer.gcode.mux[("MOTOR_RIPPLE", "STEPPER", "stepper_x")]
 mcu.sent[:] = []
-g = GCmd(HARMONIC='3', SCHEDULE='60: 1, 2; 200: 3, 4')
+def klipper_params(line):
+    """A G-code line's extended parameters the way Klipper's gcode.py
+    takes them: cut at the first ';', then shell-style words with '#'
+    and ';' as comments"""
+    import shlex
+    cpos = line.find(';')
+    if cpos >= 0:
+        line = line[:cpos]
+    s = shlex.shlex(line.split(None, 1)[1], posix=True)
+    s.whitespace_split = True
+    s.commenters = '#;'
+    return dict(w.split('=', 1) for w in s)
+
+
+g = GCmd(**klipper_params('MOTOR_RIPPLE STEPPER=stepper_x HARMONIC=3'
+                          ' SCHEDULE="60: 1, 2 | 200: 3, 4"'))
+del g.params['STEPPER']
 ripple(g)
 check("MOTOR_RIPPLE HARMONIC=3 SCHEDULE= sends the knots live and reports"
       " them",
@@ -1138,7 +1154,11 @@ check("MOTOR_RIPPLE HARMONIC=1 COS= SIN= replaces harmonic 1's schedule"
       and "1: 5.0, 6.0" in g.said[0] and "3 by speed" in g.said[0])
 check("MOTOR_RIPPLE: a bad SCHEDULE refused",
       raises(CommandError, ripple,
-             GCmd(HARMONIC='1', SCHEDULE='60: 1, 2; 30: 1, 2')))
+             GCmd(HARMONIC='1', SCHEDULE='60: 1, 2 | 30: 1, 2')))
+check("(why '|': rows split by ';' leave the line cut at a G-code comment,"
+      " a quote unclosed: Klipper's \"Malformed command\")",
+      raises(ValueError, klipper_params,
+             'MOTOR_RIPPLE HARMONIC=1 SCHEDULE="60: 1, 2; 200: 3, 4"'))
 check("MOTOR_RIPPLE: SCHEDULE without HARMONIC refused",
       raises(CommandError, ripple, GCmd(SCHEDULE='60: 1, 2')))
 
@@ -1203,6 +1223,15 @@ mcu.sent[:] = []
 so(GCmd(LEARN='1'))
 check("MOTOR_SENSE_OFFSET LEARN=1: learning from the offset in use",
       mcu.sent == [[5, 72, -3, 1]] and obj.sense_offset is None)
+check("learned: no sense_offset in SAVE_CONFIG's options",
+      'sense_offset' not in obj.ripple_options())
+check("read_offset: the firmware's offset and learning time",
+      obj.read_offset() == (72, -3, 2000))
+mcu.sent[:] = []
+obj.set_offset(70, -5, False)
+check("set_offset fixed: sent, and saved with the ripple terms (they hold"
+      " for it)", mcu.sent == [[5, 70, -5, 0]] and obj.sense_offset == (70, -5)
+      and obj.ripple_options()['sense_offset'] == "70, -5")
 
 print("%d failure(s)" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)

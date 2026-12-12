@@ -483,10 +483,11 @@ class Creator5Motor:
 
     @classmethod
     def parse_ripple_schedule(cls, text):
-        """Lines (or ';'-separated) 'mm/s: cos, sin [/ cos, sin]' ->
-        [(v, fwd, rev)]; ValueError if not that."""
+        """Lines (or '|'-separated) 'mm/s: cos, sin [/ cos, sin]' ->
+        [(v, fwd, rev)]; ValueError if not that. '|', not ';': Klipper
+        cuts a G-code line at its first ';' (a comment), quoted or not"""
         knots = []
-        for item in text.replace(';', '\n').split('\n'):
+        for item in text.replace('|', '\n').split('\n'):
             if not item.strip():
                 continue
             v, sep, rest = item.partition(':')
@@ -605,7 +606,22 @@ class Creator5Motor:
             else:
                 opts['ripple_%d' % (k,)] = self.term_text(
                     *self.ripple[k - 1])
+        # the ripple terms hold for the offset they were found with
+        # (1x is mostly the offset's error): kept together
+        if self.sense_offset is not None:
+            opts['sense_offset'] = "%d, %d" % self.sense_offset
         return opts
+
+    def read_offset(self):
+        """The firmware's sense offset: (a_ma, b_ma, learned_ms)"""
+        with self.query_mutex:
+            params = self.offset_cmd.send([self.oid])
+        return params['a_ma'], params['b_ma'], params['learned_ms']
+
+    def set_offset(self, a, b, learn):
+        """The sense offset (mA), fixed, or learned on from there"""
+        self.set_offset_cmd.send([self.oid, a, b, 1 if learn else 0])
+        self.sense_offset = None if learn else (a, b)
 
     @staticmethod
     def _read_offset(config):
@@ -945,7 +961,7 @@ class Creator5Motor:
                              % (hold_current, run_current))
 
     cmd_MOTOR_RIPPLE_help = ("Set (HARMONIC= COS= SIN=, mrad electrical, or"
-                             " HARMONIC= SCHEDULE='mm/s: cos, sin; ...' by"
+                             " HARMONIC= SCHEDULE=\"mm/s: cos, sin | ...\" by"
                              " speed) or report a main board motor's"
                              " ripple correction and its sense offset")
 
@@ -991,8 +1007,7 @@ class Creator5Motor:
         a = gcmd.get_int('A', now['a_ma'], minval=-lim, maxval=lim)
         b = gcmd.get_int('B', now['b_ma'], minval=-lim, maxval=lim)
         learn = gcmd.get_int('LEARN', 0, minval=0, maxval=1)
-        self.set_offset_cmd.send([self.oid, a, b, learn])
-        self.sense_offset = None if learn else (a, b)
+        self.set_offset(a, b, learn)
         gcmd.respond_info("%s sense offset %+d / %+d mA, %s"
                           % (self.stepper_name, a, b,
                              "learned from here" if learn else "fixed"))
