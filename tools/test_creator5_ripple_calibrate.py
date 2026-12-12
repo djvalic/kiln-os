@@ -52,6 +52,7 @@ def raises(fn, *args):
 
 # ---- the plant ----
 ROT, PP, FS, ACCEL = 40.318, 50, 1600., 5000.
+Z_ROT, Z_MAX_V, Z_ACCEL = 8. / 2.4, 20., 300.
 NOISE = 20.  # mm/s^2 RMS per axis, white
 AX = {1: (1., .4j, .2), 2: (.3, 1., .5j), 3: (.6, .6, .3), 4: (.2j, .5, 1.),
       5: (1., 0, 0), 6: (0, 1., 0), 7: (0, 0, 1.), 8: (.5, .5, 0)}
@@ -129,8 +130,9 @@ class FakeMotor:
         self.oid = 3
         self.mode = 'open_loop'
         self.run_current = 1.2
-        self.speed_factor = math.sqrt(2.)
-        self.travel_per_rev = ROT
+        z = name == 'stepper_z'
+        self.speed_factor = 1. if z else math.sqrt(2.)
+        self.travel_per_rev = Z_ROT if z else ROT
         self.pole_pairs = PP
         self.stepper = None
         self.ripple = [creator5_motor.ZERO_TERM] * 8
@@ -248,16 +250,21 @@ class Client:
             speed = s.start_v + s.accel * dt
             x = s.start_x + s.x_r * dist
             y = s.start_y + s.y_r * dist
-            name = 'stepper_x' if s.x_r * s.y_r > 0 else 'stepper_y'
+            z = s.start_z + s.z_r * dist
+            if abs(s.z_r) > .5:
+                name, mm, along, vk = 'stepper_z', z, s.z_r, speed.max()
+            else:
+                name = 'stepper_x' if s.x_r * s.y_r > 0 else 'stepper_y'
+                mm = x + y if name == 'stepper_x' else x - y
+                along = s.x_r + (s.y_r if name == 'stepper_x' else -s.y_r)
+                vk = speed.max() * math.sqrt(2.)
             names.add(name)
             m = chip.printer.motors[name]
-            mm = x + y if name == 'stepper_x' else x - y
-            theta = 2. * math.pi * PP * mm / ROT
-            along = s.x_r + (s.y_r if name == 'stepper_x' else -s.y_r)
+            theta = 2. * math.pi * PP * mm / m.travel_per_rev
             d = 'fwd' if along > 0 else 'back'
             # the plant at the pass's speed (it changes only on the ramps)
-            vk = max(speed.max() * math.sqrt(2.), 1.)
-            fe = vk / ROT * PP
+            vk = max(vk, .5)
+            fe = vk / m.travel_per_rev * PP
             for k in AX:
                 if k * fe >= FS / 2:
                     continue
@@ -389,6 +396,9 @@ class Section:
     def get(self, option, default=None, note_valid=True):
         return self.values.get(option, default)
 
+    def getfloat(self, option, default=None, note_valid=True):
+        return self.values.get(option, default)
+
 
 class Config:
     def __init__(self, printer):
@@ -398,7 +408,9 @@ class Config:
         return self.printer
 
     def getsection(self, name):
-        return Section({'kinematics': self.printer.kinematics}
+        return Section({'kinematics': self.printer.kinematics,
+                        'max_z_velocity': Z_MAX_V,
+                        'max_z_accel': Z_ACCEL}
                        if name == 'printer' else {})
 
 
@@ -557,14 +569,14 @@ check("MOTOR_RIPPLE_MEASURE: nothing above 40 % of the sample rate"
 printer, cal, meas = make()
 th = printer.toolhead
 before = {(n, k, v): level(n, printer.motors[n], k, v)
-          for n in rc.STEPPERS for k in rc.HARMONICS for v in rc.SPEEDS}
+          for n in rc.XY_STEPPERS for k in rc.HARMONICS for v in rc.SPEEDS}
 before_d = {(n, k, v, d): rc.norm(phasor(n, printer.motors[n], k, v, d))
-            for n in rc.STEPPERS for k in rc.HARMONICS for v in rc.SPEEDS
+            for n in rc.XY_STEPPERS for k in rc.HARMONICS for v in rc.SPEEDS
             for d in rc.DIRS}
 start_m = make()[0].motors
 g = GCmd(SWEEP='1')
 cal(g)
-for n in rc.STEPPERS:
+for n in rc.XY_STEPPERS:
     m = printer.motors[n]
     k1 = [kn[0] for kn in m.knots[0]]
     check("%s: 1x's speeds from the sweep: %s (the ends, 6, at least %.2f"
@@ -687,7 +699,7 @@ check("... and saved with the terms (sense_offset)",
       opts.get('sense_offset') == "100, 120")
 fixed_s -= 2 * rc.LEARN_S
 worst = 0.
-for n in rc.STEPPERS:
+for n in rc.XY_STEPPERS:
     m = printer.motors[n]
     for k in (1, 2, 4):
         for v in rc.SPEEDS:
@@ -721,7 +733,7 @@ check("one pass: every step tried is kept",
 # every speed when no 1x step was kept)
 printer, cal, meas = make()
 start = {}
-for n in rc.STEPPERS:
+for n in rc.XY_STEPPERS:
     m = printer.motors[n]
     for k in (1, 2, 4):
         sched = [(v, (10. * k + i, -3. * i), (5. * k - i, 2. * i))
@@ -757,7 +769,12 @@ for what, setup, params in (
         ("not homed", lambda p: setattr(p.toolhead, 'homed', 'xy'), {}),
         ("a tool on the carriage",
          lambda p: setattr(p.toolchange, 'tool', 2), {}),
-        ("stepper_z", None, {'STEPPER': 'stepper_z'}),
+        ("stepper_z with stepper_x", None,
+         {'STEPPER': 'stepper_x,stepper_z'}),
+        ("stepper_z over max_z_velocity", None,
+         {'STEPPER': 'stepper_z', 'SPEEDS': '5,25'}),
+        ("stepper_z with SWEEP=1", None,
+         {'STEPPER': 'stepper_z', 'SWEEP': '1'}),
         ("speeds not rising", None, {'SPEEDS': '100,50'}),
         ("7 speeds", None, {'SPEEDS': '10,20,30,40,50,60,70'}),
         ("a speed over the open-loop cap", None, {'SPEEDS': '50,300'}),
@@ -783,6 +800,51 @@ printer.toolhead.pos[2] = 150.
 meas(GCmd(STEPPER='stepper_y', SPEEDS='120'))
 check("a bed already lower stays (never raised)",
       all(mv[1][2] == 150. for mv in printer.toolhead.moves))
+
+# ---- Z: the head parked, the bed moving ----
+printer, cal, meas = make()
+th = printer.toolhead
+mz = printer.motors['stepper_z']
+
+
+def z_level(v):
+    return sum(level('stepper_z', mz, k, v) for k in rc.HARMONICS
+               if k * v / Z_ROT * PP <= rc.FREQ_SHARE * FS)
+
+
+zb = {v: z_level(v) for v in rc.Z_SPEEDS}
+g = GCmd(STEPPER='stepper_z', Z='60')
+cal(g)
+za = {v: z_level(v) for v in rc.Z_SPEEDS}
+check("Z: calibrated at Z_SPEEDS, the ripple down at each (%s)" % (
+      ", ".join("%g: %.0f -> %.0f" % (v, zb[v], za[v])
+                for v in rc.Z_SPEEDS),),
+      all(za[v] < .5 * zb[v] for v in rc.Z_SPEEDS))
+check("Z: a schedule by speed in Z's own terms, X/Y untouched",
+      len(mz.knots[1]) == len(rc.Z_SPEEDS)
+      and all(not printer.motors[n].knots[k]
+              for n in rc.XY_STEPPERS for k in range(8)))
+first_z = [i for i, mv in enumerate(th.moves) if mv[1][2] != mv[0][2]]
+park = [i for i, mv in enumerate(th.moves)
+        if (mv[1][0], mv[1][1]) == rc.Z_PARK]
+check("Z: the bed lowered to Z= before the head moves, then parked at the"
+      " corner %s" % (rc.Z_PARK,),
+      th.moves[0][1][2] == 60. and th.moves[0][1][:2] == [130., 130.]
+      and park and park[0] == 1)
+check("Z: after parking only Z moves, the bed never above Z=",
+      all(mv[1][:2] == list(rc.Z_PARK) for mv in th.moves[2:])
+      and all(mv[1][2] >= 60. for mv in th.moves))
+check("Z: within position_max less the edge",
+      all(mv[1][2] <= 262. - rc.EDGE for mv in th.moves))
+check("Z: every capture saw Z only",
+      all(names == {'stepper_z'} for names, _, _ in printer.chip.seen))
+printer, cal, meas = make()
+g = GCmd(STEPPER='stepper_z', SPEEDS='2,10', X='20', Y='30')
+meas(g)
+check("Z MEASURE: X=/Y= park the head there, a line per speed",
+      printer.toolhead.moves[1][1][:2] == [20., 30.] and len(g.said) == 3)
+check("Z MEASURE at 10 mm/s: 150 Hz electrical, h4 the last under 640 Hz",
+      "h4" in g.said[1] and "h5" not in g.said[1])
 
 print("%d failure(s)" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)

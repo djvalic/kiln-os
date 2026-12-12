@@ -1,12 +1,17 @@
-# Creator 5: MOTOR_RIPPLE_CALIBRATE and MOTOR_RIPPLE_MEASURE, the X/Y
-# motors' ripple correction measured with the toolhead's accelerometer
+# Creator 5: MOTOR_RIPPLE_CALIBRATE and MOTOR_RIPPLE_MEASURE, the X, Y
+# and Z motors' ripple correction measured with the toolhead's
+# accelerometer
 #
 # Copyright (C) 2026  Hunter Laux
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 #
-# Loaded by creator5_motor (no section of its own). Each CoreXY motor is
-# measured alone (the toolhead along a diagonal turns one motor only):
+# Loaded by creator5_motor (no section of its own). Each motor is
+# measured alone: a CoreXY motor with the toolhead along a diagonal (that
+# turns one motor only), Z (STEPPER=stepper_z, on its own) with the head
+# parked at the home corner (X=, Y=; the accelerometer feels the frame
+# there) and the bed moving down and back from the lowered Z= (Z
+# speeds: Z_SPEEDS, max_z_velocity, max_z_accel):
 #
 # - Measuring: short passes out and back at one motor speed. The motor's
 #   electrical angle at every accelerometer sample comes from the toolhead's
@@ -53,10 +58,17 @@
 import logging
 import math
 
-STEPPERS = ('stepper_x', 'stepper_y')
-# CoreXY: stepper_x turns with x + y, stepper_y with x - y
-DIAGONAL = {'stepper_x': (1., 1.), 'stepper_y': (1., -1.)}
+STEPPERS = ('stepper_x', 'stepper_y', 'stepper_z')
+XY_STEPPERS = ('stepper_x', 'stepper_y')   # without STEPPER=
+# Each motor's path in toolhead x, y, z: CoreXY's stepper_x turns with
+# x + y, stepper_y with x - y; Z with z. The motor's position is the dot
+# product with it, the toolhead's speed the motor's over its length
+DIRECTION = {'stepper_x': (1., 1., 0.), 'stepper_y': (1., -1., 0.),
+             'stepper_z': (0., 0., 1.)}
 SPEEDS = (15., 30., 60., 100., 150., 200.)  # motor mm/s
+# Z: 15 electrical Hz per mm/s (8 mm / 2.4 per turn, 50 pole pairs), so
+# low speeds; at 15 mm/s only 1x and 2x fit under FREQ_SHARE of 1600 Hz
+Z_SPEEDS = (2., 3., 5., 7., 10., 15.)
 HARMONICS = (1, 2, 3, 4, 5, 6, 7, 8)         # the firmware's terms
 # Forward and reverse solved together: 1x comes from the current sense
 # offset, learned over both directions' turns, so a term in one direction
@@ -68,7 +80,7 @@ SWEPT = (1,)          # SWEEP=1: the harmonics given the sweep's speeds
 # R7): with more than one pass, the first solves the COUPLED harmonics
 # alone, the others the rest with those held
 MEASURED = (1, 2, 3, 4, 5, 6, 7, 8)          # MOTOR_RIPPLE_MEASURE
-# Along the diagonal (DIAGONAL's sign): the motor's position counting up,
+# Along the motor's path (DIRECTION's sign): the motor's position counting up,
 # creator5_motor's forward (its terms are (forward, reverse) pairs)
 DIRS = ('fwd', 'back')
 FREQ_SHARE = 0.4      # of the sample rate: the highest frequency measured
@@ -99,6 +111,7 @@ def probe_mrad(v, fixed):
 # it froze 27 to 38 mA apart from run to run; the learning's time constant
 # in moves is about 5 s (stepglue.md section 12)
 LEARN_SPEED = 60.     # motor mm/s
+Z_LEARN_SPEED = 10.
 LEARN_S = 20.
 MAX_MRAD = 300.       # creator5_motor's RIPPLE_MAX_MRAD
 KEEP = 0.8            # a new term kept at this share of the level or less
@@ -131,6 +144,21 @@ EDGE = 5.             # mm kept from the axis limits
 BED_Z = 100.          # the bed lowered to at least this
 TRAVEL_SPEED = 100.   # mm/s, moves between captures
 Z_SPEED = 10.
+Z_HALF_TRAVEL = 20.   # mm each way from the Z pass centre, at most
+Z_PARK = (5., 5.)     # the head for Z: the home corner
+
+
+def is_z(m):
+    return m.stepper_name == 'stepper_z'
+
+
+def path_len(m):
+    return math.sqrt(sum(c * c for c in DIRECTION[m.stepper_name]))
+
+
+def path_speed(m, v):
+    """The toolhead's speed (mm/s) that turns motor m at v"""
+    return v / path_len(m)
 
 
 def clamp(c, lim=MAX_MRAD):
@@ -299,6 +327,10 @@ class RippleCalibrate:
         self.printer = config.get_printer()
         pconfig = config.getsection('printer')
         self.kinematics = pconfig.get('kinematics', None, note_valid=False)
+        self.max_z_v = pconfig.getfloat('max_z_velocity', None,
+                                        note_valid=False)
+        self.max_z_accel = pconfig.getfloat('max_z_accel', None,
+                                            note_valid=False)
         self.printer.load_object(config, 'motion_report')
         self._caps = {}       # terms signature -> (Capture, passes, orders)
         self._settled = None  # the last capture's motor, speed and 1x terms
@@ -309,18 +341,20 @@ class RippleCalibrate:
         gcode.register_command('MOTOR_RIPPLE_MEASURE', self.cmd_MEASURE,
                                desc=self.cmd_MEASURE_help)
 
-    cmd_CALIBRATE_help = ("Measure the X/Y motors' ripple correction with"
-                          " the accelerometer (STEPPER= SPEEDS= PASSES="
-                          " CHIP= Z=); SAVE_CONFIG keeps it")
-    cmd_MEASURE_help = ("Measure the X/Y motors' ripple, harmonics 1-8 per"
-                        " direction in nm, each with its noise floor"
-                        " (STEPPER= SPEEDS= LENGTH= SETTLE= CHIP= Z=)")
+    cmd_CALIBRATE_help = ("Measure the X/Y (or STEPPER=stepper_z) motors'"
+                          " ripple correction with the accelerometer"
+                          " (STEPPER= SPEEDS= PASSES= CHIP= Z= X= Y=);"
+                          " SAVE_CONFIG keeps it")
+    cmd_MEASURE_help = ("Measure the X/Y (or STEPPER=stepper_z) motors'"
+                        " ripple, harmonics 1-8 per direction in nm, each"
+                        " with its noise floor (STEPPER= SPEEDS= LENGTH="
+                        " SETTLE= CHIP= Z= X= Y=)")
 
     # ---- checks ----
 
     def _motors(self, gcmd, need_terms):
         names = gcmd.get('STEPPER', None)
-        names = STEPPERS if names is None else tuple(
+        names = XY_STEPPERS if names is None else tuple(
             n.strip() for n in names.split(',') if n.strip())
         motors = []
         for name in names:
@@ -338,12 +372,15 @@ class RippleCalibrate:
                     raise gcmd.error("%s: the ripple correction is open"
                                      " loop only (mode %s)" % (name, m.mode))
             motors.append(m)
+        if any(is_z(m) for m in motors) and len(motors) > 1:
+            raise gcmd.error("STEPPER: stepper_z is measured on its own")
         return motors
 
     def _speeds(self, gcmd, motors):
         text = gcmd.get('SPEEDS', None)
         try:
-            speeds = SPEEDS if text is None else tuple(
+            default = Z_SPEEDS if is_z(motors[0]) else SPEEDS
+            speeds = default if text is None else tuple(
                 float(v) for v in text.split(','))
         except ValueError:
             raise gcmd.error("SPEEDS: motor mm/s, comma separated")
@@ -352,23 +389,26 @@ class RippleCalibrate:
             raise gcmd.error("SPEEDS: 1 to 6 speeds above 0, rising")
         toolhead = self.printer.lookup_object('toolhead')
         max_v = toolhead.get_max_velocity()[0]
+        if is_z(motors[0]) and self.max_z_v is not None:
+            max_v = min(max_v, self.max_z_v)
         for m in motors:
             try:
                 m.knot_args([(v, (0., 0.), (0., 0.)) for v in speeds])
             except ValueError as e:
                 raise gcmd.error("SPEEDS: %s" % (e,))
-            # the toolhead runs the diagonal at v / sqrt(2)
+            # the toolhead runs the diagonal at v / sqrt(2), Z at v
             cap = m.speed_cap(m.run_current) * m.speed_factor
             for v in speeds:
                 if v > cap:
                     raise gcmd.error(
                         "SPEEDS: %.0f mm/s is above %s's open-loop cap"
                         " (%.0f mm/s)" % (v, m.stepper_name, cap))
-                if v / math.sqrt(2.) > max_v:
+                if path_speed(m, v) > max_v:
                     raise gcmd.error(
                         "SPEEDS: %.0f mm/s needs the toolhead at %.0f"
-                        " mm/s, above max_velocity %.0f"
-                        % (v, v / math.sqrt(2.), max_v))
+                        " mm/s, above %s %.0f"
+                        % (v, path_speed(m, v), "max_z_velocity"
+                           if is_z(m) else "max_velocity", max_v))
         return speeds
 
     def _check_ready(self, gcmd, tool_ok):
@@ -410,38 +450,64 @@ class RippleCalibrate:
         except ImportError:
             raise gcmd.error("The ripple measurement needs numpy")
         lo, hi = status['axis_minimum'], status['axis_maximum']
-        cx = gcmd.get_float('X', (lo[0] + hi[0]) / 2.)
-        cy = gcmd.get_float('Y', (lo[1] + hi[1]) / 2.)
-        h = min(HALF_TRAVEL, cx - lo[0] - EDGE, hi[0] - EDGE - cx,
-                cy - lo[1] - EDGE, hi[1] - EDGE - cy)
-        if h < 20.:
-            raise gcmd.error("X/Y: too close to the axis limits for the"
-                             " moves (%.0f mm)" % (h,))
+        zmode = is_z(motors[0])
         z = gcmd.get_float('Z', BED_Z, minval=lo[2], maxval=hi[2])
+        if zmode:
+            # the head parked; the bed from Z= down and back, never above
+            cx = gcmd.get_float('X', Z_PARK[0], minval=lo[0], maxval=hi[0])
+            cy = gcmd.get_float('Y', Z_PARK[1], minval=lo[1], maxval=hi[1])
+            h = min(Z_HALF_TRAVEL, (hi[2] - EDGE - z) / 2.)
+            if h < 5.:
+                raise gcmd.error("Z: too close to position_max for the"
+                                 " moves (%.0f mm)" % (h,))
+            centre = (cx, cy, z + h)
+        else:
+            cx = gcmd.get_float('X', (lo[0] + hi[0]) / 2.)
+            cy = gcmd.get_float('Y', (lo[1] + hi[1]) / 2.)
+            h = min(HALF_TRAVEL, cx - lo[0] - EDGE, hi[0] - EDGE - cx,
+                    cy - lo[1] - EDGE, hi[1] - EDGE - cy)
+            if h < 20.:
+                raise gcmd.error("X/Y: too close to the axis limits for the"
+                                 " moves (%.0f mm)" % (h,))
+            centre = (cx, cy, None)
         toolhead = self.printer.lookup_object('toolhead')
         # the bed down first (Z up), never raised
         if toolhead.get_position()[2] < z:
             toolhead.manual_move([None, None, z], Z_SPEED)
             toolhead.wait_moves()
-        return motors, speeds, chip, dq, (cx, cy, h)
+        if zmode:
+            toolhead.manual_move([cx, cy, None], TRAVEL_SPEED)
+            toolhead.wait_moves()
+        return motors, speeds, chip, dq, (centre, h)
 
     # ---- moves and captures ----
 
     def _pass_ends(self, m, v, path):
-        """The two ends of a pass at motor speed v, on the motor's
-        diagonal around the centre"""
+        """The two ends of a pass at motor speed v, on the motor's path
+        around the centre ([x, y, z], None: that axis stays)"""
         toolhead = self.printer.lookup_object('toolhead')
-        cx, cy, h = path
-        dx, dy = DIAGONAL[m.stepper_name]
-        u = v / math.sqrt(2.)                 # toolhead speed
+        centre, h = path
+        dirn = DIRECTION[m.stepper_name]
+        u = path_speed(m, v)                  # toolhead speed
         accel = toolhead.get_max_velocity()[1]
+        if is_z(m) and self.max_z_accel is not None:
+            accel = min(accel, self.max_z_accel)
         fe = m.ripple_hz(v)
         cruise = max(CRUISE_S, CRUISE_TURNS / fe) + 2. * EDGE_S
-        # toolhead mm along the diagonal, per axis
-        half = (u * u / accel + u * cruise) / math.sqrt(2.) / 2.
+        # toolhead mm along the path, per axis
+        half = (u * u / accel + u * cruise) / path_len(m) / 2.
         half = min(half, h)
-        return ([cx - half * dx, cy - half * dy],
-                [cx + half * dx, cy + half * dy])
+        ends = []
+        for sgn in (-1., 1.):
+            ends.append([None if c is None or (d == 0. and is_z(m))
+                         else c + sgn * half * d
+                         for c, d in zip(centre, dirn)])
+        return ends[0], ends[1]
+
+    @staticmethod
+    def _dist(p0, p1):
+        return math.sqrt(sum((b - a) ** 2 for a, b in zip(p0, p1)
+                             if a is not None and b is not None))
 
     def _terms_sig(self, m, v, ks):
         return (m.stepper_name, v) + tuple(
@@ -464,9 +530,9 @@ class RippleCalibrate:
         t0 = reactor.monotonic()
         toolhead = self.printer.lookup_object('toolhead')
         p0, p1 = self._pass_ends(m, v, path)
-        u = v / math.sqrt(2.)
+        u = path_speed(m, v)
         toolhead.manual_move(p0, TRAVEL_SPEED)
-        pass_s = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / u
+        pass_s = self._dist(p0, p1) / u
         sig1 = self._terms_sig(m, v, (1,))
         if settle is None:
             # a fixed sense offset doesn't follow the terms: no settling
@@ -493,14 +559,14 @@ class RippleCalibrate:
         fe = m.ripple_hz(v)
         cap = Capture(fe, fs)
         moves, _ = dq.extract_trapq(start, end)
-        dx, dy = DIAGONAL[m.stepper_name]
+        dx, dy, dz = DIRECTION[m.stepper_name]
         scale = 2. * math.pi * m.pole_pairs / m.travel_per_rev
         # half orders too: the noise level
         all_orders = sorted(set(o for k in orders
                                 for o in (k - .5, k, k + .5)))
         sums = {}
         for mv in moves:
-            along = mv.x_r * dx + mv.y_r * dy
+            along = mv.x_r * dx + mv.y_r * dy + mv.z_r * dz
             if (mv.accel != 0. or abs(along) < .5
                     or abs(mv.start_v - u) > .01 * u
                     or mv.move_t < 2. * EDGE_S):
@@ -514,7 +580,8 @@ class RippleCalibrate:
             dist = mv.start_v * (ts - mv.print_time)
             x = mv.start_x + mv.x_r * dist
             y = mv.start_y + mv.y_r * dist
-            theta = scale * (x + y * dx * dy)  # stepper_y: x - y
+            z = mv.start_z + mv.z_r * dist
+            theta = scale * (x * dx + y * dy + z * dz)
             # whole turns, an even count (the half orders fit too)
             turns = int(abs(theta[-1] - theta[0]) / (2. * math.pi))
             turns -= turns % 2
@@ -599,6 +666,8 @@ class RippleCalibrate:
         sweep = gcmd.get_int('SWEEP', 0, minval=0, maxval=1)
         # (checked before anything moves)
         motors = self._motors(gcmd, True)
+        if sweep and is_z(motors[0]):
+            raise gcmd.error("SWEEP: X/Y only")
         # OFFSET=1 (the default while an offset is learned and the
         # firmware can fix it): learn it with 1x off and fix it; 1x starts
         # from zero
@@ -636,10 +705,11 @@ class RippleCalibrate:
         a, b, _ = m.read_offset()
         m.set_offset(a, b, True)
         toolhead = self.printer.lookup_object('toolhead')
-        p0, p1 = self._pass_ends(m, LEARN_SPEED, path)
-        u = LEARN_SPEED / math.sqrt(2.)
+        speed = Z_LEARN_SPEED if is_z(m) else LEARN_SPEED
+        p0, p1 = self._pass_ends(m, speed, path)
+        u = path_speed(m, speed)
         toolhead.manual_move(p0, TRAVEL_SPEED)
-        pass_s = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / u
+        pass_s = self._dist(p0, p1) / u
         for _ in range(int(math.ceil(LEARN_S / (2. * pass_s)))):
             toolhead.manual_move(p1, u)
             toolhead.manual_move(p0, u)
@@ -649,7 +719,7 @@ class RippleCalibrate:
         self._settled = None
         line = ("%s sense offset learned at %.0f mm/s with 1x off: %+d /"
                 " %+d mA (from %+d / %+d), fixed" % (
-                    m.stepper_name, LEARN_SPEED, a2, b2, a, b))
+                    m.stepper_name, speed, a2, b2, a, b))
         gcmd.respond_info(line)
         logging.info("MOTOR_RIPPLE_CALIBRATE %s", line)
 
