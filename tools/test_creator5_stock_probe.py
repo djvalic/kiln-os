@@ -109,9 +109,9 @@ def sections(name):
 
 
 ps = sections("probe-stock.cfg")
-check("probe-stock.cfg: the check, the probe, the pin guard, Z's endstop,"
-      " homing, the guards",
-      ps == ["[creator5_stock_probe]", "[probe]", "[creator5_pin_guard]",
+check("probe-stock.cfg: the check, the probe, Z's endstop, homing, the"
+      " guards",
+      ps == ["[creator5_stock_probe]", "[probe]",
              "[stepper_z]",
              "[safe_z_home]", "[gcode_macro _KILN_CARRIAGE_EMPTY]",
              "[gcode_macro G28]", "[gcode_macro PROBE]",
