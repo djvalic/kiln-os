@@ -87,7 +87,7 @@ def phasor(name, m, k, v, d):
     i = rc.DIRS.index(d)
     c = rc.term_at(m, k, v, i)
     out = [x + y * c.real + z * c.imag for x, y, z in zip(e, gc, gs)]
-    if k == 1:
+    if k == 1 and m.sense_offset is None:
         o = rc.term_at(m, k, v, 1 - i)
         out = [x + CROSS_1X * (y * o.real + z * o.imag)
                for x, y, z in zip(out, gc, gs)]
@@ -120,6 +120,7 @@ class FakeMotor:
     fw_dirs = creator5_motor.Creator5Motor.fw_dirs
     term_args = creator5_motor.Creator5Motor.term_args
     term_text = staticmethod(creator5_motor.Creator5Motor.term_text)
+    set_offset = creator5_motor.Creator5Motor.set_offset
 
     def __init__(self, name):
         self.stepper_name = name
@@ -134,6 +135,15 @@ class FakeMotor:
         self.stepper = None
         self.ripple = [creator5_motor.ZERO_TERM] * 8
         self.knots = [[] for _ in range(8)]
+        # the offset learned (no fixing command: OFFSET=0); a motor with
+        # the command gets it fixed by the calibration's OFFSET=1
+        self.set_offset_cmd = self.offset_cmd = None
+        self.sense_offset = None
+        self.offset = (100, 120)
+        self.offset_log = []
+
+    def read_offset(self):
+        return self.offset + (2000,)
 
     def speed_cap(self, run_current):
         return 250. / self.speed_factor
@@ -275,7 +285,10 @@ class Chip:
         self.settled = []
 
     def start_internal_client(self):
-        self.settled.append(list(self.printer.toolhead.moves))
+        # the moves so far and each motor's 1x terms (the settle rule)
+        self.settled.append((list(self.printer.toolhead.moves), {
+            n: (tuple(tuple(kn) for kn in m.knots[0]), tuple(m.ripple[0]))
+            for n, m in self.printer.motors.items()}))
         return Client(self)
 
 
@@ -303,7 +316,9 @@ class GCmd:
         return v
 
     def get_float(self, name, default=None, minval=None, maxval=None):
-        v = float(self.params.get(name, default))
+        if name not in self.params:
+            return default  # as Klipper's: the default unchecked
+        v = float(self.params[name])
         if (minval is not None and v < minval) or (
                 maxval is not None and v > maxval):
             raise CommandError("%s out of range" % (name,))
@@ -458,6 +473,13 @@ check("solve_n: nothing moves, no step",
 
 # ---- the sweep's speeds and the terms' speeds ----
 vs = rc.sweep_speeds(200.)
+pm = [rc.probe_mrad(v, True) for v in (15., 30., 60., 120.)]
+check("probe step, offset fixed: %s mrad at 15/30/60/120 mm/s, larger"
+      " below PROBE_FULL_V up to PROBE_MAX_MRAD" % (pm,),
+      pm == [rc.PROBE_MAX_MRAD, 4 * rc.PROBE_FIXED_MRAD,
+             rc.PROBE_FIXED_MRAD, rc.PROBE_FIXED_MRAD])
+check("probe step, offset learned: PROBE_MRAD at any speed",
+      {rc.probe_mrad(v, False) for v in (15., 120.)} == {rc.PROBE_MRAD})
 check("sweep speeds: %d from %g to 200, rising, in log steps (%s)"
       % (rc.SWEEP_POINTS, rc.SWEEP_LOW, vs),
       len(vs) == rc.SWEEP_POINTS and vs[0] == rc.SWEEP_LOW
@@ -597,9 +619,12 @@ speeds = sorted(set(round(s * math.sqrt(2.), 6) for _, _, s in moves[1:]
 check("passes at the motor speeds asked and the sweep's (toolhead at"
       " v / sqrt 2)", set(rc.SPEEDS) <= set(speeds)
       and set(speeds) <= set(rc.SPEEDS) | set(rc.sweep_speeds(rc.SPEEDS[-1])))
-settle_ok = True
-prev = 0
-for moves_then in printer.chip.settled:
+# A capture at a new speed or with new 1x terms follows SETTLE_S of passes
+# at its speed; one at the same speed and 1x terms (a 2x to 8x probe or
+# check) goes straight on (the sense offset follows 1x only)
+settle_ok, short = True, 0
+prev, last = 0, None
+for moves_then, ones in printer.chip.settled:
     new = moves_then[prev:]
     prev = len(moves_then)
     run = [mv for mv in new if mv[2] not in (rc.TRAVEL_SPEED, rc.Z_SPEED)]
@@ -609,15 +634,77 @@ for moves_then in printer.chip.settled:
     sp = run[-1][2]
     tsum = sum(math.hypot(b_[0] - a_[0], b_[1] - a_[1]) / s
                for a_, b_, s in run if s == sp)
-    settle_ok &= tsum >= rc.SETTLE_S
-check("each capture follows at least SETTLE_S of passes at its speed",
-      settle_ok)
+    now = (sp, ones)
+    if now == last:
+        short += 1
+    else:
+        settle_ok &= tsum >= rc.SETTLE_S
+    last = now
+check("a capture at a new speed or with new 1x terms follows at least"
+      " SETTLE_S of passes at its speed (%d without)" % (short,),
+      settle_ok and short > 0)
 check("all moves inside the axis limits less the edge",
       all(rc.EDGE <= p <= 260. - rc.EDGE for mv in moves for p in mv[1][:2]))
 check("per motor a sweep line, a line per 1x speed (pass 1), a line per"
       " pass and speed (passes 2, 3) and a summary; then a closing line",
       len(g.said) == 2 * (1 + rc.KNOTS + 2 * len(rc.SPEEDS) + 1) + 1
       and "SAVE_CONFIG" in g.said[-1])
+
+# The sense offset fixed (as the firmware runs once it has learned it):
+# 1x per direction like the rest, one stage, no settling
+def motion_s(printer):
+    return sum(math.dist(a[:3], b[:3]) / sp
+               for a, b, sp in printer.toolhead.moves)
+
+
+learned_s = motion_s(printer)
+printer, cal, meas = make()
+for m in printer.motors.values():
+    m.set_offset_cmd, m.offset_cmd = Cmd(m.offset_log), object()
+    m.set_ripple(1, ((40., 50.), (40., 50.)))
+g = GCmd()
+cal(g)
+fixed_s = motion_s(printer)
+mx = printer.motors['stepper_x']
+check("OFFSET (default, an offset learned): learned with 1x off, then"
+      " fixed: %s" % (mx.offset_log,),
+      mx.offset_log[:2] == [[3, 100, 120, 1], [3, 100, 120, 0]]
+      and mx.sense_offset == (100, 120)
+      and any("sense offset learned at 60 mm/s with 1x off" in line
+              for line in g.said))
+learn_ok = False
+moves = printer.toolhead.moves
+for i, (a_, b_, sp) in enumerate(moves):
+    if abs(sp - rc.LEARN_SPEED / math.sqrt(2.)) < 1e-9:
+        run = [mv for mv in moves[i:] if mv[2] == sp]
+        learn_ok = sum(math.dist(x[:2], y[:2]) / sp
+                       for x, y, _ in run[:len(run)]) >= rc.LEARN_S
+        break
+check("... over LEARN_S of passes at LEARN_SPEED", learn_ok)
+opts = {o: v for (s_, o), v in printer.configfile.saved.items()
+        if s_ == 'creator5_motor stepper_x'}
+check("... and saved with the terms (sense_offset)",
+      opts.get('sense_offset') == "100, 120")
+fixed_s -= 2 * rc.LEARN_S
+worst = 0.
+for n in rc.STEPPERS:
+    m = printer.motors[n]
+    for k in (1, 2, 4):
+        for v in rc.SPEEDS:
+            if measurable(k, v):
+                for d in rc.DIRS:
+                    worst = max(worst, rc.norm(phasor(n, m, k, v, d))
+                                / rc.norm(phasor(n, start_m[n], k, v, d)))
+check("offset fixed: 1x, 2x, 4x down to a tenth or less, each direction"
+      " (worst %.2f)" % (worst,), worst <= 0.1)
+check("offset fixed: 1x with the rest from the first pass",
+      any(" pass 1, " in line and "1x fwd" in line and "2x fwd" in line
+          for line in g.said))
+check("offset fixed: no settling, %.0f s of moves against %.0f learned"
+      % (fixed_s, learned_s), fixed_s < 0.5 * learned_s)
+printer, cal, meas = make()
+check("refused: OFFSET=1 on a firmware that can't fix the offset, nothing"
+      " moved", raises(cal, GCmd(OFFSET='1')) and not printer.toolhead.moves)
 
 # One pass from no terms on the (linear) plant: every step it tries is kept
 # (a speed measured the first time steps from the value it ran, not from

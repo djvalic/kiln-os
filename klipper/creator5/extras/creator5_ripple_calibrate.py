@@ -15,8 +15,11 @@
 #   turns of each pass at speed), per axis and direction, and averaged over the passes:
 #   what is locked to the motor's angle adds up, the rest averages away.
 #   The noise level is the same at the half orders (k +- 0.5), where no
-#   motor harmonic falls. Before each capture a settling run at the same
-#   speed (SETTLE_S): the sense offset learning moves when a term changes.
+#   motor harmonic falls. The sense offset is fixed (creator5_motor fixes
+#   it once learned and holds 1x back until then), so a capture follows a
+#   term change at once; while it is still learned (sense_offset unset on
+#   a firmware that can't fix it) a settling run at the same speed
+#   (SETTLE_S) comes first, the learning moving when 1x changes.
 # - Calibrating: per speed (SPEEDS, motor mm/s, low to high) and harmonic,
 #   one capture with the terms in use and one each with every term's cos and
 #   sin moved by PROBE_MRAD give each harmonic's phasors as a linear function
@@ -28,14 +31,16 @@
 #   noise, or one the probe doesn't move by twice it, is left as it is.
 #   Every harmonic gets a schedule by speed (creator5_motor's ripple_N
 #   lines); at a speed where a harmonic is above the measurable range it
-#   carries the value from the slower speed. PASSES rounds of that (the
-#   first, with more than one, for 1x alone: see COUPLED). With SWEEP=1,
+#   carries the value from the slower speed. PASSES rounds of that (with
+#   a learned offset, the first for 1x alone: see COUPLED); a capture
+#   whose terms are those of one already taken is reused. With SWEEP=1,
 #   1x runs at its own speeds, picked from a sweep before the passes
 #   (pick_knots; off by default: on our printer it didn't beat SPEEDS,
-#   stepglue.md section 12, R10). 1x runs over PASSES_COUPLED moves, and
-#   its decisions take the scatter of those moves as the noise, not the
-#   half orders (position-locked vibration there reads high).
-# - Needs: X, Y and Z homed, no tool on the carriage for CALIBRATE (the
+#   stepglue.md section 12, R10). With a learned offset 1x runs over
+#   PASSES_COUPLED moves, and its decisions take the scatter of those
+#   moves as the noise, not the half orders.
+# - Needs: X, Y and Z homed, the sense offset fixed (about 2 s of X/Y
+#   moves after a start), no tool on the carriage for CALIBRATE (the
 #   terms are the bare carriage's; MEASURE reads with one on too), the bed
 #   lowered to Z= first (never raised), open loop. The terms stay in use;
 #   SAVE_CONFIG keeps them.
@@ -57,7 +62,8 @@ HARMONICS = (1, 2, 3, 4, 5, 6, 7, 8)         # the firmware's terms
 # offset, learned over both directions' turns, so a term in one direction
 # moves the other's 1x too (stepglue.md section 12, R6). Each direction's
 # term is probed on its own and both directions' responses solved at once.
-COUPLED = (1,)
+COUPLED = (1,)        # only while the offset is learned (sense_offset unset)
+SWEPT = (1,)          # SWEEP=1: the harmonics given the sweep's speeds
 # 1x and the rest pull on each other (moving 1x moved B's 2x by 4 times,
 # R7): with more than one pass, the first solves the COUPLED harmonics
 # alone, the others the rest with those held
@@ -66,7 +72,34 @@ MEASURED = (1, 2, 3, 4, 5, 6, 7, 8)          # MOTOR_RIPPLE_MEASURE
 # creator5_motor's forward (its terms are (forward, reverse) pairs)
 DIRS = ('fwd', 'back')
 FREQ_SHARE = 0.4      # of the sample rate: the highest frequency measured
-PROBE_MRAD = 20.      # the cos and sin steps
+PROBE_MRAD = 20.      # the cos and sin steps, the offset learned
+# ... the offset fixed: twice the response (the learning cancelled about
+# half), so half the step; a 20 mrad 1x probe at 60 mm/s shook the
+# toolhead hard enough to make the probe pin chatter (stepglue.md 12)
+PROBE_FIXED_MRAD = 10.
+# ... and more below PROBE_FULL_V, as (PROBE_FULL_V / v)^2 up to
+# PROBE_MAX_MRAD: the probe's acceleration goes as the frequency squared,
+# so at 15 mm/s 10 mrad didn't move 1x past the noise (Y: "the probe
+# doesn't move it" in every pass) while 40 there shakes less than 10 at
+# 60 mm/s
+PROBE_FULL_V = 60.
+PROBE_MAX_MRAD = 40.
+
+
+def probe_mrad(v, fixed):
+    """The probe step (mrad) at motor speed v; fixed: the sense offset"""
+    if not fixed:
+        return PROBE_MRAD
+    return min(PROBE_MAX_MRAD,
+               max(PROBE_FIXED_MRAD,
+                   PROBE_FIXED_MRAD * (PROBE_FULL_V / v) ** 2))
+# OFFSET=1: the sense offset learned with 1x off, at one speed, then fixed
+# (and saved with the terms: 1x is mostly the offset's error, so terms
+# hold for the offset they were found with). Learned at the start of a run
+# it froze 27 to 38 mA apart from run to run; the learning's time constant
+# in moves is about 5 s (stepglue.md section 12)
+LEARN_SPEED = 60.     # motor mm/s
+LEARN_S = 20.
 MAX_MRAD = 300.       # creator5_motor's RIPPLE_MAX_MRAD
 KEEP = 0.8            # a new term kept at this share of the level or less
 SIGNAL = 3.           # times the noise: a harmonic worth correcting
@@ -86,7 +119,12 @@ KNOTS = 6
 KNOT_RATIO = 1.25
 CRUISE_S = 0.5        # s at speed per pass, at least
 CRUISE_TURNS = 10     # electrical turns at speed per pass, at least
-SETTLE_S = 6.         # s of passes at speed before each capture
+SETTLE_S = 6.         # s of passes at speed before a capture whose 1x
+                      # term differs from the last capture's (the speed
+                      # or the term changed): the sense offset learning
+                      # follows 1x (3 of its 2 s time constants); 2x to 8x
+                      # terms leave the turn's mean voltage, so the
+                      # offset, alone (stepglue.md section 4)
 EDGE_S = 0.02         # s left out at each end of a pass at speed
 HALF_TRAVEL = 75.     # mm along X and Y each way from the centre, at most
 EDGE = 5.             # mm kept from the axis limits
@@ -262,6 +300,9 @@ class RippleCalibrate:
         pconfig = config.getsection('printer')
         self.kinematics = pconfig.get('kinematics', None, note_valid=False)
         self.printer.load_object(config, 'motion_report')
+        self._caps = {}       # terms signature -> (Capture, passes, orders)
+        self._settled = None  # the last capture's motor, speed and 1x terms
+        self.tool = -1
         gcode = self.printer.lookup_object('gcode')
         gcode.register_command('MOTOR_RIPPLE_CALIBRATE', self.cmd_CALIBRATE,
                                desc=self.cmd_CALIBRATE_help)
@@ -273,7 +314,7 @@ class RippleCalibrate:
                           " CHIP= Z=); SAVE_CONFIG keeps it")
     cmd_MEASURE_help = ("Measure the X/Y motors' ripple, harmonics 1-8 per"
                         " direction in nm, each with its noise floor"
-                        " (STEPPER= SPEEDS= LENGTH= CHIP= Z=)")
+                        " (STEPPER= SPEEDS= LENGTH= SETTLE= CHIP= Z=)")
 
     # ---- checks ----
 
@@ -346,6 +387,7 @@ class RippleCalibrate:
         return status, tool
 
     def _setup(self, gcmd, need_terms):
+        self._caps, self._settled = {}, None
         motors = self._motors(gcmd, need_terms)
         speeds = self._speeds(gcmd, motors)
         # MEASURE reads with a tool on too (the extra mass; the terms
@@ -401,16 +443,37 @@ class RippleCalibrate:
         return ([cx - half * dx, cy - half * dy],
                 [cx + half * dx, cy + half * dy])
 
-    def _capture(self, chip, dq, m, v, path, orders, passes=PASSES):
+    def _terms_sig(self, m, v, ks):
+        return (m.stepper_name, v) + tuple(
+            term_at(m, k, v, d) for k in ks for d in range(len(DIRS)))
+
+    def _capture(self, chip, dq, m, v, path, orders, passes=PASSES,
+                 reuse=False, settle=None):
         """Phasors of ORDERS for motor m at v (mm/s) over PASSES passes
-        each way: Capture"""
+        each way: Capture. REUSE: a capture already taken with the same
+        terms in use at v (and as many passes) serves again"""
+        key = self._terms_sig(m, v, HARMONICS)
+        if reuse and key in self._caps:
+            cap, n, ks = self._caps[key]
+            if n >= passes and set(orders) <= set(ks):
+                logging.info("MOTOR_RIPPLE capture %s %.0f mm/s: reused",
+                             m.stepper_name, v)
+                return cap
         import numpy as np
+        reactor = self.printer.get_reactor()
+        t0 = reactor.monotonic()
         toolhead = self.printer.lookup_object('toolhead')
         p0, p1 = self._pass_ends(m, v, path)
         u = v / math.sqrt(2.)
         toolhead.manual_move(p0, TRAVEL_SPEED)
         pass_s = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / u
-        for _ in range(max(1, int(math.ceil(SETTLE_S / (2. * pass_s))))):
+        sig1 = self._terms_sig(m, v, (1,))
+        if settle is None:
+            # a fixed sense offset doesn't follow the terms: no settling
+            settle = (SETTLE_S if sig1 != self._settled
+                      and m.sense_offset is None else 0.)
+        self._settled = sig1
+        for _ in range(int(math.ceil(settle / (2. * pass_s)))):
             toolhead.manual_move(p1, u)
             toolhead.manual_move(p0, u)
         toolhead.wait_moves()
@@ -482,6 +545,10 @@ class RippleCalibrate:
                 nz = [norm([x / sums[(d, o)][1] for x in sums[(d, o)][0]])
                       for o in (k - .5, k + .5) if (d, o) in sums]
                 cap.noise[(d, k)] = sum(nz) / len(nz) if nz else 0.
+        self._caps[key] = (cap, passes, tuple(orders))
+        logging.info("MOTOR_RIPPLE capture %s %.0f mm/s: settle %.0f s,"
+                     " %d passes, %.1f s", m.stepper_name, v, settle,
+                     passes, reactor.monotonic() - t0)
         return cap
 
     # ---- MOTOR_RIPPLE_MEASURE ----
@@ -490,6 +557,9 @@ class RippleCalibrate:
         # LENGTH times the passes: the noise floor falls with its square
         # root (4 halves it)
         length = gcmd.get_int('LENGTH', 1, minval=1, maxval=8)
+        # SETTLE=: s of passes before every capture (default: SETTLE_S at
+        # each speed)
+        settle = gcmd.get_float('SETTLE', None, minval=0., maxval=30.)
         motors, speeds, chip, dq, path = self._setup(gcmd, False)
         if self.tool != -1:
             gcmd.respond_info("T%d on the carriage (the terms in use are"
@@ -498,7 +568,7 @@ class RippleCalibrate:
             total, floor, clean = {}, {}, {}
             for v in speeds:
                 cap = self._capture(chip, dq, m, v, path, MEASURED,
-                                    PASSES * length)
+                                    PASSES * length, settle=settle)
                 parts = []
                 for d in DIRS:
                     hs = []
@@ -527,13 +597,30 @@ class RippleCalibrate:
     def cmd_CALIBRATE(self, gcmd):
         passes = gcmd.get_int('PASSES', 3, minval=1, maxval=4)
         sweep = gcmd.get_int('SWEEP', 0, minval=0, maxval=1)
+        # (checked before anything moves)
+        motors = self._motors(gcmd, True)
+        # OFFSET=1 (the default while an offset is learned and the
+        # firmware can fix it): learn it with 1x off and fix it; 1x starts
+        # from zero
+        offset = gcmd.get_int(
+            'OFFSET', int(any(m.sense_offset is None
+                              and m.set_offset_cmd is not None
+                              for m in motors)),
+            minval=0, maxval=1)
+        if offset:
+            for m in motors:
+                if m.set_offset_cmd is None or m.offset_cmd is None:
+                    raise gcmd.error("%s: the firmware can't fix the sense"
+                                     " offset" % (m.stepper_name,))
         motors, speeds, chip, dq, path = self._setup(gcmd, True)
         configfile = self.printer.lookup_object('configfile')
         for m in motors:
+            if offset:
+                self._learn_offset(gcmd, m, path)
             spd = {k: list(speeds) for k in HARMONICS}
             if sweep and speeds[-1] > SWEEP_LOW:
                 knots = self._sweep(gcmd, chip, dq, m, speeds[-1], path)
-                for k in COUPLED:
+                for k in SWEPT:
                     spd[k] = knots
             self._calibrate(gcmd, chip, dq, m, spd, passes, path)
             for option, value in sorted(m.ripple_options().items()):
@@ -542,18 +629,42 @@ class RippleCalibrate:
         gcmd.respond_info("MOTOR_RIPPLE_CALIBRATE: done, the terms are in"
                           " use; SAVE_CONFIG keeps them")
 
+    def _learn_offset(self, gcmd, m, path):
+        """m's sense offset learned with 1x off over LEARN_S at
+        LEARN_SPEED, then fixed"""
+        m.set_ripple(1, ((0., 0.), (0., 0.)))
+        a, b, _ = m.read_offset()
+        m.set_offset(a, b, True)
+        toolhead = self.printer.lookup_object('toolhead')
+        p0, p1 = self._pass_ends(m, LEARN_SPEED, path)
+        u = LEARN_SPEED / math.sqrt(2.)
+        toolhead.manual_move(p0, TRAVEL_SPEED)
+        pass_s = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / u
+        for _ in range(int(math.ceil(LEARN_S / (2. * pass_s)))):
+            toolhead.manual_move(p1, u)
+            toolhead.manual_move(p0, u)
+        toolhead.wait_moves()
+        a2, b2, _ = m.read_offset()
+        m.set_offset(a2, b2, False)
+        self._settled = None
+        line = ("%s sense offset learned at %.0f mm/s with 1x off: %+d /"
+                " %+d mA (from %+d / %+d), fixed" % (
+                    m.stepper_name, LEARN_SPEED, a2, b2, a, b))
+        gcmd.respond_info(line)
+        logging.info("MOTOR_RIPPLE_CALIBRATE %s", line)
+
     def _sweep(self, gcmd, chip, dq, m, top, path):
         """1x over SWEEP_POINTS speeds from SWEEP_LOW to TOP: the speeds
         for the COUPLED harmonics' terms (pick_knots)"""
         vs = sweep_speeds(top)
         level = {}
         for v in vs:
-            cap = self._capture(chip, dq, m, v, path, COUPLED)
-            level[v] = sum(cap.nm(d, k) for d in DIRS for k in COUPLED
+            cap = self._capture(chip, dq, m, v, path, SWEPT)
+            level[v] = sum(cap.nm(d, k) for d in DIRS for k in SWEPT
                            if cap.measurable(d, k))
         knots = pick_knots(level)
         line = "%s sweep (nm, %s): %s; terms at %s mm/s" % (
-            m.stepper_name, "+".join("%dx" % k for k in COUPLED),
+            m.stepper_name, "+".join("%dx" % k for k in SWEPT),
             " ".join("%g: %.0f" % (v, level[v]) for v in vs),
             ", ".join("%g" % v for v in knots))
         gcmd.respond_info(line)
@@ -567,11 +678,14 @@ class RippleCalibrate:
         so one probe of both serves both"""
         name = m.stepper_name
         nd = len(DIRS)
+        # With the sense offset fixed, 1x's directions are apart and 1x no
+        # longer moves the rest through it: one stage, every harmonic
+        coupled = COUPLED if m.sense_offset is None else ()
         # units (k, d), d a DIRS index; groups: units solved together
         units = [(k, d) for k in HARMONICS for d in range(nd)]
-        groups = [tuple((k, d) for d in range(nd)) if k in COUPLED
+        groups = [tuple((k, d) for d in range(nd)) if k in coupled
                   else ((k, d),) for k in HARMONICS
-                  for d in ((None,) if k in COUPLED else range(nd))]
+                  for d in ((None,) if k in coupled else range(nd))]
         # Start from what is in use: terms[u][v], cos + j sin, at each
         # harmonic's own speeds spd[k]
         terms = {u: {v: term_at(m, u[0], v, u[1]) for v in spd[u[0]]}
@@ -623,19 +737,20 @@ class RippleCalibrate:
             return "%dx" % (k,) if len(g) > 1 else "%dx %s" % (
                 k, DIRS[g[0][1]])
 
-        a = PROBE_MRAD
+        fixed = m.sense_offset is not None
         try:
             for p in range(1, passes + 1):
-                pstage = [g for g in groups if passes == 1
-                          or (g[0][0] in COUPLED) == (p == 1)]
+                pstage = [g for g in groups if passes == 1 or not coupled
+                          or (g[0][0] in coupled) == (p == 1)]
                 for v in sorted(set(v for g in pstage
                                     for v in spd[g[0][0]])):
                     stage = [g for g in pstage if v in spd[g[0][0]]]
+                    a = probe_mrad(v, fixed)
                     npass = (PASSES_COUPLED if any(
-                        g[0][0] in COUPLED for g in stage) else PASSES)
+                        g[0][0] in coupled for g in stage) else PASSES)
                     apply(terms)
                     b0 = self._capture(chip, dq, m, v, path, HARMONICS,
-                                       npass)
+                                       npass, reuse=True)
                     gs = [g for g in stage if meas(b0, g)]
                     for g in stage:
                         for u in g:
@@ -705,9 +820,8 @@ class RippleCalibrate:
                         tried.append(g)
                     if tried:
                         apply(cand)
-                        bv = self._capture(chip, dq, m, v, path,
-                                           sorted(set(g[0][0]
-                                                      for g in tried)),
+                        # every harmonic: the next pass's base, if kept
+                        bv = self._capture(chip, dq, m, v, path, HARMONICS,
                                            npass)
                         for g in tried:
                             after = (lvl(bv, g) if meas(bv, g)
