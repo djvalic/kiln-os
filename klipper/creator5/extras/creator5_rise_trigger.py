@@ -5,20 +5,28 @@
 # Both sensors' frequency rises when something presses them (the pin: rest
 # about 1.582 MHz, noise about 3 Hz, a light touch +11 kHz; the bowl: rest
 # about 1.391 MHz, noise about 80 Hz, a touch on the rim +2.4 to +24 kHz;
-# measured 2026-12-11/12). The rest value drifts (temperature, a little
+# measured 2026-12-11/12). The bowl's also falls when its rim is pushed
+# sideways (by up to 8 kHz, by hand and by the pin, 2026-12-12), so the
+# bowl triggers on a change either way (trigger_direction: either: the
+# board subtracts the rest value and fires on its absolute value). The
+# rest value drifts (temperature, a little
 # creep after a push), so the threshold is not fixed: before every touch
 # the median over rest_time is taken with the motion stopped and
-# mainline's trigger_analog is armed at that plus trigger_delta, on the
-# board that counts the sensor. Values more than 10 % off rest stop the
+# mainline's trigger_analog is armed at that plus trigger_delta (or,
+# either way, at that plus or minus trigger_delta), on the board that
+# counts the sensor. Values more than 10 % off rest stop the
 # move on the board (a stopped or detached oscillator; a full push is
 # under 2 %). Within one session (a G28 Z, a PROBE's samples, one bowl
 # measurement) a rest value more than half trigger_delta over the first
-# stops the command: the sensor is still being pressed.
+# (either way: off the first) stops the command: the sensor is still being
+# pressed.
 #
 # Config options, in the section of the module that uses it:
 #   freqcount_mcu, freqcount_rate, ...: as creator5_eddy's counter
 #   freqcount_mode: frequency   # required: the value rises on a touch
 #   trigger_delta: 2000         # Hz over rest
+#   trigger_direction: rise     # rise, or either (the module that uses it
+#                               # sets the default: the bowl's is either)
 #   rest_time: 0.3              # s of samples for the rest value
 #
 # Copyright (C) 2026  Kiln OS contributors
@@ -29,10 +37,11 @@ from .creator5_eddy import FreqCountSensor, FLAG_FREQ, MAX_RAW
 
 RANGE_FRACTION = 0.10
 MIN_SAMPLES = 5
+DIRECTIONS = {'rise': 'rise', 'either': 'either'}
 
 
 class RiseTrigger:
-    def __init__(self, config, name="sensor"):
+    def __init__(self, config, name="sensor", direction='rise'):
         self.printer = config.get_printer()
         self.name = name
         self.sensor = FreqCountSensor(config)
@@ -40,6 +49,8 @@ class RiseTrigger:
             raise config.error("[%s]: freqcount_mode must be frequency (a"
                                " touch raises the value)" % config.get_name())
         self.delta = config.getfloat('trigger_delta', 2000., minval=200.)
+        self.direction = config.getchoice('trigger_direction', DIRECTIONS,
+                                          direction)
         self.rest_time = config.getfloat('rest_time', 0.3, minval=0.05,
                                          maxval=2.)
         self.trig = trigger_analog.MCU_trigger_analog(self.sensor)
@@ -98,21 +109,50 @@ class RiseTrigger:
         rest = self.rest_value()
         if self.session_rest is None:
             self.session_rest = rest
-        elif rest > self.session_rest + self.delta / 2.:
-            raise self.printer.command_error(
-                "%s: the %s still reads pressed (%.0f Hz, %.0f over this"
-                " session's first rest value)"
-                % (what, self.name, rest, rest - self.session_rest))
+        else:
+            off = rest - self.session_rest
+            if self.direction == 'either':
+                held = abs(off) > self.delta / 2.
+            else:
+                held = off > self.delta / 2.
+            if held:
+                raise self.printer.command_error(
+                    "%s: the %s still reads pressed (%.0f Hz, %+.0f against"
+                    " this session's first rest value)"
+                    % (what, self.name, rest, off))
         to_raw = self.sensor.convert_frequency_to_raw
         sos = self.trig.get_sos_filter()
         sos.set_filter_design(None)
-        sos.set_offset_scale(0, 1.)
         lo = max(0, to_raw(rest * (1. - RANGE_FRACTION)))
         hi = min(MAX_RAW, to_raw(rest * (1. + RANGE_FRACTION)))
         self.trig.set_raw_range(lo, hi)
-        self.trig.set_trigger('gt', to_raw(rest + self.delta))
+        if self.direction == 'either':
+            # The board subtracts rest and fires on |value| >= delta
+            raw_rest = to_raw(rest)
+            sos.set_offset_scale(-raw_rest, 1.)
+            self.trig.set_trigger('abs_ge',
+                                  to_raw(rest + self.delta) - raw_rest)
+        else:
+            sos.set_offset_scale(0, 1.)
+            self.trig.set_trigger('gt', to_raw(rest + self.delta))
         self.last_rest, self.last_armed = rest, rest + self.delta
         return rest
+
+    def is_pressed(self, value):
+        """Whether a value (Hz) is past the last armed trigger"""
+        if self.last_rest is None:
+            return False
+        if self.direction == 'either':
+            return abs(value - self.last_rest) >= self.delta
+        return value > self.last_armed
+
+    def describe_trigger(self):
+        if self.last_rest is None:
+            return None
+        if self.direction == 'either':
+            return "below %.0f or above %.0f Hz" % (
+                self.last_rest - self.delta, self.last_rest + self.delta)
+        return "above %.0f Hz" % (self.last_armed,)
 
     def query_endstop(self, print_time=None):
         """Whether the sensor reads pressed now, against the last rest
@@ -126,7 +166,11 @@ class RiseTrigger:
             vals = state['vals']
         finally:
             state['done'] = True
-        return bool(vals) and max(vals) > self.last_armed
+        return any(self.is_pressed(v) for v in vals)
 
     def get_status(self):
-        return {'rest_hz': self.last_rest, 'trigger_hz': self.last_armed}
+        low = None
+        if self.direction == 'either' and self.last_rest is not None:
+            low = self.last_rest - self.delta
+        return {'rest_hz': self.last_rest, 'trigger_hz': self.last_armed,
+                'trigger_low_hz': low, 'trigger_direction': self.direction}

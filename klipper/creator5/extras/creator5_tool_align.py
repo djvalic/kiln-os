@@ -19,6 +19,7 @@
 #   #freqcount_mcu: levelboard  # Kiln's level board firmware: the rise
 #   #freqcount_mode: frequency  # trigger (creator5_rise_trigger's options:
 #   #trigger_delta: 2000        # trigger_delta, rest_time, ...)
+#   #trigger_direction: either  # a sideways push lowers the frequency
 #   #pin: ^!levelboard:PD0  # without freqcount_mcu: the contact pin
 #                           # (stock's e_stop pin, stock's firmware only)
 #   #bowl_x: 15.1           # nominal bowl center, a nozzle (mm)
@@ -212,7 +213,7 @@ def offsets(centers):
 def _make_rise(config):
     # Imported here: only Kiln's level board firmware needs it
     from .creator5_rise_trigger import RiseTrigger
-    return RiseTrigger(config, "bowl")
+    return RiseTrigger(config, "bowl", direction='either')
 
 
 class Creator5ToolAlign:
@@ -513,10 +514,10 @@ class Creator5ToolAlign:
                 now = self.rise.rest_value()
             finally:
                 self.rise.end_session()
-            armed = self.rise.last_armed
+            trig = self.rise.describe_trigger()
             gcmd.respond_info("bowl: %.0f Hz now%s" % (
-                now, "" if armed is None else ", %s (trigger at %.0f Hz)"
-                % ("closed" if now > armed else "open", armed)))
+                now, "" if trig is None else ", %s (trigger %s)"
+                % ("closed" if self.rise.is_pressed(now) else "open", trig)))
             return
         toolhead = self.printer.lookup_object('toolhead')
         gcmd.respond_info("bowl contact: %s" % (

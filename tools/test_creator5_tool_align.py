@@ -645,6 +645,16 @@ class FakeRise(Endstop):
             raise CommandError("read outside a session")
         return self.REST
 
+    def is_pressed(self, value):
+        return (self.last_armed is not None
+                and abs(value - self.REST) >= 2000.)
+
+    def describe_trigger(self):
+        if self.last_armed is None:
+            return None
+        return "below %.0f or above %.0f Hz" % (self.REST - 2000.,
+                                                 self.REST + 2000.)
+
     def get_status(self):
         return {"rest_hz": self.REST, "trigger_hz": self.last_armed}
 
@@ -658,6 +668,7 @@ def fake_rise(config, held_after=None):
     return r
 
 
+REAL_MAKE_RISE = ta._make_rise
 ta._make_rise = fake_rise
 RISE = {"freqcount_mcu": "levelboard", "freqcount_mode": "frequency"}
 p, m = make(Bowl(16.2, 213.1, 7.05, 1.1), RISE)
@@ -683,6 +694,11 @@ g, err = run(m, p, "TOOL_ALIGN_QUERY")
 check("rise: TOOL_ALIGN_QUERY reports Hz and open, session closed (%s)"
       % (g.out,), err is None and g.out and "1391450 Hz now" in g.out[0]
       and "open" in g.out[0] and not rise.session)
+check("rise: TOOL_ALIGN_QUERY names both thresholds (%s)" % (g.out,),
+      g.out and "trigger below 1389450 or above 1393450 Hz" in g.out[0])
+import inspect
+check("the bowl's trigger defaults to either direction",
+      "direction='either'" in inspect.getsource(REAL_MAKE_RISE))
 
 ta._make_rise = lambda config: fake_rise(config, held_after=3)
 p, m = make(Bowl(16.2, 213.1, 7.05, 1.1), RISE)
