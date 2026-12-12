@@ -18,7 +18,7 @@ Three words are used throughout:
 |---|---|---|
 | Buildroot defconfig | Per printer (generated) | `buildroot/configs/ad5x_defconfig`; `creator5_defconfig` = AD5X's + `buildroot/board/creator5/defconfig.fragment` (`tools/make_defconfig.py`) |
 | Printer choice | Per printer | `BR2_KILN_PRINTER` (`buildroot/Config.in`) |
-| Root overlay, users | Shared (the AD5X's) | `buildroot/board/ad5x/rootfs-overlay`, `users.table` |
+| Root overlay, users | Shared (the AD5X's overlay; `board/common/users.table`) | `buildroot/board/ad5x/rootfs-overlay`, `buildroot/board/common/users.table` |
 | Post-build | Shared + Creator 5 extra | `board/common/post-build.sh` on both, then `board/creator5/post-build.sh` |
 | Post-image | Separate | `board/ad5x/post-image.sh`, `board/creator5/post-image.sh` |
 | External packages | Shared | `buildroot/package/*`; three `.mk` files switch on `BR2_KILN_PRINTER` |

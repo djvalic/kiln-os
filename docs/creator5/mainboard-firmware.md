@@ -5,11 +5,13 @@ Klipper with a GD32H7 chip layer and motor control written by us. It replaces Fl
 firmware and its closed motor library (`mclib`), which drives the X, Y and Z windings directly
 from the MCU. This is step 4 of the port ([README.md](README.md), "The plan").
 
-**State: stage A's chip layer is written and builds; nothing has been flashed** ("Stage A
-status" below). Written so far on the host only: the stage S reset watchdog, the SimpleFOC study
-([simplefoc.md](simplefoc.md)), stage B's step glue in simulation ([stepglue.md](stepglue.md))
-and stage C's sensorless closed loop in simulation ([stagec.md](stagec.md)).
-Every fact below says where it comes from; most are not yet checked on our unit.
+**State: stage A's chip layer is written and builds; stage B is wired into the firmware as a
+build option and builds; nothing has been flashed** ("Stage A status" and "Stage B status"
+below). The default main board build is stage A (no motor control). Written so far on the host
+only: the stage S reset watchdog, the SimpleFOC study ([simplefoc.md](simplefoc.md)), stage B's
+step glue in simulation ([stepglue.md](stepglue.md)) and its host module, and stage C's
+sensorless closed loop in simulation ([stagec.md](stagec.md)). Every fact below says where it
+comes from; most are not yet checked on our unit.
 
 Clean-room note: this page describes hardware and behavior in our own words. Nothing here is
 taken from Flashforge's binaries or from code derived from them; facts other projects found in

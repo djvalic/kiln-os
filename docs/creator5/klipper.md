@@ -31,7 +31,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/creator5.cfg`](../../klipper/creator5/creator5.cfg) | Hardware every Creator 5 has: MCUs, CoreXY X/Y, Z, the motor control setup, the extruder and four hotends, fans, docks, filament sensors, accelerometer. Bed heater present but commented out |
 | [`klipper/creator5/creator5-pro.cfg`](../../klipper/creator5/creator5-pro.cfg) | Creator 5 Pro only: doors, chamber light and fans, chamber thermistor. Chamber heater present but commented out |
 | [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | The tool grip motor, `[creator5_toolchange]` (off) and `T0`-`T3`; not included anywhere ([Tool change](#tool-change)) |
-| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`, and `creator5-pro.cfg` through `/run/kiln/klipper/*.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)); by hand for a test without it |
+| [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`; `/run/kiln/klipper/*.cfg`, that is `creator5-pro.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)) and the toolhead's probe file (`probe-kiln.cfg` on Kiln's toolhead firmware, `probe-stock.cfg` on stock's, `z-no-probe.cfg` without either); then `unit.cfg` |
 | [`klipper/creator5/probe-kiln.cfg`](../../klipper/creator5/probe-kiln.cfg) | The probe pin on Kiln's toolhead firmware: `[creator5_pin_probe]`, Z's endstop on it ([below](#the-probe-and-the-toolhead-firmware)) |
 | [`klipper/creator5/probe-stock.cfg`](../../klipper/creator5/probe-stock.cfg) | The toolhead's probe as the stock toolhead firmware offers it (`pin: ^!eboard:PG0`), with `[creator5_stock_probe]` ([below](#the-probe-and-the-toolhead-firmware)) |
 | [`klipper/creator5/probe-common.cfg`](../../klipper/creator5/probe-common.cfg) | What both probe files include: `[safe_z_home]` on the pin and the carriage-empty wrappers on `G28`, `PROBE` and the rest |
@@ -51,21 +51,14 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | `tools/test_creator5_boot_stage.py` | Its test (Python 3 only, stand-in printer and waker) |
 | [`klipper/creator5/extras/creator5_stock_probe.py`](../../klipper/creator5/extras/creator5_stock_probe.py) | Stops Klipper before anything is sent when `probe-stock.cfg` meets a toolhead without the stock firmware |
 | `tools/test_creator5_stock_probe.py` | Its test (Python 3 only, stand-in printer), and that only `probe-stock.cfg` has stock's probe |
-| [`klipper/creator5/extras/creator5_pin_probe.py`](../../klipper/creator5/extras/creator5_pin_probe.py) | The probe pin on Kiln's toolhead firmware as Klipper's `probe`: armed at the rest frequency plus `trigger_delta` before each probing move; refuses every probing move unless the carriage reads empty ([below](#the-probe-and-the-toolhead-firmware)) |
+| [`klipper/creator5/extras/creator5_rise_trigger.py`](../../klipper/creator5/extras/creator5_rise_trigger.py) | The touch trigger shared by the pin probe and the bowl: an LC sensor on Kiln's frequency counter, `trigger_analog` armed at the rest frequency plus `trigger_delta` (or either way: plus or minus) before each touch, a held sensor refused ([below](#the-probe-and-the-toolhead-firmware)) |
+| [`klipper/creator5/extras/creator5_pin_probe.py`](../../klipper/creator5/extras/creator5_pin_probe.py) | The probe pin on Kiln's toolhead firmware as Klipper's `probe` on `creator5_rise_trigger`; refuses every probing move unless the carriage reads empty ([below](#the-probe-and-the-toolhead-firmware)) |
 | `tools/test_creator5_pin_probe.py` | Its test (Python 3 only, stand-ins for Klipper's probe helpers, trigger_analog and the counter) |
-| [`klipper/creator5/extras/creator5_rise_trigger.py`](../../klipper/creator5/extras/creator5_rise_trigger.py) | The touch trigger shared by the pin probe and the bowl: an LC sensor on Kiln's frequency counter, `trigger_analog` armed at the rest frequency plus `trigger_delta` before each touch, a held sensor refused ([below](#the-probe-and-the-toolhead-firmware)) |
 | [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
-| `tools/test_creator5_toolchange.py` | Its test (Python 3 only, stand-in printer; nothing moves) |
-| [`klipper/creator5/extras/creator5_stock_probe.py`](../../klipper/creator5/extras/creator5_stock_probe.py) | Stops Klipper before anything is sent when `probe-stock.cfg` meets a toolhead without the stock firmware |
-| `tools/test_creator5_stock_probe.py` | Its test (Python 3 only, stand-in printer), and that only `probe-stock.cfg` has the probe |
-| [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the Pro's bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE` ([Tool alignment](#tool-alignment)) |
-| [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's probe counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet ([board-firmware.md](board-firmware.md) section 6) |
-| `tools/test_creator5_eddy.py` | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
+| [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE`, `_QUERY`, `_CLEAR` ([Tool alignment](#tool-alignment)) |
 | `tools/test_creator5_toolchange.py` | Its test (Python 3 only, stand-in printer; nothing moves) |
 | [`klipper/creator5/extras/creator5_nozzle_floor.py`](../../klipper/creator5/extras/creator5_nozzle_floor.py) | The Z floor with a tool on the carriage, `NOZZLE_FLOOR` ([Main board firmware](#main-board-firmware), "The floor with a tool on") |
 | `tools/test_creator5_nozzle_floor.py` | Its test (Python 3 only, stand-in printer) |
-| [`klipper/creator5/extras/creator5_pin_guard.py`](../../klipper/creator5/extras/creator5_pin_guard.py) | The probe pin armed as a guard outside homing and probing, `PIN_GUARD` ([Main board firmware](#main-board-firmware), "The pin as a guard") |
-| `tools/test_creator5_pin_guard.py` | Its test (Python 3 only, stand-in printer, reactor and endstop) |
 | [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's oscillator counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet. Written as a bed probe; the level board turned out to read the alignment bowl ([hardware.md](hardware.md) section 10) ([board-firmware.md](board-firmware.md) section 6) |
 | `tools/test_creator5_eddy.py` | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
 
@@ -196,10 +189,23 @@ firmware with this config (stock dictionaries, no hardware).
 
 ## New code vs config
 
-New modules: `creator5_mclib`, below, `creator5_boot_stage`, which runs the
-boards' waker after a firmware restart ([The small boards' boot stage](#the-small-boards-boot-stage)),
-`creator5_mainboard_guard` (above) and `creator5_toolchange` ([Tool change](#tool-change)).
-Everything else is mainline Klipper config.
+Ten modules are new: `creator5_mclib`, below; `creator5_mainboard_guard`, `creator5_restart_check` and
+`creator5_temp_guard` (above); `purge_box` ([Purge location](#purge-location));
+`creator5_boot_stage`, which runs the boards' waker after a firmware restart
+([The small boards' boot stage](#the-small-boards-boot-stage)); `creator5_stock_probe`,
+`creator5_pin_probe` and `creator5_rise_trigger` ([The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware)); and
+`creator5_toolchange` ([Tool change](#tool-change)). Everything else
+is mainline Klipper config. Another, `creator5_motor`, sets up the motors on Kiln's own main
+board firmware instead of `creator5_mclib` ([stepglue.md](stepglue.md) section 11); the draft
+doesn't use it yet (it runs on the stock firmware), and it refuses the stock firmware.
+
+### How the image installs the modules
+
+`klipper.mk` installs `klipper/extras/*.py` into every image, and on the Creator 5's image
+also `klipper/creator5/extras/*.py` into the same `klippy/extras` (a post-install step,
+`KLIPPER_INSTALL_PRINTER_EXTRAS`). The Creator 5's modules are not in the AD5X image.
+`tools/test_klipper_mk.py` checks the step for each printer; `tools/test_ad5x_identity.py`
+that the AD5X image has the same files as upstream's.
 
 ### `creator5_mclib`
 
@@ -552,7 +558,7 @@ commented out in `creator5.cfg` (the module is installed, unused).
 
 The AD5X is unaffected: the waker and its start script are installed only by
 `board/creator5/post-build.sh`, which only `creator5_defconfig` runs (`ad5x_defconfig` names
-`board/common/post-build.sh` alone), and `klipper.mk` installs `klipper/creator5/extras/` on the
+`board/common/post-build.sh` and `board/common/post-build.sh`), and `klipper.mk` installs `klipper/creator5/extras/` on the
 Creator 5's image only.
 
 Tests: `tools/test_kiln_boards_wake.py` (fake boards on ptys; with a `klippy/` as the argument
@@ -648,7 +654,7 @@ Y, X, Z return order follow the IFS swap. The rest doesn't fit yet: the purge bo
 are AD5X positions and the Creator 5 needs no purge between its four hotends; the swap
 templates keep state other templates and plugins read; temperatures around a change aren't
 handled yet; moving the checks out of `ifs.py` would change the AD5X's module without its
-tests (`test_ifs.py` is not in this tree) and add a file to its image. Once `klipper/shared/`
+tests (`test_ifs.py` is not in this tree) and add a file to its image. Once a `klipper/shared/`
 exists (Layout, above), the checks are the first candidate.
 
 **Bench pick-up** (2026-12-10, Creator 5 Pro, Kiln's main board firmware, X/Y open loop, the
@@ -761,7 +767,7 @@ to 10 mm each way:
 The AD5X keeps its own macros (`_PURGE_BOX_POS`, `TRASH_OFFSET`, `_TRASH_CHECK` in
 `ad5x.cfg`), which its IFS swap, quick actions and setup wizard read; the module stays in
 `klipper/creator5/` until the AD5X moves to it with a test on an AD5X (a file in
-`klipper/shared/` would be in the AD5X's image unused, which `test_ad5x_identity.py`
+`klipper/extras/` would be in the AD5X's image unused, which `test_ad5x_identity.py`
 refuses).
 
 **Bench (2026-12-10, `purge.cfg`: `toolchange.cfg` with `[save_variables]` and
@@ -1078,6 +1084,12 @@ MCUs; `G28 X Y` ran, `G28` and `G28 Z` stopped with the homing error,
 `MCLIB_SET_CURRENT CURRENT=1.0 HOLDCURRENT=0.8` sends 1000/800, `CURRENT=3` is refused, and
 an `endstop_pin: ^PJ3` stops the config. The main board's setup ends
 `mclib_config_stalldetect … stallthrs=0` for all three motors. `toolchanger.cfg` included on top also loads.
+
+With stock's calibration of the tested unit imported (`unit.cfg` and the `SAVE_CONFIG`
+block, made in a scratch folder, not committed) the config loads too: the hotends' PID come
+from `unit.cfg`, `BED_MESH_PROFILE LOAD=default` loads the mesh, and `BED_MESH_PROFILE SAVE`
+then `SAVE_CONFIG` writes the file without an include conflict. The probe cases are in
+[The probe and the toolhead firmware](#the-probe-and-the-toolhead-firmware).
 
 `creator5_toolchange`: `tools/test_creator5_toolchange.py` (stand-in printer: status fields,
 every refusal with nothing moved, the dry-run plans, a run against stand-ins, `T0`-`T3`, the
