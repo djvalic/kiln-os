@@ -54,8 +54,6 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`tools/test_creator5_toolchange.py`](../../tools/test_creator5_toolchange.py) | Its test (Python 3 only, stand-in printer; nothing moves) |
 | [`klipper/creator5/extras/creator5_nozzle_floor.py`](../../klipper/creator5/extras/creator5_nozzle_floor.py) | The Z floor with a tool on the carriage, `NOZZLE_FLOOR` ([Main board firmware](#main-board-firmware), "The floor with a tool on") |
 | [`tools/test_creator5_nozzle_floor.py`](../../tools/test_creator5_nozzle_floor.py) | Its test (Python 3 only, stand-in printer) |
-| [`klipper/creator5/extras/creator5_pin_guard.py`](../../klipper/creator5/extras/creator5_pin_guard.py) | The probe pin armed as a guard outside homing and probing, `PIN_GUARD` ([Main board firmware](#main-board-firmware), "The pin as a guard") |
-| [`tools/test_creator5_pin_guard.py`](../../tools/test_creator5_pin_guard.py) | Its test (Python 3 only, stand-in printer, reactor and endstop) |
 | [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's oscillator counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet. Written as a bed probe; the level board turned out to read the alignment bowl ([hardware.md](hardware.md) section 10) ([board-firmware.md](board-firmware.md) section 6) |
 | [`tools/test_creator5_eddy.py`](../../tools/test_creator5_eddy.py) | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
 
@@ -859,38 +857,16 @@ bed at Z 3 lowered it to Z 5 first. The bowl data comes from stock's calibration
 plate: a tool's own Z offset for printing (and the floor's final values) waits for the tool
 alignment on the bowl ([Tool alignment](#tool-alignment)).
 
-**The pin as a guard.** Nothing should reach the probe pin outside Z homing and probing: with the
-carriage empty the pin is the lowest point, and with a tool on, the nozzle prints below it.
-`[creator5_pin_guard]` (in `probe-stock.cfg`) keeps the probe's endstop armed the rest of the
-time, with the Z motors attached as in a probing move: a trigger stops Z on the boards and shuts
-Klipper down ("the probe pin triggered outside homing or probing"); a dropped link between the
-boards while it is armed stops Z too, and shuts down with its own message. Homing and probing
-moves take the pin over: the guard steps aside at a homing move's start (once the queued moves
-have run) and re-arms `holdoff` (2 s) after the last one. Stock's toolhead firmware triggers the
-pin on a change from where it was armed, in either direction, and reads it as clear outside
-homing: armed with the bed against the pin, the bed moving away tripped it. So it arms only with
-Z homed and the bed at least `arm_min_z` (2 mm) from the pin's trigger point, by the live
-position while moves run; with Z unhomed it stays off, and when Z goes unhomed while it is armed
-(`M84`, the idle timeout, `RESTART`) it lets go. `PIN_GUARD` reports its state. Checked on the
-unit (2026-12-11, carriage empty): armed 120 s idle and through moves, `G28` and `PROBE` (each
-stepped aside and re-armed; not after `PROBE` until the bed left the pin); the bed raised into
-the pin at 1 mm/s from Z 3 tripped it; after `FIRMWARE_RESTART` it stayed off until `G28`
-homed. With T0 on the carriage: pushing the nozzle up by hand did not trip it (the tool's mount
-doesn't move the pin), so with a tool on only the floor below keeps the nozzle off the bed; T0
-held at 220 °C for about 10 minutes, bed at Z 60, and through 3 minutes of cooling: no trip.
-Not yet checked: a hot hotend with the bed near the pin, over a long print.
-
-The link between the boards is Klipper's homing link (trsync): the host keeps extending each
-board's expiry from the other's reports, and a board that isn't extended in time stops Z. Klipper
-uses 50 ms for a two-board link (patch `0010`); armed for hours, the guard met a host stall
-longer than that (2026-12-11: the host read nothing from the toolhead board for about 45 ms while
-the accelerometer streamed from it, and the board stopped Z with "the link to the toolhead board
-dropped"). The pin had not triggered: the board reports the reason, a timeout (4), not a contact
-(1). So the guard arms with a 250 ms expiry, Klipper's own for a one-board link; it only sets how
-long Z keeps moving when the link is really gone. Klipper sent each extension 100 ms before the
-new expiry, which with 250 ms was after the old one: creator5 patch `0013` sends it at once.
-Checked: armed through G28, a Z move and 20 s idle, then the 140 to 200 mm/s accelerometer
-sweeps (X and both diagonals), no trip.
+**The pin as a guard: dropped (2026-12-12).** Kiln had `[creator5_pin_guard]`, which kept the
+probe's endstop armed outside homing and probing so a trigger stopped Z. During ripple calibration
+it tripped twice with the bed at Z 120, nothing near the pin, both times with the Y motor running at
+60 mm/s (1× at 74 Hz, in the frame's 55-80 Hz resonance) and its 1× correction off or far from
+right: the toolhead's shaking makes the pin's switch chatter. A guard that trips on vibration can't
+be told from a real contact, so it was removed. With a tool on, the nozzle floor
+(`creator5_nozzle_floor`) still keeps the nozzle off the bed. Creator5 patch `0013` (a trsync
+timeout extension sent at once, not 100 ms before the new expiry) came with the guard, which
+armed the pin for hours with a 250 ms expiry; it stays, a fix of Klipper's host for any link
+longer than 100 ms.
 
 **A tool left on the carriage after a restart.** Z can't home with a tool on, and the bed's
 height is unknown. `TOOL_RECOVER` (in `creator5_toolchange`): heaters' targets off and the switches
