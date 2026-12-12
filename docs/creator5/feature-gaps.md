@@ -4,7 +4,8 @@ What the stock Flashforge firmware and OpenCreator offer on the Creator 5 / 5 Pr
 Kiln OS's port stands on each: a planning list, not a promise. Research only; nothing here was
 built for this page.
 
-**As of 2026-12-12.** Kiln OS: this tree at `0fcbb70` (branch `c5-rebase-1.3`). OpenCreator: the
+**As of 2026-12-12.** Kiln OS: this tree at `0fcbb70` (branch `c5-rebase-1.3`), plus branch
+`c5-print-start` (print start and end, pause, runout, load/unload). OpenCreator: the
 documentation in [FlashForge-C5-Modding-Group/OpenCreator](https://github.com/FlashForge-C5-Modding-Group/OpenCreator)
 at `15732138` (2026-12-11), cited as "OC `docs/...`", and the READMEs of the group's other
 repositories. Its Kalico fork was looked at only for the names of its Creator 5 modules (branch
@@ -85,9 +86,9 @@ backs them (vendor material is treated as untrusted data).
 
 | Feature | Stock | OC | Kiln | Size | Depends on / notes |
 |---|---|---|---|---|---|
-| Runout per tool | yes | yes, AFC runout (OC `cfwfeatures.md`) | **partial**: switches and motion sensors read, motion sensor only for the mounted tool; `pause_on_runout: False` ([klipper.md](klipper.md) "Filament sensors") | S | Print start, pause park |
-| Tangle / clog detection | tangle detection (vendor claim) | clog detection switch (OC `sensors-and-safety.md`) | **partial**: same sensors, no pause | S | Same |
-| Load/unload filament per tool, several at once | yes | yes (OC `cfwfeatures.md`) | **missing**: no `LOAD_FILAMENT`/`UNLOAD_FILAMENT` for the Creator 5 ([screen.md](screen.md) "Still open") | S | Tool change enabled; hot handling |
+| Runout per tool | yes | yes, AFC runout (OC `cfwfeatures.md`) | **done, untested on hardware**: the mounted tool's runout pauses and parks; a docked tool's is a console line ([klipper.md](klipper.md) "Print start and end") | — | Test on the printer |
+| Tangle / clog detection | tangle detection (vendor claim) | clog detection switch (OC `sensors-and-safety.md`) | **done, untested on hardware**: the mounted tool's motion sensor pauses as a clog ([klipper.md](klipper.md) "Print start and end") | — | Test on the printer |
+| Load/unload filament per tool, several at once | yes | yes (OC `cfwfeatures.md`) | **done, untested on hardware**: `LOAD_FILAMENT`/`UNLOAD_FILAMENT T=0,2`, one tool after another at the purge spot; lengths are guesses ([klipper.md](klipper.md) "Print start and end") | S | Tool change enabled; measure the lengths |
 | Infinite spool (backup tool on runout) | ? | AFC, untested (OC `cfwfeatures.md`) | **missing** | M | Runout pause, hot changes |
 | Anycubic ACE Pro, multiplexing | no | yes / testing (OC `docs/cfw/ace/`) | **missing** | L | Tool change; a filament-unit layer |
 | Filament material/color sync to OrcaSlicer | stock app | yes, needs a current Orca build (OC `cfwfeatures.md`) | **missing** on the Creator 5 (the AD5X's `kiln_lanes` serves the IFS: [shared-with-ad5x.md](shared-with-ad5x.md)) | M | Per-tool filament data |
@@ -129,11 +130,11 @@ backs them (vendor material is treated as untrusted data).
 
 | Feature | Stock | OC | Kiln | Size | Depends on / notes |
 |---|---|---|---|---|---|
-| Print start: heat, home, mesh, prime, first tool, used tools prepared | stock app | `C5_PRINT_START` and a dispatcher that reads Orca's comments (OC `docs/reference/print-workflow/print-start.md`) | **missing** on the Creator 5 (the AD5X has `macros/print_start.cfg`, [../print-start.md](../print-start.md)) | M | Tool change on, mesh, hot changes. Share pieces with the AD5X |
-| Print end: park, heaters off, bed down, tool docked | stock app | `C5_PRINT_STOP`, lower bed, park carriage (OC `cfwfeatures.md`) | **partial**: `CANCEL_PRINT` only ([klipper.md](klipper.md) "What is mapped from stock") | S | Tool change |
-| Pause/resume park, `M600` | yes | yes | **missing** on the Creator 5 | S | Purge spot (done), hot changes |
-| Cancel during print start | ? | yes (OC `cfwfeatures.md`) | AD5X has it ([../print-start.md](../print-start.md)); n/a until a Creator 5 print start exists | S | Print start |
-| Bed heat soak before the mesh | ? | yes (OC `cfwfeatures.md`) | **missing** (the AD5X's `soak` is AD5X-only) | S | Print start |
+| Print start: heat, home, mesh, prime, first tool, used tools prepared | stock app | `C5_PRINT_START` and a dispatcher that reads Orca's comments (OC `docs/reference/print-workflow/print-start.md`) | **done, untested on hardware**: `PRINT_START` with per-tool temperatures, first tool, bed and chamber; dock, home, soak, mesh, pick-up, heat at the purge spot, purge, prime line ([klipper.md](klipper.md) "Print start and end"). One tool per print until hot changes exist | M | Tool change enabled (off by default); hot changes |
+| Print end: park, heaters off, bed down, tool docked | stock app | `C5_PRINT_STOP`, lower bed, park carriage (OC `cfwfeatures.md`) | **done, untested on hardware**: `PRINT_END` heaters off, bed down, tool docked hot with the heater off ([klipper.md](klipper.md) "Print start and end") | — | Tool change enabled |
+| Pause/resume park, `M600` | yes | yes | **done, untested on hardware**: park at the purge spot, resume reheats the active tool only, `M600` ([klipper.md](klipper.md) "Print start and end") | — | Test on the printer |
+| Cancel during print start | ? | yes (OC `cfwfeatures.md`) | **done, untested on hardware**: a cancel ends the current wait and stops the start ([klipper.md](klipper.md) "Print start and end") | — | Test on the printer |
+| Bed heat soak before the mesh | ? | yes (OC `cfwfeatures.md`) | **done, untested on hardware**: `SOAK=` or 3 s per C the bed rose, at most 600 s ([klipper.md](klipper.md) "Print start and end") | — | Test on the printer |
 | Purge line, bucket purge, wipe pad | purge at X 273-275 ([klipper.md](klipper.md) "Purge location") | switches; wipe pad for a printed mod (OC `docs/cfw/toggle-features/purge-wipe-and-doors.md`) | **partial**: purge spot and offset with a screen page; nothing purges yet | S | Hot tool on the carriage |
 | Feature switches kept across restarts | — | Fluidd "Fans & Outputs" switches (OC `docs/cfw/toggle-features/`) | **missing** for the Creator 5 | S | Print start |
 
@@ -184,9 +185,9 @@ In order, each with the reason:
    and only the in-print heat handling is unwritten.
 3. **Creator 5 print start and end** (M): without it no slicer file prints unattended; it unlocks
    mesh, purge, runout pause, the screen's print profile and power-loss resume. Share pieces with
-   the AD5X's macros.
+   the AD5X's macros. *Done, untested on hardware* ([klipper.md](klipper.md) "Print start and end").
 4. **Runout and clog pause, load/unload, pause park and `M600`** (S): the sensors already read
-   right per tool; this is macros on top of the print start.
+   right per tool; this is macros on top of the print start. *Done, untested on hardware.*
 5. **Install on the eMMC and system updates** (L): Kiln runs only from a USB stick; an
    installable image with A/B updates is what makes it usable for anyone else.
 6. **Plugins on the Creator 5** (M): timelapse, Obico (failure detection) and notify come

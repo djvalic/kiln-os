@@ -100,8 +100,10 @@ A change from the screen is refused with the module's message until the owner en
 
 **Still open on the screen side:**
 
-- The `creator5` print start profile parses Z-Mod's console text; Kiln's `PRINT_START` should
-  either print the same step lines or get its own profile.
+- The `creator5` print start profile parses Z-Mod's console text; Kiln's `PRINT_START`
+  ([klipper.md](klipper.md) "Print start and end") sets the AD5X's `_PRINT_STATUS` lines
+  ("Homing", "Heating bed", "Picking up T<n>", "Heating to print temperature", "Purging at the
+  box"): give the profile those, or a profile of its own.
 - Per-tool offsets: Kiln's tool objects publish none and 0124's offset row is read-only. Once
   Kiln's calibration (eddy probe on each tool) exists, publish `gcode_x/y/z_offset` on the tool
   objects (the row reads them) and give the row a setter.
