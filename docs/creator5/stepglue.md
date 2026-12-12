@@ -631,7 +631,12 @@ fell by 20 % or more (as OpenCreator keep a change). A harmonic too weak to meas
 rounds (default 2). The terms stay in use and SAVE_CONFIG writes `ripple_1` to `ripple_4`,
 each by speed. **MOTOR_RIPPLE_MEASURE** reports the same phasors as displacement (nm, a / (2π
 k fe)²) per harmonic, direction and speed, summed as OpenCreator do (h2 to h8, both directions,
-all speeds). Test: `tools/test_creator5_ripple_calibrate.py`.
+all speeds). `STEPPER=stepper_z` calibrates Z on its own (not mixed with X/Y): the head parks at
+X 5 Y 5 (or `X=`/`Y=`) after the bed goes to `Z=`, the bed then runs up to 20 mm down and back
+from there (never above `Z=`, within the Z range), at 2, 3, 5, 7, 10 and 15 mm/s by default
+(checked against `max_z_velocity`); `SWEEP=1` is X/Y only. Since the 750-tick minimum window
+(section 11) Z without terms is at stock's vibration, so Z needs no terms for now.
+Test: `tools/test_creator5_ripple_calibrate.py`.
 
 **R4 (2026-12-11), MOTOR_RIPPLE_CALIBRATE from no terms, defaults (about 25 min):**
 
