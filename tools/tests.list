@@ -44,6 +44,9 @@ test_purge_box.py           creator5
 test_creator5_simplefoc.sh  creator5
 
 # Shared tools with both printers' behavior checked
+# The speaker's player (the AD5X's PWM as before, the Creator 5's ALSA) and
+# S35kiln-sound
+test_kiln_sound.py          all
 test_flash_iap.py           all
 # ad5x-flash-n32 against its frozen copy (shared mainboard_isp.py)
 test_flash_n32.py           all
