@@ -792,3 +792,37 @@ per direction and at 75 from 2200 to 1100, while Y at 45 rose from about 650 to 
 tool's mass moves the resonances, so the speeds where 1× peaks differ with a tool on. Terms
 calibrated with a tool on are worth trying; whether one set serves every tool is open (the
 tools weren't weighed or measured one by one).
+
+**The four tools (2026-12-12, cal12's terms, cold):** MEASURE with each tool gripped in turn,
+then the in-between speeds again in reverse order with the bare carriage before and after. At
+the calibrated speeds the tools agree within about 20 % (X 1× 5296 to 6343 nm, h2 to h8 1882 to
+2785; Y 1× 8657 to 9277, h2 to h8 3507 to 4123), about what repeat measurements differ by. The
+one large difference, Y 1× at 45 mm/s, did not repeat (per direction, first run → repeat):
+
+| | T0 | T1 | T2 | T3 | bare |
+|---|---|---|---|---|---|
+| Y 1× at 45 mm/s | 1270 / 871 → 232 / 432 | 460 / 421 → 1207 / 800 | 1801 / 1982 → 1068 / 679 | 289 / 581 → 951 / 1087 | 925 / 1075, then 358 / 495 |
+
+The bare carriage changed as much within six minutes as the tools differ, so this is the 1× term
+at 45 mm/s (about 55 Hz, the bottom of the frame resonance) wandering, not the tools. The sense
+offset hadn't moved: learned again after an hour of motion, X +87 / +93 mA and Y +82 / +92
+against +86 / +94 and +82 / +91 fixed. One set of terms serves every tool; terms per tool aren't
+worth their cost.
+
+**R11 (2026-12-12), the sense offset fixed:** the offset is learned per motor first (1× off,
+20 s at 60 mm/s) and fixed for the run, then saved with the terms (`sense_offset`). With it fixed a
+1× term no longer moves the offset under it (learned, it took back about half of a 1× step over
+5 s or more), so captures need no settling, 1× is solved per direction in one stage, a capture
+with the same terms in use serves again, and the probe step grows below 60 mm/s as (60 / v)² up to
+40 mrad (10 didn't move 1× past the noise at 15 mm/s). 9 minutes for both motors (R9: 22, R10:
+41). nm, both directions summed, R9 → R11:
+
+| speeds (mm/s) | X 1× | Y 1× | X h2 to h8 | Y h2 to h8 |
+|---|---|---|---|---|
+| 15, 30, 60, 100, 150, 200 | 5222 → 3930 | 4672 → 2318 | 2909 → 3448 | 2861 → 3277 |
+| 10, 13, 20, 23, 39 | 12119 → 6052 | 8668 → 4893 | 11362 (R9 not measured) | 10932 |
+| 45, 75, 88, 120 | 13588 → 3324 | 3654 → 1745 | 642 (R9 not measured) | 722 |
+
+1× fell everywhere, most in the resonance band; h2 to h8 at the calibrated speeds came out 15 to
+20 % higher, near how much repeat measurements of R8 differed (3293 to 3589). Saved. Open: whether
+the fixed offset holds from a cold start.
