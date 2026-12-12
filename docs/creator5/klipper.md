@@ -953,14 +953,20 @@ Bench runs on the printer (2026-12-11, open loop, Z 1.0 A, carriage empty):
 | Then `PROBE` from Z 5 | z = 0.003 mm (three samples, averaged) |
 | `G1 Z-3` | refused: "Move out of range" |
 
-**Known open fault: "Motor steps too close"** on the first long move after a main board reset:
-5 of 5 resets on the plain build (X/Y at 50 and 120 mm/s, and Z at 10 mm/s). Klipper's
-`stepper_event_full` (this build has no edge-optimized stepping) schedules the next step
-100 ns after a step event that ran about one step interval late (≈178 µs at 50 mm/s), and the
-glue faults on two steps under 4 µs apart. What holds the step timer off that long is not
-found: a build with a small timing probe (a few stores per timer dispatch and per step) never
-faulted in 12 resets, worst step lateness 30 µs, never early. The Z runs above used that
-build. Until it is fixed: `FIRMWARE_RESTART` after the fault, then run the move again.
+**"Motor steps too close", fixed (MCU patch 0021, 2026-12-12).** The first long move after a
+main board reset faulted: 5 of 5 resets on the plain build (X/Y at 50 and 120 mm/s, and Z at
+10 mm/s). Klipper's `stepper_event_full` (this build has no edge-optimized stepping) schedules
+the next step 100 ns after a step event that ran about one step interval late (≈178 µs at
+50 mm/s), and the glue faults on two steps under 4 µs apart. Whether it happened depended on
+where the link put the code: a build with a small timing probe never faulted in 12 resets, and
+with stage C's field weakening (one control interrupt 532 bytes longer) it faulted on 6 of 6
+starts, in open loop at 60 mm/s, where stage C doesn't run. The same source as a build that ran
+clean, with 536 bytes of never-executed padding in the control interrupt, faulted on 2 of 2.
+The step path (SysTick, the timer dispatch, `stepper_event`, the step and direction pin writes)
+ran from flash and the motor control from the AXI SRAM, both through the instruction cache.
+Patch 0021 runs both from ITCM (no wait states, no cache), copied there at reset. With it, the
+stage C build, the padded build and a third layout (stage C not inlined into the interrupt) ran
+2 of 2 open-loop sweeps each, X 30-180 at 60-200 mm/s after a main board reset, with no fault.
 
 **ADC2 stall, fixed (MCU patch 0017, 2026-12-12).** The first test print (T3, bed at 60 C)
 stopped after about 6 minutes with "Missed scheduling of next digital out event": the bed
