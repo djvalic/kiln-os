@@ -34,6 +34,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [foc-tuning-guide.md](foc-tuning-guide.md) | Tuning software FOC on another printer: the bring-up order, what to measure, the lessons from this port (drive voltage, sense settle and offset, code in ITCM, belt and gains, the R and dead-time fit, field weakening), the bench procedure, a checklist |
 | [shared-with-ad5x.md](shared-with-ad5x.md) | What the port shares with the AD5X, layer by layer (build, patches, kernels, start-up, identity, API, screen, Klipper, MCUs, tests, docs): shared, per printer or separate, with paths and patch counts; the next sharing candidates |
 | [opencreator-and-kiln-os.md](opencreator-and-kiln-os.md) | OpenCreator and Kiln OS on the Creator 5: what Kiln owes it, the difference in approach, where each fits, how they differ topic by topic |
+| [feature-gaps.md](feature-gaps.md) | What stock and OpenCreator offer that the port doesn't yet, area by area: Kiln's state, size and dependencies per feature, the top 10 to tackle |
 | [../borrowed.md](../borrowed.md) | Everything Kiln OS takes from other projects (zMod, Kalico, OpenCreator): code, configuration, facts |
 
 ## What differs from the AD5X
