@@ -20,6 +20,8 @@ test_printer_gate.py        all
 test_agent_printer.py       all
 test_printer_sh.py          all
 test_data_setup.py          all
+# Plugins on the Creator 5 (docs/creator5/plugins.md); the AD5X's part too
+test_plugins_creator5.py    all
 test_unit_cfg.py            all
 # The Creator 5's own
 test_kiln_model.sh          creator5

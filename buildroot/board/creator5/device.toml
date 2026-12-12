@@ -403,7 +403,10 @@ recovery_location = "slot_a"
 boot_flag = "ota partition (p5): 'ota:kernel2' = slot B, 'ota:kernel' slot A"
 rootfs_format = "squashfs (LZO)"
 rootfs_max = "100MiB"
-update_agent = ["S68ad5x-update-agent", "kiln-agent"]
+# The shell agent answers the plugins', services' and power requests here
+# and refuses the AD5X's (updates, boot flag, kernel, IFS); the Rust
+# kiln-agent stays the AD5X's (docs/creator5/start-scripts.md)
+update_agent = ["S68ad5x-update-agent"]
 update_format = "none yet: the Creator 5 build makes no update or install files (buildroot/board/creator5/post-image.sh), tools/make_swu.sh refuses its root"
 notes = "Stock installs Creator5Pro-*.tgz from a USB stick (runFirmwareExe.sh, machine Creator5Pro, product ID 0029): the AD5X's first-install route is open here too"
 
@@ -413,7 +416,9 @@ recovery = true
 ab_updates = true
 kiln_host = false
 plugins = true
-plugin_object = "ad5x_plugins"
+# [kiln_plugins] in creator5.cfg: printer.kiln_plugins only (docs/devices.md
+# "Kiln names", docs/creator5/plugins.md)
+plugin_object = "kiln_plugins"
 plugin_api_min = "1.0"
 web_ui = ["fluidd", "mainsail"]
 notes = "HelixScreen built with HELIX_KILN_CREATOR5 (BR2_KILN_PRINTER); the AD5X-only screens are to be switched off from kiln_os on this printer"
@@ -430,4 +435,6 @@ klipper = "in-progress"
 # HelixScreen upright, touch right (bring-up runs 7-9)
 screen = "in-progress"
 updates = "todo"
-plugins = "todo"
+# Plugin manager, root scripts and Moonraker restarts wired up; tested
+# offline only (docs/creator5/plugins.md)
+plugins = "in-progress"

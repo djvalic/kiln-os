@@ -72,4 +72,4 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | klipper | in-progress |
 | screen | in-progress |
 | updates | todo |
-| plugins | todo |
+| plugins | in-progress |
