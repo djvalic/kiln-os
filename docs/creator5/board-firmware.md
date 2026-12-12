@@ -291,6 +291,18 @@ Tests: `tools/test_flash_iap.py` (fake boards on ptys; nothing touches a real po
      "update", and stopped when it was set back; every register restored). The eboard's
      config turns `CONFIG_STM32_FREQCOUNT` on; `creator5_eddy` reads it with
      `freqcount_mcu: eboard`.
+   - **Flashed (2026-12-12, Creator 5 Pro).** `v0.13.0-818-g06247c076` `eboard.hex`
+     (29,556 bytes, 29 blocks), from Kiln over the running firmware: a `debug_write` of
+     SYSRESETREQ (0x05FA0004 to 0xE000ED0C) resets the board into its boot stage (the banner
+     after 0.3-1.1 s; `BKP_DR1` is not 0x1234), no power cycle. Then `flash_iap.py --write`
+     and `kiln-boards-wake --board eboard`, as on the heater board (the flasher's own `A`
+     lands in the banner again). The probe pin's sensor at rest: 1,581,822 Hz, within
+     ±40 Hz over 2 s (804 samples).
+   - **The image has to stay small** (section 5.4, "Too large"): the toolhead's config leaves out the
+     drivers the board can't use (displays, neopixel, thermocouples, load cell ADCs, LDC1612,
+     angle sensors, accelerometers other than its LIS2DW). MCU patch 0019 offers that menu on
+     the N32G455 without `-Os`; the heater board's config keeps every feature, and its build
+     is unchanged.
 3. **Level board**, last: the chip support is our own and nothing of it has run on an
    N32G430 yet (section 6). Its boot stage acks `A` with 0x01.
 
@@ -362,6 +374,18 @@ creator5` from the bring-up system, the boards held in their boot stage by the U
 - **Bad application** (wrong crystal, a crash, no answer): after power-on the boot stage
   doesn't start the application until it gets `A`, so a bad image never runs unless woken.
   Power-cycle, don't send `A`, flash stock's image (or a fixed one).
+- **Too large** (toolhead, 2026-12-12): a 44-block image (44,716 bytes: every optional
+  feature and the frequency counter) was written and acked, then never answered. After
+  `A` (acked 0x06) the board sent 0x06 at 115200 about every 150 ms on its own, with no
+  banner; Klipper's identify got no answer at any baud. The same code without the counter
+  (42 blocks) ran, and so did the counter with the unused drivers left out (23 and
+  29 blocks). Stock's `eBoard.hex` is 43 blocks. The flash past a 42-block image read
+  back erased (0x0801A400-0x0801B800), so the boot stage keeps no record there. Why
+  44 blocks fail is not known; `tools/build_mcu.sh` refuses a heater or toolhead image
+  over 43 blocks. Recovery: power-cycle with the boot flag, write a smaller image.
+- **Don't poll `C` by hand after a write**: after EOT and an `A` that landed in the banner,
+  one `C` answered 0x06 and then the boot stage ignored `A` and `C` until a power cycle.
+  Let `kiln-boards-wake` send `A` after the banner.
 - **Interrupted write**: the boot stage stays; on the AD5X it then ignores `C` until a power
   cycle and takes a new write afterwards. Expect the same here.
 - **Back to stock**: flash the stock hex the same way (`kiln-boards-flash stock DIR [BOARD]`,

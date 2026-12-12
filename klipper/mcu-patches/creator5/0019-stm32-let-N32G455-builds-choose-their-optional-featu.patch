@@ -1,0 +1,58 @@
+From 7b7b4ef605c560bdd1759f6dfa950f3a9abbf8be Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Fri, 11 Dec 2026 23:00:15 -0700
+Subject: [PATCH] stm32: let N32G455 builds choose their optional features
+
+The Creator 5's toolhead board (an N32G455) starts an application only
+up to a size: with every optional feature and the frequency counter
+built in (44,716 bytes, 44 of the boot stage's 1 KiB blocks) the boot
+stage acked the start command and then sent 0x06 about every 150 ms with
+no banner and no answer from the application; the same code without
+the counter (42 blocks), and with the counter but the unused drivers
+left out (23 blocks), ran. Stock's image is 43 blocks.
+
+Offer the "Optional features" menu on the N32G455 so a build can leave
+out drivers it doesn't use. A new symbol, not HAVE_LIMITED_CODE_SIZE,
+which would also build with -Os; every feature still defaults to on, so
+a config that doesn't turn any off builds as before.
+---
+ src/Kconfig       | 4 +++-
+ src/stm32/Kconfig | 1 +
+ 2 files changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/Kconfig b/src/Kconfig
+index 01ef2e9c4..a37620961 100644
+--- a/src/Kconfig
++++ b/src/Kconfig
+@@ -202,7 +202,7 @@ config NEED_SOS_FILTER
+     depends on WANT_TRIGGER_ANALOG
+     default y
+ menu "Optional features (to reduce code size)"
+-    depends on HAVE_LIMITED_CODE_SIZE
++    depends on HAVE_LIMITED_CODE_SIZE || HAVE_OPTIONAL_FEATURES
+ config WANT_ADC
+     bool "Support micro-controller based ADC (analog to digital)"
+     depends on HAVE_GPIO_ADC
+@@ -358,5 +358,7 @@ config HAVE_BOOTLOADER_REQUEST
+     bool
+ config HAVE_LIMITED_CODE_SIZE
+     bool
++config HAVE_OPTIONAL_FEATURES
++    bool
+ config HAVE_SOFTWARE_DIVIDE_REQUIRED
+     bool
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index c0fb55b59..548b7e3ae 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -16,6 +16,7 @@ config STM32_SELECT
+     select HAVE_STEPPER_OPTIMIZED_BOTH_EDGE if !MACH_STM32H7 && !MACH_GD32H7
+     select HAVE_BOOTLOADER_REQUEST
+     select HAVE_LIMITED_CODE_SIZE if FLASH_SIZE < 0x10000 || MACH_N32G430
++    select HAVE_OPTIONAL_FEATURES if MACH_N32G455
+ 
+ config BOARD_DIRECTORY
+     string
+-- 
+2.43.0
+
