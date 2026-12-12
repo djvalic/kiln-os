@@ -112,11 +112,15 @@
 # it (a root SSH session may run with umask 077; issue #31)
 umask 022
 
-# The AD5X's only: updates into its slots, boot flag, kernel and IFS
-# firmware actions. On another printer nothing at all (lib/printer.sh,
-# docs/creator5/start-scripts.md).
+# Every printer: the plugins' requests (root scripts, Moonraker's restart),
+# Moonraker's service, reboot and shutdown requests, the web interface and
+# kiln-host switches and the screen's requests. The AD5X's only
+# (lib/printer.sh, docs/creator5/start-scripts.md): installs (Kiln OS
+# updates into its slots, daily packages made for it), kernel-retry,
+# boot-recovery, return-stock, memory-mode, ifs-firmware and the Rust
+# agent, which answers those itself. On another printer those requests are
+# taken away and refused (not_ad5x_requests) before anything reads them.
 . ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
-ad5x_only S68ad5x-update-agent "$1" || exit 0
 D=${AD5X_DATA:-/data}/ad5x/kiln-update
 PID=/run/ad5x-update-agent.pid
 # Root's (0755): klipper reads the log, can't replace it
@@ -202,8 +206,10 @@ say() {
 }
 
 # S99ad5x-booted has pointed the boot flag back at this slot and made its
-# marker (lib/slot.sh, start_done); no slot (USB test mode): yes
-started_up() { [ -z "$SLOT" ] || start_done; }
+# marker (lib/slot.sh, start_done); no slot (USB test mode): yes. Another
+# printer: yes (S99ad5x-booted is the AD5X's and nothing there changes its
+# boot flag)
+started_up() { ! kiln_ad5x || [ -z "$SLOT" ] || start_done; }
 
 # The recovery OS is being written into slot A (ad5x-update's lock)
 WLOCK=${AD5X_RECOVERY_WLOCK:-/run/ad5x-recovery-write.pid}
@@ -775,7 +781,26 @@ screen_once() {
 	fi
 }
 
+# The AD5X's own requests on another printer (lib/printer.sh): each is
+# taken out of klipper's folder unread (discard) and refused, so nothing
+# below sees it: no slot, boot flag, update, kernel, memory or IFS action
+# runs there. Moonraker's kiln_os doesn't offer them there either (409
+# not_available); this covers a request written by hand or by a plugin.
+# The answer starts "this image has no", which Moonraker reports as
+# not_available.
+not_ad5x_requests() {
+	local r
+	for r in install kernel-retry boot-recovery return-stock memory-mode ifs-firmware; do
+		if [ -e $D/$r ] || [ -L $D/$r ]; then
+			discard $r
+			log "$r refused: the AD5X's only (this printer: $KILN_PRINTER)"
+			say "refused: this image has no $r on this printer (the AD5X's only)"
+		fi
+	done
+}
+
 agent_once() {
+	kiln_ad5x || not_ad5x_requests
 	if [ -e $D/ifs-firmware ] || [ -L $D/ifs-firmware ]; then
 		ifs_request
 	fi
@@ -1104,6 +1129,7 @@ app_request() {
 rust_agent() {
 	local bin=$RAGENT b d rc child
 	[ -f $RAGENT_ON ] && [ ! -L $RAGENT_ON ] || return 0
+	kiln_ad5x || { log "kiln-agent: the AD5X's only (it answers the AD5X's requests itself); the shell agent runs"; return 0; }
 	b=$(head -c 512 $RAGENT_ON | sed -n 's/^bin=//p' | head -n 1)
 	if [ -n "$b" ]; then
 		case $b in
@@ -1239,6 +1265,7 @@ step)
 	case $2 in
 	plugin-request) plugin_step ;;
 	install-app)
+		kiln_ad5x || { log "install refused: the AD5X's only (this printer: $KILN_PRINTER)"; say "refused: this image has no install on this printer (the AD5X's only)"; exit 0; }
 		f=$3 sum=$4
 		case "$f" in
 		klipper-*.tar.gz|moonraker-*.tar.gz) ;;

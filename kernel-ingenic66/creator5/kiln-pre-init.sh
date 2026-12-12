@@ -14,7 +14,10 @@
 #    itself (docs/creator5/start-scripts.md), and also S07ad5x-board's PC11
 #    heartbeat and S35ad5x-sound: there the stubs are belt and braces. They
 #    stay for older images and the AD5X's image (VERSION_CODENAME AD5X),
-#    which run everything;
+#    which run everything. The update agent is the exception: a Creator 5
+#    image runs it, as its plugins need it (root scripts, Moonraker's
+#    restarts), and it refuses the AD5X's requests itself; on any other
+#    image it is stubbed;
 #  - every start-up script that mounts stock's partitions read-only gets
 #    noload there (no journal replay can write): patched copies, bound over;
 #  - Wi-Fi: stock's networks into /data/ad5x/wpa_supplicant.conf, with the
@@ -49,10 +52,21 @@ chmod 755 $W/stub
 # Creator 5 PC11 is a GPIO regulator stock holds low. S35ad5x-sound drives
 # the AD5X's speaker PWM channel. Both are skipped by lib/printer.sh on a
 # Creator5 image; stubbed here for images without that check.
+# S68ad5x-update-agent: not on a Creator 5 image (lib/printer.sh there says
+# creator5): there it runs the plugins' root scripts and Moonraker's
+# restarts and refuses the AD5X's requests (updates into the slots, boot
+# flag, kernel, IFS), or, in images from before that, ends at once. Every
+# other image (no printer.sh, or the AD5X's) gets the stub.
+KILN_PRINTER=
+[ -f /usr/lib/ad5x/printer.sh ] && . /usr/lib/ad5x/printer.sh
 for s in S00ad5x-kernel S01ad5x-tryboot S07ad5x-board S35ad5x-sound \
 	 S60ad5x-eboard S68ad5x-update-agent \
 	 S99ad5x-booted S99ad5x-install-recovery S99ad5x-update-recovery \
 	 S99ad5x-stock-copy; do
+	if [ $s = S68ad5x-update-agent ] && [ "$KILN_PRINTER" = creator5 ]; then
+		echo "not stubbed: $s (Creator 5 image: it gates the AD5X's requests itself)"
+		continue
+	fi
 	[ -e /etc/init.d/$s ] && mount --bind $W/stub /etc/init.d/$s && echo "stubbed $s"
 done
 

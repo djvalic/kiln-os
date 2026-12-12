@@ -44,11 +44,11 @@ RECOVERY_MK = os.path.join(ROOT, "buildroot", "package", "ad5x-recovery",
 
 # Nothing at all on another printer
 AD5X_ONLY = ["S00ad5x-kernel", "S01ad5x-tryboot", "S35ad5x-sound",
-             "S60ad5x-eboard", "S68ad5x-update-agent", "S99ad5x-booted",
+             "S60ad5x-eboard", "S99ad5x-booted",
              "S99ad5x-install-recovery", "S99ad5x-stock-copy",
              "S99ad5x-update-recovery"]
 # Its AD5X-only part gated inside
-PARTLY = ["S07ad5x-board"]
+PARTLY = ["S07ad5x-board", "S68ad5x-update-agent"]
 # Per-printer steps, with their own test (tools/test_data_setup.py)
 OWN_TEST = ["S05ad5x-data"]
 
@@ -63,6 +63,13 @@ ad5x-fb-show ad5x-kernel ad5x-mcu ad5x-mcu-version ad5x-memory
 ad5x-stock-copy ad5x-update ad5x-vendor ad5x-webui cmd_fb cmd_gpio
 cmd_jpeg_display kiln-agent
 """.split()
+
+# S68ad5x-update-agent's requests that are the AD5X's alone
+AGENT_AD5X_REQUESTS = ["install", "kernel-retry", "boot-recovery",
+                       "return-stock", "memory-mode", "ifs-firmware"]
+# Programs only the AD5X's requests run
+AD5X_PROGRAMS = ("ad5x-update", "ad5x-kernel", "ad5x-boot-recovery",
+                 "ad5x-memory", "ad5x-mcu", "kiln-agent")
 
 fails = 0
 
@@ -84,6 +91,13 @@ GATE_SOURCE = re.compile(r"^\. \S*/printer\.sh\n", re.M)
 GATE_CALL = re.compile(r'^\s*ad5x_only \S+ "\$1" \|\| exit 0\n', re.M)
 GATE_S07 = re.compile(r'if ! kiln_ad5x; then\n\s*echo "board: no '
                       r'heartbeat[^\n]*\n\s*elif ')
+# S68ad5x-update-agent: the AD5X's requests refused elsewhere (a function
+# and its call), the Rust agent and a daily package's step the AD5X's
+# only, start-up counted as finished elsewhere
+GATE_S68_BLOCK = re.compile(r"^# The AD5X's own requests on another printer"
+                            r".*?^}\n\n", re.M | re.S)
+GATE_S68_LINE = re.compile(r"^\s*kiln_ad5x \|\| [^\n]*\n", re.M)
+GATE_S68_INLINE = re.compile(r"! kiln_ad5x \|\| ")
 
 
 def degate(text):
@@ -91,6 +105,9 @@ def degate(text):
     text = GATE_SOURCE.sub("", text)
     text = GATE_CALL.sub("", text)
     text = GATE_S07.sub("if ", text)
+    text = GATE_S68_BLOCK.sub("", text)
+    text = GATE_S68_LINE.sub("", text)
+    text = GATE_S68_INLINE.sub("", text)
     return text
 
 
@@ -173,6 +190,25 @@ def test_static():
           GATE_S07.search(s07) is not None and GATE_CALL.search(s07) is not None
           and s07.index("ad5x_only S07ad5x-board")
           < s07.index("ad5x-vendor dir tools"))
+    s68 = read(os.path.join(INITD, "S68ad5x-update-agent"))
+    body = re.search(r"^agent_once\(\) \{\n(.*?)^\}\n", s68, re.M | re.S)
+    refused = re.search(r"^not_ad5x_requests\(\) \{\n.*?for r in ([^;]*);",
+                        s68, re.M | re.S)
+    check("static: S68ad5x-update-agent refuses the AD5X's requests first",
+          body is not None and body.group(1).splitlines()[0].strip()
+          == "kiln_ad5x || not_ad5x_requests" and refused is not None
+          and refused.group(1).split() == AGENT_AD5X_REQUESTS,
+          "agent_once: %r" % (body.group(1)[:80] if body else None,))
+    rust = re.search(r"^rust_agent\(\) \{\n(.*?)^\}\n", s68, re.M | re.S)
+    check("static: S68ad5x-update-agent starts kiln-agent on the AD5X only",
+          rust is not None and re.search(
+              r"^\s*kiln_ad5x \|\| \{[^\n]*return 0; \}$",
+              rust.group(1), re.M) is not None
+          and rust.group(1).index("kiln_ad5x") < rust.group(1).index('"$bin" run'))
+    step = re.search(r"^\tinstall-app\)\n\t\t(.*)$", s68, re.M)
+    check("static: S68ad5x-update-agent's install-app step is the AD5X's only",
+          step is not None and step.group(1).startswith("kiln_ad5x || {")
+          and step.group(1).endswith("exit 0; }"))
     # every script that uses the helper is named above
     users = sorted(n for n in os.listdir(INITD)
                    if "printer.sh" in read(os.path.join(INITD, n)))
@@ -382,6 +418,12 @@ def test_runs(shell, tmp):
                     if code != 0 or out != want or called:
                         bad.append("%s: rc %s, out %r, calls %r"
                                    % (where, code, out, called))
+                elif name == "S68ad5x-update-agent":
+                    ad5x = [c for c in called
+                            if c.split()[0] in AD5X_PROGRAMS]
+                    if code != 0 or out or ad5x:
+                        bad.append("%s: rc %s, out %r, AD5X programs %r"
+                                   % (where, code, out, ad5x))
                 else:
                     gpio = [c for c in called if c.startswith("cmd_gpio")]
                     pc11 = [t for t in trace
@@ -395,8 +437,10 @@ def test_runs(shell, tmp):
                             not in out:
                         bad.append("%s: no heartbeat line: %r" % (where, out))
         check("run: %s, os-release Creator5: %s (%d runs)" % (
-            name, "nothing" if name in AD5X_ONLY else "no PC11, no stock tools",
-            2 * len(worlds)), not bad, "\n".join(bad[:3]))
+            name, "nothing" if name in AD5X_ONLY else
+            "no AD5X program" if name == "S68ad5x-update-agent" else
+            "no PC11, no stock tools", 2 * len(worlds)), not bad,
+            "\n".join(bad[:3]))
 
 
 def main():

@@ -51,6 +51,14 @@ AD5X_ALLOWED = {
     # frozen copy, every AD5X-only script the same)
     "usr/lib/ad5x/printer.sh":
         "KILN_CODENAME and kiln_creator5 added; the AD5X's answers the same",
+    # The root agent on every printer, the AD5X's requests (updates, boot
+    # flag, kernel, memory, IFS, the Rust agent) gated with kiln_ad5x.
+    # tools/test_agent_printer.py: on the AD5X every request answers, runs,
+    # logs and leaves files as the script without its gate;
+    # tools/test_printer_gate.py: start and stop trace the same.
+    "etc/init.d/S68ad5x-update-agent":
+        "kiln_ad5x gates on the AD5X's own requests; the rest runs on every"
+        " printer (plugins on the Creator 5)",
     # The AD5X's own steps gated with kiln_ad5x (the Creator 5's are its
     # own S05kiln-data). tools/test_data_setup.py: the AD5X runs as
     # v1.2.1's script.

@@ -17,6 +17,7 @@ test_extract_stock_files.py all
 test_ad5x_identity.py       ad5x
 # Start-up scripts per printer
 test_printer_gate.py        all
+test_agent_printer.py       all
 test_printer_sh.py          all
 test_data_setup.py          all
 test_unit_cfg.py            all
