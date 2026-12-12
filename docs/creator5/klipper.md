@@ -959,7 +959,10 @@ minutes of the same moves: no stall.
   PG0 reads in `probe-stock.cfg` is not known), whether mainline's `probe_eddy_current` can
   drive the sensor once the board runs our firmware. On the stock toolhead firmware the pin
   works as Z's endstop as it is ([Main board firmware](#main-board-firmware)); on ours Z can't
-  home until the probe is mapped there.
+  home until the probe is mapped there. Found under stock (2026-12-12): the sensor is an LC
+  oscillator (about 1.58 MHz) that the toolhead's TIM1 counts on PA12, stock's reading being
+  TIM8's ticks per 500 counts; Kiln's frequency counter builds for it (MCU patch 0018,
+  [board-firmware.md](board-firmware.md) section 5.2). Open: the trip, calibration and Z homing on it.
 - **Stock calibration's meaning.** The tool positions in `extruder.json` are taken as each
   nozzle's position against stock's reference (`*_station_pos`), and `zoffset.json`'s
   `z_offset_t1`-`t4` as tools 0-3; both are our reading of one unit's files, to be checked

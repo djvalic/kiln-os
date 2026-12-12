@@ -280,6 +280,17 @@ Tests: `tools/test_flash_iap.py` (fake boards on ptys; nothing touches a real po
    ([klipper.md](klipper.md)).
    - New for our build: 460800 baud, the TMC2209's UART and the accelerometer on our firmware.
    - Loses the eddy probe (PG0) and needs the config change in section 3 first.
+   - The probe pin's sensor on our firmware (MCU patch 0018): stock's registers, read on the
+     board (2026-12-12), show TIM1 in external clock mode 2 counting PA12 (TIM1_ETR, no
+     remap, a floating input), an update every 500 counts, and DMA1 channel 5 copying TIM8's
+     count (free running) on each update: the reading is TIM8 ticks per 500 oscillator
+     cycles (about 45 525 at rest at 144 MHz, so about 1.58 MHz; a push lowers it, the
+     frequency rises). Our build counts the same pin with the level board's counter
+     (section 6.2): TIM1 counts, TIM2 captures each block end on ITR0. That ITR0 is TIM1's
+     TRGO was tested on the board under stock (TIM2 captured on TRC while TIM1's MMS was
+     "update", and stopped when it was set back; every register restored). The eboard's
+     config turns `CONFIG_STM32_FREQCOUNT` on; `creator5_eddy` reads it with
+     `freqcount_mcu: eboard`.
 3. **Level board**, last: the chip support is our own and nothing of it has run on an
    N32G430 yet (section 6). Its boot stage acks `A` with 0x01.
 
