@@ -76,6 +76,14 @@ AD5X_ALLOWED = {
     "usr/lib/ad5x/mainboard_isp.py":
         "new: the main boards' BOOT0/NRST, ROM entry and serial code,"
         " moved out of flash_n32.py",
+    # The player's ALSA backend for the Creator 5's codec (ALSA= in
+    # /run/ad5x-sound.conf, which the AD5X never writes). tools/
+    # test_kiln_sound.py: the AD5X's PWM writes, their values and times the
+    # same as the player at e558870 (v1.3.0-rc3) for tones, stop and every
+    # shipped sound.
+    "usr/bin/ad5x-sound":
+        "ALSA backend for the Creator 5; the AD5X's PWM path is proven the"
+        " same side by side by test_kiln_sound.py",
 }
 
 fails = 0

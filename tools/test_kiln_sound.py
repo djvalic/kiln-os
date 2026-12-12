@@ -8,7 +8,8 @@
   - PWM, the AD5X: a tone, a MIDI file's melody, volume 0 and stop write
     the same sysfs files with the same values at the same (fake) times as
     the player before the ALSA backend (the file at git revision BASE,
-    default c5-rebase-1.3), so the AD5X plays exactly as before;
+    default e558870, upstream's v1.3.0-rc3), so the AD5X plays
+    exactly as before.
   - ALSA: the samples (length, silence between the notes, the square
     wave's pitch and level, volume 0 silent) and what aplay is given, with
     a fake aplay that keeps its arguments and its input.
@@ -367,7 +368,7 @@ def test_script(tmp):
 
 
 def main():
-    base = sys.argv[1] if len(sys.argv) > 1 else "c5-rebase-1.3"
+    base = sys.argv[1] if len(sys.argv) > 1 else "e558870"
     tmp = tempfile.mkdtemp(prefix="kiln-sound-")
     try:
         test_speaker(tmp)
