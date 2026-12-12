@@ -155,6 +155,26 @@ for v in $VARIANTS; do
 	expect "$v" /reserved-memory/ramoops@fbc0000 reg "x:fbc0000 40000"
 done
 expect ad5x /display-dpi/panel-kx070 compatible ingenic,kx070
+# the Creator 5's speaker: the internal codec's sound card, amplifier
+# enable PE17 (docs/sound.md); the AD5X has none (its piezo is on PWM 13)
+for v in creator5 creator5-mcu; do
+	expect "$v" /sound compatible ingenic,x2660-halley-sound
+	expect "$v" /sound status okay
+	expect "$v" /sound ingenic,codec-dai icodec
+	for n in aic@10020000 aic@10020000/i2s icodec@10021000; do
+		expect "$v" "/apb/$n" status okay
+	done
+	# <&gpe 17 GPIO_ACTIVE_HIGH ...>: the cells after the phandle
+	got=$(fdtget -t x "$T/new/$v.dtb" /sound ingenic,spken-gpio 2>/dev/null |
+		cut -d' ' -f2-3) || got=
+	if [ "$got" = "11 0" ]; then echo "ok: $v /sound ingenic,spken-gpio = PE17, active high"
+	else bad "$v /sound ingenic,spken-gpio: want pin 0x11 active high, got '${got:-(none)}'"; fi
+done
+if fdtget "$T/new/ad5x.dtb" /sound compatible >/dev/null 2>&1; then
+	bad "ad5x: has a /sound node"
+else
+	echo "ok: ad5x has no /sound node"
+fi
 for v in creator5 creator5-mcu; do
 	expect "$v" /display-dpi/panel-kx070 compatible ingenic,kx070-u1
 done
