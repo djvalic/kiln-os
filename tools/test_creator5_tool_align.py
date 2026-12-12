@@ -347,6 +347,8 @@ check("offsets: the pin's x_offset from the log is about -12.84"
       " (stock's [probe] says -13)",
       close(off["PROBE"][0], -12.8445, 1e-3)
       and close(off["PROBE"][1], -0.2955, 1e-3))
+check("offsets: T0's drop below the pin, its floor Z minus the pin's"
+      " (stock's log: 2.866)", close(off["PROBE"][2], 2.8663, 1e-4))
 check("offsets: none without T0", ta.offsets({"T1": (1, 2, 3)}) == {})
 
 # --- a measurement on a simulated bowl, 1.2 mm off the configured center
@@ -578,7 +580,8 @@ text = "\n".join(g.out)
 check("results: T1's offset line",
       "T1 offset from T0: X -0.337 Y +0.182 Z +0.100" in text)
 check("results: the probe pin's offsets",
-      "x_offset -12.845 y_offset -0.296" in text)
+      "x_offset -12.845 y_offset -0.296; T0's nozzle 2.866 below it"
+      in text)
 check("results: home Z again once the plate is back on",
       "home Z again once the plate is back on" in text)
 g, err = run(m, p, "TOOL_ALIGN_SAVE")
@@ -588,6 +591,9 @@ check("save: one SAVE_VARIABLE per offset, no spaces in values",
 check("save: T1's variable",
       "SAVE_VARIABLE VARIABLE=tool_align_t1 VALUE=[-0.3371,0.1816,0.0997]"
       in p.gcode.scripts)
+check("save: the probe's variable with T0's drop",
+      "SAVE_VARIABLE VARIABLE=tool_align_probe"
+      " VALUE=[-12.8445,-0.2955,2.8663]" in p.gcode.scripts)
 p, m = make(Bowl(15, 214, 7.05, 1), save_vars=False)
 m.centers = dict(log)
 g, err = run(m, p, "TOOL_ALIGN_SAVE")

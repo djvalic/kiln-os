@@ -210,8 +210,14 @@ class Floor:
     def __init__(self):
         self.drops = [2.9, 3.0, 2.8, 3.1]
 
+        self.offsets = [(0., 0., 2.9), (0.1, -0.2, 3.0),
+                        (-0.3, 0.05, 2.8), (0.25, 0.15, 3.1)]
+
     def floor_for(self, n):
         return self.drops[n]
+
+    def tool_offset(self, n):
+        return self.offsets[n]
 
 
 class Printer:
@@ -483,6 +489,12 @@ BACK = ["PHASE done", "MOVE Y=100.000 SPEED=100.0",
         " MOVE_SPEED=10.000"]
 
 
+def off(n=None):
+    """The last step: the new tool's offset, zeros with no tool"""
+    x, y, z = Floor().offsets[n] if n is not None else (0., 0., 0.)
+    return ["SET_GCODE_OFFSET X=%.4f Y=%.4f Z=%.4f MOVE=0" % (x, y, z)]
+
+
 # Stock's order, observed (docs/creator5/stock-klipper.md "Tool docks"):
 # from X 250 at the dock's Y in along X to the dock, grip (dock and grip
 # switch both closed), out along X to X 250 (the dock switch opens); put
@@ -524,7 +536,7 @@ err = run(p, "SELECT_TOOL", T="1")
 check("dry run is the default", mod.dry_run and err is None)
 check("dry run: nothing moved, nothing ran", nothing_moved(p))
 check("dry run: pick T1 from an empty carriage",
-      mod.last_plan == [SAVE] + pick(1) + BACK)
+      mod.last_plan == [SAVE] + pick(1) + BACK + off(1))
 check("dry run: plan on the console and in status",
       "dry run, nothing moved" in p.gcode.said[-1]
       and mod.get_status(0.)['last_plan'] == mod.last_plan)
@@ -540,7 +552,15 @@ check("dry run: below T1's floor, the bed goes down to it first and stays",
       mod.last_plan == [SAVE, "MOVE Z=3.000 SPEED=20.0"] + pick(1)
       + ["PHASE done", "MOVE Y=100.000 SPEED=100.0",
          "MOVE X=150.000 SPEED=100.0", "MOVE Z=3.000 SPEED=10.0",
-         "RESTORE_GCODE_STATE NAME=creator5_toolchange MOVE=0"])
+         "RESTORE_GCODE_STATE NAME=creator5_toolchange MOVE=0"] + off(1))
+
+# No measured height for the new tool (the nozzle floor's 5 mm default):
+# the offset is cleared, not guessed
+p, mod = make(ON)
+p.objects['creator5_nozzle_floor'].offsets[2] = None
+run(p, "SELECT_TOOL", T="2")
+check("dry run: a tool with no measured offset gets zeros",
+      mod.last_plan[-1] == off()[0])
 
 # Putting a tool back with Z unhomed (the recovery after a restart): X/Y
 # only, no Z move anywhere
@@ -552,26 +572,26 @@ check("dry run: UNSELECT_TOOL with Z unhomed docks T1, no Z move",
       err is None and mod.last_plan == [SAVE] + drop(1)
       + ["PHASE done", "MOVE Y=100.000 SPEED=100.0",
          "MOVE X=150.000 SPEED=100.0",
-         "RESTORE_GCODE_STATE NAME=creator5_toolchange MOVE=0"])
+         "RESTORE_GCODE_STATE NAME=creator5_toolchange MOVE=0"] + off())
 
 p, mod = make(ON)
 p.set_tool(2, False, True)
 run(p, "SELECT_TOOL", T="T0")
 check("dry run: T2 -> T0 drops T2, then picks T0 (T=T0 form)",
-      mod.last_plan == [SAVE] + drop(2) + pick(0) + BACK
+      mod.last_plan == [SAVE] + drop(2) + pick(0) + BACK + off(0)
       and nothing_moved(p))
 
 p, mod = make(ON)
 p.set_tool(3, False, True)
 run(p, "SELECT_TOOL", TOOL='"tool T1"')
 check("dry run: klipper-toolchanger's TOOL=\"tool T1\" form",
-      mod.last_plan == [SAVE] + drop(3) + pick(1) + BACK)
+      mod.last_plan == [SAVE] + drop(3) + pick(1) + BACK + off(1))
 
 p, mod = make(ON)
 p.set_tool(3, False, True)
 run(p, "UNSELECT_TOOL")
 check("dry run: UNSELECT_TOOL docks T3",
-      mod.last_plan == [SAVE] + drop(3) + BACK and nothing_moved(p))
+      mod.last_plan == [SAVE] + drop(3) + BACK + off() and nothing_moved(p))
 
 # The imported docks: unit.cfg's [gcode_macro _KILN_UNIT] variables lift
 # the refusal; the defaults stay off and a dry run
@@ -587,12 +607,12 @@ check("unit.cfg's docks: TOOLCHANGE_INFO says a change is allowed",
 p.set_tool(2, False, True)
 err = run(p, "SELECT_TOOL", T="1")
 check("unit.cfg's docks: dry run T2 -> T1 in stock's order, nothing moved",
-      err is None and mod.last_plan == [SAVE] + drop(2) + pick(1) + BACK
+      err is None and mod.last_plan == [SAVE] + drop(2) + pick(1) + BACK + off(1)
       and nothing_moved(p))
 p, mod = make(ON, unit=unit_docks([280.] * 4, [10., 20., 30., 40.]))
 run(p, "SELECT_TOOL", T="1")
 check("dock_x/dock_y here win over unit.cfg's",
-      mod.last_plan == [SAVE] + pick(1) + BACK)
+      mod.last_plan == [SAVE] + pick(1) + BACK + off(1))
 p, mod = make({'enable': True, 'approach_x': 240}, geometry=False,
               unit=unit_docks())
 run(p, "SELECT_TOOL", T="0")

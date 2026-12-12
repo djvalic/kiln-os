@@ -299,6 +299,60 @@ try:
 except CommandError:
     check("zone: refused with Z unhomed", True)
 
+# --- Drops from tool alignment, and the tool offsets ------------------
+class SaveVariables:
+    def __init__(self, variables):
+        self.variables = variables
+
+    def get_status(self, eventtime):
+        return {'variables': dict(self.variables)}
+
+
+# Kiln's bowl runs on our unit (docs/creator5/tool-alignment.md, 2026-12-11)
+ALIGN = {'tool_align_probe': [-12.4186, -0.3225, 2.945],
+         'tool_align_t1': [-0.055, 0.074, 0.1688],
+         'tool_align_t2': [-0.1434, -0.096, 0.2],
+         'tool_align_t3': [-0.1342, -0.2752, 0.05]}
+
+
+def make_saved(variables, unit=UNIT):
+    p = Printer(unit)
+    p.objects['save_variables'] = SaveVariables(variables)
+    mod = nf.load_config(Section(p, {}))
+    p.start()
+    return p, mod
+
+
+p, mod = make_saved(ALIGN)
+check("tool alignment first: drops T0's 2.945 plus each tool's Z from T0"
+      " (%s)" % (mod.drops,),
+      [round(d, 4) for d in mod.drops] == [2.945, 3.1138, 3.145, 2.995]
+      and mod.sources == ['tool_align'] * 4)
+off = mod.tool_offset(3)
+check("tool_offset T3: X/Y from tool alignment, Z its drop (%s)" % (off,),
+      off is not None and [round(v, 4) for v in off]
+      == [-0.1342, -0.2752, 2.995])
+check("tool_offset T0: X/Y 0, Z its drop",
+      mod.tool_offset(0) == (0., 0., 2.945))
+p, mod = make_saved({'tool_align_probe': [-12.4, -0.3]})
+check("tool_align_probe without T0's drop (an old save): unit.cfg's drops",
+      mod.sources == ['unit'] * 4)
+check("... and tool_offset X/Y 0 without tool_align_t<n>",
+      mod.tool_offset(2) == (0., 0., mod.drops[2]))
+p, mod = make_saved({'tool_align_probe': [-12.4, -0.3, 2.945],
+                     'tool_align_t2': [0., 0., 9.]})
+check("a drop out of range from tool alignment: the next source (%s)"
+      % (mod.sources,),
+      mod.sources == ['tool_align', 'unit', 'unit', 'unit'])
+p, mod = make_saved({}, unit={})
+check("no measured drop: default_drop, and no tool offset",
+      mod.sources == ['default'] * 4 and mod.tool_offset(1) is None)
+p, mod = make_saved(ALIGN)
+p.objects['save_variables'].variables['tool_align_t1'] = [0.1, 0.2, 0.3]
+check("tool_offset reads the variables at the time (a TOOL_ALIGN_SAVE"
+      " since start)", [round(v, 4) for v in mod.tool_offset(1)]
+      == [0.1, 0.2, 3.245])
+
 # --- NOZZLE_FLOOR ------------------------------------------------------
 p, mod = make()
 p.grip(2)
