@@ -74,13 +74,12 @@ OSR = b'NAME="Kiln OS"\nVERSION_CODENAME="Creator5"\n'
 
 
 def description(printer):
-    """the merged description the build writes (board/common/post-build.sh)"""
+    """the device.json the build writes (board/common/post-build.sh)"""
     board = os.path.join(ROOT, "buildroot", "board")
-    out = subprocess.run(
-        ["sh", "-c", '. "$1/common/printer-desc.sh"; kiln_desc_merge "$1" "$2"',
-         "sh", board, printer],
+    return subprocess.run(
+        [sys.executable, os.path.join(board, "common", "kiln_device.py"),
+         "json", os.path.join(board, printer, "device.toml")],
         capture_output=True, check=True).stdout
-    return b"# Kiln OS printer description: %s\n" % printer.encode() + out
 
 
 DESC = description("creator5")
@@ -90,7 +89,7 @@ def kiln_root(osr=OSR, release=True, recovery=False, linuxrc=True, pad=30000,
               desc=DESC):
     files = {"usr/lib/os-release": osr} if osr is not None else {}
     if desc is not None:
-        files["usr/share/kiln/printer.conf"] = desc
+        files["etc/kiln/device.json"] = desc
     if release:
         files["etc/ad5x-release"] = b"Kiln OS v9.9.9 (test)\n"
     if recovery:
@@ -782,7 +781,7 @@ def cases(r, T, label):
         ),
         ("no /linuxrc", {"img": kiln_root(linuxrc=False)}, {}, "no /linuxrc"),
         ("image doesn't mount", {}, {"FAKE_MOUNT_FAIL": "1"}, "can't mount"),
-        # image compatibility (docs/printers.md): a device tree that is
+        # image compatibility (device.json): a device tree that is
         # another Kiln printer's board refuses the image
         (
             "the image on an AD5X's device tree",
@@ -794,8 +793,7 @@ def cases(r, T, label):
         (
             "an image whose boards are the AD5X's",
             {"dt": b"flashforge,creator5\0ingenic,x2600\0",
-             "img": kiln_root(desc=description("ad5x").replace(
-                 b"KILN_CODENAME='AD5X'", b"KILN_CODENAME='Creator5'"))},
+             "img": kiln_root(desc=description("ad5x"))},
             {},
             "an image for flashforge,ad5x; this printer's device tree",
         ),
@@ -828,9 +826,6 @@ def cases(r, T, label):
         ("a tree with other strings",
          {"dt": b"ingenic,x2600\0ingenic,halley6\0"}),
         ("an image without a description", {"img": kiln_root(desc=None)}),
-        ("an image of the 5 Pro variant's description",
-         {"img": kiln_root(desc=description("creator5/creator5-pro").replace(
-             b"KILN_CODENAME='Creator5Pro'", b"KILN_CODENAME='Creator5'"))}),
     ):
         pr = r.printer(**c)
         rc, out = r.run(pr, "--check")

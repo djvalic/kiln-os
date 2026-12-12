@@ -43,7 +43,7 @@
 # the image: squashfs, at most 100 MiB, listed in SHA256SUMS with its
 # sha256, VERSION_CODENAME="Creator5" with /etc/ad5x-release and /linuxrc
 # (mounted read-only, loop), not the recovery OS, and its boards
-# (/usr/share/kiln/printer.conf KILN_DT_COMPATIBLE) not refused by this
+# (/etc/kiln/device.json "compatible") not refused by this
 # printer's device tree (refused when the tree is another Kiln printer's;
 # stock's says only ingenic,x2600: the codename decides); room on userdata.
 #
@@ -356,32 +356,38 @@ p4_mount() {	# DIR
 	mount -t squashfs -o ro "$PDEV4" "$1" 2>/dev/null
 }
 p4_umount() { umount "$1" 2>/dev/null; }
-# image compatibility (docs/printers.md): match, mismatch or unknown, as
-# lib/printer.sh's kiln_dt_verdict LIST KNOWN BOARD (tools/
-# test_image_compat.py checks that they agree)
-dt_verdict() {
-	for _s in $3; do
+# image compatibility: match, mismatch or unknown. LIST the image's
+# boards, BOARD this printer's device tree: match where the tree names one
+# of the image's boards, mismatch where it names another Kiln printer
+# (a "flashforge," name), unknown otherwise (stock's 5.10 says only
+# ingenic,x2600)
+dt_verdict() {	# LIST BOARD
+	for _s in $2; do
 		case " $1 " in *" $_s "*) echo match; return 0 ;; esac
 	done
-	for _s in $3; do
-		case " $2 " in *" $_s "*) echo mismatch; return 1 ;; esac
+	for _s in $2; do
+		case $_s in flashforge,*) echo mismatch; return 1 ;; esac
 	done
 	echo unknown
 	return 2
 }
-# the image's boards (its description's KILN_DT_COMPATIBLE, KILN_DT_KNOWN)
+# the image's boards (device.json's "compatible", the SoC's left out)
 # against this printer's device tree: _dtw says why not, or is empty.
 # Refused only when the tree is another Kiln printer's board; stock's 5.10
 # says only ingenic,x2600, which names none (the codename decides then)
-dt_why_not() {	# DESCRIPTION
+dt_why_not() {	# DEVICE.JSON
 	_dtw=
 	[ -f "$1" ] || return 0
-	_dtl=$(sed -n 's/^KILN_DT_COMPATIBLE=//p' "$1" | head -n 1 | tr -d '"\r'"'")
+	_dtl=
+	for _s in $(tr -d '\n' < "$1" |
+		sed -n 's/.*"compatible": *\[\([^]]*\)\].*/\1/p' |
+		sed 's/"[ ,]*"/ /g; s/"//g' | tr -cd 'A-Za-z0-9,._+ -'); do
+		case $_s in ingenic,*) ;; *) _dtl="${_dtl:+$_dtl }$_s" ;; esac
+	done
 	[ -n "$_dtl" ] || return 0
-	_dtk=$(sed -n 's/^KILN_DT_KNOWN=//p' "$1" | head -n 1 | tr -d '"\r'"'")
 	_dtb=$(tr '\0' ' ' 2>/dev/null < "$C5_DT/compatible" |
 		tr -cd 'A-Za-z0-9,._+ -' | sed 's/^ *//; s/ *$//; s/  */ /g')
-	[ "$(dt_verdict "$_dtl" "$_dtk" "$_dtb")" = mismatch ] &&
+	[ "$(dt_verdict "$_dtl" "$_dtb")" = mismatch ] &&
 		_dtw="an image for $_dtl; this printer's device tree is '$_dtb', another printer's"
 	return 0
 }
@@ -390,7 +396,7 @@ root_why_not() {
 	[ -f "$1/etc/ad5x-release" ] || { echo "no /etc/ad5x-release (not Kiln OS)"; return; }
 	[ -e "$1/linuxrc" ] || [ -L "$1/linuxrc" ] || { echo "no /linuxrc"; return; }
 	[ -f "$1/etc/ad5x-recovery" ] && { echo "the recovery OS, not the main OS"; return; }
-	dt_why_not "$1/usr/share/kiln/printer.conf"
+	dt_why_not "$1/etc/kiln/device.json"
 	[ -z "$_dtw" ] || { echo "$_dtw"; return; }
 	_osr=$1/usr/lib/os-release
 	[ -f "$_osr" ] || _osr=$1/etc/os-release

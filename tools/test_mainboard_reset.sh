@@ -111,8 +111,8 @@ check "post-build installs the helper" hasin "mainboard-reset/kiln-mainboard-res
 	"$ROOT/buildroot/board/creator5/post-build.sh"
 check "post-build installs S59" hasin '"$1/etc/init.d/S59kiln-mainboard-reset"' \
 	"$ROOT/buildroot/board/creator5/post-build.sh"
-check "the AD5X's post-build doesn't" no grep -q "mainboard-reset" \
-	"$ROOT/buildroot/board/ad5x/post-build.sh"
+check "the shared post-build doesn't" no grep -q "mainboard-reset" \
+	"$ROOT/buildroot/board/common/post-build.sh"
 check "the AD5X defconfig runs only the AD5X's post-build" no grep -q "board/creator5" \
 	"$ROOT/buildroot/configs/ad5x_defconfig"
 
