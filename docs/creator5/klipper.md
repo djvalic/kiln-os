@@ -934,6 +934,18 @@ found: a build with a small timing probe (a few stores per timer dispatch and pe
 faulted in 12 resets, worst step lateness 30 µs, never early. The Z runs above used that
 build. Until it is fixed: `FIRMWARE_RESTART` after the fault, then run the move again.
 
+**ADC2 stall, fixed (MCU patch 0017, 2026-12-12).** The first test print (T3, bed at 60 C)
+stopped after about 6 minutes with "Missed scheduling of next digital out event": the bed
+heater's PD2 output ran out of schedule because the host sends its updates only on new
+thermistor readings, and both of the main board's ADC2 readings had stopped 1.7 s before.
+The same moves without any heat stalled again after about 5 minutes; ADC2's registers read
+during the stall showed a software start latched with nothing converting (CTL1 0x40000001,
+STAT 0). The driver used ADC2's start flag as its busy signal, which comes on only once the
+ADC (on its own clock) takes the start up, so two channels' samples could overlap their
+requests. It now tracks the conversion in flight in software, and a conversion not finished
+5 ms after its start shuts down with "ADC2 conversion did not finish". With the fix, 21
+minutes of the same moves: no stall.
+
 ## Open questions
 
 - **Tool changer.** `creator5_toolchange` is written ([Tool change](#tool-change)) but off.
