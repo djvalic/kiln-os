@@ -37,6 +37,8 @@ LOG=/data/ad5x/printer_data/logs/helixscreen.log
 PID=/var/run/helixscreen.pid
 case "$1" in
 start)
+	# Not in every image (the Neptune 4 Max has no touch screen for it)
+	[ -x /usr/lib/helixscreen/bin/helix-screen ] || exit 0
 	if [ -f /data/ad5x/helixscreen.disable ]; then
 		echo "helixscreen: off (remove /data/ad5x/helixscreen.disable to start it)"
 		exit 0

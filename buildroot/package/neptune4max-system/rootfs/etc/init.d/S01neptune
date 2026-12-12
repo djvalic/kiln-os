@@ -1,0 +1,30 @@
+#!/bin/sh
+# Neptune OS early start: hostname (HOSTNAME in neptune.conf), CPU tuning.
+# From the owner's Neptune OS; in Kiln OS it also starts the MCU UART's IRQ
+# pinning in the background (it waits for klippy to open ttyS0).
+. /usr/lib/neptune/common.sh
+
+start() {
+	HOSTNAME=
+	neptune_conf "$NEPTUNE_BOOTCFG/neptune.conf"
+	h=${HOSTNAME:-$(cat /etc/hostname 2>/dev/null)}
+	hostname "${h:-neptune}"
+	# Kiln OS: NetworkManager sets the host name from /etc/hostname (the
+	# read-only image's) when it starts; a name from neptune.conf is put
+	# over it, as Kiln does for /etc/shadow
+	if [ -n "$HOSTNAME" ] && [ "$HOSTNAME" != "$(cat /etc/hostname 2>/dev/null)" ] &&
+		! grep -q ' /etc/hostname ' /proc/mounts; then
+		echo "$HOSTNAME" > "$NEPTUNE_RUN/hostname"
+		mount --bind "$NEPTUNE_RUN/hostname" /etc/hostname
+	fi
+	[ -f "$NEPTUNE_RUN/data.degraded" ] &&
+		echo "neptune: WARNING data partition not mounted, running with /data in RAM" > /dev/console
+	/usr/bin/neptune-cpu-tune
+	setsid /usr/bin/neptune-cpu-tune mcu-irq </dev/null >/dev/null 2>&1 &
+}
+
+case "$1" in
+start) start ;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac

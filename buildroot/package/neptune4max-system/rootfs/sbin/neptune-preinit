@@ -1,0 +1,139 @@
+#!/bin/sh
+# Kiln OS on the Elegoo Neptune 4 Max: the owner's Neptune OS preinit
+# (neptune-os, system/rootfs/sbin/neptune-preinit, f40395c), with two
+# changes for Kiln: no /etc overlay (Kiln's /etc is the read-only image's;
+# what it keeps lives on /data through Kiln's own bind mounts, and Neptune
+# OS's overlay files would hide the image's), and printer_data stays where
+# Neptune OS has it, /data/printer_data, linked from Kiln's
+# /data/ad5x/printer_data.
+#
+# Neptune OS preinit: PID 1 before BusyBox init (kernel "init=/sbin/neptune-preinit").
+# The root filesystem is a read-only squashfs in an A/B slot. Here we
+#   1. mount /proc, /sys, /run; start the hardware watchdog, log the last reset cause
+#   2. copy the site settings from the FAT boot partition (p1): neptune/neptune.conf,
+#      neptune/authorized_keys -> /run/neptune/boot
+#   3. on the first boot, grow the data partition (p5) to the end of the eMMC
+#   4. check and mount /data (ext4)
+#   5. exec /sbin/init
+# If the data partition cannot be mounted the system still boots with a RAM
+# /data (and says so on the console): the recovery OS repairs it.
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+mount -t proc -o nosuid,nodev,noexec proc /proc
+mount -t sysfs -o nosuid,nodev,noexec sysfs /sys
+mountpoint -q /dev || mount -t devtmpfs devtmpfs /dev
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
+. /usr/lib/neptune/common.sh
+mkdir -p "$NEPTUNE_RUN" "$NEPTUNE_BOOTCFG"
+log() { echo "neptune: $*" > /dev/kmsg 2>/dev/null; echo "neptune: $*"; }
+
+# Hardware watchdog first, so a hang in anything below (fsck, mounts, init
+# scripts, before S99 confirms the boot) resets the SoC and counts as a
+# failed boot. Last reset cause: /run/neptune/reset-cause, /data/neptune/boot.log.
+log "$(neptune_watchdog_start 60)"
+cause=$(neptune_reset_cause) && echo "$cause" > "$NEPTUNE_RUN/reset-cause" && log "last reset: $cause"
+
+# The disk we booted from: the parent of the root partition.
+rootmm=$(awk '$5 == "/" { print $3; exit }' /proc/self/mountinfo)
+rootsys=$(readlink -f "/sys/dev/block/$rootmm")
+disk=/dev/$(basename "$(dirname "$rootsys")")
+rootpart=/dev/$(basename "$rootsys")
+echo "$disk" > "$NEPTUNE_RUN/emmc"
+echo "$rootpart" > "$NEPTUNE_RUN/rootpart"
+boot=$(neptune_part "$disk" 1)
+data=$(neptune_part "$disk" 5)
+echo "$boot" > "$NEPTUNE_RUN/bootpart"
+
+# 2. site settings from the FAT partition (read-only mount)
+mnt=$NEPTUNE_RUN/bootfs
+mkdir -p "$mnt"
+if mount -t vfat -o ro,iocharset=cp437 "$boot" "$mnt" 2>/dev/null; then
+	for f in neptune.conf authorized_keys bootstate.txt; do
+		[ -f "$mnt/neptune/$f" ] && cp "$mnt/neptune/$f" "$NEPTUNE_BOOTCFG/$f"
+	done
+	umount "$mnt"
+else
+	log "boot partition $boot not readable, using defaults"
+fi
+
+# 3. first boot: grow p5 (the last partition) to the end of the disk
+grow_data() {
+	b=${disk#/dev/}; p=${data#/dev/}
+	[ -r "/sys/class/block/$p/start" ] || return 0
+	end=$(( $(cat "/sys/class/block/$p/start") + $(cat "/sys/class/block/$p/size") ))
+	total=$(cat "/sys/class/block/$b/size")
+	# GPT keeps 33 sectors at the end for its backup copy; grow when > 8 MiB free
+	[ $((total - 33 - end)) -gt 16384 ] || return 0
+	log "growing $data to the end of $disk (first boot)"
+	sfdisk --relocate gpt-bak-std "$disk" >/dev/null 2>&1
+	echo ", +" | sfdisk -q --no-reread --no-tell-kernel -N 5 "$disk" >/dev/null 2>&1 &&
+		partx -u -n 5 "$disk" && grew=1
+}
+grew=0
+grow_data
+
+# 4. data partition
+# e2fsck -p fixes what is safe; anything it leaves (exit 4+) gets a full
+# e2fsck -y. A filesystem still broken after that is not mounted (the
+# recovery repairs it). /etc/e2fsck.conf: broken_system_clock (no RTC cell).
+fsck_rc=
+if [ -b "$data" ]; then
+	e2fsck -p "$data" > "$NEPTUNE_RUN/fsck.log" 2>&1
+	fsck_rc=$?
+	if [ $fsck_rc -ge 4 ]; then
+		log "e2fsck -p on $data: exit $fsck_rc, running e2fsck -fy"
+		e2fsck -fy "$data" >> "$NEPTUNE_RUN/fsck.log" 2>&1
+		fsck_rc=$?
+	fi
+	[ $fsck_rc -le 1 ] || log "e2fsck on $data: exit $fsck_rc (/run/neptune/fsck.log)"
+	[ $fsck_rc -ge 4 ] || { [ "$grew" = 1 ] && resize2fs "$data" >/dev/null 2>&1 && log "resized $data"; }
+fi
+# Default ext4 commit interval (5 s): at most 5 s of changes lost on a power cut
+if [ -b "$data" ] && [ "${fsck_rc:-0}" -lt 4 ] && mount -t ext4 -o noatime "$data" /data; then
+	:
+else
+	log "WARNING: data partition $data not mounted, /data is in RAM (changes are lost)"
+	mount -t tmpfs -o mode=0755 tmpfs /data
+	touch "$NEPTUNE_RUN/data.degraded"
+fi
+# /data/neptune: boot.log, printer.conf, the klippy-ready record.
+# printer_data/ is laid out (owned by user klipper) by Kiln's S05ad5x-data;
+# the link below makes it the same folder Neptune OS used
+mkdir -p /data/var/lib /data/root /data/neptune
+# Kiln's printer_data path (S05ad5x-data and the AD5X's scripts use
+# /data/ad5x/printer_data): a link to Neptune OS's /data/printer_data, so a
+# printer coming from Neptune OS keeps its config, logs and files where
+# they are
+mkdir -p /data/ad5x /data/printer_data
+[ -e /data/ad5x/printer_data ] || [ -L /data/ad5x/printer_data ] ||
+	ln -s ../printer_data /data/ad5x/printer_data
+# Crash records the kernel kept in RAM over the reset (ramoops, decision
+# 0009). The console of the previous boot is always there; it is kept only
+# with a panic/oops record (dmesg-*) or after a watchdog reset. Moved to
+# /data/neptune/pstore/<time>/, last 10 kept. boot.log: pstore=crash|console|no
+pstore=no
+mkdir -p /sys/fs/pstore
+if mount -t pstore pstore /sys/fs/pstore 2>/dev/null && [ -n "$(ls /sys/fs/pstore)" ]; then
+	if ls /sys/fs/pstore/dmesg-* >/dev/null 2>&1; then pstore=crash
+	elif [ "$cause" = watchdog ]; then pstore=console
+	fi
+	if [ "$pstore" != no ] && [ ! -e "$NEPTUNE_RUN/data.degraded" ]; then
+		d=/data/neptune/pstore/$(date -u +%Y%m%dT%H%M%SZ)
+		mkdir -p "$d" && cp /sys/fs/pstore/* "$d/" && sync &&
+			log "kernel crash record ($pstore) saved to $d"
+		ls -d /data/neptune/pstore/*/ 2>/dev/null | head -n -10 | xargs rm -rf
+	fi
+	rm -f /sys/fs/pstore/*
+fi
+if [ -n "$fsck_rc" ] && [ "$fsck_rc" -ne 0 ] && [ ! -e "$NEPTUNE_RUN/data.degraded" ]; then
+	mkdir -p /data/neptune && cp "$NEPTUNE_RUN/fsck.log" /data/neptune/fsck.log
+fi
+if [ -n "$cause" ]; then
+	mkdir -p /data/neptune
+	echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) slot=$(neptune_cmdline neptune.slot) reset=$cause pstore=$pstore fsck=${fsck_rc:-none}" >> /data/neptune/boot.log
+	tail -n 200 /data/neptune/boot.log > /data/neptune/boot.log.new && mv /data/neptune/boot.log.new /data/neptune/boot.log
+fi
+chmod 700 /data/root
+mount --bind /data/root /root
+
+exec /sbin/init "$@"

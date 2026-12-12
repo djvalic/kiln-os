@@ -11,6 +11,7 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | Status | experimental |
 | Maintainers | jolting |
 | Klipper host by default | `klippy` (`docs/kiln-host.md`) |
+| Platform | `x2600` (`buildroot/platform/`, `docs/devices.md`) |
 
 ## Features
 

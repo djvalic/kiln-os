@@ -2,7 +2,8 @@
 """A printer's device.toml (profile_version 2): check it, and make what the
 build generates from it (docs/devices.md).
 
-usage: kiln_device.py check DEVICE.toml...
+usage: kiln_device.py check DEVICE.toml...    (several: no shared id,
+                                          codename or "vendor,model")
        kiln_device.py json DEVICE.toml          /etc/kiln/device.json
        kiln_device.py get DEVICE.toml KEY       one value for a shell script
        kiln_device.py page DEVICE.toml          the device's docs page
@@ -35,6 +36,12 @@ An implementation implies its role (the registry's "implements"):
 "filament.lanes" true in device.json, "runtime" makes it at least
 "runtime"; a role set false under its implementation is refused.
 
+[soc] platform names the CPU family the device is built for: its folder
+buildroot/platform/NAME/ (docs/devices.md, "Platforms"; "x2600" for the
+Ingenic X2600). Required for a device in Kiln's tree (board/<id>/), where
+the folder must exist; a profile elsewhere (kiln-port-kit's devices/) may
+leave it out. Added within version 2: a file without it is still version 2.
+
 [klipper] host is the Klipper host the device starts by default:
 "klippy" (Python, the default when it isn't there) or "kiln-host" (Kiln's
 Rust host, docs/kiln-host.md; only with [kiln] kiln_host = true). The
@@ -42,7 +49,8 @@ device's maintainer sets "kiln-host" after their own kiln-host tests; for
 an official device the owner approves it. The owner's switch on the
 printer beats it either way. device.json has it as klipper_host.
 
-KEY for get: id, codename, name, status, board, hw_revision, klipper_host.
+KEY for get: id, codename, name, status, board, hw_revision, klipper_host,
+platform.
 Python 3.11 or newer (tomllib), standard library only: the build runs it
 with Buildroot's host Python. Exit codes: 0 fine, 1 invalid, 2 usage or
 a file that can't be read.
@@ -83,6 +91,8 @@ RUNTIME = "runtime"
 HOSTS = ("klippy", "kiln-host")
 STATUSES = ("official", "community", "experimental")
 ID_RE = re.compile(r"^[a-z][a-z0-9]*$")
+# [soc] platform: buildroot/platform/NAME/ (docs/devices.md, "Platforms")
+PLATFORM_RE = ID_RE
 CODENAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 # device.json's own format version (its readers check it); fields are
 # only added within it (compatible and feature_params in 1.22)
@@ -302,6 +312,7 @@ def load(path):
     if not isinstance(hw, str) or not re.match(r"^[0-9][0-9.]*$", hw):
         errs.append(f"[updates] hw_revision {hw!r}: a revision such as "
                     "\"1.0\" (/etc/hwrevision)")
+    errs += platform_errors(path, data)
     kl = data.get("klipper", {})
     host = kl.get("host", HOSTS[0]) if isinstance(kl, dict) else None
     if host not in HOSTS:
@@ -313,6 +324,26 @@ def load(path):
     if errs:
         raise Invalid(f"{path}:\n  " + "\n  ".join(errs))
     return data
+
+
+def platform_errors(path, data):
+    """[soc] platform: a name, and in Kiln's tree (board/<id>/device.toml)
+    required, with its folder buildroot/platform/NAME/"""
+    soc = data.get("soc", {})
+    plat = soc.get("platform") if isinstance(soc, dict) else None
+    in_tree = path.parent.parent.name == "board"
+    if plat is None:
+        return ["[soc] platform missing: the CPU family's folder name in "
+                "buildroot/platform/ (docs/devices.md, \"Platforms\")"] \
+            if in_tree else []
+    if not isinstance(plat, str) or not PLATFORM_RE.match(plat):
+        return [f"[soc] platform {plat!r}: lower case letters and digits "
+                "(buildroot/platform/NAME/)"]
+    folder = path.parent.parent.parent / "platform" / plat
+    if in_tree and not folder.is_dir():
+        return [f"[soc] platform {plat!r}: no folder platform/{plat}/ "
+                "next to board/"]
+    return []
 
 
 def present(val):
@@ -352,6 +383,28 @@ def compatible(data):
     compatible list), the printer's own "vendor,model" first; plugin.json
     "devices" matches any of them"""
     return data.get("device", {}).get("dt_compatible")
+
+
+def clashes(datas):
+    """Problems between printers: two device.toml files with the same id,
+    codename (either case) or own "vendor,model" (dt_compatible's first).
+    The id names the update package each printer accepts and, for a
+    second device on, its file names (docs/devices.md "Device ids"), so
+    two printers must never share one."""
+    errs, seen = [], {}
+    for path, data in datas:
+        dev = data.get("device", {})
+        dtc = dev.get("dt_compatible") or [None]
+        for what, val in (("id", dev.get("id")),
+                          ("codename", str(dev.get("codename")).lower()),
+                          ("dt_compatible", dtc[0])):
+            if val is None:
+                continue
+            other = seen.setdefault((what, val), path)
+            if other != path:
+                errs.append(f"{path}: [device] {what} {val!r} is "
+                            f"{other}'s already")
+    return errs
 
 
 def feature_params(data):
@@ -412,7 +465,8 @@ def get(data, key):
     vals = {"id": dev["id"], "codename": dev["codename"],
             "name": dev["name"], "status": dev["status"],
             "board": upd["board"], "hw_revision": upd["hw_revision"],
-            "klipper_host": klipper_host(data)}
+            "klipper_host": klipper_host(data),
+            "platform": data.get("soc", {}).get("platform", "")}
     if key not in vals:
         raise KeyError(key)
     return vals[key]
@@ -448,6 +502,8 @@ def page(data):
         f"| Maintainers | {', '.join(dev['maintainers'])} |",
         f"| Klipper host by default | `{klipper_host(data)}` "
         "(`docs/kiln-host.md`) |",
+        f"| Platform | `{data.get('soc', {}).get('platform', '')}` "
+        "(`buildroot/platform/`, `docs/devices.md`) |",
         "",
         "## Features",
         "",
@@ -476,8 +532,10 @@ def main(argv):
                 load_registry(argv[1]) if len(argv) > 1 else None))
             return 0
         if cmd == "check":
-            for p in argv[1:]:
-                load(p)
+            datas = [(p, load(p)) for p in argv[1:]]
+            errs = clashes(datas)
+            if errs:
+                raise Invalid("; ".join(errs))
             return 0
         data = load(argv[1])
         if cmd == "json":

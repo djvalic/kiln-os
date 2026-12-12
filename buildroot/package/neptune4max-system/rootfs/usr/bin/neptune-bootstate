@@ -1,0 +1,67 @@
+#!/bin/sh
+# A/B slot state shared with U-Boot: neptune/bootstate.txt on the FAT boot
+# partition, "KEY=VALUE" lines (U-Boot reads it with env import -t and writes
+# it with env export -t + fatwrite; see board/neptune/boot.cmd):
+#   SLOT=a|b       the slot that boots normally
+#   TRY=a|b        a slot to boot once (after an update); unset otherwise
+#   BOOTCOUNT=N    boots since the last confirmation; U-Boot falls back to
+#                  the recovery after BOOTLIMIT (neptune.conf, default 3)
+#
+#   neptune-bootstate show          state + the slot running now
+#   neptune-bootstate confirm       booted fine: BOOTCOUNT=0, a tried slot becomes SLOT
+#   neptune-bootstate try a|b       boot that slot once on the next boot
+#   neptune-bootstate set a|b       make that slot the default
+. /usr/lib/neptune/common.sh
+FILE=neptune/bootstate.txt
+boot=$(cat "$NEPTUNE_RUN/bootpart" 2>/dev/null)
+root=$(cat "$NEPTUNE_RUN/rootpart" 2>/dev/null)
+case "$root" in *3) running=a ;; *4) running=b ;; *) running=unknown ;; esac
+mnt=$NEPTUNE_RUN/bootfs-rw
+
+read_state() {
+	SLOT= TRY= BOOTCOUNT=
+	mkdir -p "$mnt"
+	if mount -t vfat -o ro,iocharset=cp437 "$boot" "$mnt" 2>/dev/null; then
+		neptune_conf "$mnt/$FILE"
+		umount "$mnt"
+	fi
+	: "${SLOT:=a}" "${BOOTCOUNT:=0}"
+}
+
+write_state() {
+	mkdir -p "$mnt"
+	mount -t vfat -o rw,iocharset=cp437,flush "$boot" "$mnt" || { echo "cannot mount $boot" >&2; return 1; }
+	mkdir -p "$mnt/neptune"
+	{
+		echo "BOOTCOUNT=$BOOTCOUNT"
+		echo "SLOT=$SLOT"
+		if [ -n "$TRY" ]; then echo "TRY=$TRY"; fi
+	} > "$mnt/$FILE.new" && mv "$mnt/$FILE.new" "$mnt/$FILE"
+	sync
+	umount "$mnt"
+}
+
+[ -b "$boot" ] || { echo "no boot partition" >&2; exit 1; }
+read_state
+case "${1:-show}" in
+show)
+	echo "SLOT=$SLOT"; echo "TRY=$TRY"; echo "BOOTCOUNT=$BOOTCOUNT"; echo "RUNNING=$running"
+	;;
+confirm)
+	msg="boot confirmed (slot $running)"
+	if [ -n "$TRY" ] && [ "$TRY" = "$running" ]; then
+		SLOT=$TRY; TRY=; msg="slot $running confirmed after the update, now the default"
+	fi
+	# A TRY for another slot is an update waiting for the next boot: keep it
+	[ "$BOOTCOUNT" = 0 ] && [ "$msg" = "boot confirmed (slot $running)" ] && exit 0
+	BOOTCOUNT=0
+	write_state && echo "neptune-bootstate: $msg"
+	;;
+try|set)
+	case "${2:-}" in a|b) ;; *) echo "usage: $0 $1 a|b" >&2; exit 1 ;; esac
+	if [ "$1" = try ]; then TRY=$2; else SLOT=$2; TRY=; fi
+	BOOTCOUNT=0
+	write_state && echo "neptune-bootstate: SLOT=$SLOT TRY=$TRY"
+	;;
+*) sed -n '2,15p' "$0"; exit 1 ;;
+esac

@@ -1,0 +1,91 @@
+#!/bin/sh
+# From the owner's Neptune OS (neptune-printer-stack/files/neptune-service),
+# with Kiln OS's init scripts: on a printer coming from Neptune OS, its
+# moonraker.conf ([machine] provider: supervisord_cli) keeps working
+# through the supervisorctl shim (/usr/bin/supervisorctl).
+#
+# Start, stop or restart a printer service through its init script, and
+# report service states. Used by Moonraker (as user klipper, through
+# sudo and the supervisorctl shim) for Fluidd's service buttons; works
+# from a shell too.
+#
+#   neptune-service status [name...]
+#   neptune-service start|stop|restart name
+#
+# Services: klipper, moonraker, klipper_mcu, nginx.
+# Actions run detached (setsid) so that a caller that is itself
+# restarted (Moonraker) or that times out cannot cut them short; the
+# command then waits up to 5 s for the new state.
+
+svc_init() {
+	case "$1" in
+	klipper) echo S61klipper ;;
+	moonraker) echo S62moonraker ;;
+	klipper_mcu) echo S55klipper-mcu ;;
+	nginx) echo S63nginx ;;
+	*) return 1 ;;
+	esac
+}
+svc_pid() {
+	case "$1" in
+	nginx) echo /run/nginx/nginx.pid ;;
+	*) echo /run/$1.pid ;;
+	esac
+}
+ALL="klipper moonraker klipper_mcu nginx"
+
+running_pid() {
+	p=$(cat "$(svc_pid "$1")" 2>/dev/null) || return 1
+	[ -n "$p" ] && [ -d /proc/$p ] && echo "$p"
+}
+
+# One line per service, in supervisorctl's format
+status_line() {
+	if ! svc_init "$1" >/dev/null || [ ! -x "/etc/init.d/$(svc_init "$1")" ]; then
+		printf '%-16s %s\n' "$1" "ERROR (no such process)"
+		return 1
+	fi
+	if p=$(running_pid "$1"); then
+		# uptime from the process start time (clock ticks since boot)
+		st=$(cut -d' ' -f22 /proc/$p/stat 2>/dev/null)
+		up=$(cut -d. -f1 /proc/uptime)
+		hz=100
+		s=$(( up - ${st:-0} / hz ))
+		printf '%-16s RUNNING   pid %s, uptime %d:%02d:%02d\n' "$1" "$p" \
+			$((s / 3600)) $((s / 60 % 60)) $((s % 60))
+		return 0
+	fi
+	printf '%-16s STOPPED   Not started\n' "$1"
+	return 1
+}
+
+action=${1:-status}
+[ $# -gt 0 ] && shift
+case "$action" in
+status)
+	[ $# -gt 0 ] || set -- $ALL
+	rc=0
+	for s in "$@"; do status_line "$s" || rc=3; done
+	exit $rc
+	;;
+start|stop|restart)
+	[ $# = 1 ] || { echo "usage: $0 $action name" >&2; exit 2; }
+	init=$(svc_init "$1") || { echo "$1: ERROR (no such process)" >&2; exit 1; }
+	[ "$(id -u)" = 0 ] || exec sudo -n "$0" "$action" "$1"
+	setsid /etc/init.d/$init $action </dev/null >>/var/log/neptune-service.log 2>&1 &
+	[ "$1" = moonraker ] && exit 0
+	i=0
+	while [ $i -lt 50 ]; do
+		case "$action" in
+		stop) running_pid "$1" >/dev/null || break ;;
+		*) [ $i -ge 10 ] && running_pid "$1" >/dev/null && break ;;
+		esac
+		usleep 100000; i=$((i + 1))
+	done
+	echo "$1: $action"
+	;;
+*)
+	sed -n '2,13p' "$0" >&2
+	exit 2
+	;;
+esac

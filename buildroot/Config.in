@@ -27,12 +27,17 @@ config BR2_KILN_PRINTER_AD5X
 config BR2_KILN_PRINTER_CREATOR5
 	bool "Flashforge Creator 5 / 5 Pro"
 
+config BR2_KILN_PRINTER_NEPTUNE4MAX
+	bool "Elegoo Neptune 4 Max"
+	depends on BR2_aarch64
+
 endchoice
 
 config BR2_KILN_PRINTER
 	string
 	default "ad5x" if BR2_KILN_PRINTER_AD5X
 	default "creator5" if BR2_KILN_PRINTER_CREATOR5
+	default "neptune4max" if BR2_KILN_PRINTER_NEPTUNE4MAX
 
 endmenu
 
@@ -57,3 +62,6 @@ source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-rust/Config.in.host"
 source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-host/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-metadata/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-agent/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/neptune4max-system/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/neptune4max-mcu-firmware/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/neptune4max-recovery/Config.in"

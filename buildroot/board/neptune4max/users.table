@@ -1,0 +1,6 @@
+# Klipper runs as its own user; dialout for the board UARTs and USB MCUs
+# (udev). The Neptune 4 Max's ids are Neptune OS's (uid and gid 1000), not
+# the AD5X's (board/common/users.table): the printer_data a printer coming
+# from Neptune OS has on its data partition is owned by 1000, and stays
+# usable from the other slot.
+klipper 1000 klipper 1000 * /home/klipper /bin/sh dialout,tty Klipper

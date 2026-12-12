@@ -1,6 +1,7 @@
 config BR2_PACKAGE_AD5X_MEMTEST
 	bool "ad5x-memtest"
 	depends on BR2_INIT_BUSYBOX
+	depends on BR2_mipsel # the Ingenic X2600 (platform/x2600)
 	help
 	  Extended memory mode's one-time test of the X2600H's high
 	  DRAM bank (0x30000000-0x3fffffff), on the first start with

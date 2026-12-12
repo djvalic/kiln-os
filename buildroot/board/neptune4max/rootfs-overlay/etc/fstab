@@ -1,0 +1,8 @@
+# Kiln OS on the Neptune 4 Max (the owner's Neptune OS fstab): / is a read-only squashfs; /run and /data are mounted by
+# /sbin/neptune-preinit before init.
+# <file system>	<mount pt>	<type>	<options>	<dump>	<pass>
+proc		/proc		proc	defaults	0	0
+devpts		/dev/pts	devpts	defaults,gid=5,mode=620,ptmxmode=0666	0	0
+tmpfs		/dev/shm	tmpfs	mode=0777	0	0
+tmpfs		/tmp		tmpfs	mode=1777,size=128m	0	0
+sysfs		/sys		sysfs	defaults	0	0

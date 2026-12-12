@@ -1,0 +1,2 @@
+Kernel patches for 6.18 (BR2_LINUX_KERNEL_PATCH). Empty since decision 0009:
+the 8250_dma RX workaround was dropped; the MCU and screen UARTs run without DMA.

@@ -4,7 +4,8 @@
 # Like Buildroot's pkg-cargo.mk, but for Kiln's own Rust target
 # mipsel-kiln-linux-gnu (MIPS32r5, FP64, NaN2008, glibc), which Buildroot's
 # host-rustc can't build for. Uses host-kiln-rust (pinned nightly) and
-# builds std from rust-src for each package (-Zbuild-std).
+# builds std from rust-src for each package (-Zbuild-std). The target is
+# chosen per CPU (KILN_RUST_TARGET_NAME below).
 #
 # A package sets the usual generic-package variables and then
 # $(eval $(kiln-cargo-package)). Kiln's own crates are one Cargo workspace
@@ -15,7 +16,9 @@
 #   <PKG>_CARGO_TARGET_SPEC the target spec to build with (default: the
 #                           tree's, KILN_RUST_TARGET_SPEC_SRC); a
 #                           downloaded source names its own copy, so the
-#                           build is the one its build script makes
+#                           build is the one its build script makes.
+#                           Only for a target with a spec file (MIPS):
+#                           a Rust built-in target ignores it
 #   <PKG>_CARGO_ENV         extra environment for cargo build
 #   <PKG>_CARGO_BUILD_OPTS  extra options for cargo build (e.g. --bin x)
 #   <PKG>_CARGO_BINS        binaries to install into /usr/bin, each NAME
@@ -29,7 +32,9 @@
 #   <PKG>_CARGO_BIN_SHA256  NAME:SHA256 words: after the build, each
 #                           binary NAME must have that sha256, or the build
 #                           stops (a pinned source that must give a known
-#                           binary; release builds only, not BR2_ENABLE_DEBUG)
+#                           binary; release builds only, not BR2_ENABLE_DEBUG;
+#                           the pins are MIPS binaries: a Rust built-in
+#                           target doesn't check them)
 #   <PKG>_INSTALL_TARGET_CMDS  replaces the default install entirely
 #
 # Downloads, so the build itself runs offline (cargo --offline --locked):
@@ -46,6 +51,24 @@
 #    configure they and the package's crates are linked into the build's
 #    CARGO_HOME/registry/src (kiln-cargo-vendor-registry).
 ################################################################################
+
+# Kiln's Rust target, per CPU. The packages are offered only where
+# kiln-rust/Config.in.host's BR2_PACKAGE_HOST_KILN_RUST_ARCH_SUPPORTS says
+# so (today the X2600's MIPS ABI alone).
+#  - MIPS (the X2600: MIPS32r5, FP64, NaN2008, glibc): Kiln's own target
+#    spec mipsel-kiln-linux-gnu (kiln-rust/mipsel-kiln-linux-gnu.json, or
+#    the package source's copy, <PKG>_CARGO_TARGET_SPEC);
+#  - aarch64: Rust's built-in aarch64-unknown-linux-gnu, no spec file
+#    (KILN_RUST_TARGET_BUILTIN). Not turned on in ARCH_SUPPORTS until a
+#    build and the programs' own tests have run on it.
+# Set here, before the packages' .mk files are read (they use it then).
+ifeq ($(BR2_mipsel),y)
+KILN_RUST_TARGET_NAME = mipsel-kiln-linux-gnu
+KILN_RUST_TARGET_BUILTIN =
+else ifeq ($(BR2_aarch64),y)
+KILN_RUST_TARGET_NAME = aarch64-unknown-linux-gnu
+KILN_RUST_TARGET_BUILTIN = YES
+endif
 
 KILN_CARGO = $(KILN_RUST_PREFIX)/bin/cargo
 KILN_RUSTC = $(KILN_RUST_PREFIX)/bin/rustc
@@ -102,7 +125,7 @@ KILN_CARGO_ENV = \
 KILN_CARGO_BUILD_STD_OPTS = \
 	-Zbuild-std=std,panic_abort \
 	-Zbuild-std-features= \
-	-Zjson-target-spec
+	$(if $(KILN_RUST_TARGET_BUILTIN),,-Zjson-target-spec)
 
 define KILN_CARGO_DEFAULT_CONFIG
 [source.crates-io]
@@ -140,7 +163,13 @@ $(2)_KILN_CARGO_PYO3_ENV = \
 	PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython
 endif
 
+# --target: the spec file, or the built-in target's name
+ifeq ($(KILN_RUST_TARGET_BUILTIN),YES)
+$(2)_KILN_CARGO_TARGET = $$(KILN_RUST_TARGET_NAME)
+else
 $(2)_CARGO_TARGET_SPEC ?= $$(KILN_RUST_TARGET_SPEC_SRC)
+$(2)_KILN_CARGO_TARGET = $$($(2)_CARGO_TARGET_SPEC)
+endif
 
 $(2)_CARGO_BINS ?= $$(if $$(filter YES,$$($(2)_CARGO_PYO3)),,$$(patsubst kiln-rust-%,%,$(1)))
 
@@ -205,13 +234,14 @@ define $(2)_BUILD_CMDS
 			--manifest-path Cargo.toml \
 			$$(if $$($(2)_CARGO_PACKAGE),-p $$($(2)_CARGO_PACKAGE)) \
 			$$(KILN_CARGO_BUILD_STD_OPTS) \
-			--target $$($(2)_CARGO_TARGET_SPEC) \
+			--target $$($(2)_KILN_CARGO_TARGET) \
 			$$($(2)_CARGO_BUILD_OPTS)
 endef
 endif
 
-# The known binaries (<PKG>_CARGO_BIN_SHA256), before anything is installed
-ifeq ($$(BR2_ENABLE_DEBUG),)
+# The known binaries (<PKG>_CARGO_BIN_SHA256), before anything is
+# installed; MIPS pins, so not on a built-in target
+ifeq ($$(BR2_ENABLE_DEBUG)$(KILN_RUST_TARGET_BUILTIN),)
 ifneq ($$($(2)_CARGO_BIN_SHA256),)
 define $(2)_KILN_CARGO_CHECK_BINS
 	$$(foreach b,$$($(2)_CARGO_BIN_SHA256), \

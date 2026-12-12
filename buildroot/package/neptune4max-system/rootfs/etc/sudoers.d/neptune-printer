@@ -1,0 +1,6 @@
+# Kiln OS on the Neptune 4 Max (from the owner's Neptune OS): what Moonraker
+# (user klipper) may run as root, for a moonraker.conf with
+# "provider: supervisord_cli": reboot/shutdown (Fluidd's power menu) and
+# the printer services (neptune-service: start/stop/restart of klipper,
+# moonraker, klipper_mcu, nginx). Nothing else.
+klipper ALL=(root) NOPASSWD: /sbin/reboot, /sbin/poweroff, /sbin/halt, /usr/sbin/neptune-service

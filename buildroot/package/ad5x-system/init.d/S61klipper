@@ -42,6 +42,11 @@ start_klippy() {
 	# once the pid file is written and python3 runs.
 	p=$(cat $PID 2>/dev/null) && [ -n "$p" ] &&
 		echo -900 > /proc/$p/oom_score_adj 2>/dev/null
+	# A device that sets klippy's CPU (the Neptune 4 Max: neptune-cpu-tune
+	# writes /run/kiln/klippy-cpu, the CPU kept free of other work): all
+	# of klippy's threads go there. No file on the AD5X and Creator 5.
+	cpu=$(cat /run/kiln/klippy-cpu 2>/dev/null)
+	[ -n "$cpu" ] && [ -n "$p" ] && taskset -a -p -c "$cpu" "$p" >/dev/null 2>&1
 }
 # plugins_cli MODE ARGS...: ad5x_plugins.py of the Klipper that runs, else
 # the image's (a daily package's older copy doesn't know MODE: exit 2)
@@ -53,7 +58,9 @@ plugins_cli() {
 }
 case "$1" in
 start)
-	if [ ! -f /data/ad5x/klipper.enable ]; then
+	# /usr/lib/kiln/device/klipper-on: a device whose boards run Klipper
+	# firmware from the factory (the Neptune 4 Max) needs no switch
+	if [ ! -f /data/ad5x/klipper.enable ] && [ ! -e /usr/lib/kiln/device/klipper-on ]; then
 		echo "klipper: off (create /data/ad5x/klipper.enable to start it;"
 		echo "  only once the boards run mainline Klipper firmware)"
 		exit 0

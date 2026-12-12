@@ -1,0 +1,10 @@
+# Kiln OS on the Elegoo Neptune 4 Max. The AD5X's rules
+# (board/ad5x/rootfs-overlay/etc/sudoers: root only; Moonraker's reboot and
+# shutdown go through Kiln's root update agent there), plus the Neptune's
+# rules in /etc/sudoers.d (neptune4max-system: reboot, poweroff and the
+# printer services for Moonraker, as on Neptune OS; this printer has no
+# update agent yet).
+Defaults secure_path="/sbin:/bin:/usr/sbin:/usr/bin"
+Defaults !requiretty
+root ALL=(ALL:ALL) ALL
+@includedir /etc/sudoers.d

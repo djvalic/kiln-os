@@ -1,0 +1,4 @@
+# Kiln OS on the Neptune 4 Max (Neptune OS decision 0005): SSH keys only.
+# -s no password logins, -g no root password login. Keys: neptune/authorized_keys
+# on the boot partition (S45neptune-ssh).
+DROPBEAR_ARGS="-s -g"

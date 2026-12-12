@@ -1,0 +1,85 @@
+From: djvalic <djvalic@users.noreply.github.com>
+Subject: stm32f401: enter the ROM serial bootloader on request (no SD card)
+
+Klipper's "Request Serial Bootloader" (scripts/flash_usb.py, the
+bootloader request over the MCU serial port) is a no-op on a serial-only
+STM32F401 build: CONFIG_STM32_DFU_ROM_ADDRESS defaults to 0 without USB.
+Set it to the F401 system memory (0x1fff0000) and, before the jump, put
+the chip back into a reset-like state: the Elegoo SD bootloader runs
+between reset and Klipper and leaves clocks, SysTick and the NVIC set up,
+and the ROM bootloader hangs if they are left that way.
+
+With this the Neptune 4 Plus/Max mainboard is flashed over /dev/ttyS0
+with stm32flash (from 0x08008000, so the Elegoo SD bootloader stays as a
+fallback). Every mainboard build must carry it, or the next update needs
+the SD card slot again.
+
+Tested on a Neptune 4 Max (ZNP-K1 V2.0) on 2026-11-13: stm32flash sees
+0x0423 STM32F401xB(C), write + verify + go work, Klipper comes back.
+Only the MCU firmware build uses it; klippy is unchanged.
+
+Upstream: not submitted (Neptune OS)
+
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index cdfccbb28..816222f54 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -276,6 +276,7 @@ config STM32F103GD_DISABLE_SWD
+ 
+ config STM32_DFU_ROM_ADDRESS
+     hex
++    default 0x1fff0000 if MACH_STM32F401
+     default 0 if !USB
+     default 0x1fffc400 if MACH_STM32F042
+     default 0x1fffc800 if MACH_STM32F072
+diff --git a/src/stm32/dfu_reboot.c b/src/stm32/dfu_reboot.c
+index 2b98e0da2..2aa7264d3 100644
+--- a/src/stm32/dfu_reboot.c
++++ b/src/stm32/dfu_reboot.c
+@@ -51,6 +51,46 @@ dfu_reboot_check(void)
+     if (*(uint64_t*)USB_BOOT_FLAG_ADDR != USB_BOOT_FLAG)
+         return;
+     *(uint64_t*)USB_BOOT_FLAG_ADDR = 0;
++#if CONFIG_MACH_STM32F4
++    // A first-stage bootloader (Elegoo SD loader) may have run since the
++    // reset and left clocks, peripherals and IRQs configured.  Put the
++    // chip back into a reset-like state so the ROM bootloader can run.
++    SysTick->CTRL = 0;
++    SysTick->LOAD = 0;
++    SysTick->VAL = 0;
++    for (int i = 0; i < 8; i++) {
++        NVIC->ICER[i] = 0xffffffff;
++        NVIC->ICPR[i] = 0xffffffff;
++    }
++    RCC->CR |= RCC_CR_HSION;
++    while (!(RCC->CR & RCC_CR_HSIRDY))
++        ;
++    RCC->CFGR = 0;
++    while (RCC->CFGR & RCC_CFGR_SWS)
++        ;
++    RCC->CR = RCC_CR_HSION | (16 << RCC_CR_HSITRIM_Pos);
++    RCC->PLLCFGR = 0x24003010;
++    RCC->CIR = 0x00bf0000;
++    RCC->AHB1RSTR = 0xffffffff;
++    RCC->AHB1RSTR = 0;
++    RCC->AHB2RSTR = 0xffffffff;
++    RCC->AHB2RSTR = 0;
++    RCC->APB1RSTR = 0xffffffff;
++    RCC->APB1RSTR = 0;
++    RCC->APB2RSTR = 0xffffffff;
++    RCC->APB2RSTR = 0;
++    RCC->AHB1ENR = 0;
++    RCC->AHB2ENR = 0;
++    RCC->APB1ENR = 0;
++    RCC->APB2ENR = RCC_APB2ENR_SYSCFGEN;
++    (void)RCC->APB2ENR;
++    SYSCFG->MEMRMP = 0x01; // map system memory at address 0
++    SCB->VTOR = 0;
++    __set_CONTROL(0);
++    __DSB();
++    __ISB();
++    __enable_irq();
++#endif
+     uint32_t *sysbase = (uint32_t*)CONFIG_STM32_DFU_ROM_ADDRESS;
+     asm volatile("mov sp, %0\n bx %1"
+                  : : "r"(sysbase[0]), "r"(sysbase[1]));

@@ -1,0 +1,27 @@
+# Platform Ingenic X2600: what every image for an X2600 printer has (the
+# AD5X, the Creator 5, the AD5X's recovery OS). tools/make_defconfig.py
+# puts it first in a defconfig whose fragment says "# platform: x2600"
+# (docs/devices.md, "Platforms"). Only what follows from the chip: the CPU
+# and its ABI, the toolchain and kernel headers, and Kiln's X2600 kernel
+# and memory test packages. The X2600's other packages are a device's
+# choice (its fragment): ad5x-kernel-mainline (the AD5X's device tree
+# only), ad5x-bootloader (the recovery OS).
+
+# Ingenic X2600 (XBurst2, MIPS32r5), hard float with a 64-bit FPU, NaN2008:
+# the ABI the stock kernel and its modules were built for.
+BR2_mipsel=y
+BR2_mips_32r5=y
+# BR2_MIPS_SOFT_FLOAT is not set
+BR2_MIPS_FP32_MODE_64=y
+BR2_MIPS_ENABLE_NAN_2008=y
+
+# Toolchain: glibc, headers for the stock 5.10 kernel
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_KERNEL_HEADERS_5_10=y
+
+# Extended memory mode: the high bank tested once on its first start
+# (S05ad5x-memtest; main OS only)
+BR2_PACKAGE_AD5X_MEMTEST=y
+# Kiln's 6.6 kernel (kernel-ingenic66, BOARD from BR2_KILN_PRINTER) and
+# chainload.ko, which starts it from the stock 5.10
+BR2_PACKAGE_AD5X_KERNEL66=y

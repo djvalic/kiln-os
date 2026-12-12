@@ -1,0 +1,192 @@
+# Neptune 4 Max bring-up
+
+Status: **experimental**. The images build and the system runs on one
+printer (results below); nothing has been printed yet. Every step on the printer needs the owner's go, on an idle printer.
+
+## Build
+
+On a build machine (not the printer), from the repository root, with
+Buildroot checked out in `buildroot/src` (`buildroot/README.md`):
+
+    buildroot/board/neptune4max/build.sh                  # system, recovery, uboot, image
+    buildroot/board/neptune4max/build.sh system           # only the main image
+    KERNEL=6.18 buildroot/board/neptune4max/build.sh      # the 6.18 LTS fallback
+
+| Stage | Output |
+|---|---|
+| system | `buildroot/output-neptune4max/images/rootfs.squashfs` (with `/boot/Image` and the device tree), `boot.scr` |
+| recovery | `buildroot/output-neptune4max-recovery/images/neptune-recovery/` (Image, uInitrd, dtb) |
+| uboot | `buildroot/output-neptune4max-image/out/bootloader/` (idbloader.img, uboot.img, trust.img); downloads U-Boot and the pinned rkbin files (`board/neptune4max/PINS`) |
+| image | `buildroot/output-neptune4max-image/out/`: `neptune4max-emmc.img.zst` (the whole eMMC), `neptune4max-system.squashfs` (one slot), `SHA256SUMS` |
+
+Build machine: what Kiln OS's builds need, plus for U-Boot (Neptune OS
+built it in an Ubuntu 24.04 container): Python with Pillow and setuptools,
+pyelftools, the Noto fonts (the install screens of `ad5x-system`), mtools
+and dosfstools, and **SWIG 4.2 or older** first on PATH (SWIG 4.3 and newer
+emit Python 2 calls U-Boot 2026.04's pylibfdt can't build:
+`pip install swig==4.2.1`). U-Boot's host tools link the main build's
+host OpenSSL 3 (OpenSSL 4 dropped the ENGINE API they use);
+`uboot/build.sh` sets that up itself.
+
+The kernel's options are checked after every configure
+(`board/neptune4max/linux/check-config.sh`, run from
+`package/neptune4max-system`): a missing option fails the build.
+
+Tests (QEMU `virt` with a Cortex-A53, on the build machine; the kernel
+carries virtio and PL011 for them):
+
+- `board/neptune4max/test/qemu-recovery-test.sh`: the recovery (DHCP,
+  static config, fallback address, SSH with keys from the boot partition,
+  `neptune-flash` backup, restore and write-part, persistent host key).
+- `board/neptune4max/test/qemu-image-test.sh`: the whole eMMC image with
+  U-Boot's QEMU build: slot A first boot (data grown, Kiln's start
+  scripts, printer_data link and owner, one watchdog feeder, klippy pinned
+  to CPU 3, PREEMPT_RT), an update-style switch to slot B confirmed by
+  `S98printer-health`, a try that fails the health check and falls back,
+  and the recovery after BOOTLIMIT unconfirmed boots.
+
+`board/neptune4max/tools/neptune-flash` is the host side of the
+recovery's `neptune-flash` (back up, restore or rewrite the eMMC over SSH
+from a laptop).
+
+## Flash plan (owner's printer, coming from Neptune OS 0.3)
+
+The printer has Neptune OS's layout already: same partitions, same U-Boot,
+same `boot.scr` (Kiln's `boot.cmd` is Neptune OS's, unchanged). So the
+first Kiln start needs no eMMC rewrite, only one slot:
+
+1. Back up `/data/printer_data/config` (it stays where it is, but keep a
+   copy off the printer).
+2. Copy `neptune4max-system.squashfs` and its sha256 to the printer and run
+   `neptune-update FILE SHA256` (Neptune OS's tool, in both systems): it
+   writes the slot that isn't running, verifies it and sets it to be tried
+   once.
+3. Reboot. U-Boot boots the Kiln slot once. Kiln's `S98printer-health`
+   confirms it only when /data is the real data partition, Moonraker
+   answers and klippy answers on its socket (and is ready again if it was
+   ready before with the same config; an MCU version mismatch is
+   accepted), within 180 s; otherwise it reboots and U-Boot goes back to
+   the Neptune OS slot. The watchdog covers a hang.
+4. Check: Fluidd and Mainsail on port 80, `klippy.log` (MCU connected,
+   no `Timer too close`), `cat /run/kiln/klippy-cpu` (3),
+   `taskset -p $(cat /var/run/klipper.pid)` (CPU 3).
+5. If anything goes wrong: power off and on during the try (the slot is
+   unconfirmed, so U-Boot goes back), or the recovery (p2, after
+   BOOTLIMIT failed starts; SSH with `neptune/authorized_keys`).
+
+The boot chain stays the printer's: this plan writes no U-Boot. Kiln's
+build makes the same `idbloader.img` and `trust.img` as the ones on the
+printer (pinned sha256); its `uboot.img` is built from the same sources
+and patches but its bytes differ from Neptune OS's (another toolchain and
+build date), so it is only for a blank eMMC.
+
+The whole-eMMC image (`neptune4max-emmc.img.zst`) is for a new or blank
+eMMC module in a USB adapter only; it would replace the data partition.
+
+What changes for the owner's data on the first Kiln start:
+
+- `/data/printer_data` stays; `/data/ad5x/` is made (Kiln's state:
+  SSH host keys, plugins, switches) with `/data/ad5x/printer_data` a link.
+- printer_data is owned by `klipper` (uid 1000, as on Neptune OS):
+  `S05ad5x-data` runs `chown -R klipper:klipper` on it at every start.
+- Kiln's own SSH host keys (new fingerprints).
+- The console password is Kiln's (`lib/rootpw.sh`); SSH stays keys only
+  (`/etc/default/dropbear`: `-s -g`), keys from `neptune/authorized_keys`
+  on the boot partition, as on Neptune OS.
+- The owner's `moonraker.conf` (`provider: supervisord_cli`) keeps working
+  through the supervisorctl shim (`/usr/bin/supervisorctl` ->
+  `neptune-service`); its `[update_manager]` entries for Neptune OS's
+  release feed have nothing to update from on Kiln (open, below).
+
+## Real-time kernel
+
+The owner chose Linux 7.3.4 with `CONFIG_PREEMPT_RT` (2026-12-12), to match
+the AD5X's RT kernel. RT is mainline since 6.12; no out-of-tree patch is
+needed on arm64. `check-config.sh` requires `PREEMPT_RT=y`, on 7.3 and on
+the 6.18 fallback.
+
+Neptune OS decision 0009 chose plain `PREEMPT`, not RT: its timing budget
+(Klipper's 25 ms TRSYNC timeout over the Eddy's USB, published A53
+latencies of 0.1-0.6 ms on PREEMPT, about 0.1 ms on RT) said RT buys
+nothing measurable, and it would revisit RT only if cyclictest on CPU 3
+went above about 2 ms. On the owner's printer (idle, 7.3.4 RT, 60 s
+cyclictest on CPU 3): 13 us average, 130 us worst; CPUs 0-2 over 30 s: 146 us
+worst. Under load and during a print: not measured yet.
+Under RT every interrupt handler is a thread (SCHED_FIFO 50); the IRQ
+placement (`neptune-cpu-tune`: the MCU UART's interrupt on CPU 2, klippy
+alone on CPU 3 with `isolcpus=3 nohz_full=3 rcu_nocbs=3`) moves the
+threads with the interrupts.
+
+Kept from Neptune OS as they are: HZ 1000, `NO_HZ_FULL`, the performance
+cpufreq governor from the first instant (no governor switching under
+klippy), no DDR devfreq, the `menu` cpuidle governor with CPUs 2 and 3
+kept out of the deep idle state, the watchdog, PIO UARTs. From the AD5X's
+6.6 RT config only the RT choice itself carries over (its HZ 100, no
+cpufreq and no cpuidle are the X2600's).
+
+To measure on the printer before RT is called good (`cyclictest` is in the
+image, from rt-tests):
+
+1. `cyclictest -m -a 3 -t 1 -p 80 -i 1000 -D 10m -q` on CPU 3, idle and
+   then under load (a print, or `stress` on CPUs 0-2): max latency, against
+   Neptune OS's PREEMPT figures and the 2 ms line from decision 0009.
+2. The MCU link during a print: `bytes_retransmit` and `bytes_invalid` in
+   klippy's `Stats` lines stay at or near 0; no `Timer too close` and no
+   `Lost communication with MCU`.
+3. A full print (a long one with fast moves and input shaping), compared
+   with the same print on Neptune OS.
+
+If RT is worse on any of these, `KERNEL=6.18` (also RT) or a PREEMPT build
+are the fallbacks; the decision is the owner's.
+
+## Kernel versions
+
+- **7.3.4** is the default (`BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE`). 7.3
+  is **not an LTS kernel**: its stable branch ends a few weeks after 7.4 is
+  out. 7.4 was at -rc6 on 2026-12-06, so 7.3's end of life is expected
+  around January 2027 (kernel.org's releases page has the date once it is
+  announced). Newer 7.3 stables exist (7.3.8 on 2026-12-06); 7.3.4 is the
+  version Neptune OS tested.
+- **6.18.63** LTS is the fallback (`KERNEL=6.18`,
+  `board/neptune4max/linux/kernel-6.18.fragment`), with the same config
+  files (less `linux/kernel-7.3.config`, the one option whose type changed:
+  `BOOTPARAM_SOFTLOCKUP_PANIC` is y/n on 6.18 and a count on 7.3, where
+  Neptune OS's `=y` turned into 0, panic off; `check-config.sh` caught it)
+  and the same device tree; 6.18 is supported into 2027 and later
+  (longterm).
+
+## Left to do
+
+- On the printer (owner's go): the first slot install above, then the RT
+  measurements, then a full print with the owner's Eddy config.
+- Screen: the TJC serial screen keeps Elegoo's own UI with no printer data;
+  Kiln's own TJC screen later.
+- Updates: no Kiln update package for this device yet (`neptune-update` by
+  hand); Moonraker's Kiln update path (`kiln_os`, the update agent) is the
+  AD5X's only. Release signing and the builder job are not set up.
+- kiln-host (the Rust klippy) on aarch64: off; klippy runs.
+- The recovery is Neptune OS's (its banner and `neptune-flash`), not the
+  AD5X's recovery OS.
+- The V2.3 "USB-C" Max and the other Neptune 4 models.
+
+## First start on a printer (2026-12-12, the owner's printer)
+
+From Neptune OS 0.3 with the flash plan above, system image 3abbc0b0:
+
+- First try (an earlier build): Klipper's host MCU (`[mcu rpi]`, the lights
+  on gpiochip2) stopped with "Unable to open out GPIO chip line": 7.3 no
+  longer sets `GPIO_CDEV_V1` by default. The update check confirmed that
+  slot anyway, because Kiln's `plugins-active.cfg` made the config look
+  changed. Both fixed: the option is set and required by `check-config.sh`;
+  the check never confirms a Klipper shutdown and leaves Kiln's file out of
+  its config record. Back on Neptune OS, its Klipper needed a
+  `FIRMWARE_RESTART` (the MCU was still shut down from the Kiln start).
+- Second try: confirmed by the check, Klipper ready, MCUs `mcu`, `eddy` and
+  `rpi` configured, klippy on CPU 3, no "Timer too close", Moonraker
+  without warnings, the web UI on port 80.
+- `G28`: Z by Eddy tap at the bed centre less the probe offsets; no errors.
+- Mesh: `BED_MESH_CALIBRATE METHOD=rapid_scan SCAN_SPEED=100` (the owner's
+  start macro's way; a plain `BED_MESH_CALIBRATE` with this Eddy config
+  tries to tap each point and stops with "Probe triggered prior to
+  movement"): 31 x 31, spread 0.34 mm, against 0.41 mm under Neptune OS.
+- Still to do: a print, RT figures under load.

@@ -1,0 +1,430 @@
+#!/bin/sh
+# neptune-flash (device side): back up, restore and rewrite the printer's eMMC
+# from the Neptune OS recovery. Data goes through stdin/stdout so the host
+# tool (tools/neptune-flash on the laptop) can stream it over SSH.
+#
+# Every write is checked: the stream's byte count and sha256 are measured on
+# the way in, then the written area is read back from the device (caches
+# dropped) and hashed again. The eMMC is kept read-only (blockdev --setro) by
+# S01neptune; a write job unlocks only its target and locks it again.
+#
+# Machine-readable lines on stderr (all start with "@"):
+#   @progress PHASE DONE TOTAL        (only with --progress, about once a second)
+#   @result KEY=VALUE ...             (last line of backup/restore/write-part/sha256)
+# Exit status 0 = success. See docs/recovery-os.md.
+
+set -u
+. /usr/lib/neptune/common.sh
+
+PROG=neptune-flash
+LOG=$NEPTUNE_RUN/flash.log
+PROGRESS=0
+YES=0
+RAW=0
+SIZE=""
+EXPECT=""
+LEVEL=3
+NOMOUNT=0
+TMP=""
+PROG_PID=""
+RELOCK=""   # devices to set read-only again when the job ends (any exit)
+
+usage() {
+	cat <<EOF
+Usage: $PROG COMMAND [OPTIONS]
+
+  info [--no-mount]          eMMC size, identity, partitions, versions found on
+                             them (partitions are mounted read-only with the
+                             block device set read-only; --no-mount skips that)
+  size [PART]                size in bytes of the eMMC or of PART
+  sha256 [PART] [--size N]   sha256 of the eMMC or PART (first N bytes)
+  backup [PART] [--level L]  stream the eMMC (or PART) to stdout as zstd
+  restore --size N [--sha256 H] [--raw] --yes
+                             write a zstd image from stdin to the whole eMMC.
+                             N must equal the eMMC size; verified by read-back
+  write-part PART --size N [--sha256 H] [--raw] --yes
+                             write a zstd image from stdin into one partition
+                             (N <= its size), verified by read-back
+  lock | unlock [PART]       set the eMMC (or PART) read-only / writable
+  mcu                        not implemented yet (TODO)
+
+PART: p1, 2, /dev/mmcblk1p2, a GPT partition name or a filesystem label.
+Options: --progress  machine-readable progress on stderr
+         --raw       stdin is raw bytes, not zstd
+Device: \$NEPTUNE_EMMC, neptune.emmc= on the kernel command line, or the
+first eMMC (type MMC). Log: $LOG
+EOF
+}
+
+log() {
+	echo "$PROG: $*" >&2
+	mkdir -p "$NEPTUNE_RUN"
+	echo "$(date '+%Y-%m-%dT%H:%M:%S') $*" >> "$LOG"
+}
+die() {
+	log "ERROR: $*"
+	exit 1
+}
+
+cleanup() {
+	[ -n "$PROG_PID" ] && kill "$PROG_PID" 2>/dev/null
+	for d in $RELOCK; do blockdev --setro "$d" 2>/dev/null; done
+	[ -n "$TMP" ] && rm -rf "$TMP"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+emmc() {
+	d=$(neptune_emmc) || die "no eMMC found (set NEPTUNE_EMMC)"
+	[ -b "$d" ] || die "$d is not a block device"
+	echo "$d"
+}
+
+# PART -> /dev/... (a partition of the eMMC only)
+resolve_part() {
+	disk=$(emmc)
+	case "$1" in
+	/dev/*) p=$1 ;;
+	p[0-9]* | [0-9]*) p=$(neptune_part "$disk" "${1#p}") ;;
+	*)
+		p=""
+		for c in $(neptune_parts "$disk"); do
+			if [ "$(blkid -s PARTLABEL -o value "$c" 2>/dev/null)" = "$1" ] ||
+				[ "$(blkid -s LABEL -o value "$c" 2>/dev/null)" = "$1" ]; then
+				p=$c
+				break
+			fi
+		done
+		[ -n "$p" ] || die "no partition named '$1' on $disk"
+		;;
+	esac
+	[ -b "$p" ] || die "$p does not exist"
+	case " $(neptune_parts "$disk" | tr '\n' ' ') " in
+	*" $p "*) ;;
+	*) die "$p is not a partition of $disk" ;;
+	esac
+	echo "$p"
+}
+
+target() { # [PART] -> device path
+	if [ -n "${1:-}" ]; then resolve_part "$1"; else emmc; fi
+}
+
+devsize() { blockdev --getsize64 "$1"; }
+
+# /sys/class/block/X/stat field: 3 = sectors read, 7 = sectors written
+sectors() { awk -v f="$2" '{print $f}' "/sys/class/block/${1#/dev/}/stat"; }
+
+progress_start() { # DEV FIELD TOTAL PHASE
+	[ "$PROGRESS" = 1 ] || return 0
+	(
+		base=$(sectors "$1" "$2")
+		while :; do
+			sleep 1
+			now=$(sectors "$1" "$2")
+			echo "@progress $4 $(((now - base) * 512)) $3" >&2
+		done
+	) &
+	PROG_PID=$!
+}
+progress_stop() {
+	[ -n "$PROG_PID" ] && kill "$PROG_PID" 2>/dev/null
+	wait "$PROG_PID" 2>/dev/null
+	PROG_PID=""
+}
+
+mounted_check() { # DEV: refuse when DEV or a partition of it is mounted
+	b=${1#/dev/}
+	if awk '{print $1}' /proc/mounts | grep -Eq "^/dev/${b}(p?[0-9]+)?$"; then
+		die "$1 (or a partition of it) is mounted; unmount it first"
+	fi
+}
+
+take_lock() {
+	mkdir -p "$NEPTUNE_RUN"
+	exec 9> "$NEPTUNE_RUN/flash.lock"
+	flock -n 9 || die "another neptune-flash job is running"
+}
+
+mktmp() {
+	TMP=$(mktemp -d "$NEPTUNE_RUN/job.XXXXXX") || die "mktemp failed"
+}
+
+drop_caches() { # DEV
+	sync
+	blockdev --flushbufs "$1" 2>/dev/null
+	echo 3 > /proc/sys/vm/drop_caches
+}
+
+hash_dev() { # DEV BYTES -> sha256 of the first BYTES bytes (from the medium)
+	drop_caches "$1"
+	progress_start "$1" 3 "$2" verify
+	h=$(head -c "$2" "$1" | sha256sum | awk '{print $1}')
+	progress_stop
+	echo "$h"
+}
+
+# ---------------------------------------------------------------- info
+cmd_info() {
+	disk=$(emmc)
+	b=${disk#/dev/}
+	sys=/sys/block/$b
+	echo "recovery_version=$(neptune_release)"
+	echo "kernel=$(uname -r)"
+	echo "emmc=$disk"
+	echo "emmc_bytes=$(devsize "$disk")"
+	for f in name type manfid oemid date fwrev hwrev cid; do
+		[ -r "$sys/device/$f" ] && echo "emmc_$f=$(cat "$sys/device/$f")"
+	done
+	echo "emmc_readonly=$(blockdev --getro "$disk")"
+	for hb in "${b}boot0" "${b}boot1"; do
+		[ -e "/sys/block/$hb" ] &&
+			echo "${hb#$b}_bytes=$(devsize "/dev/$hb") ${hb#$b}_force_ro=$(cat "/sys/block/$hb/force_ro" 2>/dev/null)"
+	done
+	echo "--- partition table"
+	sfdisk -d "$disk" 2>/dev/null || echo "(no partition table)"
+	echo "--- partitions"
+	for p in $(neptune_parts "$disk"); do
+		pb=${p#/dev/}
+		start=$(cat "/sys/class/block/$pb/start")
+		line="$p start=$((start * 512)) bytes=$(devsize "$p") ro=$(blockdev --getro "$p")"
+		for k in TYPE LABEL UUID PARTLABEL; do
+			v=$(blkid -s "$k" -o value "$p" 2>/dev/null)
+			[ -n "$v" ] && line="$line $(echo "$k" | tr 'A-Z' 'a-z')=$v"
+		done
+		echo "$line"
+	done
+	[ "$NOMOUNT" = 1 ] && return 0
+	echo "--- versions (read-only mounts)"
+	mnt=$NEPTUNE_RUN/probe
+	for p in $(neptune_parts "$disk"); do
+		if awk '{print $1}' /proc/mounts | grep -qx "$p"; then
+			echo "$p: mounted, skipped"
+			continue
+		fi
+		was_ro=$(blockdev --getro "$p")
+		neptune_mount_ro "$p" "$mnt" || {
+			[ "$was_ro" = 0 ] && blockdev --setrw "$p"
+			continue
+		}
+		found=""
+		if [ -r "$mnt/etc/os-release" ]; then
+			found="os=\"$(sed -n 's/^PRETTY_NAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$mnt/etc/os-release")\""
+		fi
+		[ -r "$mnt/etc/armbian-release" ] &&
+			found="$found armbian=$(sed -n 's/^VERSION=//p' "$mnt/etc/armbian-release")"
+		[ -r "$mnt/etc/neptune-release" ] &&
+			found="$found neptune=$(sed -n 's/^VERSION=//p' "$mnt/etc/neptune-release")"
+		if [ -d "$mnt/lib/modules" ]; then
+			found="$found modules=$(ls "$mnt/lib/modules" | tr '\n' ',' | sed 's/,$//')"
+		fi
+		for k in Image uInitrd boot.scr armbianEnv.txt neptune/u-boot.bin neptune/recovery/uInitrd; do
+			[ -e "$mnt/$k" ] && found="$found $k"
+		done
+		[ -r "$mnt/armbianEnv.txt" ] &&
+			found="$found fdtfile=$(sed -n 's/^fdtfile=//p' "$mnt/armbianEnv.txt")"
+		echo "$p: ${found:-(nothing recognised)}"
+		umount "$mnt"
+		[ "$was_ro" = 0 ] && blockdev --setrw "$p"
+	done
+	return 0
+}
+
+# ---------------------------------------------------------------- read side
+cmd_size() { devsize "$(target "${1:-}")"; }
+
+cmd_sha256() {
+	dev=$(target "${1:-}")
+	n=${SIZE:-$(devsize "$dev")}
+	h=$(hash_dev "$dev" "$n")
+	echo "$h"
+	echo "@result dev=$dev bytes=$n sha256=$h" >&2
+}
+
+cmd_backup() {
+	dev=$(target "${1:-}")
+	[ -t 1 ] && die "stdout is a terminal; redirect it (backup writes zstd data)"
+	total=$(devsize "$dev")
+	take_lock
+	mktmp
+	mkfifo "$TMP/h" "$TMP/c"
+	sha256sum < "$TMP/h" | awk '{print $1}' > "$TMP/sha" &
+	hp=$!
+	wc -c < "$TMP/c" > "$TMP/count" &
+	cp=$!
+	log "backup $dev ($total bytes) zstd -$LEVEL"
+	progress_start "$dev" 3 "$total" read
+	{ dd if="$dev" bs=4M 2> "$TMP/dd.err"; echo $? > "$TMP/st.dd"; } |
+		tee "$TMP/h" "$TMP/c" |
+		{ zstd -q -T0 "-$LEVEL" -c; echo $? > "$TMP/st.z"; }
+	progress_stop
+	wait $hp $cp
+	n=$(tr -d ' ' < "$TMP/count")
+	h=$(cat "$TMP/sha")
+	[ "$(cat "$TMP/st.dd")" = 0 ] || die "reading $dev failed: $(tail -n 2 "$TMP/dd.err")"
+	[ "$(cat "$TMP/st.z")" = 0 ] || die "zstd failed (connection closed?)"
+	[ "$n" = "$total" ] || die "read $n bytes of $total"
+	log "backup done: $n bytes sha256 $h"
+	echo "@result ok dev=$dev bytes=$n sha256=$h" >&2
+}
+
+# ---------------------------------------------------------------- write side
+# Make DEV writable for this job only. A partition also needs its disk
+# writable (the kernel treats every partition of a read-only disk as
+# read-only); the other partitions keep their own read-only flag.
+unlock_for_job() {
+	for d in "$(emmc)" "$1"; do
+		if [ "$(blockdev --getro "$d")" = 1 ]; then
+			RELOCK="$RELOCK $d"
+			blockdev --setrw "$d" || die "cannot make $d writable"
+		fi
+	done
+}
+
+# write_stream DEV : stdin (zstd unless --raw) -> DEV, exactly $SIZE bytes,
+# then verify by read-back.
+write_stream() {
+	dev=$1
+	[ -t 0 ] && die "stdin is a terminal; pipe the image in"
+	mounted_check "$dev"
+	take_lock
+	mktmp
+	mkfifo "$TMP/h" "$TMP/c"
+	sha256sum < "$TMP/h" | awk '{print $1}' > "$TMP/sha" &
+	hp=$!
+	wc -c < "$TMP/c" > "$TMP/count" &
+	cp=$!
+	unlock_for_job "$dev"
+	log "write $dev: $SIZE bytes$([ -n "$EXPECT" ] && echo " sha256 $EXPECT")"
+	progress_start "$dev" 7 "$SIZE" write
+	if [ "$RAW" = 1 ]; then
+		decomp="cat"
+	else
+		decomp="zstd -q -d -c"
+	fi
+	{ $decomp; echo $? > "$TMP/st.z"; } |
+		{ head -c "$SIZE"; echo $? > "$TMP/st.head"; } |
+		tee "$TMP/h" "$TMP/c" |
+		{ dd of="$dev" bs=4M conv=fsync 2> "$TMP/dd.err"; echo $? > "$TMP/st.dd"; }
+	progress_stop
+	wait $hp $cp
+	n=$(tr -d ' ' < "$TMP/count")
+	hin=$(cat "$TMP/sha")
+	err=""
+	[ "$(cat "$TMP/st.dd")" = 0 ] || err="writing $dev failed: $(tail -n 2 "$TMP/dd.err")"
+	[ -z "$err" ] && [ "$n" != "$SIZE" ] && err="stream ended after $n of $SIZE bytes ($dev is partly written)"
+	[ -z "$err" ] && [ "$(cat "$TMP/st.z")" != 0 ] &&
+		err="input stream error (zstd: corrupt or longer than --size; $dev was written)"
+	[ -z "$err" ] && [ -n "$EXPECT" ] && [ "$hin" != "$EXPECT" ] &&
+		err="stream sha256 $hin != expected $EXPECT ($dev was written)"
+	[ -n "$err" ] && die "$err"
+	log "written $n bytes, stream sha256 $hin; reading back"
+	hrb=$(hash_dev "$dev" "$SIZE")
+	[ "$hrb" = "$hin" ] || die "read-back sha256 $hrb != written $hin: VERIFY FAILED on $dev"
+	log "verified $dev: $SIZE bytes sha256 $hrb"
+	echo "@result ok dev=$dev bytes=$SIZE sha256=$hrb" >&2
+}
+
+need_write_opts() {
+	[ "$YES" = 1 ] || die "this overwrites data; add --yes"
+	[ -n "$SIZE" ] || die "--size N (uncompressed image size in bytes) is required"
+	case "$SIZE" in *[!0-9]* | "") die "bad --size '$SIZE'" ;; esac
+	[ "$SIZE" -gt 0 ] || die "--size must be > 0"
+	if [ -n "$EXPECT" ]; then
+		case "$EXPECT" in *[!0-9a-f]*) die "bad --sha256" ;; esac
+		[ ${#EXPECT} = 64 ] || die "bad --sha256 length"
+	fi
+}
+
+cmd_restore() {
+	need_write_opts
+	disk=$(emmc)
+	total=$(devsize "$disk")
+	[ "$SIZE" = "$total" ] ||
+		die "size mismatch: image is $SIZE bytes, $disk is $total bytes; refusing"
+	# The whole disk and every partition must be writable for the restore.
+	for p in $(neptune_parts "$disk"); do
+		[ "$(blockdev --getro "$p")" = 1 ] && RELOCK="$RELOCK $p"
+		blockdev --setrw "$p"
+	done
+	write_stream "$disk"
+	blockdev --rereadpt "$disk" 2>/dev/null || log "note: partition table re-read failed (reboot to see new partitions)"
+	sleep 1
+	# partitions may have changed: lock whatever exists now
+	for p in $(neptune_parts "$disk"); do RELOCK="$RELOCK $p"; done
+}
+
+cmd_write_part() {
+	[ -n "${1:-}" ] || die "write-part needs a partition"
+	need_write_opts
+	p=$(resolve_part "$1")
+	psize=$(devsize "$p")
+	[ "$SIZE" -le "$psize" ] ||
+		die "image is $SIZE bytes, $p holds $psize bytes; refusing"
+	write_stream "$p"
+}
+
+cmd_lock() {
+	dev=$(target "${1:-}")
+	blockdev --setro "$dev"
+	[ -z "${1:-}" ] && for p in $(neptune_parts "$dev"); do blockdev --setro "$p"; done
+	log "locked $dev"
+}
+
+cmd_unlock() {
+	dev=$(target "${1:-}")
+	blockdev --setrw "$dev"
+	[ -z "${1:-}" ] && for p in $(neptune_parts "$dev"); do blockdev --setrw "$p"; done
+	log "unlocked $dev (writable until 'neptune-flash lock' or reboot)"
+}
+
+cmd_mcu() {
+	# TODO(phase 2b): STM32F401 reflash over ttyS0 using the logic of the
+	# printer's ~/flash-mainboard.sh (Klipper "serial request" into the ROM
+	# bootloader on USART1 PA9/PA10, then stm32flash writing from 0x08008000
+	# only, so the Elegoo SD bootloader survives). Needs stm32flash in the
+	# image and the serial-dfu patched Klipper build on the MCU. Eddy RP2040:
+	# flash_usb.py -t rp2040 / rp2040_flash. Not implemented yet.
+	die "mcu: not implemented yet (TODO: port flash-mainboard.sh)"
+}
+
+# ---------------------------------------------------------------- main
+[ $# -ge 1 ] || { usage; exit 1; }
+cmd=$1
+shift
+args=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--progress) PROGRESS=1 ;;
+	--yes) YES=1 ;;
+	--raw) RAW=1 ;;
+	--no-mount) NOMOUNT=1 ;;
+	--size) SIZE=${2:-}; shift ;;
+	--size=*) SIZE=${1#*=} ;;
+	--sha256) EXPECT=${2:-}; shift ;;
+	--sha256=*) EXPECT=${1#*=} ;;
+	--level) LEVEL=${2:-3}; shift ;;
+	--level=*) LEVEL=${1#*=} ;;
+	-h | --help) usage; exit 0 ;;
+	-*) die "unknown option $1" ;;
+	*) args="$args $1" ;;
+	esac
+	shift
+done
+# shellcheck disable=SC2086
+set -- $args
+
+case "$cmd" in
+info) cmd_info ;;
+size) cmd_size "${1:-}" ;;
+sha256) cmd_sha256 "${1:-}" ;;
+backup) cmd_backup "${1:-}" ;;
+restore) cmd_restore ;;
+write-part) cmd_write_part "${1:-}" ;;
+lock) cmd_lock "${1:-}" ;;
+unlock) cmd_unlock "${1:-}" ;;
+mcu) cmd_mcu ;;
+version | --version) neptune_release ;;
+help | -h | --help) usage ;;
+*) usage; exit 1 ;;
+esac

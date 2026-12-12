@@ -1,0 +1,607 @@
+#!/usr/bin/env python3
+"""neptune-flash (host side): drive the Neptune 4 Max recovery over SSH.
+
+Kiln OS, from the owner's Neptune OS (tools/neptune-flash).
+
+Back up, restore and rewrite the printer's eMMC from the laptop or Tower while
+the printer runs the recovery initramfs. Python 3 standard library only, no
+root. Data is streamed through `ssh root@<recovery>` to the device-side
+`neptune-flash`, which verifies every write by reading it back.
+
+  neptune-flash info
+  neptune-flash backup  printer.img.zst [--part p2]
+  neptune-flash restore printer.img.zst
+  neptune-flash write-part p1 boot.img[.zst]
+  neptune-flash sha256 [PART]
+  neptune-flash shell
+
+Host: --host, or $NEPTUNE_RECOVERY_HOST, default neptune-recovery.local.
+Images may be zstd (.zst) or raw. Backups get a sidecar NAME.json with the
+uncompressed size and sha256 the device measured; restore uses it so it does
+not have to decompress the image twice.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+CHUNK = 1 << 20
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+
+try:  # Python 3.14+
+    from compression import zstd as _zstd  # type: ignore
+except ImportError:  # pragma: no cover
+    _zstd = None
+
+
+# --------------------------------------------------------------- helpers
+def human(n):
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if abs(n) < 1000 or unit == "TB":
+            return f"{n:.1f} {unit}" if unit != "B" else f"{int(n)} B"
+        n /= 1000
+    return f"{n:.1f} TB"
+
+
+def fmt_time(s):
+    s = int(max(0, s))
+    return (
+        f"{s // 3600}h{s % 3600 // 60:02d}m"
+        if s >= 3600
+        else f"{s // 60}m{s % 60:02d}s"
+    )
+
+
+class Progress:
+    """One status line on stderr."""
+
+    def __init__(self, label, total=None, quiet=False):
+        self.label, self.total, self.quiet = label, total, quiet
+        self.start = time.monotonic()
+        self.last = 0.0
+        self.tty = sys.stderr.isatty()
+
+    def show(self, done, extra="", force=False):
+        if self.quiet:
+            return
+        now = time.monotonic()
+        if not force and now - self.last < (0.5 if self.tty else 10):
+            return
+        self.last = now
+        el = now - self.start
+        rate = done / el if el > 0 else 0
+        if self.total:
+            pct = 100.0 * done / self.total
+            eta = (self.total - done) / rate if rate > 0 else 0
+            line = (
+                f"{self.label}: {pct:5.1f}% {human(done)}/{human(self.total)} "
+                f"{human(rate)}/s eta {fmt_time(eta)} {extra}"
+            )
+        else:
+            line = (f"{self.label}: {human(done)} {human(rate)}/s "
+                    f"{fmt_time(el)} {extra}")
+        if self.tty:
+            sys.stderr.write("\r\033[K" + line)
+        else:
+            sys.stderr.write(line + "\n")
+        sys.stderr.flush()
+
+    def done(self, msg=""):
+        if self.quiet:
+            return
+        if self.tty:
+            sys.stderr.write("\r\033[K")
+        el = time.monotonic() - self.start
+        sys.stderr.write(f"{self.label}: done in {fmt_time(el)} {msg}\n")
+
+
+def die(msg, code=1):
+    sys.stderr.write(f"neptune-flash: error: {msg}\n")
+    sys.exit(code)
+
+
+def is_zstd(path):
+    with open(path, "rb") as f:
+        return f.read(4) == ZSTD_MAGIC
+
+
+def zstd_decompress_chunks(path):
+    """Yield the raw bytes of a zstd file (stdlib module or the zstd binary)."""
+    if _zstd is not None:
+        d = _zstd.ZstdDecompressor()
+        with open(path, "rb") as f:
+            while True:
+                buf = f.read(CHUNK)
+                if not buf:
+                    break
+                while buf:
+                    out = d.decompress(buf)
+                    if out:
+                        yield out
+                    if d.eof:
+                        # next frame (multi-frame files, e.g. zstd -T0 output)
+                        buf = d.unused_data
+                        d = _zstd.ZstdDecompressor()
+                    else:
+                        buf = b""
+        return
+    if not shutil.which("zstd"):
+        die(
+            "need Python 3.14 (compression.zstd) or the zstd program to read "
+            ".zst files"
+        )
+    p = subprocess.Popen(["zstd", "-dc", "--", path], stdout=subprocess.PIPE)
+    while True:
+        buf = p.stdout.read(CHUNK)
+        if not buf:
+            break
+        yield buf
+    if p.wait() != 0:
+        die(f"zstd failed on {path}")
+
+
+def image_facts(path, quiet=False, use_sidecar=True):
+    """(raw_size, sha256, how) of an image: from NAME.json if present,
+    else measured."""
+    meta = sidecar(path)
+    if use_sidecar and os.path.exists(meta):
+        with open(meta) as f:
+            m = json.load(f)
+        if "bytes" in m and "sha256" in m:
+            return (
+                int(m["bytes"]),
+                m["sha256"],
+                f"from {os.path.basename(meta)}",
+            )
+    h = hashlib.sha256()
+    n = 0
+    if is_zstd(path):
+        prog = Progress("measuring (decompress + sha256)", quiet=quiet)
+        for buf in zstd_decompress_chunks(path):
+            h.update(buf)
+            n += len(buf)
+            prog.show(n)
+    else:
+        total = os.path.getsize(path)
+        prog = Progress("measuring (sha256)", total, quiet=quiet)
+        with open(path, "rb") as f:
+            while True:
+                buf = f.read(CHUNK)
+                if not buf:
+                    break
+                h.update(buf)
+                n += len(buf)
+                prog.show(n)
+    prog.done()
+    return n, h.hexdigest(), "measured"
+
+
+def sidecar(path):
+    return path + ".json"
+
+
+def compressed_stream(path, level):
+    """Yield zstd-compressed chunks of PATH (passes .zst files through)."""
+    if is_zstd(path):
+        with open(path, "rb") as f:
+            while True:
+                buf = f.read(CHUNK)
+                if not buf:
+                    return
+                yield buf
+    if _zstd is not None:
+        c = _zstd.ZstdCompressor(level=level)
+        with open(path, "rb") as f:
+            while True:
+                buf = f.read(CHUNK)
+                if not buf:
+                    break
+                out = c.compress(buf)
+                if out:
+                    yield out
+        yield c.flush()
+        return
+    if not shutil.which("zstd"):
+        die(
+            "need Python 3.14 (compression.zstd) or the zstd program; "
+            "or use --raw"
+        )
+    p = subprocess.Popen(
+        ["zstd", "-c", f"-{level}", "-T0", "--", path], stdout=subprocess.PIPE
+    )
+    while True:
+        buf = p.stdout.read(CHUNK)
+        if not buf:
+            break
+        yield buf
+    if p.wait() != 0:
+        die("zstd failed")
+
+
+# --------------------------------------------------------------- ssh
+class Remote:
+    def __init__(self, args):
+        self.args = args
+
+    def ssh_cmd(self, remote, tty=False):
+        a = self.args
+        cmd = [
+            "ssh",
+            "-p",
+            str(a.port),
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=10",
+            "-o",
+            "ServerAliveInterval=15",
+            "-o",
+            "LogLevel=ERROR",
+        ]
+        if not a.strict_host_key:
+            # The recovery makes a new host key each boot unless one is
+            # put on the FAT partition (neptune/dropbear_ed25519_host_key).
+            cmd += [
+                "-o",
+                "StrictHostKeyChecking=no",
+                "-o",
+                "UserKnownHostsFile=/dev/null",
+            ]
+        if a.identity:
+            cmd += ["-i", a.identity]
+        for o in a.ssh_opt or []:
+            cmd += ["-o", o]
+        if tty:
+            cmd.append("-t")
+        cmd.append(f"{a.user}@{a.host}")
+        if remote:
+            cmd.append(remote)
+        return cmd
+
+    def run(self, argv, capture=True):
+        remote = " ".join(shlex.quote(x) for x in argv)
+        p = subprocess.run(
+            self.ssh_cmd(remote), capture_output=capture, text=True,
+            check=False,
+        )
+        return p
+
+    def check(self, argv):
+        p = self.run(argv)
+        if p.returncode != 0:
+            die(f"'{' '.join(argv)}' failed on the device:\n{p.stderr.strip()}")
+        return p.stdout
+
+
+class StderrReader(threading.Thread):
+    """Parses @progress/@result lines from the device; passes the rest
+    through."""
+
+    def __init__(self, stream, prog, phase_labels=None):
+        super().__init__(daemon=True)
+        self.stream, self.prog = stream, prog
+        self.result = {}
+        self.result_ok = False
+        self.device_done = 0
+        self.phase = ""
+        self.lines = []
+
+    def run(self):
+        for raw in iter(self.stream.readline, b""):
+            line = raw.decode(errors="replace").rstrip("\n")
+            if line.startswith("@progress "):
+                parts = line.split()
+                if len(parts) >= 4:
+                    self.phase = parts[1]
+                    self.device_done = int(parts[2])
+                    if self.phase == "verify":
+                        self.prog.label = "verify (read-back)"
+                    self.prog.show(self.device_done)
+                continue
+            if line.startswith("@result"):
+                parts = line.split()[1:]
+                self.result_ok = bool(parts) and parts[0] == "ok"
+                for p in parts:
+                    if "=" in p:
+                        k, v = p.split("=", 1)
+                        self.result[k] = v
+                continue
+            self.lines.append(line)
+            if self.prog.tty and not self.prog.quiet:
+                sys.stderr.write("\r\033[K")
+            sys.stderr.write(line + "\n")
+            sys.stderr.flush()
+
+
+# --------------------------------------------------------------- commands
+def cmd_info(r, a):
+    p = r.run(
+        ["neptune-flash", "info"] + (["--no-mount"] if a.no_mount else []),
+        capture=False,
+    )
+    return p.returncode
+
+
+def cmd_sha256(r, a):
+    argv = ["neptune-flash", "sha256"] + ([a.part] if a.part else [])
+    p = r.run(argv, capture=False)
+    return p.returncode
+
+
+def cmd_shell(r, a):
+    return subprocess.call(r.ssh_cmd(None, tty=True))
+
+
+def cmd_mcu(r, a):
+    # TODO: wrap the device-side `neptune-flash mcu` once it ports
+    # ~/flash-mainboard.sh (STM32 serial ROM bootloader, writes from
+    # 0x08008000).
+    die(
+        "mcu: not implemented yet (TODO: port flash-mainboard.sh into the "
+        "recovery)"
+    )
+
+
+def cmd_backup(r, a):
+    out = a.output
+    if os.path.exists(out) and not a.force:
+        die(f"{out} exists (use --force)")
+    total = int(
+        r.check(
+            ["neptune-flash", "size"] + ([a.part] if a.part else [])
+        ).strip()
+    )
+    argv = [
+        "neptune-flash",
+        "backup",
+        "--progress",
+        "--level",
+        str(a.level),
+    ] + ([a.part] if a.part else [])
+    remote = " ".join(shlex.quote(x) for x in argv)
+    tmp = out + ".part"
+    prog = Progress("backup", total, a.quiet)
+    p = subprocess.Popen(
+        r.ssh_cmd(remote), stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    err = StderrReader(p.stderr, prog)
+    err.start()
+    got = 0
+    h = hashlib.sha256()
+    with open(tmp, "wb") as f:
+        while True:
+            buf = p.stdout.read(CHUNK)
+            if not buf:
+                break
+            f.write(buf)
+            h.update(buf)
+            got += len(buf)
+            prog.show(err.device_done, f"(received {human(got)} zstd)")
+    rc = p.wait()
+    err.join()
+    if rc != 0 or not err.result_ok:
+        os.unlink(tmp)
+        die(f"backup failed (exit {rc})")
+    os.replace(tmp, out)
+    prog.done(f"{human(got)} zstd for {human(int(err.result['bytes']))}")
+    meta = {
+        "source": err.result.get("dev"),
+        "bytes": int(err.result["bytes"]),
+        "sha256": err.result["sha256"],
+        "zstd_bytes": got,
+        "zstd_sha256": h.hexdigest(),
+        "host": a.host,
+        "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "recovery_version": r.run(["neptune-flash", "version"]).stdout.strip(),
+    }
+    with open(sidecar(out), "w") as f:
+        json.dump(meta, f, indent=2)
+        f.write("\n")
+    print(
+        f"{out}: {meta['bytes']} bytes, sha256 {meta['sha256']} "
+        "(device-measured)"
+    )
+    if a.verify:
+        n, sha, _ = image_facts(out, a.quiet, use_sidecar=False)
+        if (n, sha) != (meta["bytes"], meta["sha256"]):
+            die(
+                f"local check FAILED: file decompresses to {n} bytes "
+                f"sha256 {sha}"
+            )
+        print(
+            f"{out}: verified locally (decompressed {n} bytes, sha256 matches)"
+        )
+    return 0
+
+
+def write_image(r, a, what, part):
+    path = a.image
+    if not os.path.isfile(path):
+        die(f"{path} not found")
+    size, sha, how = image_facts(path, a.quiet)
+    print(f"{path}: {size} bytes, sha256 {sha} ({how})")
+    if part:
+        target = r.check(["neptune-flash", "size", part]).strip()
+        dest = f"partition {part} ({target} bytes)"
+        if size > int(target):
+            die(f"image ({size} bytes) is larger than {dest}")
+    else:
+        target = r.check(["neptune-flash", "size"]).strip()
+        dest = f"the whole eMMC ({target} bytes)"
+        if size != int(target):
+            die(
+                f"size mismatch: image {size} bytes, eMMC {target} bytes; "
+                "refusing"
+            )
+    if not a.yes:
+        sys.stderr.write(
+            f"About to overwrite {dest} on {a.host} with {path}.\n"
+            "Type 'yes' to go on: "
+        )
+        sys.stderr.flush()
+        if sys.stdin.readline().strip() != "yes":
+            die("cancelled")
+    argv = (
+        ["neptune-flash", what]
+        + ([part] if part else [])
+        + ["--progress", "--yes", "--size", str(size), "--sha256", sha]
+    )
+    if a.raw:
+        argv.append("--raw")
+    remote = " ".join(shlex.quote(x) for x in argv)
+    prog = Progress(what, size, a.quiet)
+    p = subprocess.Popen(
+        r.ssh_cmd(remote), stdin=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    err = StderrReader(p.stderr, prog)
+    err.start()
+    sent = 0
+    if a.raw:
+
+        def chunks():
+            with open(path, "rb") as f:
+                while True:
+                    b = f.read(CHUNK)
+                    if not b:
+                        return
+                    yield b
+
+        src = chunks() if not is_zstd(path) else zstd_decompress_chunks(path)
+    else:
+        src = compressed_stream(path, a.level)
+    try:
+        for buf in src:
+            p.stdin.write(buf)
+            sent += len(buf)
+            prog.show(err.device_done, f"(sent {human(sent)})")
+        p.stdin.close()
+    except BrokenPipeError:
+        pass
+    rc = p.wait()
+    err.join()
+    if rc != 0 or not err.result_ok:
+        die(f"{what} failed (exit {rc}); see the messages above")
+    if (
+        err.result.get("sha256") != sha
+        or int(err.result.get("bytes", -1)) != size
+    ):
+        die(f"device reported {err.result}, expected {size} bytes sha256 {sha}")
+    prog.done(f"verified on the device: {size} bytes sha256 {sha}")
+    return 0
+
+
+def cmd_restore(r, a):
+    return write_image(r, a, "restore", None)
+
+
+def cmd_write_part(r, a):
+    return write_image(r, a, "write-part", a.part)
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        prog="neptune-flash",
+        description=__doc__.split("\n\n")[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__.split("\n\n", 1)[1],
+    )
+    ap.add_argument(
+        "-H",
+        "--host",
+        default=os.environ.get(
+            "NEPTUNE_RECOVERY_HOST", "neptune-recovery.local"
+        ),
+    )
+    ap.add_argument(
+        "-p",
+        "--port",
+        type=int,
+        default=int(os.environ.get("NEPTUNE_RECOVERY_PORT", "22")),
+    )
+    ap.add_argument("-u", "--user", default="root")
+    ap.add_argument("-i", "--identity", help="SSH private key")
+    ap.add_argument(
+        "-o", "--ssh-opt", action="append", help="extra ssh -o option"
+    )
+    ap.add_argument(
+        "--strict-host-key",
+        action="store_true",
+        help="check the host key against known_hosts",
+    )
+    ap.add_argument("-q", "--quiet", action="store_true")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("info", help="eMMC size, partitions, versions")
+    s.add_argument(
+        "--no-mount",
+        action="store_true",
+        help="don't mount partitions (read-only) for versions",
+    )
+    s.set_defaults(fn=cmd_info)
+
+    s = sub.add_parser(
+        "sha256", help="sha256 of the eMMC or a partition, read on the device"
+    )
+    s.add_argument("part", nargs="?")
+    s.set_defaults(fn=cmd_sha256)
+
+    s = sub.add_parser("backup", help="save the eMMC (or a partition) as zstd")
+    s.add_argument("output")
+    s.add_argument("--part")
+    s.add_argument(
+        "--level",
+        type=int,
+        default=3,
+        help="zstd level on the device (default 3)",
+    )
+    s.add_argument("--force", action="store_true", help="overwrite OUTPUT")
+    s.add_argument(
+        "--verify",
+        action="store_true",
+        help="also decompress locally and compare",
+    )
+    s.set_defaults(fn=cmd_backup)
+
+    for name, fn, helptext in (
+        ("restore", cmd_restore, "write a whole-eMMC image (same size only)"),
+        ("write-part", cmd_write_part, "write an image into one partition"),
+    ):
+        s = sub.add_parser(name, help=helptext)
+        if name == "write-part":
+            s.add_argument(
+                "part", help="p1, 2, a GPT name or a filesystem label"
+            )
+        s.add_argument("image")
+        s.add_argument("--yes", action="store_true", help="don't ask")
+        s.add_argument(
+            "--raw",
+            action="store_true",
+            help="send uncompressed (faster CPU, slower network)",
+        )
+        s.add_argument(
+            "--level",
+            type=int,
+            default=3,
+            help="zstd level when compressing a raw image",
+        )
+        s.set_defaults(fn=fn)
+
+    s = sub.add_parser("shell", help="interactive shell on the recovery")
+    s.set_defaults(fn=cmd_shell)
+    s = sub.add_parser("mcu", help="(not implemented) reflash the STM32/Eddy")
+    s.set_defaults(fn=cmd_mcu)
+
+    a = ap.parse_args()
+    sys.exit(a.fn(Remote(a), a))
+
+
+if __name__ == "__main__":
+    main()

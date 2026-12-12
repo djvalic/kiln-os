@@ -127,7 +127,15 @@ guard_start() {
 	echo "watchdog: start-up limit $START_LIMIT s after boot (Kiln's U-Boot counts an unfinished start)"
 }
 
+# A device whose own preinit runs the watchdog's feeder
+# (/usr/lib/kiln/device/own-boot-layer, the Neptune 4 Max's
+# neptune-preinit): a second one here would find the device busy
+OWN_LAYER=${AD5X_WATCHDOG_OWN_LAYER:-/usr/lib/kiln/device/own-boot-layer}
 start() {
+	if [ -e "$OWN_LAYER" ]; then
+		echo "watchdog: fed by this printer's own boot layer"
+		return 0
+	fi
 	if [ "$KERNEL" != own ]; then
 		echo "watchdog: not on the stock kernel"
 		return 0

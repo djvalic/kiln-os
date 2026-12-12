@@ -1,0 +1,135 @@
+#!/bin/sh
+# Flash the printer's Klipper MCUs with the firmware shipped in this image
+# (/usr/share/neptune/firmware, same Klipper commit as the host).
+#
+#   neptune-flash-mcu info                  shipped versions and checksums
+#   neptune-flash-mcu mainboard [klipper.bin]
+#       STM32F401 over /dev/ttyS0 through its ROM serial bootloader. Needs
+#       firmware with the serial-bootloader patch ALREADY on the board
+#       (Neptune OS builds and OpenNept4une builds with
+#       klipper-stm32f401-serial-dfu.patch). Writes from 0x08008000 only:
+#       the Elegoo SD bootloader below it stays as the fallback.
+#   neptune-flash-mcu eddy [/dev/serial/by-id/usb-Klipper_rp2040_...] [klipper.uf2]
+#       BTT Eddy (RP2040) over USB: Klipper's bootloader request, then
+#       picoboot (rp2040_flash).
+#   neptune-flash-mcu host
+#       nothing to flash: /usr/bin/klipper_mcu is part of the image;
+#       restarts it.
+#
+# Stops Klipper first and starts it again after. Refuses while a print is
+# running or paused. A failed mainboard flash leaves the old firmware or
+# the ROM bootloader running: power-cycle the printer, and if Klipper
+# does not come back, copy /usr/share/neptune/firmware/stm32f401/elegoo_k1.bin
+# to a FAT32 microSD card for the mainboard's SD slot.
+# Based on flash-mainboard.sh (Neptune 4 Max, 2026-11-13).
+set -e
+
+FW=/usr/share/neptune/firmware
+KLIPPER_INIT=$(ls /etc/init.d/S??klipper 2>/dev/null | head -n1)
+MCU_INIT=$(ls /etc/init.d/S??klipper-mcu 2>/dev/null | head -n1)
+PORT=/dev/ttyS0
+
+die() { echo "neptune-flash-mcu: $*" >&2; exit 1; }
+
+need_root() { [ "$(id -u)" = 0 ] || die "run as root"; }
+
+# Read-only Moonraker query: refuse while printing or paused
+check_idle() {
+	state=$(python3 - <<'EOF' 2>/dev/null || true
+import json, urllib.request
+u = "http://127.0.0.1:7125/printer/objects/query?print_stats=state"
+r = json.load(urllib.request.urlopen(u, timeout=3))
+print(r["result"]["status"]["print_stats"]["state"])
+EOF
+)
+	case "$state" in
+	printing|paused) die "a print is $state; not flashing" ;;
+	esac
+}
+
+stop_klipper() { [ -n "$KLIPPER_INIT" ] && $KLIPPER_INIT stop || true; sleep 2; }
+start_klipper() { [ -n "$KLIPPER_INIT" ] && $KLIPPER_INIT start || true; }
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+case "$cmd" in
+info)
+	echo "Firmware version: $(cat $FW/VERSION)"
+	(cd $FW && cat SHA256SUMS)
+	;;
+mainboard)
+	need_root
+	BIN=${1:-$FW/stm32f401/klipper.bin}
+	[ -s "$BIN" ] || die "missing $BIN"
+	command -v stm32flash >/dev/null || die "stm32flash not installed"
+	check_idle
+	sha256sum "$BIN"
+	stop_klipper
+	trap start_klipper EXIT
+	python3 -c "
+import serial, time
+s = serial.Serial('$PORT', 250000, timeout=1)
+s.write(b'~ \x1c Request Serial Bootloader!! ~'); s.flush()
+time.sleep(0.2); s.close()"
+	sleep 1
+	if ! stm32flash -b 115200 $PORT >/dev/null 2>&1; then
+		echo "The ROM bootloader did not answer (does the board run firmware" >&2
+		echo "with the serial-bootloader patch?). Power-cycle the printer;" >&2
+		echo "the firmware on it is untouched." >&2
+		exit 1
+	fi
+	stm32flash -b 115200 -S 0x08008000 -w "$BIN" -v -g 0x08000000 $PORT 2>&1 |
+		tr '\r' '\n' | grep -vE '^Wrote|^$'
+	sleep 3
+	echo "Done; Klipper restarts."
+	;;
+eddy)
+	need_root
+	DEV=${1:-}
+	UF2=${2:-$FW/eddy-rp2040/klipper.uf2}
+	if [ -z "$DEV" ]; then
+		set -- /dev/serial/by-id/usb-Klipper_rp2040_*
+		[ $# = 1 ] && [ -e "$1" ] || die "give the Eddy's /dev/serial/by-id path (found: $*)"
+		DEV=$1
+	fi
+	[ -s "$UF2" ] || die "missing $UF2"
+	check_idle
+	sha256sum "$UF2"
+	stop_klipper
+	trap start_klipper EXIT
+	# Klipper's USB bootloader request: 1200 baud, DTR toggled
+	# (scripts/flash_usb.py enter_bootloader)
+	python3 - "$DEV" <<'EOF'
+import fcntl, struct, sys, termios
+f = open(sys.argv[1], 'rb'); fd = f.fileno()
+fcntl.ioctl(fd, termios.TIOCMBIS, struct.pack('I', termios.TIOCM_DTR))
+t = termios.tcgetattr(fd); t[4] = t[5] = termios.B1200
+termios.tcsetattr(fd, termios.TCSANOW, t)
+fcntl.ioctl(fd, termios.TIOCMBIC, struct.pack('I', termios.TIOCM_DTR))
+f.close()
+EOF
+	# Wait for the RP2040 boot ROM (USB 2e8a:0003)
+	rp2_boot() {
+		for d in /sys/bus/usb/devices/*; do
+			[ "$(cat $d/idVendor 2>/dev/null):$(cat $d/idProduct 2>/dev/null)" = 2e8a:0003 ] && return 0
+		done
+		return 1
+	}
+	i=0
+	until rp2_boot; do
+		i=$((i + 1)); [ $i -lt 20 ] || die "the Eddy did not enter its boot ROM"
+		usleep 500000
+	done
+	/usr/libexec/neptune/rp2040_flash "$UF2"
+	sleep 2
+	echo "Done; Klipper restarts."
+	;;
+host)
+	need_root
+	[ -n "$MCU_INIT" ] && $MCU_INIT restart
+	;;
+*)
+	sed -n '2,24p' "$0"
+	exit 1
+	;;
+esac

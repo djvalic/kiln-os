@@ -126,7 +126,9 @@ def check(name, folders):
     by_number = collections.defaultdict(list)
     for folder, d in folders.items():
         for f in sorted(os.listdir(d)):
-            if f == "README.md":
+            # README.md, and Buildroot's download hashes for the package
+            # (<package>.hash: a global patch folder may hold them)
+            if f in ("README.md", f"{name}.hash"):
                 continue
             m = NAME.match(f)
             if not m:

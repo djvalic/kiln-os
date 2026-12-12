@@ -1,0 +1,102 @@
+From fde8c38d9ad42388f415054cc31ed35b4899cab4 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Fri, 13 Nov 2026 21:17:54 -0500
+Subject: [PATCH] net: bootp: optionally use DHCP option 66 (TFTP server) as
+ serverip
+
+---
+ cmd/Kconfig |  8 ++++++++
+ net/bootp.c | 30 +++++++++++++++++++++++++++++-
+ 2 files changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/cmd/Kconfig b/cmd/Kconfig
+index 322ebe60..5ac75111 100644
+--- a/cmd/Kconfig
++++ b/cmd/Kconfig
+@@ -2028,6 +2028,14 @@ config BOOTP_PREFER_SERVERIP
+ 	  takes precedence over DHCP server IP and will only be set by the DHCP
+ 	  server if not already set in the environment.
+ 
++config BOOTP_TFTP_SERVER_OPTION
++	bool "Use DHCP option 66 (TFTP server) as serverip"
++	depends on CMD_DHCP
++	help
++	  Request DHCP option 66 and, when it holds an IPv4 address,
++	  use it as 'serverip' instead of the next-server (siaddr) field.
++	  Many home routers can set option 66 but not next-server.
++
+ config BOOTP_SUBNETMASK
+ 	bool "Request & store 'netmask' from BOOTP/DHCP server"
+ 	default y
+diff --git a/net/bootp.c b/net/bootp.c
+index 64fca9a4..30b1719e 100644
+--- a/net/bootp.c
++++ b/net/bootp.c
+@@ -193,6 +193,11 @@ static void store_bootp_params(struct bootp_hdr *bp)
+ 		env_set("bootfile", net_boot_file_name);
+ }
+ 
++#if defined(CONFIG_CMD_DHCP) && defined(CONFIG_BOOTP_TFTP_SERVER_OPTION)
++/* DHCP option 66 (TFTP server name) when it holds an IPv4 address */
++static struct in_addr dhcp_tftp_server_ip;
++#endif
++
+ /*
+  * Copy parameters of interest from BOOTP_REPLY/DHCP_OFFER packet
+  */
+@@ -200,6 +205,12 @@ static void store_net_params(struct bootp_hdr *bp)
+ {
+ #if !defined(CONFIG_SERVERIP_FROM_PROXYDHCP)
+ 	store_bootp_params(bp);
++#endif
++#if defined(CONFIG_CMD_DHCP) && defined(CONFIG_BOOTP_TFTP_SERVER_OPTION)
++	/* Option 66 names the TFTP server: it wins over next-server (siaddr) */
++	/* (cmd/net.c copies net_server_ip to the serverip variable) */
++	if (dhcp_tftp_server_ip.s_addr)
++		net_server_ip = dhcp_tftp_server_ip;
+ #endif
+ 	net_copy_ip(&net_ip, &bp->bp_yiaddr);
+ }
+@@ -628,6 +639,10 @@ static int dhcp_extended(u8 *e, int message_type, struct in_addr server_ip,
+ #if defined(CONFIG_BOOTP_NTPSERVER)
+ 	*e++  = 42;
+ 	*cnt += 1;
++#endif
++#if defined(CONFIG_BOOTP_TFTP_SERVER_OPTION)
++	*e++  = 66;		/* TFTP server name */
++	*cnt += 1;
+ #endif
+ 	if (IS_ENABLED(CONFIG_BOOTP_PXE_DHCP_OPTION)) {
+ 		*e++ = DHCP_OPTION_PXE_CONFIG_FILE;	/* PXELINUX Config File */
+@@ -738,6 +753,9 @@ static int bootp_extended(u8 *e)
+ 
+ void bootp_reset(void)
+ {
++#if defined(CONFIG_CMD_DHCP) && defined(CONFIG_BOOTP_TFTP_SERVER_OPTION)
++	dhcp_tftp_server_ip.s_addr = 0;
++#endif
+ 	bootp_num_ids = 0;
+ 	bootp_try = 0;
+ 	bootp_start = get_timer(0);
+@@ -949,7 +967,17 @@ static void dhcp_process_options(uchar *popt, uchar *end)
+ 			break;
+ 		case 59:	/* Ignore Rebinding Time Option */
+ 			break;
+-		case 66:	/* Ignore TFTP server name */
++		case 66:	/* TFTP server name */
++#if defined(CONFIG_BOOTP_TFTP_SERVER_OPTION)
++			/* used when it is a dotted IPv4 address */
++			if (oplen > 6 && oplen < 16) {
++				char name[16];
++
++				memcpy(name, popt + 2, oplen);
++				name[oplen] = 0;
++				dhcp_tftp_server_ip = string_to_ip(name);
++			}
++#endif
+ 			break;
+ 		case 67:	/* Bootfile option */
+ 			if (!net_boot_file_name_explicit) {
+-- 
+2.56.0
+

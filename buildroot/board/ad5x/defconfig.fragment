@@ -1,0 +1,35 @@
+# Flashforge AD5X, first image: our userspace on the stock kernel.
+# See buildroot/README.md. Build: make -C buildroot/src O=$PWD/buildroot/output \
+#   BR2_EXTERNAL=$PWD/buildroot ad5x_defconfig all
+# platform: x2600
+# base: common
+
+# Only what is the AD5X's (tools/make_defconfig.py): the X2600's lines
+# come from platform/x2600/platform.defconfig, every printer's from
+# board/common/common.defconfig.
+
+BR2_KILN_PRINTER_AD5X=y
+# Patches to the packages (Buildroot's and Kiln's own), patches/<folder>/<package>/:
+# shared (every printer), then the AD5X's (buildroot/patches/README.md)
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared $(BR2_EXTERNAL_AD5X_PATH)/patches/ad5x"
+
+BR2_TARGET_GENERIC_HOSTNAME="ad5x"
+# Serial login on the debug console, ttyS0 (stock: console=ttyS0,115200n8).
+# The other UARTs belong to boards: ttyS2 mainboard MCU, ttyS4 IFS, ttyS5
+# eboard, ttyS7 weighing board.
+BR2_TARGET_GENERIC_GETTY_PORT="ttyS0"
+BR2_TARGET_GENERIC_GETTY_BAUDRATE_115200=y
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/rootfs-overlay"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-image.sh"
+
+# Touch screen UI on the panel (S70helixscreen, on by default;
+# /data/ad5x/helixscreen.disable keeps it off)
+BR2_PACKAGE_HELIXSCREEN=y
+# The opt-in mainline 7.3 kernel (kernel-mainline/: the AD5X's device tree)
+BR2_PACKAGE_AD5X_KERNEL_MAINLINE=y
+
+# ext4 copy for the USB test stick (usb-test.img, see post-image.sh)
+BR2_TARGET_ROOTFS_EXT2=y
+BR2_TARGET_ROOTFS_EXT2_4=y
+BR2_TARGET_ROOTFS_EXT2_LABEL="AD5XROOT"
+BR2_TARGET_ROOTFS_EXT2_SIZE="768M"

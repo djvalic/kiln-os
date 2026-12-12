@@ -270,7 +270,7 @@ macro name containing `_IFS_` (95), macro `SET_EXTRUDER_SLOT` (95),
 `gcode_button extruder_grab1`, `zmod_afclite` (Creator 5). The AD5M entries
 exclude hostname `ad5x` and macros `_IFS_` / `SET_EXTRUDER_SLOT`.
 
-**On our system as-is:** hostname `ad5x` (`buildroot/configs/ad5x_defconfig:22`)
+**On our system as-is:** hostname `ad5x` (`buildroot/board/ad5x/defconfig.fragment`, `BR2_TARGET_GENERIC_HOSTNAME`)
 -> model "FlashForge Adventurer 5X", preset `ad5x`. Object `ifs` -> IFS type (HelixScreen's code name for it is AMS)
 AD5X IFS. Our `_IFS_STATE` macro also matches `_IFS_` (+95). The module dialect does not latch (our `ifs` has
 `connected, version, busy, channel, state, selected, inserted, silk, stall,

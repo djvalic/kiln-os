@@ -9,6 +9,7 @@ Generated from `buildroot/board/ad5x/device.toml` by `buildroot/board/common/kil
 | Status | official |
 | Maintainers | djvalic |
 | Klipper host by default | `kiln-host` (`docs/kiln-host.md`) |
+| Platform | `x2600` (`buildroot/platform/`, `docs/devices.md`) |
 
 ## Features
 

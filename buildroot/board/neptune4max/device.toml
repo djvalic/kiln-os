@@ -1,0 +1,253 @@
+# Kiln OS device profile: Elegoo Neptune 4 Max (mainboard ZNP-K1 V2.0).
+#
+# The format is kiln-port-kit's profile, version 2 (docs/devices.md). The
+# build makes /etc/kiln/device.json and VERSION_CODENAME from this file.
+# Check it with
+#   buildroot/board/common/kiln_device.py check buildroot/board/neptune4max/device.toml
+#
+# The board work (U-Boot, kernel config, device tree, A/B boot script,
+# preinit, watchdog, health-gated boot confirmation, recovery) comes from
+# the owner's Neptune OS (neptune-os, f40395c), which runs on the
+# owner's printer: docs/neptune4max/README.md says what came from where.
+# Hardware facts: docs/neptune4max/hardware.md (with their sources).
+# Port status: experimental, first image builds (docs/neptune4max/bring-up.md).
+
+profile_version = 2
+
+[device]
+name = "Elegoo Neptune 4 Max"
+vendor = "Elegoo"
+model = "Neptune 4 Max"
+# docs/devices.md "Device ids": Elegoo's own model name, nobody else's
+id = "neptune4max"
+codename = "Neptune4Max"
+status = "experimental"
+maintainers = ["djvalic"]
+# The device tree's model is the board maker's ("Makerbase mks-pi", the
+# ZNP-K1 is an MKS-PI derivative); its compatible list is
+# board/neptune4max/dts/rockchip/rk3328-neptune.dtsi's. Kiln's own
+# "vendor,model" for this printer goes first (plugins match it), the
+# DT's own after it.
+dt_model = "Makerbase mks-pi"
+dt_compatible = ["elegoo,neptune4max", "elegoo,neptune4-znp-k1", "rockchip,rk3328"]
+notes = "The Neptune 4 Plus has the same board (ZNP-K1 V1.1/V2.0) and device tree; only the 4 Max is a Kiln device for now (owner, 2026-12-12). The V2.3 'USB-C' Max (from about December 2025) has a toolhead MCU this profile doesn't cover yet."
+
+[soc]
+name = "Rockchip RK3328"
+# buildroot/platform/rk3328/ (docs/devices.md, "Platforms")
+platform = "rk3328"
+arch = "aarch64"
+endianness = "little"
+cores = 4
+ram_mb = 1024
+ram_variants_mb = [1024]
+compatible = ["rockchip,rk3328"]
+cpu_flags = ["armv8-a", "crc", "crypto"]
+cflags = "-mcpu=cortex-a53+crc+crypto"
+notes = "4x Cortex-A53, 1 GB DDR3, RK805 PMIC (interrupt GPIO2_A6). CPU 3 is isolated for klippy (isolcpus, boot.cmd KLIPPY_CPU)"
+
+[soc.toolchain]
+libc = "glibc"
+kernel_headers = "6.18"
+br2 = [
+    "BR2_aarch64=y",
+    "BR2_cortex_a53=y",
+    "BR2_TOOLCHAIN_BUILDROOT_GLIBC=y",
+    "BR2_TOOLCHAIN_BUILDROOT_CXX=y",
+    "BR2_KERNEL_HEADERS_6_18=y",
+]
+
+[storage]
+# Neptune OS's layout (board/neptune4max/image/assemble.sh), on the
+# owner's printer since 2026-11-14
+type = "emmc"
+device = "/dev/mmcblk1"
+table = "gpt"
+# idbloader at sector 64, uboot.img at 16384 (8 MiB), trust at 24576 (12 MiB)
+reserved_head = "16MiB"
+size_bytes = 7818182656
+notes = "8 GB eMMC on a removable module (no SPI flash). Linux numbers it mmcblk1 (the SD slot is mmc0). The first 16 MiB hold the Rockchip boot chain outside the partition table."
+
+[[storage.partitions]]
+number = 1
+name = "boot"
+label = "NEPTUNE"
+size = "64MiB"
+start_lba = 32768
+role = "boot"
+fs = "vfat"
+notes = "boot.scr, neptune/ (neptune.conf, authorized_keys, bootstate.txt, u-boot.bin)"
+
+[[storage.partitions]]
+number = 2
+name = "recovery"
+label = "RECOVERY"
+size = "128MiB"
+role = "recovery"
+fs = "vfat"
+notes = "The recovery: Image, uInitrd, dtb/"
+
+[[storage.partitions]]
+number = 3
+name = "system_a"
+size = "512MiB"
+role = "rootfs_a"
+fs = "squashfs"
+notes = "Slot A: zstd squashfs with /boot/Image and the DTB"
+
+[[storage.partitions]]
+number = 4
+name = "system_b"
+size = "512MiB"
+role = "rootfs_b"
+fs = "squashfs"
+notes = "Slot B"
+
+[[storage.partitions]]
+number = 5
+name = "data"
+label = "data"
+size = "rest"
+role = "data"
+fs = "ext4"
+notes = "/data, grown to the end of the eMMC on the first boot (neptune-preinit); printer_data (Kiln links /data/ad5x/printer_data to it), Kiln's /data/ad5x, root's home"
+
+[boot]
+bootloader = "kiln-u-boot"
+bootloader_version = "U-Boot 2026.04 + Armbian MKS-PI patches + Neptune OS's (board/neptune4max/uboot), Rockchip DDR v1.16 + miniloader v2.50 + BL31 v1.44 (rkbin, pinned)"
+kiln_bootloader = "board/neptune4max/uboot"
+kernel_start = "u-boot"
+slot_select = "boot.scr (board/neptune4max/boot.cmd): SLOT/TRY/BOOTCOUNT in neptune/bootstate.txt on p1, try once after an update, recovery after BOOTLIMIT unconfirmed boots"
+fallback = "an update's slot is tried once; S98printer-health confirms it only when Moonraker and klippy are healthy, else the next boot is the previous slot"
+console = "ttyS2,1500000n8"
+notes = "Network rescue from U-Boot: run neptune_net (TFTP of the recovery). No documented maskrom path: the eMMC module comes off for a USB adapter"
+
+[boot.kernel]
+# Mainline, Linux 7.3 (owner, 2026-12-12); 6.18 LTS the fallback
+# (board/neptune4max/build.sh KERNEL=6.18, linux/kernel-6.18.fragment)
+release = "7.3.4"
+source = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.4.tar.xz"
+config_fragment = "board/neptune4max/linux/neptune.config + tuning.config (check-config.sh after configure)"
+dts = "board/neptune4max/dts/rockchip/n4plus-n4max-v1.1-2.0.dts"
+image_format = "Image"
+default = true
+cmdline_expect = ["init=/sbin/neptune-preinit", "rootfstype=squashfs"]
+notes = "UARTs run without DMA (/delete-property/ dmas, Neptune OS decision 0009). 7.3 is not an LTS kernel"
+
+[[mcus]]
+name = "mainboard"
+klipper_name = "mcu"
+chip = "STM32F402RCT6 (Klipper builds it as STM32F401)"
+klipper_mcu = "stm32f401"
+connection = "serial"
+bus = "uart"
+path = "/dev/ttyS0"
+baud = 250000
+firmware = "klipper"
+firmware_options = ["klipper"]
+flash_method = "sd-card"
+flash_tool = "elegoo_k1.bin / X_4.bin on a microSD in the MCU's own slot, then a power cycle (images/mcu-firmware/stm32f401)"
+required = true
+notes = "USART1 PA9/PA10; Elegoo's 32 KiB bootloader, application at 0x08008000"
+
+[[mcus]]
+name = "host"
+klipper_name = "mcu rpi"
+chip = "Linux process (klipper_mcu)"
+klipper_mcu = "linux"
+connection = "pipe"
+path = "/tmp/klipper_host_mcu"
+firmware = "klipper"
+flash_method = "none"
+required = true
+notes = "The frame and part lights (gpiochip2 gpio2, gpio15) and the SPI accelerometer header"
+
+[display]
+present = true
+resolution = "480x272"
+interface = "serial"
+panel = "TJC4827X243_011 (Nextion compatible), on /dev/ttyS1 at 115200, runs its own UI firmware"
+api = "nextion"
+notes = "Not driven by Kiln yet: no screen service in the first builds (Kiln's own TJC screen later). HelixScreen can't drive it (no framebuffer)"
+
+[klipper]
+config_dir = "/data/printer_data/config"
+kiln_config = "klipper/neptune4max/"
+kinematics = "cartesian"
+host = "klippy"
+notes = "430 x 430 x 505 mm. Stock config from OpenNept4une's printer-confs/n4max and Neptune OS's defaults; the BTT Eddy (Duo) is an add-on (eddy.cfg, never on by default)"
+
+[features]
+"filament.runout" = true
+"home.z" = { present = true, kind = "probe" }
+"probe.bed" = true
+# addable: a BTT Eddy (klipper/neptune4max/eddy.cfg)
+"probe.eddy" = false
+"bed.mesh" = true
+"z.multi" = false
+"motion.drivers" = true
+"motion.current_control" = true
+"motion.stall_detect" = true
+"motion.accelerometer" = false
+"fan.part" = true
+"fan.board" = true
+"sound.buzzer" = true
+"net.ethernet" = true
+"net.wifi" = false
+camera = false
+"display.touch" = false
+"filament.ifs" = false
+"tool.multi" = false
+"os.return_stock" = false
+"os.boot_recovery" = true
+"os.extended_memory" = false
+"os.own_bootloader" = false
+
+[feature_notes]
+"filament.runout" = "switch on PA12 (off at start, as stock)"
+"home.z" = "Z homes on the stock inductive probe (^PA11), or on an Eddy when added"
+"probe.bed" = "Elegoo's inductive probe on PA11, x_offset -24.25, y_offset 20.45"
+"probe.eddy" = "a BTT Eddy / Eddy Duo over USB: klipper/neptune4max/eddy.cfg, the owner fills in its serial and calibrates"
+"bed.mesh" = "Klipper bed_mesh with the stock probe"
+"motion.drivers" = "TMC2209 over UART (X PB9, Y PD2, Z PC5, E PC4)"
+"motion.current_control" = "TMC2209 run current"
+"motion.stall_detect" = "sensorless X and Y homing (diag PC0, PB8)"
+"motion.accelerometer" = "none on the board; two ADXL345 headers on the RK3328's SPI (adxl345-spi.cfg in Neptune OS, not shipped yet)"
+"fan.part" = "PB7"
+"fan.board" = "heatbreak and mainboard controller_fan on PC7"
+"sound.buzzer" = "beeper on PA2 (PWM)"
+"net.ethernet" = "gmac2phy, the RK3328's own 100 Mbit PHY"
+"net.wifi" = "an AP6212 on the board, off in the device tree (no driver or firmware in the image)"
+"os.boot_recovery" = "the recovery on p2 (SSH, neptune-flash), after BOOTLIMIT failed boots or the network rescue"
+"display.touch" = "the TJC serial screen runs its own UI; Kiln doesn't drive it yet"
+
+[updates]
+board = "neptune4max"
+hw_revision = "1.0"
+ab_slots = true
+main_slot = "a"
+recovery_location = "p2 recovery (initramfs)"
+boot_flag = "neptune/bootstate.txt on p1 (SLOT, TRY, BOOTCOUNT), written by boot.scr and neptune-bootstate"
+rootfs_format = "squashfs (zstd)"
+rootfs_max = "512MiB"
+update_agent = ["neptune-update"]
+update_format = "none published (experimental): neptune-update writes a system squashfs into the other slot by hand (docs/neptune4max/bring-up.md)"
+
+[kiln]
+helixscreen = false
+recovery = true
+ab_updates = true
+kiln_host = false
+plugins = true
+plugin_object = "kiln_plugins"
+plugin_api_min = "1.0"
+web_ui = ["fluidd", "mainsail"]
+notes = "No screen service in the first builds; no kiln-host (klippy); no IFS"
+
+[kiln.status]
+survey = "done"
+kernel = "in-progress"
+klipper = "in-progress"
+screen = "todo"
+updates = "todo"
+plugins = "todo"

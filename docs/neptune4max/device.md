@@ -1,0 +1,76 @@
+# Elegoo Neptune 4 Max
+
+Generated from `buildroot/board/neptune4max/device.toml` by `buildroot/board/common/kiln_device.py page`; edit that file, not this one.
+
+**Experimental.** Kiln OS is in bring-up on this printer: no install or update files are published for it, and nothing here is for a printer you rely on (`docs/devices.md`, "Status").
+
+| | |
+|---|---|
+| Device id | `neptune4max` |
+| Codename | `Neptune4Max` (os-release `VERSION_CODENAME`) |
+| Status | experimental |
+| Maintainers | djvalic |
+| Klipper host by default | `klippy` (`docs/kiln-host.md`) |
+| Platform | `rk3328` (`buildroot/platform/`, `docs/devices.md`) |
+
+## Features
+
+| Feature | | Notes |
+|---|---|---|
+| `filament.lanes` | no |  |
+| `filament.ifs` | no |  |
+| `filament.runout` | yes | switch on PA12 (off at start, as stock) |
+| `tool.multi` | no |  |
+| `home.z` | yes | Z homes on the stock inductive probe (^PA11), or on an Eddy when added |
+| `probe.bed` | yes | Elegoo's inductive probe on PA11, x_offset -24.25, y_offset 20.45 |
+| `probe.load_cell` | no |  |
+| `probe.eddy` | no | a BTT Eddy / Eddy Duo over USB: klipper/neptune4max/eddy.cfg, the owner fills in its serial and calibrates |
+| `probe.tare` | no |  |
+| `probe.z_reference` | no |  |
+| `probe.tool_offset` | no |  |
+| `bed.mesh` | yes | Klipper bed_mesh with the stock probe |
+| `z.multi` | no |  |
+| `nozzle.clean` | no |  |
+| `purge.location` | no |  |
+| `safety.nozzle_force` | no |  |
+| `bed.plate_detect` | no |  |
+| `motion.drivers` | yes | TMC2209 over UART (X PB9, Y PD2, Z PC5, E PC4) |
+| `motion.current_control` | yes | TMC2209 run current |
+| `motion.stall_detect` | yes | sensorless X and Y homing (diag PC0, PB8) |
+| `motion.accelerometer` | no | none on the board; two ADXL345 headers on the RK3328's SPI (adxl345-spi.cfg in Neptune OS, not shipped yet) |
+| `motion.belt_measure` | no |  |
+| `motion.belt_adjust` | no |  |
+| `fan.part` | yes | PB7 |
+| `fan.aux` | no |  |
+| `fan.exhaust` | no |  |
+| `fan.circulation` | no |  |
+| `fan.board` | yes | heatbreak and mainboard controller_fan on PC7 |
+| `light.chamber` | no |  |
+| `chamber.sensor` | no |  |
+| `chamber.heater` | no |  |
+| `chamber.filter` | no |  |
+| `chamber.door` | no |  |
+| `air.quality` | no |  |
+| `sound.buzzer` | yes | beeper on PA2 (PWM) |
+| `power.relay` | no |  |
+| `power.button` | no |  |
+| `print.power_loss_resume` | no |  |
+| `net.ethernet` | yes | gmac2phy, the RK3328's own 100 Mbit PHY |
+| `net.wifi` | no | an AP6212 on the board, off in the device tree (no driver or firmware in the image) |
+| `camera` | no |  |
+| `os.return_stock` | no |  |
+| `os.boot_recovery` | yes | the recovery on p2 (SSH, neptune-flash), after BOOTLIMIT failed boots or the network rescue |
+| `os.extended_memory` | no |  |
+| `os.own_bootloader` | no |  |
+| `display.touch` | no | the TJC serial screen runs its own UI; Kiln doesn't drive it yet |
+
+## Port stages
+
+| Stage | |
+|---|---|
+| survey | done |
+| kernel | in-progress |
+| klipper | in-progress |
+| screen | todo |
+| updates | todo |
+| plugins | todo |

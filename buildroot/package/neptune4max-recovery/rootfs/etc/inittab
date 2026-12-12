@@ -1,0 +1,19 @@
+# Neptune OS recovery /etc/inittab (BusyBox init)
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mkdir -p /dev/pts /dev/shm /run/lock/subsys
+::sysinit:/bin/mount -a
+null::sysinit:/bin/ln -sf /proc/self/fd /dev/fd
+null::sysinit:/bin/ln -sf /proc/self/fd/0 /dev/stdin
+null::sysinit:/bin/ln -sf /proc/self/fd/1 /dev/stdout
+null::sysinit:/bin/ln -sf /proc/self/fd/2 /dev/stderr
+::sysinit:/bin/hostname -F /etc/hostname
+::sysinit:/etc/init.d/rcS
+
+# Login prompt on the kernel console (ttyS2 at 1500000 on the printer,
+# ttyAMA0 under QEMU). Root has no password on the serial console only;
+# SSH accepts keys only.
+::respawn:/usr/lib/neptune/console-getty
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/etc/init.d/rcK
+::shutdown:/bin/umount -a -r

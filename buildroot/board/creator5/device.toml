@@ -40,6 +40,9 @@ notes = "The Pro is a Creator 5 with an enclosure, a chamber heater and chamber 
 [soc]
 # docs/creator5/hardware.md section 1: the same Ingenic X2600 as the AD5X
 name = "Ingenic X2600"
+# The platform (buildroot/platform/x2600/, docs/devices.md "Platforms"):
+# the defconfig's CPU, toolchain and X2600 package lines
+platform = "x2600"
 arch = "mips"
 endianness = "little"
 cores = 2

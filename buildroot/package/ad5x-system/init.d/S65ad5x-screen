@@ -50,7 +50,7 @@ case "$1" in
 start)
 	SCREEN=on FPS=2 QUALITY=70
 	[ -f $CONF ] && . $CONF
-	if [ -x $BIN ] && [ "$SCREEN" != off ]; then
+	if [ -x $BIN ] && [ "$SCREEN" != off ] && [ -c /dev/fb0 ]; then
 		start-stop-daemon -S -b -m -p $PID -x $BIN -- -p 8092 -f $FPS -q $QUALITY
 		sync_webcam &
 	else

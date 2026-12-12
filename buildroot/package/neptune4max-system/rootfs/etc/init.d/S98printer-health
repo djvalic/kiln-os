@@ -1,0 +1,22 @@
+#!/bin/sh
+# A/B boot confirmation by the printer stack (/etc/neptune/confirm-by-
+# printer-stack makes S99neptune-boot-ok skip). A normal boot is confirmed
+# here at once, as S99 would; a boot after an update only once the printer
+# stack is healthy (/usr/libexec/neptune/printer-health, in the background,
+# up to 180 s; if it fails it reboots and U-Boot goes back to the previous
+# slot). docs/decisions/0010-health-and-supervision.md
+case "$1" in
+start)
+	try=$(neptune-bootstate show | sed -n 's/^TRY=//p')
+	running=$(neptune-bootstate show | sed -n 's/^RUNNING=//p')
+	if [ -z "$try" ] || [ "$try" != "$running" ]; then
+		/usr/bin/neptune-bootstate confirm
+	fi
+	# Without Python (broken image) a tried slot is never confirmed: U-Boot
+	# falls back on the next boot. The watchdog covers a hang.
+	setsid /usr/libexec/neptune/printer-health </dev/null >/dev/null 2>&1 &
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

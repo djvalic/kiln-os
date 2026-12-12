@@ -1,0 +1,24 @@
+#!/bin/sh
+# Write a system image (neptune-system.squashfs from the release) into the
+# slot that is not running, verify it, and boot it once on the next reboot.
+# If it does not come up and confirm, U-Boot goes back to the current slot.
+#   neptune-update FILE [SHA256]
+set -eu
+. /usr/lib/neptune/common.sh
+img=${1:?usage: neptune-update neptune-system.squashfs [sha256]}
+want=${2:-}
+disk=$(cat "$NEPTUNE_RUN/emmc"); root=$(cat "$NEPTUNE_RUN/rootpart")
+case "$root" in *3) slot=b; part=$(neptune_part "$disk" 4) ;; *4) slot=a; part=$(neptune_part "$disk" 3) ;;
+*) echo "running from $root, not an A/B slot" >&2; exit 1 ;; esac
+size=$(wc -c < "$img")
+psize=$(blockdev --getsize64 "$part")
+[ "$size" -le "$psize" ] || { echo "image ($size) larger than slot $slot ($psize)" >&2; exit 1; }
+have=$(sha256sum < "$img" | cut -d' ' -f1)
+[ -z "$want" ] || [ "$want" = "$have" ] || { echo "sha256 mismatch: $have" >&2; exit 1; }
+echo "writing $img ($size bytes) to slot $slot ($part)"
+dd if="$img" of="$part" bs=1M conv=fsync status=none
+echo 3 > /proc/sys/vm/drop_caches
+back=$(head -c "$size" "$part" | sha256sum | cut -d' ' -f1)
+[ "$back" = "$have" ] || { echo "read-back mismatch on $part" >&2; exit 1; }
+neptune-bootstate try "$slot"
+echo "slot $slot written and verified; reboot to try it"

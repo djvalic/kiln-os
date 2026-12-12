@@ -35,8 +35,12 @@ Creator 5:
 
 `configs/creator5_defconfig` is generated: `configs/ad5x_defconfig` with
 `defconfig.fragment` on top, as plain text (the AD5X's order and comments
-stay, so a diff of the two defconfigs shows exactly the fragment). A change
-to `ad5x_defconfig` reaches the Creator 5 when the file is generated again:
+stay, so a diff of the two defconfigs shows exactly the fragment). It has
+the AD5X's platform, `x2600` (`device.toml` `[soc] platform`,
+`docs/devices.md` "Platforms"). `ad5x_defconfig` is itself generated (the
+X2600 platform, the common base and `board/ad5x/defconfig.fragment`); a
+change to any of those reaches the Creator 5 when the files are generated
+again:
 
 ```
 tools/make_defconfig.py            # writes configs/creator5_defconfig

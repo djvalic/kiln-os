@@ -1,0 +1,77 @@
+#!/bin/sh
+# From the owner's Neptune OS (system/rootfs/usr/bin/neptune-cpu-tune).
+# Neptune OS CPU settings for Klipper (docs/building.md "CPU isolation",
+# docs/tuning/rk3328-backlog.md):
+#  - cpufreq governor "performance" on all CPUs (the kernel default already)
+#  - the klippy CPU: isolated by the boot script with isolcpus=, nohz_full=,
+#    rcu_nocbs= (KLIPPY_CPU in neptune.conf, default 3, empty = none). Here we
+#    keep every IRQ off it (docs/decisions/0007-irq-placement.md): the tty
+#    layer hands received bytes to readers from system_unbound_wq, which never
+#    runs on an isolated CPU, so an IRQ on klippy's CPU only adds an IPI hop.
+#  - GICv2 sends an SPI to one CPU (the first of the mask), so mask 0-2 means
+#    CPU 0 for everything. The MCU UART (+ PL330 DMA if a UART uses it) goes
+#    on the last housekeeping CPU, the Eddy's xHCI on the one before; the rest
+#    stays on CPU 0.
+#  - klippy's CPU and the MCU UART's CPU stay out of the deep idle state
+#    (cpu-sleep: 370 us to wake, stops the local timer); only WFI is left
+#    (docs/decisions/0009-kernel-reliability.md).
+#  - "neptune-cpu-tune mcu-irq" (started by S01neptune in the background): waits
+#    until klippy has opened ttyS0, then pins its IRQ. The GIC only takes an
+#    affinity for an IRQ that has a handler, and 8250 requests it on open.
+#  - /run/neptune/klippy-cpu and /run/kiln/klippy-cpu hold the CPU number:
+#    Kiln's S61klipper pins klippy there (taskset -a -p).
+iso=$(cat /sys/devices/system/cpu/isolated 2>/dev/null)
+ncpu=$(grep -c ^processor /proc/cpuinfo)
+single_iso() { case "$iso" in ''|*,*|*-*) return 1 ;; esac; }
+if single_iso; then
+	hk=$(seq 0 $((ncpu - 1)) | grep -vx "$iso" | tail -n2)
+	uart_cpu=$(echo "$hk" | tail -n1)
+	usb_cpu=$(echo "$hk" | head -n1)
+fi
+pin() { # pin <cpu> <irq> <label>; only works once the IRQ has a handler
+	[ -n "$2" ] && echo "$1" > "/proc/irq/$2/smp_affinity_list" 2>/dev/null &&
+		echo "neptune-cpu: IRQ $2 ($3) on CPU $1"
+}
+
+if [ "${1:-}" = mcu-irq ]; then
+	single_iso || exit 0
+	n=$(cat /sys/class/tty/ttyS0/irq 2>/dev/null) || exit 0
+	i=0
+	until [ -d "/proc/irq/$n/ttyS0" ]; do
+		i=$((i + 1)); [ $i -gt 120 ] && { echo "neptune-cpu: ttyS0 not opened, IRQ $n not pinned"; exit 0; }
+		sleep 0.5
+	done
+	pin "$uart_cpu" "$n" "MCU UART ttyS0" | logger -t neptune-cpu
+	exit 0
+fi
+
+for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+	[ -w "$g" ] && echo performance > "$g"
+done
+if ! single_iso; then
+	[ -n "$iso" ] && echo "neptune-cpu: isolated CPUs $iso (only a single CPU is handled here)"
+	rm -f /run/neptune/klippy-cpu /run/kiln/klippy-cpu; exit 0
+fi
+echo "$iso" > /run/neptune/klippy-cpu
+# Kiln's S61klipper pins klippy to the CPU named here (Kiln OS)
+mkdir -p /run/kiln && echo "$iso" > /run/kiln/klippy-cpu
+all=$(( (1 << ncpu) - 1 ))
+others=$(printf '%x' $(( all & ~(1 << iso) )))
+echo "$others" > /proc/irq/default_smp_affinity 2>/dev/null
+for d in /proc/irq/[0-9]*; do
+	echo "$others" > "$d/smp_affinity" 2>/dev/null
+done
+# ttyS0 (the MCU UART) is pinned by "mcu-irq" once klippy has opened it
+for n in $(awk '/dma-controller$/ { sub(":", "", $1); print $1 }' /proc/interrupts); do
+	pin "$uart_cpu" "$n" "PL330 DMA"
+done
+for n in $(awk '$NF ~ /^xhci-hcd:/ { sub(":", "", $1); print $1 }' /proc/interrupts); do
+	pin "$usb_cpu" "$n" "xHCI (Eddy)"
+done
+for c in "$iso" "$uart_cpu"; do
+	for st in /sys/devices/system/cpu/cpu$c/cpuidle/state[1-9]; do
+		[ -w "$st/disable" ] && echo 1 > "$st/disable" &&
+			echo "neptune-cpu: CPU $c idle state $(cat "$st/name") off"
+	done
+done
+echo "neptune-cpu: klippy CPU $iso isolated, other IRQs on mask $others"

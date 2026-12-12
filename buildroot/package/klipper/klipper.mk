@@ -31,7 +31,21 @@ define KLIPPER_BUILD_CMDS
 				getattr(n.targets[0], "id", "") == "SOURCE_FILES")))')
 endef
 
-define KLIPPER_INSTALL_TARGET_CMDS
+# The printer's Klipper config is keyed on the device (BR2_KILN_PRINTER,
+# docs/devices.md "Klipper config"). The devices in KLIPPER_AD5X_CONFIG get
+# the AD5X's (klipper/*.cfg: ad5x.cfg and its parts read-only in
+# /usr/share/ad5x/config, the first-boot printer.cfg, unit.cfg, local.cfg,
+# plugins.cfg and macros in /usr/share/ad5x/defaults). The Creator 5 keeps
+# it until its draft in klipper/creator5/ is ready to install
+# (docs/creator5/klipper.md). Every other device gets its own folder
+# klipper/<device>/ when there is one (KLIPPER_INSTALL_DEVICE_CONFIG).
+# Klipper itself, Kiln's extras, the plugins, sounds and plugin list go
+# into every image.
+KLIPPER_DEVICE = $(or $(call qstrip,$(BR2_KILN_PRINTER)),ad5x)
+KLIPPER_AD5X_CONFIG = ad5x creator5
+KLIPPER_DEVICE_DIR = $(KLIPPER_AD5X)/$(KLIPPER_DEVICE)
+
+define KLIPPER_INSTALL_KLIPPY
 	mkdir -p $(TARGET_DIR)/usr/lib/klipper
 	rm -rf $(TARGET_DIR)/usr/lib/klipper/klippy
 	cp -a $(@D)/klippy $(TARGET_DIR)/usr/lib/klipper/
@@ -45,6 +59,9 @@ define KLIPPER_INSTALL_TARGET_CMDS
 	cp -a $(@D)/config $(TARGET_DIR)/usr/lib/klipper/
 	mkdir -p $(TARGET_DIR)/usr/lib/klipper/docs
 	cp -a $(@D)/docs/*.md $(TARGET_DIR)/usr/lib/klipper/docs/
+endef
+
+define KLIPPER_INSTALL_AD5X_CONFIG
 	# Defaults, included read-only by the printer's printer.cfg
 	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/ad5x.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/config/ad5x.cfg
@@ -54,6 +71,9 @@ define KLIPPER_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/ad5x/config/generic-flashforge-ifs.cfg
 	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/setup.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/config/setup.cfg
+endef
+
+define KLIPPER_INSTALL_KILN
 	# Shipped plugins (docs/plugins.md), read-only; the printer's
 	# plugins.cfg says which are on
 	rm -rf $(TARGET_DIR)/usr/share/ad5x/plugins
@@ -69,6 +89,9 @@ define KLIPPER_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/ad5x/plugin-catalog.json
 	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/catalog-key.json \
 		$(TARGET_DIR)/usr/share/ad5x/catalog-key.json
+endef
+
+define KLIPPER_INSTALL_AD5X_DEFAULTS
 	# First-boot templates, copied to printer_data/config once
 	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/printer.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/defaults/printer.cfg
@@ -86,5 +109,46 @@ define KLIPPER_INSTALL_TARGET_CMDS
 	$(INSTALL) -m 0644 -t $(TARGET_DIR)/usr/share/ad5x/defaults/macros \
 		$(KLIPPER_AD5X)/macros/*.cfg
 endef
+
+# Another device's own folder, klipper/<device>/: its printer.cfg is the
+# first-boot template (/usr/share/ad5x/defaults/printer.cfg, copied once
+# to printer_data/config by S05ad5x-data, never replaced); its other
+# *.cfg are read-only in /usr/share/kiln/klipper/<device>/, for
+# printer.cfg to include by full path; extras/*.py go to Klipper's
+# extras. Without the folder nothing is installed.
+define KLIPPER_INSTALL_DEVICE_CONFIG
+	rm -rf $(TARGET_DIR)/usr/share/kiln/klipper/$(KLIPPER_DEVICE)
+	d=$(KLIPPER_DEVICE_DIR); [ -d $$d ] || exit 0; \
+	for f in $$d/*.cfg; do \
+		[ -f $$f ] || continue; \
+		case $${f##*/} in \
+		printer.cfg) $(INSTALL) -D -m 0644 $$f \
+			$(TARGET_DIR)/usr/share/ad5x/defaults/printer.cfg || exit 1 ;; \
+		*) $(INSTALL) -D -m 0644 $$f \
+			$(TARGET_DIR)/usr/share/kiln/klipper/$(KLIPPER_DEVICE)/$${f##*/} \
+			|| exit 1 ;; \
+		esac; \
+	done; \
+	for f in $$d/extras/*.py; do \
+		[ -f $$f ] || continue; \
+		$(INSTALL) -m 0644 $$f $(TARGET_DIR)/usr/lib/klipper/klippy/extras/ \
+			|| exit 1; \
+	done
+endef
+
+ifneq ($(filter $(KLIPPER_DEVICE),$(KLIPPER_AD5X_CONFIG)),)
+define KLIPPER_INSTALL_TARGET_CMDS
+	$(KLIPPER_INSTALL_KLIPPY)
+	$(KLIPPER_INSTALL_AD5X_CONFIG)
+	$(KLIPPER_INSTALL_KILN)
+	$(KLIPPER_INSTALL_AD5X_DEFAULTS)
+endef
+else
+define KLIPPER_INSTALL_TARGET_CMDS
+	$(KLIPPER_INSTALL_KLIPPY)
+	$(KLIPPER_INSTALL_KILN)
+	$(KLIPPER_INSTALL_DEVICE_CONFIG)
+endef
+endif
 
 $(eval $(generic-package))

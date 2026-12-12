@@ -1,0 +1,24 @@
+# Platform Rockchip RK3328: what every image for an RK3328 printer has (the
+# Elegoo Neptune 4 Max today, its recovery OS too). tools/make_defconfig.py
+# puts it first in a defconfig whose fragment says "# platform: rk3328"
+# (docs/devices.md, "Platforms"). Only what follows from the chip: the CPU,
+# the toolchain and kernel headers, the host tools every RK3328 boot needs.
+# The kernel (version, config, device tree) and U-Boot are the device's
+# (board/<device>/): they name its pins and its board. The lines come from
+# the owner's Neptune OS (neptune-os, buildroot/configs/
+# neptune_defconfig), the build that runs on the printer today.
+
+# 4x Cortex-A53 (ARMv8-A), with the CRC and crypto extensions every RK3328
+# has
+BR2_aarch64=y
+BR2_cortex_a53=y
+BR2_TARGET_OPTIMIZATION="-mcpu=cortex-a53+crc+crypto"
+
+# Toolchain: glibc, GCC 14, headers of the 6.18 LTS kernel (the oldest
+# kernel a device on this platform runs; a newer kernel runs them too)
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_KERNEL_HEADERS_6_18=y
+BR2_GCC_VERSION_14_X=y
+
+# mkimage: boot.scr and the recovery's uInitrd (U-Boot loads both)
+BR2_PACKAGE_HOST_UBOOT_TOOLS=y

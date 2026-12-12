@@ -11,6 +11,13 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- Plugin list: Taglet 0.1.3 (a button back to Mainsail or Fluidd after a print or save).
+- For people porting Kiln OS to a printer: device ids are lower case letters and digits, with the maker in front when the model name alone could be another maker's (`crealityk2plus`), and the build refuses two printers with the same id, codename or `"vendor,model"` (`docs/devices.md` "Device ids").
+- For people porting Kiln OS to a printer: the build tree can hold more than one CPU family. A family's options are in `buildroot/platform/<platform>/platform.defconfig` (today `x2600`, the Ingenic X2600), every printer's in `buildroot/board/common/common.defconfig`, and `tools/make_defconfig.py` makes each defconfig from those and the printer's `defconfig.fragment`; `device.toml` names the printer's platform (`[soc] platform`) (`docs/devices.md` "Platforms"). The AD5X, its recovery OS and the Creator 5 build with the same options as before.
+- For people porting Kiln OS to a printer: the Klipper config in the image follows the printer (`docs/devices.md` "Klipper config"). A printer other than the AD5X and the Creator 5 gets its own `klipper/<device>/` folder instead of the AD5X's config, and the start-up no longer replaces a `printer.cfg` that doesn't include `ad5x.cfg` on any printer but the AD5X, so another printer's own config is kept. Nothing changes on the AD5X or the Creator 5.
+- For people porting Kiln OS to a printer: Kiln's Rust programs choose their Rust target by CPU (Kiln's own `mipsel-kiln-linux-gnu` on the X2600, Rust's built-in `aarch64-unknown-linux-gnu` prepared for aarch64 but not turned on yet), and on a CPU they don't support yet kiln-host, kiln-metadata, kiln-agent and the prebuilt `kiln-rust-bin` are left out of the image instead of breaking the build (`docs/devices.md` "Platforms"). The AD5X builds them as before.
+- **Elegoo Neptune 4 Max, experimental** (device `neptune4max`, platform `rk3328`): Kiln OS images build for the Neptune 4 Max, with the board layer of the owner's Neptune OS (U-Boot, A/B slots, watchdog, health-checked boot, recovery), mainline Linux 7.3 with real-time preemption (6.18 LTS as the fallback) and the stock Klipper config with an optional BTT Eddy config. Runs on one printer (boots, Klipper ready, homes and meshes with the Eddy); no print yet, no published images (`docs/neptune4max/`). Kiln's start scripts gained switches for a printer with its own boot layer; nothing changes on the AD5X or the Creator 5.
+
 ## v1.3.0-rc3 (2026-12-12)
 
 - The plugin list before Klipper starts no longer stops when the system can't switch to the klipper user to read the printer's device files (it reads them as it is); found by the image test.

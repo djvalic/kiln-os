@@ -1,0 +1,23 @@
+# The Neptune 4 Max's BusyBox additions on top of board/common/busybox.fragment
+# (from the owner's Neptune OS, board/neptune/busybox.fragment): the preinit,
+# watchdog and CPU tuning use these
+CONFIG_TIMEOUT=y
+CONFIG_STAT=y
+CONFIG_FSYNC=y
+CONFIG_CTTYHACK=y
+CONFIG_FEATURE_BLKID_TYPE=y
+CONFIG_FEATURE_UDHCPC_SANITIZEOPT=y
+CONFIG_SHA256SUM=y
+CONFIG_IONICE=y
+CONFIG_TASKSET=y
+CONFIG_FEATURE_TASKSET_FANCY=y
+# taskset -c LIST: the printer init scripts pin klippy and the rest by CPU list
+CONFIG_FEATURE_TASKSET_CPULIST=y
+CONFIG_CHRT=y
+CONFIG_FEATURE_WC_LARGE=y
+# Hardware watchdog daemon, its realtime priority, and the read-only
+# reset-cause register read (common.sh neptune_watchdog_start/neptune_reset_cause)
+CONFIG_WATCHDOG=y
+CONFIG_CHRT=y
+CONFIG_DEVMEM=y
+CONFIG_PIDOF=y

@@ -1,0 +1,68 @@
+#!/bin/sh
+# SSH for dropbear. Keys: only neptune/authorized_keys from the FAT boot
+# partition (no key is built into the image). Host key: a persistent one in
+# neptune/dropbear_ed25519_host_key on the FAT partition, made on the first
+# boot, so the host key stays the same across recovery boots.
+#
+# Making it is the only write the recovery does on its own: the FAT partition
+# (and the disk node) are unlocked for that one file and locked again.
+# neptune.hostkey=ram on the kernel command line keeps the key in RAM only
+# (netboot tests, or a printer whose eMMC must not be touched at all).
+. /usr/lib/neptune/common.sh
+KEY=/etc/dropbear/dropbear_ed25519_host_key
+
+persist_hostkey() {
+	emmc=$(cat "$NEPTUNE_RUN/emmc" 2>/dev/null)
+	p1=$(cat "$NEPTUNE_RUN/bootpart" 2>/dev/null)
+	[ -n "$emmc" ] && [ -b "$p1" ] || { echo "neptune-ssh: no FAT boot partition, host key in RAM only"; return 0; }
+	[ "$(blkid -s TYPE -o value "$p1" 2>/dev/null)" = vfat ] || return 0
+	mnt=$NEPTUNE_RUN/bootfs-rw
+	mkdir -p "$mnt"
+	ro_disk=$(blockdev --getro "$emmc") ro_p1=$(blockdev --getro "$p1")
+	blockdev --setrw "$emmc"; blockdev --setrw "$p1"
+	if mount -t vfat -o rw,iocharset=cp437,flush "$p1" "$mnt"; then
+		mkdir -p "$mnt/neptune"
+		cp "$KEY" "$mnt/neptune/dropbear_ed25519_host_key.new" &&
+			mv "$mnt/neptune/dropbear_ed25519_host_key.new" "$mnt/neptune/dropbear_ed25519_host_key" &&
+			echo "neptune-ssh: new host key saved to neptune/dropbear_ed25519_host_key on $p1"
+		sync
+		umount "$mnt"
+	else
+		echo "neptune-ssh: could not mount $p1 read-write, host key in RAM only"
+	fi
+	[ "$ro_p1" = 1 ] && blockdev --setro "$p1"
+	[ "$ro_disk" = 1 ] && blockdev --setro "$emmc"
+	return 0
+}
+
+start() {
+	# Buildroot makes /etc/dropbear a symlink to /var/run/dropbear
+	[ -L /etc/dropbear ] && rm -f /etc/dropbear
+	mkdir -p /root/.ssh /etc/dropbear
+	chmod 700 /root/.ssh
+	: > /root/.ssh/authorized_keys
+	if [ -s "$NEPTUNE_BOOTCFG/authorized_keys" ]; then
+		cat "$NEPTUNE_BOOTCFG/authorized_keys" >> /root/.ssh/authorized_keys
+		echo "neptune-ssh: keys from neptune/authorized_keys"
+	fi
+	# Keys a netboot test appended to the initramfs (never in a built image)
+	if [ -s /etc/neptune/authorized_keys.extra ]; then
+		cat /etc/neptune/authorized_keys.extra >> /root/.ssh/authorized_keys
+	fi
+	[ -s /root/.ssh/authorized_keys ] ||
+		echo "neptune-ssh: no SSH keys (put them in neptune/authorized_keys on the boot partition); serial console only"
+	chmod 600 /root/.ssh/authorized_keys
+	if [ -s "$NEPTUNE_BOOTCFG/dropbear_ed25519_host_key" ]; then
+		install -m 600 "$NEPTUNE_BOOTCFG/dropbear_ed25519_host_key" "$KEY"
+		echo "neptune-ssh: host key from neptune/dropbear_ed25519_host_key"
+	elif dropbearkey -t ed25519 -f "$KEY" >/dev/null 2>&1; then
+		echo "neptune-ssh: made a new host key: $(dropbearkey -y -f "$KEY" | sed -n 's/^Fingerprint: //p')"
+		[ "$(neptune_cmdline neptune.hostkey)" = ram ] || persist_hostkey
+	fi
+}
+
+case "$1" in
+start) start ;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac

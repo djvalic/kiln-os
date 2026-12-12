@@ -1,0 +1,28 @@
+config BR2_PACKAGE_NEPTUNE4MAX_SYSTEM
+	bool "neptune4max-system"
+	depends on BR2_aarch64
+	depends on BR2_INIT_BUSYBOX
+	depends on BR2_PACKAGE_PYTHON3 # printer-health
+	select BR2_PACKAGE_E2FSPROGS
+	select BR2_PACKAGE_E2FSPROGS_RESIZE2FS
+	select BR2_PACKAGE_DOSFSTOOLS
+	select BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT
+	select BR2_PACKAGE_UTIL_LINUX
+	select BR2_PACKAGE_UTIL_LINUX_BINARIES
+	select BR2_PACKAGE_UTIL_LINUX_PARTX
+	select BR2_PACKAGE_UTIL_LINUX_SCHEDUTILS
+	select BR2_PACKAGE_RT_TESTS # cyclictest, for the RT measurements
+	select BR2_PACKAGE_SUDO
+	help
+	  The Elegoo Neptune 4 Max's boot layer, from the owner's
+	  Neptune OS (neptune-os, system/ and the printer stack's
+	  boot confirmation): neptune-preinit (the kernel's init=: the
+	  hardware watchdog, /data from GPT p5, grown on the first boot,
+	  checked, the RAM fallback), the A/B boot state shared with
+	  U-Boot (neptune-bootstate), neptune-update, the health-gated
+	  boot confirmation (S98printer-health), the CPU and IRQ
+	  placement for klippy, the Linux host MCU service
+	  (S55klipper-mcu), SSH keys from the boot partition, the
+	  supervisorctl shim for a Neptune OS moonraker.conf. Also runs
+	  the kernel config check (board/neptune4max/linux/
+	  check-config.sh) after the kernel is configured.

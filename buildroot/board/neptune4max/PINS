@@ -1,0 +1,36 @@
+# Pinned inputs of the Neptune 4 Max build that Buildroot's package files
+# don't cover: U-Boot and the Rockchip blobs (board/neptune4max/uboot/
+# build.sh reads them with sed: KEY=VALUE, no quotes, no spaces). From the
+# owner's Neptune OS (neptune-os, buildroot/PINS, f40395c). Buildroot
+# itself is buildroot/PINS's (the same 2026.02.3 commit as Neptune OS); the
+# kernel versions are in board/neptune4max/defconfig.fragment and
+# linux/kernel-6.18.fragment, their sha256 in
+# patches/neptune4max/linux/linux.hash.
+
+# U-Boot: release tarball + patches in uboot/patches/. sha256 = the one in
+# Buildroot's boot/uboot/uboot.hash for 2026.04. Mirror first (ftp.denx.de
+# is unreachable from some networks), then the U-Boot project's server.
+UBOOT_VERSION=2026.04
+UBOOT_URLS=https://sources.buildroot.net/uboot/u-boot-2026.04.tar.bz2,https://ftp.denx.de/pub/u-boot/u-boot-2026.04.tar.bz2
+UBOOT_SHA256=ac7c04b8b7004923b00a4e5d6699c5df4d21233bac9fda690d8cfbc209fff2fd
+
+# Rockchip blobs and tools (rkbin), fetched file by file from
+# https://raw.githubusercontent.com/rockchip-linux/rkbin/<commit>/<path>.
+# These reproduce, byte for byte, what is on the Neptune's eMMC today
+# (OpenNept4une/Armbian "only-blobs" boot chain; see Neptune OS docs/decisions/0006):
+#   sector 64    idbloader = U-Boot mkimage -T rksd (DDR v1.16) + miniloader v2.50
+#   sector 24576 trust     = trust_merger (2019 version) with BL31 v1.44 ("v1.3 Aug 11 2020")
+#   sector 16384 uboot.img = loaderimage --pack (2018 version) of our u-boot-dtb.bin
+# Two commits: the tools were changed in April 2020 (output differs since),
+# BL31 v1.44 only exists from August 2020.
+# Format: RKBIN_<name>=<commit>:<path>:<sha256>
+RKBIN_DDR=533f07f3878bbc080da69d4db55afbf9dfe0b0c4:bin/rk33/rk3328_ddr_333MHz_v1.16.bin:98719e046cc8f33ca31ce93a569dc3d4ee16498df76f9e1f3d18c2f4d717ac70
+RKBIN_MINILOADER=533f07f3878bbc080da69d4db55afbf9dfe0b0c4:bin/rk33/rk322xh_miniloader_v2.50.bin:b0c22fd22726905b64004b350d2e664e3f15aef2c27c1a88f0a6125228e4139d
+RKBIN_BL31=9ec911a392138dd49402bf78fe068be477943a04:bin/rk33/rk322xh_bl31_v1.44.elf:4d8869f4d6ee9baeb65120b459fa5fca81a2a15d9b12357a85fb3c3180aec622
+RKBIN_LOADERIMAGE=533f07f3878bbc080da69d4db55afbf9dfe0b0c4:tools/loaderimage:bcb8cb9e1b4d21289b9c00897940926410f2dbaa6a73d696051e801db1679a53
+RKBIN_TRUST_MERGER=533f07f3878bbc080da69d4db55afbf9dfe0b0c4:tools/trust_merger:30fdf4aa715b1bedb8d0e0a84c6024366c4f655b934ef514166be7380ad483f1
+
+# Expected outputs (checked by uboot/build.sh): the eMMC's current sectors.
+IDBLOADER_SHA256=d8398839d4959c9b5124770edc6e50e3350c0e20f3493e3593aa5c5d53b09177
+TRUST_SHA256=5cf001e9ac2a57895b47060342f6ebc3fd04bad3bf7fb41ac10731c5b604f647
+

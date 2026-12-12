@@ -1,0 +1,3 @@
+# Keys only: -s no password logins at all, -g no root password login.
+# -R makes host keys on demand if S45neptune-hostkey left none.
+DROPBEAR_ARGS="-s -g"

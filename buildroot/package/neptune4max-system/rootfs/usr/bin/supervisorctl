@@ -1,0 +1,9 @@
+#!/bin/sh
+# Neptune OS: not supervisord. Moonraker's "supervisord_cli" machine
+# provider runs "supervisorctl status|start|stop|restart ..."; this
+# answers those through neptune-service and the BusyBox init scripts.
+# From the owner's Neptune OS; in Kiln OS it is in /usr/bin (Kiln's
+# S62moonraker sets no PATH of its own).
+# A "-c <file>" option is accepted and ignored.
+[ "$1" = -c ] && shift 2
+exec /usr/sbin/neptune-service "$@"
