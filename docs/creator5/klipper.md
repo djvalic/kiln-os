@@ -170,7 +170,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[fan_generic fanM106]` + stock `M106`/`M107` macros | `[fan]` on eboard:PB5 | Klipper's own `M106`. Chamber fans are `fan_generic` in the Pro file; stock's `M106 P2/P3` mapping is not carried over yet |
 | `[output_pin enable_pin_tmc_x/y]` PH2/PH3 low | `[output_pin step_inhibit_1/2]`, 0, `shutdown_value: 0` | Writing them sets the motor control's step-inhibit flags; 0 lets steps through, as stock |
 | (none: stock leaves the extruder's TMC2209 on its defaults) | `[tmc2209 extruder]` commented out | Its UART (PB11/PB10, address 0) is known, its current isn't |
-| `[led chamber_led]` PB5 | `[led chamber_led]` (Pro file), the same name as stock and the AD5X | Off at start |
+| `[led chamber_led]` PB5 | `[led chamber_led]` (Pro file), the same name as stock and the AD5X | On at start (`initial_WHITE: 1`), off on a shutdown |
 | Doors, docks (`gcode_button`) | Same pins; doors in the Pro file | Names `dock_t0`-`dock_t3`, `grip_t0`-`grip_t3` (the tool's 0-based index), `door_front`, `door_top`; `creator5_toolchange` reads the docks |
 | `[filament_switch_sensor fd_exN]`, `[filament_motion_sensor fm_exN]` | Same pins, all following `extruder` | Names `filament_tN`, `motion_tN`; no pause on runout yet (as stock) |
 | `[lis2dw]`, `[resonance_tester]` | Same chip, bus and axes map | None |
