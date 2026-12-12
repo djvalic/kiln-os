@@ -51,7 +51,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`tools/test_creator5_boot_stage.py`](../../tools/test_creator5_boot_stage.py) | Its test (Python 3 only, stand-in printer and waker) |
 | [`klipper/creator5/extras/creator5_stock_probe.py`](../../klipper/creator5/extras/creator5_stock_probe.py) | Stops Klipper before anything is sent when `probe-stock.cfg` meets a toolhead without the stock firmware |
 | [`tools/test_creator5_stock_probe.py`](../../tools/test_creator5_stock_probe.py) | Its test (Python 3 only, stand-in printer), and that only `probe-stock.cfg` has stock's probe |
-| [`klipper/creator5/extras/creator5_rise_trigger.py`](../../klipper/creator5/extras/creator5_rise_trigger.py) | The touch trigger shared by the pin probe and the bowl: an LC sensor on Kiln's frequency counter, `trigger_analog` armed at the rest frequency plus `trigger_delta` before each touch, a held sensor refused ([below](#the-probe-and-the-toolhead-firmware)) |
+| [`klipper/creator5/extras/creator5_rise_trigger.py`](../../klipper/creator5/extras/creator5_rise_trigger.py) | The touch trigger shared by the pin probe and the bowl: an LC sensor on Kiln's frequency counter, `trigger_analog` armed at the rest frequency plus `trigger_delta` (or either way: plus or minus) before each touch, a held sensor refused ([below](#the-probe-and-the-toolhead-firmware)) |
 | [`klipper/creator5/extras/creator5_pin_probe.py`](../../klipper/creator5/extras/creator5_pin_probe.py) | The probe pin on Kiln's toolhead firmware as Klipper's `probe` on `creator5_rise_trigger`; refuses every probing move unless the carriage reads empty ([below](#the-probe-and-the-toolhead-firmware)) |
 | [`tools/test_creator5_pin_probe.py`](../../tools/test_creator5_pin_probe.py) | Its test (Python 3 only, stand-ins for Klipper's probe helpers, trigger_analog and the counter) |
 | [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
@@ -787,10 +787,13 @@ The Creator 5 and the Pro have a bowl under the build plate whose rim trips the 
 when touched: stock's level board firmware reports PD0 as a virtual pin, its detector on the
 bowl's LC sensor ([hardware.md](hardware.md), section 10). Kiln's level board firmware has no
 PD0: it counts the same oscillator (TIM8, PA0), and with `freqcount_mcu: levelboard` the module
-uses `creator5_rise_trigger` as the pin probe does: a touch raises the frequency, so before every
-touch it takes the rest value with the motion stopped and arms `trigger_analog` on the level
-board at that plus `trigger_delta` (2000 Hz; at rest the bowl reads about 1 391 450 Hz, noise
-about 80 Hz, a touch on the rim +2.4 to +24 kHz). Without `freqcount_mcu` it uses `pin` (PD0, stock's
+uses `creator5_rise_trigger` as the pin probe does, but either way: a touch from above raises
+the frequency and a sideways push on the rim can lower it (−2.9 kHz with the pin's push, down
+to −8 kHz by hand, 2026-12-12), so before every touch it takes the rest value with the motion
+stopped and arms `trigger_analog` on the level board to stop when the value moves
+`trigger_delta` (2000 Hz) from it either way (`trigger_direction: either`, the bowl's default:
+the board subtracts the rest value and compares the absolute value). At rest the bowl reads
+about 1 391 450 to 1 392 500 Hz, noise about 80 Hz. Without `freqcount_mcu` it uses `pin` (PD0, stock's
 firmware). `creator5_tool_align` measures the bowl's center as the probe pin and each
 nozzle see it, with Klipper's probing moves and that trigger as the endstop (every kinematic
 stepper attached); the differences are the tool offsets and the probe's X/Y offset.
@@ -814,13 +817,13 @@ lowers to `safe_z` over the nominal center, and opens the floor's bowl zone (bel
 touch down; at `wall_z` above it the rim touched at `points` angles, each backing off by `retract`;
 a least-squares circle; `passes` circles, each from the last center; a final Z touch at the
 center; back up to `safe_z`. `TOOL_ALIGN_QUERY` reads the contact (on the rise trigger: the
-frequency now, and open or closed against the last armed trigger).
+frequency now, and open or closed against the last armed thresholds).
 
 **Checks.** Refused before anything moves unless `enable: True`; X, Y and Z homed; the carriage
 holding what is measured (`PROBE`: all four tools docked; `Tn`: Tn on the carriage, the others
 docked); `creator5_nozzle_floor` loaded; the contact open. Before every touch the contact must
-read open (on the rise trigger: a rest value no more than half `trigger_delta` over the
-measurement's first, else "still reads pressed"), and a touch must travel 0.01 mm before it closes (Klipper's own "triggered prior to
+read open (on the rise trigger: a rest value within half `trigger_delta` of the
+measurement's first, either way, else "still reads pressed"), and a touch must travel 0.01 mm before it closes (Klipper's own "triggered prior to
 movement" check is off: it needs every attached stepper to move, and a touch moves Z or X/Y). A
 circle off by more than `max_residual` (0.1 mm) after one dropped contact, a radius off
 `rim_radius` by more than `rim_tolerance`, or a nozzle's radius off the pin's of the same session
@@ -999,10 +1002,11 @@ minutes of the same moves: no stall.
   not yet. Its sensor is the tool alignment bowl's: a timer-counted LC oscillator whose
   detector stock reports as the virtual endstop PD0, the pin stock's `e_stop` uses; a touch on
   the bowl's rim trips it (checked 2026-12-10, [Tool alignment](#tool-alignment)). Kiln's level
-  board firmware (on the unit since 2026-12-12) counts it; a touch raises the frequency, and
-  `creator5_tool_align` triggers on the rise. Open: a measurement on it (the bowl offsets
-  again), and whether the bowl's slow settling after a firm touch trips the "still reads
-  pressed" check between rim touches.
+  board firmware (on the unit since 2026-12-12) counts it; a touch moves the frequency up
+  (from above) or down (a sideways push), and `creator5_tool_align` triggers on a change either
+  way. A first run with a rise-only trigger missed the first sideways rim touch: the pin
+  pushed the rim about 1 mm, and the reading stayed 2.9 kHz low for about 30 s before it
+  sprang back. Open: a measurement on the either-way trigger (the bowl offsets again).
 - **The small boards' waker** on the printer: the ack values, how long the banner's period
   really is, and whether closing a port with HUPCL set does reset a board.
 - **Main board: hang or shutdown?** The open question in [bring-up.md](bring-up.md), and

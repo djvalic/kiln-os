@@ -232,6 +232,12 @@ class Config:
             raise ConfigError("bad %s" % option)
         return v
 
+    def getchoice(self, option, choices, default=None):
+        v = self.options.get(option, default)
+        if v not in choices:
+            raise ConfigError("bad %s" % option)
+        return choices[v]
+
 
 class Gcmd:
     def __init__(self, cmd="PROBE"):
@@ -278,6 +284,11 @@ def main():
         check("period mode refused (a push must raise the value)",
               raises(lambda: make(mod, freqcount_mode='period'),
                      "must be frequency"))
+        check("trigger_direction rise by default",
+              mp.rise.direction == 'rise')
+        check("trigger_direction other than rise/either refused",
+              raises(lambda: make(mod, trigger_direction='fall'),
+                     "trigger_direction"))
         check("trigger_delta under 200 Hz refused",
               raises(lambda: make(mod, trigger_delta=100.), "trigger_delta"))
 
@@ -318,6 +329,10 @@ def main():
               " refused, nothing descends",
               raises(lambda: session.run_probe(Gcmd()), "still reads pressed")
               and probe.LOG == [])
+        sensor.samples = [rest - 5000.] * 9
+        session.run_probe(Gcmd())
+        check("rise: a rest value under the first is not 'held'",
+              mp.rise.last_rest == rest - 5000.)
         sensor.samples = [1582500.] * 9
         check("still one client through the session", len(sensor.clients) == 1)
         session.end_probe_session()
@@ -334,6 +349,56 @@ def main():
         check("status: rest and trigger Hz",
               obj.get_status(0.)['rest_hz'] == rest + 5000.
               and obj.get_status(0.)['trigger_hz'] == rest + 7000.)
+
+        # trigger_direction: either (the bowl's default)
+        printer, obj = make(mod, trigger_direction='either')
+        mp, sensor = obj.mcu_probe, printer.sensor()
+        sensor.samples = [1391400., 1391450., 1391500., 1391480., 1391420.]
+        session = obj.start_probe_session(Gcmd())
+        session.run_probe(Gcmd())
+        rest = 1391450.
+        to_raw = sensor.convert_frequency_to_raw
+        check("either: the board subtracts rest (offset -raw rest, scale 1)",
+              mp.rise.trig.sos.offset_scale == (-to_raw(rest), 1.))
+        check("either: 'abs_ge' at delta in raw",
+              mp.rise.trig.trigger == ('abs_ge', to_raw(rest + 2000.)
+                                       - to_raw(rest)))
+        lo, hi = mp.rise.trig.range
+        check("either: raw range still +-10 % of rest",
+              lo == to_raw(rest * .9) and hi == to_raw(rest * 1.1))
+        sensor.samples = [rest - 1001.] * 9
+        del probe.LOG[:]
+        check("either: rest under the first by more than delta/2: held,"
+              " refused, nothing descends",
+              raises(lambda: session.run_probe(Gcmd()), "still reads pressed")
+              and probe.LOG == [])
+        sensor.samples = [rest + 1001.] * 9
+        check("either: over by more than delta/2: held too",
+              raises(lambda: session.run_probe(Gcmd()), "still reads pressed"))
+        sensor.samples = [rest - 900.] * 9
+        session.run_probe(Gcmd())
+        check("either: within delta/2 armed again",
+              mp.rise.last_rest == rest - 900.)
+        session.end_probe_session()
+        st = obj.get_status(0.)
+        check("either: status has both thresholds",
+              st['trigger_direction'] == 'either'
+              and st['trigger_hz'] == rest - 900. + 2000.
+              and st['trigger_low_hz'] == rest - 900. - 2000.)
+        r = mp.rise
+        check("either: is_pressed below and above, not inside",
+              r.is_pressed(r.last_rest - 2000.) and r.is_pressed(
+                  r.last_rest + 2000.) and not r.is_pressed(r.last_rest - 1999.)
+              and not r.is_pressed(r.last_rest + 1999.))
+        sensor.samples = [rest - 900.] * 4 + [rest - 4000.]
+        check("either: query pushed down: triggered",
+              mp.query_endstop(0.) is True)
+        sensor.samples = [rest - 900.] * 9
+        check("either: query at rest: not triggered",
+              mp.query_endstop(0.) is False)
+        check("either: describe_trigger",
+              r.describe_trigger() == "below %.0f or above %.0f Hz" % (
+                  r.last_rest - 2000., r.last_rest + 2000.))
 
         # No samples: refused before the move
         printer, obj = make(mod)
