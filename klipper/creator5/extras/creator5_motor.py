@@ -54,8 +54,11 @@
 #
 # Limits are checked here first, for a clear message; the firmware checks
 # them again (docs/creator5/stepglue.md, "Commands"). Run current at most
-# 2.0 A on channels 0 and 1 (X, Y), 1.5 A on channel 2 (Z), the board's
-# limits; hold at most run.
+# 2.0 A on channels 0 and 1 (X, Y), the board's limits, and 1.2 A on
+# channel 2 (Z): the firmware's overcurrent trip is twice the run current
+# but at most 2.0 A on Z, and at 1.4 A open-loop Z at 2 mm/s went past it
+# ("Motor overcurrent", 2026-12-12; 1.2 A ran clean at 2-10 mm/s). Hold at
+# most run.
 #
 # Speed cap until closed loop (docs/creator5/stepglue.md, section 4): open
 # loop runs out of the bus voltage early, the back-EMF and the inductive
@@ -113,7 +116,7 @@ import math
 
 CHANNELS = 3
 # The board's limits (the firmware's stepglue_board), amps of run current
-MAX_RUN_CURRENT = {0: 2.0, 1: 2.0, 2: 1.5}
+MAX_RUN_CURRENT = {0: 2.0, 1: 2.0, 2: 1.2}
 MIN_RUN_CURRENT = 0.1
 MAX_HOLD_DELAY = 60.
 
