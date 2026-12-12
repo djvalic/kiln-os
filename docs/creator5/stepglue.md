@@ -837,3 +837,27 @@ with the same terms in use serves again, and the probe step grows below 60 mm/s 
 1× fell everywhere, most in the resonance band; h2 to h8 at the calibrated speeds came out 15 to
 20 % higher, near how much repeat measurements of R8 differed (3293 to 3589). Saved. Open: whether
 the fixed offset holds from a cold start.
+
+**R12 (2026-12-12), on the 750-tick minimum window (section 11), from no terms:** the R11 terms
+were found while the sense misread at the old 600-tick minimum, so every term was cleared and both
+motors calibrated again (`OFFSET=1`, defaults). nm, both directions summed, at 15, 30, 60, 100,
+150 and 200 mm/s:
+
+| | X 1× | Y 1× | X h2 to h8 | Y h2 to h8 |
+|---|---|---|---|---|
+| no terms, 600-tick window (R9's "uncorrected") | | | 62007 | 34085 |
+| no terms, 750-tick window | 57130 | 41396 | 64435 | 32614 |
+| R11 terms, 600-tick window (as saved) | 3930 | 2318 | 3448 | 3277 |
+| R11 terms, 750-tick window | 8103 | 8932 | 4246 | 4414 |
+| first R12 run (X and Y) | 3390 | 3796 | 2663 | 5727 |
+| R12 as saved (Y again alone) | 3071 | 3980 | 2996 | 2467 |
+| noise floor of that measurement | 2605 | 3642 | 3232 | 3073 |
+
+The window fix leaves X/Y without terms where they were: their ripple is the motors' own, and the
+misreads mattered for Z, whose phase voltage stays near the minimum (section 11). The R11 terms
+still helped there but less, so they no longer fitted. The relearned offsets hardly moved (X +77 /
++87 mA, was +86 / +93; Y +74 / +85, was +82 / +90): a real amplifier offset, not the misread. In
+the first run Y's 3× at 15 mm/s came out at 1571 / 1964 nm per direction (noise about 550; R11:
+about 300) with no 3× term kept; Y calibrated again alone from no terms read 187 / 395, so that
+was the run, not the motor. As saved, X's and Y's h2 to h8 are under the measurement's noise floor
+and 1× within 1.0 to 1.2 times it. Saved (`sense_offset` X 77, 87; Y 74, 85).
