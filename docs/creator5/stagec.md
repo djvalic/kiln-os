@@ -94,10 +94,28 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
    and the carriage left the velocity loop with the rotor's inertia alone (about a fifth of the
    total) above the belt's resonance, four to five times too stiff: it rang at about 470 Hz and
    switched in and out of closed loop all the time (section 10, item 9).
+   At a handover the open loop's load angle (61° at 30,000 mm/s²) is taken over as a position
+   offset and faded out over 40 ms (`lag_fade_ms`): pulling it in at once overshot the other way
+   and tripped the stall check. With it, stock's 30,000 mm/s² holds on these gains (section 5);
+   doubling the velocity gain also held it, but fell back nearly all the time on the 414 Hz belt.
 6. **Current loop**: SimpleFOC's `foc_current` in torque mode, tuned to 1 kHz, its "sensor" the
    blended frame; the feed-forward R·i, the inductive drop of a vector turning at the commanded
    speed and the back-EMF on the frame's q axis (stage B's feed-forward is the same in the
-   commanded frame), at most 90 % of the bus, the PIs getting what is left (as the glue does).
+   commanded frame), at most 90 % of the highest winding voltage, the PIs getting what is left
+   (as the glue does). That voltage is the board's `vlimit_mv` (21.6 V on the Creator 5, two
+   2.5 µs windows a period, [stepglue.md](stepglue.md) section 11), not the 24 V supply: stage C
+   was given the supply until 2026-12-12 and would have asked for voltage the drive can't make.
+   The feed-forward is turned ahead by one PWM period (`ff_advance` 1: the voltage takes effect
+   a period after the sample). Turning the whole voltage vector ahead instead (the current
+   loop's output too) was tried and made it worse.
+   **Field weakening** (`fw_share` 0.85, 0 = off): in closed loop, a negative d current that
+   keeps the steady-state voltage of the commanded speed and the closed loop's q current within
+   85 % of that voltage, solved from vd = R·id − ωL·iq, vq = R·iq + ωL·id + ωψ (no feedback; at
+   most 0.9 × the run current, 1 ms filter), the q current limited to what it leaves of the run
+   current. The motor's ψ/L is about 1.33 A, near the run current, so a d current that size
+   cancels most of the back-EMF: at 849 mm/s and 30,000 mm/s² the voltage needed falls from
+   about 29 V to 18.4 V at about 1.6 A in all. An earlier field weakening on voltage feedback
+   made things worse and was left out.
 7. **Estimators** (on by default):
    - R and the dead-time loss **at rest and below 0.1 rev/s** in open loop, once the sense's
      offset is known (an offset at one rest angle is indistinguishable from R and the dead time:
@@ -189,37 +207,38 @@ The old gains fall back on any belt (before the fallback backoff: about 80 times
 half the new ones are too soft to hold the load. The printer's ringing at about 470 Hz fits the
 stiffest case.
 
-## 5. Results: speed limits on 24 V
+## 5. Results: speed limits on the 21.6 V drive
 
-Out and back at the speed, 200 mm at the printer's 5,000 mm/s², motor speed on the 40 mm pulley;
-ok = no fault, no stall, the rotor within 50 µm of the path at the end; rms / max µm:
+Out and back at the speed, 200 mm at the printer's 5,000 mm/s², 150 mm at 20,000 and stock's
+30,000, motor speed on the 40 mm pulley (a 45° CoreXY move turns one motor √2 faster than the
+toolhead: stock's `max_velocity` 600 is 849 mm/s at one motor). The board's 21.6 V limit
+(section 2, item 6), 1.8 A run current (stock's), hybrid with the defaults; ok = no fault, no
+stall, the rotor within 50 µm of the path at the end; rms / max µm, peak phase current:
 
-| Motor speed | Open loop 1.2 A | **Hybrid 1.2 A** | Open loop 1.8 A | **Hybrid 1.8 A** |
-|---|---|---|---|---|
-| 300 mm/s (7.5 rev/s) | ok, 9.8 / 56 | **ok, 8.2 / 54** | ok, 5.5 / 37 | **ok, 5.0 / 36** |
-| 500 mm/s | ok, 17 / 56, current cut 55 % | **ok, 9.6 / 55** | ok, 37 / 145, cut 59 % | **ok, 5.8 / 36** |
-| 700 mm/s (17.5 rev/s) | ok, 45 / 162, cut 49 % | **ok, 11.3 / 54** | ok, 42 / 104, cut 54 % | **ok, 8.8 / 38** |
-| 800 mm/s | ok, 59 / 146, cut 47 % | stall | ok, 59 / 143, cut 53 % | stall |
-| 850 mm/s | ok, 67 / 161, cut 47 % | stall | ok, 63 / 155, cut 52 % | stall |
+| Motor speed | 5,000 mm/s² | 20,000 mm/s² | 30,000 mm/s² |
+|---|---|---|---|
+| 600 mm/s | ok, 5.5 / 36, 2.22 A | ok, 15.4 / 97 | ok, 27.3 / 143 |
+| 700 mm/s | ok, 8.7 / 45 | ok, 17.1 / 97 | ok, 28.4 / 143 |
+| 800 mm/s | ok, 11.1 / 58, 2.49 A | ok, 21.4 / 97 | ok, 28.9 / 143 |
+| 849-850 mm/s | overcurrent, 2.67 A | ok, 19.8 / 97 | ok, 29.6 / 143 |
+| 1,000 mm/s | overcurrent, 2.72 A | ok, 19.8 / 97, 2.58 A | not run |
 
-- **The hybrid follows within 54 µm (1.2 A) and 38 µm (1.8 A) to 700 mm/s** where open loop
-  is 104-162 µm behind with its current cut by the bus. Above that the closed loop loses the
-  rotor (a stall fault, a clean shutdown); open loop, with its current cut, keeps up loosely. The
-  old gains (0.2, 20) held to 800 mm/s. All of it is far above the printer: `max_velocity` 230,
-  on CoreXY at most 325 mm/s at one motor (a 45° move turns one motor √2 faster than the
-  toolhead).
-- **At 20,000 mm/s²** (150 mm, beyond the printer's `max_accel`): at 1.2 A the hybrid
-  overcurrents from 500 mm/s (the blend outlasts the 5 ms crossover, section 4), at 1.8 A it
-  holds to 700 mm/s; open loop trips at 500 mm/s and from 800 at 1.2 A, from 500 at 1.8 A. **At stock's 30,000 mm/s²** neither
-  holds at 600 mm/s and above. The primed start was what carried those accelerations in closed
-  loop; it is off (section 2).
-- The limit at speed is the back-EMF against the bus (0.1729 V·s/rad × 2π × 22.5 rev/s = 24.4 V at
-  900 mm/s), so a cap stays: about 0.85 × V_bus / k_e motor speed, to be checked by stage C's host
-  module as `creator5_mclib` checks stage B's.
-- Past the limit the failure is a stall fault or the glue's overcurrent trip (the current loop
-  loses control when the voltage runs out), a clean shutdown. Field weakening (negative d current
-  at the voltage limit) was tried with a simple voltage feedback and made it worse in the model;
-  left out.
+- **Before field weakening**, on the same 21.6 V (the model had run at 24 V): 600 mm/s at
+  5,000 mm/s², 700 at 20,000, nothing at 30,000. Field weakening moves the limit from the
+  voltage to the current; the 30,000 mm/s² rows needed the handover's lag fade as well.
+- **At 1.2 A** the hybrid holds to 1,000 mm/s at 5,000 and 20,000 mm/s², and fails at 30,000
+  (the acceleration needs about 0.93 A of q current, too much of 1.2 A in open loop at the
+  handover).
+- **The long 5,000 mm/s² cruises at 850 mm/s and above** end in the glue's overcurrent trip:
+  isolated peaks of 2.4-2.9 A while the average current vector is about 0.65 A, the current
+  loop ragged near 1 kHz electrical frequency (its own bandwidth). `ff_advance` 2 held 850 here
+  but fell back on Klipper's input-shaped moves (section 4).
+- **On a belt** (`STAGEC_BELT_KB=<N·m/rad>` puts every run on one, as `--belt`): at 30 N·m/rad
+  (414 Hz, near the printer's 470 Hz ringing) 900 mm/s at 5,000, 1,000 at 20,000, 750 at
+  30,000; at 10 N·m/rad (239 Hz) 850 at 5,000 and 20,000, nothing at 30,000. The belt decides
+  whether stock's top case holds; a bench measurement, not this model.
+- Sampling the current in whichever window is longer would lift the 21.6 V to about 23.4 V; with
+  field weakening it added almost nothing in the model, so it isn't done.
 
 ## 6. Results: identification and robustness
 
@@ -340,15 +359,13 @@ the same code but for the refusal of mode 3: 8 bytes).
   the channel was set up with (`mode == c->mode` compares against 0 after an off).
 
 **M7 build** (`m7/stagec.elf`, arm-none-eabi-gcc 10.3, three motors, stand-in board, hard
-float): text 26,000 bytes, bss 11,232 (the glue alone: 16,640 / 7,596): about 9.2 KiB of code
-(stage C, its SimpleFOC side, the observer) and 3.6 KiB of state for three motors. Its cost per
-period was not counted here (no Unicorn on this machine; `count_cycles.py` counts the hybrid in
-open loop and held closed when it is there). On the host the hybrid costs 2.4-2.6× stage B's
-open loop per motor; with stage B's 1,126 instructions per motor on the M7
-([stepglue.md](stepglue.md), section 9) that suggests about 2,700-2,900 per motor, 20-35 % of
-the period for three motors at 600 MHz: an estimate to replace with the count and then with the
-DWT cycle counter on the chip. The obvious savings: one sincos per period instead of four, and
-the observer's `fmodf`.
+float): text 28,568 bytes, bss 15,416 (the glue alone: 18,344 / 11,624). Counted by
+`count_cycles.py` (Unicorn; `KILN_PYTHON=` an interpreter with `unicorn` and `pyelftools`), per
+`stepglue_control()` for three motors: hybrid in open loop 6,648 instructions (2,216 per motor),
+held closed 6,911 (2,304 per motor), an estimated 8.9-15.8 µs at 600 MHz, 18-32 % of the
+period; field weakening adds about 4 % to the closed loop (2,216 per motor before it). Stage
+B's open loop is 1,235 per motor. To be checked with the DWT cycle counter on the chip. The
+obvious savings: one sincos per period instead of four, and the observer's `fmodf`.
 
 ## 9. Bench comparison against stock (a plan; nothing run)
 
@@ -386,9 +403,11 @@ speed or temperature, with no metric worse.
    3.0e-5 kg·m²; the q current during accelerations could identify it per axis (Y carries the
    X gantry). A two-mass model (rotor and carriage on the belt) in the velocity estimate would let
    the gains come back up without ringing.
-4. **Speed cap for stage C** (section 5): 700 mm/s motor speed at 5,000 mm/s² in the model (about
-   495 mm/s toolhead speed on a CoreXY diagonal), to be confirmed on the bench; whether stock goes past it (it claims 600 mm/s, 30,000 mm/s²) and how
-   (field weakening?) is a measurement to make, not to copy.
+4. **Speed cap for stage C** (section 5): with field weakening the model reaches stock's 600 mm/s
+   (849 mm/s at one motor) at 30,000 mm/s² on a rigid load and on the 414 Hz belt to 750 mm/s;
+   the cap is now the current, not the voltage. To be confirmed on the bench, with the motor
+   current watched (field weakening runs about 1.6 A at the top), against stock on the same
+   moves.
 5. **Stall detection below 1 rev/s**: none (no back-EMF). High-frequency injection at standstill
    would give it, at the cost of noise, and needs a patent check before anything is written.
 6. **The cost on the M7** (section 8): count, then measure; if three motors don't fit with margin,

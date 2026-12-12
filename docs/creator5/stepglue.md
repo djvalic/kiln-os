@@ -202,7 +202,7 @@ What the board layer (the GD32H7 chip layer and power stage driver) provides, in
 
 | Item | Context | What |
 |---|---|---|
-| `const struct stepglue_board stepglue_board` | Data | Channels (3), the clock's frequency (Klipper's `CONFIG_CLOCK_FREQ`), the control rate (20 kHz), the PWM delay in periods (1: duties preloaded), the bus voltage, per channel the highest run current and the absolute trip level, and the highest winding voltage the board's drive makes (`vlimit_mv`, 0: the bus voltage; SimpleFOC's voltage limits and the feed-forward use it, the duties stay scaled to the bus) |
+| `const struct stepglue_board stepglue_board` | Data | Channels (3), the clock's frequency (Klipper's `CONFIG_CLOCK_FREQ`), the control rate (20 kHz), the PWM delay in periods (1: duties preloaded), the bus voltage, per channel the highest run current and the absolute trip level, and the highest winding voltage the board's drive makes (`vlimit_mv`, 0: the bus voltage; SimpleFOC's voltage limits and the feed-forward use it, stage C's too, the duties stay scaled to the bus) |
 | `stepglue_hw_clock()` | Any | Klipper's clock (`timer_read_time()`) |
 | `stepglue_hw_pwm_setup(ch)` | Start-up | Set a channel's four PWM outputs up, outputs safe; −1 for a channel the board doesn't have |
 | `stepglue_hw_pwm_write(ch, duty[4])` | Control interrupt | Duties 0-1 in the order 1A 1B 2A 2B as SimpleFOC's `StepperDriver4PWM` gives them (phase A's voltage = (1B − 1A) × bus, one of the two 0), taken at the next period; ignored while off. How the board's bridges make that voltage is the board's (Creator 5: section 11) |

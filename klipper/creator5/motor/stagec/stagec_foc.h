@@ -19,7 +19,8 @@ struct stagec_foc_params {
     uint8_t pwm_delay;  // periods
     float r, l, ke;     // ohm, henry, V s/rad
     float vdt;          // V, the driver's dead-time loss the observer subtracts
-    float vbus;         // V
+    float vbus;         // V, the supply the duties are scaled to
+    float vlimit;       // V, the highest winding voltage (at most vbus)
     float period;       // s
     float current_bw;   // Hz
     float flux_gain;    // 1/s, the observer's flux correction (drivers 0004)

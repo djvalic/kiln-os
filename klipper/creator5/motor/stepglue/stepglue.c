@@ -442,6 +442,7 @@ int stepglue_set_mode(uint8_t ch, uint8_t mode)
             .vbus = stepglue_board.vbus_mv * 1e-3f,
             .period = 1.0f / (float)stepglue_board.control_hz,
             .current_bw = CURRENT_BW_HZ,
+            .vlimit = vlimit(),
             .lead_s = (float)c->lead_ticks / (float)stepglue_board.clock_freq,
         };
         if (stagec_create(ch, &s))
