@@ -43,7 +43,7 @@ import isp_harness as H  # noqa: E402
 
 TOOL = os.path.join(ROOT, "tools", "flash_gd32.py")
 POST = os.path.join(ROOT, "buildroot", "board", "creator5", "post-build.sh")
-POST_AD5X = os.path.join(ROOT, "buildroot", "board", "ad5x", "post-build.sh")
+POST_SHARED = os.path.join(ROOT, "buildroot", "board", "common", "post-build.sh")
 SYSMK = os.path.join(ROOT, "buildroot", "package", "ad5x-system",
                      "ad5x-system.mk")
 
@@ -414,8 +414,8 @@ post = slurp(POST)
 check("Creator 5 post-build installs kiln-flash-gd32",
       "/../tools/flash_gd32.py\" \\\n\t\"$1/usr/bin/kiln-flash-gd32\""
       in post)
-check("the AD5X post-build doesn't", "flash_gd32" not in
-      slurp(POST_AD5X))
+check("the shared post-build doesn't (the AD5X's)", "flash_gd32" not in
+      slurp(POST_SHARED))
 check("ad5x-system installs the shared mainboard_isp.py",
       "/usr/lib/ad5x/mainboard_isp.py" in slurp(SYSMK))
 
