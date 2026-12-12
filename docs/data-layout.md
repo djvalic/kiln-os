@@ -40,8 +40,8 @@ before (`tools/test_data_setup.py`). On a Creator 5:
   test mode `userdata` is mounted read-only with `noload` at
   `/tmp/userdata` for this. `unit.cfg` is made from it when missing
   (`ad5x-unit-cfg --printer creator5`: the tools' positions, docks and Z
-  offsets, the hotends' PID; stock's input shaper and bed PID as data only,
-  commented out), and its bed mesh goes into `printer.cfg`'s `SAVE_CONFIG`
+  offsets, the hotends' and the bed's PID; stock's input shaper as data
+  only, commented out), and its bed mesh goes into `printer.cfg`'s `SAVE_CONFIG`
   block as the `default` profile once, while `printer.cfg` is still the
   untouched first-boot copy ([creator5/klipper.md](creator5/klipper.md),
   "Stock calibration").
