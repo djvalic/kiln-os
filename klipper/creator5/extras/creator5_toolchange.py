@@ -540,6 +540,12 @@ class Creator5Toolchange:
 
     def _change(self, gcmd, what, target):
         self.last_error = ''
+        # The tool already on the carriage: nothing moves, so no gate (a
+        # print's own T<n> line comes with its hotend heated, which the
+        # gate refuses for a change)
+        if target >= 0 and self.tool_number() == target:
+            gcmd.respond_info("%s: T%d already mounted" % (what, target))
+            return
         # Putting a tool back needs X and Y only (the recovery after a
         # restart: Z can't home with a tool on the carriage); picking one
         # up needs homed_axes

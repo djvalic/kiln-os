@@ -636,6 +636,17 @@ err = run(p, "SELECT_TOOL", T="1")
 check("already mounted: nothing to do",
       err is None and "already mounted" in p.gcode.said[-1]
       and mod.last_plan == [] and nothing_moved(p))
+# A print's own T<n> with that tool heated: answered before the gate
+p, mod = make(ON)
+p.set_tool(1, False, True)
+p.heater('extruder1').target = 220.
+err = run(p, "SELECT_TOOL", T="1")
+check("already mounted and heated (a print's T1): nothing to do, no error",
+      err is None and "already mounted" in p.gcode.said[-1]
+      and nothing_moved(p))
+err = run(p, "SELECT_TOOL", T="2")
+check("... but a change to another tool is still refused while heated",
+      err and "extruder1 has a target" in err and nothing_moved(p))
 p, mod = make(ON)
 err = run(p, "UNSELECT_TOOL")
 check("UNSELECT_TOOL with nothing mounted: nothing to do",
