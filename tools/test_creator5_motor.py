@@ -528,10 +528,10 @@ for opt, bad in (('phase_resistance', '0.05'), ('phase_resistance', '25'),
 o = make('stepper_y')[0]
 check("stepper_y on motor1_*: channel 1 (dir inverted is fine)",
       o.channel == 1 and "channel=1" in o.config_cmds(0)[0])
-o = make('stepper_z', extra_options={'run_current': '1.3',
-                                     'hold_current': '1.1'})[0]
-check("stepper_z on motor2_*: channel 2, limit 1.5 A",
-      o.channel == 2 and o.max_current == 1.5)
+o = make('stepper_z', extra_options={'run_current': '1.2',
+                                     'hold_current': '1.0'})[0]
+check("stepper_z on motor2_*: channel 2, limit 1.2 A",
+      o.channel == 2 and o.max_current == 1.2)
 check("mcu: prefix accepted",
       make(stepper_opts={'step_pin': 'mcu:motor0_step'})[0].channel == 0)
 check("pins of two channels refused",
@@ -563,9 +563,9 @@ check("X run current 2.0 A (limit) taken (at 200 mm/s: cap 205.8)",
            printer_opts={'max_velocity': '200'})[0].run_current == 2.0)
 check("X run current 2.1 A refused",
       raises(ConfigError, make, extra_options={'run_current': '2.1'}))
-check("Z run current 1.6 A refused (limit 1.5 A)",
+check("Z run current 1.3 A refused (limit 1.2 A: the 2.0 A trip)",
       raises(ConfigError, make, 'stepper_z', extra_options={
-          'run_current': '1.6', 'hold_current': '1.0'}))
+          'run_current': '1.3', 'hold_current': '1.0'}))
 check("run current below 0.1 A refused",
       raises(ConfigError, make, extra_options={'run_current': '0.05',
                                                'hold_current': '0.05'}))
@@ -762,12 +762,12 @@ check("cartesian: no sqrt(2), 300 at 1.8 A taken (cap 310.4)",
       round(make(printer_opts={'max_velocity': '300',
                                'kinematics': 'cartesian'})[0]
             .speed_cap(1.8), 1) == 310.4)
-z = make('stepper_z', extra_options={'run_current': '1.3',
-                                     'hold_current': '1.1'})[0]
-check("Z at 1.3 A: max_z_velocity cap 30.7 mm/s",
-      round(z.speed_cap(1.3), 1) == 30.7)
+z = make('stepper_z', extra_options={'run_current': '1.2',
+                                     'hold_current': '1.0'})[0]
+check("Z at 1.2 A: max_z_velocity cap 31.9 mm/s",
+      round(z.speed_cap(1.2), 1) == 31.9)
 err = raises(ConfigError, make, 'stepper_z', extra_options={
-    'run_current': '1.3', 'hold_current': '1.1'},
+    'run_current': '1.2', 'hold_current': '1.0'},
     printer_opts={'max_z_velocity': '40'})
 check("max_z_velocity 40 refused (%s)" % err,
       err and "max_z_velocity" in err)
@@ -942,7 +942,7 @@ position_max: 300
 pin: %s
 """ % ("".join(BATCH_MOTOR % m for m in (
     ("stepper_x", "1.8", "1.5"), ("stepper_y", "1.8", "1.5"),
-    ("stepper_z", "1.3", "1.1"))), "%s")
+    ("stepper_z", "1.2", "1.0"))), "%s")
 
 
 def batch(klippy, dict_path, pin, x_extra=""):
@@ -1006,10 +1006,10 @@ if len(sys.argv) > 2:
             if c.startswith("config_stepper ")]
     check("batch: after the steppers' config_stepper",
           first and last and min(first) > max(last))
-    check("batch: the Z motor on channel 2 at 1.3/1.1 A",
+    check("batch: the Z motor on channel 2 at 1.2/1.0 A",
           any("channel=2" in c for c in sent)
           and any(c.startswith("motor_set_current ")
-                  and c.endswith("run_ma=1300 hold_ma=1100 hold_delay_ms=500")
+                  and c.endswith("run_ma=1200 hold_ma=1000 hold_delay_ms=500")
                   for c in sent))
     check("batch: the move steps",
           any(c.startswith("queue_step ") for c in sent))
