@@ -29,14 +29,16 @@
 #   Every harmonic gets a schedule by speed (creator5_motor's ripple_N
 #   lines); at a speed where a harmonic is above the measurable range it
 #   carries the value from the slower speed. PASSES rounds of that (the
-#   first, with more than one, for 1x alone: see COUPLED). 1x runs at its
-#   own speeds, picked from a sweep before the passes (SWEEP=1, the
-#   default; pick_knots), over PASSES_COUPLED moves, and its decisions
-#   take the scatter of those moves as the noise, not the half orders
-#   (position-locked vibration there reads high: stepglue.md section 12).
-# - Needs: X, Y and Z homed, no tool on the carriage (the measurement is of
-#   the bare carriage), the bed lowered to Z= first (never raised), open
-#   loop. The terms stay in use; SAVE_CONFIG keeps them.
+#   first, with more than one, for 1x alone: see COUPLED). With SWEEP=1,
+#   1x runs at its own speeds, picked from a sweep before the passes
+#   (pick_knots; off by default: on our printer it didn't beat SPEEDS,
+#   stepglue.md section 12, R10). 1x runs over PASSES_COUPLED moves, and
+#   its decisions take the scatter of those moves as the noise, not the
+#   half orders (position-locked vibration there reads high).
+# - Needs: X, Y and Z homed, no tool on the carriage for CALIBRATE (the
+#   terms are the bare carriage's; MEASURE reads with one on too), the bed
+#   lowered to Z= first (never raised), open loop. The terms stay in use;
+#   SAVE_CONFIG keeps them.
 #
 # The coherent measurement (passes locked to the motor angle, phasors
 # averaged, noise at the half orders) and keeping a change only for a clear
@@ -328,7 +330,7 @@ class RippleCalibrate:
                         % (v, v / math.sqrt(2.), max_v))
         return speeds
 
-    def _check_ready(self, gcmd):
+    def _check_ready(self, gcmd, tool_ok):
         if self.kinematics != 'corexy':
             raise gcmd.error("The ripple measurement needs CoreXY"
                              " kinematics (%s)" % (self.kinematics,))
@@ -337,15 +339,18 @@ class RippleCalibrate:
         if not all(a in status['homed_axes'] for a in 'xyz'):
             raise gcmd.error("Home X, Y and Z first")
         tc = self.printer.lookup_object('creator5_toolchange', None)
-        if tc is not None and tc.tool_number() != -1:
-            raise gcmd.error("Dock the tool first: the measurement is of"
+        tool = -1 if tc is None else tc.tool_number()
+        if tool != -1 and not tool_ok:
+            raise gcmd.error("Dock the tool first: the terms are for"
                              " the bare carriage")
-        return status
+        return status, tool
 
     def _setup(self, gcmd, need_terms):
         motors = self._motors(gcmd, need_terms)
         speeds = self._speeds(gcmd, motors)
-        status = self._check_ready(gcmd)
+        # MEASURE reads with a tool on too (the extra mass; the terms
+        # are the bare carriage's, CALIBRATE refuses one)
+        status, self.tool = self._check_ready(gcmd, not need_terms)
         chip_name = gcmd.get('CHIP', 'lis2dw')
         chip = self.printer.lookup_object(chip_name, None)
         if chip is None or not hasattr(chip, 'start_internal_client'):
@@ -486,6 +491,9 @@ class RippleCalibrate:
         # root (4 halves it)
         length = gcmd.get_int('LENGTH', 1, minval=1, maxval=8)
         motors, speeds, chip, dq, path = self._setup(gcmd, False)
+        if self.tool != -1:
+            gcmd.respond_info("T%d on the carriage (the terms in use are"
+                              " the bare carriage's)" % (self.tool,))
         for m in motors:
             total, floor, clean = {}, {}, {}
             for v in speeds:
@@ -518,7 +526,7 @@ class RippleCalibrate:
 
     def cmd_CALIBRATE(self, gcmd):
         passes = gcmd.get_int('PASSES', 3, minval=1, maxval=4)
-        sweep = gcmd.get_int('SWEEP', 1, minval=0, maxval=1)
+        sweep = gcmd.get_int('SWEEP', 0, minval=0, maxval=1)
         motors, speeds, chip, dq, path = self._setup(gcmd, True)
         configfile = self.printer.lookup_object('configfile')
         for m in motors:
