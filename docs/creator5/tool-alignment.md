@@ -129,7 +129,7 @@ stock's:
 | Size check | none seen | the radius against `rim_radius` 7.05 ± 0.3, and a nozzle's against the pin's of the same session ± `nozzle_tolerance` 0.1 (filament on the tip) |
 | Start | not logged (pin: 28.5, 214.5) | `bowl_x`, `bowl_y` (nozzles) and `probe_bowl_x`, `probe_bowl_y` (the pin): stock's centers by default, the unit's measured ones on the bench |
 | Plate | off (it covers the bowl) | off; Z homed on the bare bed for the run, again with the plate back on |
-| Result | `calibration-mgr-test-SN….txt`, applied with `SET_GCODE_OFFSET` | `TOOL_ALIGN_RESULTS`, `TOOL_ALIGN_SAVE` to `[save_variables]`; applying them on a tool change is the tool change's next step |
+| Result | `calibration-mgr-test-SN….txt`, applied with `SET_GCODE_OFFSET` | `TOOL_ALIGN_RESULTS`, `TOOL_ALIGN_SAVE` to `[save_variables]`; applied after each tool change with `SET_GCODE_OFFSET` |
 
 ## Kiln's runs on our unit (2026-12-11)
 

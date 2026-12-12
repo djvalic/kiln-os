@@ -70,6 +70,11 @@
 # release, out (the grip switch opens). Opening the grip before going in
 # to pick up is our own, unobserved (the switches don't show it).
 #
+# The G-code offset follows the tool: every change ends with
+# SET_GCODE_OFFSET (MOVE=0) to the tool's X/Y from tool alignment and its
+# nozzle's height as Z (creator5_nozzle_floor.tool_offset), or to 0 with
+# no tool or no measured height (the floor then refuses a first layer).
+#
 # Filament motion sensors (motion_sensors, one per tool): each counts its
 # tool's filament against the one extruder motor, which turns for whichever
 # tool is on the carriage. So only that tool's sensor is enabled: a pick-up
@@ -480,6 +485,17 @@ class Creator5Toolchange:
                 steps.append(('move', None, None, ret_z, self.return_speed))
             steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=0"
                           % (STATE_NAME,)))
+        # The tool's G-code offset, after the restore (which brings back
+        # the old one): X/Y from tool alignment, Z its nozzle's height
+        # (creator5_nozzle_floor.tool_offset). None without a measured
+        # height: 0, so a print's first layer is refused by the floor
+        # instead of printed at a guessed height. MOVE=0: nothing moves,
+        # the next move goes where the G-code means.
+        off = None
+        if target >= 0 and floor_obj is not None:
+            off = floor_obj.tool_offset(target)
+        steps.append(('gcode', "SET_GCODE_OFFSET X=%.4f Y=%.4f Z=%.4f MOVE=0"
+                      % (off or (0., 0., 0.))))
         return steps
 
     @staticmethod

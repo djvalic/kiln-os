@@ -16,11 +16,23 @@
 #   #min_drop: 0.5
 #   #max_drop: 5.0
 #
-# From unit.cfg, a tool's drop is stock's tool calibration on the bowl:
-# variable_t<n>_z (the nozzle's Z at the bowl) minus variable_station_z
-# (the pin's). Stock's calibration on the tested unit gives 2.84 to 3.05
-# mm. A drop outside min_drop..max_drop, or none (a printer without stock's
-# calibration files), counts as default_drop.
+# A tool's drop, first found of:
+# - Kiln's tool alignment (creator5_tool_align's TOOL_ALIGN_SAVE in
+#   [save_variables]): tool_align_probe's third value is T0's drop (T0's
+#   bowl floor Z minus the pin's), tool_align_t<n>'s third value the
+#   other tools' Z from T0;
+# - stock's tool calibration on the bowl, from unit.cfg: variable_t<n>_z
+#   (the nozzle's Z at the bowl) minus variable_station_z (the pin's).
+#   Stock's calibration on the tested unit gives 2.84 to 3.05 mm;
+# - default_drop (also for a drop outside min_drop..max_drop).
+# A paper test with T3 on our unit (2026-12-12) dragged at Z 3.05 against
+# a bowl drop of 2.995: the bowl's drop is where the nozzle meets the bed,
+# the pin's trigger travel too small to count.
+#
+# tool_offset(n): the G-code offset for tool n (X, Y from tool alignment,
+# 0 for T0 or without it; Z its drop), or None without a measured drop
+# (default_drop is a floor only, never a nozzle height). The tool change
+# applies it after a pick-up.
 #
 # The bowl: tool alignment (creator5_tool_align) touches a nozzle and the
 # pin to the bowl, which sits in a cutout of the bed below its surface. For
@@ -101,6 +113,33 @@ class Creator5NozzleFloor:
         self.load_drops()
 
     # Each tool's drop below the pin
+    def _saved(self):
+        """[save_variables]' variables, or {}"""
+        sv = self.printer.lookup_object('save_variables', None)
+        if sv is None:
+            return {}
+        return sv.get_status(None).get('variables', {}) or {}
+
+    @staticmethod
+    def _numbers(value, count):
+        """A list of `count` numbers (or more), or None"""
+        try:
+            v = [float(x) for x in value]
+        except (TypeError, ValueError):
+            return None
+        return v if len(v) >= count else None
+
+    def _align(self):
+        """Tool alignment's [x, y, z] from T0 per tool (T0: 0, 0, 0) and
+        T0's drop, or (None, None) per part that isn't saved"""
+        saved = self._saved()
+        probe = self._numbers(saved.get('tool_align_probe'), 3)
+        t0_drop = probe[2] if probe is not None else None
+        rel = [[0., 0., 0.]] + [self._numbers(saved.get('tool_align_t%d'
+                                                         % (n,)), 3)
+                                for n in range(1, TOOLS)]
+        return rel, t0_drop
+
     def load_drops(self):
         if self.override is not None:
             self.drops = list(self.override)
@@ -111,25 +150,39 @@ class Creator5NozzleFloor:
         var = {}
         if macro is not None:
             var = macro.get_status(None)
+        rel, t0_drop = self._align()
         drops, sources = [], []
         for n in range(TOOLS):
+            found = []
+            if t0_drop is not None and rel[n] is not None:
+                found.append((t0_drop + rel[n][2], 'tool_align'))
             try:
-                drop = (float(var['t%d_z' % (n,)])
-                        - float(var['station_z']))
+                found.append((float(var['t%d_z' % (n,)])
+                              - float(var['station_z']), 'unit'))
             except (KeyError, TypeError, ValueError):
-                drop = None
-            if drop is not None and self.min_drop <= drop <= self.max_drop:
-                drops.append(drop)
-                sources.append('unit')
+                pass
+            for drop, source in found:
+                if self.min_drop <= drop <= self.max_drop:
+                    drops.append(drop)
+                    sources.append(source)
+                    break
+                logging.info("creator5_nozzle_floor: T%d drop %.3f from"
+                             " %s outside %.1f..%.1f", n, drop, source,
+                             self.min_drop, self.max_drop)
             else:
-                if drop is not None:
-                    logging.info("creator5_nozzle_floor: T%d drop %.3f from"
-                                 " %s outside %.1f..%.1f, using %.1f", n,
-                                 drop, self.unit_macro, self.min_drop,
-                                 self.max_drop, self.default_drop)
                 drops.append(self.default_drop)
                 sources.append('default')
         self.drops, self.sources = drops, sources
+
+    def tool_offset(self, number):
+        """(x, y, z) G-code offset for tool `number`, or None without a
+        measured drop"""
+        self.load_drops()
+        if self.sources[number] == 'default':
+            return None
+        rel, _ = self._align()
+        x, y = (rel[number][0], rel[number][1]) if rel[number] else (0., 0.)
+        return x, y, self.drops[number]
 
     # The floor now
     def tools_on(self):

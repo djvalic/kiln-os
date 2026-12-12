@@ -50,10 +50,13 @@
 # TOOL_ALIGN_RESULTS reports the centers and the offsets: each
 # nozzle's X/Y/Z relative to T0's (a positive X means that nozzle sees the
 # bowl further in X, so its G-code X offset is that much more), and the
-# pin's X/Y relative to T0 as a probe offset (x_offset = T0 - pin). No Z
-# for the pin: it and a nozzle touch a bowl at different heights by their
-# shapes alone. TOOL_ALIGN_SAVE writes them to [save_variables]
-# (tool_align_t<n>: [x, y, z], tool_align_probe: [x, y]).
+# pin's X/Y relative to T0 as a probe offset (x_offset = T0 - pin) with
+# T0's drop below the pin (T0's floor Z minus the pin's): where T0's
+# nozzle meets the bed with Z homed on the pin (a paper test with T3 on
+# our unit dragged at Z 3.05 against its bowl drop of 2.995).
+# TOOL_ALIGN_SAVE writes them to [save_variables] (tool_align_t<n>:
+# [x, y, z], tool_align_probe: [x, y, T0's drop]); creator5_nozzle_floor
+# takes the drops from there and the tool change the offsets.
 # TOOL_ALIGN_CLEAR forgets this session's measurements. TOOL_ALIGN_QUERY
 # reports the contact (open or closed).
 #
@@ -194,8 +197,8 @@ def offsets(centers):
             x, y, z = centers[t]
             out[t] = (x - x0, y - y0, z - z0)
     if "PROBE" in centers:
-        x, y, _ = centers["PROBE"]
-        out["PROBE"] = (x0 - x, y0 - y)
+        x, y, z = centers["PROBE"]
+        out["PROBE"] = (x0 - x, y0 - y, z0 - z)
     return out
 
 
@@ -447,8 +450,8 @@ class Creator5ToolAlign:
                 lines.append("%s offset from T0: X %+.3f Y %+.3f Z %+.3f"
                              % ((t,) + off[t]))
         if "PROBE" in off:
-            lines.append("probe pin: x_offset %.3f y_offset %.3f"
-                         % off["PROBE"])
+            lines.append("probe pin: x_offset %.3f y_offset %.3f; T0's"
+                         " nozzle %.3f below it" % off["PROBE"])
         if "T0" not in self.centers:
             lines.append("(offsets need T0 measured)")
         lines.append("The bowl is measured with the build plate off: home Z again"

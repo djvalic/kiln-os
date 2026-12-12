@@ -614,7 +614,9 @@ Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` 
    `SYNC_EXTRUDER_MOTION EXTRUDER=extruder MOTION_QUEUE=extruderN` (the one motor follows the
    tool's heater); its filament motion sensor on (`SET_FILAMENT_SENSOR ENABLE=1`).
 4. Back as the IFS swap returns on the AD5X: Y, then X, then `RESTORE_GCODE_STATE MOVE=1`
-   (Z and the G-code state).
+   (Z and the G-code state), then `SET_GCODE_OFFSET X Y Z MOVE=0` with the new tool's offset
+   from the bowl ([Tool alignment](#tool-alignment)): zeros with the carriage empty or for a
+   tool the bowl hasn't measured.
 
 Grip and release use stock's values ([stock-klipper.md](stock-klipper.md), "The tool changer"):
 grip at reference 0.25 with +0.07 mm at 0.25 mm/s; release at 0.35 with -0.1 mm at 0.5 mm/s
@@ -814,8 +816,13 @@ start and end within `search_radius` + 1 mm of the nominal center skip the floor
 **Checked on our unit** (2026-12-11, plate off, cold, 8 contacts, 2 passes): the pin's center
 repeated within 0.015 mm over 6 runs, T1's within 0.016 mm over three pickups (Kiln's pickup
 seats a tool the same way each time, not where stock's did: the offsets differ from stock's
-factory ones); results in [tool-alignment.md](tool-alignment.md). Offsets are saved, not yet
-applied after a tool change: that is the tool change's next step.
+factory ones); results in [tool-alignment.md](tool-alignment.md). The saved offsets are
+applied after every tool change (`SET_GCODE_OFFSET`, step 4 of the tool change): X and Y
+from the tool's center against T0's, Z as the tool's drop below the pin, so G-code Z 0 is
+where that nozzle meets the plate. `TOOL_ALIGN_SAVE` stores T0's drop as the third value of
+`tool_align_probe`. **Paper check** (2026-12-12, T3 cold, plate on, bed center): the paper
+dragged at Z 3.05 against T3's bowl drop of 2.995, so the pin's trigger travel is within a
+paper's thickness.
 
 ## Deliberately not copied
 
@@ -861,17 +868,18 @@ Ready refused: "T0 reads neither in its dock nor on the carriage").
 **The floor with a tool on.** A tool's nozzle meets the plate at a positive Z of the pin's frame:
 its drop below the pin. `[creator5_nozzle_floor]` (in `creator5.cfg`) refuses, before anything
 moves, any move ending below that drop while a grip switch shows the tool on the carriage and
-Z is homed ("Move out of range", the floor in the message). Each tool's drop is stock's tool
-calibration from `unit.cfg` (the nozzle's Z at the bowl, `variable_t<n>_z`, minus the pin's,
-`variable_station_z`; 2.84 to 3.05 mm on the tested unit's bowl data), or 5 mm for a tool
-without one or outside 0.5 to 5 mm. `nozzle_drop` sets them in the config; `NOZZLE_FLOOR`
+Z is homed ("Move out of range", the floor in the message). Each tool's drop comes from, in order:
+Kiln's bowl alignment in `[save_variables]` (`tool_align_probe`'s third value for T0, plus
+`tool_align_tN`'s third value for the others); stock's tool calibration from `unit.cfg` (the
+nozzle's Z at the bowl, `variable_t<n>_z`, minus the pin's, `variable_station_z`; 2.84 to
+3.05 mm on the tested unit's bowl data); or 5 mm for a tool without one or outside 0.5 to
+5 mm. `nozzle_drop` sets them in the config; `NOZZLE_FLOOR`
 reports them. A tool change that picks a tool up with the bed above its floor lowers the bed
 to the floor first and leaves it there. With the carriage empty Z keeps its limits, -2 to
 262: the pin is the lowest point then. Checked on the unit (2026-12-11, cold, every drop 5 mm
 by default): with T0 on, `G1 Z4` refused before moving and Z 6 allowed; T1 picked up with the
-bed at Z 3 lowered it to Z 5 first. The bowl data comes from stock's calibration, not the
-plate: a tool's own Z offset for printing (and the floor's final values) waits for the tool
-alignment on the bowl ([Tool alignment](#tool-alignment)).
+bed at Z 3 lowered it to Z 5 first. The same drops set each tool's Z offset after a
+tool change ([Tool alignment](#tool-alignment)).
 
 **The pin as a guard: dropped (2026-12-12).** Kiln had `[creator5_pin_guard]`, which kept the
 probe's endstop armed outside homing and probing so a trigger stopped Z. During ripple calibration
