@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sat, 12 Dec 2026 16:00:00 -0700
+Subject: [PATCH] sound: the Creator 5's printer sounds are kiln_sound
+
+Patch 0007's Printer Sounds section (Settings > Sound) follows the
+`ad5x_sound` Klipper object. The Creator 5's config has the same module
+under Kiln's name, [kiln_sound] (klipper/extras/kiln_sound.py,
+docs/devices.md "Kiln names"), and no `ad5x_sound`, so the section
+stayed hidden there. On the Creator 5 the status subscription and the
+section follow `kiln_sound`; its fields and commands (SOUND_SETUP,
+PLAY_SOUND) are the same.
+
+HelixScreen's own UI sounds need nothing here: on the Creator 5 they go
+to the codec through upstream's PCM pipe backend (aplay), which the image
+now carries (docs/sound.md).
+
+Upstream: not applicable (Kiln OS specific)
+
+---
+
+diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
+index 8779f02..99596c6 100644
+--- a/src/api/moonraker_discovery_sequence.cpp
++++ b/src/api/moonraker_discovery_sequence.cpp
+@@ -1619,12 +1619,13 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+         }
+     }
+ 
+-    // AD5X printer sounds (ui_settings_sound.cpp): the settings, the sound files
++    // Printer sounds (ui_settings_sound.cpp): the settings, the sound files
+     // and whether one plays; small and rarely changing, so the whole object.
++    // The Creator 5's is Kiln's name, `kiln_sound` (no `ad5x_sound` there).
+     {
+         const auto& objects = hw.printer_objects();
+-        if (std::find(objects.begin(), objects.end(), "ad5x_sound") != objects.end()) {
+-            subscription_objects["ad5x_sound"] = nullptr;
++        if (std::find(objects.begin(), objects.end(), "kiln_sound") != objects.end()) {
++            subscription_objects["kiln_sound"] = nullptr;
+         }
+     }
+ 
+diff --git a/src/ui/settings/ui_settings_sound.cpp b/src/ui/settings/ui_settings_sound.cpp
+index 78de7a8..58394b7 100644
+--- a/src/ui/settings/ui_settings_sound.cpp
++++ b/src/ui/settings/ui_settings_sound.cpp
+@@ -47,7 +47,9 @@ int event_slider_value(lv_event_t* e) {
+ // AD5X printer sounds: the `ad5x_sound` Klipper object
+ // ----------------------------------------------------------------------------
+ 
+-constexpr const char* kPrinterSoundObject = "ad5x_sound";
++// The Creator 5's config has Kiln's name for it, [kiln_sound] (the same
++// module; klipper/extras/kiln_sound.py), and no `ad5x_sound`
++constexpr const char* kPrinterSoundObject = "kiln_sound";
+ 
+ /// One print event: SOUND_SETUP parameter (upper-cased), its row in
+ /// settings_sound_overlay.xml and the subject that enables its play button.
