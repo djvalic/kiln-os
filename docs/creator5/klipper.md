@@ -6,7 +6,7 @@ ran on the printer's bench ([Main board firmware](#main-board-firmware)), not ye
 that prints. The Creator 5 image is ready to run it once the owner turns Kiln's Klipper on:
 
 - the `.cfg` files read-only in `/usr/share/kiln/klipper/creator5/`, `printer.cfg` and
-  `unit.cfg` as first-boot files (`board/creator5/post-build.sh`, `S05ad5x-data`:
+  `unit.cfg` as first-boot files (`board/creator5/post-build.sh`, `S05kiln-data`:
   [start-scripts.md](start-scripts.md));
 - the modules in `extras/` in Klipper's `klippy/extras` (`klipper.mk`'s per-printer step,
   [below](#how-the-image-installs-the-modules));
@@ -448,7 +448,7 @@ removed. To measure Kiln's own shaper instead, leave it commented and run
 `SHAPER_CALIBRATE` then `SAVE_CONFIG`, which writes `printer.cfg`'s block (Klipper refuses that
 while `unit.cfg` sets the shaper).
 
-Rules (`S05ad5x-data`, `ad5x-unit-cfg --printer creator5`, [start-scripts.md](start-scripts.md)):
+Rules (`S05kiln-data`, `ad5x-unit-cfg --printer creator5`, [start-scripts.md](start-scripts.md)):
 
 - Only numbers move, each checked for range (PID above 0, hotends and bed, mesh points
   within ±10 mm and the counts matching, positions within ±1000 mm, shaper frequency 1-300 Hz, the shaper

@@ -14,6 +14,8 @@
 #   the 5 Pro and which extras it has, from files only; probe-features
 #   turns the extras into the device's "runtime" features for kiln_os
 #   (/run/kiln/device-features.json, docs/devices.md).
+# - The Creator 5's own /data steps (data-setup/S05kiln-data, after the
+#   shared S05ad5x-data): its first-boot config and stock's calibration.
 # - The main board's reset (mainboard-reset/, docs/creator5/
 #   mainboard-firmware.md "Stage S"): kiln-mainboard-reset pulses the
 #   GD32's NRST with BOOT0 low; S59kiln-mainboard-reset does it once at
@@ -40,11 +42,11 @@
 #   find it. Its modules (extras/*.py) go into klippy/extras with
 #   klipper.mk's per-printer step, not here.
 # - First-boot files for the Creator 5's printer_data/config
-#   (S05ad5x-data copies each one that is missing, never replaces it):
+#   (S05kiln-data copies each one that is missing, never replaces it):
 #   /usr/share/kiln/defaults/creator5, its printer.cfg, unit.cfg (the
 #   default without stock's calibration) and the image's moonraker.conf.
 #   Kiln's Klipper stays off all the same (no klipper.enable). The AD5X's /usr/share/ad5x/defaults stay in the image
-#   untouched; S05ad5x-data doesn't read them on the Creator 5.
+#   untouched; S05ad5x-data's AD5X steps are gated off on the Creator 5.
 # The Creator 5 build's alone: the AD5X build never runs this script.
 set -e
 install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/device.toml" \
@@ -57,6 +59,8 @@ install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-model/S05kiln-mo
 	"$1/etc/init.d/S05kiln-model"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/probe-features/probe-features" \
 	"$1/usr/lib/kiln/device/probe-features"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/data-setup/S05kiln-data" \
+	"$1/etc/init.d/S05kiln-data"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/mainboard-reset/kiln-mainboard-reset" \
 	"$1/usr/bin/kiln-mainboard-reset"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/mainboard-reset/S59kiln-mainboard-reset" \

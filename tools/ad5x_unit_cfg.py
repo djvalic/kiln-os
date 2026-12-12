@@ -24,7 +24,8 @@ checked; stock's files are only read, never copied. Without STOCK_DIR: the
 image's default (zeros, no PID).
 
 Runs on the laptop and on the printer (installed as /usr/bin/ad5x-unit-cfg;
-S05ad5x-data runs it at first boot).
+S05ad5x-data on the AD5X, S05kiln-data on the Creator 5, run it at first
+boot).
 """
 import argparse
 import configparser

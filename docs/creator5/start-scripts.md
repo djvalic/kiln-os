@@ -50,7 +50,7 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S01ad5x-tryboot` | **AD5X-only** | **Writes the boot flag** in `ota` (try once) | A slot backend for the Creator 5's `ota` (same `ota:kernel`/`ota:kernel2` text as the AD5X's: emmc-layout.md), once its SPL's fallback is known |
 | `S02ad5x-logo` | Shared | Frames are 800 pixels a line; on the Creator 5's 480x800 panel the stride check fails and nothing is drawn | Frames for 480x800 (portrait) |
 | `S04ad5x-memory` | Shared | X2600 RAM thresholds: the Creator 5 is an X2600 with 256 MiB too | Nothing |
-| `S05ad5x-data` | **Per printer** | Mount of `userdata` at `/data` (in bring-up `kiln-pre-init.sh` has mounted the stick's `data.img` first, and this keeps it), root password, SSH host keys, `moonraker.conf` migration: shared. The AD5X's: `unit.cfg` from `Adventurer5M.json`, `plugins.cfg` with zMod's counterparts, its first-boot files and `macros/`. Per printer: the "old printer.cfg" test, the first-boot files, `usershare`'s mount options | Done, see below |
+| `S05ad5x-data` | Shared, **AD5X steps gated** | Mount of `userdata` at `/data` (in bring-up `kiln-pre-init.sh` has mounted the stick's `data.img` first, and this keeps it), root password, SSH host keys, `moonraker.conf` migration: shared. The AD5X's, gated with `kiln_ad5x`: `unit.cfg` from `Adventurer5M.json`, the "old printer.cfg" conversion, `plugins.cfg` with zMod's counterparts, its first-boot files and `macros/`. `usershare` is mounted `ro,noload` on another printer | Done: the Creator 5's own steps are `S05kiln-data`, see below |
 | `S05ad5x-watchdog` | Shared | None (Kiln's kernel's watchdog); also in the recovery OS | Nothing |
 | `S06ad5x-early-hooks` | Shared | None; no hooks run without an installed slot | Nothing |
 | `S06ad5x-modules` | AD5X-only, **not gated** | Flashforge's AD5X modules and touch parameters, on 5.10 only | Not gated because the recovery OS installs it (above). It does nothing on Kiln's kernel; a Creator 5 never runs Kiln OS on 5.10 as long as it has no install path (S00) |
@@ -78,7 +78,8 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S99ad5x-update-recovery` | **AD5X-only** | **Writes slot A** (recovery OS) and `kernel2` | A Creator 5 recovery OS |
 
 Counts: 30 scripts. 9 AD5X-only and gated, 1 gated in part (`S07ad5x-board`), 1 AD5X-only but not
-gated (`S06ad5x-modules`, for the recovery image), 1 per printer (`S05ad5x-data`), 18 shared.
+gated (`S06ad5x-modules`, for the recovery image), 1 shared with the AD5X's steps gated
+(`S05ad5x-data`), 18 shared. The Creator 5's own scripts (`S05kiln-data` and the rest) are below.
 
 The dangerous ones on a Creator 5, all gated: the eMMC writers `S01ad5x-tryboot`,
 `S99ad5x-booted` (boot flag, U-Boot state), `S99ad5x-install-recovery`,
@@ -97,7 +98,10 @@ slot and they would act: that is what the gate is for.
 In bring-up `/data` is `kiln-c5/data.img` on the stick, mounted by `kiln-pre-init.sh` before
 `S05ad5x-data` runs, which then keeps it. An installed Creator 5 mounts stock's `userdata`
 (5.7 GiB, stock's `/usr/data` with zMod's files), as on the AD5X, where stock's files are left
-alone. `S05ad5x-data` reads `printer.sh` once (without it: the AD5X) and, step by step:
+alone. `S05ad5x-data` does the shared steps and gates the AD5X's with `kiln_ad5x`
+(`lib/printer.sh`; without it: the AD5X). The Creator 5's own steps are a script of its own,
+`S05kiln-data` (`buildroot/board/creator5/data-setup/`, installed by
+`board/creator5/post-build.sh` only), which runs right after it. Step by step:
 
 | Step | Decision | On the Creator 5 |
 |---|---|---|
@@ -111,11 +115,11 @@ alone. `S05ad5x-data` reads `printer.sh` once (without it: the AD5X) and, step b
 | `plugins.cfg` (zmod-compat, nopoop; bambufy-compat from zMod's files) | AD5X-only | None: those plugins are the AD5X's, and the Creator 5's `printer.cfg` includes no plugin list yet; `S61klipper` and `S62moonraker` take a missing `plugins.cfg` as no plugins |
 | `/data/ad5x/plugins` | Shared | As on the AD5X |
 | First-boot files (copied when missing, never replaced) | Per printer | From `/usr/share/kiln/defaults/creator5` (`board/creator5/post-build.sh`): `printer.cfg` (`klipper/creator5/printer.cfg`), `unit.cfg` (the default, when stock's wasn't made) and the image's `moonraker.conf`. The AD5X's `/usr/share/ad5x/defaults` stay in the image, unread |
-| `macros/` templates (`ad5x-config-templates`) | Per printer | Run on the Creator 5's defaults, which have no `macros/`: nothing |
+| `macros/` templates (`ad5x-config-templates`) | AD5X-only | None: the Creator 5 has no `macros/` yet |
 | Stock's mesh into `printer.cfg`'s `SAVE_CONFIG` (the `default` profile; not the input shaper, which Klipper would apply from there) | Creator 5 only | Once, and only while `printer.cfg` is byte for byte the image's first-boot copy (`cmp`): `ad5x-unit-cfg --printer creator5 --save-config STOCK` appended. A changed `printer.cfg` is left alone |
 | `moonraker.conf` migration, `chown`, log trimming | Shared | As on the AD5X |
 
-A printer the script doesn't know (another codename) gets the shared steps only: no first-boot
+A printer neither script knows (another codename) gets the shared steps only: no first-boot
 files, no `printer.cfg` test. The Creator 5 Pro's codename (`Creator5Pro`, which `S05kiln-model`
 binds over os-release after this script) counts as the Creator 5.
 
@@ -165,8 +169,8 @@ it sets and prints is the same, but for the two new names and `Creator5Pro`, now
 family; every AD5X-only script runs, prints and traces the same with either copy; no AD5X file
 uses the new names.
 
-`tools/test_data_setup.py` (Python 3 and a POSIX shell; not as root) runs `S05ad5x-data` and
-the libraries it sources on fixture roots (`mount`, `umount`, `chown` stubbed; the image's
+`tools/test_data_setup.py` (Python 3 and a POSIX shell; not as root) runs `S05ad5x-data`, then
+`S05kiln-data`, and the libraries it sources on fixture roots (`mount`, `umount`, `chown` stubbed; the image's
 first-boot files from the repository and `board/creator5/post-build.sh`):
 
 - the AD5X: under os-release AD5X, without a codename, without the file and without

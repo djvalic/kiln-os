@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""S05ad5x-data, /data's setup, per printer (lib/printer.sh,
+"""S05ad5x-data, /data's setup, and the Creator 5's S05kiln-data after it
+(lib/printer.sh,
 docs/creator5/start-scripts.md, docs/data-layout.md).
 
 The script and the libraries it sources (rootpw.sh, logs.sh, printer.sh)
@@ -47,6 +48,10 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG = os.path.join(ROOT, "buildroot", "package", "ad5x-system")
 SCRIPT = os.path.join(PKG, "init.d", "S05ad5x-data")
+# The Creator 5's own steps, after it (in the Creator 5 image only; it
+# does nothing on another printer)
+C5_SCRIPT = os.path.join(ROOT, "buildroot", "board", "creator5", "data-setup",
+                         "S05kiln-data")
 BEFORE = os.path.join(ROOT, "tools", "test_data_setup", "S05ad5x-data.v1.2.1")
 KLIPPER = os.path.join(ROOT, "klipper")
 C5 = os.path.join(KLIPPER, "creator5")
@@ -313,13 +318,19 @@ def run(shell, tmp, img, bins, script, kind, rel, r=None):
         r = fixture(tempfile.mkdtemp(dir=tmp) + "/r", img, kind)
     calls = os.path.join(os.path.dirname(r), "calls")
     open(calls, "a").close()
-    s = os.path.join(os.path.dirname(r), "S05ad5x-data")
-    write(s, rooted(read(script), r), 0o755)
     env = {"PATH": bins + ":/usr/bin:/bin", "LANG": "C", "HOME": r,
            "TEST_CALLS": calls, "KILN_OS_RELEASE": rel}
-    p = subprocess.run([shell, s, "start"], env=env, cwd=os.path.dirname(r),
-                       capture_output=True, text=True, timeout=60,
-                       check=False)
+    # the start scripts in their order: S05ad5x-data, then S05kiln-data
+    # (the Creator 5 image's; run here on every printer, where it must do
+    # nothing but on the Creator 5)
+    rc, out, err = 0, "", ""
+    for n, src in (("S05ad5x-data", script), ("S05kiln-data", C5_SCRIPT)):
+        s = os.path.join(os.path.dirname(r), n)
+        write(s, rooted(read(src), r), 0o755)
+        p = subprocess.run([shell, s, "start"], env=env,
+                           cwd=os.path.dirname(r), capture_output=True,
+                           text=True, timeout=60, check=False)
+        rc, out, err = rc or p.returncode, out + p.stdout, err + p.stderr
 
     def norm(t):
         return t.replace(r, "R")
@@ -327,7 +338,7 @@ def run(shell, tmp, img, bins, script, kind, rel, r=None):
     with open(calls) as f:
         called = norm(f.read()).splitlines()
     open(calls, "w").close()
-    return r, p.returncode, norm(p.stdout), norm(p.stderr), called
+    return r, rc, norm(out), norm(err), called
 
 
 def tree(r, tops=("data", "run", "tmp")):
@@ -480,7 +491,7 @@ def test_creator5(shell, tmp, img, bins):
           and "#*# ad5x" in read(
               os.path.join(cfg, "backup-full-config-1/printer.cfg"))
           and os.path.exists(os.path.join(cfg, "backup-full-config-1/ifs.cfg"))
-          and "ad5x-data: printer.cfg converted (old copy in "
+          and "kiln-data: printer.cfg converted (old copy in "
               "backup-full-config-1)" in out,
           out)
     # a current one stays, at this boot and the next
@@ -521,7 +532,7 @@ def test_creator5_stock(shell, tmp, img, bins):
         sd = "R/tmp/userdata" if kind.startswith("usb") else "R/data"
         check("%s: unit.cfg from stock's files in %s" % (kind, sd),
               "Source: stock's files in %s\n" % sd in unit.replace(r, "R")
-              and "ad5x-data: unit.cfg from stock's calibration" in out,
+              and "kiln-data: unit.cfg from stock's calibration" in out,
               out + err)
         for line in ("variable_z_offset: 0.3", "variable_z_offset_t0: 0.05",
                      "variable_z_offset_t1: 0.1", "variable_z_offset_t2: -0.05",
@@ -554,7 +565,7 @@ def test_creator5_stock(shell, tmp, img, bins):
         check("%s: printer.cfg is the default plus a SAVE_CONFIG block" % kind,
               pc.startswith(want_cfg)
               and block.startswith("\n#*# <---------------------- SAVE_CONFIG")
-              and "ad5x-data: printer.cfg: stock's calibration in its "
+              and "kiln-data: printer.cfg: stock's calibration in its "
               "SAVE_CONFIG block" in out, pc)
         for line in ("#*# [bed_mesh default]", "#*# version = 1",
                      "#*# points =",

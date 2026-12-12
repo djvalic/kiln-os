@@ -107,7 +107,8 @@ def main():
             check("%s: stock-files.txt in its format" % p, not bad,
                   "\n".join(bad))
     # case $KILN_PRINTER arms name printers (lib/printer.sh's ids), never a
-    # codename: Creator5Pro is the creator5 family there
+    # codename: Creator5Pro is the creator5 family there. None is fine: the
+    # scripts gate with kiln_ad5x / kiln_creator5 today.
     arms = []
     dirs = [os.path.join(ROOT, "buildroot", "package", "ad5x-system"), BOARD]
     for d in dirs:
@@ -130,7 +131,7 @@ def main():
                                 arms.append((os.path.relpath(path, ROOT), alt.strip()))
     bad = [a for a in arms if a[1] not in ids and a[1] != "*"]
     check("case $KILN_PRINTER arms name known printers only (%d arms)" % len(arms),
-          arms and not bad, bad)
+          not bad, bad)
     # tools/tests.list: every test in tools/ is there, for declared printers
     listed = {}
     with open(os.path.join(ROOT, "tools", "tests.list")) as f:

@@ -51,12 +51,12 @@ AD5X_ALLOWED = {
     # frozen copy, every AD5X-only script the same)
     "usr/lib/ad5x/printer.sh":
         "KILN_CODENAME and kiln_creator5 added; the AD5X's answers the same",
-    # Two dead "Creator5Pro" case arms: lib/printer.sh maps that codename
-    # to creator5, so KILN_PRINTER is never Creator5Pro.
-    # tools/test_data_setup.py: the AD5X runs as v1.2.1's script.
+    # The AD5X's own steps gated with kiln_ad5x (the Creator 5's are its
+    # own S05kiln-data). tools/test_data_setup.py: the AD5X runs as
+    # v1.2.1's script.
     "etc/init.d/S05ad5x-data":
-        "dead Creator5Pro case arms removed; a Creator 5-only comment (stock's"
-        " input shaper no longer in the SAVE_CONFIG block)",
+        "kiln_ad5x gates on the AD5X's own steps; usershare ro,noload on"
+        " other printers",
     # ad5x_unit_cfg.py: only its Creator 5 part changed (stock's input
     # shaper as data only in unit.cfg, not in SAVE_CONFIG; the bed PID; the
     # tool docks from extruder.json).
