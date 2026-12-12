@@ -540,7 +540,7 @@ before_d = {(n, k, v, d): rc.norm(phasor(n, printer.motors[n], k, v, d))
             for n in rc.STEPPERS for k in rc.HARMONICS for v in rc.SPEEDS
             for d in rc.DIRS}
 start_m = make()[0].motors
-g = GCmd()
+g = GCmd(SWEEP='1')
 cal(g)
 for n in rc.STEPPERS:
     m = printer.motors[n]
@@ -684,6 +684,13 @@ for what, setup, params in (
           raises(cal, GCmd(**params)) and not printer.toolhead.moves)
 printer, cal, meas = make('cartesian')
 check("refused: not CoreXY", raises(cal, GCmd()))
+printer, cal, meas = make()
+printer.toolchange.tool = 2
+g = GCmd(STEPPER='stepper_x', SPEEDS='60')
+meas(g)
+check("MEASURE with a tool on: reads, and says which tool",
+      printer.toolhead.moves and g.said[0].startswith("T2 on the carriage")
+      and len(g.said) == 3)
 printer, cal, meas = make()
 printer.toolhead.pos[2] = 150.
 meas(GCmd(STEPPER='stepper_y', SPEEDS='120'))

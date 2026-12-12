@@ -752,3 +752,26 @@ falls from about 100 to 7 mrad. Their published figures (2344 / 1449) did not co
 printer; their two Y measurements differ by 30 %. Worth taking: 1× at the speeds a sweep picks,
 old and new terms measured alternately when keeping, and one table with a lead for the even
 harmonics.
+
+**R10 (2026-12-11), 1× at speeds from a sweep, from R9's terms (not saved):** `SWEEP=1` reads 1×
+at 12 speeds from 10 to 200 mm/s and puts 1×'s six terms at speeds picked from it; 1× captures run
+8 moves and their keep decisions use the scatter of those moves as the noise. 1× in nm, both
+directions summed, R9 → R10:
+
+| speeds (mm/s) | X | Y |
+|---|---|---|
+| 15, 30, 60, 100, 150, 200 | 5222 → 5566 | 4672 → 7210 |
+| 10, 13, 20, 23, 39 | 12119 → 6155 | 8668 → 8825 |
+| 45, 75, 88, 120 | 13588 → 11664 | 3654 → 6015 |
+
+h2 to h8 stayed (X 3114, Y 2767). X gained, Y lost, and the run took 41 minutes (R9: 22), so
+the sweep is off by default. Below 40 mm/s 1× is at its floor either way (after: X 6155 read,
+floor 6554). What the run shows: 1× changes sharply with speed in places. X reads 2000 to 3400 nm
+per direction at 75 and 120 mm/s (93 and 149 Hz at 1×) before and after, but under 800 at 60, 88,
+100 and 150; Y's step at 116 mm/s was kept (its verify capture's 1× fell to a third), yet
+MEASURE at 120 reads 1722 / 1602 per direction (R9: 141 / 456). The sweep and
+MEASURE disagreed between 116 and 120 for the same reason. Y's steps at 51 and 67 mm/s (63 and
+83 Hz, inside the 55 to 80 Hz frame resonance OpenCreator reports) were not kept: the
+correction made them worse. Near a resonance the term that cancels 1× turns quickly with
+speed, so six interpolated terms can't follow it. Next: terms on and either side of each peak,
+or a model of the resonance instead of a table.
