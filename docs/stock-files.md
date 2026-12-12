@@ -9,11 +9,12 @@ printer or a backup into a local folder that git ignores. The idea is LineageOS'
 
 | Printer | Manifest |
 |---|---|
-| AD5X | [`buildroot/board/ad5x/stock-files.txt`](../buildroot/board/ad5x/stock-files.txt) |
 | Creator 5 / 5 Pro | [`buildroot/board/creator5/stock-files.txt`](../buildroot/board/creator5/stock-files.txt) |
 
-Every printer has one ([printers.md](printers.md), "The per-printer folders");
-`tools/check_printers.py` checks that it is there and in its format.
+The Creator 5 has one so far; `tools/check_printers.py` checks the format of every
+printer's that has one. The AD5X has none: upstream's `vendor-files.txt`
+([devices.md](devices.md), "Vendor files") is the list both printers share, and the two
+are to be merged.
 
 ## The manifest
 
@@ -30,8 +31,7 @@ header. In short:
 
 Hashes are only of files that are the same on every unit with that stock version: board
 firmware, flash tools, kernels, roots. The Creator 5's come from the unit backed up on
-2026-12-08 (software 1.9.7, control 1.2.9); the AD5X's are mostly still to be filled in (its
-docs record md5 prefixes only, cited in the manifest).
+2026-12-08 (software 1.9.7, control 1.2.9).
 
 ## Copying them
 
@@ -61,7 +61,6 @@ missing or mismatched, 1 when something is, 2 for a usage or source error.
 
 Typical uses: the Creator 5's stock board images for `kiln-boards-flash stock
 stock/creator5/usershare/PROGRAM/control/1.2.9` ([creator5/board-firmware.md](creator5/board-firmware.md));
-the AD5X's for the way back by hand ([ad5x/mcu-flashing.md](ad5x/mcu-flashing.md), section 4);
 a check that a backup holds what a return to stock needs; port work on a new printer.
 
 **Keep the folder to yourself.** Flashforge's files may not be shared: not in a commit, an

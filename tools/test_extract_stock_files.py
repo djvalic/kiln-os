@@ -21,7 +21,7 @@ SHA256SUMS; that the source is the same afterwards and that nothing is
 written outside the target folder; the SSH commands are read-only. Then
 the target rules (another tool's folder, an earlier run, --force, a
 target inside the source), and that every location of the real
-manifests (ad5x, creator5) is found in a source that has it.
+manifest (creator5) is found in a source that has it.
 
 usage: python3 tools/test_extract_stock_files.py
 """
@@ -380,7 +380,7 @@ class Sandbox:
         os.makedirs(os.path.join(self.repo, "stock"))
         shutil.copy(SCRIPT, os.path.join(self.repo, "tools"))
         self.add_printer("testp", manifest())
-        for p in ("ad5x", "creator5"):
+        for p in ("creator5",):
             self.add_printer(p, read(os.path.join(
                 ROOT, "buildroot/board", p, "stock-files.txt"), "r"))
         for d in ("home", "tmp", "cwd"):
@@ -597,7 +597,7 @@ def main():
 
         # 7. the real manifests: each location found in a source that has
         # it (made-up contents, so hashes don't match)
-        for p in ("ad5x", "creator5"):
+        for p in ("creator5",):
             pr = os.path.join(src, "real-" + p)
             os.makedirs(os.path.join(pr, "dev"))
             blk = os.path.join(pr, "sys/class/block")
