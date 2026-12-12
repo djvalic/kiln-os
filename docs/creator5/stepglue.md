@@ -775,3 +775,20 @@ MEASURE disagreed between 116 and 120 for the same reason. Y's steps at 51 and 6
 correction made them worse. Near a resonance the term that cancels 1× turns quickly with
 speed, so six interpolated terms can't follow it. Next: terms on and either side of each peak,
 or a model of the resonance instead of a table.
+
+**A tool on the carriage (2026-12-11, R9's terms, T0 cold):** MEASURE bare, then with T0 gripped,
+in the same session (in-between speeds: bare from R10's run an hour before). nm, both directions
+summed, bare → T0:
+
+| speeds (mm/s) | X h2 to h8 | Y h2 to h8 | X 1× | Y 1× |
+|---|---|---|---|---|
+| 15, 30, 60, 100, 150, 200 | 2770 → 3340 | 3054 → 3464 | 5044 → 5793 | 5506 → 4976 |
+| 10, 13, 20, 23, 39 | 10203 → 9390 | 11286 → 12024 | 12119 → 13327 | 8668 → 7387 |
+| 45, 75, 88, 120 | 582 → 582 | 689 → 534 | 13588 → 6185 | 3654 → 4842 |
+
+h2 to h8 at the calibrated speeds rose 21 % (X) and 13 % (Y), more than repeat measurements
+differ (about 5 %). The large change is 1×'s peaks: X at 120 mm/s fell from about 3000 to 500 nm
+per direction and at 75 from 2200 to 1100, while Y at 45 rose from about 650 to 1100 / 2200. The
+tool's mass moves the resonances, so the speeds where 1× peaks differ with a tool on. Terms
+calibrated with a tool on are worth trying; whether one set serves every tool is open (the
+tools weren't weighed or measured one by one).
