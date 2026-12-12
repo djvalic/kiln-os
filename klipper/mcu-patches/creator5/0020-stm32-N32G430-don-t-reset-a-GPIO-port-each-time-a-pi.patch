@@ -1,0 +1,44 @@
+From fbe5902576b00edc1e10dd6c5a26a079c39a03d7 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sat, 12 Dec 2026 00:33:00 -0700
+Subject: [PATCH] stm32: N32G430: don't reset a GPIO port each time a pin is
+ set up
+
+gpio_clock_enable() called enable_pclock(), which also pulses the
+port's reset line. Every gpio_peripheral() and gpio setup calls it, so
+setting up one pin returned the port's other pins to their reset state.
+Serial sets up PA10 (receive) and then PA9 (transmit): PA10 lost its
+alternate function and pull-up, and the Creator 5's level board sent
+but never received (read on the board with a bench build: PA10's AFH
+field 0 and its pull-up off, PA9's AF5 in place, one byte received).
+
+Only turn the clock on, as mainline's stm32f4 and other chips do.
+---
+ src/stm32/n32g430.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/stm32/n32g430.c b/src/stm32/n32g430.c
+index f78136780..8c30381c3 100644
+--- a/src/stm32/n32g430.c
++++ b/src/stm32/n32g430.c
+@@ -87,11 +87,15 @@ get_pclock_frequency(uint32_t periph_base)
+     return CONFIG_CLOCK_FREQ / PCLK1_DIV;
+ }
+ 
+-// Enable a GPIO peripheral clock
++// Enable a GPIO peripheral clock. Only the clock: enable_pclock() would
++// also pulse the port's reset line, and every gpio_peripheral() and
++// gpio_out/in_setup() calls this, so each pin set up would undo the
++// port's earlier ones (serial's PA10 lost its setup to PA9's: no receive)
+ void
+ gpio_clock_enable(GPIO_TypeDef *regs)
+ {
+-    enable_pclock((uint32_t)regs);
++    RCC->AHBPCLKEN |= 1U << (7 + ((uint32_t)regs - GPIOA_BASE) / 0x400);
++    RCC->AHBPCLKEN;
+ }
+ 
+ // Return the RCC_CFG bits for an APB prescaler (1, 2, 4, 8 or 16)
+-- 
+2.43.0
+
