@@ -15,6 +15,14 @@
 // the linear touch_range scale (LVGL evdev), then the affine calibration
 // (a..f, rotation 0). Re-read when settings.json changes.
 //
+// The browser gets the screen as the user sees it: HelixScreen's
+// display.rotate (settings.json, degrees clockwise, as LVGL counts) turns
+// the framebuffer into the screen on a panel mounted turned (the Creator
+// 5's 480x800 portrait panel in a landscape screen: rotate 90). The image
+// is turned the same way, and a browser touch at image pixel X,Y is turned
+// back into the framebuffer's (the touch panel's) frame before the
+// inversion above. -r DEGREES sets the rotation instead of settings.json.
+//
 // The touch panel can't tell these touches from a finger, so each one is
 // first recorded in MARKER (default /run/ad5x/remote-touch, root's): one
 // line "STATE TIME", STATE "down" (a browser finger is on the screen) or
@@ -31,7 +39,7 @@
 //
 // usage: ad5x-fbstream [-p PORT] [-f FPS] [-q QUALITY] [-d FBDEV]
 //                      [-t TOUCH_EVDEV] [-s SETTINGS_JSON] [-D DRMDEV]
-//                      [-m MARKER]
+//                      [-m MARKER] [-r 0|90|180|270]
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -64,6 +72,8 @@ static const char *settings = "/data/ad5x/helixscreen/config/settings.json";
 static const char *marker = "/run/ad5x/remote-touch";
 static int marker_fd = -1;
 static int port = 8092, fps = 2, quality = 70;
+static int rot_override = -1;	// -r; -1: HelixScreen's display.rotate
+static int rotation;		// 0, 90, 180, 270: the image, clockwise
 
 static int fb_fd = -1;
 static uint8_t *fb_mem;
@@ -103,6 +113,8 @@ static uint8_t channel(uint32_t px, const struct fb_bitfield *f)
 	return f->length >= 8 ? v >> (f->length - 8) : v << (8 - f->length);
 }
 
+static int grab_rotation(void);
+
 // The pixels of one frame and how to read them
 struct frame {
 	const uint8_t *base;
@@ -111,13 +123,40 @@ struct frame {
 	struct fb_bitfield red, green, blue;
 };
 
-// JPEG of a frame into a malloc'd buffer
-static int encode(const struct frame *f, unsigned char **out, size_t *out_len)
+// Image pixel ox,oy of a W x H frame turned rot degrees clockwise ->
+// the frame's pixel *fx,*fy (turned 90 or 270, the image is H x W)
+static void unrotate(int rot, double ox, double oy, unsigned w, unsigned h,
+		     double *fx, double *fy)
+{
+	switch (rot) {
+	case 90:	// the frame's left edge on top
+		*fx = oy;
+		*fy = (double)h - 1 - ox;
+		break;
+	case 180:
+		*fx = (double)w - 1 - ox;
+		*fy = (double)h - 1 - oy;
+		break;
+	case 270:	// the frame's right edge on top
+		*fx = (double)w - 1 - oy;
+		*fy = ox;
+		break;
+	default:
+		*fx = ox;
+		*fy = oy;
+	}
+}
+
+// JPEG of a frame, turned rot degrees clockwise, into a malloc'd buffer
+static int encode(const struct frame *f, int rot, unsigned char **out,
+		  size_t *out_len)
 {
 	struct jpeg_compress_struct c;
 	struct jpeg_error_mgr err;
 	unsigned x, y;
-	uint8_t *row = malloc(f->w * 3);
+	int turned = rot == 90 || rot == 270;
+	unsigned ow = turned ? f->h : f->w, oh = turned ? f->w : f->h;
+	uint8_t *row = malloc(ow * 3);
 
 	if (!row)
 		return -1;
@@ -126,18 +165,26 @@ static int encode(const struct frame *f, unsigned char **out, size_t *out_len)
 	*out = NULL;
 	*out_len = 0;
 	jpeg_mem_dest(&c, out, out_len);
-	c.image_width = f->w;
-	c.image_height = f->h;
+	c.image_width = ow;
+	c.image_height = oh;
 	c.input_components = 3;
 	c.in_color_space = JCS_RGB;
 	jpeg_set_defaults(&c);
 	jpeg_set_quality(&c, quality, TRUE);
 	jpeg_start_compress(&c, TRUE);
-	for (y = 0; y < f->h; y++) {
+	for (y = 0; y < oh; y++) {
 		const uint8_t *src = f->base + (size_t)y * f->pitch;
-		for (x = 0; x < f->w; x++) {
-			uint32_t px = f->bpp == 4 ? ((const uint32_t *)src)[x]
-						  : ((const uint16_t *)src)[x];
+		for (x = 0; x < ow; x++) {
+			const uint8_t *p = src;
+			unsigned sx = x;
+			if (rot) {
+				double fx, fy;
+				unrotate(rot, x, y, f->w, f->h, &fx, &fy);
+				sx = (unsigned)fx;
+				p = f->base + (size_t)fy * f->pitch;
+			}
+			uint32_t px = f->bpp == 4 ? ((const uint32_t *)p)[sx]
+						  : ((const uint16_t *)p)[sx];
 			row[x * 3] = channel(px, &f->red);
 			row[x * 3 + 1] = channel(px, &f->green);
 			row[x * 3 + 2] = channel(px, &f->blue);
@@ -172,7 +219,7 @@ static int fb_grab(unsigned char **out, size_t *out_len)
 	f.red = var.red;
 	f.green = var.green;
 	f.blue = var.blue;
-	return encode(&f, out, out_len);
+	return encode(&f, grab_rotation(), out, out_len);
 }
 
 // The buffer the display shows, through DRM. On the mainline kernel
@@ -251,7 +298,7 @@ static int drm_grab(unsigned char **out, size_t *out_len)
 		goto out;
 	f.base = (const uint8_t *)mem + fb.offsets[0]
 		+ (size_t)crtc.y * f.pitch + (size_t)crtc.x * f.bpp;
-	ret = encode(&f, out, out_len);
+	ret = encode(&f, grab_rotation(), out, out_len);
 	munmap(mem, len);
 out:
 	gc.handle = fb.handles[0];
@@ -339,6 +386,11 @@ static void load_calibration(void)
 		return;
 	js = calloc(1, st.st_size + 1);
 	if (js && fread(js, 1, st.st_size, f) == (size_t)st.st_size) {
+		double d;
+		int deg = json_num(js, "display", "rotate", &d) == 0 ? (int)d : 0;
+		deg = ((deg % 360) + 360) % 360;
+		rotation = rot_override >= 0 ? rot_override
+			 : deg == 90 || deg == 180 || deg == 270 ? deg : 0;
 		ok = 1;
 		for (i = 0; i < 6; i++)
 			ok &= json_num(js, "calibration", ck[i], &v[i]) == 0;
@@ -366,6 +418,18 @@ static void load_calibration(void)
 	}
 	free(js);
 	fclose(f);
+}
+
+// The rotation the image is sent with (settings.json re-read when it
+// changed, as for a touch)
+static int grab_rotation(void)
+{
+	int r;
+	pthread_mutex_lock(&touch_lock);
+	load_calibration();
+	r = rotation;
+	pthread_mutex_unlock(&touch_lock);
+	return r;
 }
 
 static int find_touch(void)
@@ -488,6 +552,8 @@ static int touch(const char *state, double x, double y)
 		return -1;
 	}
 	load_calibration();
+	// The image was turned: back to the framebuffer's (the panel's) frame
+	unrotate(rotation, x, y, screen_w, screen_h, &x, &y);
 	to_raw(x, y, &rx, &ry);
 	emit(EV_ABS, ABS_X, rx);
 	emit(EV_ABS, ABS_Y, ry);
@@ -511,7 +577,7 @@ static int touch(const char *state, double x, double y)
 static const char page[] =
 "<!doctype html><html><head><meta charset=utf-8>"
 "<meta name=viewport content='width=device-width,initial-scale=1'>"
-"<title>AD5X screen</title><style>"
+"<title>Printer screen</title><style>"
 "html,body{margin:0;height:100%;background:#111;display:flex;"
 "align-items:center;justify-content:center}"
 "img{max-width:100%;max-height:100vh;touch-action:none;user-select:none;"
@@ -644,7 +710,7 @@ int main(int argc, char **argv)
 	int opt, s, one = 1;
 	struct sockaddr_in a = { .sin_family = AF_INET };
 
-	while ((opt = getopt(argc, argv, "p:f:q:d:t:s:D:m:")) != -1) {
+	while ((opt = getopt(argc, argv, "p:f:q:d:t:s:D:m:r:")) != -1) {
 		switch (opt) {
 		case 'p': port = atoi(optarg); break;
 		case 'f': fps = atoi(optarg) > 0 ? atoi(optarg) : 1; break;
@@ -654,9 +720,19 @@ int main(int argc, char **argv)
 		case 's': settings = optarg; break;
 		case 'D': drmdev = optarg; break;
 		case 'm': marker = optarg; break;
+		case 'r':
+			rot_override = atoi(optarg);
+			if (rot_override != 0 && rot_override != 90
+			    && rot_override != 180 && rot_override != 270) {
+				fprintf(stderr, "-r: 0, 90, 180 or 270\n");
+				return 2;
+			}
+			rotation = rot_override;
+			break;
 		default:
 			fprintf(stderr, "usage: %s [-p PORT] [-f FPS] [-q QUALITY] "
-				"[-d FBDEV] [-t TOUCH_EVDEV] [-s SETTINGS] [-D DRMDEV] [-m MARKER]\n", argv[0]);
+				"[-d FBDEV] [-t TOUCH_EVDEV] [-s SETTINGS] [-D DRMDEV] [-m MARKER] "
+				"[-r 0|90|180|270]\n", argv[0]);
 			return 2;
 		}
 	}
