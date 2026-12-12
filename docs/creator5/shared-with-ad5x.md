@@ -212,7 +212,7 @@ script-by-script reasons.
 | AD5X-only, not gated (1) | `S06ad5x-modules`: the recovery OS installs it unchanged; does nothing on Kiln's kernel |
 | Shared, AD5X steps gated (1) | `S05ad5x-data`: the Creator 5's own steps are `S05kiln-data` |
 | Shared (18) | `S02ad5x-logo`, `S04ad5x-memory`, `S05ad5x-watchdog`, `S06ad5x-early-hooks`, `S40ad5x-network`, `S41ad5x-eth`, `S42ad5x-wifi`, `S46ad5x-wifi-log`, `S51ad5x-clock`, `S61ad5x-web`, `S61klipper`, `S62moonraker`, `S63nginx`, `S64ad5x-camera`, `S65ad5x-screen`, `S66ad5x-fluidd-defaults`, `S69ad5x-plugin-boot`, `S70helixscreen` |
-| Creator 5-only (4) | `S05kiln-data`, `S05kiln-model`, `S59kiln-mainboard-reset`, `S60kiln-boards-wake` (from `buildroot/board/creator5/*/`, installed by `board/creator5/post-build.sh`) |
+| Creator 5-only (5) | `S05kiln-data`, `S05kiln-model`, `S35kiln-sound`, `S59kiln-mainboard-reset`, `S60kiln-boards-wake` (from `buildroot/board/creator5/*/`, installed by `board/creator5/post-build.sh`) |
 
 `S60kiln-boards-wake` runs only when Klipper is on (`/data/ad5x/klipper.enable`, as
 `S61klipper`). It also writes `/run/kiln/klipper/probe.cfg`, which includes `probe-kiln.cfg`

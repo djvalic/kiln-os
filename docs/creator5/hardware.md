@@ -56,7 +56,7 @@ On the AD5X the RS-485 port (with the same PC3 enable) is UART4 and carries the 
 | PC10 | Display reset | `lcd_kx070_u1.ko gpio_lcd_rst=PC10` |
 | PC11 | A GPIO regulator, `GPIO-POWER0`, **active low**; stock leaves it off (PC11 high). No driver uses it; what it feeds is unknown | stock's `gpio_regulator.sh` (`regulator_gpio0=PC11 active_gpio0=0`), `/sys/class/regulator` (disabled, no users), GPIO registers (2026-12-09) |
 | PC14 | Backlight enable, active high | kernel GPIO table (`backlight_gpio0`) |
-| PE17 | Speaker amplifier enable | kernel GPIO table (`spk_gpio`) |
+| PE17 | Speaker amplifier enable, active high (stock leaves it low between sounds) | kernel GPIO table (`spk_gpio`, gpio-145 out lo, 2026-12 recon) |
 
 ## 4. USB
 
@@ -87,7 +87,27 @@ connector is not known yet. There is no Ethernet: the device tree has no MAC ena
   PC8. Stock also carries a `cst8xx_touch.ko` (Hynitron), the likely partner of the ST7701S panel.
   The AD5X uses a TSC2007 at 0x48 instead.
 - **Sound:** the X2600's internal codec (`x2600_510_icodec_sound_card`) with the amplifier
-  enable on PE17, as on the AD5X.
+  enable on PE17. Stock loads `soc_aic`, `soc_icodec` and the sound card module; its device
+  tree has the AIC (I2S) and codec nodes. Kiln:
+  the SDK's X2600 machine driver in `creator5.dts`, played through ALSA by Klipper's
+  `kiln_sound` and HelixScreen ([../sound.md](../sound.md), "The Creator 5", with the test
+  steps). The AD5X's speaker is a piezo on PWM 13 instead; whether its board also carries the
+  codec amplifier is not known.
+- **Buzzer:** a KUNLUN buzzer is on the main board (section 13). Its drive pin is **not known**;
+  what the stock files we have show (our recon of the 5 Pro, outside the repo):
+  - stock's kernel GPIO table names no buzzer: its only output named for sound is `spk_gpio`
+    (PE17, the codec's amplifier). Stock's device tree lists the PWM controller's possible pin
+    groups but gives the controller no pin mux, so it names no buzzer pin either;
+  - stock's Klipper config has no section or macro named for a beeper, buzzer, tone or sound,
+    and no `M300`; the four boards' data dictionaries have no such names either (a dictionary
+    names commands, not what a pin drives, so this rules out little);
+  - stock's start script on our 5 Pro bind-mounts `/bin/echo` over `/usr/bin/cmd_pwm` (by its
+    name, stock's PWM command tool), so nothing played through it there. Whether Flashforge or
+    zMod (installed on that printer) added the line is not known; it hints that something is
+    driven from an X2600 PWM channel, but which channel and pin is unconfirmed;
+  - the "buzzer" may also be the speaker itself (a magnetic transducer on the amplifier's
+    output): not checked. Next steps: follow the buzzer's pads on the board, or with stock
+    running read the X2600's PWM and GPIO registers before and during a stock UI sound.
 
 ## 6. eMMC
 

@@ -55,7 +55,7 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S06ad5x-early-hooks` | Shared | None; no hooks run without an installed slot | Nothing |
 | `S06ad5x-modules` | AD5X-only, **not gated** | Flashforge's AD5X modules and touch parameters, on 5.10 only | Not gated because the recovery OS installs it (above). It does nothing on Kiln's kernel; a Creator 5 never runs Kiln OS on 5.10 as long as it has no install path (S00) |
 | `S07ad5x-board` | **Partly** | **PC11 heartbeat** (on the Creator 5 PC11 is an active-low GPIO regulator stock leaves off, PC11 high; hardware.md): AD5X only. Stock's `cmd_*` tools on 5.10: AD5X only. Logo and backlight: shared | The logo for 480x800 (`ad5x-fb-show` refuses a stride under 800 pixels, so nothing is drawn now; the backlight still comes on) |
-| `S35ad5x-sound` | **AD5X-only** | Piezo on PC12, PWM channel 13 | The Creator 5's speaker is the codec with its amplifier on PE17: an ALSA sound path for `ad5x_sound` and HelixScreen |
+| `S35ad5x-sound` | **AD5X-only** | Piezo on PC12, PWM channel 13 | Done: the Creator 5's speaker (the codec, amplifier on PE17) is `S35kiln-sound`, below |
 | `S40ad5x-network` | Shared | MAC and saved Wi-Fi from `usershare` (same names on the Creator 5) | Check `usershare`'s `/MAC` and `wifi/` on the Creator 5 |
 | `S41ad5x-eth` | Shared | `eth0` (the Creator 5 has none: nothing happens); also in the recovery OS | Nothing |
 | `S42ad5x-wifi` | Shared | Stock's Wi-Fi from `usershare`; also in the recovery OS | Nothing |
@@ -122,6 +122,14 @@ alone. `S05ad5x-data` does the shared steps and gates the AD5X's with `kiln_ad5x
 A printer neither script knows (another codename) gets the shared steps only: no first-boot
 files, no `printer.cfg` test. The Creator 5 Pro's codename (`Creator5Pro`, which `S05kiln-model`
 binds over os-release after this script) counts as the Creator 5.
+
+`S35kiln-sound` (`buildroot/board/creator5/sound/`, installed by `board/creator5/post-build.sh`
+only, gated with `kiln_creator5`) is the Creator 5's `S35ad5x-sound`: with the codec's card
+(`/dev/snd/pcmC0D0p`) and `aplay` it gives the card's nodes to group `klipper` and writes
+`/run/ad5x-sound.conf` with `ALSA=default` (the mixer of `/etc/asound.conf`), which Klipper's
+`kiln_sound` and `/usr/bin/ad5x-sound` read; no card, no file. The amplifier (PE17) is the
+kernel's: on while a sound plays. [../sound.md](../sound.md), "The Creator 5"; tests:
+`tools/test_kiln_sound.py`.
 
 `board/creator5/post-build.sh` also installs `klipper/creator5/*.cfg` read-only in
 `/usr/share/kiln/klipper/creator5/`, where `printer.cfg` and `kiln-model`'s enclosure include

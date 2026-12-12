@@ -44,13 +44,13 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `fan.exhaust` | found at start | optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (circulation, heater, loop, cooling) |
 | `fan.circulation` | found at start | optional (Pro), found at run time with the chamber heater (the fans above) |
 | `fan.board` | yes |  |
-| `light.chamber` | found at start | optional (Pro), found at run time with the enclosure: main board PB5 (creator5-pro.cfg) |
+| `light.chamber` | found at start | optional (Pro), found at run time with the enclosure: main board PB5, Klipper [led chamber_led] (creator5-pro.cfg) |
 | `chamber.sensor` | no |  |
 | `chamber.heater` | found at start | optional (Pro), found at run time: main board PE13 heater, PC1 chamber thermistor; its PTC thermistor input PC0 reads open when no heater is fitted (so on the tested Pro). Careful: the stock main-board firmware hangs on Klipper's ADC range check for an open input, so PC0 must not be configured as a Klipper thermistor there (docs/creator5/bring-up.md) |
 | `chamber.filter` | no |  |
 | `chamber.door` | found at start | optional (Pro), found at run time: front door switch PE0 (main board), top door switch PC2 (heater board); TODO(port): how a missing enclosure reads |
 | `air.quality` | no |  |
-| `sound.buzzer` | no | not yet: the X2600 internal codec and amplifier enable PE17 are there, no config drives them |
+| `sound.buzzer` | yes | the X2600 internal codec, amplifier enable PE17, through ALSA: [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md); not tested on a printer yet |
 | `power.relay` | no |  |
 | `power.button` | yes | X2600 PB11 (KEY_POWER2) |
 | `print.power_loss_resume` | no |  |
