@@ -247,7 +247,7 @@ void stagec_default_config(struct stagec_config *cfg)
 {
     memset(cfg, 0, sizeof(*cfg));
     cfg->up_rps = 2.5f;      // 100 mm/s on a 40 mm pulley
-    cfg->down_rps = 1.5f;    // 60 mm/s
+    cfg->down_rps = 2.0f;    // 80 mm/s (1.5 fell back braking at 600 mm/s on the printer)
     cfg->blend_ms = 10.0f;
     cfg->lost_blend_ms = 1.0f;
     cfg->reclose_blend_ms = 1.0f; // the rest of the open loop's share goes at once

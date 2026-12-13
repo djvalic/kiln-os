@@ -644,7 +644,7 @@ check("hybrid: mode 3, then stage C's defaults in its units, then the"
       " configured motor values (dead-time loss 0 by default)",
       mcu.config_cmds[2:] == [
           "motor_set_mode oid=5 mode=3",
-          "motor_stagec_config oid=5 up_crps=250 down_crps=150 stall_deg=75"
+          "motor_stagec_config oid=5 up_crps=250 down_crps=200 stall_deg=75"
           " stall_dms=5 stall_min_crps=100 stall_fault=1 primed_ms=0",
           "motor_stagec_set_motor oid=5 r_uohm=1700000 l_nh=2600000"
           " ke_uvs=172900 vdt_mv=0"])

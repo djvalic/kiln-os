@@ -65,7 +65,9 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
      after 20 ms at rest the observer and the tracker are set to it, and for the next
      `primed_time` of movement the closed loop takes over. It failed on the printer (section 10,
      item 7); the simulation reports it (section P) but no longer checks it.
-   - **Down**: below 1.5 rev/s (60 mm/s) once any priming has run out.
+   - **Down**: below 2.0 rev/s (80 mm/s) once any priming has run out (1.5 until 2026-12-12:
+     braking from 600 mm/s on the printer, Y fell back at 62 mm/s, the tracker's speed off the
+     commanded; 2.0 ran clean).
    - **Blend**: 10 ms each way (1 ms from rest, where open loop makes no torque). The current
      vector is (1 − α) · open loop's (run current at the commanded angle, cut to what the bus
      holds at speed as in stage B) + α · closed loop's (q current on the tracker's angle), in a

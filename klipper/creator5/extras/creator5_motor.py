@@ -84,7 +84,7 @@
 # hybrid only:
 #
 #   #crossover_speed: 2.5     # motor rev/s up to closed loop
-#   #crossover_down: 1.5      # motor rev/s back to open loop
+#   #crossover_down: 2.0      # motor rev/s back to open loop
 #   #stall_angle: 75          # electrical degrees of load angle ...
 #   #stall_time: 0.0005       # ... for this long (s) is a stall
 #   #stall_min_speed: 1.0     # motor rev/s: no stall detection below
@@ -539,7 +539,7 @@ class Creator5Motor:
         if self.mode == 'hybrid':
             up = config.getfloat('crossover_speed', 2.5, above=0.,
                                  maxval=20.)
-            down = config.getfloat('crossover_down', 1.5, above=0.,
+            down = config.getfloat('crossover_down', 2.0, above=0.,
                                    below=up)
             self.stagec = {
                 'up': up, 'down': down,
