@@ -11,6 +11,8 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- Creator 5 (experimental): **X and Y in closed loop in the Creator 5 config**. `creator5.cfg` now runs X and Y with `mode: hybrid` at stock's 1.8 A run current, with the motor values measured on the bench printer, and raises the limits to 600 mm/s and 20,000 mm/s² (stock: 30,000). `crossover_down` now defaults to 2.0 rev/s (was 1.5): at 1.5 the closed loop gave up braking from 600 mm/s. Needs the main board firmware with the motor control (`mainboard-stageb.bin`).
+
 ## v1.3.0-rc4 (2026-12-14)
 
 - Plugin list: Kiln Fire 0.6.2 (a `www/SOURCES` file names the source of its WebAssembly files, for the new rule below; nothing else changes).

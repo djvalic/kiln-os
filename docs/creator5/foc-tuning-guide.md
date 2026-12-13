@@ -202,7 +202,7 @@ Our closed loop is a hybrid: open loop at low speed, sensorless FOC above it, bl
 ([stagec.md](stagec.md) section 2). The parts that needed tuning on the printer:
 
 - **Handover thresholds.** Up at 2.5 rev/s (100 mm/s on a 40 mm pulley) with the observer
-  confident for 2 ms; down at 1.5 rev/s. A 10 ms blend each way. Below that speed the observer
+  confident for 2 ms; down at 2.0 rev/s (1.5 fell back braking from 600 mm/s). A 10 ms blend each way. Below that speed the observer
   has too little back-EMF to work with.
 - **Lag fade.** When the loop closes, open loop's load angle (61° at 30,000 mm/s²) is taken as
   a position offset and faded out over 40 ms. Pulling it in at once overshot the other way and
