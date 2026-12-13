@@ -162,6 +162,16 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
    beyond `lost_deg`: any of them), the commanded speed and acceleration, the load angle and
    the flux magnitude against its expected value. `MOTOR_STATUS` shows the last one, in motor
    mm/s and mm/s², with the count since start-up (`motor_stagec_query_fallback`).
+10. **The missed-handover record** (since 2026-12-12): a move whose commanded speed passes the
+    handover speed in open loop and falls back below it without a handover. The firmware keeps
+    how long it was above the handover speed, how long each reason held the handover back (the
+    observer's reasons from item 9, the current sense's offset not known yet, the hold-off
+    after a fallback), the longest confident run against the 2 ms needed, and the fastest speed
+    and largest acceleration. `MOTOR_STATUS` shows the last one next to the last fallback
+    (`motor_stagec_query_missed`). Such a move runs open loop at whatever speed it reaches,
+    above open loop's own cap if the closed-loop cap let it through: at 600 mm/s and
+    20,000 mm/s² on the printer 1 to 2 of 6 moves stayed open loop, with the current cut by the
+    bus voltage (2026-12-12), which is what this record was added to explain.
 
 ## 3. MIT patches to SimpleFOC (Arduino-FOC-drivers)
 

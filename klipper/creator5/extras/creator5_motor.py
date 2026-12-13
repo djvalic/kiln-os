@@ -109,7 +109,8 @@
 # next to those (APPLY=1 uses them: L depends on where the rotor rests,
 # up to 13 % either way on the Creator 5, docs/creator5/stagec.md,
 # section 6). MOTOR_STATUS reports stage C's state, estimates and counts,
-# and how the last fallback to open loop looked.
+# how the last fallback to open loop looked, and what held back the last
+# move that passed the handover speed without one.
 #
 # On the printer: stage B has moved X and Y; stage C has run on X
 # (docs/creator5/stagec.md, section 10). It stays in open loop until the
@@ -201,6 +202,11 @@ CMD_STAGEC_SET_MOTOR = ("motor_stagec_set_motor oid=%c r_uohm=%u l_nh=%u"
 CMD_STAGEC_FALLBACK = "motor_stagec_query_fallback oid=%c"
 RESP_STAGEC_FALLBACK = ("motor_stagec_fallback oid=%c count=%hu why=%c"
                         " vel_mrad=%i acc_rad=%i load_mdeg=%i flux_pm=%hu")
+CMD_STAGEC_MISSED = "motor_stagec_query_missed oid=%c"
+RESP_STAGEC_MISSED = ("motor_stagec_missed oid=%c count=%hu why=%c"
+                      " periods=%hu conf_max=%hu slow=%hu flux=%hu track=%hu"
+                      " speed=%hu sense=%hu holdoff=%hu vel_mrad=%i"
+                      " acc_rad=%i")
 # The identification takes about 0.38 s at rest (stagec.c, ID_*_S)
 IDENTIFY_WAIT = 0.5
 IDENTIFY_TIMEOUT = 3.
@@ -230,7 +236,20 @@ STAGEC_WHY = [(0x01, 'too slow for the observer'),
               (0x04, 'tracker error'),
               (0x08, 'tracker speed off the commanded'),
               (0x10, 'load angle beyond the limit')]
+# What held back a handover (stagec.h, STAGEC_MISS_*): the STAGEC_WHY
+# reasons and these, with the field of motor_stagec_missed that counts it
+STAGEC_MISS = [('slow', 'too slow for the observer'),
+               ('flux', 'flux magnitude off'),
+               ('track', 'tracker error'),
+               ('speed', 'tracker speed off the commanded'),
+               ('sense', 'current sense offset not known yet'),
+               ('holdoff', 'waiting after a fallback')]
+# Confident this long (periods) before a handover (stagec.c, CONF_PERIODS)
+STAGEC_CONF_PERIODS = 40
 QUERY_INTERVAL = 1.
+# The main board's control rate (Klipper's src/stm32/creator5_motor.c,
+# CONTROL_HZ: one control period per PWM period)
+CONTROL_HZ = 20000.
 
 
 def parse_pin(desc):
@@ -419,6 +438,27 @@ def decode_stagec_fallback(params, pole_pairs, travel_per_rev):
     }
 
 
+def decode_stagec_missed(params, pole_pairs, travel_per_rev, control_hz):
+    """motor_stagec_missed -> the last missed handover: the time above the
+    handover speed and what held it back (ms each), the longest confident
+    run against the one needed (ms), the fastest speed and largest
+    acceleration as motor travel; None before the first"""
+    if not params['count']:
+        return None
+    per_el_rad = travel_per_rev / (2. * math.pi * pole_pairs)
+    ms = 1000. / control_hz
+    return {
+        'count': params['count'],
+        'time': params['periods'] * ms,
+        'blocked': [(name, params[key] * ms) for key, name in STAGEC_MISS
+                    if params[key]],
+        'confident': params['conf_max'] * ms,
+        'confident_needed': STAGEC_CONF_PERIODS * ms,
+        'speed': params['vel_mrad'] / 1000. * per_el_rad,
+        'accel': params['acc_rad'] * per_el_rad,
+    }
+
+
 def decode_status(params, clock_freq):
     """motor_status -> the status dict's motor part"""
     flags = params['flags']
@@ -510,6 +550,7 @@ class Creator5Motor:
         self.knot_cmd = None
         self.stagec_query_cmd = self.identify_cmd = None
         self.fallback_cmd = None
+        self.missed_cmd = None
         self.clock_freq = 0.
         self.status = {}
         self.last_warned = None
@@ -880,7 +921,8 @@ class Creator5Motor:
                             " of MCU '%s' (no STEPGLUE_STAGEC)"
                             % (section, self.mcu.get_name()))
             fmts += [CMD_STAGEC_CONFIG, CMD_STAGEC_IDENTIFY, CMD_STAGEC_QUERY,
-                     CMD_STAGEC_SET_MOTOR, CMD_STAGEC_FALLBACK]
+                     CMD_STAGEC_SET_MOTOR, CMD_STAGEC_FALLBACK,
+                     CMD_STAGEC_MISSED]
         for fmt in fmts:
             if self.mcu.try_lookup_command(fmt) is None:
                 raise error("%s: MCU '%s' has no '%s'"
@@ -1013,6 +1055,8 @@ class Creator5Motor:
                 CMD_STAGEC_IDENTIFY, RESP_STAGEC_IDENTIFY, oid=self.oid)
             self.fallback_cmd = self.mcu.lookup_query_command(
                 CMD_STAGEC_FALLBACK, RESP_STAGEC_FALLBACK, oid=self.oid)
+            self.missed_cmd = self.mcu.lookup_query_command(
+                CMD_STAGEC_MISSED, RESP_STAGEC_MISSED, oid=self.oid)
         if self.mcu.try_lookup_command(CMD_PROBE) is not None:
             self.probe_cmd = self.mcu.lookup_command(CMD_PROBE)
             # One handler per MCU for every channel's results (the last
@@ -1185,6 +1229,7 @@ class Creator5Motor:
                    sc['l'] * 1e3, sc['ke'], sc['vdt'], sc['handovers'],
                    sc['fallbacks'], sc['stalls']))
             gcmd.respond_info(self._fallback_text())
+            gcmd.respond_info(self._missed_text())
 
     def _fallback_text(self):
         with self.query_mutex:
@@ -1200,6 +1245,23 @@ class Creator5Motor:
                 % (self.stepper_name, fb['count'], fb['speed'], fb['accel'],
                    ", ".join(fb['why']) or "no reason recorded",
                    fb['load_angle'], fb['flux_ratio'] * 100.))
+
+    def _missed_text(self):
+        with self.query_mutex:
+            params = self.missed_cmd.send([self.oid])
+        mh = decode_stagec_missed(params, self.pole_pairs,
+                                  self.travel_per_rev, CONTROL_HZ)
+        if mh is None:
+            return "%s stage C: no missed handover since start-up" % (
+                self.stepper_name,)
+        held = ", ".join("%s %.1f ms" % b for b in mh['blocked'])
+        return ("%s stage C: last missed handover (#%d since start-up):"
+                " %.1f ms above the handover speed, up to %.1f mm/s,"
+                " acceleration up to %.0f mm/s^2, stayed open loop: %s;"
+                " longest confident run %.1f ms of the %.1f ms needed"
+                % (self.stepper_name, mh['count'], mh['time'], mh['speed'],
+                   mh['accel'], held or "no reason recorded",
+                   mh['confident'], mh['confident_needed']))
 
     cmd_MOTOR_IDENTIFY_help = ("Measure a main board motor's resistance,"
                                " inductance and the driver's dead-time loss"

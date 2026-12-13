@@ -238,6 +238,7 @@ struct RunResult {
     double r_end = 0, l_end = 0, ke_end = 0, vdt_end = 0;
     int ident_flags = 0;
     int fb_count = 0, fb_why = 0;           // the last fallback's record
+    stagec_missed mh = {};                  // the last missed handover's record
     // handover transients: largest change of the error within 20 ms after a
     // handover start, and the largest torque deviation there (the torque's
     // 1 ms mean against what the path needs); torque_ripple: the same
@@ -483,6 +484,7 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
         stagec_get_fallback(0, &fb);
         res.fb_count = fb.count;
         res.fb_why = fb.why;
+        stagec_get_missed(0, &res.mh);
     }
     // the fallback record keeps count with the status's counter, and says why
     if (res.fb_count != res.fallbacks || (res.fallbacks && !res.fb_why))
@@ -1020,6 +1022,33 @@ int main(int argc, char **argv)
     CHECK(g_fb_mismatch == 0 && g_fb_runs > 0,
           "every hybrid run's record counts its fallbacks and names a reason (%d runs had fallbacks,"
           " %d disagreed)", g_fb_runs, g_fb_mismatch);
+
+    printf("\nM. the missed-handover record (MOTOR_STATUS's last missed handover): out and back\n"
+           "   twice at 200 mm/s, 5000 mm/s^2\n");
+    {
+        Scenario sm = scen("mh", "", {{100, 200, 5000, 0.05}, {-100, 200, 5000, 0.05},
+                                      {100, 200, 5000, 0.05}, {-100, 200, 5000, 0.05}});
+        Stream st;
+        make_steps(sm, st);
+        RunOpts o;
+        RunResult r = run(st, o);
+        printf("   defaults: %d handovers, %d missed\n", r.handovers, r.mh.count);
+        CHECK(r.handovers == 4 && r.mh.count == 0, "defaults: every move hands over, none missed");
+        o.cfg_set = true;
+        stagec_default_config(&o.cfg);
+        o.cfg.flux_tol = 0.001f; // the flux check never passes
+        r = run(st, o);
+        const double ms = 1000.0 / 20000;
+        printf("   flux check never passes: %d handovers, %d missed; the last %.1f ms above the handover"
+               " speed, %.1f ms held back by the flux check, why 0x%02x, longest confident run %u periods,"
+               " up to %.1f mm/s\n", r.handovers, r.mh.count, r.mh.periods * ms, r.mh.blocked[1] * ms,
+               r.mh.why, r.mh.conf_max, r.mh.vel / 50 * MM_PER_RAD);
+        CHECK(r.handovers == 0 && r.mh.count == 4 && (r.mh.why & STAGEC_WHY_FLUX)
+              && r.mh.blocked[1] >= 0.95 * r.mh.periods && r.mh.conf_max < 40
+              && std::fabs(std::fabs(r.mh.vel / 50 * MM_PER_RAD) - 200) < 10,
+              "flux check (almost) never passes: each move a missed handover, held back by the"
+              " flux check at least 95 %% of the time, never confident long enough, at the move's speed");
+    }
     printf("\n%s\n", g_fail ? "FAIL" : "ok");
     return g_fail;
 }

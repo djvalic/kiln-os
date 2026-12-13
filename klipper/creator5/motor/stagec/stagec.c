@@ -92,6 +92,8 @@ struct sc_chan {
     uint8_t why;        // STAGEC_WHY_* this period (observer not confident)
     float flux_ratio;   // the flux magnitude over ke / pole pairs, this period
     struct stagec_fallback fb; // the last fallback
+    uint8_t mh_on;      // above the handover speed in open loop: mh_cur is being kept
+    struct stagec_missed mh_cur, mh; // this window; the last missed handover
     float prev_ia, prev_ib;
     float we_s; // the commanded speed through a 5 ms filter: cruising when it agrees with we_f
     float id_sp, iq_sp, frame;
@@ -119,6 +121,42 @@ struct sc_chan {
 };
 
 static struct sc_chan sc[STEPGLUE_MAX_CHANNELS];
+
+// The missed-handover record, once per period before the supervisor
+// decides: a window opens when the commanded speed passes the handover
+// speed in open loop and closes at a handover (dropped) or when the speed
+// falls below it again in open loop (kept as the last missed handover)
+STEPGLUE_RAM static void missed_handover(struct sc_chan *c, int fast, int sense_ok)
+{
+    struct stagec_missed *w = &c->mh_cur;
+    if (c->state == STAGEC_OPEN && fast) {
+        if (!c->mh_on) {
+            memset(w, 0, sizeof(*w));
+            c->mh_on = 1;
+        }
+        if (w->periods < 0xffff)
+            w->periods++;
+        uint8_t b = (c->confident ? 0 : c->why) | (sense_ok ? 0 : STAGEC_MISS_SENSE)
+                    | (c->holdoff ? STAGEC_MISS_HOLDOFF : 0);
+        w->why |= b;
+        for (int i = 0; i < STAGEC_MISS_REASONS; i++)
+            if ((b & (1u << i)) && w->blocked[i] < 0xffff)
+                w->blocked[i]++;
+        if (c->conf_cnt > w->conf_max)
+            w->conf_max = c->conf_cnt;
+        if (fabsf(c->we_f) > fabsf(w->vel))
+            w->vel = c->we_f;
+        if (fabsf(c->acc_f) > fabsf(w->acc))
+            w->acc = c->acc_f;
+    } else if (c->mh_on) {
+        c->mh_on = 0;
+        if (c->state == STAGEC_OPEN) {
+            uint16_t n = c->mh.count + 1;
+            c->mh = *w;
+            c->mh.count = n;
+        }
+    }
+}
 
 STEPGLUE_RAM static float wrap_pi(float x)
 {
@@ -642,6 +680,7 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     if (c->cfg.test_closed)
         up = 1, down = 0, c->confident = 1;
     c->conf_cnt = c->confident ? (c->conf_cnt < 0xffff ? c->conf_cnt + 1 : c->conf_cnt) : 0;
+    missed_handover(c, rps > c->cfg.up_rps && !c->cfg.test_closed, in->sense_ok);
     switch (c->state) {
     case STAGEC_OPEN:
         if (up && (c->conf_cnt >= CONF_PERIODS || (c->primed && c->confident)) && !c->holdoff) {
@@ -845,6 +884,14 @@ void stagec_get_fallback(uint8_t ch, struct stagec_fallback *fb)
     if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
         return;
     *fb = sc[ch].fb;
+}
+
+void stagec_get_missed(uint8_t ch, struct stagec_missed *mh)
+{
+    memset(mh, 0, sizeof(*mh));
+    if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
+        return;
+    *mh = sc[ch].mh;
 }
 
 void stagec_get_status(uint8_t ch, struct stagec_status *st)

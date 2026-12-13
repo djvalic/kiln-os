@@ -145,6 +145,24 @@ struct stagec_fallback {
 };
 void stagec_get_fallback(uint8_t ch, struct stagec_fallback *fb);
 
+// A missed handover: the commanded speed went above the handover speed
+// (up_rps) in open loop and fell back below it with no handover. What
+// held it back, besides the STAGEC_WHY_* bits (observer not confident):
+#define STAGEC_MISS_SENSE   0x20 // the current sense's offset not known yet
+#define STAGEC_MISS_HOLDOFF 0x40 // waiting after a loss of tracking
+#define STAGEC_MISS_REASONS 7    // blocked[i] counts bit (1 << i)
+// The last missed handover since start-up (count 0: none yet)
+struct stagec_missed {
+    uint16_t count;       // missed handovers since start-up (wraps)
+    uint8_t why;          // every STAGEC_WHY_* / STAGEC_MISS_* bit that held it back
+    uint16_t periods;     // control periods above the handover speed (saturates)
+    uint16_t blocked[STAGEC_MISS_REASONS]; // periods each bit held it back
+    uint16_t conf_max;    // the longest confident run, periods (40 needed)
+    float vel;            // el. rad/s, the fastest commanded speed (filtered), signed
+    float acc;            // el. rad/s^2, the largest commanded acceleration (filtered), signed
+};
+void stagec_get_missed(uint8_t ch, struct stagec_missed *mh);
+
 #ifdef __cplusplus
 }
 #endif

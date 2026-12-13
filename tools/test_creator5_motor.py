@@ -208,7 +208,8 @@ STAGEC_CMDS = KILN_CMDS | set([creator5_motor.CMD_STAGEC_CONFIG,
                                creator5_motor.CMD_STAGEC_IDENTIFY,
                                creator5_motor.CMD_STAGEC_QUERY,
                                creator5_motor.CMD_STAGEC_SET_MOTOR,
-                               creator5_motor.CMD_STAGEC_FALLBACK])
+                               creator5_motor.CMD_STAGEC_FALLBACK,
+                               creator5_motor.CMD_STAGEC_MISSED])
 STAGEC_CONSTANTS = dict(KILN_CONSTANTS, STEPGLUE_STAGEC='1')
 STAGEC_STATUS = {'oid': 5, 'state': 2, 'flags': 0x05, 'load_mdeg': -12500,
                  'max_load_mdeg': 41250, 'alpha': 1000, 'r_uohm': 1712000,
@@ -221,6 +222,14 @@ STAGEC_STATUS = {'oid': 5, 'state': 2, 'flags': 0x05, 'load_mdeg': -12500,
 # the flux 62 % of expected
 STAGEC_FALLBACK = {'oid': 5, 'count': 3, 'why': 0x06, 'vel_mrad': 2337610,
                    'acc_rad': -77920, 'load_mdeg': 23400, 'flux_pm': 620}
+# A missed handover: 600 periods (30 ms) above the handover speed, up to
+# 300 mm/s, accelerating at up to 20,000 mm/s^2 (155841 el. rad/s^2);
+# held back by the flux check for 40 periods and the speed check for 240,
+# confident for 12 periods at most
+STAGEC_MISSED = {'oid': 5, 'count': 2, 'why': 0x0a, 'periods': 600,
+                 'conf_max': 12, 'slow': 0, 'flux': 40, 'track': 0,
+                 'speed': 240, 'sense': 0, 'holdoff': 0,
+                 'vel_mrad': 2337610, 'acc_rad': 155841}
 STATUS = {'oid': 5, 'flags': 0x07, 'fault': 0, 'position': -1234,
           'peak_ma': 1650, 'loop_ticks': 4500, 'extrapolated': 12,
           'saturated': 3}
@@ -262,6 +271,7 @@ class MCU:
                  creator5_motor.RESP_STAGEC_IDENTIFY:
                  {'oid': 5, 'ok': 1},
                  creator5_motor.RESP_STAGEC_FALLBACK: STAGEC_FALLBACK,
+                 creator5_motor.RESP_STAGEC_MISSED: STAGEC_MISSED,
                  creator5_motor.RESP_OFFSET:
                  {'oid': 5, 'a_ma': 72, 'b_ma': -3, 'learned_ms': 2000}}
         return Cmd(self.queries, dict(reply[respformat]))
@@ -691,7 +701,7 @@ connect(printer, mcu, st)
 g = GCmd()
 printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
 check("hybrid MOTOR_STATUS: stage C line (%s)" % g.said[1:2],
-      len(g.said) == 3 and "closed loop, observer confident" in g.said[1]
+      len(g.said) == 4 and "closed loop, observer confident" in g.said[1]
       and "load angle -12.5 deg (largest 41.2)" in g.said[1]
       and "R 1.712 ohm, L 2.58 mH" in g.said[1]
       and "handovers 4, fallbacks 1, stalls 0" in g.said[1])
@@ -705,6 +715,27 @@ g = GCmd()
 printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
 check("hybrid MOTOR_STATUS: no fallback yet",
       "no fallback since start-up" in g.said[2])
+obj.fallback_cmd.reply['count'] = 3
+g = GCmd()
+printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
+check("hybrid MOTOR_STATUS: the last missed handover, what held it back in ms"
+      " (%s)" % g.said[3:],
+      "last missed handover (#2 since start-up): 30.0 ms above the handover"
+      " speed, up to 300.0 mm/s, acceleration up to 20000 mm/s^2, stayed"
+      " open loop: flux magnitude off 2.0 ms, tracker speed off the"
+      " commanded 12.0 ms; longest confident run 0.6 ms of the 2.0 ms"
+      " needed" in g.said[3])
+obj.missed_cmd.reply['count'] = 0
+g = GCmd()
+printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
+check("hybrid MOTOR_STATUS: no missed handover yet",
+      "no missed handover since start-up" in g.said[3])
+obj.missed_cmd.reply['count'] = 2
+_, printer2, mcu2, st2 = hybrid(mcu=MCU(cmds=STAGEC_CMDS - set(
+    [creator5_motor.CMD_STAGEC_MISSED]), constants=STAGEC_CONSTANTS))
+err = raises(ConfigError, connect, printer2, mcu2, st2)
+check("hybrid on a firmware without motor_stagec_query_missed refused (%s)"
+      % err, err and "motor_stagec_query_missed" in err)
 # The identification: running, then done (flags 0x20) with its results
 sq = obj.stagec_query_cmd.reply
 sq.update(state=4, flags=0x10)

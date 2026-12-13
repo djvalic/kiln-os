@@ -450,6 +450,30 @@ command_motor_stagec_query_fallback(uint32_t *args)
 DECL_COMMAND_FLAGS(command_motor_stagec_query_fallback, HF_IN_SHUTDOWN,
                    "motor_stagec_query_fallback oid=%c");
 
+// The last missed handover since start-up (count 0: none): every reason
+// that held it back (STAGEC_WHY_* / STAGEC_MISS_*), the control periods
+// above the handover speed and those each reason held it back, the longest
+// confident run (periods), the fastest commanded speed in milli-rad/s and
+// the largest acceleration in rad/s^2 (electrical)
+void
+command_motor_stagec_query_missed(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    struct stagec_missed mh;
+    irq_disable();
+    stagec_get_missed(m->ch, &mh);
+    irq_enable();
+    sendf("motor_stagec_missed oid=%c count=%hu why=%c periods=%hu conf_max=%hu"
+          " slow=%hu flux=%hu track=%hu speed=%hu sense=%hu holdoff=%hu"
+          " vel_mrad=%i acc_rad=%i"
+          , args[0], mh.count, mh.why, mh.periods, mh.conf_max
+          , mh.blocked[0], mh.blocked[1], mh.blocked[2], mh.blocked[3]
+          , mh.blocked[5], mh.blocked[6]
+          , to_int(mh.vel, 1e3f), to_int(mh.acc, 1.f));
+}
+DECL_COMMAND_FLAGS(command_motor_stagec_query_missed, HF_IN_SHUTDOWN,
+                   "motor_stagec_query_missed oid=%c");
+
 // Angles in milli-degrees (electrical), alpha in 1/1000, R in micro-ohms,
 // L in nH, ke in uV s/rad, vdt in mV, velocity in milli-rad/s (el.).
 // Handovers, fallbacks, stalls and max_load count since the last query.
