@@ -94,6 +94,16 @@ AD5X_ALLOWED = {
     "usr/lib/klipper/klippy/extras/ad5x_soak.py":
         "cancel watch and heating wait from kiln_print_start.py; proven the"
         " same side by side by test_kiln_print_start.py",
+    # _PRINT_STATUS, _KILN_MOTION_RESET, M190 and _KILN_PAUSE moved from
+    # ad5x.cfg to klipper/common/kiln-print.cfg (the Creator 5's print.cfg
+    # includes it too), which ad5x.cfg includes in their place.
+    # tools/test_ad5x_config_merge.py: the AD5X's merged config has the
+    # same sections, options and values.
+    "usr/share/ad5x/config/ad5x.cfg":
+        "four shared macros moved to kiln-print.cfg, included; the merged"
+        " config the same (test_ad5x_config_merge.py)",
+    "usr/share/ad5x/config/kiln-print.cfg":
+        "new: the print macros both printers share (from ad5x.cfg)",
     "usr/lib/klipper/klippy/extras/kiln_print_start.py":
         "new: the print start's cancel watch and heating wait (ad5x_soak's)",
     # ad5x_unit_cfg.py: only its Creator 5 part changed (stock's input

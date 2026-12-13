@@ -49,11 +49,26 @@ def check(name, cond):
     fails += not cond
 
 
+# Installed config files an include names, and their sources
+INSTALLED = {"/usr/share/ad5x/config/kiln-print.cfg":
+             os.path.join(ROOT, "klipper", "common", "kiln-print.cfg")}
+
+
 def read_cfg(path):
-    # As Klipper reads its config files
+    # As Klipper reads its config files; an include of an installed file
+    # (INSTALLED) is read in place
     cfg = configparser.RawConfigParser(strict=False,
                                        inline_comment_prefixes=(';', '#'))
-    cfg.read(path)
+    text = []
+    with open(path) as f:
+        for line in f:
+            m = re.match(r"\[include\s+(\S+)\s*\]\s*$", line)
+            if m and m.group(1) in INSTALLED:
+                with open(INSTALLED[m.group(1)]) as g:
+                    text.append("\n" + g.read() + "\n")
+            else:
+                text.append(line)
+    cfg.read_string("".join(text))
     return cfg
 
 
@@ -1094,14 +1109,29 @@ check("M190 S50 (the AD5X's): sets and waits, cancellable",
       lines(s, '_PRINT_START_HEAT'))
 
 # --- The same text as the AD5X's ------------------------------------------
-AD5X = read_cfg(os.path.join(ROOT, "klipper", "ad5x.cfg"))
 AD5X_START = read_cfg(os.path.join(ROOT, "klipper", "macros",
                                    "print_start.cfg"))
-for name, src in (("_PRINT_STATUS", AD5X), ("_KILN_MOTION_RESET", AD5X),
-                  ("M190", AD5X), ("_PRINT_START_END", AD5X_START)):
+sec = "gcode_macro _PRINT_START_END"
+check("_PRINT_START_END: the AD5X's text",
+      dict(PRINT.items(sec)) == dict(AD5X_START.items(sec)))
+# The shared macros come from klipper/common/kiln-print.cfg, which both
+# printers include; neither redefines them (the AD5X's merged config:
+# tools/test_ad5x_config_merge.py)
+SHARED = read_cfg(INSTALLED["/usr/share/ad5x/config/kiln-print.cfg"])
+for name in ("_PRINT_STATUS", "_KILN_MOTION_RESET", "M190", "_KILN_PAUSE"):
     sec = "gcode_macro " + name
-    check("%s: the AD5X's text" % (name,),
-          dict(PRINT.items(sec)) == dict(src.items(sec)))
+    check("%s: kiln-print.cfg's, in print.cfg" % (name,),
+          sec in SHARED.sections()
+          and dict(PRINT.items(sec)) == dict(SHARED.items(sec)))
+for path in (os.path.join(C5, "print.cfg"),
+             os.path.join(ROOT, "klipper", "ad5x.cfg")):
+    with open(path) as f:
+        heads = re.findall(r"^\[([^\]]+)\]", f.read(), re.M)
+    check("%s includes kiln-print.cfg, none of its macros itself"
+          % (os.path.basename(path),),
+          any(h.startswith("include") and h.endswith("kiln-print.cfg")
+              for h in heads)
+          and not set(heads) & set(SHARED.sections()))
 
 # --- The config's wiring ---------------------------------------------------
 with open(os.path.join(C5, "creator5.cfg")) as f:

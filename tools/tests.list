@@ -15,6 +15,7 @@ test_klipper_mk.py          all
 test_extract_stock_files.py all
 # The AD5X's image and the recovery OS against upstream's development branch
 test_ad5x_identity.py       ad5x
+test_ad5x_config_merge.py   ad5x
 # Start-up scripts per printer
 test_printer_gate.py        all
 test_buzzer_device.py       all

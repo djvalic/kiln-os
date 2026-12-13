@@ -54,6 +54,10 @@ define KLIPPER_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/ad5x/config/generic-flashforge-ifs.cfg
 	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/setup.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/config/setup.cfg
+	# Print macros every printer shares (ad5x.cfg and the Creator 5's
+	# print.cfg include it)
+	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/common/kiln-print.cfg \
+		$(TARGET_DIR)/usr/share/ad5x/config/kiln-print.cfg
 	# Shipped plugins (docs/plugins.md), read-only; the printer's
 	# plugins.cfg says which are on
 	rm -rf $(TARGET_DIR)/usr/share/ad5x/plugins
