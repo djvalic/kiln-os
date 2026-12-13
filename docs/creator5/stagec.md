@@ -116,7 +116,12 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
    cancels most of the back-EMF: at 849 mm/s and 30,000 mm/s² the voltage needed falls from
    about 29 V to 18.4 V at about 1.6 A in all. An earlier field weakening on voltage feedback
    made things worse and was left out.
-7. **Estimators** (on by default):
+7. **Estimators** (the flux linkage on by default; R and the dead-time loss off since
+   2026-12-12, so they come from the identification alone: on the printer, learned online, R
+   drifted from 1.72 to 1.38 Ω on X during a bench sweep, the dead-time loss from 0.19 to 0.47 V,
+   and the hybrid fell back to open loop 10 to 19 times per sweep from 120 mm/s up; with the
+   estimator off, 0. Why it drifts is open. `online` in `stagec_default_config()`, a build-time
+   setting):
    - R and the dead-time loss **at rest and below 0.1 rev/s** in open loop, once the sense's
      offset is known (an offset at one rest angle is indistinguishable from R and the dead time:
      50 mA pulled them to +7 % and 0.08 V of 0.24): the voltage along the
@@ -446,3 +451,11 @@ speed or temperature, with no metric worse.
     hides it. Not from WFI (the M7 build has none) nor a timer added from the motor interrupt.
     Klipper runs the head of its timer list on every SysTick, so step timers could run early
     too: the cause matters beyond the supervisor.
+11. **The motor model's leftovers** (2026-12-12, deferred while the motors meet their targets):
+    with MCU patch 0022 the identification reads R 6 % lower with a positive phase current than
+    with a negative one (1.60 against 1.71 Ω), so 1.60 to 1.79 Ω over one electrical turn;
+    online R learning drifts low (item 7) for a reason not found; the flux estimate settles 27 %
+    above stock's torque constant (0.22 against 0.1729, now the configured value for X and Y), a
+    term the model is missing or a real difference. The debug builds that found patch 0022's
+    cause (identification at chosen current levels, its raw means read back) are in
+    [foc-tuning-guide.md](foc-tuning-guide.md) section 8.

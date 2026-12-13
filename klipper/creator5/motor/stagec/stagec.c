@@ -167,7 +167,10 @@ void stagec_default_config(struct stagec_config *cfg)
     cfg->stall_ms = 0.5f;
     cfg->stall_min_rps = 1.0f;
     cfg->stall_fault = 1;
-    cfg->online = STAGEC_ONLINE_R | STAGEC_ONLINE_KE;
+    // R and the dead-time loss from identification only: learned online
+    // on the printer, R drifted 20 % low and the closed loop fell back on
+    // most moves (stagec.md, section 2, item 7)
+    cfg->online = STAGEC_ONLINE_KE;
     cfg->flux_gain = 300.0f;
     cfg->ff_advance = 1.0f;  // the PWM delay (stagec.md section 5)
     cfg->primed_ms = 0.0f;   // off, as the host sends it: primed starts failed on the printer

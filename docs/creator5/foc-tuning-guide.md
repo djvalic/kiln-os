@@ -85,10 +85,9 @@ load angle.
   configured values.
 - **Repeat it.** Our R came out 1.785 and 1.802 Ω on two runs, 1.786 on a third; the
   datasheet says 1.7.
-- **Check ke at speed.** Back-EMF learning at cruise moved our ke from 0.1729 to 0.2248
-  (+30 %, the estimator's limit) on every run (section 8). An estimator sitting at its limit
-  means part of the model is wrong. Ours may be ke, or another error that the ke estimate
-  absorbs. It is still open.
+- **Check ke at speed.** Back-EMF learning at cruise moved our ke from 0.1729 to about 0.22
+  on every run (section 8), sometimes to the estimator's +30 % limit. We now configure 0.22.
+  Whether that is the motor's real ke or another error the estimate absorbs is still open.
 
 ## 4. Current sensing: the settle window and the offset
 
@@ -214,9 +213,18 @@ voltage, or a positive one under 1.2 V, is two pulses a period (the minimum forw
 a reverse window), a positive one above 1.2 V a single forward pulse. Identification's positive
 phases sat across that boundary (0.7–1.1 V at the low level, 1.1–1.7 V at the high one), so the
 voltage lost to switching changed between the two levels (245 mV more than R·i at 471 mA, 2 mV
-at 942 mA, on one phase), and the fit read that as a lower R and a higher dead-time loss. The
-fix belongs in the drive layer: each window has to give the voltage asked for, in either mode
-(in progress).
+at 942 mA, on one phase), and the fit read that as a lower R and a higher dead-time loss. We
+changed the drive to two pulses at every voltage (MCU patch 0022): the identification then
+read 1.60–1.79 Ω over the turn, and the closed loop held. Open-loop vibration dropped too (the
+1× band at 60 mm/s from about 1,150 to 500 mm/s²), so a polarity-dependent drive error is
+worth suspecting when 1× ripple won't go away. With the drive fixed, online R learning still
+drifted (1.72 to 1.38 Ω in one sweep), so it stays off; R comes from identification.
+
+**ke.** The back-EMF estimate always settled near 0.22 V·s/rad, 27 % above the datasheet's
+0.1729, on both motors. Starting from the datasheet value, both-motor sweeps at 200 mm/s fell
+back 4–7 times before the estimate caught up; configured at 0.22, there were 0 fallbacks at
+200–300 mm/s on two runs and the largest load angle fell from 33–40° to 17–18°. If your
+estimator consistently settles somewhere, configure that value.
 
 What we'd do from the start:
 - **Repeat identification** many times at rest before trusting it, and look at the scatter of
