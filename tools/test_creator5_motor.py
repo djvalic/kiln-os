@@ -210,7 +210,8 @@ STAGEC_CMDS = KILN_CMDS | set([creator5_motor.CMD_STAGEC_CONFIG,
                                creator5_motor.CMD_STAGEC_SET_MOTOR,
                                creator5_motor.CMD_STAGEC_FALLBACK,
                                creator5_motor.CMD_STAGEC_MISSED,
-                               creator5_motor.CMD_STAGEC_DROPPED])
+                               creator5_motor.CMD_STAGEC_DROPPED,
+                               creator5_motor.CMD_STAGEC_HANDOVER])
 STAGEC_CONSTANTS = dict(KILN_CONSTANTS, STEPGLUE_STAGEC='1')
 STAGEC_STATUS = {'oid': 5, 'state': 2, 'flags': 0x05, 'load_mdeg': -12500,
                  'max_load_mdeg': 41250, 'alpha': 1000, 'r_uohm': 1712000,
@@ -235,6 +236,13 @@ STAGEC_MISSED = {'oid': 5, 'count': 2, 'why': 0x0a, 'periods': 600,
 # 30,000 mm/s^2 (935.0 el. rad/s, 233762 el. rad/s^2), 60 periods (3 ms)
 # above the handover speed in it, the tracker error for 20 of them,
 # confident for 30 periods at most, then 50 periods (2.5 ms) open loop
+# The last handover: decided at 2.6 rev/s filtered (104.8 mm/s) with the
+# commanded speed 85 mm/s (662.3 el. rad/s), a 300 mm/s peak (2337.6) in the
+# last periods, 86 mm/s filtered (670.1), 30,000 mm/s^2 (233761 el. rad/s^2),
+# confident 40 periods (2 ms), steps arriving, not primed
+STAGEC_HANDOVER = {'oid': 5, 'count': 7, 'flags': 0x02, 'crps': 260,
+                   'raw_mrad': 662323, 'peak_mrad': 2337610,
+                   'vel_mrad': 670115, 'acc_rad': 233761, 'conf': 40}
 STAGEC_DROPPED = {'oid': 5, 'count': 4, 'why': 0x04, 'fast': 60, 'open': 50,
                   'conf_max': 30, 'slow': 0, 'flux': 0, 'track': 20,
                   'speed': 0, 'sense': 0, 'holdoff': 0,
@@ -282,6 +290,7 @@ class MCU:
                  creator5_motor.RESP_STAGEC_FALLBACK: STAGEC_FALLBACK,
                  creator5_motor.RESP_STAGEC_MISSED: STAGEC_MISSED,
                  creator5_motor.RESP_STAGEC_DROPPED: STAGEC_DROPPED,
+                 creator5_motor.RESP_STAGEC_HANDOVER: STAGEC_HANDOVER,
                  creator5_motor.RESP_OFFSET:
                  {'oid': 5, 'a_ma': 72, 'b_ma': -3, 'learned_ms': 2000}}
         return Cmd(self.queries, dict(reply[respformat]))
@@ -711,7 +720,7 @@ connect(printer, mcu, st)
 g = GCmd()
 printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
 check("hybrid MOTOR_STATUS: stage C line (%s)" % g.said[1:2],
-      len(g.said) == 5 and "closed loop, observer confident" in g.said[1]
+      len(g.said) == 6 and "closed loop, observer confident" in g.said[1]
       and "load angle -12.5 deg (largest 41.2)" in g.said[1]
       and "R 1.712 ohm, L 2.58 mH" in g.said[1]
       and "handovers 4 (re-closed mid-blend 2), fallbacks 1, stalls 0"
@@ -765,6 +774,30 @@ printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
 check("hybrid MOTOR_STATUS: no dropped re-close yet",
       "no dropped re-close since start-up" in g.said[4])
 obj.dropped_cmd.reply.update(count=4, fast=60)
+g = GCmd()
+printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
+check("hybrid MOTOR_STATUS: the last handover (%s)" % g.said[5:],
+      g.said[5].endswith(
+          "last handover (#7 since start-up): decided at 104.8 mm/s"
+          " (filtered); commanded 85.0 mm/s then, peak 300.0 mm/s over the"
+          " last 1.6-3.2 ms, filtered 86.0 mm/s, acceleration 30000 mm/s^2;"
+          " confident 2.0 ms"))
+obj.handover_cmd.reply.update(flags=0x01)
+g = GCmd()
+printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
+check("hybrid MOTOR_STATUS: a primed handover with no steps arriving (%s)"
+      % g.said[5:], g.said[5].endswith("; primed start, no steps arriving"))
+obj.handover_cmd.reply['count'] = 0
+g = GCmd()
+printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
+check("hybrid MOTOR_STATUS: no handover yet",
+      "no handover since start-up" in g.said[5])
+obj.handover_cmd.reply.update(count=7, flags=0x02)
+_, printer4, mcu4, st4 = hybrid(mcu=MCU(cmds=STAGEC_CMDS - set(
+    [creator5_motor.CMD_STAGEC_HANDOVER]), constants=STAGEC_CONSTANTS))
+err = raises(ConfigError, connect, printer4, mcu4, st4)
+check("hybrid on a firmware without motor_stagec_query_handover refused (%s)"
+      % err, err and "motor_stagec_query_handover" in err)
 _, printer3, mcu3, st3 = hybrid(mcu=MCU(cmds=STAGEC_CMDS - set(
     [creator5_motor.CMD_STAGEC_DROPPED]), constants=STAGEC_CONSTANTS))
 err = raises(ConfigError, connect, printer3, mcu3, st3)
@@ -1373,6 +1406,12 @@ check("sense_offset on a firmware without it: refused at connect",
       raises(Exception, lambda: connect(*make(
           mcu=MCU(cmds=RIPPLE_CMDS),
           extra_options={'sense_offset': '1, 0'})[1:])))
+g = GCmd()
+mcu.sent[:] = []
+printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
+check("MOTOR_STATUS: the sense offset, read only (%s)" % g.said[0],
+      g.said[0].endswith("; sense offset +72 / -3 mA (learned 2000 ms)")
+      and mcu.sent == [])
 so = printer.gcode.mux[("MOTOR_SENSE_OFFSET", "STEPPER", "stepper_x")]
 mcu.sent[:] = []
 g = GCmd(A='90')

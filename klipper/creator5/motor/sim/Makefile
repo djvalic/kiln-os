@@ -42,7 +42,7 @@ $(OUT)/stepglue_stagec.o: $(GLUE)/stepglue.c $(GLUE_HDR) $(STAGEC_HDR)
 	$(CC) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror -DSTEPGLUE_STAGEC=1 -I$(STAGEC) -c $< -o $@
 $(OUT)/stagec.o: $(STAGEC)/stagec.c $(STAGEC_HDR) $(GLUE_HDR)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror -I$(GLUE) -c $< -o $@
+	$(CC) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror -DSTAGEC_TEST=1 -I$(GLUE) -c $< -o $@
 $(OUT)/stagec_sim: stagec_sim.cpp hybrid_stepper.cpp hybrid_stepper.h stepglue_scenarios.h \
 		$(GLUE)/stepglue_foc.cpp $(STAGEC)/stagec_foc.cpp $(GLUE_HDR) $(STAGEC_HDR) \
 		$(OUT)/stepglue_stagec.o $(OUT)/stagec.o $(OUT)/libsimplefoc.a

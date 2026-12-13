@@ -615,3 +615,18 @@ speed or temperature, with no metric worse.
     sense fault") as the return move started in open loop. 4 runs without the Y-only part
     were clean, as were all at 560 mm/s. A speed limit per motor (diagonals at about 560 mm/s)
     keeps the motors out of it; why the warm-up handed over is open.
+16. **The lock after a hard acceleration into the voltage limit** (2026-12-13): a diagonal
+    joined to the move before it, at 600 mm/s and 28,000-30,000 mm/s², shut the printer down
+    ("Motor current sense fault"). The capture (`motor_stagec_query_capture`, now with the
+    d/q feed-forward and applied voltages) showed it: at the end of the acceleration the rotor
+    ran ahead, the speed loop asked for -0.5 A of q current while +0.3 A flowed, and the q
+    current PI, limited to what its 18.5 V feed-forward left of the 21.6 V limit (3.1 V),
+    couldn't bring it down; the d PI wound to its rail on the cross-coupling term's error
+    (ωL times the q current's miss, about 16 V) and the vector stayed pinned. Fixed by giving
+    the current PIs the full range and letting the circle limit the vector, with
+    back-calculation anti-windup of what it cuts (Arduino-FOC 0005, `circular_anti_windup`).
+    The q set point is also kept to what the circle can drive at the rotor's speed
+    (`iq_vclamp`, 1.0; in the simulation and on the printer it doesn't bind). Keeping a share
+    of the limit for q instead (`vlim_q_min`, Arduino-FOC 0003's `circular_q_min`) made it
+    worse on the printer (load angle 134°, then the sense fault) and stays 0. On the printer
+    afterwards: joined diagonals at 30,000 mm/s² with no shutdown and no fallback.
