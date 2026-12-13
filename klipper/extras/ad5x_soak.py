@@ -58,8 +58,9 @@
 #   queues CANCEL_PRINT behind the running G-code command, which during
 #   the print start is the whole PRINT_START (several minutes). The
 #   endpoint is wrapped so the cancel is noted when it arrives
-#   (printer.ad5x_soak.cancel, until CANCEL_PRINT has run); the soak and
-#   heating waits above end within a second, _PRINT_START_CHECK (ad5x.cfg)
+#   (printer.ad5x_soak.cancel, until CANCEL_PRINT has run; CancelWatch in
+#   kiln_print_start.py, shared with the Creator 5); the soak and heating
+#   waits above end within a second, _PRINT_START_CHECK (ad5x.cfg)
 #   at the step boundaries, with an error that ends PRINT_START. The
 #   waiting CANCEL_PRINT then runs as on any cancel (print_stats
 #   "cancelled", heaters off, park). A probe move, the mesh or an IFS swap
@@ -69,9 +70,10 @@
 #   the last calibration: [[seconds, z centre, z corners...], ...]).
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import logging
 import math
 import time
+
+from .kiln_print_start import CancelWatch, wait_heater
 
 VARIABLE = "ad5x_bed_soak"
 ON_VARIABLE = "ad5x_bed_soak_on"
@@ -176,7 +178,8 @@ class BedSoak:
         self.points = 1
         self.enabled = True
         self.abort = False
-        self.cancel = False     # a cancel waits for the print start to end
+        # a cancel waits for the print start to end
+        self.cancel_watch = CancelWatch(self.printer, "ad5x_soak")
         self.printer.register_event_handler("klippy:connect", self._connect)
         webhooks = self.printer.lookup_object('webhooks', None)
         if webhooks is not None:
@@ -197,7 +200,7 @@ class BedSoak:
 
     def _connect(self):
         self._load()
-        self._hook_cancel()
+        self.cancel_watch.hook()
 
     def _load(self):
         sv = self.printer.lookup_object('save_variables', None)
@@ -219,28 +222,12 @@ class BedSoak:
     def _status(self, msg):
         self.gcode.run_script_from_command('_PRINT_STATUS MSG="%s"' % (msg,))
 
-    def _hook_cancel(self):
-        # Note a cancel when it arrives, before it waits for the G-code
-        # queue (webhooks has no public way to wrap an endpoint)
-        endpoints = getattr(self.printer.lookup_object('webhooks'),
-                            '_endpoints', None)
-        orig = (endpoints or {}).get("pause_resume/cancel")
-        if orig is None:
-            logging.info("ad5x_soak: no pause_resume/cancel endpoint; a "
-                         "cancel waits for the print start to end")
-            return
-
-        def cancel(web_request):
-            self.cancel = True
-            try:
-                orig(web_request)
-            finally:
-                self.cancel = False
-        endpoints["pause_resume/cancel"] = cancel
+    @property
+    def cancel(self):
+        return self.cancel_watch.active
 
     def _check_cancel(self):
-        if self.cancel:
-            raise self.gcode.error("Print start cancelled")
+        self.cancel_watch.check(self.gcode.error)
 
     def _handle_abort(self, web_request):
         if self.running:
@@ -459,21 +446,8 @@ class BedSoak:
         maximum = gcmd.get_float('MAXIMUM', None)
         if self.printer.get_start_args().get('debugoutput') is not None:
             return      # batch mode (tools/test_image.sh), as heaters.py
-        toolhead = self.printer.lookup_object('toolhead')
-        eventtime = self.reactor.monotonic()
-        while not self.printer.is_shutdown():
-            self._check_cancel()
-            temp, target = heater.get_temp(eventtime)
-            if minimum is not None or maximum is not None:
-                if (minimum is None or temp >= minimum) and \
-                        (maximum is None or temp <= maximum):
-                    return
-            elif target <= 0. or not heater.check_busy(eventtime):
-                return
-            toolhead.get_last_move_time()
-            self.reactor.pause(eventtime + 1.)
-            eventtime = self.reactor.monotonic()
-        raise gcmd.error("Shutdown while heating")
+        wait_heater(self.printer, heater, self._check_cancel, gcmd.error,
+                    minimum, maximum)
 
     def get_status(self, eventtime):
         return {'enabled': self.enabled,

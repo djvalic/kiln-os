@@ -9,13 +9,20 @@ check; the cancel endpoint wrapper; batch mode.
 
 usage: python3 tools/test_creator5_print.py
 """
+import importlib
 import logging
 import os
 import sys
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "klipper", "creator5", "extras"))
-import creator5_print as cp  # noqa: E402
+# As klippy/extras on the printer: the Creator 5's modules next to Kiln's
+# shared ones (kiln_print_start), as one package
+extras = types.ModuleType("extras")
+extras.__path__ = [os.path.join(ROOT, "klipper", "creator5", "extras"),
+                   os.path.join(ROOT, "klipper", "extras")]
+sys.modules["extras"] = extras
+cp = importlib.import_module("extras.creator5_print")
 
 logging.disable(logging.CRITICAL)
 fails = 0
@@ -357,7 +364,7 @@ check("the tool leaving the carriage while heating: heater off, error",
       and p.heater_objs['extruder'].target == 0.)
 p, mod = make()
 p.mount(0)
-p.on_tick = lambda t: setattr(mod, 'cancel', True) if t > 102. else None
+p.on_tick = lambda t: setattr(mod.cancel_watch, 'active', t > 102.)
 err = run(p, "KILN_TOOL_TEMP", T="0", S="300", WAIT="1")
 check("a cancel ends the wait", err == "Print start cancelled")
 p, mod = make(batch=True)
@@ -381,7 +388,7 @@ check("_PRINT_START_HEAT MAXIMUM: a cooling wait",
 check("_PRINT_START_HEAT: an unknown heater is a command error",
       "Unknown heater" in run(p, "_PRINT_START_HEAT", HEATER="nope"))
 p.heater_objs['heater_bed'].target = 100.
-p.on_tick = lambda t: setattr(mod, 'cancel', True) if t > 101.5 else None
+p.on_tick = lambda t: setattr(mod.cancel_watch, 'active', t > 101.5)
 err = run(p, "_PRINT_START_HEAT", HEATER="heater_bed", MINIMUM="99")
 check("_PRINT_START_HEAT: a cancel ends it", err == "Print start cancelled")
 
@@ -412,7 +419,7 @@ check("sleep 5 s, a countdown, the line cleared at the end",
       and "M117 Heat soak 0:05" in p.gcode.ran
       and p.gcode.ran[-1] == "M117")
 t0 = p.reactor.t
-p.on_tick = lambda t: setattr(mod, 'cancel', True) if t > t0 + 2 else None
+p.on_tick = lambda t: setattr(mod.cancel_watch, 'active', t > t0 + 2)
 err = run(p, "_PRINT_START_SLEEP", SECONDS="600")
 check("sleep: a cancel ends it", err == "Print start cancelled"
       and p.reactor.t - t0 < 5.)

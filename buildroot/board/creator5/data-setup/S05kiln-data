@@ -24,13 +24,8 @@ pd=/data/ad5x/printer_data
 defaults=/usr/share/kiln/defaults/creator5
 cfg=$pd/config/printer.cfg
 
-find_part() {
-	for u in /sys/class/block/*/uevent; do
-		grep -qx "PARTNAME=$1" "$u" 2>/dev/null || continue
-		sed -n 's/^DEVNAME=//p' "$u"
-		return
-	done
-}
+# kiln_part: a partition by its GPT name
+. /usr/lib/ad5x/device.sh
 
 # A current printer.cfg includes creator5.cfg: the image's, or a hand
 # copy's "[include creator5.cfg]" next to it
@@ -42,7 +37,7 @@ current_cfg() {
 # firmwareRes/config/*.json): /data itself, or in USB test mode (/data is
 # the stick's) userdata mounted read-only without a journal replay at
 # /tmp/userdata. No userdata partition (tmpfs): none.
-dev=$(find_part userdata)
+dev=$(kiln_part userdata)
 stock_data= stock= ud_mounted=
 if [ -n "$dev" ]; then
 	if grep -q ' /data ' /proc/mounts && ! grep -q "^/dev/$dev /data " /proc/mounts; then

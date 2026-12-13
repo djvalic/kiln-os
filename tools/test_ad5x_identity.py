@@ -71,7 +71,8 @@ AD5X_ALLOWED = {
         " channel (the AD5X's: 0:13 as before)",
     "usr/lib/ad5x/device.sh":
         "new: kiln_feature_param, the printer description's feature"
-        " parameters for start scripts",
+        " parameters for start scripts; kiln_part, a partition by its GPT"
+        " name (S05ad5x-data's find_part)",
     "etc/kiln/device.json":
         "feature_params gains sound.buzzer pwm_chip 0, pwm_channel 13",
     "usr/share/kiln/features.json":
@@ -84,7 +85,17 @@ AD5X_ALLOWED = {
     # v1.2.1's script.
     "etc/init.d/S05ad5x-data":
         "kiln_ad5x gates on the AD5X's own steps; usershare ro,noload on"
-        " other printers",
+        " other printers; partitions by lib/device.sh's kiln_part",
+    # The print start's cancel watch and heating wait moved to
+    # kiln_print_start.py, shared with the Creator 5's creator5_print.
+    # tools/test_kiln_print_start.py: _PRINT_START_HEAT's waits, a cancel,
+    # a shutdown, errors, batch mode and the cancel endpoint answer, pause
+    # and log as ad5x_soak.py from the base commit.
+    "usr/lib/klipper/klippy/extras/ad5x_soak.py":
+        "cancel watch and heating wait from kiln_print_start.py; proven the"
+        " same side by side by test_kiln_print_start.py",
+    "usr/lib/klipper/klippy/extras/kiln_print_start.py":
+        "new: the print start's cancel watch and heating wait (ad5x_soak's)",
     # ad5x_unit_cfg.py: only its Creator 5 part changed (stock's input
     # shaper as data only in unit.cfg, not in SAVE_CONFIG; the bed PID; the
     # tool docks from extruder.json).
@@ -105,6 +116,17 @@ AD5X_ALLOWED = {
         "new: the main boards' BOOT0/NRST, ROM entry and serial code,"
         " moved out of flash_n32.py",
 }
+
+
+def allowed(path):
+    """AD5X_ALLOWED's reason for a path, or None. A compiled module
+    (__pycache__/NAME.cpython-*.pyc) is allowed with its NAME.py."""
+    if path in AD5X_ALLOWED:
+        return AD5X_ALLOWED[path]
+    m = re.match(r"(.*/)__pycache__/([^/.]+)\.cpython-\d+\.pyc$", path)
+    if m and m.group(1) + m.group(2) + ".py" in AD5X_ALLOWED:
+        return "compiled " + m.group(2) + ".py"
+    return None
 
 fails = 0
 
@@ -384,12 +406,13 @@ def main():
             ta, ca = stage_main(old, tmp, "ad5x", img)
             tb, cb = stage_main(new, tmp, "ad5x", img)
             la, lb = listing(ta), listing(tb)
-            d = [x for x in diff(la, lb) if x.split(":")[0] not in AD5X_ALLOWED]
+            d = [x for x in diff(la, lb)
+                 if allowed(x.split(":")[0]) is None]
             check("AD5X main image, %s: %d paths, the same list, modes and contents"
                   % (label, len(lb)), not d and len(lb) > 100, "\n".join(d[:60]))
-            for k in sorted(AD5X_ALLOWED):
-                if la.get(k) != lb.get(k):
-                    print("     allowed: %s (%s)" % (k, AD5X_ALLOWED[k]))
+            for k in sorted(set(la) | set(lb)):
+                if la.get(k) != lb.get(k) and allowed(k) is not None:
+                    print("     allowed: %s (%s)" % (k, allowed(k)))
             for key in ("BR2_ROOTFS_USERS_TABLES",
                         "BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES",
                         "BR2_GLOBAL_PATCH_DIR"):

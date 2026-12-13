@@ -95,7 +95,7 @@ mkdir -p "$T"
 LOG=$T/install.log
 [ -n "$check" ] || LOG=$I/install.log
 
-log() { echo "$*"; echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; [ -n "$XLOG" ] && echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$XLOG"; true; }
+# log: install-lib.sh's
 SCREENS=$DIR/screens
 # A screen with frames (stepN.jpg, stepN-1.jpg .. stepN-7.jpg: the ring
 # around the badge turns) is shown frame after frame, about once a second,

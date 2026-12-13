@@ -61,9 +61,10 @@ UNIT_TOOL = os.path.join(ROOT, "tools", "ad5x_unit_cfg.py")
 STUBS = ["mount", "umount", "chown", "ad5x-clock"]
 # Absolute paths that go under the fixture root (not /dev: /dev/null),
 # but those that are text, not a file the script opens: what printer.cfg
-# includes (grep patterns) and what plugins.cfg gets
+# includes (grep patterns) and what plugins.cfg gets. A default in
+# ${VAR:-/sys} goes under it too (lib/device.sh)
 PATH_RE = re.compile(r"(?<![\w./$}])/"
-                     r"(?=(?:data|usr|tmp|proc|sys|run|etc)(?:[/\s'\"]|$))"
+                     r"(?=(?:data|usr|tmp|proc|sys|run|etc)(?:[/\s'\"}]|$))"
                      r"(?!usr/share/ad5x/(?:config|plugins)/"
                      r"|usr/share/kiln/klipper/)")
 
@@ -237,7 +238,7 @@ def fixture(r, img, kind):
                     symlinks=True)
     lib = os.path.join(r, "usr", "lib", "ad5x")
     os.makedirs(lib)
-    for f in ("rootpw.sh", "logs.sh", "printer.sh"):
+    for f in ("rootpw.sh", "logs.sh", "printer.sh", "device.sh"):
         write(os.path.join(lib, f),
               rooted(read(os.path.join(PKG, "lib", f)), r))
     if kind.endswith("no printer.sh"):
