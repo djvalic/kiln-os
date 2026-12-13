@@ -228,7 +228,7 @@ struct RunResult {
     double cl_rms_um = 0, cl_max_um = 0;    // while closed (blend complete)
     double obs_rms_deg = 0, obs_max_deg = 0;// tracker vs rotor, el., above the crossover
     double peak_a = 0, sat_pct = 0, closed_pct = 0;
-    int handovers = 0, fallbacks = 0, stalls = 0;
+    int handovers = 0, fallbacks = 0, stalls = 0, reclosures = 0;
     double stall_t = -1;                    // first stall
     double stall_lag_um = 0;                // the rotor behind the path then
     double final_um = 0;                    // rotor against the path at the end
@@ -285,7 +285,7 @@ static void tune_env(stagec_config &c)
         std::string k = kv.substr(0, eq);
         float v = (float)atof(kv.c_str() + eq + 1);
 #define T(name) if (k == #name) c.name = (decltype(c.name))v;
-        T(up_rps) T(down_rps) T(blend_ms) T(lost_blend_ms) T(pll_hz) T(pos_kp) T(vel_kp) T(vel_ki)
+        T(up_rps) T(down_rps) T(blend_ms) T(lost_blend_ms) T(reclose_blend_ms) T(pll_hz) T(pos_kp) T(vel_kp) T(vel_ki)
         T(flux_tol) T(pll_tol_deg) T(lost_deg) T(lost_ms) T(stall_deg) T(stall_ms) T(stall_min_rps)
         T(stall_fault) T(online) T(flux_gain) T(ff_advance) T(primed_ms) T(accel_ff) T(fw_share) T(lag_fade_ms)
 #undef T
@@ -403,6 +403,7 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
             stagec_get_status(0, &sst);
             state = sst.state;
             res.handovers += sst.handovers;
+            res.reclosures += sst.reclosures;
             res.fallbacks += sst.fallbacks;
             res.stalls += sst.stalls;
             res.max_load_deg = std::max(res.max_load_deg, sst.max_load_angle * 180 / M_PI);
@@ -470,6 +471,7 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
         stagec_get_status(0, &sst);
         // what came since the loop's last query
         res.handovers += sst.handovers;
+        res.reclosures += sst.reclosures;
         res.fallbacks += sst.fallbacks;
         res.stalls += sst.stalls;
         res.ident_r = sst.ident_r;
@@ -599,6 +601,30 @@ int main(int argc, char **argv)
     }
     stagec_config def;
     stagec_default_config(&def);
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--b2b"))
+            continue;
+        // Experiment: the bench's sweep, back to back (no dwell between the
+        // moves), 1.8 A hybrid; STAGEC_TUNE / STAGEC_BELT_KB apply (not a check)
+        printf("back-to-back experiment: 6 x 200 mm at 600 mm/s, no dwell, 1.8 A hybrid\n"
+               "   accel  | ho  re-closed  fb  st | closed %%  cut %%  peak A  load max deg | err rms/max um\n");
+        for (double acc : {5000.0, 10000.0, 20000.0, 30000.0}) {
+            std::vector<Move> mv;
+            for (int k = 0; k < 6; k++)
+                mv.push_back({k & 1 ? -200.0 : 200.0, 600, acc, k == 5 ? 0.05 : 0});
+            Scenario sb = scen("b2b", "", mv);
+            Stream st;
+            make_steps(sb, st);
+            RunOpts o;
+            o.run_ma = 1800;
+            o.hold_ma = 900;
+            RunResult r = run(st, o);
+            printf("   %5.0f  | %2d  %9d  %2d  %2d | %8.1f  %5.1f  %6.2f  %12.1f | %6.1f / %6.1f%s\n", acc,
+                   r.handovers, r.reclosures, r.fallbacks, r.stalls, r.closed_pct, r.sat_pct, r.peak_a,
+                   r.max_load_deg, r.rms_um, r.max_um, r.fault ? " FAULT" : "");
+        }
+        return 0;
+    }
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--belt"))
             continue;
@@ -1048,6 +1074,25 @@ int main(int argc, char **argv)
               && std::fabs(std::fabs(r.mh.vel / 50 * MM_PER_RAD) - 200) < 10,
               "flux check (almost) never passes: each move a missed handover, held back by the"
               " flux check at least 95 %% of the time, never confident long enough, at the move's speed");
+    }
+    printf("\nC. re-closing mid-blend: 6 x 200 mm at 600 mm/s, 20000 mm/s^2, no dwell, 1.8 A\n");
+    {
+        std::vector<Move> mv;
+        for (int k = 0; k < 6; k++)
+            mv.push_back({k & 1 ? -200.0 : 200.0, 600, 20000, k == 5 ? 0.05 : 0});
+        Scenario sb = scen("reclose", "", mv);
+        Stream st;
+        make_steps(sb, st);
+        RunOpts o;
+        o.run_ma = 1800;
+        o.hold_ma = 900;
+        RunResult r = run(st, o);
+        printf("   %d handovers, %d re-closed, %d fallbacks, current cut %.1f %%\n", r.handovers,
+               r.reclosures, r.fallbacks, r.sat_pct);
+        CHECK(!r.fault && !r.stalls && r.fallbacks == 0 && r.handovers + r.reclosures == 6
+              && r.reclosures >= 4 && r.sat_pct < 0.25,
+              "each move closed (a handover or a re-close mid-blend, counted apart), the open"
+              " loop's current hardly cut");
     }
     printf("\n%s\n", g_fail ? "FAIL" : "ok");
     return g_fail;

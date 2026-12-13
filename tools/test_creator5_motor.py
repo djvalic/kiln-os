@@ -216,7 +216,7 @@ STAGEC_STATUS = {'oid': 5, 'state': 2, 'flags': 0x05, 'load_mdeg': -12500,
                  'l_nh': 2580000, 'ke_uvs': 171000, 'vdt_mv': 420,
                  'ident_r_uohm': 0, 'ident_l_nh': 0, 'ident_vdt_mv': 0,
                  'handovers': 4, 'fallbacks': 1, 'stalls': 0,
-                 'vel_mrad': 785400}
+                 'vel_mrad': 785400, 'reclosures': 2}
 # A fallback at 300 mm/s motor speed decelerating at 10,000 mm/s^2 (50
 # pole pairs, 40.318 mm a turn: 2337.61 el. rad/s, -77920 el. rad/s^2),
 # the flux 62 % of expected
@@ -704,7 +704,12 @@ check("hybrid MOTOR_STATUS: stage C line (%s)" % g.said[1:2],
       len(g.said) == 4 and "closed loop, observer confident" in g.said[1]
       and "load angle -12.5 deg (largest 41.2)" in g.said[1]
       and "R 1.712 ohm, L 2.58 mH" in g.said[1]
-      and "handovers 4, fallbacks 1, stalls 0" in g.said[1])
+      and "handovers 4 (re-closed mid-blend 2), fallbacks 1, stalls 0"
+      in g.said[1])
+old_fw = dict(STAGEC_STATUS)
+del old_fw['reclosures']
+check("stage C status from firmware without the re-close count reads 0",
+      creator5_motor.decode_stagec_status(old_fw)['reclosures'] == 0)
 check("hybrid MOTOR_STATUS: the last fallback in mm/s, mm/s^2 and why (%s)"
       % g.said[2:],
       "last fallback (#3 since start-up) at motor speed 300.0 mm/s,"

@@ -215,7 +215,8 @@ RESP_STAGEC_STATUS = (
     "motor_stagec_status oid=%c state=%c flags=%c load_mdeg=%i"
     " max_load_mdeg=%i alpha=%hu r_uohm=%u l_nh=%u ke_uvs=%u vdt_mv=%u"
     " ident_r_uohm=%u ident_l_nh=%u ident_vdt_mv=%u"
-    " handovers=%hu fallbacks=%hu stalls=%hu vel_mrad=%i")
+    " handovers=%hu fallbacks=%hu stalls=%hu vel_mrad=%i"
+    " reclosures=%hu")
 RESP_STATUS = ("motor_status oid=%c flags=%c fault=%c position=%i"
                " peak_ma=%hu loop_ticks=%u extrapolated=%hu saturated=%hu")
 # Stock firmware's motor setup (creator5_mclib)
@@ -418,6 +419,8 @@ def decode_stagec_status(params):
         'ident_vdt': params['ident_vdt_mv'] / 1000.,
         'handovers': params['handovers'], 'fallbacks': params['fallbacks'],
         'stalls': params['stalls'],
+        # firmware before the count sends none
+        'reclosures': params.get('reclosures', 0),
         'velocity': params['vel_mrad'] / 1000.,
     }
 
@@ -1221,13 +1224,13 @@ class Creator5Motor:
             gcmd.respond_info(
                 "%s stage C: %s%s; load angle %.1f deg (largest %.1f),"
                 " R %.3f ohm, L %.2f mH, ke %.4f V s/rad, dead-time loss"
-                " %.2f V; handovers %d, fallbacks %d, stalls %d (since the"
-                " last query)"
+                " %.2f V; handovers %d (re-closed mid-blend %d), fallbacks %d,"
+                " stalls %d (since the last query)"
                 % (self.stepper_name, sc['state'],
                    "".join(", " + f for f in sc['flags']),
                    sc['load_angle'], sc['max_load_angle'], sc['r'],
                    sc['l'] * 1e3, sc['ke'], sc['vdt'], sc['handovers'],
-                   sc['fallbacks'], sc['stalls']))
+                   sc['reclosures'], sc['fallbacks'], sc['stalls']))
             gcmd.respond_info(self._fallback_text())
             gcmd.respond_info(self._missed_text())
 

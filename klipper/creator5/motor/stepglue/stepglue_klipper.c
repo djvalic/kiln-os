@@ -489,12 +489,14 @@ command_motor_stagec_query(uint32_t *args)
           " max_load_mdeg=%i alpha=%hu r_uohm=%u l_nh=%u ke_uvs=%u vdt_mv=%u"
           " ident_r_uohm=%u ident_l_nh=%u ident_vdt_mv=%u"
           " handovers=%hu fallbacks=%hu stalls=%hu vel_mrad=%i"
+          " reclosures=%hu"
           , args[0], st.state, st.flags, to_int(st.load_angle, RAD_TO_MDEG)
           , to_int(st.max_load_angle, RAD_TO_MDEG), (uint16_t)to_int(st.alpha, 1000.f)
           , to_int(st.r, 1e6f), to_int(st.l, 1e9f), to_int(st.ke, 1e6f)
           , to_int(st.vdt, 1e3f), to_int(st.ident_r, 1e6f)
           , to_int(st.ident_l, 1e9f), to_int(st.ident_vdt, 1e3f)
-          , st.handovers, st.fallbacks, st.stalls, to_int(st.est_vel, 1e3f));
+          , st.handovers, st.fallbacks, st.stalls, to_int(st.est_vel, 1e3f)
+          , st.reclosures);
 }
 DECL_COMMAND_FLAGS(command_motor_stagec_query, HF_IN_SHUTDOWN,
                    "motor_stagec_query oid=%c");

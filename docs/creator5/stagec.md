@@ -171,7 +171,19 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
     (`motor_stagec_query_missed`). Such a move runs open loop at whatever speed it reaches,
     above open loop's own cap if the closed-loop cap let it through: at 600 mm/s and
     20,000 mm/s² on the printer 1 to 2 of 6 moves stayed open loop, with the current cut by the
-    bus voltage (2026-12-12), which is what this record was added to explain.
+    bus voltage (2026-12-12), which is what this record was added to explain. The record
+    found no missed handover there: those moves had **re-closed mid-blend** (item 11).
+11. **Re-closing mid-blend** (since 2026-12-12): braking through `down_rps` starts the blend to
+    open loop (`blend_ms`, 10 ms); a reversal that is back above `up_rps` with the observer
+    confident before the blend ends turns it around without a new handover. At 600 mm/s and
+    20,000 mm/s² back to back the motor spends about 8 ms below 80 mm/s, so the blend got
+    80-90 % of the way to open loop, and the 10 ms back let the open loop carry much of the
+    torque up to about 300 mm/s, where its current is cut by the bus voltage. The rest of the
+    blend back now takes `reclose_blend_ms` (1 ms). `MOTOR_STATUS` counts these apart from the
+    handovers ("re-closed mid-blend"). `stagec_sim --b2b` (6 x 200 mm at 600 mm/s, no dwell,
+    1.8 A): 5 of 6 moves re-close at 20,000 and 30,000 mm/s², none at 5,000 and 10,000; the
+    current cut 0.4 → 0.1 % at 20,000 and 0.5 → 0.3 % at 30,000, the error unchanged
+    (12.8 / 95.6 µm and 19.7 / 141.5 µm rms / max), the same on a 30 N·m/rad belt.
 
 ## 3. MIT patches to SimpleFOC (Arduino-FOC-drivers)
 

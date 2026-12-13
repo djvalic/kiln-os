@@ -87,8 +87,9 @@ struct sc_chan {
     uint8_t lost_run;    // losses of tracking in a row
     uint16_t primed;    // periods the observer's angle from rest is still good for
     uint8_t stalled, confident;
+    uint8_t reclosing;  // TO_CLOSED from partway through TO_OPEN
     float load_angle, max_load;
-    uint16_t handovers, fallbacks, stalls;
+    uint16_t handovers, fallbacks, stalls, reclosures;
     uint8_t why;        // STAGEC_WHY_* this period (observer not confident)
     float flux_ratio;   // the flux magnitude over ke / pole pairs, this period
     struct stagec_fallback fb; // the last fallback
@@ -198,6 +199,7 @@ void stagec_default_config(struct stagec_config *cfg)
     cfg->down_rps = 1.5f;    // 60 mm/s
     cfg->blend_ms = 10.0f;
     cfg->lost_blend_ms = 1.0f;
+    cfg->reclose_blend_ms = 1.0f; // the rest of the open loop's share goes at once
     cfg->pll_hz = 1500.0f;
     cfg->pos_kp = 250.0f;
     cfg->accel_ff = 3.0e-5f / 0.1729f; // the stock motor and carriage (simplefoc.md 5)
@@ -733,7 +735,12 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
         } else if (c->state == STAGEC_TO_CLOSED) {
             // from rest (primed) the rotor sits at the commanded angle and the
             // open loop makes no torque: the short blend
-            c->alpha += c->primed ? c->ts / (c->cfg.lost_blend_ms * 1e-3f + c->ts) : blend_step;
+            if (c->primed)
+                c->alpha += c->ts / (c->cfg.lost_blend_ms * 1e-3f + c->ts);
+            else if (c->reclosing && c->cfg.reclose_blend_ms > 0)
+                c->alpha += c->ts / (c->cfg.reclose_blend_ms * 1e-3f + c->ts);
+            else
+                c->alpha += blend_step;
             if (c->alpha >= 1.0f) {
                 c->alpha = 1.0f;
                 c->state = STAGEC_CLOSED;
@@ -747,9 +754,13 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
             c->state = STAGEC_OPEN;
         } else if (up && c->confident && !c->holdoff) {
             c->state = STAGEC_TO_CLOSED;
+            c->reclosures++;
+            c->reclosing = 1;
         }
         break;
     }
+    if (c->state != STAGEC_TO_CLOSED)
+        c->reclosing = 0;
     if (c->state == STAGEC_CLOSED) {
         if (c->closed_cnt < STEADY_PERIODS && ++c->closed_cnt == STEADY_PERIODS)
             c->lost_run = 0;
@@ -918,11 +929,12 @@ void stagec_get_status(uint8_t ch, struct stagec_status *st)
     st->handovers = c->handovers;
     st->fallbacks = c->fallbacks;
     st->stalls = c->stalls;
+    st->reclosures = c->reclosures;
     st->est_angle = c->pll_th;
     st->est_vel = c->pll_w;
     st->id_sp = c->id_sp;
     st->iq_sp = c->iq_sp;
     st->frame = c->frame;
-    c->handovers = c->fallbacks = c->stalls = 0;
+    c->handovers = c->fallbacks = c->stalls = c->reclosures = 0;
     c->max_load = 0;
 }

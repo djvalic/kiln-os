@@ -33,6 +33,8 @@ struct stagec_config {
     float up_rps, down_rps;    // crossover with hysteresis, motor rev/s
     float blend_ms;            // handover blend, each way
     float lost_blend_ms;       // the blend back after a loss of tracking
+    float reclose_blend_ms;    // back to closed loop partway through the blend to open loop:
+                               // the rest of the blend takes this (0: blend_ms)
     float pll_hz;              // the angle tracker's bandwidth
     float pos_kp;              // 1/s: velocity set point per position error
     float accel_ff;            // A s^2/rad: q current per commanded acceleration (J / Kt)
@@ -121,6 +123,8 @@ struct stagec_status {
     float r, l, ke, vdt; // the estimates in use
     float ident_r, ident_l, ident_vdt; // the identification's results (0: none)
     uint16_t handovers, fallbacks, stalls; // since the last query
+    uint16_t reclosures; // since the last query: back to closed loop partway
+                         // through a blend to open loop (not in handovers)
     float est_angle;     // el. rad, the tracker's angle (simulation)
     float est_vel;       // el. rad/s
     float id_sp, iq_sp;  // A, in the frame
