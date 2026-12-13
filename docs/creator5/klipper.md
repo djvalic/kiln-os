@@ -60,6 +60,9 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | `tools/test_creator5_toolchange.py` | Its test (Python 3 only, stand-in printer; nothing moves) |
 | [`klipper/creator5/extras/creator5_nozzle_floor.py`](../../klipper/creator5/extras/creator5_nozzle_floor.py) | The Z floor with a tool on the carriage, `NOZZLE_FLOOR` ([Main board firmware](#main-board-firmware), "The floor with a tool on") |
 | `tools/test_creator5_nozzle_floor.py` | Its test (Python 3 only, stand-in printer) |
+| [`klipper/creator5/print.cfg`](../../klipper/creator5/print.cfg) | Included by `creator5.cfg`: `PRINT_START`, `PRINT_END`, `CANCEL_PRINT`, pause park, `M600`, runout and clog pause, `LOAD_FILAMENT`/`UNLOAD_FILAMENT`; `M104`/`M109`/`SET_HEATER_TEMPERATURE` over `KILN_TOOL_TEMP` ([Print start and end](#print-start-and-end)) |
+| [`klipper/creator5/extras/creator5_print.py`](../../klipper/creator5/extras/creator5_print.py) | Only the tool on the carriage heats: `KILN_TOOL_TEMP`, `KILN_REQUIRE_TOOL`, the docked-heater check, cancellable waits ([Print start and end](#print-start-and-end)) |
+| `tools/test_creator5_print.py`, `tools/test_creator5_print_macros.py` | Their tests: the module on a stand-in printer; the macros rendered and run on a simulated printer that checks the printer's rules on every command |
 | [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's oscillator counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet. Written as a bed probe; the level board turned out to read the alignment bowl ([hardware.md](hardware.md) section 10) ([board-firmware.md](board-firmware.md) section 6) |
 | `tools/test_creator5_eddy.py` | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
 
@@ -177,13 +180,15 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | (none: stock leaves the extruder's TMC2209 on its defaults) | `[tmc2209 extruder]` commented out | Its UART (PB11/PB10, address 0) is known, its current isn't |
 | `[led chamber_led]` PB5 | `[led chamber_led]` (Pro file), the same name as stock and the AD5X | Off at start, as the AD5X's (HelixScreen's "LED on at start" turns it on), off on a shutdown |
 | Doors, docks (`gcode_button`) | Same pins; doors in the Pro file | Names `dock_t0`-`dock_t3`, `grip_t0`-`grip_t3` (the tool's 0-based index), `door_front`, `door_top`; `creator5_toolchange` reads the docks |
-| `[filament_switch_sensor fd_exN]`, `[filament_motion_sensor fm_exN]` | Same pins, all following `extruder` | Names `filament_tN`, `motion_tN`; no pause on runout yet (as stock) |
+| `[filament_switch_sensor fd_exN]`, `[filament_motion_sensor fm_exN]` | Same pins, all following `extruder` | Names `filament_tN`, `motion_tN`; `runout_gcode` pauses on the mounted tool's runout or clog ([Print start and end](#print-start-and-end)), untested on the printer |
 | `[lis2dw]`, `[resonance_tester]` | Same chip, bus and axes map | None |
 | `[manual_stepper gear_stepper]`, `[output_pin A4988_REF]` (0.25) | `toolchanger.cfg`, not included; reference starts at 0 | Driven by `creator5_toolchange` with stock's values; the sequence is unchecked |
 | (stock app: the tool change itself) | `[creator5_toolchange]` in `toolchanger.cfg`, off | Ours ([Tool change](#tool-change)) |
 | `[hd_home]`, `[e_stop]`, `[pa_adjust]`, `[temp_ctrl]`, `[stepper_resonance_tester]` | Left out | See below |
-| `[gcode_arcs]`, `[exclude_object]`, `[pause_resume]`, `[idle_timeout]` | Same | None |
-| (stock app: cancel) | `[gcode_macro CANCEL_PRINT]` over Klipper's: heaters and fans off, the file stopped, the bed 10 mm down if Z is homed; the tool stays on the carriage. `[display_status]` for progress and M117 | As the AD5X's, without its park |
+| `[gcode_arcs]`, `[exclude_object]`, `[pause_resume]`, `[idle_timeout]` | Same | `PAUSE`/`RESUME` park at the purge spot (`print.cfg`) |
+| (stock app: print files) | `[virtual_sdcard]` in `creator5.cfg` (with it `print_stats`), `/home/klipper/printer_data/gcodes` as the AD5X | None |
+| (stock app: cancel) | `[gcode_macro CANCEL_PRINT]` over Klipper's (now in `print.cfg`): heaters and fans off, the file stopped, the bed 10 mm down if Z is homed; the tool stays on the carriage. `[display_status]` for progress and M117 | As the AD5X's, without its park |
+| (stock app: print start and end) | `PRINT_START`, `PRINT_END` in `print.cfg` | Kiln's own steps ([Print start and end](#print-start-and-end)); untested on the printer |
 
 The batch check below shows mainline Klipper's host configuring all three boards' stock
 firmware with this config (stock dictionaries, no hardware).
@@ -350,7 +355,9 @@ With the stock firmware's own field-oriented control (what this module configure
 is conservative. It rises when stage C (closed loop, [mainboard-firmware.md](mainboard-firmware.md))
 lands. On Kiln's own firmware the check is `creator5_motor`'s (the same formula and margin, at
 config time and for `MOTOR_SET_CURRENT`; [stepglue.md](stepglue.md) section 11), where open loop
-is the motor's real limit; `creator5_mclib` keeps its copy for the stock firmware.
+is the motor's real limit; `creator5_mclib` keeps its copy for the stock firmware. With
+`mode: hybrid` (stage C's closed loop), `creator5_motor` checks a higher cap that counts the
+firmware's field weakening: 685 mm/s at 1.8 A with k_e 0.22 ([stagec.md](stagec.md), section 5).
 
 The module is temporary: it configures Flashforge's closed motor control. When Kiln's own
 GD32 firmware replaces it ([README.md](README.md) step 4), its setup commands will be our
@@ -705,7 +712,8 @@ one motor turns for whichever tool is on the carriage. So a docked tool's motion
 motor turn with no filament moving and reads a runout: only the carriage's tool's sensor is
 enabled (the plan's steps above; at start `creator5_toolchange` sets them once the heater board
 has reported its switches, `sensor_delay` 3 s after ready). The switches watch each tool's own
-filament and stay enabled. Runout pauses nothing yet (`pause_on_runout: False`).
+filament and stay enabled. `pause_on_runout` stays False; each sensor's `runout_gcode` pauses a
+print on the mounted tool's runout ([Print start and end](#print-start-and-end), untested on the printer).
 
 Checked on our unit (2026-12-12, T3 the only tool with filament, the main board on Kiln's
 firmware): at start every motion sensor off; `SELECT_TOOL T=3` turned `motion_t3` on only;
@@ -747,7 +755,7 @@ a step time is wrong, not the move. Open, with the stage C early timer
 
 **Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
 `homed_axes: xyz` tried; hot changes in a print (heater off before the drop, on after the
-pick-up: not written yet); the speeds raised toward stock's.
+pick-up: not written yet, [the hook point](#the-hook-point-for-hot-changes)); the speeds raised toward stock's.
 
 ## Purge location
 
@@ -856,6 +864,165 @@ where that nozzle meets the plate. `TOOL_ALIGN_SAVE` stores T0's drop as the thi
 dragged at Z 3.05 against T3's bowl drop of 2.995, so the pin's trigger travel is within a
 paper's thickness.
 
+## Print start and end
+
+`klipper/creator5/print.cfg` (included by `creator5.cfg`) and the module
+`klipper/creator5/extras/creator5_print.py`: print start and end, cancel, pause park, `M600`,
+runout and clog pause, load and unload. **Draft, untested on the printer:** both have been run
+against stand-in printers only (`tools/test_creator5_print.py`,
+`tools/test_creator5_print_macros.py`).
+
+**Needs the tool change on.** `PRINT_START`, `PRINT_END`'s dock and `LOAD_FILAMENT` /
+`UNLOAD_FILAMENT` use `SELECT_TOOL` / `UNSELECT_TOOL`. `toolchanger.cfg` is still not included
+and `[creator5_toolchange]` is still `enable: False`, `dry_run: True`: this branch leaves them
+as they were. Until the owner includes it and sets `enable: True`, `dry_run: False`,
+`PRINT_START` stops at once with a message naming the option, before anything heats or moves.
+
+### The heater rule: `creator5_print`
+
+A hotend heats only while its tool is on the carriage. `M104`, `M109` and
+`SET_HEATER_TEMPERATURE` (hotends only; the bed and chamber go straight through) are macros
+over `KILN_TOOL_TEMP`:
+
+- `KILN_TOOL_TEMP [T=n|HEATER=extruderN] S= [WAIT=1] [STORE=1] [RESET=1] [STRICT=1]`. Without
+  T, the tool on the carriage. `S=0` turns a hotend off at any time. A docked tool is not
+  heated: its temperature is kept (`tool_temps` in the status) with a console line, or with
+  `STRICT=1` (`SET_HEATER_TEMPERATURE`) it is an error. OrcaSlicer's `M104 T<n>` for tools
+  the file uses later lands here. `WAIT=1` waits as `M109` does; it ends on a cancel, and if the
+  tool leaves the carriage during the wait its heater goes off and the command fails.
+- A check every second: a hotend with a target whose tool has read off the carriage for
+  `docked_delay` (3 s) is turned off, with a console line starting `!! T<n> off`.
+- `KILN_REQUIRE_TOOL T=n|-1`: fails, naming what each switch reads, unless that tool (or none)
+  is on the carriage. Used after each pick-up and drop.
+- The status `printer.creator5_print`: `mounted` (0-3, -1 all docked, -2 switches disagree),
+  `cancel` (a cancel arrived while a command waited), `tool_temps`, `last_off`.
+- `_PRINT_START_HEAT` and `_PRINT_START_SLEEP` (the AD5X's names): a cancellable heater wait
+  and a cancellable sleep with an M117 countdown.
+
+### OrcaSlicer
+
+Machine start G-code (one line):
+
+```
+PRINT_START BED=[bed_temperature_initial_layer_single] TOOL=[initial_tool] EXTRUDER=[nozzle_temperature_initial_layer] T0_TEMP={is_extruder_used[0] ? nozzle_temperature_initial_layer[0] : 0} T1_TEMP={is_extruder_used[1] ? nozzle_temperature_initial_layer[1] : 0} T2_TEMP={is_extruder_used[2] ? nozzle_temperature_initial_layer[2] : 0} T3_TEMP={is_extruder_used[3] ? nozzle_temperature_initial_layer[3] : 0} CHAMBER=[chamber_temperature]
+```
+
+Machine end G-code: `PRINT_END`. Leave the slicer's own `M104`/`M109`/`M190` before
+`PRINT_START` out ("Machine start G-code" handles temperatures: Orca's option to emit them
+off). The `is_extruder_used` and `chamber_temperature` placeholders are to be checked against
+the Orca version in use; a file without them still prints with `TOOL` and `EXTRUDER`.
+
+Parameters: `BED` (default 60), `TOOL` 0-3 (default the tool on the carriage, else 0),
+`EXTRUDER` (default its `T<n>_TEMP`, else 220; within `min_extrude_temp` .. `max_temp` - 10),
+`T0_TEMP`..`T3_TEMP` (0 = unused; kept for the tool's pick-up, never heated docked), `CHAMBER`
+(heated only when the config has `[heater_generic chamber_heater]`; none yet, so a console line),
+`CHAMBER_WAIT=1`, `LEVEL=1|0` (new mesh / the saved `default`), `ADAPTIVE=1|0`, `SOAK=<s>`,
+`BRIM=<mm>`. The macro's variables hold the defaults (`mesh_every_print`, `adaptive_mesh`,
+`soak_per_degree` 3 s/C up to `soak_max` 600 s, `travel_z` 10, `purge` 20 mm).
+
+### `PRINT_START`, step by step
+
+Checked before anything heats or moves (each an error that names the fix): the parameters;
+the tool change loaded, enabled and not a dry run; dock and grip switches agree; a tool on the
+carriage with Z unhomed (`TOOL_RECOVER` first); the first tool has a measured nozzle height
+(`creator5_nozzle_floor`); its filament switch reads filament; `LEVEL=0` has a saved mesh.
+Temperatures for other tools give a warning (see the hook point below).
+
+1. Reset: pause cleared, motion limits, absolute, fan off, mesh cleared, G-code offset 0;
+   every hotend off; the per-tool temperatures stored.
+2. The bed heater on (no wait yet); the chamber heater if there is one.
+3. A tool left on the carriage: bed down to `travel_z`, `G28 X Y` if needed, `UNSELECT_TOOL`,
+   check the carriage is empty.
+4. `G28` with the carriage empty (Z on the pin, `safe_z_home` ends 10 mm under it).
+5. Wait for the bed; heat soak.
+6. `G28 Z` again on the hot bed, then `BED_MESH_CALIBRATE` (adaptive) or the saved mesh; the bed
+   down to `travel_z`.
+7. `SELECT_TOOL T=<tool>` cold (every target 0); check it is on the carriage. The pick-up sets
+   the tool's G-code offset.
+8. To the purge spot (`TRASH_OFFSET MOVE=1`), heat the tool there and wait; the bed (and
+   chamber with `CHAMBER_WAIT=1`) again.
+9. Purge 20 mm at 2.5 mm/s, retract 1 mm, back out to X 250 (`clear_x`) before any Y move.
+10. The prime line (the AD5X's `_PRIME_LINE` algorithm, inside the 250 x 250 plate, clear of
+    the objects), then `_PRINT_START_END` (the AD5X's).
+
+A cancel during the start (Mainsail/Fluidd/screen) ends the current wait and the next step
+check stops the start. Head travel is 100 mm/s, Z 10 mm/s, within `[printer]`'s caps.
+
+### `PRINT_END`, `CANCEL_PRINT`
+
+`PRINT_END`: heaters and fan off, 2 mm retract, the bed down 10 mm (capped at Z's travel),
+`UNSELECT_TOOL` (the tool goes back hot with its heater off), check the carriage is empty,
+motors off, idle timeout restored. `CANCEL_PRINT` (moved here from `creator5.cfg`): heaters
+and fan off, Klipper's cancel, the bed down 10 mm; the tool stays on the carriage.
+
+### Pause, resume, `M600`
+
+`PAUSE` / `RESUME` keep the AD5X's names (`_KILN_PAUSE`, `_KILN_RESUME`,
+`_KILN_PAUSE_PARK`). On a pause in a print with a tool on and the axes homed: retract 1 mm,
+the bed down 5 mm, the head to the purge spot, the idle timeout raised to 1800 s.
+`standby_temp` (0 = keep the temperature) after `standby_wait` minutes sets the tool's standby
+temperature. `RESUME`: the saved tool must be on the carriage and its switch must read filament;
+that tool only is reheated (the higher of its current and paused target) and waited for, the
+retract plus 1 mm is pushed back at the purge spot, then out along X to X 250 at the park
+height, along Y, along X over the print, and Klipper's resume lowers Z onto it. `M600` is `PAUSE` with a console line (`variable_unload: True` unloads too).
+
+### Runout and clog
+
+Each `filament_t<n>` and `motion_t<n>` has `runout_gcode: _KILN_RUNOUT TOOL=<n> SENSOR=<name>`
+(still `pause_on_runout: False`: Klipper runs it only while printing). A runout on the mounted
+tool pauses with an error line (a `motion_*` sensor is reported as a clog); one on a docked tool
+is a console line only. `runout_pause` / `clog_pause` turn each off.
+
+### Load and unload
+
+`LOAD_FILAMENT T=0,2 [TEMP=]`, `UNLOAD_FILAMENT T=1 [TEMP=]`. Refused during a print; during a
+pause only for the paused tool, which stays on. Idle: the tool is picked up (cold, bed down,
+homing as needed), moved to the purge spot, heated, then 60 mm in at 5 mm/s and 20 mm purged,
+or 5 mm pushed and 60 mm out at 10 mm/s; heater off after. The lengths are guesses to measure on
+the printer (`_KILN_FILAMENT` variables).
+
+### The hook point for hot changes
+
+A change to another tool during a print is not written: `SELECT_TOOL` refuses it while a
+hotend has a target, so a multi-tool file stops at its first `T<n>` for another tool, with that
+error (the file's `T<n>` for the tool already on is a no-op). The place for it is the
+`T0`-`T3` macros in `toolchanger.cfg` (or `SELECT_TOOL`'s target check): store the leaving
+tool's temperature, `KILN_TOOL_TEMP S=0` for it, change, `KILN_TOOL_TEMP T=<new> S=<stored>
+WAIT=1` at the purge spot, purge. `KILN_TOOL_TEMP`'s stored temperatures already hold the
+values from `PRINT_START`.
+
+### Testing on the printer
+
+Each step on its own, watching the console; power switch at hand. Order: nothing heats, then
+the bed only, then one tool.
+
+1. **No tool change (as shipped):** start Klipper, check no heater has a target. `PRINT_START
+   BED=0 TOOL=0` must stop with "the tool change is off" and nothing moving.
+2. **Heater rule, nothing heats:** with every tool docked, `M104 S200` must fail ("carriage is
+   empty"); `M104 T1 S200` must report T1 kept, not heated (`printer.creator5_print.tool_temps`);
+   `SET_HEATER_TEMPERATURE HEATER=extruder1 TARGET=200` must fail. Check every target is still 0.
+3. **Checks:** include `toolchanger.cfg`, `enable: True`, `dry_run: False`. Then `PRINT_START
+   BED=0 TOOL=2` with no filament in T2 must stop on the filament switch; with a tool on and Z
+   unhomed it must name `TOOL_RECOVER`; `TOOL=5` and `EXTRUDER=400` must fail. Nothing moves.
+4. **Dry start, no heat:** a test file with `PRINT_START BED=0 TOOL=<n> EXTRUDER=170 LEVEL=0`
+   then `PRINT_END`, with a `default` mesh saved. Cancel as soon as the status reads "Heating to
+   print temperature" (the hotend's target goes on there). Watch: the bed goes down before any
+   X/Y move, `G28` with the carriage empty, the pick-up, the move to the purge spot out along X
+   first; after the cancel every target is 0 and the tool stays on the carriage.
+5. **Bed and mesh:** same with `BED=60 LEVEL=1` and the cancel at the purge spot: bed heat,
+   soak countdown, `G28 Z` and the mesh with the carriage empty.
+6. **One tool hot:** a small single-tool print, standing by: the heater comes on only after the
+   pick-up, at the purge spot; purge, prime line, first layer height, `PRINT_END` docks hot with
+   the heater off.
+7. **Pause/resume/`M600`:** pause mid-print, check the park, resume; then pull the filament on
+   the printing tool (runout pause) and on a docked one (console line only).
+8. **Load/unload:** `UNLOAD_FILAMENT T=<n>` then `LOAD_FILAMENT T=<n>` from idle; measure the
+   lengths and set the `_KILN_FILAMENT` variables.
+9. **The docked check:** not to be provoked by hand (it would mean a heated tool leaving the
+   carriage). Check instead in `klippy.log` that no `!! T<n> off` line appeared in steps 4-8; a
+   line there means a switch read docked while its tool was on, and the 3 s `docked_delay` may
+   need to change.
+
 ## Deliberately not copied
 
 - **Flashforge's proprietary or unlicensed host modules**: `stepper_resonance_tester`,
@@ -957,14 +1124,20 @@ Bench runs on the printer (2026-12-11, open loop, Z 1.0 A, carriage empty):
 | Then `PROBE` from Z 5 | z = 0.003 mm (three samples, averaged) |
 | `G1 Z-3` | refused: "Move out of range" |
 
-**Known open fault: "Motor steps too close"** on the first long move after a main board reset:
-5 of 5 resets on the plain build (X/Y at 50 and 120 mm/s, and Z at 10 mm/s). Klipper's
-`stepper_event_full` (this build has no edge-optimized stepping) schedules the next step
-100 ns after a step event that ran about one step interval late (≈178 µs at 50 mm/s), and the
-glue faults on two steps under 4 µs apart. What holds the step timer off that long is not
-found: a build with a small timing probe (a few stores per timer dispatch and per step) never
-faulted in 12 resets, worst step lateness 30 µs, never early. The Z runs above used that
-build. Until it is fixed: `FIRMWARE_RESTART` after the fault, then run the move again.
+**"Motor steps too close", fixed (MCU patch 0021, 2026-12-12).** The first long move after a
+main board reset faulted: 5 of 5 resets on the plain build (X/Y at 50 and 120 mm/s, and Z at
+10 mm/s). Klipper's `stepper_event_full` (this build has no edge-optimized stepping) schedules
+the next step 100 ns after a step event that ran about one step interval late (≈178 µs at
+50 mm/s), and the glue faults on two steps under 4 µs apart. Whether it happened depended on
+where the link put the code: a build with a small timing probe never faulted in 12 resets, and
+with stage C's field weakening (one control interrupt 532 bytes longer) it faulted on 6 of 6
+starts, in open loop at 60 mm/s, where stage C doesn't run. The same source as a build that ran
+clean, with 536 bytes of never-executed padding in the control interrupt, faulted on 2 of 2.
+The step path (SysTick, the timer dispatch, `stepper_event`, the step and direction pin writes)
+ran from flash and the motor control from the AXI SRAM, both through the instruction cache.
+Patch 0021 runs both from ITCM (no wait states, no cache), copied there at reset. With it, the
+stage C build, the padded build and a third layout (stage C not inlined into the interrupt) ran
+2 of 2 open-loop sweeps each, X 30-180 at 60-200 mm/s after a main board reset, with no fault.
 
 **ADC2 stall, fixed (MCU patch 0017, 2026-12-12).** The first test print (T3, bed at 60 C)
 stopped after about 6 minutes with "Missed scheduling of next digital out event": the bed
@@ -985,6 +1158,14 @@ minutes of the same moves: no stall.
   ([stock-klipper.md](stock-klipper.md), "Tool docks"). Open: the grip motor steps stock
   uses, what holds a tool while the motor is unpowered, the extruder's handover (`SYNC_EXTRUDER_MOTION`), standby temperatures and
   per-tool offsets. To be watched on stock first.
+- **Print start.** Untested on the printer ([the procedure](#testing-on-the-printer)). Open:
+  the load/unload and purge lengths; whether OrcaSlicer's `is_extruder_used` and
+  `chamber_temperature` placeholders expand as written; `creator5_nozzle_floor` checks Z
+  without the mesh, so a mesh point more than the first layer's height below the homing spot
+  could get a first-layer move refused; the HelixScreen `creator5` print start profile
+  ([screen.md](screen.md) "Still open"); the 1800 s idle timeout while paused (heaters stay on
+  that long unless `standby_temp` is set); whether the grip switches ever bounce for 3 s with a
+  tool on (the docked-heater check would turn its heater off).
 - **Probe pin.** The toolhead's pin is the bed probe (stock's `[probe]`, virtual `eboard:PG0`;
   pushing it moves the toolhead board's sensor reading, checked 2026-12-10). How the stock toolhead
   firmware turns the eddy reading into PG0, what its threshold means (Kiln sends none: what

@@ -55,7 +55,7 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S06ad5x-early-hooks` | Shared | None; no hooks run without an installed slot | Nothing |
 | `S06ad5x-modules` | AD5X-only, **not gated** | Flashforge's AD5X modules and touch parameters, on 5.10 only | Not gated because the recovery OS installs it (above). It does nothing on Kiln's kernel; a Creator 5 never runs Kiln OS on 5.10 as long as it has no install path (S00) |
 | `S07ad5x-board` | **Partly** | **PC11 heartbeat** (on the Creator 5 PC11 is an active-low GPIO regulator stock leaves off, PC11 high; hardware.md): AD5X only. Stock's `cmd_*` tools on 5.10: AD5X only. Logo and backlight: shared | The logo for 480x800 (`ad5x-fb-show` refuses a stride under 800 pixels, so nothing is drawn now; the backlight still comes on) |
-| `S35ad5x-sound` | **AD5X-only** | Piezo on PC12, PWM channel 13 | The Creator 5's speaker is the codec with its amplifier on PE17: an ALSA sound path for `ad5x_sound` and HelixScreen |
+| `S35ad5x-sound` | **AD5X-only** | Piezo on PC12, PWM channel 13 | Done: the Creator 5's speaker (the codec, amplifier on PE17) is `S35kiln-sound`, below |
 | `S40ad5x-network` | Shared | MAC and saved Wi-Fi from `usershare` (same names on the Creator 5) | Check `usershare`'s `/MAC` and `wifi/` on the Creator 5 |
 | `S41ad5x-eth` | Shared | `eth0` (the Creator 5 has none: nothing happens); also in the recovery OS | Nothing |
 | `S42ad5x-wifi` | Shared | Stock's Wi-Fi from `usershare`; also in the recovery OS | Nothing |
@@ -69,7 +69,7 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S64ad5x-camera` | Shared | None (USB UVC, as on the Creator 5) | Nothing |
 | `S65ad5x-screen` | Shared | `/dev/fb0` | Nothing |
 | `S66ad5x-fluidd-defaults` | Shared | Fluidd's IFS macro group (harmless without the macros) | The Creator 5's tool changer macros |
-| `S68ad5x-update-agent` | **AD5X-only** | Kiln OS updates into the slots (**eMMC writes**), boot flag (boot recovery, return to stock), kernel retry, Extended memory, **IFS firmware flashing** | A split: the requests that are not the AD5X's (services, reboot and shutdown, web UI, kiln-host, plugin root scripts, daily packages, the screen's root password reset) for every printer. Until then Moonraker's agent requests answer 503 on the Creator 5, as in bring-up |
+| `S68ad5x-update-agent` | **AD5X-only**, device mode on the Creator 5 | On the AD5X: Kiln OS updates into the slots (**eMMC writes**), boot flag (boot recovery, return to stock), kernel retry, Extended memory, **IFS firmware flashing**. On the Creator 5 (`device.toml` `[kiln] root_agent = true`, gate `kiln_root_agent`): its device mode only, a plugin's root scripts and Moonraker's restart for plugins; an install is refused (no `/usr/lib/kiln/device/os-update`), none of the AD5X's requests run ([../devices.md](../devices.md), "Root agent") | Kiln OS updates when the Creator 5 has an installer; the other requests (services, reboot and shutdown, web UI, kiln-host, the screen's) still go unanswered (503 after Moonraker's wait) |
 | `S69ad5x-plugin-boot` | Shared | Waits for `S99ad5x-booted` only on an installed slot | With `S99ad5x-booted` gated, an installed Creator 5 on slot B with the flag elsewhere waits 5 minutes: follows the slot backend |
 | `S70helixscreen` | Shared | Waits for `/dev/fb0` | Nothing (touch fit off by `VERSION_CODENAME`) |
 | `S99ad5x-booted` | **AD5X-only** | **Writes the boot flag**, clears Kiln's U-Boot's state in `ota`, saves the first MiB (Flashforge's SPL), start records on `userdata` | With the slot backend: the flag back to this slot, `/run/ad5x-booted` |
@@ -77,14 +77,16 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S99ad5x-stock-copy` | **AD5X-only** | **Writes a copy of the stock files to `usershare`** | Return to stock for the Creator 5 |
 | `S99ad5x-update-recovery` | **AD5X-only** | **Writes slot A** (recovery OS) and `kernel2` | A Creator 5 recovery OS |
 
-Counts: 30 scripts. 9 AD5X-only and gated, 1 gated in part (`S07ad5x-board`), 1 AD5X-only but not
-gated (`S06ad5x-modules`, for the recovery image), 1 shared with the AD5X's steps gated
+Counts: 30 scripts. 8 AD5X-only and gated, 1 AD5X-only with a device mode on the Creator 5
+(`S68ad5x-update-agent`), 1 gated in part (`S07ad5x-board`), 1 AD5X-only but not gated
+(`S06ad5x-modules`, for the recovery image), 1 shared with the AD5X's steps gated
 (`S05ad5x-data`), 18 shared. The Creator 5's own scripts (`S05kiln-data` and the rest) are below.
 
 The dangerous ones on a Creator 5, all gated: the eMMC writers `S01ad5x-tryboot`,
 `S99ad5x-booted` (boot flag, U-Boot state), `S99ad5x-install-recovery`,
 `S99ad5x-update-recovery` (slot A, `kernel2`), `S99ad5x-stock-copy` (`usershare`),
-`S00ad5x-kernel` (records on `userdata`, the chainload) and `S68ad5x-update-agent` (updates, flag);
+`S00ad5x-kernel` (records on `userdata`, the chainload) and `S68ad5x-update-agent` (updates, flag;
+its device mode runs none of them);
 the pin and board drivers `S60ad5x-eboard` (flashing, BOOT0/NRST), `S07ad5x-board`'s heartbeat
 (PC11, a regulator on the Creator 5) and `S35ad5x-sound` (PWM 13).
 
@@ -123,6 +125,14 @@ A printer neither script knows (another codename) gets the shared steps only, it
 files included (the Neptune 4 Max's `printer.cfg`), no `printer.cfg` test. The Creator 5 Pro's codename (`Creator5Pro`, which `S05kiln-model`
 binds over os-release after this script) counts as the Creator 5.
 
+`S35kiln-sound` (`buildroot/board/creator5/sound/`, installed by `board/creator5/post-build.sh`
+only, gated with `kiln_creator5`) is the Creator 5's `S35ad5x-sound`: with the codec's card
+(`/dev/snd/pcmC0D0p`) and `aplay` it gives the card's nodes to group `klipper` and writes
+`/run/ad5x-sound.conf` with `ALSA=default` (the mixer of `/etc/asound.conf`), which Klipper's
+`kiln_sound` and `/usr/bin/ad5x-sound` read; no card, no file. The amplifier (PE17) is the
+kernel's: on while a sound plays. [../sound.md](../sound.md), "The Creator 5"; tests:
+`tools/test_kiln_sound.py`.
+
 `klipper.mk` (its per-device step, as for every printer but the AD5X) also installs the other
 `klipper/creator5/*.cfg` read-only in `/usr/share/kiln/klipper/creator5/`, where `printer.cfg`
 and `kiln-model`'s enclosure include (`creator5-pro.cfg`) find them. Kiln's Klipper stays off on the Creator 5: it starts only with
@@ -134,19 +144,21 @@ Still open for an installed Creator 5:
 
 - Stock's calibration under Kiln (done: [klipper.md](klipper.md), "Stock calibration") is
   only a start: recalibrate once Z can home.
-- The Creator 5's own macros and plugin list, then `plugins.cfg` and `macros/` for it.
+- The Creator 5's own macros, then `macros/` for it. Plugins: [plugins.md](plugins.md) (no
+  default plugin list; none of the shipped plugins is for the Creator 5).
 - `userdata`'s own mount: read-write as on the AD5X; check stock's journal and free space
   first.
 
 ## Bring-up's stubs
 
 `kernel-ingenic66/creator5/kiln-pre-init.sh` still binds `exit 0` over `S00ad5x-kernel`,
-`S01ad5x-tryboot`, `S60ad5x-eboard`, `S68ad5x-update-agent`, `S99ad5x-booted`,
+`S01ad5x-tryboot`, `S07ad5x-board`, `S35ad5x-sound`, `S60ad5x-eboard`, `S99ad5x-booted`,
 `S99ad5x-install-recovery`, `S99ad5x-update-recovery` and `S99ad5x-stock-copy`. On a Creator 5
-image with `lib/printer.sh` the gate covers all eight, so there they are belt and braces. They
-stay: the bring-up also runs older images and the AD5X's image (`VERSION_CODENAME` AD5X), where
-the gate lets everything through. Those images also run `S07ad5x-board`'s heartbeat and
-`S35ad5x-sound`, which the stubs don't cover.
+image with `lib/printer.sh` the gate covers them, so there they are belt and braces. They stay:
+the bring-up also runs older images and the AD5X's image (`VERSION_CODENAME` AD5X), where the
+gate lets everything through. `S68ad5x-update-agent` is stubbed too, except in an image with the
+agent's device mode (`/usr/lib/kiln/device/root-agent` and `kiln_root_agent` in `lib/printer.sh`,
+never the AD5X's image): there it runs plugins' root scripts and Moonraker's restarts.
 
 ## The tests
 
@@ -161,6 +173,11 @@ the gate lets everything through. Those images also run `S07ad5x-board`'s heartb
   (`sh -x`, but for `printer.sh`'s own lines), through slot none/A/B, kernel own/stock and stub
   exit status 0/1, for `start` and `stop`. Under Creator5 each AD5X-only script runs no program
   and prints its one line; `S07ad5x-board` never touches PC11 or stock's tools.
+  `S68ad5x-update-agent`'s gate, `kiln_root_agent`, is checked there too: the AD5X always, another
+  printer only with the device mode's marker.
+
+`tools/test_plugin_root.sh --device` runs the agent's device mode with a plugin's root scripts
+and Moonraker's restart ([../devices.md](../devices.md), "Root agent").
 
 `tools/test_printer_sh.py` (Python 3 and a POSIX shell; not as root) checks `printer.sh`
 against its copy from before `KILN_CODENAME` and `kiln_creator5`

@@ -202,7 +202,7 @@ What the board layer (the GD32H7 chip layer and power stage driver) provides, in
 
 | Item | Context | What |
 |---|---|---|
-| `const struct stepglue_board stepglue_board` | Data | Channels (3), the clock's frequency (Klipper's `CONFIG_CLOCK_FREQ`), the control rate (20 kHz), the PWM delay in periods (1: duties preloaded), the bus voltage, per channel the highest run current and the absolute trip level, and the highest winding voltage the board's drive makes (`vlimit_mv`, 0: the bus voltage; SimpleFOC's voltage limits and the feed-forward use it, the duties stay scaled to the bus) |
+| `const struct stepglue_board stepglue_board` | Data | Channels (3), the clock's frequency (Klipper's `CONFIG_CLOCK_FREQ`), the control rate (20 kHz), the PWM delay in periods (1: duties preloaded), the bus voltage, per channel the highest run current and the absolute trip level, and the highest winding voltage the board's drive makes (`vlimit_mv`, 0: the bus voltage; SimpleFOC's voltage limits and the feed-forward use it, stage C's too, the duties stay scaled to the bus) |
 | `stepglue_hw_clock()` | Any | Klipper's clock (`timer_read_time()`) |
 | `stepglue_hw_pwm_setup(ch)` | Start-up | Set a channel's four PWM outputs up, outputs safe; −1 for a channel the board doesn't have |
 | `stepglue_hw_pwm_write(ch, duty[4])` | Control interrupt | Duties 0-1 in the order 1A 1B 2A 2B as SimpleFOC's `StepperDriver4PWM` gives them (phase A's voltage = (1B − 1A) × bus, one of the two 0), taken at the next period; ignored while off. How the board's bridges make that voltage is the board's (Creator 5: section 11) |
@@ -431,10 +431,21 @@ and a sample taken while the bridge brakes reads nothing. Now:
   period: the bridge drives forward (A low, B high). **Input B** (channels 1 and 3, PWM mode 1)
   goes low for a window at the *start*: reverse. In between both are high: brake. Both are never
   low together.
-- The forward window is never shorter than 750 ticks (2.5 µs). A phase voltage *u* (as a share of
-  the supply) gets a forward window of max(*u*, 2 µs) and a reverse window making up the
-  difference, so the average voltage is *u* × 24 V whatever the current does. At zero volts that
-  is 2.5 µs forward and 2.5 µs reverse. The ripple this adds is 24 V × 2.5 µs / 2.6 mH, under 25 mA.
+- The forward window is never shorter than 750 ticks (2.5 µs), and every voltage is two pulses
+  (MCU patch 0022, 2026-12-12): a negative phase voltage *u* (as a share of the supply) gets the
+  minimum forward window and a reverse window making up the difference, a positive one a reverse
+  window of 2.5 µs and a forward window of *u* plus that. So the average voltage is *u* × 24 V
+  whatever the current does, and the switching pattern is the same at every voltage. At zero
+  volts that is 2.5 µs forward and 2.5 µs reverse. The ripple this adds is 24 V × 2.5 µs /
+  2.6 mH, under 25 mA. Near the highest voltage the reverse window shrinks, keeping 0.5 µs of
+  brake between the two.
+- Until patch 0022, a positive voltage above 2.5 µs was a single forward pulse. The voltage lost
+  to switching differs between one pulse and two, so where a positive phase voltage crossed
+  about 1.2 V the winding's voltage jumped by up to 0.25 V against the one asked for. The
+  identification at rest (two current levels) then read R about 30 % low and the dead-time loss
+  three times too high, depending on where the rotor rested (X: 1.29 to 1.78 Ω over one
+  electrical turn; 1.60 to 1.79 Ω with patch 0022), and stage C fell back to open loop on most
+  moves ([foc-tuning-guide.md](foc-tuning-guide.md) section 8).
 - So the highest winding voltage is 24 V less two minimum windows: 21.6 V
   (`stepglue_board.vlimit_mv`). The glue gives SimpleFOC that as its voltage limit and uses it
   for the feed-forward share, and the host's speed cap uses it

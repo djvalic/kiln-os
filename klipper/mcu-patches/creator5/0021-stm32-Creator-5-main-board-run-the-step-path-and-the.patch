@@ -1,0 +1,266 @@
+From a5af4a960c9830c82add202c2717d95eb3750cc9 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sat, 12 Dec 2026 14:30:18 -0700
+Subject: [PATCH] stm32: Creator 5 main board: run the step path and the motor
+ control from ITCM
+
+The motor control (STEPGLUE_RAM code, SimpleFOC, the glue's C++ side,
+libm) ran from the AXI SRAM, and Klipper's step path (SysTick_Handler,
+timer_dispatch_many, sched_timer_dispatch, stepper_event, the step
+and direction pin writes) from flash, both through the instruction cache. A step event
+then sometimes ran about one step interval late, and Klipper's 100 ns
+catch-up tripped "Motor steps too close". When it happened depended
+on where the link put the code: the same source with 536 bytes of
+never-executed padding in the control interrupt faulted on every
+start, without it on none.
+
+The link script now puts that code in the ITCM (0x00000000, 64 KiB
+with the board's option bytes): no wait states and no cache, so its
+timing no longer depends on its address. __fastcode (compiler.h, empty
+unless the board's Makefile sets it) marks the step path; the Creator 5
+main board's motor build gives it the section. ResetHandler zeroes the
+ITCM (it has ECC) and stage two copies the code there before anything
+calls it. Other boards are unchanged.
+---
+ src/compiler.h               |  5 +++++
+ src/generic/armcm_boot.c     | 24 ++++++++++++++++++++++++
+ src/generic/armcm_link.lds.S | 27 +++++++++++++++++++++++++--
+ src/generic/armcm_timer.c    |  4 ++--
+ src/sched.c                  |  2 +-
+ src/stepper.c                |  8 ++++----
+ src/stm32/Makefile           |  1 +
+ src/stm32/stm32h7_gpio.c     |  4 ++--
+ 8 files changed, 64 insertions(+), 11 deletions(-)
+
+diff --git a/src/compiler.h b/src/compiler.h
+index ab16efbd4..46d5451cb 100644
+--- a/src/compiler.h
++++ b/src/compiler.h
+@@ -21,6 +21,11 @@
+ #ifndef __section
+ #define __section(S) __attribute__((section(S)))
+ #endif
++// Code a board's link script runs from its fastest memory (the Creator 5
++// main board: ITCM); a plain function elsewhere
++#ifndef __fastcode
++#define __fastcode
++#endif
+ 
+ #define ARRAY_SIZE(a) (sizeof(a) / sizeof(a[0]))
+ #define ALIGN(x,a)              __ALIGN_MASK(x,(typeof(x))(a)-1)
+diff --git a/src/generic/armcm_boot.c b/src/generic/armcm_boot.c
+index 935111b29..4947af616 100644
+--- a/src/generic/armcm_boot.c
++++ b/src/generic/armcm_boot.c
+@@ -17,6 +17,9 @@ DECL_CONSTANT_STR("MCU", CONFIG_MCU);
+ extern uint32_t _data_start, _data_end, _data_flash;
+ extern uint32_t _bss_start, _bss_end, _stack_start;
+ extern uint32_t _stack_end;
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++extern uint32_t _itcm_start, _itcm_end, _itcm_flash;
++#endif
+ 
+ /****************************************************************
+  * Basic interrupt handlers
+@@ -87,6 +90,14 @@ reset_handler_stage_two(void)
+     __ISB();
+     __enable_irq();
+ 
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++    // The code that runs from ITCM (armcm_link.lds.S), before anything
++    // calls it
++    boot_memcpy(&_itcm_start, &_itcm_flash, (&_itcm_end - &_itcm_start) * 4);
++    __DSB();
++    __ISB();
++#endif
++
+     // Copy global variables from flash to ram
+     uint32_t count = (&_data_end - &_data_start) * 4;
+     boot_memcpy(&_data_start, &_data_flash, count);
+@@ -137,6 +148,19 @@ ResetHandler(void)
+                  "  blo 1b\n"
+                  "  dsb\n"
+                  : "+r"(ram) : "r"(ram_end) : "r2", "r3", "memory");
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++    // The ITCM has ECC too, and the code that runs from it is copied
++    // there with 32-bit stores: all of it zeroed first, the same way
++    // (an instruction fetch past the end of the code reads zeros)
++    uint32_t itcm = 0, itcm_end = 64 * 1024;
++    asm volatile("  movs r2, #0\n"
++                 "  movs r3, #0\n"
++                 "1: strd r2, r3, [%0], #8\n"
++                 "  cmp %0, %1\n"
++                 "  blo 1b\n"
++                 "  dsb\n"
++                 : "+r"(itcm) : "r"(itcm_end) : "r2", "r3", "memory");
++#endif
+ #endif
+ 
+     // Explicitly load the stack pointer, jump to stage two
+diff --git a/src/generic/armcm_link.lds.S b/src/generic/armcm_link.lds.S
+index 3b61f05f4..659033fe8 100644
+--- a/src/generic/armcm_link.lds.S
++++ b/src/generic/armcm_link.lds.S
+@@ -22,6 +22,11 @@ MEMORY
+ {
+   rom (rx) : ORIGIN = CONFIG_FLASH_APPLICATION_ADDRESS , LENGTH = CONFIG_FLASH_SIZE
+   ram (rwx) : ORIGIN = CONFIG_RAM_START , LENGTH = CONFIG_RAM_SIZE
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++  // The GD32H757's ITCM: 64 KiB with the option bytes as the board has
++  // them (docs/creator5/mainboard-firmware.md)
++  itcm (rwx) : ORIGIN = 0x00000000 , LENGTH = 64K
++#endif
+ }
+ 
+ SECTIONS
+@@ -43,8 +48,27 @@ SECTIONS
+         *(.rodata .rodata*)
+     } > rom
+ 
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++    // The code that runs from RAM (STEPGLUE_RAM, __fastcode: the step path,
++    // the motor control's C++ side, libm) runs from ITCM: no wait states and
++    // no instruction cache, so its timing doesn't depend on where the link
++    // puts it. ResetHandler copies it there.
++    . = ALIGN(8);
++    _itcm_flash = .;
++    .itcm : AT (_itcm_flash)
++    {
++        . = ALIGN(8);
++        _itcm_start = .;
++        *(.ramfunc .ramfunc.*);
++        MOTOR_RAM_FILES_TEXT
++        . = ALIGN(8);
++        _itcm_end = .;
++    } > itcm
++    _data_flash = _itcm_flash + SIZEOF(.itcm);
++#else
+     . = ALIGN(4);
+     _data_flash = .;
++#endif
+ 
+ #if CONFIG_ARMCM_RAM_VECTORTABLE
+     .ram_vectortable (NOLOAD) : {
+@@ -58,9 +82,8 @@ SECTIONS
+     {
+         . = ALIGN(4);
+         _data_start = .;
++#if !CONFIG_GD32H7_CREATOR5_MOTORS
+         *(.ramfunc .ramfunc.*);
+-#if CONFIG_GD32H7_CREATOR5_MOTORS
+-        MOTOR_RAM_FILES_TEXT
+ #endif
+         *(.data .data.*);
+         . = ALIGN(4);
+diff --git a/src/generic/armcm_timer.c b/src/generic/armcm_timer.c
+index e2d77924d..ee0280710 100644
+--- a/src/generic/armcm_timer.c
++++ b/src/generic/armcm_timer.c
+@@ -118,7 +118,7 @@ static uint32_t timer_repeat_until;
+ #define TIMER_DEFER_REPEAT_TICKS timer_from_us(5)
+ 
+ // Invoke timers
+-static uint32_t
++static uint32_t __fastcode
+ timer_dispatch_many(void)
+ {
+     uint32_t tru = timer_repeat_until;
+@@ -152,7 +152,7 @@ timer_dispatch_many(void)
+ }
+ 
+ // IRQ handler
+-void __visible __aligned(16) // aligning helps stabilize perf benchmarks
++void __visible __aligned(16) __fastcode // aligning helps stabilize perf benchmarks
+ SysTick_Handler(void)
+ {
+     irq_disable();
+diff --git a/src/sched.c b/src/sched.c
+index 51d159bc6..92958727c 100644
+--- a/src/sched.c
++++ b/src/sched.c
+@@ -143,7 +143,7 @@ sched_del_timer(struct timer *del)
+ }
+ 
+ // Invoke the next timer - called from board hardware irq code.
+-unsigned int
++unsigned int __fastcode
+ sched_timer_dispatch(void)
+ {
+     // Invoke timer callback
+diff --git a/src/stepper.c b/src/stepper.c
+index 948605d87..57df14705 100644
+--- a/src/stepper.c
++++ b/src/stepper.c
+@@ -59,7 +59,7 @@ enum {
+ };
+ 
+ // Setup a stepper for the next move in its queue
+-static uint_fast8_t
++static uint_fast8_t __fastcode
+ stepper_load_next(struct stepper *s)
+ {
+     if (move_queue_empty(&s->mq)) {
+@@ -135,7 +135,7 @@ stepper_load_next(struct stepper *s)
+ #endif
+ 
+ // Optimized step function to step on each step pin edge
+-static uint_fast8_t
++static uint_fast8_t __fastcode
+ stepper_event_edge(struct timer *t)
+ {
+     struct stepper *s = container_of(t, struct stepper, time);
+@@ -176,7 +176,7 @@ stepper_event_avr(struct timer *t)
+ }
+ 
+ // Regular "fully scheduled" step function
+-static uint_fast8_t
++static uint_fast8_t __fastcode
+ stepper_event_full(struct timer *t)
+ {
+     struct stepper *s = container_of(t, struct stepper, time);
+@@ -206,7 +206,7 @@ reschedule_min:
+ }
+ 
+ // Optimized entry point for step function (may be inlined into sched.c code)
+-uint_fast8_t
++uint_fast8_t __fastcode
+ stepper_event(struct timer *t)
+ {
+     if (HAVE_EDGE_OPTIMIZATION)
+diff --git a/src/stm32/Makefile b/src/stm32/Makefile
+index 3e46d3684..d1591c581 100644
+--- a/src/stm32/Makefile
++++ b/src/stm32/Makefile
+@@ -36,6 +36,7 @@ CFLAGS-$(CONFIG_MACH_STM32G0) += -mcpu=cortex-m0plus -Ilib/stm32g0/include
+ CFLAGS-$(CONFIG_MACH_STM32G4) += -mcpu=cortex-m4 -Ilib/stm32g4/include
+ CFLAGS-$(CONFIG_MACH_STM32H7) += -mcpu=cortex-m7 -Ilib/stm32h7/include
+ CFLAGS-$(CONFIG_MACH_STM32L4) += -mcpu=cortex-m4 -Ilib/stm32l4/include
++CFLAGS-$(CONFIG_GD32H7_CREATOR5_MOTORS) += '-D__fastcode=__attribute__((section(".ramfunc.fastcode")))'
+ CFLAGS += $(CFLAGS-y) -D$(MCU_UPPER) -mthumb -Ilib/cmsis-core -Ilib/fast-hash
+ 
+ # libm before libc (it needs errno); only the GD32H7 links it
+diff --git a/src/stm32/stm32h7_gpio.c b/src/stm32/stm32h7_gpio.c
+index 5f5e766ca..842381223 100644
+--- a/src/stm32/stm32h7_gpio.c
++++ b/src/stm32/stm32h7_gpio.c
+@@ -137,7 +137,7 @@ gpio_out_reset(struct gpio_out g, uint32_t val)
+     irq_restore(flag);
+ }
+ 
+-void
++void __fastcode
+ gpio_out_toggle_noirq(struct gpio_out g)
+ {
+ #if CONFIG_GD32H7_CREATOR5_MOTORS
+@@ -160,7 +160,7 @@ gpio_out_toggle(struct gpio_out g)
+     irq_restore(flag);
+ }
+ 
+-void
++void __fastcode
+ gpio_out_write(struct gpio_out g, uint32_t val)
+ {
+ #if CONFIG_GD32H7_CREATOR5_MOTORS
+-- 
+2.43.0
+

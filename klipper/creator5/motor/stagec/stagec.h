@@ -49,6 +49,11 @@ struct stagec_config {
     float primed_ms;           // closed loop from a move's start for this long (the observer
                                // set to the commanded angle at rest), whatever the speed; 0: off
     uint8_t test_closed;       // tests only (the M7 cost count): closed loop whatever the speed
+    float lag_fade_ms;         // the open loop's load angle at a handover, taken over as the
+                               // closed loop's position offset and faded out over this (0: none)
+    float fw_share;            // field weakening: the closed loop's steady-state voltage kept
+                               // within this share of the highest winding voltage by a negative
+                               // d current (fed forward from the motor's equations); 0: off
 };
 #define STAGEC_ONLINE_R  0x01 // R and the dead-time loss at rest / low speed
 #define STAGEC_ONLINE_KE 0x02 // the flux linkage at cruise
@@ -62,6 +67,7 @@ struct stagec_setup {
     float r, l, ke, vdt; // configured motor values; vdt: the driver's dead-time loss (V)
     float vbus, period, current_bw;
     float lead_s;        // the glue's path lead
+    float vlimit;        // V, the highest winding voltage the board makes (0: vbus)
 };
 int stagec_create(uint8_t ch, const struct stagec_setup *s);
 void stagec_destroy(uint8_t ch);

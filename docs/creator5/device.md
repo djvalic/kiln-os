@@ -51,7 +51,7 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `chamber.filter` | no |  |
 | `chamber.door` | found at start | optional (Pro), found at run time: front door switch PE0 (main board), top door switch PC2 (heater board); TODO(port): how a missing enclosure reads |
 | `air.quality` | no |  |
-| `sound.buzzer` | no | not yet: the X2600 internal codec and amplifier enable PE17 are there, no config drives them |
+| `sound.buzzer` | yes | the X2600 internal codec, amplifier enable PE17, through ALSA: [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md); not tested on a printer yet |
 | `power.relay` | no |  |
 | `power.button` | yes | X2600 PB11 (KEY_POWER2) |
 | `print.power_loss_resume` | no |  |
@@ -73,4 +73,4 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | klipper | in-progress |
 | screen | in-progress |
 | updates | todo |
-| plugins | todo |
+| plugins | in-progress |

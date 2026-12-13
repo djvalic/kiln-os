@@ -99,7 +99,8 @@
 #
 # Below about 1 rev/s there is no back-EMF to see, so no stall detection
 # (Z at its usual speeds: 1 mm/s is 0.3 rev/s). The speed cap rises to
-# HYBRID_SHARE of the bus over the back-EMF constant. MOTOR_IDENTIFY
+# where the voltage, with the firmware's field weakening at its limit,
+# reaches HYBRID_SHARE of the drive's (hybrid_top_speed). MOTOR_IDENTIFY
 # measures R, L and the driver's dead-time loss on an energized motor at
 # rest; MOTOR_STATUS reports stage C's state, estimates and counts.
 #
@@ -148,6 +149,11 @@ MODES = {'off': 0, 'open_loop': 1, 'hybrid': 3}
 # Stage C's speed cap: motor speed up to this share of the bus voltage over
 # the back-EMF constant (docs/creator5/stagec.md, section 5)
 HYBRID_SHARE = 0.85
+# The firmware's field weakening: d current up to this share of the run
+# current (stagec.c, fw_id's limit)
+FW_ID_SHARE = 0.9
+# d currents tried between 0 and that limit
+FW_ID_STEPS = 90
 # Open loop aims 75 us ahead: the duty computed now is applied during the
 # next period (stepglue.md, section 3)
 DEFAULT_LEAD = 0.000075
@@ -246,6 +252,49 @@ def open_loop_top_speed(rs, ls, ke, bus_voltage, current, full_steps,
     w = math.sqrt(bus_voltage ** 2 - vr ** 2) / (ke + pole_pairs * ls
                                                   * current)
     return w * travel_per_rev / (2. * math.pi)
+
+
+def hybrid_top_speed(rs, ls, ke, vlimit, current, full_steps,
+                     travel_per_rev, share=None, fw_share=None):
+    """Motor travel speed (mm/s) up to which stage C's steady state fits
+    in SHARE of the winding voltage VLIMIT at CURRENT, with the firmware's
+    field weakening (stagec.md, section 2, item 6): some d current from 0
+    to FW_ID_SHARE of the run current (the firmware solves for the one it
+    needs), with the q current that leaves of the run current, makes
+    vd = R id - w L iq, vq = R iq + w L id + ke wm (w = p wm electrical)
+    no longer than SHARE * VLIMIT."""
+    if share is None:
+        share = HYBRID_SHARE
+    if fw_share is None:
+        fw_share = FW_ID_SHARE
+    pole_pairs = full_steps / 4.
+    vmax = share * vlimit
+
+    def fits(wm):
+        we = pole_pairs * wm
+        for k in range(FW_ID_STEPS + 1):
+            i_d = -fw_share * current * k / FW_ID_STEPS
+            i_q = math.sqrt(max(current ** 2 - i_d ** 2, 0.))
+            vd = rs * i_d - we * ls * i_q
+            vq = rs * i_q + we * ls * i_d + ke * wm
+            if vd * vd + vq * vq <= vmax * vmax:
+                return True
+        return False
+
+    if not fits(0.):
+        return 0.
+    lo, hi = 0., vmax / ke
+    while fits(hi):
+        lo, hi = hi, hi * 2.
+        if hi > 1e5:
+            break
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        if fits(mid):
+            lo = mid
+        else:
+            hi = mid
+    return lo * travel_per_rev / (2. * math.pi)
 
 
 def parse_gear_ratio(text):
@@ -713,8 +762,10 @@ class Creator5Motor:
         if self.mode == 'off':
             return float('inf')
         if self.mode == 'hybrid':
-            top = (HYBRID_SHARE * self.bus_voltage / self.ke
-                   * self.travel_per_rev / (2. * math.pi))
+            top = hybrid_top_speed(self.rs, self.ls, self.ke,
+                                   DRIVE_SHARE * self.bus_voltage,
+                                   run_current, self.full_steps,
+                                   self.travel_per_rev)
             return top / self.speed_factor
         top = open_loop_top_speed(self.rs, self.ls, self.ke,
                                   DRIVE_SHARE * self.bus_voltage,
@@ -729,11 +780,13 @@ class Creator5Motor:
         if velocity <= cap:
             return None
         if self.mode == 'hybrid':
-            return ("%s %.1f mm/s is above the closed-loop speed cap: %.1f"
-                    " mm/s (the back-EMF reaches %d%% of %.1f V%s;"
+            return ("%s %.1f mm/s is above the closed-loop speed cap at run"
+                    " current %.3f A: %.1f mm/s (the voltage reaches %d%% of"
+                    " %.2f V with the field weakening at its limit%s;"
                     " docs/creator5/stagec.md, section 5). Lower %s"
-                    % (self.limit_option, velocity, cap,
-                       round(HYBRID_SHARE * 100), self.bus_voltage,
+                    % (self.limit_option, velocity, run_current, cap,
+                       round(HYBRID_SHARE * 100),
+                       DRIVE_SHARE * self.bus_voltage,
                        ", over sqrt(2) for CoreXY" if self.speed_factor > 1.
                        else "", self.limit_option))
         return ("%s %.1f mm/s is above the open-loop speed cap at run"

@@ -355,8 +355,9 @@ camera = true
 # the light is in creator5-pro.cfg, which kiln-model loads with the
 # enclosure: found at run time (probe-features)
 "light.chamber" = "runtime"
-# the amplifier is there, but no Creator 5 config drives it yet
-"sound.buzzer" = false
+# the codec through ALSA (board/creator5/sound, [kiln_sound]); not tested
+# on a printer yet (docs/sound.md, "Test on the printer")
+"sound.buzzer" = true
 "power.button" = true
 "net.wifi" = true
 "os.own_bootloader" = false
@@ -378,7 +379,7 @@ camera = "USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer)"
 "bed.mesh" = "10x10"
 "motion.accelerometer" = "LIS2DW on the toolhead board (SPI1)"
 "light.chamber" = "optional (Pro), found at run time with the enclosure: main board PB5, Klipper [led chamber_led] (creator5-pro.cfg)"
-"sound.buzzer" = "not yet: the X2600 internal codec and amplifier enable PE17 are there, no config drives them"
+"sound.buzzer" = "the X2600 internal codec, amplifier enable PE17, through ALSA: [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md); not tested on a printer yet"
 "power.button" = "X2600 PB11 (KEY_POWER2)"
 "net.wifi" = "RTL8821CU on USB (rtw88), power PB7"
 mmu = "none"
@@ -405,7 +406,11 @@ recovery_location = "slot_a"
 boot_flag = "ota partition (p5): 'ota:kernel2' = slot B, 'ota:kernel' slot A"
 rootfs_format = "squashfs (LZO)"
 rootfs_max = "100MiB"
-update_agent = ["S68ad5x-update-agent", "kiln-agent"]
+# The shell agent's device mode (docs/devices.md "Root agent"): the
+# plugins' root scripts and Moonraker's restart for plugins; no installer
+# (/usr/lib/kiln/device/os-update), so an install is refused. The Rust
+# kiln-agent stays the AD5X's.
+update_agent = ["S68ad5x-update-agent (device mode)"]
 update_format = "none yet: the Creator 5 build makes no update or install files (buildroot/board/creator5/post-image.sh), tools/make_swu.sh refuses its root"
 notes = "Stock installs Creator5Pro-*.tgz from a USB stick (runFirmwareExe.sh, machine Creator5Pro, product ID 0029): the AD5X's first-install route is open here too"
 
@@ -415,7 +420,14 @@ recovery = true
 ab_updates = true
 kiln_host = false
 plugins = true
-plugin_object = "ad5x_plugins"
+# docs/devices.md "Root agent": S68ad5x-update-agent's device mode (the
+# plugins' root scripts, Moonraker's restart for plugins; Kiln OS updates
+# refused while the image has no installer)
+root_agent = true
+# [kiln_plugins] in Kiln's core kiln.cfg, which printer.cfg includes:
+# printer.kiln_plugins only (docs/devices.md "Kiln names",
+# docs/creator5/plugins.md)
+plugin_object = "kiln_plugins"
 plugin_api_min = "1.0"
 web_ui = ["fluidd", "mainsail"]
 notes = "HelixScreen built with HELIX_KILN_CREATOR5 (BR2_KILN_PRINTER); the AD5X-only screens are to be switched off from kiln_os on this printer"
@@ -432,4 +444,6 @@ klipper = "in-progress"
 # HelixScreen upright, touch right (bring-up runs 7-9)
 screen = "in-progress"
 updates = "todo"
-plugins = "todo"
+# Plugin manager, root scripts and Moonraker restarts wired up; tested
+# offline only (docs/creator5/plugins.md)
+plugins = "in-progress"

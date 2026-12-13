@@ -171,6 +171,18 @@ BR2_PACKAGE_HELIXSCREEN=y
 # No mainline 7.3 kernel: only the AD5X's device tree exists there
 # BR2_PACKAGE_AD5X_KERNEL_MAINLINE is not set
 
+# The speaker, the X2600's codec (board/creator5/sound, docs/sound.md):
+# alsa-lib, aplay for Kiln's player and HelixScreen's PCM pipe backend,
+# amixer and speaker-test for checks by hand. No alsamixer (ncurses) or
+# alsactl (no saved mixer state: the kernel's level stays).
+BR2_PACKAGE_ALSA_LIB=y
+BR2_PACKAGE_ALSA_UTILS=y
+BR2_PACKAGE_ALSA_UTILS_APLAY=y
+BR2_PACKAGE_ALSA_UTILS_AMIXER=y
+BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y
+# BR2_PACKAGE_ALSA_UTILS_ALSACTL is not set
+# BR2_PACKAGE_ALSA_UTILS_ALSAMIXER is not set
+
 # ext4 copy of the root (the AD5X's goes on its USB test stick)
 BR2_TARGET_ROOTFS_EXT2=y
 BR2_TARGET_ROOTFS_EXT2_4=y

@@ -53,6 +53,7 @@
 #define KE_TAU_S 0.1f
 #define KE_SETTLE 100       // periods of steady cruise before it counts
 #define VFF_SHARE 0.85f     // as the glue's open loop
+#define FW_LPF_S 0.001f     // field weakening's d current, filtered
 // identification, in seconds
 #define ID_SETTLE_S 0.1f
 #define ID_MEASURE_S 0.05f
@@ -90,6 +91,8 @@ struct sc_chan {
     float prev_ia, prev_ib;
     float we_s; // the commanded speed through a 5 ms filter: cruising when it agrees with we_f
     float id_sp, iq_sp, frame;
+    float id_fw;        // field weakening's d current, filtered (A, <= 0)
+    float lag_off;      // the handover's load angle still carried (el. rad, fading)
 
     // online R and dead-time loss: exponentially weighted sums
     float s11, s12, s22, s1y, s2y;
@@ -164,10 +167,15 @@ void stagec_default_config(struct stagec_config *cfg)
     cfg->stall_ms = 0.5f;
     cfg->stall_min_rps = 1.0f;
     cfg->stall_fault = 1;
-    cfg->online = STAGEC_ONLINE_R | STAGEC_ONLINE_KE;
+    // R and the dead-time loss from identification only: learned online
+    // on the printer, R drifted 20 % low and the closed loop fell back on
+    // most moves (stagec.md, section 2, item 7)
+    cfg->online = STAGEC_ONLINE_KE;
     cfg->flux_gain = 300.0f;
-    cfg->ff_advance = 0.0f;
+    cfg->ff_advance = 1.0f;  // the PWM delay (stagec.md section 5)
     cfg->primed_ms = 0.0f;   // off, as the host sends it: primed starts failed on the printer
+    cfg->fw_share = 0.85f;
+    cfg->lag_fade_ms = 40.0f;
 }
 
 STEPGLUE_RAM static void push_params(uint8_t ch, struct sc_chan *c)
@@ -192,6 +200,8 @@ int stagec_create(uint8_t ch, const struct stagec_setup *s)
     struct sc_chan *c = &sc[ch];
     memset(c, 0, sizeof(*c));
     c->s = *s;
+    if (c->s.vlimit <= 0 || c->s.vlimit > c->s.vbus)
+        c->s.vlimit = c->s.vbus;
     stagec_default_config(&c->cfg);
     c->ts = s->period;
     c->pp = s->pole_pairs;
@@ -205,7 +215,7 @@ int stagec_create(uint8_t ch, const struct stagec_setup *s)
     struct stagec_foc_params p = {
         .pole_pairs = s->pole_pairs, .pwm_delay = s->pwm_delay,
         .r = s->r, .l = s->l, .ke = s->ke, .vdt = s->vdt,
-        .vbus = s->vbus, .period = s->period, .current_bw = s->current_bw,
+        .vbus = s->vbus, .vlimit = c->s.vlimit, .period = s->period, .current_bw = s->current_bw,
         .flux_gain = c->cfg.flux_gain,
     };
     if (stagec_foc_create(ch, &p))
@@ -278,6 +288,8 @@ STEPGLUE_RAM void stagec_enable(uint8_t ch, int on)
     c->conf_cnt = c->lost_cnt = c->stall_cnt = c->holdoff = c->rest_cnt = c->closed_cnt = 0;
     c->lost_run = 0;
     c->id_phase = 0;
+    c->id_fw = 0;
+    c->lag_off = 0;
 }
 
 /****************************************************************
@@ -470,6 +482,29 @@ STEPGLUE_RAM static void online_ke(uint8_t ch, struct sc_chan *c, const struct s
  * One period
  ****************************************************************/
 
+// Field weakening: the d current (<= 0) that puts the steady-state voltage
+// of electrical speed we and q current iq on vmax, from
+//   vd = R id - X iq,  vq = R iq + X id + E   (X = we L, E = we psi):
+//   |v|^2 = (R^2 + X^2) id^2 + 2 X E id + X^2 iq^2 + (R iq + E)^2
+// 0 while id = 0 fits; the least voltage (id = -X E / (R^2 + X^2)) where
+// nothing fits. Limited to -id_max.
+STEPGLUE_RAM static float fw_id(const struct sc_chan *c, float we, float iq, float vmax,
+                                float id_max)
+{
+    const float x = we * c->l, e = we * c->ke / c->pp;
+    const float a = c->r * iq + e;
+    const float c0 = x * x * iq * iq + a * a - vmax * vmax;
+    if (c0 <= 0)
+        return 0;
+    const float z2 = c->r * c->r + x * x;
+    const float b = x * e;
+    const float disc = b * b - z2 * c0;
+    float id = disc > 0 ? (-b + sqrtf(disc)) / z2 : -b / z2;
+    if (id > 0)
+        id = 0;
+    return id < -id_max ? -id_max : id;
+}
+
 STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
 {
     struct sc_chan *c = &sc[ch];
@@ -595,6 +630,7 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
             float s1, c1;
             sincos_f(th_cmd - c->pll_th, &s1, &c1);
             c->vel_int = in->cur * s1;
+            c->lag_off = c->cfg.lag_fade_ms > 0 ? delta : 0;
             if (!c->primed)
                 c->vel_int -= c->cfg.accel_ff * c->acc_f / c->pp;
             c->lost_cnt = 0;
@@ -655,7 +691,7 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     // this speed (as the glue's open loop does)
     float i_ol = in->cur;
     float aw = fabsf(w_mech);
-    float vmax = VFF_SHARE * c->s.vbus;
+    float vmax = VFF_SHARE * c->s.vlimit;
     if ((c->ke + c->pp * c->l * i_ol) * aw > vmax) {
         float fit = (vmax / aw - c->ke) / (c->pp * c->l);
         i_ol = fit > in->hold ? fit : in->hold;
@@ -665,9 +701,19 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
 
     // Closed loop's q current: position (the load angle) and velocity
     float iq_cl = 0;
-    const float iq_max = in->run;
+    // the q current's room: what field weakening's d current leaves of the
+    // run current
+    const float iq_max = c->id_fw < 0 ? sqrtf(fmaxf(in->run * in->run - c->id_fw * c->id_fw, 0))
+                                      : in->run;
     if (al > 0 || c->state == STAGEC_TO_CLOSED) {
-        float w_sp = c->we_f / c->pp + c->cfg.pos_kp * delta / c->pp;
+        // the open loop's lag at the handover taken over, then faded out:
+        // the position loop doesn't pull it in at once (it overshoots)
+        if (c->lag_off != 0) {
+            c->lag_off -= c->ts / (c->cfg.lag_fade_ms * 1e-3f + c->ts) * c->lag_off;
+            if (fabsf(c->lag_off) < 1e-4f)
+                c->lag_off = 0;
+        }
+        float w_sp = c->we_f / c->pp + c->cfg.pos_kp * (delta - c->lag_off) / c->pp;
         float ev_w = w_sp - c->wf;
         c->vel_int = clampf(c->vel_int + c->cfg.vel_ki * ev_w * c->ts, -iq_max, iq_max);
         // the acceleration's torque fed forward: the PI only corrects
@@ -691,6 +737,16 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     // commanded speed, and the back-EMF on the frame's q axis
     // (closed loop: the filtered speed; the glue's jitters between steps)
     const float wff = we + al * (c->we_f - we);
+    // Field weakening, the closed loop's share: a negative d current where
+    // the back-EMF and the inductive drop would need more than fw_share of
+    // the highest winding voltage (the current PIs keep the rest)
+    {
+        float idw = 0;
+        if (c->cfg.fw_share > 0 && al > 0)
+            idw = fw_id(c, c->we_f, iq_cl, c->cfg.fw_share * c->s.vlimit, 0.9f * in->run);
+        c->id_fw += c->ts / (FW_LPF_S + c->ts) * (idw - c->id_fw);
+        f.id += al * c->id_fw;
+    }
     float vd = c->r * f.id - wff * c->l * f.iq;
     float vq = c->r * f.iq + wff * c->l * f.id + c->ke * wff / c->pp;
     if (c->cfg.ff_advance > 0 && al > 0) {

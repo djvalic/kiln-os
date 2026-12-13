@@ -1,0 +1,79 @@
+From 213e0bc77404effd32e9ccfcc0e3da8220518f4f Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sat, 12 Dec 2026 17:10:08 -0700
+Subject: [PATCH] stm32: Creator 5 main board: two pulses at every drive
+ voltage
+
+The drive gave a positive voltage above the minimum forward window
+(2.5 us, about 1.2 V) as a single forward pulse, and every other
+voltage as two: the minimum forward window and a reverse window. The
+voltage lost to switching differs between the two patterns, so where a
+positive phase voltage crossed 1.2 V the voltage on the winding jumped
+by up to 0.25 V against the one asked for. The motor identification
+measures R from two current levels; with a phase on each side of the
+crossing it read R about 30 % low and the dead-time loss three times
+too high (X motor: 1.29 to 1.78 ohm over one electrical turn, by where
+the rotor rested), and stage C's observer, given those values, fell
+back to open loop on most moves.
+
+Every voltage is now two pulses: a positive one gets a reverse window
+of the minimum width and a forward window that makes up the
+difference, so the switching is the same at every voltage. The voltage
+range stays (it already left room for two minimum windows); near the
+largest voltage the reverse window shrinks, keeping 0.5 us of brake
+between the two. Over one electrical turn the identification now reads
+1.60 to 1.79 ohm.
+---
+ src/stm32/creator5_motor.c | 22 +++++++++++++++++-----
+ 1 file changed, 17 insertions(+), 5 deletions(-)
+
+diff --git a/src/stm32/creator5_motor.c b/src/stm32/creator5_motor.c
+index e5502be21..d9c58864c 100644
+--- a/src/stm32/creator5_motor.c
++++ b/src/stm32/creator5_motor.c
+@@ -44,10 +44,18 @@
+ //   period: the bridge drives forward (A low, B high). Input B (channel
+ //   1 or 3, PWM mode 1) goes low for a window at the start: reverse. The
+ //   rest of the period both are high: brake. Never both low (open). The
+-//   forward window is never shorter than WINDOW_MIN; a smaller or
+-//   negative voltage gets a reverse window making up the difference. So
+-//   the average voltage is the glue's whatever the current does, up to
+-//   vlimit_mv (two minimum windows less than the supply).
++//   forward window is never shorter than WINDOW_MIN, and every voltage
++//   is two pulses: a negative one the minimum forward window and a
++//   longer reverse one, a positive one a reverse window of WINDOW_MIN and
++//   the forward window that makes up the difference. So the average
++//   voltage is the glue's whatever the current does, up to vlimit_mv
++//   (two minimum windows less than the supply), and the switching is the
++//   same at every voltage: with a single forward pulse above WINDOW_MIN,
++//   as before, the voltage lost to switching changed by up to 0.25 V
++//   where a positive voltage crossed it, which read as 30 % less
++//   resistance in the motor's identification (docs/creator5/stagec.md).
++//   The reverse window shrinks only near the largest voltage, leaving a
++//   brake gap of DRIVE_GAP between the two.
+ // - Current sense: a 0.1 ohm resistor in each bridge's low-side return
+ //   (ISEN), read by ADC0 and ADC1 (14 bit, HCLK/6) through an amplifier
+ //   biased at mid-scale (Kalico's figure, checked at start). The
+@@ -117,6 +125,7 @@ static const uint16_t sample_at[3] = { 7500, 4500, 1500 };
+ #define SETTLE_TICKS 600     // a window's start to the earliest good sample (450: Z phase A read 1/4)
+ #define WINDOW_MIN (SAMPLE_LEAD + SETTLE_TICKS) // 2.5us, 5% of the supply
+ #define DRIVE_MAX (PWM_PERIOD - 2 * WINDOW_MIN) // the largest net window
++#define DRIVE_GAP 150        // brake between the reverse and forward windows at the top
+ #define CV_HIGH PWM_PERIOD   // PWM mode 0: above the period, always high
+ // Timer channel modes: A inputs (0, 2) PWM mode 0, low for a window at
+ // the period's end; B inputs (1, 3) PWM mode 1, low for one at its start.
+@@ -788,7 +797,10 @@ stepglue_hw_pwm_write(uint8_t ch, const float duty[4])
+         float u = (duty[2 * ph + 1] - duty[2 * ph]) * PWM_PERIOD;
+         int32_t net = u >= DRIVE_MAX ? DRIVE_MAX : u <= -DRIVE_MAX ? -DRIVE_MAX
+                       : (int32_t)(u + (u < 0.0f ? -0.5f : 0.5f));
+-        uint32_t fwd = net > WINDOW_MIN ? net : WINDOW_MIN;
++        uint32_t fwd = net > 0 ? net + WINDOW_MIN : WINDOW_MIN;
++        if (fwd > PWM_PERIOD - WINDOW_MIN - DRIVE_GAP)
++            fwd = (uint32_t)net > PWM_PERIOD - WINDOW_MIN - DRIVE_GAP
++                  ? (uint32_t)net : PWM_PERIOD - WINDOW_MIN - DRIVE_GAP;
+         t->CHCV[2 * ph] = PWM_PERIOD - fwd;  // A: low for fwd at the end
+         t->CHCV[2 * ph + 1] = fwd - net;     // B: low for the rest at the start
+     }
+-- 
+2.43.0
+

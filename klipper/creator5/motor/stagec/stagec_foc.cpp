@@ -48,7 +48,7 @@ struct Axis {
     GenericSensor frame;
     MXLEMMINGObserverSensor obs;
     uint8_t init_phase; // 0 initStep(), 1 initFOCStep(), 2 done
-    float vbus, current_bw, inv_pp;
+    float vbus, vlim, current_bw, inv_pp;
 
     Axis(uint8_t ch, const stagec_foc_params &p)
         : driver(ch * PINS_PER_CHANNEL, ch * PINS_PER_CHANNEL + 1, ch * PINS_PER_CHANNEL + 2,
@@ -56,6 +56,7 @@ struct Axis {
           // KV for StepperMotor::estimateBEMF() as the glue gives it
           motor(p.pole_pairs, p.r, 1.0f / (p.ke * _SQRT2 * _RPM_TO_RADS), p.l, p.l),
           cs(current_cb[ch]), frame(frame_cb[ch]), obs(motor), init_phase(0), vbus(p.vbus),
+          vlim(p.vlimit > 0 && p.vlimit < p.vbus ? p.vlimit : p.vbus),
           current_bw(p.current_bw), inv_pp(1.0f / p.pole_pairs)
     {
     }
@@ -75,7 +76,7 @@ extern "C" int stagec_foc_create(uint8_t ch, const struct stagec_foc_params *p)
     Axis &a = *(axes[ch] = new (axis_mem[ch]) Axis(ch, *p));
 
     a.driver.voltage_power_supply = p->vbus;
-    a.driver.voltage_limit = p->vbus;
+    a.driver.voltage_limit = a.vlim;
     a.driver.pwm_frequency = (long)(1.0f / p->period + 0.5f);
     if (!a.driver.init()) {
         stagec_foc_destroy(ch);
@@ -95,7 +96,7 @@ extern "C" int stagec_foc_create(uint8_t ch, const struct stagec_foc_params *p)
     m.zero_electric_angle = 0;
     m.controller = MotionControlType::torque;
     m.torque_controller = TorqueControlType::foc_current;
-    m.voltage_limit = p->vbus;
+    m.voltage_limit = a.vlim; // the board's drive scheme: duties stay scaled to vbus
     m.current_limit = 0;
     m.velocity_limit = 1e9f;
     m.circular_voltage_limit = true;   // Arduino-FOC 0003
@@ -192,15 +193,16 @@ extern "C" void stagec_foc_run(uint8_t ch, const struct stagec_foc_in *in, struc
     m.current_limit = in->i_limit;
     m.feed_forward_current.d = in->id;
     m.feed_forward_current.q = 0;
-    // As the glue: the feed-forward at most 90 % of the bus, the current
-    // PIs get what it leaves (output and integrator clamped: no windup)
-    const float ff_max = 0.9f * a.vbus;
+    // As the glue: the feed-forward at most 90 % of the highest winding
+    // voltage, the current PIs get what it leaves (output and integrator
+    // clamped: no windup)
+    const float ff_max = 0.9f * a.vlim;
     float vd = _constrain(in->vd_ff, -ff_max, ff_max);
     float vq = _constrain(in->vq_ff, -ff_max, ff_max);
     m.feed_forward_voltage.d = vd;
     m.feed_forward_voltage.q = vq;
-    m.PID_current_d.limit = a.vbus - fabsf(vd);
-    m.PID_current_q.limit = a.vbus - fabsf(vq);
+    m.PID_current_d.limit = a.vlim - fabsf(vd);
+    m.PID_current_q.limit = a.vlim - fabsf(vq);
     // Torque mode: move() sets the q set point, loopFOC() uses it at once
     m.move(in->iq);
     m.loopFOC();
