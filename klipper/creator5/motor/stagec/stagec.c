@@ -80,6 +80,7 @@ struct sc_chan {
     float pll_a, pll_b, wf_k;
     float rps_f, rps_k; // the commanded speed, filtered for the supervisor
     float we_f, wef_k;  // the commanded speed, filtered for the closed loop
+    float pll_wf;       // the tracker's speed through the same filter (the speed check)
     float acc_f, we_f_prev; // its derivative (el. rad/s^2), filtered
     float vel_int;
     uint16_t conf_cnt, lost_cnt, stall_cnt, holdoff, rest_cnt, closed_cnt;
@@ -558,8 +559,15 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     const float mag = sqrtf(o.flux_a * o.flux_a + o.flux_b * o.flux_b);
     const int flux_ok = fabsf(mag - psi) < c->cfg.flux_tol * psi;
     // the tracker's speed near the commanded one (not while primed: the
-    // rotor only starts to follow)
-    const int agree = c->primed || fabsf(c->pll_w - we) < 0.3f * fabsf(we) + 0.2f * TWO_PI * c->pp;
+    // rotor only starts to follow). Both through the same 0.5 ms filter:
+    // the commanded speed from the steps jumps near a crossing at low step
+    // rates, and on the belt the rotor rings around the commanded speed by
+    // tens of mm/s under hard braking; unfiltered, the two read as a lost
+    // observer at the low-speed handover (600 mm/s at 10,000 mm/s^2 on the
+    // printer, 2026-12-12; docs/creator5/stagec.md, section 4)
+    c->pll_wf += c->wef_k * (c->pll_w - c->pll_wf);
+    const int agree = c->primed
+        || fabsf(c->pll_wf - c->we_f) < 0.3f * fabsf(c->we_f) + 0.2f * TWO_PI * c->pp;
     const int moving = c->primed || rps > CONF_MIN_RPS;
     const int tracking = fabsf(e) < c->cfg.pll_tol_deg * DEG;
     c->confident = moving && flux_ok && tracking && agree;
@@ -609,6 +617,7 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
             c->pll_th = wrap_2pi(th_ref);
             c->pll_w = 0;
             c->wf = 0;
+            c->pll_wf = 0;
             c->primed = (uint16_t)(c->cfg.primed_ms * 1e-3f / c->ts + 0.5f);
         }
     } else {

@@ -74,7 +74,17 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
      the acceleration feed-forward (bumpless).
    - **Confidence**: the flux estimate's length within 30 % of the flux linkage, the tracker within
      30° of the observer, the tracker's speed within 30 % (+0.2 rev/s) of the commanded speed
-     (not while primed: the rotor only starts to follow).
+     (not while primed: the rotor only starts to follow). Both speeds go through the same
+     0.5 ms filter (since 2026-12-12). Compared unfiltered, the speed check gave up the loop on
+     the printer at 600 mm/s and 10,000 mm/s² (Y, 2 fallbacks in 2 runs, at 70 mm/s braking
+     through the low-speed handover). The simulation shows why: the commanded speed from the
+     steps jumps near a step crossing at low step rates (5 mm/s against 36 filtered), and on a
+     belt the rotor rings around the commanded speed by tens of mm/s under hard braking. The
+     tracker's own lag is small (a type-2 tracker at 1,500 Hz lags α × 0.12 ms: 1.5 mm/s at
+     11,700 mm/s²). With the filter, the worst disagreement in the 600 mm/s runs at 5,000 to
+     30,000 mm/s², rigid and on 10 and 30 N·m/rad belts, is 0.72 of the allowance (1.03 for
+     2 periods once, on the 30 N·m/rad belt at 30,000; a fallback needs 10); unfiltered it was up
+     to 3.3 (rigid) and 5.7 (belt). A lost observer is caught at most about 0.5 ms later.
    - **Loss of tracking** (fallback to open loop, 1 ms blend, no new handover for 20 ms, twice
      as long for each loss in a row up to 0.64 s, the count reset by 50 ms of closed loop): the
      observer not confident for 0.5 ms, or, once fully closed, the load angle above 60° for
