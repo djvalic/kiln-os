@@ -1,0 +1,20 @@
+config BR2_PACKAGE_NEPTUNE4MAX_MCU_FIRMWARE
+	bool "neptune4max-mcu-firmware"
+	depends on BR2_PACKAGE_HOST_ARM_GNU_TOOLCHAIN_SUPPORTS
+	depends on BR2_PACKAGE_KLIPPER # same commit
+	# rp2040_flash (Eddy over USB), stm32flash (mainboard over ttyS0)
+	select BR2_PACKAGE_LIBUSB
+	select BR2_PACKAGE_STM32FLASH
+	help
+	  The Elegoo Neptune 4 Max's Klipper MCU firmware, built in the
+	  same build as the image from the same Klipper commit as the
+	  host (klipper.mk), from the owner's Neptune OS
+	  (neptune-mcu-firmware):
+	  - the STM32F401 mainboard (with the serial ROM bootloader
+	    patch, patches/neptune4max/neptune4max-mcu-firmware),
+	  - a BTT Eddy's RP2040 (USB), for owners who add one,
+	  - the Linux host MCU (/usr/bin/klipper_mcu, [mcu rpi]).
+	  Installed in /usr/share/neptune/firmware/ with
+	  neptune-flash-mcu (not tested on a printer yet). The ARM
+	  firmware uses Buildroot's prebuilt ARM GNU toolchain
+	  (arm-none-eabi).

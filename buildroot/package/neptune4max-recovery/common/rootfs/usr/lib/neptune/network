@@ -1,0 +1,94 @@
+#!/bin/sh
+# Neptune OS network (recovery and main system): DHCP (udhcpc) with an
+# optional static fallback, or static. Config: /etc/neptune/network.conf
+# (DHCP only), overridden by neptune/neptune.conf from the FAT boot partition
+# (copied to /run/neptune/boot at boot). Called by the init scripts.
+. /usr/lib/neptune/common.sh
+
+load_conf() { neptune_net_conf; }
+
+set_dns() {
+	[ -n "$1" ] || return 0
+	: > /etc/resolv.conf
+	for s in $1; do echo "nameserver $s" >> /etc/resolv.conf; done
+}
+
+static_addr() { # ADDR [GW] [tag]
+	ip addr add "$1" dev "$IFACE" 2>/dev/null
+	if [ -n "${2:-}" ] && ! ip route show default | grep -q .; then
+		ip route add default via "$2" dev "$IFACE" 2>/dev/null
+	fi
+	echo "$1 ${3:-static}" > "$NEPTUNE_RUN/net.static"
+	echo "neptune-net: $IFACE ${3:-static} $1${2:+ gw $2}"
+}
+
+# A stable MAC: MAC_ADDRESS from the config, else keep the MAC the kernel
+# got from the DT (U-Boot puts the CPU-ID-derived eth1addr there), else -
+# only if stmmac picked a random one (addr_assign_type 1) - one derived from
+# the eMMC CID, so DHCP hands out the same address on every boot.
+# (Netboot test 2026-11-13: checking the locally-administered bit instead
+# replaced U-Boot's CPU-ID-derived address, which has that bit set too.)
+set_mac() {
+	if [ -n "${MAC_ADDRESS:-}" ]; then
+		ip link set "$IFACE" address "$MAC_ADDRESS" && echo "neptune-net: $IFACE MAC $MAC_ADDRESS (config)"
+		return 0
+	fi
+	[ "$(cat "/sys/class/net/$IFACE/addr_assign_type" 2>/dev/null)" = 1 ] || return 0
+	cur=$(cat "/sys/class/net/$IFACE/address")
+	emmc=$(cat "$NEPTUNE_RUN/emmc" 2>/dev/null)
+	cid=/sys/block/${emmc#/dev/}/device/cid
+	[ -n "$emmc" ] && [ -r "$cid" ] || return 0
+	mac=02:$(sha256sum < "$cid" | cut -c1-10 | sed 's/../&:/g; s/:$//')
+	ip link set "$IFACE" address "$mac" &&
+		echo "neptune-net: $IFACE MAC $mac (from the eMMC CID, was random $cur)"
+}
+
+start() {
+	load_conf
+	mkdir -p "$NEPTUNE_RUN"
+	ip link set lo up
+	i=0
+	while [ ! -e "/sys/class/net/$IFACE" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+	if [ ! -e "/sys/class/net/$IFACE" ]; then
+		echo "neptune-net: no $IFACE" | tee "$NEPTUNE_RUN/net.error"
+		return 1
+	fi
+	set_mac
+	ip link set "$IFACE" up
+	set_dns "$NET_DNS"
+	if [ "$NET_MODE" = static ]; then
+		if [ -n "$NET_ADDRESS" ]; then
+			static_addr "$NET_ADDRESS" "$NET_GATEWAY" static
+			return 0
+		fi
+		echo "neptune-net: NET_MODE=static without NET_ADDRESS, using DHCP"
+	fi
+	# udhcpc keeps running (renewals, and retries when the first tries fail).
+	rm -f "$NEPTUNE_RUN/dhcp.ip"
+	udhcpc -i "$IFACE" -s /usr/share/udhcpc/neptune.script -p /run/udhcpc.pid \
+		-x hostname:"$(hostname)" -t 4 -T 3 -A 5 -b -S >/dev/null 2>&1
+	i=0
+	while [ ! -s "$NEPTUNE_RUN/dhcp.ip" ] && [ $i -lt "$NET_DHCP_TIMEOUT" ]; do sleep 1; i=$((i + 1)); done
+	if [ -s "$NEPTUNE_RUN/dhcp.ip" ]; then
+		echo "neptune-net: $IFACE dhcp $(cat "$NEPTUNE_RUN/dhcp.ip")"
+	elif [ -n "$NET_FALLBACK_ADDRESS" ]; then
+		echo "neptune-net: no DHCP lease after ${NET_DHCP_TIMEOUT}s (still trying in the background)"
+		static_addr "$NET_FALLBACK_ADDRESS" "$NET_FALLBACK_GATEWAY" fallback
+	else
+		echo "neptune-net: no DHCP lease yet (still trying in the background)"
+	fi
+}
+
+stop() {
+	[ -r /run/udhcpc.pid ] && kill "$(cat /run/udhcpc.pid)" 2>/dev/null
+	load_conf
+	ip addr flush dev "$IFACE" 2>/dev/null
+	rm -f "$NEPTUNE_RUN/dhcp.ip" "$NEPTUNE_RUN/net.static"
+}
+
+case "$1" in
+start) start ;;
+stop) stop ;;
+restart) stop; sleep 1; start ;;
+*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

@@ -1,4 +1,4 @@
-From: AD5X Open OS
+From: djvalic <djvalic@users.noreply.github.com>
 Subject: [PATCH] serial: ingenic: RS-485 transmit enable GPIO
 
 Drive the half-duplex transceiver enable named by the stock AD5X DT

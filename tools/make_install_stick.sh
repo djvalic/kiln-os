@@ -23,7 +23,7 @@
 # Layout (stick top directory):
 #   flashforge_init.sh      run by the stock firmware at boot (installer entry)
 #   README.txt
-#   ad5x-install/           ad5x-install.sh, ad5x-vendor, recovery.squashfs,
+#   ad5x-install/           ad5x-install.sh, install-lib.sh, ad5x-vendor, recovery.squashfs,
 #                           ad5x-main-VERSION.zip, screens/*.jpg, VERSION,
 #                           SHA256SUMS (checked before anything runs)
 # The same ad5x-install/ folder is the SSH install: copy it to the printer
@@ -92,6 +92,7 @@ B=$OUT/ad5x-install
 mkdir -p "$B/screens"
 install -m 0755 "$REPO/tools/install/flashforge_init.sh" "$OUT/flashforge_init.sh"
 install -m 0755 "$REPO/tools/install/ad5x-install.sh" "$B/ad5x-install.sh"
+install -m 0644 "$REPO/tools/install/install-lib.sh" "$B/install-lib.sh"
 install -m 0755 "$REPO/buildroot/package/ad5x-system/bin/ad5x-vendor" "$B/ad5x-vendor"
 cp "$RECOVERY" "$B/recovery.squashfs"
 cp "$MAIN" "$B/ad5x-main-$VERSION.zip"

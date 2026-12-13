@@ -103,6 +103,17 @@
 # When kiln-agent stops other than after a reboot or power-off, this loop
 # takes over until the next start. The screen requests' loop and "start"
 # always stay here; the recovery OS has neither.
+# Another printer (docs/devices.md, "Root agent"): where the image has the
+# device mode's marker (device.toml [kiln] root_agent = true; lib/printer.sh
+# kiln_root_agent sets KILN_AGENT_DEVICE), this script runs its device mode
+# (device_main) instead: one loop that answers only "plugin-request" (the
+# plugins' root scripts, lib/plugin-root.sh), "restart-moonraker" and
+# "install" of a Kiln OS update file in the device's own format, handed to
+# the device's installer /usr/lib/kiln/device/os-update with the owner's
+# switch /data/ad5x/os-updates.enable (device_install_request). Nothing of
+# the AD5X's (its slots, kernel, recovery OS, IFS, screen, memory, web
+# interface or kiln-host requests, the Rust agent) runs there. Without the
+# marker: nothing at all, as before.
 # "S68ad5x-update-agent once": one round of the loop (tests); "screen-once":
 # one round of the screen requests' loop; AD5X_LIB
 # overrides /usr/lib/ad5x (tools/test_kernel_fallback.sh), AD5X_DATA /data
@@ -112,11 +123,12 @@
 # it (a root SSH session may run with umask 077; issue #31)
 umask 022
 
-# The AD5X's only: updates into its slots, boot flag, kernel and IFS
-# firmware actions. On another printer nothing at all (lib/printer.sh,
+# The AD5X's in full: updates into its slots, boot flag, kernel and IFS
+# firmware actions. On another printer only the device mode (above) where
+# its image has the marker, else nothing at all (lib/printer.sh,
 # docs/creator5/start-scripts.md).
 . ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
-ad5x_only S68ad5x-update-agent "$1" || exit 0
+kiln_root_agent S68ad5x-update-agent "$1" || exit 0
 D=${AD5X_DATA:-/data}/ad5x/kiln-update
 PID=/run/ad5x-update-agent.pid
 # Root's (0755): klipper reads the log, can't replace it
@@ -525,7 +537,9 @@ webui_request() {
 # kiln-host.enable.off renamed back (its bin= and ready_timeout= lines
 # come back), else an empty kiln-host.enable; one that is there stays as
 # it is. "off": kiln-host.enable renamed to kiln-host.enable.off (an older
-# .off is replaced). Then Klipper is restarted (S61klipper's start
+# .off is replaced), else an empty kiln-host.enable.off: off is the
+# owner's choice, which beats the device's default (kiln-host on the
+# AD5X; neither file: the default, S61klipper). Then Klipper is restarted (S61klipper's start
 # chooses the host), the answer first. Not while a print may run (busy)
 # or a command runs (idle_timeout Printing); while the IFS firmware is
 # switched, ifs_refuse_others has answered already.
@@ -560,7 +574,8 @@ kiln_host_request() {
 		[ -f $KHOST ] && ok=1
 	else
 		[ ! -e $KHOST ] || mv -T -f $KHOST $KHOST.off 2>> $LOG
-		[ ! -e $KHOST ] && ok=1
+		[ -e $KHOST.off ] || [ -e $KHOST ] || printf '' 2>/dev/null > $KHOST.off
+		[ ! -e $KHOST ] && [ -f $KHOST.off ] && ok=1
 	fi
 	if [ -z "$ok" ]; then
 		log "kiln-host $r failed: $KHOST could not be changed"
@@ -784,15 +799,7 @@ agent_once() {
 		IFS_FW_STATUS=$IFS_STATUS ad5x-mcu ifs-status state=failed phase= reason=failed \
 			message="the switch stopped without a result, see $LOG" >> $LOG 2>&1
 	fi
-	if [ -f $D/restart-moonraker ]; then
-		rm -f $D/restart-moonraker
-		if printing; then
-			log "Moonraker restart for plugins refused: printing"
-		else
-			log "restarting Moonraker (plugins changed)"
-			/etc/init.d/S62moonraker restart >> $LOG 2>&1
-		fi
-	fi
+	moonraker_restart_request
 	if [ -f $D/kernel-retry ]; then
 		rm -f $D/kernel-retry
 		if busy "kernel retry"; then
@@ -882,6 +889,21 @@ agent_once() {
 	fi
 	if [ -e $D/plugin-request ] || [ -L $D/plugin-request ]; then
 		plugin_step
+	fi
+}
+
+# moonraker_restart_request: Klipper's "restart-moonraker" (its plugin
+# manager, when a plugin switch changes what Moonraker loads): Moonraker
+# restarted, not while printing (also the device mode's)
+moonraker_restart_request() {
+	if [ -f $D/restart-moonraker ]; then
+		rm -f $D/restart-moonraker
+		if printing; then
+			log "Moonraker restart for plugins refused: printing"
+		else
+			log "restarting Moonraker (plugins changed)"
+			/etc/init.d/S62moonraker restart >> $LOG 2>&1
+		fi
 	fi
 }
 
@@ -1167,6 +1189,140 @@ screen_agent() {
 		sleep 1
 	done
 }
+
+# --- The device mode (another printer; docs/devices.md, "Root agent") ---
+# The device's installer and the owner's switch for Kiln OS updates (root's
+# folder: no client can make it; Moonraker offers updates only with it)
+DEV_DIR=${KILN_DEVICE_DIR:-/usr/lib/kiln/device}
+OS_UPDATE=$DEV_DIR/os-update
+OS_UPDATES_ON=${AD5X_DATA:-/data}/ad5x/os-updates.enable
+
+# device_install_request: Moonraker's "install" (file name, sha256) in the
+# device mode: a Kiln OS update file, kiln-os-VERSION-ID-update.FORMAT
+# (device.toml [updates] package), handed to the device's installer as
+# "$OS_UPDATE install FILE SHA256" once staged. The installer checks the
+# file (its device, its sha256) and writes it where the device boots it
+# next; its exit code: 0 written (this reboots into it), 3 refused (its
+# last line says why, without a "NAME: " start), anything else failed.
+device_install_request() {
+	local req r f sum pkg urc why
+	if ! req=$(stage install); then
+		log "ignored an install request that is not a plain file"
+		say "failed: bad request"; return
+	fi
+	r=$(head -c 512 "$req")
+	unstage "$req"
+	f=$(printf '%s\n' "$r" | sed -n 1p)
+	sum=$(printf '%s\n' "$r" | sed -n 2p)
+	case "$f" in
+	kiln-os-*-update.*) ;;
+	*) f= ;;
+	esac
+	if ! good_name "$f" || ! good_sum "$sum"; then
+		log "ignored an install request without an update's file name and sha256"
+		say "failed: bad request"; return
+	fi
+	if [ ! -f $OS_UPDATES_ON ] || [ -L $OS_UPDATES_ON ]; then
+		log "$f refused: Kiln OS updates are off ($OS_UPDATES_ON missing)"
+		say "refused: Kiln OS updates are off on this printer (the owner turns them on with $OS_UPDATES_ON)"
+		return
+	fi
+	if [ ! -x $OS_UPDATE ]; then
+		log "$f refused: no $OS_UPDATE"
+		say "refused: this image has no installer for Kiln OS updates"
+		return
+	fi
+	if busy "$f"; then
+		:
+	elif ! pkg=$(stage "$f"); then
+		log "$f: missing or not a plain file"
+		say "failed: the download is missing or not a plain file"
+	else
+		log "installing $f with $OS_UPDATE"
+		"$OS_UPDATE" install "$pkg" "$sum" >> $LOG 2>&1
+		urc=$?
+		unstage "$pkg"
+		case $urc in
+		0)
+			log "written, rebooting"
+			say "rebooting"
+			sync
+			sleep 2
+			reboot
+			exit 0 ;;
+		3)
+			why=$(tail -n 1 $LOG | sed 's/^os-update: //')
+			log "$f refused: $why"
+			say "refused: $why" ;;
+		*)
+			log "$OS_UPDATE failed (exit $urc)"
+			say "failed: the update's install (exit $urc), see $LOG" ;;
+		esac
+	fi
+}
+
+# device_once: one round of the device mode's loop
+device_once() {
+	moonraker_restart_request
+	if [ -e $D/install ] || [ -L $D/install ]; then
+		device_install_request
+	fi
+	if [ -e $D/plugin-request ] || [ -L $D/plugin-request ]; then
+		plugin_step
+	fi
+}
+
+# device_main ACTION: the device mode's start, loop and stop (the AD5X's
+# below: its screen loop, IFS status and Rust agent aren't started here)
+device_main() {
+	case "$1" in
+	start)
+		mkdir -p $D $LOGD
+		chown klipper:klipper $D
+		chown root:root $LOGD
+		chmod 755 $D $LOGD
+		# The read token for a private update server (Moonraker reads it)
+		[ -f /data/ad5x/kiln-os.token ] &&
+			chown root:klipper /data/ad5x/kiln-os.token &&
+			chmod 640 /data/ad5x/kiln-os.token
+		rm -f $D/install $D/status
+		mkdir -p $STAGE && chown root:root $STAGE && chmod 700 $STAGE
+		rm -f $STAGE/r.*/* 2>/dev/null; rmdir $STAGE/r.* 2>/dev/null; rm -f $STAGE/s.*
+		for r in install status; do
+			if [ -d $D/$r ] && [ ! -L $D/$r ]; then
+				log "start: $D/$r is a folder; moved out of the way"
+				discard $r
+			fi
+		done
+		command -v pr_setup > /dev/null && pr_setup
+		start-stop-daemon -S -b -m -p $PID -x /bin/sh -- $0 run
+		;;
+	run)
+		while :; do
+			device_once
+			sleep 3
+		done
+		;;
+	once)
+		device_once
+		;;
+	step)
+		[ "$2" = plugin-request ] && plugin_step
+		;;
+	stop)
+		start-stop-daemon -K -p $PID
+		rm -f $PID
+		;;
+	restart)
+		$0 stop; sleep 2; $0 start
+		;;
+	esac
+}
+
+if [ -n "$KILN_AGENT_DEVICE" ]; then
+	device_main "$@"
+	exit 0
+fi
 
 case "$1" in
 start)

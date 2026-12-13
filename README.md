@@ -302,7 +302,10 @@ This builds on the work of many projects:
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). Third-party components keep their
 own licences: Klipper, Moonraker, Fluidd and HelixScreen are GPL-3.0, and the
-Linux kernel and U-Boot are GPL-2.0. The images contain no Flashforge files. The parts
+Linux kernel and U-Boot are GPL-2.0. One folder in this repository is not
+GPL: `klipper/mcu-deps/simplefoc/patches/`, Kiln's changes to
+[SimpleFOC](https://github.com/simplefoc/Arduino-FOC), is MIT, as SimpleFOC is
+(its own [LICENSE](klipper/mcu-deps/simplefoc/patches/LICENSE)). The images contain no Flashforge files. The parts
 that only Flashforge can provide (drivers, board tools, the stock kernel)
 come from your own printer at install time and are never in this
 repository or its releases.

@@ -26,6 +26,10 @@ IFS answers as Klipper; the stand-in says so with a file:
 
     open(rig.flag, "w").close()   # else the plugin is skipped, a warning
 
+Another printer (plugin API 1.22, docs/plugin-api.md "Which printers"):
+set rig.device_file to its device.json (and rig.device_features_file,
+rig.features_file) before rig.start(); without them the rig is the AD5X.
+
 The stubs cover what the plugin manager uses and Klipper's config getters
 (get, getint, getfloat, getboolean); a plugin module that needs more
 (MCU pins, toolhead) brings its own stand-ins.
@@ -208,11 +212,24 @@ class Rig:
     def start(self, ifs=False, boot=True):
         """boot: write plugins-active.cfg first, as patch 0009 (before
         each config read) and S61klipper (at boot) do."""
+        # The printer (plugin API 1.22): a test sets device_file (and
+        # device_features_file, features_file) for another printer; none
+        # is the AD5X (no device.json here)
+        dfiles = (getattr(self, "device_file",
+                          os.path.join(self.tmp, "no-device.json")),
+                  getattr(self, "device_features_file",
+                          os.path.join(self.tmp, "no-device-features.json")),
+                  getattr(self, "features_file",
+                          os.path.join(self.tmp, "no-features.json")))
+        # a test may run another version of the module (plugins_mod)
+        m = getattr(self, "plugins_mod", ad5x_plugins)
         if boot:
-            ad5x_plugins.write_active(
+            extra = ({"device": m.read_device(*dfiles)}
+                     if hasattr(m, "read_device") else {})
+            m.write_active(
                 self.pfile, self.shipped, self.user,
                 catalog_file=os.path.join(self.tmp, "catalog.json"),
-                ifs_flag=self.flag)
+                ifs_flag=self.flag, **extra)
         self.log = []
         self.printer = Printer(self.log)
         if ifs:
@@ -228,14 +245,16 @@ class Rig:
                 # S61klipper's record of the Klipper host (plugin API 1.13)
                 "host_file": os.path.join(self.tmp, "klipper-host"),
                 "factory_cfg": getattr(self, "factory_cfg",
-                                       os.path.join(self.tmp, "none.cfg"))}
+                                       os.path.join(self.tmp, "none.cfg")),
+                "device_file": dfiles[0], "device_features_file": dfiles[1],
+                "features_file": dfiles[2]}
         # plugin list updates (plugin API 1.17): off unless a test sets them
         opts["catalog_download"] = getattr(self, "catalog_download", "")
         if hasattr(self, "catalog_key_file"):
             opts["catalog_key_file"] = self.catalog_key_file
         all_sections = {"ad5x_plugins": opts}
         all_sections.update(self.sections)
-        self.mod = ad5x_plugins.AD5XPlugins(
+        self.mod = m.AD5XPlugins(
             Section(self.printer, "ad5x_plugins", opts, all_sections))
         return self
     def gc(self, cmd, **params):

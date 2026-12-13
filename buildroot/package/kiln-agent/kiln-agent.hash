@@ -1,4 +1,4 @@
 # Locally computed: Buildroot's git download of the commit in kiln-agent.mk
 # with the crates of rust/Cargo.lock vendored into it (cargo post-process)
-sha256  37ada676eee119dd85c825d9a3ff9f324bb60366711bea6d88908815cba7fb2b  kiln-agent-fd9aa2ba0579c985e3317aa4d6c08f31d080ab09-git4-cargo4.tar.gz
+sha256  425f365a5dfbf7ebee1201f1e550596ca398d8db8bdd0115422b1de2c04513a9  kiln-agent-1c9d33cb63af917b16eb76992dc77882608c294b-git4-cargo4.tar.gz
 sha256  3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  LICENSE

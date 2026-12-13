@@ -149,6 +149,7 @@ Status object `ad5x_setup` (Moonraker `printer.objects.subscribe`):
 | `prompt` | str or null | what the step asks of the user (below); null none |
 | `filament` | dict or null | `present` (list of slots with filament at the IFS), `materials` (`"1"`-`"4"` → type or null, as `ifs_materials`), `head` (the slot in the toolhead, 0 none or unknown), `head_source`, `head_filament` (the toolhead sensor sees filament; null unknown). Live, also before the filament step runs. null without Kiln's IFS module (none, or a plugin drives it) |
 | `zoffset_plan` | dict or null | the Z offset step's patch: `slot` (0 none), `material`, `nozzle`, `bed` (°C), `guess` (true: no material known for the slot, PLA's temperatures used), `source` (`param`: `MATERIAL=`; `slot`: the slot's material; `guess`). Set before anything heats: before a find of the toolhead's slot (it heats) with `slot` 0, then again with the slot found; null before the step ran |
+| `steps` | list | the steps this printer has, in screen order: on the AD5X always `STEPS` (`selfcheck` ... `finish`); on another printer (`[kiln_setup]`) the ones its hardware allows (below, "Other printers") |
 
 `state` is `waiting_user` from the moment the test patch starts printing
 until accept or abort. Adjust is accepted that whole time, not during the
@@ -440,6 +441,45 @@ does two things:
 Klipper can't restart HelixScreen itself (it runs as `klipper`).
 Moonraker's `POST /machine/services/restart?service=helixscreen` can,
 through the root update agent, except while a print runs.
+
+## Other printers (`[kiln_setup]`)
+
+The same module runs on printers other than the AD5X as `[kiln_setup]`
+(`klipper/extras/kiln_setup.py` loads it): status `printer.kiln_setup`,
+endpoint `kiln_setup/control`, the same `SETUP_WIZARD_STEP` command. What
+differs from the AD5X:
+
+- The steps come from the config's objects at Klipper's connect
+  (`steps` in the status; `KILN_STEPS` order): `selfcheck`, `pid`,
+  `summary`, `finish` always; `probe` with a probe; `mesh` with a probe
+  and `[bed_mesh]`; `zoffset` with a probe and the `start_gcode` macro;
+  `shaper` with an accelerometer and `[resonance_tester]`; the IFS steps
+  only with Kiln's IFS module. Another step is refused.
+- A `probe` step calibrates the probe itself: an eddy current probe's
+  drive current, height (paper test) and tap, or `PROBE_CALIBRATE`. Its
+  prompts are `place_nozzle` (move the nozzle by hand, `ACTION=accept`)
+  and `paper_test` (Klipper's manual probe: `ACTION=adjust DELTA=`,
+  `ACTION=accept`, `ACTION=abort`). `PART=current|height|tap` (also an
+  endpoint param, `part`) runs one part.
+- The self-check leaves out the IFS, the accelerometer and the AD5X's
+  toolhead sensor when the printer has none; it checks a runout switch
+  (`filament_sensor`, not required) and the part fan by M106. While a
+  probe that Z homes on is not calibrated, it homes X and Y only, and
+  `mesh`, `shaper` and `zoffset` refuse to start.
+- `mesh` runs `mesh_gcode` (the printer's own mesh, as its print start)
+  or `BED_MESH_CALIBRATE PROFILE=default` (an eddy probe: rapid_scan).
+- `zoffset` runs `start_gcode`, the patches, `zoffset_save_gcode` and
+  `end_gcode` instead of the AD5X's macros; `zoffset` in the status is
+  `zoffset_variable` from variables.cfg.
+- `SAVE_CONFIG` is wrapped only when `tuning_sections` names sections (the
+  ones a read-only include sets, which Klipper refuses to save); they go
+  to `kiln-tuning.cfg`. The AD5X's probe-to-`zoffset` conversion isn't
+  done.
+- No touch screen: `ACTION=wizard` shows the steps as a Fluidd/Mainsail
+  prompt (`// action:prompt_*`), again after each step until its Close
+  (`ACTION=close`); step progress goes to the console.
+
+The Neptune 4 Max's settings and steps: `docs/neptune4max/setup-and-print.md`.
 
 ## Klipper side: implementation notes
 

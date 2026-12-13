@@ -1,0 +1,35 @@
+#!/bin/sh
+# From the owner's Neptune OS (recovery/rootfs/usr/lib/neptune/banner); Kiln OS name.
+# Prints the recovery banner (version, IP, eMMC) on the console, and keeps
+# /etc/issue (shown above the serial login prompt) in step with it.
+. /usr/lib/neptune/common.sh
+neptune_net_conf
+
+text() {
+	addrs=$(neptune_addrs "$IFACE")
+	emmc=$(cat "$NEPTUNE_RUN/emmc" 2>/dev/null)
+	size=""
+	[ -n "$emmc" ] && size=$(blockdev --getsize64 "$emmc" 2>/dev/null)
+	echo "================================================================"
+	echo " Kiln OS recovery (Neptune 4 Max) $(neptune_release)   kernel $(uname -r)"
+	how=""
+	[ -s "$NEPTUNE_RUN/dhcp.ip" ] && how="dhcp"
+	st=$(sed -n 's/.* //p' "$NEPTUNE_RUN/net.static" 2>/dev/null)
+	[ -n "$st" ] && how="${how:+$how + }$st"
+	echo " $IFACE: ${addrs:-no address}${how:+  ($how)}"
+	for a in $addrs; do echo " ssh root@${a%/*}"; done
+	echo " mDNS: $(hostname).local"
+	echo " eMMC: ${emmc:-not found}${size:+ ($size bytes, read-only until neptune-flash writes)}"
+	echo "================================================================"
+}
+
+case "${1:-console}" in
+console)
+	text > /dev/console
+	{ echo "Kiln OS recovery (Neptune 4 Max) $(neptune_release)"; text; echo; } > /etc/issue
+	;;
+issue)
+	{ echo "Kiln OS recovery (Neptune 4 Max) $(neptune_release)"; text; echo; } > /etc/issue
+	;;
+*) text ;;
+esac

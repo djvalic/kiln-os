@@ -24,9 +24,10 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 ## Our patches
 
 `buildroot/patches/shared/helixscreen/` and `buildroot/patches/ad5x/helixscreen/` on
-HelixScreen v1.2.0-alpha.5 (the shared folder first; `buildroot/patches/README.md`): 108
-patches for the AD5X, `0001` to `0118`, and two in `buildroot/patches/creator5/helixscreen/`
-for the Creator 5 only, `0119` and `0120` (the AD5X's missing numbers were dropped because upstream
+HelixScreen v1.2.0-alpha.5 (the shared folder first; `buildroot/patches/README.md`): 109
+patches for the AD5X, `0001` to `0126`, and two in `buildroot/patches/creator5/helixscreen/`
+for the Creator 5 only, `0119` and `0120` (`0122` to `0124` are not used on this line: the
+Creator 5 build branch has them; the AD5X's other missing numbers were dropped because upstream
 has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
 1.2 names for what moves (0114 makes them follow the nozzle by default
 again, issue #108), and 0073, a test fix 1.2 has). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
@@ -269,7 +270,7 @@ macro name containing `_IFS_` (95), macro `SET_EXTRUDER_SLOT` (95),
 `gcode_button extruder_grab1`, `zmod_afclite` (Creator 5). The AD5M entries
 exclude hostname `ad5x` and macros `_IFS_` / `SET_EXTRUDER_SLOT`.
 
-**On our system as-is:** hostname `ad5x` (`buildroot/configs/ad5x_defconfig:22`)
+**On our system as-is:** hostname `ad5x` (`buildroot/board/ad5x/defconfig.fragment`, `BR2_TARGET_GENERIC_HOSTNAME`)
 -> model "FlashForge Adventurer 5X", preset `ad5x`. Object `ifs` -> IFS type (HelixScreen's code name for it is AMS)
 AD5X IFS. Our `_IFS_STATE` macro also matches `_IFS_` (+95). The module dialect does not latch (our `ifs` has
 `connected, version, busy, channel, state, selected, inserted, silk, stall,
@@ -946,6 +947,72 @@ and greying it, the rollback, the plugin row greyed, and the one-line
 list. `tests/unit/test_settings_advanced.cpp` lists the container among
 the advanced rows.
 
+## Rust Klipper host (implemented: HelixScreen patch 0125)
+
+Settings > System > **Rust Klipper host (test)**: the switch for kiln-host,
+Kiln's Klipper host written in Rust (`docs/kiln-host.md`), under Web
+interface. A generic Kiln row (shared folder, `HELIX_KILN`): it asks only
+Kiln's `kiln_os` component and Klipper's plugin manager. Behind Settings >
+Advanced settings (patch 0107's binding on its container).
+
+- **Shown** where `machine.kiln_os.get_kiln_host` answers with `binary`
+  true (an older Kiln OS has no such method: hidden; no kiln-host binary:
+  hidden). Asked in the discovery sequence (every connect and Klipper
+  restart, so also after the switch's own restart) and each time the
+  System page opens.
+- **The line under the switch** says which host runs: "Running:
+  kiln-host", "Running: Python Klipper", or with the switch on but Python
+  klippy running "On, but running Python Klipper: <reason>". The host and
+  reason come from `printer.kiln_plugins` `host` and `host_reason`
+  (`printer.ad5x_plugins` on releases before v1.3.0), queried once after
+  the GET (Klipper chooses the host at its start only); until Klipper
+  answers, the GET's `host` and `reason`. Kiln's reason is English, so in
+  another language the line leaves it out and says the console command
+  `KILN_HOST` gives it (one language on a screen). Where the owner never
+  set the switch (`is_default`, Kiln OS v1.3.0), the printer's default
+  applies (kiln-host on the AD5X) and the line says so: "Running:
+  kiln-host (default)", "Running: Python Klipper (default)" or "On by
+  default, but running Python Klipper: <reason>".
+- **A change** asks first, with one action: "Switch to kiln-host?" (Klipper
+  restarts now; kiln-host is a test feature, and Python Klipper runs the
+  printer when it can't) or "Switch back to Python Klipper?" (Klipper
+  restarts now), button Restart Klipper, and Cancel, which (as closing the
+  dialog) puts the switch back. Restart Klipper sends
+  `machine.kiln_os.post_kiln_host` `{"enable": true|false}` (45 s timeout;
+  the agent has 30 s); Klipper restarts and the discovery after it asks
+  again. A tap while a change is on its way, or before Kiln answered,
+  puts the switch back. A refusal (`printing`, `update_running`,
+  `ifs_switching`, `printer_busy`, agent errors) is a toast "Can't switch
+  the Klipper host: <Kiln's message>" and the switch back.
+- **Greyed** while a job holds the machine (`kiln_power_locked`, as
+  Extended memory and the power rows).
+
+Code: `include/ui_settings_kiln_host.h`, `src/ui/ui_settings_kiln_host.cpp`
+(`helix::kiln_host::HostModel`; subjects `kiln_host_available`,
+`kiln_host_enabled`, `kiln_host_status`), the rows in
+`ui_xml/settings_system_overlay.xml` (`container_kiln_host`,
+`row_kiln_host`, `kiln_host_status`), callback `on_kiln_host_changed`;
+HelixScreen's browser settings page leaves the row out (set on the screen
+only).
+
+Texts in `translations/en.yml` and `ru.yml`: «Хост Klipper на Rust
+(тест)», «Работает: kiln-host», «Работает: Klipper на Python»,
+«Включено, но работает Klipper на Python: {}», «Перейти на kiln-host?»,
+«Вернуться к Klipper на Python?», «Klipper сейчас перезапустится.»,
+«Не удалось переключить хост Klipper: {}» and the rest; kiln-host,
+Klipper, Python and Rust are names.
+
+Tests: `tests/unit/test_settings_kiln_host.cpp`: Kiln's object and the
+plugin manager's host read field by field (`kiln_plugins` before
+`ad5x_plugins`, unknown hosts); the line under the switch, and in Russian
+without the English reason; the questions; nothing on another build; the
+fetch fills the subjects, Klipper's host wins over Kiln's record, no binary
+hides the row and asks Klipper nothing, an older Kiln OS hides it; a
+change asks, then posts; Cancel sends nothing and puts the switch back;
+no change before Kiln answered or while one is open; a refusal puts it
+back; on the real System page the row follows the model and Advanced
+settings, the switch asks, and it greys while a job holds the machine.
+
 ## Kiln OS updates on the screen (implemented: HelixScreen patches 0116, 0117)
 
 Settings > System > Firmware Update is HelixScreen's page for Moonraker's
@@ -996,6 +1063,53 @@ pinned. Settings > Plugins shows it:
 The Firmware Update page lists the plugins' own entries from Kiln OS's
 Moonraker component (`configured_type` `kiln_plugin`) as any other entry:
 an update when the versions differ.
+
+## The plugin list for this printer (implemented: HelixScreen patch 0126)
+
+Plugin API 1.22 (`docs/plugin-api.md` "Which printers"): `printer.ad5x_plugins`
+says how each installed and catalog plugin stands on this printer (`group`,
+`missing`, `missing_choices`, `reason`, `pending`, `uses_missing`, `legacy`,
+`declared`, and for installed plugins `devices`, `confirm`, `confirmed` and
+`parts`). The screen reads `ad5x_plugins` where Klipper has it (the AD5X, which
+also has it as `kiln_plugins`), else `kiln_plugins` (another printer, such as
+the Creator 5, has only that name), so the Plugins row shows there too.
+Settings > Plugins shows it:
+
+- AVAILABLE lists the catalog plugins that fit (`group` `fits`). Those that need
+  hardware the printer could get (`addable`) are greyed under NEEDS EXTRA
+  HARDWARE with what is missing ("needs power.relay; this printer has none").
+  A need with a choice (`requires_any`) is joined on the screen from
+  `missing_choices` as "probe.load_cell / probe.eddy", never Kiln's English
+  "or" (`missing`, read only when `missing_choices` is absent).
+- The rest (`other`) are hidden behind a "Show plugins for other printers"
+  switch (off each time the page opens; the switch itself is hidden when the
+  tab has none). Switched on, they show greyed with the reason: "made for
+  the AD5X" (`reason` `device`, the printers from the catalog entry's
+  `devices`; "made for another printer" when they name none) or "not for
+  this printer's hardware (filament.ifs)" (`hardware`). Install is greyed:
+  Kiln refuses them.
+- Rows add a "Legacy plugin" pill with its line for a plugin on the old rules
+  that nothing declares (`legacy` and not `declared`; a catalog entry with
+  `devices` or `hardware` declares it), a "Not declared for this printer" pill
+  once its owner confirmed it, "Works better with ..." (`uses_missing`), the
+  parts this printer doesn't get ("ifs.cfg only on printers with
+  filament.ifs", what a part needs taken from the catalog entry's `parts`),
+  and "Waiting for ... to be detected" (`pending`). An installed plugin
+  missing a need can't be switched on; switched on, it can go off.
+- Switching on a plugin that needs its owner's confirmation (`confirm` set,
+  not `confirmed`) shows the warning first ("This plugin doesn't say it
+  supports this printer. ..." or "Made for the AD5X. It may drive the wrong
+  pins on this printer.", the printer from the installed plugin's `devices`,
+  so a plugin installed by hand too, else the catalog entry's),
+  then 0097's root lines when it has root scripts. Several printers are
+  joined as Kiln's `made_for()` joins them, "the AD5X or the Creator 5",
+  from translated strings ("made for the {}", "{} or the {}"; Russian
+  "AD5X или Creator 5"), never with ", ". Turn on anyway sends
+  `ENABLE_PLUGIN NAME=<name> FORCE=1`, with `ROOT=1` when it has root scripts.
+
+Without these keys (a Kiln OS before 1.22) every plugin fits and the page is
+as before; on the AD5X, where every plugin fits, nothing new shows. English and
+Russian.
 
 ## Tips and problems behind Advanced settings (implemented: HelixScreen patch 0109)
 

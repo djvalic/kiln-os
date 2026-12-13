@@ -1,0 +1,131 @@
+From 2c90f7303acbbc2cf2a2aadbd117ef41e070307f Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Fri, 11 Dec 2026 21:30:15 -0700
+Subject: [PATCH] stm32: GD32H7 ADC2: own the conversion in software
+
+ADC2's start flag (STRC) comes on only once the ADC, on its own clock,
+takes up a software start, so STRC can't serve as the busy signal: a
+second channel's sample could find the ADC idle, rewrite RSQ8 and
+request again while the first start was still pending. On the Creator
+5 Pro's main board that left SWRCST latched with nothing converting
+(CTL1 0x40000001, STAT 0); both ADC2 channels went without readings
+for good, and the bed heater, whose updates follow its thermistor's
+readings, ran out of schedule ("Missed scheduling of next digital out
+event") a few minutes into motion.
+
+One conversion is now started only when none is outstanding, and only
+the channel that started it reads it; a cancelled conversion's result
+is dropped when it ends. A conversion not finished 5 ms after its start
+shuts down with "ADC2 conversion did not finish" instead of leaving the
+heater to time out.
+---
+ src/stm32/gd32h7_adc.c | 65 +++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 55 insertions(+), 10 deletions(-)
+
+diff --git a/src/stm32/gd32h7_adc.c b/src/stm32/gd32h7_adc.c
+index e525c214e..56f727033 100644
+--- a/src/stm32/gd32h7_adc.c
++++ b/src/stm32/gd32h7_adc.c
+@@ -100,6 +100,31 @@ gpio_adc_setup(uint32_t pin)
+ 
+ #define RSQ_CHAN(chan) ((chan) | (ADC_SAMPLE_TIME << ADC_RSQ_SMP_Pos))
+ 
++// The conversion in flight, owned in software. STRC can't be the busy
++// signal: it comes on only once the ADC (on its own clock) takes up a
++// SWRCST, so a second channel's sample could see the ADC idle, rewrite
++// RSQ8 and request again while the first start was still pending. That
++// left SWRCST latched with nothing converting (dumped on the Creator 5
++// Pro main board 2026-12-12: CTL1 0x40000001, STAT 0) and both of
++// ADC2's channels without readings for good. Here one conversion is
++// started only when none is outstanding, and only its owner reads it.
++#define OWNER_NONE    0xff
++#define OWNER_ORPHAN  0xfe  // cancelled before its end: drop its result
++static uint8_t adc_owner = OWNER_NONE;
++static uint32_t adc_start_time;
++// A conversion takes about 30us (479.5 + 12.5 cycles at 18.75MHz); a
++// start not finished after this is one the ADC didn't take up
++#define ADC_TIMEOUT_US 5000
++
++static void
++adc_clear(ADC_TypeDef *adc)
++{
++    (void)ADC_RDATA(adc);
++    // Flags are cleared by writing 0
++    adc->STAT = ~(ADC_STAT_STRC | ADC_STAT_EOC);
++    adc_owner = OWNER_NONE;
++}
++
+ // Try to sample a value. Returns zero if sample ready, otherwise
+ // returns the number of clock ticks the caller should wait before
+ // retrying this function.
+@@ -107,19 +132,34 @@ uint32_t
+ gpio_adc_sample(struct gpio_adc g)
+ {
+     ADC_TypeDef *adc = g.adc;
+-    uint32_t stat = adc->STAT;
+-    if (stat & ADC_STAT_STRC) {
+-        if (!(stat & ADC_STAT_EOC) || adc->RSQ[8] != RSQ_CHAN(g.chan))
+-            // Conversion still in progress or busy on another channel
++    irqstatus_t flag = irq_save();
++    if (adc_owner != OWNER_NONE) {
++        if (adc->STAT & ADC_STAT_EOC) {
++            if (adc_owner == g.chan) {
++                // Conversion ready
++                irq_restore(flag);
++                return 0;
++            }
++            if (adc_owner == OWNER_ORPHAN)
++                adc_clear(adc);
++        } else if (timer_is_before(adc_start_time
++                                   + timer_from_us(ADC_TIMEOUT_US),
++                                   timer_read_time())) {
++            irq_restore(flag);
++            shutdown("ADC2 conversion did not finish");
++        }
++        if (adc_owner != OWNER_NONE)
++            // Busy on another channel or still converting
+             goto need_delay;
+-        // Conversion ready
+-        return 0;
+     }
+     // Start sample (rank 0 is in RSQ8)
++    adc_owner = g.chan;
++    adc_start_time = timer_read_time();
+     adc->RSQ[8] = RSQ_CHAN(g.chan);
+     adc->CTL1 |= ADC_CTL1_SWRCST;
+ 
+ need_delay:
++    irq_restore(flag);
+     return timer_from_us(20);
+ }
+ 
+@@ -128,9 +168,10 @@ uint16_t
+ gpio_adc_read(struct gpio_adc g)
+ {
+     ADC_TypeDef *adc = g.adc;
++    irqstatus_t flag = irq_save();
+     uint16_t val = ADC_RDATA(adc);
+-    // Flags are cleared by writing 0
+-    adc->STAT = ~(ADC_STAT_STRC | ADC_STAT_EOC);
++    adc_clear(adc);
++    irq_restore(flag);
+     return val;
+ }
+ 
+@@ -140,7 +181,11 @@ gpio_adc_cancel_sample(struct gpio_adc g)
+ {
+     ADC_TypeDef *adc = g.adc;
+     irqstatus_t flag = irq_save();
+-    if (adc->STAT & ADC_STAT_STRC && adc->RSQ[8] == RSQ_CHAN(g.chan))
+-        gpio_adc_read(g);
++    if (adc_owner == g.chan) {
++        if (adc->STAT & ADC_STAT_EOC)
++            adc_clear(adc);
++        else
++            adc_owner = OWNER_ORPHAN;
++    }
+     irq_restore(flag);
+ }
+-- 
+2.43.0
+

@@ -1,4 +1,4 @@
-From: AD5X Open OS
+From: djvalic <djvalic@users.noreply.github.com>
 Subject: [PATCH] fbdev: ingenic: no RDMA start from pan before probe started it
 
 register_framebuffer() makes fbcon pan the screen before probe has run

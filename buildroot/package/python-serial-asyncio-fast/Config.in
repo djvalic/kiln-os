@@ -1,0 +1,8 @@
+config BR2_PACKAGE_PYTHON_SERIAL_ASYNCIO_FAST
+	bool "python-serial-asyncio-fast"
+	select BR2_PACKAGE_PYTHON_SERIAL # runtime
+	help
+	  asyncio extension for pyserial (Home Assistant's fork of
+	  pyserial-asyncio), used by python-nextion.
+
+	  https://github.com/home-assistant-libs/pyserial-asyncio-fast

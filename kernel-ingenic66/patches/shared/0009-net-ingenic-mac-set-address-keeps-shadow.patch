@@ -1,4 +1,4 @@
-From: AD5X Open OS
+From: djvalic <djvalic@users.noreply.github.com>
 Subject: [PATCH] net: ingenic mac: set_mac_address keeps dev_addr_shadow
 
 ifconfig eth0 hw ether calls ndo_set_mac_address, which copied the new address

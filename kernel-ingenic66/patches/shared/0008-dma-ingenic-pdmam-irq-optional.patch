@@ -1,4 +1,4 @@
-From: AD5X Open OS
+From: djvalic <djvalic@users.noreply.github.com>
 Subject: [PATCH] dma: ingenic: pdmam IRQ is optional on X2600
 
 The X2600 PDMA node (13420000 and 13660000) has no "pdmam" interrupt; the

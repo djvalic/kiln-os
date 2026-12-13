@@ -1,0 +1,23 @@
+# Applets the recovery scripts use (on top of Buildroot's busybox.config)
+CONFIG_TIMEOUT=y
+CONFIG_STAT=y
+CONFIG_FSYNC=y
+CONFIG_CTTYHACK=y
+CONFIG_FEATURE_BLKID_TYPE=y
+CONFIG_NC=y
+CONFIG_NC_SERVER=y
+CONFIG_NC_EXTRA=y
+CONFIG_FEATURE_UDHCPC_SANITIZEOPT=y
+CONFIG_ARPING=y
+CONFIG_SHA256SUM=y
+CONFIG_FEATURE_DD_IBS_OBS=y
+CONFIG_FEATURE_DD_STATUS=y
+# 64-bit byte counts: neptune-flash checks sizes of >4 GiB streams with wc -c (2026-11-13: a 7.8 GB
+# backup "failed" with 3523215360 = 7818182656 mod 2^32)
+CONFIG_FEATURE_WC_LARGE=y
+# Hardware watchdog daemon, its realtime priority, and the read-only
+# reset-cause register read (common.sh neptune_watchdog_start/neptune_reset_cause)
+CONFIG_WATCHDOG=y
+CONFIG_CHRT=y
+CONFIG_DEVMEM=y
+CONFIG_PIDOF=y

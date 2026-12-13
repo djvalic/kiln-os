@@ -1,0 +1,38 @@
+#!/bin/sh
+# shellcheck disable=SC2154 # interface, ip, subnet, router...: udhcpc's environment
+# udhcpc hook for Neptune OS. Adds the leased address next to any static
+# fallback address (never flushes the interface), so the printer stays
+# reachable on the fallback address even after a late lease. DNS from the
+# lease unless neptune.conf sets NET_DNS.
+. /usr/lib/neptune/common.sh
+state=$NEPTUNE_RUN/dhcp.ip
+
+drop_old() {
+	[ -s "$state" ] && ip addr del "$(cat "$state")" dev "$interface" 2>/dev/null
+	rm -f "$state"
+}
+
+case "$1" in
+deconfig)
+	drop_old
+	;;
+bound|renew)
+	new="$ip/${mask:-24}"
+	if [ "$(cat "$state" 2>/dev/null)" != "$new" ]; then
+		drop_old
+		ip addr add "$new" ${broadcast:+broadcast "$broadcast"} dev "$interface"
+	fi
+	if [ -n "$router" ]; then
+		ip route del default 2>/dev/null
+		for r in $router; do ip route add default via "$r" dev "$interface" && break; done
+	fi
+	neptune_net_conf
+	if [ -n "$dns" ] && [ -z "$NET_DNS" ]; then
+		: > /etc/resolv.conf
+		for s in $dns; do echo "nameserver $s" >> /etc/resolv.conf; done
+	fi
+	echo "$new" > "$state"
+	[ -x /usr/lib/neptune/banner ] && /usr/lib/neptune/banner issue 2>/dev/null
+	;;
+esac
+exit 0

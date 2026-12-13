@@ -1,0 +1,6 @@
+#!/bin/sh
+# Run getty on the device behind /dev/console (the last console= on the
+# kernel command line), keeping the baud rate the kernel set (0 = keep).
+dev=$(awk '{print $NF}' /sys/class/tty/console/active 2>/dev/null)
+[ -n "$dev" ] && [ -c "/dev/$dev" ] || dev=console
+exec /sbin/getty -L 0 "$dev" vt100

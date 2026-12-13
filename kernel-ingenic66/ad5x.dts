@@ -5,121 +5,28 @@
  *
  * Runs on the AD5X (chainload, 2026-10-17). Built into the kernel (INGENIC_BUILTIN_DTB) through
  * DT_X2600_MODULE_BASE / DT_X2600_MODULE_BASE_DTS_FILE="x2600/ad5x.dts";
- * ad5x/build.sh copies this file and ad5x-display.dtsi into
- * module_drivers/dts/x2600/.
+ * build.sh copies the .dts and .dtsi files into module_drivers/dts/x2600/.
  *
- * Source of truth: the device tree built into the stock 5.10 kernel
+ * What the AD5X shares with the Creator 5 (memory, eMMC, USB, Wi-Fi power,
+ * key, backlight, console, ...) is in flashforge-x2600.dtsi, with the boot
+ * contract with the stock SPL; the MCU boards' serial ports in
+ * flashforge-x2600-mcu-uarts.dtsi. This file has the AD5X's differences
+ * only. Source of truth: the device tree built into the stock 5.10 kernel
  * (decompiled, see kernel-mainline/dts/reference/x2600-ad5x-stock-5.10.dts
  * in ad5xrecon) plus the stock out-of-tree module parameters
  * (/module_driver/*.sh, app_startup.sh). Every deviation from the stock DT
  * is marked "DEVIATION".
  *
- * Boot contract with the stock SPL (no DTB passed, fixed command line):
- *   console=ttyS0,115200n8 ... mem=... rmem=... rtos_size=4M@0xfc00000
- *   root=/dev/mmcblk0pN rootwait rootfstype=squashfs ro lpj=11935744
- * so: no /chosen bootargs here (MIPS_CMDLINE_FROM_DTB falls back to the
- * SPL's argv when the DT has none), uart0 = ttyS0, msc0 = mmc0, and no
- * /memory node (as stock: the SPL's mem= describes RAM).
+ * Serial ports, as stock: ttyS0 debug console, ttyS2 motion MCU, ttyS3 ?,
+ * ttyS4 IFS (RS-485), ttyS5 eboard, ttyS7 weighing board.
  */
 /dts-v1/;
 
-#include <dt-bindings/input/input.h>
-#include <dt-bindings/interrupt-controller/irq.h>
-#include "x2600.dtsi"		/* also pulls in x2600-pinctrl.dtsi */
+#include "flashforge-x2600.dtsi"
 
 / {
 	compatible = "flashforge,ad5x", "ingenic,x2600";
 	model = "Flashforge Adventurer 5X";
-
-	/*
-	 * Aliases come from x2600.dtsi and are identical to stock
-	 * (uart0..7, i2c0..3, mmc0/1, mac0, spi0/1, can0/1). ingenic_uart
-	 * numbers ports from the "uartN" alias, so ttyS0/2/3/4/5/7 match stock:
-	 *   ttyS0 debug console, ttyS2 motion MCU, ttyS3 ?, ttyS4 IFS (RS-485),
-	 *   ttyS5 eboard, ttyS7 weighing board.
-	 */
-
-	/*
-	 * DEVIATION: stock DT has no reserved-memory. Stock reserves the
-	 * RISC-V RTOS area in userspace/out-of-tree (rmem_manager.ko reads
-	 * rtos_size=4M@0xfc00000 from /proc/cmdline); this 6.6 kernel parses
-	 * neither rmem= nor rtos_size=. Keep the RTOS's 4 MiB out of Linux'
-	 * hands. Harmless if the SPL's mem= already excludes it.
-	 * This kernel gets mem=252M@0x0 (S00ad5x-kernel, Kiln's U-Boot and
-	 * SPL turn stock's mem=236M@0x0 into it and drop rmem=): the 16 MiB
-	 * at 0x0ec00000 stock keeps for its media drivers are RAM here.
-	 */
-	reserved-memory {
-		#address-cells = <1>;
-		#size-cells = <1>;
-		ranges;
-
-		rtos@fc00000 {
-			reg = <0x0fc00000 0x00400000>;
-			no-map;
-		};
-
-		/*
-		 * Crash log (issue #29): the last 256 KiB of System RAM
-		 * (mem=252M ends at 0x0fbfffff), kept out of Linux' hands. It
-		 * is above the 236 MiB that Kiln's U-Boot uses and that the
-		 * stock kernel, which runs before this one on the stock SPL's
-		 * chain, has as System RAM. A panic writes its log here (two
-		 * 64 KiB records, 128 KiB of console); pstore reads it back
-		 * after the next boot.
-		 */
-		ramoops@fbc0000 {
-			compatible = "ramoops";
-			reg = <0x0fbc0000 0x00040000>;
-			no-map;
-			record-size = <0x10000>;
-			console-size = <0x20000>;
-		};
-	};
-
-	/*
-	 * DEVIATION (stock: gpio_backlight.ko backlight_gpio=PC14
-	 * gpio_active_level=1 backlight_enabled=0). Starts off like stock;
-	 * userspace turns it on via /sys/class/backlight/.
-	 */
-	backlight: backlight {
-		compatible = "gpio-backlight";
-		gpios = <&gpc 14 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
-	};
-
-	/*
-	 * DEVIATION (stock: keyboard_gpio_add.ko gpio=PB11 key_code=0x164
-	 * KEY_POWER2 active_level=0).
-	 */
-	gpio-keys {
-		compatible = "gpio-keys";
-
-		key-power2 {
-			label = "KEY_POWER2";
-			gpios = <&gpb 11 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
-			linux,code = <KEY_POWER2>;
-			debounce-interval = <20>;
-		};
-	};
-
-	/*
-	 * DEVIATION / ASSUMPTION: stock powers the RTL8821CU with
-	 * "insmod 8821cu.ko power_on=PB07" (and firmwareExe toggles PB07 in
-	 * restartWifiDevice). In-tree rtw88_8821cu has no such parameter, so
-	 * hold PB07 on here. Active-high is assumed (Realtek's Ingenic platform
-	 * glue drives power_on high) - VERIFY with a multimeter or stock's
-	 * /sys/class/gpio state before relying on it.
-	 */
-	wifi_pwr: regulator-wifi {
-		compatible = "regulator-fixed";
-		regulator-name = "wifi-power";
-		regulator-min-microvolt = <3300000>;
-		regulator-max-microvolt = <3300000>;
-		gpio = <&gpb 7 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
-		enable-active-high;
-		regulator-always-on;
-		regulator-boot-on;
-	};
 
 	/*
 	 * Not described (left to userspace, as stock): PC11 heartbeat
@@ -129,25 +36,14 @@
 	 */
 };
 
-&pinctrl {
-	/* As stock: GPIO port A and the port E/MSC0 domain run at 1.8 V. */
-	ingenic,gpa_voltage = <GPIO_VOLTAGE_1V8>;
-	ingenic,gpe_msc_voltage = <GPIO_VOLTAGE_1V8>;
-};
+/*
+ * Backlight: starts off like stock (gpio_backlight.ko backlight_enabled=0);
+ * userspace turns it on via /sys/class/backlight/.
+ */
 
 /* ---- UARTs: exactly stock's enabled set and pinmux ---- */
 
-&uart0 {	/* ttyS0 console, PE9-PE12 f1 (port E is the 1.8 V domain) */
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart0_pe>;
-};
-
-&uart2 {	/* ttyS2 motion MCU, PD12/PD13 f0 */
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart2_pd>;
-};
+#include "flashforge-x2600-mcu-uarts.dtsi"
 
 &uart3 {	/* ttyS3, PB22/PB23 f1 */
 	status = "okay";
@@ -155,10 +51,7 @@
 	pinctrl-0 = <&uart3_pb>;
 };
 
-&uart4 {	/* ttyS4 IFS, PB24/PB25 f1, RS-485 driver enable on PC3 */
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart4_pb>;
+&uart4 {	/* ttyS4 IFS: RS-485 driver enable on PC3 */
 	/*
 	 * Kept verbatim from stock (<&gpc 3 0 4>: active high, INGENIC_GPIO_HIZ).
 	 * WARNING: the 6.6 SDK ingenic_uart.c does NOT parse this property
@@ -168,31 +61,9 @@
 	ingenic,rs485-tx-enable-gpio = <&gpc 3 GPIO_ACTIVE_HIGH INGENIC_GPIO_HIZ>;
 };
 
-&uart5 {	/* ttyS5 eboard (toolhead), PB26/PB27 f1 */
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart5_pb>;
-};
+/* ---- I2C: touch ---- */
 
-&uart7 {	/* ttyS7 weighing board, PC4/PC5 f1 */
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart7_pc>;
-};
-
-/* ---- I2C ---- */
-
-/*
- * DEVIATION: stock DT leaves i2c0 disabled and drives it from the
- * out-of-tree soc_i2c.ko (i2c0_is_enable=1 i2c0_rate=400000 PC00/PC01).
- * Here the in-tree ingenic I2C driver takes it, with the touch controller.
- */
 &i2c0 {
-	status = "okay";
-	clock-frequency = <400000>;
-	pinctrl-names = "default";
-	pinctrl-0 = <&i2c0_pc>;
-
 	/*
 	 * Mainline TI binding (drivers/input/touchscreen/tsc2007_core.c).
 	 * Stock: tsc2007_touch.ko tsc_irq_gpio=PC07 tsc_i2c_addr=0x48
@@ -211,48 +82,10 @@
 	};
 };
 
-/*
- * DEVIATION: stock leaves i2c3 "okay" (SoC dtsi default) with no pinmux
- * and no clients; its candidate pins PC21/PC22 are RMII pins here.
- */
-&i2c3 {
-	status = "disabled";
-};
-
-/* ---- eMMC: as stock ---- */
+/* ---- eMMC ---- */
 
 &msc0 {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&msc0_8bit_low>, <&msc0_8bit_high>;
-	pinctrl-1 = <&msc0_8bit_high>;
-	mmc-hs200-1_8v;
-	non-removable;
 	max-frequency = <50000000>;	/* stock was 25000000; 50 MHz step under test (HS200 negotiated, measured ~21 MiB/s at 25 MHz) */
-	bus-width = <8>;
-	voltage-ranges = <1800 3300>;
-	ingenic,rst-gpios = <0>;
-};
-
-/* ---- USB: as stock (OTG port + host-only port with the RTL8821CU) ---- */
-
-&otg_phy {
-	status = "okay";
-	external-vbus-detect;	/* stock has it; SDK dtsi only under #ifdef */
-};
-
-&usb_phy {
-	status = "okay";
-};
-
-&otg {
-	status = "okay";
-	dr_mode = "otg";
-};
-
-&usb {
-	status = "okay";
-	dr_mode = "host";
 };
 
 /* ---- Ethernet ---- */
@@ -275,42 +108,6 @@
 	ingenic,mac-mode = <RMII>;
 	ingenic,mode-reg = <0xb00000e4>;
 	ingenic,phy-clk-freq = <50000000>;
-};
-
-/*
- * DEVIATION: stock leaves sfc (SPI NOR/NAND controller) enabled by default;
- * the AD5X boots from eMMC and the SFC pins PD0-PD5 are the MSC0 pins.
- */
-&sfc {
-	status = "disabled";
-};
-
-/* ---- DMA, media blocks: as stock ---- */
-
-&pdma {
-	status = "okay";
-};
-
-&pdma1 {	/* ahb_mcu PDMA: stock enables it (PWM/SADC DMA) */
-	status = "okay";
-};
-
-&jpegd {
-	status = "okay";
-};
-
-&jpege {
-	status = "okay";
-};
-
-/* Felix, the H.264 decoder: off. Nothing here decodes H.264 (the camera
- * sends MJPEG), and the vendor driver needs a reserved DMA pool
- * (memory-region, 16-32 MB on the vendor boards) that this board doesn't
- * give it. Without one, every open() of its /dev/video node is a NULL
- * dereference in dma_coherent_mem_available() (eudev's v4l_id opens it at
- * each start). */
-&felix {
-	status = "disabled";
 };
 
 /* Speaker: a piezo on PC12 = PWM channel 13 (stock plays its tone tables

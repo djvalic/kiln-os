@@ -1,4 +1,4 @@
-From: AD5X Open OS
+From: djvalic <djvalic@users.noreply.github.com>
 Subject: [PATCH] fbdev: ingenic: no rotator line padding on the AD5X
 
 The rotator support pads every framebuffer line to the next 512-byte

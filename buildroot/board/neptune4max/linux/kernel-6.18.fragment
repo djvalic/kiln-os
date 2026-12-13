@@ -1,0 +1,7 @@
+# The Neptune 4 Max's fallback kernel: 6.18 LTS instead of the default 7.3
+# (owner, 2026-12-12). Same config files (neptune.config, tuning.config)
+# without the 7.3-only kernel-7.3.config, and the same check-config.sh. board/neptune4max/build.sh appends this to the defconfig
+# when run with KERNEL=6.18; sha256 in patches/neptune4max/linux/linux.hash.
+BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.18.63"
+BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/linux/patches/6.18"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/linux/tuning.config"

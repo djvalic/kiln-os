@@ -40,6 +40,9 @@ notes = "The Pro is a Creator 5 with an enclosure, a chamber heater and chamber 
 [soc]
 # docs/creator5/hardware.md section 1: the same Ingenic X2600 as the AD5X
 name = "Ingenic X2600"
+# The platform (buildroot/platform/x2600/, docs/devices.md "Platforms"):
+# the defconfig's CPU, toolchain and X2600 package lines
+platform = "x2600"
 arch = "mips"
 endianness = "little"
 cores = 2
@@ -160,13 +163,15 @@ kiln_bootloader = "none"
 # unchanged from the AD5X (same version, vermagic and module layout)
 kernel_start = "chainload"
 slot_select = "SPL reads the ota partition (p5): 'ota:kernel2' boots kernel2 + root=/dev/mmcblk0p4, 'ota:kernel' kernel + root=/dev/mmcblk0p2 (as the AD5X's)"
-fallback = "TODO(port): stock SPL fallback not checked (the AD5X's has none). Kiln: the AD5X's try-once once installed. Bring-up: /init arms the X2600 watchdog (60 s), a failed start resets into stock"
+fallback = "None: the stock SPL tries no other slot, counts nothing and checks only the uImage magic (its disassembly from the backup, docs/creator5/install.md). Kiln (planned): try-once before the chainload. Bring-up: /init arms the X2600 watchdog (60 s), a failed start resets into stock"
 console = "ttyS0,115200n8"
 notes = "No recovery path without the eMMC known yet: where USB0 (OTG) reaches a connector, and whether the boot ROM's USB mode is reachable like the AD5X's J28, is open (docs/creator5/hardware.md section 11)"
 
 [boot.vendor_kernel]
 release = "5.10.186"
-image_format = "TODO(port): uimage like the AD5X's? not checked"
+# docs/creator5/install.md: p1 and p3 hold uncompressed uImages
+# (Linux-5.10.186+), load = entry = 0x80f00000
+image_format = "uimage"
 cmdline = "console=ttyS0,115200n8 loglevel=8 mem=236M@0x0 rmem=16M@0xec00000 rtos_size=4M@0xfc00000 init=/linuxrc root=/dev/mmcblk0p2 rootwait rootfstype=squashfs ro lpj=11476992"
 notes = "Ingenic's 5.10.186 with out-of-tree modules (MCU helper, 8821cu Wi-Fi, gt9xx touch, lcd_kx070_u1 display)"
 
@@ -185,7 +190,7 @@ default = true
 # In every line kernel-ingenic66/creator5/chainload-c5.sh passes (bring-up);
 # an installed image adds the AD5X's ad5x.kernel=own (S00ad5x-kernel)
 cmdline_expect = ["fbcon=rotate:3"]
-notes = "Bring-up kernel: MCU and RS-485 ports off unless built with MCU=1 (creator5-mcu.dtsi); no 7.3 mainline kernel for this printer yet"
+notes = "Bring-up kernel: MCU and RS-485 ports off unless built with MCU=1 (creator5-mcu.dts); no 7.3 mainline kernel for this printer yet"
 
 # The boards: docs/creator5/hardware.md sections 1-2, 7-10;
 # docs/creator5/stock-klipper.md "MCU firmware". All four run Flashforge's
@@ -292,6 +297,8 @@ stock_host = "Flashforge Klipper fork under Python 3.8.2 (/usr/prog/klipper)"
 config_dir = "/home/klipper/printer_data/config"
 kiln_config = "TODO(port): klipper/creator5.cfg, not written (bring-up configs only: kernel-ingenic66/creator5/c5-*.cfg)"
 kinematics = "corexy"
+# The Klipper host started by default (docs/devices.md, "Klipper host"):
+# Python klippy until the maintainer has tested kiln-host here
 host = "klippy"
 notes = "310 x 260 x 270 mm. Four tools in docks, picked up by the carriage; one extruder motor drives whichever tool is held. Flashforge modules to rebuild on mainline: mclib, ff_eddy, e_stop, hd_home, pa_adjust, temp_ctrl (docs/creator5/stock-klipper.md)"
 
@@ -300,8 +307,8 @@ notes = "310 x 260 x 270 mm. Four tools in docks, picked up by the carriage; one
 # optional, found at start (the Pro's extras: kiln-model, probe-features),
 # false or not listed = never. Dotted names are quoted
 "filament.ifs" = false
-# one lane per tool's spool
-"filament.lanes" = true
+# filament.lanes not listed: nothing on the Creator 5 publishes lane
+# data yet (each of the 4 tools has its own spool)
 "tool.multi" = true
 # the bed probe is a contact pin on the toolhead, not an eddy probe
 # (Jolting's tests on his Creator 5 Pro, device support spec draft 5)
@@ -327,9 +334,35 @@ camera = true
 "os.return_stock" = false
 "os.boot_recovery" = false
 "os.extended_memory" = false
+# Added with the feature registry (plugin API 1.22,
+# klipper/common/features.toml); values from device support spec
+# section 4. Not listed until Jolting has checked them (the spec's "?" and
+# "unknown" cells): probe.z_reference, probe.tool_offset (the Pro's bowl;
+# the non-Pro is unknown), nozzle.clean, purge.location, bed.plate_detect,
+# motion.belt_measure, chamber.sensor and chamber.filter (the Pro's;
+# probe-features doesn't answer them yet), air.quality,
+# print.power_loss_resume
+"filament.runout" = true
+# on the contact pin after X and Y: planned, not verified
+"home.z" = true
+"bed.mesh" = true
+"z.multi" = false
+"motion.accelerometer" = true
+"motion.belt_adjust" = false
+"fan.part" = true
+"fan.aux" = false
+"fan.board" = true
+# the light is in creator5-pro.cfg, which kiln-model loads with the
+# enclosure: found at run time (probe-features)
+"light.chamber" = "runtime"
+# the amplifier is there, but no Creator 5 config drives it yet
+"sound.buzzer" = false
+"power.button" = true
+"net.wifi" = true
+"os.own_bootloader" = false
+"display.touch" = true
 
 [feature_notes]
-"filament.lanes" = "4, one per tool's spool"
 "tool.multi" = "4 tools in docks: dock switches 'present' and 'gripped' per tool, a grip motor on the carriage"
 "probe.bed" = "a contact pin on the toolhead, 13 mm left of and 4 mm in front of the nozzle, read by an LC sensor; virtual endstop eboard:PG0"
 "probe.tare" = "stock REMOVE_PEEL_*"
@@ -341,12 +374,19 @@ camera = "USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer)"
 "chamber.door" = "optional (Pro), found at run time: front door switch PE0 (main board), top door switch PC2 (heater board); TODO(port): how a missing enclosure reads"
 "fan.exhaust" = "optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (circulation, heater, loop, cooling)"
 "fan.circulation" = "optional (Pro), found at run time with the chamber heater (the fans above)"
+"filament.runout" = "per tool: filament present and filament motion (heater board)"
+"bed.mesh" = "10x10"
+"motion.accelerometer" = "LIS2DW on the toolhead board (SPI1)"
+"light.chamber" = "optional (Pro), found at run time with the enclosure: main board PB5, Klipper [led chamber_led] (creator5-pro.cfg)"
+"sound.buzzer" = "not yet: the X2600 internal codec and amplifier enable PE17 are there, no config drives them"
+"power.button" = "X2600 PB11 (KEY_POWER2)"
+"net.wifi" = "RTL8821CU on USB (rtw88), power PB7"
 mmu = "none"
 nfc = "no"
 sound = "X2600 internal codec, amplifier enable PE17"
 filament_sensor = "per tool: filament present and filament motion (heater board)"
 wifi = "RTL8821CU on USB (rtw88), power PB7"
-chamber_light = "main board PB5"
+chamber_light = "main board PB5, Klipper [led chamber_led] (Pro)"
 accelerometer = "LIS2DW on the toolhead board (SPI1)"
 power_key = "X2600 PB11 (KEY_POWER2)"
 notes = "The model and the Pro extras are found at every start from files (kiln-model, docs/creator5/model-detection.md): the owner's /data/ad5x/model.conf, stock's machine name, stock's Klipper config; nothing found means no extras"

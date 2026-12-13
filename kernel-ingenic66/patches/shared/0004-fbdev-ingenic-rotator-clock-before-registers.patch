@@ -1,4 +1,4 @@
-From: AD5X Open OS
+From: djvalic <djvalic@users.noreply.github.com>
 Subject: [PATCH] fbdev: ingenic: clock the X2600 rotator before writing it
 
 rot_ctrl_init() wrote ROT_INT_MASK and ROT_QOS_CTRL before enabling

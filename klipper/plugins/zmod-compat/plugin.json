@@ -4,7 +4,8 @@
   "version": "1.5.2",
   "author": "ad5x-open",
   "url": "docs/zmod-compat.md",
-  "requires_os": "1.19",
+  "requires_os": "1.22",
+  "devices": ["flashforge,ad5x"],
   "requires": [],
   "conflicts": []
 }

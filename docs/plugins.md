@@ -133,6 +133,11 @@ anything on the printer. The details, for plugin authors too, are in
 `docs/plugin-root-hooks.md`; the log is
 `/data/ad5x/kiln-log/plugins-root.log`.
 
+On a printer other than the AD5X, root scripts run where its image has the
+root agent's device mode (`docs/devices.md`, "Root agent"; today the
+Neptune 4 Max, `docs/neptune4max/updates.md`). Without it, `ROOT=1` is
+refused at once ("no root update agent here").
+
 ## How they are loaded
 
 `ad5x.cfg` (read-only, in the image) ends with:
@@ -313,7 +318,8 @@ Each has a `README.md` in its directory.
 
 ## Plugins and kiln-host
 
-With the opt-in Rust Klipper host switched on (docs/kiln-host.md), every
+With the Rust Klipper host on (docs/kiln-host.md; on by default on the
+AD5X from v1.3.0), every
 plugin that runs must be able to run there, or the printer starts Python
 klippy and says which plugin kept it there and why
 (`printer.ad5x_plugins.host_reason`). Macros and Moonraker parts run on
@@ -362,8 +368,11 @@ installs or updates by itself.
 
 - **What is fetched.** `https://raw.githubusercontent.com/djvalic/kiln-catalog/main/<os_line>.json`
   and its signature (`.json.sig`). `os_line` is the Kiln OS line the image's
-  catalog names (`"1.2"`): a 1.2 printer only ever takes a 1.2 list, the
-  one tested with 1.2 builds.
+  catalog names (`"1.2"` on v1.2.x, `"1.3"` from v1.3.0-rc3): a 1.2
+  printer only ever takes a 1.2 list, the one tested with 1.2 builds. The
+  1.3 list's entries say which printers each plugin is for (`devices`,
+  `hardware`; docs/plugin-api.md "Which printers"), which v1.2.x would
+  ignore.
 - **Signed.** RSA (3072 bits) PKCS#1 v1.5 with SHA-256, by Kiln OS's
   catalog key; the printer has the public key
   (`/usr/share/ad5x/catalog-key.json`, `klipper/catalog-key.json`). A list

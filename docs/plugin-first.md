@@ -47,6 +47,11 @@ Klipper module, `--moonraker` a Moonraker component. Both work together.
   `url`. Raise `version` with each change you hand out. Keep
   `requires_os` at the plugin API you tested with (`LIST_PLUGINS` on the
   printer shows the printer's).
+- `plugin.json` `devices`: the printers you made it for (the template
+  says `["flashforge,ad5x"]`); `["*"]` when it works on any printer, and
+  `hardware` for what it needs (`docs/plugin-api.md` "Which printers").
+  On another printer, a plugin that doesn't say it is for it waits for
+  its owner's `ENABLE_PLUGIN NAME=<name> FORCE=1`.
 - `plugin.cfg`: your macros and config sections. Start your macro,
   module and variable names with the plugin name (`MYPLUGIN_...`,
   `myplugin_...`); `docs/plugin-api.md` lists the macros, commands and
@@ -77,7 +82,9 @@ OS, `plugin.cfg` as Klipper parses it, module names that would clash,
 modules, components, sections and macros starting with `kiln_` or `ad5x_`
 (kept for Kiln OS and its own plugins: the printer won't enable yours), a
 `root/` folder packed as the printer sends it to root: no links, FIFOs or
-devices, at most 8 MB), plus unknown `plugin.json` keys, command names
+devices, at most 8 MB), the printers and feature names in `devices`,
+`hardware` and `parts` against the ones Kiln OS knows, plus unknown
+`plugin.json` keys, command names
 Klipper refuses and Python syntax, then runs the
 plugin's tests (`test_*.py` and `tests/test_*.py`). Each one is run on its
 own with no arguments, so a test that needs more (a Klipper tree, an

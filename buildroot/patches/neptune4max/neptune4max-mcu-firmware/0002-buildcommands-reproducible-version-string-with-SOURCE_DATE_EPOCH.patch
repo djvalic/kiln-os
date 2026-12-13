@@ -1,0 +1,28 @@
+From: djvalic <djvalic@users.noreply.github.com>
+Subject: buildcommands: reproducible version string with SOURCE_DATE_EPOCH
+
+A build from a release tarball (no .git) takes its version from
+klippy/.version and then always appends the build time and the build
+machine's host name, so two builds of the same sources differ. When
+SOURCE_DATE_EPOCH is set (Buildroot's BR2_REPRODUCIBLE), use that date
+and no host name instead.
+
+Upstream: not submitted (Neptune OS)
+
+--- a/scripts/buildcommands.py
++++ b/scripts/buildcommands.py
+@@ -503,7 +503,13 @@
+             version = "?"
+     elif 'dirty' in version:
+         cleanbuild = False
+-    if not cleanbuild:
++    # Neptune OS: a reproducible build (SOURCE_DATE_EPOCH set) names the
++    # build by that time and no host name
++    sde = os.environ.get('SOURCE_DATE_EPOCH')
++    if not cleanbuild and sde:
++        btime = time.strftime("%Y%m%d", time.gmtime(int(sde)))
++        version = "%s-%s" % (version, btime)
++    elif not cleanbuild:
+         btime = time.strftime("%Y%m%d_%H%M%S")
+         hostname = socket.gethostname()
+         version = "%s-%s-%s" % (version, btime, hostname)

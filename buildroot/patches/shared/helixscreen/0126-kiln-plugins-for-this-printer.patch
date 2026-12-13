@@ -1,0 +1,1883 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 21:10:00 -0500
+Subject: [PATCH] settings: Plugins sorts the plugin list for this printer
+
+Plugin API 1.22 (device support spec section 5) tells, for each installed
+and catalog plugin in printer.ad5x_plugins, how it stands on this printer:
+group (fits, addable, other), missing, missing_choices, reason, pending,
+uses_missing, legacy, declared, and for installed plugins devices,
+confirm, confirmed and parts. The screen reads ad5x_plugins where Klipper
+has it (the AD5X, which also has it as kiln_plugins), else kiln_plugins:
+another printer (the Creator 5) has only that name, and without it the
+Plugins row stayed hidden there (ad5x_plugins_object(): the Plugins row,
+the page, the update bell and the subscription). Settings > Plugins now
+shows them:
+
+- AVAILABLE lists the catalog plugins that fit. Those that need hardware
+  the printer could get go under NEEDS EXTRA HARDWARE, greyed, with what
+  is missing ("needs power.relay; this printer has none"). A need with a
+  choice (requires_any) is joined here from missing_choices as
+  "probe.load_cell / probe.eddy", as a part's needs are, so no English
+  "or" from Kiln's missing shows on a Russian screen (missing is read only
+  without missing_choices).
+- The rest (made for another printer, or for hardware it can't get) are
+  hidden behind "Show plugins for other printers" (off at each open, the
+  switch itself hidden when the tab has none); switched on, they show
+  greyed with the reason: "made for the AD5X" (the catalog entry's
+  devices; "made for another printer" when they name none) or "not for
+  this printer's hardware (filament.ifs)". Kiln refuses to install them,
+  so Install is greyed. AVAILABLE says nothing when only those are left.
+- Rows add a "Legacy plugin" pill and its line for a plugin on the old
+  rules that nothing declares (a catalog entry with devices or hardware
+  declares it: owner 2026-12-10), a "Not declared for this printer" pill
+  once its owner confirmed it, "Works better with ...", the parts this
+  printer doesn't get ("ifs.cfg only on printers with filament.ifs",
+  what a part needs from the catalog entry's parts) and "Waiting for ...
+  to be detected". An installed plugin missing a need can't be switched
+  on (FORCE=1 doesn't override a need); switched on, it can go off.
+- Switching on a plugin that needs its owner's confirmation (confirm set,
+  not confirmed) asks first, as 0097's root question does: the spec's
+  warning ("This plugin doesn't say it supports this printer..." or
+  "Made for the AD5X. It may drive the wrong pins on this printer.", the
+  printer from the installed plugin's devices, so for a plugin installed
+  by hand too, else the catalog entry's), then 0097's root lines when
+  it has root scripts; Turn on anyway sends ENABLE_PLUGIN NAME= FORCE=1,
+  with ROOT=1 when it has root scripts (then Klipper restarts after
+  root's job, as with ROOT=1 alone).
+
+Without the 1.22 keys (an older Kiln OS) every plugin fits and the rows
+are built as before; on the AD5X, where everything fits, no new widget
+shows. The rows' attributes come from ad5x_installed_row_attrs and
+ad5x_catalog_row_attrs, so the tests can compare them with 0118's.
+Several printers are joined as Kiln's made_for() joins them, "the AD5X
+or the Creator 5", from translated strings ("made for the {}", "{} or
+the {}"; Russian "AD5X или Creator 5"), never with ", ".
+English and Russian strings, one language on screen.
+
+Tests: tests/unit/test_settings_ad5x_plugins.cpp, [api122]: an older
+status gives 0118's rows; the AD5X's 1.22 status gives the same rows and
+the built page shows no new widget; another printer's three groups, the
+switch, the notes, pills and lines; the confirmation and its FORCE=1
+command; the new texts in Russian; the object under Kiln's name where
+ad5x_plugins is absent; a choice of needs joined on the screen; a plugin
+installed by hand named by its own devices; the printers named and
+joined, on installed and catalog rows, in English and Russian.
+---
+ include/ui_settings_ad5x_plugins.h        | 101 ++-
+ src/api/moonraker_discovery_sequence.cpp  |   7 +-
+ src/ui/ui_settings_ad5x_plugins.cpp       | 479 ++++++++++++--
+ tests/unit/test_settings_ad5x_plugins.cpp | 725 ++++++++++++++++++++++
+ translations/en.yml                       |  17 +
+ translations/ru.yml                       |  17 +
+ ui_xml/components/ad5x_catalog_row.xml    |  14 +-
+ ui_xml/components/ad5x_plugin_row.xml     |  15 +-
+ ui_xml/settings_ad5x_plugins_overlay.xml  |  18 +
+ 9 files changed, 1322 insertions(+), 71 deletions(-)
+
+diff --git a/include/ui_settings_ad5x_plugins.h b/include/ui_settings_ad5x_plugins.h
+index b998b4a884..1b66543af8 100644
+--- a/include/ui_settings_ad5x_plugins.h
++++ b/include/ui_settings_ad5x_plugins.h
+@@ -10,6 +10,10 @@
+  * Two tabs split them: Kiln OS (Kiln's own repositories) and Community
+  * (`community` set: anyone else's), each with its INSTALLED and AVAILABLE
+  * groups; the first open of Community shows a notice about them once.
++ * Plugin API 1.22 sorts the catalog for this printer: what fits in AVAILABLE,
++ * what needs hardware the printer could get in NEEDS EXTRA HARDWARE (greyed),
++ * the rest behind "Show plugins for other printers"; a plugin that needs its
++ * owner's confirmation asks before it goes on (FORCE=1).
+  * Every change is a G-code command (ENABLE_PLUGIN, DISABLE_PLUGIN,
+  * INSTALL_PLUGIN, UPDATE_PLUGIN, REMOVE_PLUGIN); most of them restart Klipper,
+  * after which the object comes back and the rows are rebuilt from it.
+@@ -37,6 +41,30 @@
+ 
+ namespace helix::settings {
+ 
++/// Where a plugin stands on this printer (plugin API 1.22, device support spec
++/// section 5). Without the keys (an older Kiln OS) every plugin fits and nothing
++/// new shows.
++struct Ad5xPluginFit {
++    /// "fits", "addable" (Needs extra hardware) or "other" (other printers)
++    std::string group = "fits";
++    /// The needs that don't hold, each as the screen shows it: missing_choices'
++    /// alternatives joined with " / " (plugin API 1.22), else missing's text
++    std::vector<std::string> missing;
++    std::string reason;               ///< "device", "hardware" or ""
++    std::vector<std::string> pending; ///< Features not detected yet
++    std::vector<std::string> uses_missing; ///< "uses" this printer lacks
++    bool legacy = false;              ///< Made for the old plugin rules ...
++    bool declared = true;             ///< ... and nothing declares it (no Legacy note when declared)
++};
++
++/// The plugin list group a catalog plugin is in on this printer.
++enum class Ad5xFitGroup {
++    Fits = 0,    ///< AVAILABLE, with Install
++    Addable = 1, ///< NEEDS EXTRA HARDWARE, greyed
++    Other = 2,   ///< Behind "Show plugins for other printers", greyed
++};
++Ad5xFitGroup ad5x_fit_group(const Ad5xPluginFit& fit);
++
+ /// One installed plugin, as its row shows it.
+ struct Ad5xInstalledPlugin {
+     std::string name;        ///< NAME= value
+@@ -50,6 +78,18 @@ struct Ad5xInstalledPlugin {
+     bool community = false;  ///< Not from one of Kiln's own repositories
+     std::string author;      ///< plugin.json's, else the catalog's; may be empty
+     bool update = false;     ///< Pinned and the catalog names another commit (plugin API 1.17)
++    Ad5xPluginFit fit;       ///< This printer's view of it (plugin API 1.22)
++    /// Needs its owner's confirmation here (plugin API 1.22): "" none (always on the
++    /// AD5X), "undeclared" (names no printer, no hardware) or "other" (other printers)
++    std::string confirm;
++    bool confirmed = false;  ///< The owner confirmed this copy (FORCE=1)
++    /// Parts that don't load on this printer: (file, what it needs), from the catalog
++    /// entry's parts; a part whose needs aren't known is left out
++    std::vector<std::pair<std::string, std::string>> parts_off;
++    /// Its printers (compatible names), for "Made for the {printer}": the status's
++    /// devices (the effective declaration, so a plugin installed by hand too),
++    /// else the catalog entry's
++    std::vector<std::string> devices;
+ };
+ 
+ /// One catalog plugin that is not installed.
+@@ -60,6 +100,10 @@ struct Ad5xCatalogPlugin {
+     bool compatible = true;
+     bool community = false; ///< Not from one of Kiln's own repositories
+     std::string author;     ///< May be empty
++    Ad5xPluginFit fit;      ///< This printer's view of it (plugin API 1.22)
++    /// Its printers (the entry's devices, compatible names), for "made for the
++    /// {printer}"; empty when it names none
++    std::vector<std::string> devices;
+ };
+ 
+ /// The two tabs of the screen. Without `community` fields (an older Kiln
+@@ -79,10 +123,47 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status);
+ /// The catalog plugins one tab offers.
+ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status, Ad5xPluginTab tab);
+ 
++/// The catalog plugins of one group (plugin API 1.22), in @p rows' order.
++std::vector<Ad5xCatalogPlugin> ad5x_catalog_in_group(const std::vector<Ad5xCatalogPlugin>& rows,
++                                                     Ad5xFitGroup group);
++
+ /// What a tab's AVAILABLE group shows: 0 the catalog has none of this tab's
+-/// plugins, 1 some to install, 2 all of them installed.
++/// plugins, 1 some to install, 2 all of them installed, 3 the ones not installed
++/// are all for other hardware or printers (plugin API 1.22: no line).
+ int ad5x_catalog_state(const json& status, Ad5xPluginTab tab);
+ 
++/// The printer's name for a compatible name ("flashforge,ad5x" -> "AD5X"); others as they are.
++std::string ad5x_printer_name(const std::string& compatible);
++/// Who a devices list is for, as Kiln's made_for() says it, in the screen's
++/// language and without the first "the" (the sentence has it): "AD5X", "AD5X or
++/// the Creator 5" ("AD5X или Creator 5"); "*" left out; empty when it names none.
++std::string ad5x_made_for(const std::vector<std::string>& devices);
++
++/// A row's warning line (plugin API 1.22 adds the reason): "Needs a newer Kiln OS",
++/// "needs {feature}; this printer has none", "made for the {printer}" (catalog
++/// rows, @p devices' printers; "made for another printer" when it names none) or
++/// "not for this printer's hardware ({feature})"; empty when it fits.
++std::string ad5x_fit_note(const Ad5xPluginFit& fit, bool compatible, bool catalog,
++                          const std::vector<std::string>& devices = {});
++/// The muted lines under it: the Legacy line, "Works better with {feature}", the
++/// parts this printer doesn't get, "Waiting for {feature} to be detected"; empty
++/// when there is nothing to say (always without the 1.22 keys).
++std::string ad5x_fit_info(const Ad5xPluginFit& fit,
++                          const std::vector<std::pair<std::string, std::string>>& parts_off);
++/// "Legacy plugin" for a legacy plugin nothing declares, else empty.
++std::string ad5x_legacy_badge(const Ad5xPluginFit& fit);
++/// "Not declared for this printer" once its owner confirmed it, else empty.
++std::string ad5x_undeclared_badge(const Ad5xInstalledPlugin& p);
++
++/// The attributes ad5x_plugin_row / ad5x_catalog_row are created with, in order.
++using Ad5xRowAttrs = std::vector<std::pair<std::string, std::string>>;
++Ad5xRowAttrs ad5x_installed_row_attrs(const Ad5xInstalledPlugin& p, Ad5xPluginTab tab);
++Ad5xRowAttrs ad5x_catalog_row_attrs(const Ad5xCatalogPlugin& p, Ad5xPluginTab tab);
++
++/// The catalog plugins one tab hides behind "Show plugins for other printers";
++/// 0 hides the switch.
++int ad5x_other_count(const json& status, Ad5xPluginTab tab);
++
+ /// "By {author}" under a community plugin's title; empty without an author.
+ std::string ad5x_author_line(const std::string& author);
+ 
+@@ -100,10 +181,14 @@ std::vector<std::string> ad5x_new_update_titles(const json& status,
+                                                 const std::string& told);
+ /// The bell notice for TITLES: {title, message}; both empty for none.
+ std::pair<std::string, std::string> ad5x_update_notice_text(const std::vector<std::string>& titles);
+-/// From the connection on: watches printer.ad5x_plugins and posts one bell
++/// From the connection on: watches printer.ad5x_plugins (or kiln_plugins) and posts one bell
+ /// notice per new tested plugin version, never during a print (patch 0118).
+ void ad5x_watch_plugin_updates();
+ 
++/// The plugin manager's object among @p objects: `ad5x_plugins` (the AD5X), else
++/// Kiln's name `kiln_plugins` (another printer has only that one); "" for neither.
++std::string ad5x_plugins_object(const std::vector<std::string>& objects);
++
+ /// Catalog title for @p name, else @p name itself.
+ std::string ad5x_plugin_title(const json& status, const std::string& name);
+ 
+@@ -120,6 +205,9 @@ struct Ad5xToggleConfirm {
+ /// scripts says so before it goes on and is enabled with ROOT=1; Klipper
+ /// restarts only after root's install.sh, so not right away.
+ /// A community plugin with root scripts adds a line about trusting its author.
++/// A plugin that needs its owner's confirmation on this printer (plugin API
++/// 1.22, `confirm` set and not `confirmed`) says why first, offers Turn on
++/// anyway and goes on with FORCE=1 (and ROOT=1 when it has root scripts).
+ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on);
+ 
+ /// The notice the first open of the Community tab shows.
+@@ -190,6 +278,11 @@ class Ad5xPluginsOverlay : public OverlayBase {
+     void handle_update(const std::string& name);
+     /// Check for updates: UPDATE_PLUGIN_CATALOG (plugin API 1.17)
+     void handle_check_catalog();
++    /// "Show plugins for other printers" (plugin API 1.22); off at each open
++    void handle_show_other(bool on);
++
++    /// Tests: take @p status as Klipper's object and rebuild the rows.
++    void set_status_for_test(const json& status);
+     void handle_remove(const std::string& name);
+ 
+   protected:
+@@ -221,6 +314,9 @@ class Ad5xPluginsOverlay : public OverlayBase {
+     /// "Plugin list from <date> (...)", and 1 when the object has catalog_info
+     helix::Subject catalog_line_subject_{};
+     helix::Subject has_catalog_info_subject_{};
++    /// Plugin API 1.22: the catalog plugins the tab hides (0 hides the switch), and the switch
++    helix::Subject other_count_subject_{};
++    helix::Subject show_other_subject_{};
+     char catalog_line_buf_[160] = "";
+     char status_buf_[256] = "";
+     char warnings_buf_[512] = "";
+@@ -229,6 +325,7 @@ class Ad5xPluginsOverlay : public OverlayBase {
+     /// Every installed plugin, both tabs (the switches and buttons look names up here)
+     std::vector<Ad5xInstalledPlugin> installed_;
+     Ad5xPluginTab tab_ = Ad5xPluginTab::Kiln;
++    bool show_other_ = false;
+     /// enabled + available + catalog + a failed job + the tab, as last rendered; a change rebuilds the rows
+     std::string rows_key_;
+     bool loaded_ = false;
+diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
+index 4e3bdb7c51..ea8883868b 100644
+--- a/src/api/moonraker_discovery_sequence.cpp
++++ b/src/api/moonraker_discovery_sequence.cpp
+@@ -1607,9 +1607,10 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+     // AD5X plugins (ui_settings_ad5x_plugins.cpp): the job and the plugin
+     // lists change rarely, so the whole object.
+     {
+-        const auto& objects = hw.printer_objects();
+-        if (std::find(objects.begin(), objects.end(), "ad5x_plugins") != objects.end()) {
+-            subscription_objects["ad5x_plugins"] = nullptr;
++        // Another printer's Kiln OS has it as kiln_plugins only
++        const std::string plugins = helix::settings::ad5x_plugins_object(hw.printer_objects());
++        if (!plugins.empty()) {
++            subscription_objects[plugins] = nullptr;
+         }
+     }
+ 
+diff --git a/src/ui/ui_settings_ad5x_plugins.cpp b/src/ui/ui_settings_ad5x_plugins.cpp
+index addffd1e84..5a29f467f2 100644
+--- a/src/ui/ui_settings_ad5x_plugins.cpp
++++ b/src/ui/ui_settings_ad5x_plugins.cpp
+@@ -36,7 +36,6 @@ namespace helix::settings {
+ 
+ namespace {
+ 
+-constexpr const char* kObject = "ad5x_plugins";
+ 
+ /// Rows of a setting_group other than its header.
+ void clear_group_rows(lv_obj_t* group) {
+@@ -46,7 +45,8 @@ void clear_group_rows(lv_obj_t* group) {
+         if (name && (std::strcmp(name, "setting_group_header") == 0 ||
+                      std::strcmp(name, "ad5x_catalog_all_installed") == 0 ||
+                      std::strcmp(name, "ad5x_installed_none") == 0 ||
+-                     std::strcmp(name, "ad5x_catalog_none") == 0)) {
++                     std::strcmp(name, "ad5x_catalog_none") == 0 ||
++                     std::strcmp(name, "ad5x_plugins_other_row") == 0)) {
+             continue;
+         }
+         helix::ui::safe_delete_deferred(child);
+@@ -67,6 +67,22 @@ std::string event_plugin(lv_event_t* e) {
+     return s ? std::string(s) : std::string();
+ }
+ 
++/// One row of @p component in @p group with @p attrs.
++void create_row(lv_obj_t* group, const char* component,
++                const std::vector<std::pair<std::string, std::string>>& attrs,
++                const std::string& plugin) {
++    std::vector<const char*> argv;
++    argv.reserve(attrs.size() * 2 + 1);
++    for (const auto& [k, v] : attrs) {
++        argv.push_back(k.c_str());
++        argv.push_back(v.c_str());
++    }
++    argv.push_back(nullptr);
++    if (!lv_xml_create(group, component, argv.data())) {
++        spdlog::warn("[AD5X plugins] cannot create a row for {}", plugin);
++    }
++}
++
+ bool in_tab(bool community, Ad5xPluginTab tab) {
+     return community == (tab == Ad5xPluginTab::Community);
+ }
+@@ -77,12 +93,195 @@ const json* catalog_entry(const json& status, const std::string& name) {
+     return catalog ? json_util::find_member(*catalog, name.c_str()) : nullptr;
+ }
+ 
++/// A list of strings from @p key of @p obj (non-strings left out).
++std::vector<std::string> string_list(const json& obj, const char* key) {
++    std::vector<std::string> out;
++    if (const json* list = json_util::find_member(obj, key); list && list->is_array()) {
++        for (const auto& item : *list) {
++            if (item.is_string()) {
++                out.push_back(item.get<std::string>());
++            }
++        }
++    }
++    return out;
++}
++
++std::string join(const std::vector<std::string>& items, const char* sep) {
++    std::string out;
++    for (const auto& item : items) {
++        out += (out.empty() ? "" : sep) + item;
++    }
++    return out;
++}
++
++/// Plugin API 1.22's keys of an available or catalog entry; their defaults
++/// (an older Kiln OS) are a plugin that fits.
++Ad5xPluginFit read_fit(const json& entry) {
++    Ad5xPluginFit fit;
++    const std::string group = json_util::safe_string(entry, "group");
++    if (group == "addable" || group == "other") {
++        fit.group = group;
++    }
++    // missing_choices: each need's alternatives, joined here (Kiln's missing
++    // joins them in English); without it, missing's text
++    if (const json* choices = json_util::find_member(entry, "missing_choices");
++        choices && choices->is_array()) {
++        for (const auto& choice : *choices) {
++            std::vector<std::string> names;
++            if (choice.is_array()) {
++                for (const auto& n : choice) {
++                    if (n.is_string()) {
++                        names.push_back(n.get<std::string>());
++                    }
++                }
++            }
++            if (!names.empty()) {
++                fit.missing.push_back(join(names, " / "));
++            }
++        }
++    } else {
++        fit.missing = string_list(entry, "missing");
++    }
++    fit.reason = json_util::safe_string(entry, "reason");
++    fit.pending = string_list(entry, "pending");
++    fit.uses_missing = string_list(entry, "uses_missing");
++    fit.legacy = json_util::safe_bool(entry, "legacy", false);
++    fit.declared = json_util::safe_bool(entry, "declared", true);
++    return fit;
++}
++
++/// What a part needs, as one text: its requires, then each requires_any
++/// choice ("a or b"); empty when the entry names none.
++std::string part_needs(const json& needs) {
++    std::vector<std::string> out = string_list(needs, "requires");
++    if (const json* any = json_util::find_member(needs, "requires_any"); any && any->is_array()) {
++        for (const auto& group : *any) {
++            std::vector<std::string> choice;
++            if (group.is_array()) {
++                for (const auto& n : group) {
++                    if (n.is_string()) {
++                        choice.push_back(n.get<std::string>());
++                    }
++                }
++            }
++            if (!choice.empty()) {
++                out.push_back(join(choice, " / "));
++            }
++        }
++    }
++    return join(out, ", ");
++}
++
+ } // namespace
+ 
+ // ============================================================================
+ // STATUS OBJECT
+ // ============================================================================
+ 
++Ad5xFitGroup ad5x_fit_group(const Ad5xPluginFit& fit) {
++    if (fit.group == "addable") {
++        return Ad5xFitGroup::Addable;
++    }
++    if (fit.group == "other") {
++        return Ad5xFitGroup::Other;
++    }
++    return Ad5xFitGroup::Fits;
++}
++
++std::string ad5x_printer_name(const std::string& compatible) {
++    if (compatible == "flashforge,ad5x") {
++        return "AD5X";
++    }
++    if (compatible == "flashforge,creator5") {
++        return "Creator 5";
++    }
++    return compatible;
++}
++
++std::string ad5x_made_for(const std::vector<std::string>& devices) {
++    std::string out;
++    for (const auto& d : devices) {
++        if (d == "*") {
++            continue;
++        }
++        // "the AD5X or the Creator 5" as Kiln's made_for(); the sentence has the first "the"
++        out = out.empty()
++                  ? ad5x_printer_name(d)
++                  : fmt::format(fmt::runtime(lv_tr("{} or the {}")), out, ad5x_printer_name(d));
++    }
++    return out;
++}
++
++std::string ad5x_fit_note(const Ad5xPluginFit& fit, bool compatible, bool catalog,
++                          const std::vector<std::string>& devices) {
++    std::vector<std::string> lines;
++    if (!compatible) {
++        lines.emplace_back(lv_tr("Needs a newer Kiln OS"));
++    }
++    const std::string features = join(fit.missing, ", ");
++    switch (ad5x_fit_group(fit)) {
++    case Ad5xFitGroup::Fits:
++        break;
++    case Ad5xFitGroup::Addable:
++        lines.push_back(fmt::format(fmt::runtime(lv_tr("needs {}; this printer has none")), features));
++        break;
++    case Ad5xFitGroup::Other:
++        if (fit.reason == "hardware") {
++            lines.push_back(
++                fmt::format(fmt::runtime(lv_tr("not for this printer's hardware ({})")), features));
++        } else if (catalog) {
++            // An installed one made for other printers asks before it goes on
++            const std::string printers = ad5x_made_for(devices);
++            lines.push_back(printers.empty()
++                                ? std::string(lv_tr("made for another printer"))
++                                : fmt::format(fmt::runtime(lv_tr("made for the {}")), printers));
++        }
++        break;
++    }
++    return join(lines, "\n");
++}
++
++std::string ad5x_fit_info(const Ad5xPluginFit& fit,
++                          const std::vector<std::pair<std::string, std::string>>& parts_off) {
++    std::vector<std::string> lines;
++    if (!ad5x_legacy_badge(fit).empty()) {
++        lines.emplace_back(lv_tr("Made for the old plugin rules. It works; its author can update it "
++                                 "(docs/plugin-api.md)."));
++    }
++    if (!fit.uses_missing.empty()) {
++        lines.push_back(fmt::format(fmt::runtime(lv_tr("Works better with {}")),
++                                    join(fit.uses_missing, ", ")));
++    }
++    for (const auto& [part, needs] : parts_off) {
++        lines.push_back(
++            fmt::format(fmt::runtime(lv_tr("{} only on printers with {}")), part, needs));
++    }
++    if (!fit.pending.empty()) {
++        lines.push_back(fmt::format(fmt::runtime(lv_tr("Waiting for {} to be detected")),
++                                    join(fit.pending, ", ")));
++    }
++    return join(lines, "\n");
++}
++
++std::string ad5x_legacy_badge(const Ad5xPluginFit& fit) {
++    // A catalog entry that carries devices or hardware declares it (owner 2026-12-10)
++    return fit.legacy && !fit.declared ? lv_tr("Legacy plugin") : std::string();
++}
++
++std::string ad5x_undeclared_badge(const Ad5xInstalledPlugin& p) {
++    return !p.confirm.empty() && p.confirmed ? lv_tr("Not declared for this printer")
++                                             : std::string();
++}
++
++std::string ad5x_plugins_object(const std::vector<std::string>& objects) {
++    for (const char* name : {"ad5x_plugins", "kiln_plugins"}) {
++        if (std::find(objects.begin(), objects.end(), name) != objects.end()) {
++            return name;
++        }
++    }
++    return std::string();
++}
++
+ std::string ad5x_plugin_title(const json& status, const std::string& name) {
+     if (const json* catalog = json_util::find_member(status, "catalog")) {
+         if (const json* entry = json_util::find_member(*catalog, name.c_str())) {
+@@ -128,6 +327,34 @@ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status) {
+         }
+         p.enabled = std::find(enabled.begin(), enabled.end(), p.name) != enabled.end();
+         p.update = json_util::safe_bool(it.value(), "update", false);
++        p.fit = read_fit(it.value());
++        p.confirm = json_util::safe_string(it.value(), "confirm");
++        p.confirmed = json_util::safe_bool(it.value(), "confirmed", false);
++        const json* entry = catalog_entry(status, p.name);
++        // The effective declaration first (a plugin installed by hand has no entry)
++        p.devices = string_list(it.value(), "devices");
++        if (p.devices.empty() && entry && entry->is_object()) {
++            p.devices = string_list(*entry, "devices");
++        }
++        // parts: file -> loads here; what a part needs comes from the catalog entry
++        if (const json* parts = json_util::find_member(it.value(), "parts");
++            parts && parts->is_object()) {
++            const json* needs = entry && entry->is_object()
++                                    ? json_util::find_member(*entry, "parts")
++                                    : nullptr;
++            for (auto part = parts->begin(); part != parts->end(); ++part) {
++                if (!part.value().is_boolean() || part.value().get<bool>()) {
++                    continue;
++                }
++                const json* n = needs && needs->is_object()
++                                    ? json_util::find_member(*needs, part.key().c_str())
++                                    : nullptr;
++                const std::string text = n && n->is_object() ? part_needs(*n) : std::string();
++                if (!text.empty()) {
++                    p.parts_off.emplace_back(part.key(), text);
++                }
++            }
++        }
+         out.push_back(std::move(p));
+     }
+     std::sort(
+@@ -156,6 +383,8 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
+         p.compatible = json_util::safe_bool(it.value(), "compatible", true);
+         p.community = json_util::safe_bool(it.value(), "community", false);
+         p.author = json_util::safe_string(it.value(), "author");
++        p.fit = read_fit(it.value());
++        p.devices = string_list(it.value(), "devices");
+         out.push_back(std::move(p));
+     }
+     std::sort(out.begin(), out.end(), [](const Ad5xCatalogPlugin& a, const Ad5xCatalogPlugin& b) {
+@@ -180,6 +409,17 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status, Ad5xPlug
+     return out;
+ }
+ 
++std::vector<Ad5xCatalogPlugin> ad5x_catalog_in_group(const std::vector<Ad5xCatalogPlugin>& rows,
++                                                     Ad5xFitGroup group) {
++    std::vector<Ad5xCatalogPlugin> out;
++    for (const auto& p : rows) {
++        if (ad5x_fit_group(p.fit) == group) {
++            out.push_back(p);
++        }
++    }
++    return out;
++}
++
+ int ad5x_catalog_state(const json& status, Ad5xPluginTab tab) {
+     const json* catalog = json_util::find_member(status, "catalog");
+     if (!catalog || !catalog->is_object()) {
+@@ -191,7 +431,69 @@ int ad5x_catalog_state(const json& status, Ad5xPluginTab tab) {
+     if (!any) {
+         return 0;
+     }
+-    return ad5x_catalog_plugins(status, tab).empty() ? 2 : 1;
++    const auto offered = ad5x_catalog_plugins(status, tab);
++    if (offered.empty()) {
++        return 2;
++    }
++    // Plugin API 1.22: only other hardware or printers left to install
++    return ad5x_catalog_in_group(offered, Ad5xFitGroup::Fits).empty() ? 3 : 1;
++}
++
++int ad5x_other_count(const json& status, Ad5xPluginTab tab) {
++    return static_cast<int>(
++        ad5x_catalog_in_group(ad5x_catalog_plugins(status, tab), Ad5xFitGroup::Other).size());
++}
++
++Ad5xRowAttrs ad5x_installed_row_attrs(const Ad5xInstalledPlugin& p, Ad5xPluginTab tab) {
++    const bool community = tab == Ad5xPluginTab::Community;
++    std::string details = p.version.empty() ? std::string() : "v" + p.version;
++    // Community rows: "By {author}" and the Root badge; Kiln rows as before
++    const std::string byline = community ? ad5x_author_line(p.author) : std::string();
++    const bool root = community && p.root;
++    // Plugin API 1.22: a need this printer lacks can't be confirmed away
++    const Ad5xFitGroup group = ad5x_fit_group(p.fit);
++    const bool lacks = group == Ad5xFitGroup::Addable ||
++                       (group == Ad5xFitGroup::Other && p.fit.reason == "hardware");
++    // Switching off stays possible for a plugin that is on
++    const bool blocked = (!p.compatible || lacks) && !p.enabled;
++    return {
++        {"plugin", p.name},
++        {"title", p.title},
++        {"description", p.description},
++        {"details", details},
++        {"builtin", p.builtin ? lv_tr("Built-in") : ""},
++        {"checked", p.enabled ? "true" : "false"},
++        {"blocked", blocked ? "1" : "0"},
++        {"note", ad5x_fit_note(p.fit, p.compatible, /*catalog=*/false)},
++        {"manage", p.builtin ? "" : "1"},
++        {"update", p.update ? lv_tr("Update available") : ""},
++        {"byline", byline},
++        {"root", root ? "1" : ""},
++        {"byline_shown", !byline.empty() || root ? "1" : ""},
++        {"min_height", community ? "80" : "0"},
++        // Plugin API 1.22; all empty without its keys and for a plugin that fits
++        {"legacy", ad5x_legacy_badge(p.fit)},
++        {"undeclared", ad5x_undeclared_badge(p)},
++        {"info", ad5x_fit_info(p.fit, p.parts_off)},
++    };
++}
++
++Ad5xRowAttrs ad5x_catalog_row_attrs(const Ad5xCatalogPlugin& p, Ad5xPluginTab tab) {
++    const bool community = tab == Ad5xPluginTab::Community;
++    const std::string byline = community ? ad5x_author_line(p.author) : std::string();
++    // Plugin API 1.22: Kiln refuses to install what doesn't fit this printer
++    const bool fits = ad5x_fit_group(p.fit) == Ad5xFitGroup::Fits;
++    return {
++        {"plugin", p.name},
++        {"title", p.title},
++        {"description", p.description},
++        {"blocked", p.compatible && fits ? "0" : "1"},
++        {"note", ad5x_fit_note(p.fit, p.compatible, /*catalog=*/true, p.devices)},
++        {"byline", byline},
++        {"min_height", community ? "80" : "0"},
++        {"legacy", ad5x_legacy_badge(p.fit)},
++        {"info", ad5x_fit_info(p.fit, {})},
++    };
+ }
+ 
+ std::string ad5x_author_line(const std::string& author) {
+@@ -339,15 +641,19 @@ void ad5x_watch_plugin_updates() {
+     if (!api || !client) {
+         return;
+     }
++    const std::string object = ad5x_plugins_object(api->hardware().printer_objects());
++    if (object.empty()) {
++        return;
++    }
+     UpdateWatcher& w = update_watcher();
+     w.loaded = false;
+     // Runs on the WebSocket thread: copy what matters, apply on the main thread
+-    const SubscriptionId id = api->subscribe_notifications([](const json& note) {
++    const SubscriptionId id = api->subscribe_notifications([object](const json& note) {
+         const json* params = json_util::find_member(note, "params");
+         if (!params || !params->is_array() || params->empty()) {
+             return;
+         }
+-        const json* obj = json_util::find_member((*params)[0], kObject);
++        const json* obj = json_util::find_member((*params)[0], object.c_str());
+         const json* stats = json_util::find_member((*params)[0], "print_stats");
+         const bool state_changed = stats && json_util::find_member(*stats, "state");
+         if (obj && obj->is_object()) {
+@@ -368,13 +674,13 @@ void ad5x_watch_plugin_updates() {
+         }
+     });
+     w.subscription = SubscriptionGuard(api, id);
+-    json params = {{"objects", {{kObject, nullptr}}}};
++    json params = {{"objects", {{object, nullptr}}}};
+     client->send_jsonrpc(
+         "printer.objects.query", params,
+-        [](const json& response) {
++        [object](const json& response) {
+             const json* result = json_util::find_member(response, "result");
+             const json* status = result ? json_util::find_member(*result, "status") : nullptr;
+-            const json* obj = status ? json_util::find_member(*status, kObject) : nullptr;
++            const json* obj = status ? json_util::find_member(*status, object.c_str()) : nullptr;
+             if (!obj || !obj->is_object()) {
+                 return;
+             }
+@@ -386,8 +692,8 @@ void ad5x_watch_plugin_updates() {
+                 uw.evaluate();
+             });
+         },
+-        [](const MoonrakerError& err) {
+-            spdlog::debug("[AD5X plugins] {} query failed: {}", kObject, err.message);
++        [object](const MoonrakerError& err) {
++            spdlog::debug("[AD5X plugins] {} query failed: {}", object, err.message);
+         },
+         0, /*silent=*/true);
+ }
+@@ -396,6 +702,34 @@ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
+     Ad5xToggleConfirm c;
+     c.title = fmt::format(on ? lv_tr("Turn on {}?") : lv_tr("Turn off {}?"), p.title);
+     c.button = on ? lv_tr("Turn On") : lv_tr("Turn Off");
++    if (on && !p.confirm.empty() && !p.confirmed) {
++        // Plugin API 1.22: not said to be for this printer; Kiln's warning, then 0097's
++        const std::string printers = ad5x_made_for(p.devices);
++        if (p.confirm == "other" && !printers.empty()) {
++            c.message = fmt::format(
++                fmt::runtime(lv_tr("Made for the {}. It may drive the wrong pins on this printer.")),
++                printers);
++        } else {
++            c.message = lv_tr("This plugin doesn't say it supports this printer. It may have been "
++                              "made for the AD5X. Check its pins and settings first.");
++        }
++        c.button = lv_tr("Turn on anyway");
++        c.gcode = fmt::format("ENABLE_PLUGIN NAME={} FORCE=1", p.name);
++        if (p.root) {
++            c.message += "\n\n";
++            c.message += lv_tr("This plugin runs some of its code as root, the system's "
++                               "administrator account, for example to set up USB devices. Turn it "
++                               "on only if you trust where it comes from. Klipper restarts.");
++            if (p.community) {
++                c.message += "\n\n";
++                c.message += lv_tr("This plugin needs root access, so it can change system files. "
++                                   "Install it only if you trust the author.");
++            }
++            c.gcode = fmt::format("ENABLE_PLUGIN NAME={} ROOT=1 FORCE=1", p.name);
++            c.restarts = false;
++        }
++        return c;
++    }
+     if (on && p.root) {
+         c.message = lv_tr("This plugin runs some of its code as root, the system's administrator "
+                           "account, for example to set up USB devices. Turn it on only if you "
+@@ -460,8 +794,7 @@ bool Ad5xPluginsOverlay::available() {
+     if (!api) {
+         return false;
+     }
+-    const auto& objects = api->hardware().printer_objects();
+-    return std::find(objects.begin(), objects.end(), kObject) != objects.end();
++    return !ad5x_plugins_object(api->hardware().printer_objects()).empty();
+ }
+ 
+ void Ad5xPluginsOverlay::init_subjects() {
+@@ -489,6 +822,10 @@ void Ad5xPluginsOverlay::init_subjects() {
+                                   "ad5x_plugins_catalog_line", subjects_);
+         UI_MANAGED_SUBJECT_INT(has_catalog_info_subject_, 0, "ad5x_plugins_has_catalog_info",
+                                subjects_);
++        // Plugin API 1.22: catalog plugins for other printers in the tab (0 hides the
++        // switch), and the switch itself (off at each open)
++        UI_MANAGED_SUBJECT_INT(other_count_subject_, 0, "ad5x_plugins_other_count", subjects_);
++        UI_MANAGED_SUBJECT_INT(show_other_subject_, 0, "ad5x_plugins_show_other", subjects_);
+     });
+ }
+ 
+@@ -510,6 +847,10 @@ void Ad5xPluginsOverlay::register_callbacks() {
+          [](lv_event_t* e) { get_ad5x_plugins_overlay().handle_remove(event_plugin(e)); }},
+         {"on_ad5x_plugins_check",
+          [](lv_event_t* /*e*/) { get_ad5x_plugins_overlay().handle_check_catalog(); }},
++        {"on_ad5x_plugins_show_other",
++         [](lv_event_t* e) {
++             get_ad5x_plugins_overlay().handle_show_other(helix::ui::event_checked(e));
++         }},
+         {"on_ad5x_plugins_tab",
+          [](lv_event_t* e) {
+              get_ad5x_plugins_overlay().handle_tab(event_plugin(e) == "1"
+@@ -524,10 +865,12 @@ lv_obj_t* Ad5xPluginsOverlay::create(lv_obj_t* parent) {
+         return nullptr;
+     }
+     rows_key_.clear();
+-    // Each open starts on Kiln OS
++    // Each open starts on Kiln OS, other printers' plugins hidden
+     tab_ = Ad5xPluginTab::Kiln;
++    show_other_ = false;
+     if (subjects_initialized_) {
+         lv_subject_set_int(&tab_subject_, static_cast<int>(tab_));
++        lv_subject_set_int(&show_other_subject_, 0);
+     }
+     render_rows(true);
+     return overlay_root_;
+@@ -542,13 +885,15 @@ void Ad5xPluginsOverlay::on_activate() {
+ 
+     if (IMoonrakerAPI* api = get_moonraker_api()) {
+         const auto token = lifetime_.token();
++        const std::string object = ad5x_plugins_object(api->hardware().printer_objects());
+         // Runs on the WebSocket thread: copy the object out, apply it on the main thread.
+-        const SubscriptionId id = api->subscribe_notifications([this, token](const json& note) {
++        const SubscriptionId id = api->subscribe_notifications([this, token,
++                                                                object](const json& note) {
+             const json* params = json_util::find_member(note, "params");
+-            if (!params || !params->is_array() || params->empty()) {
++            if (!params || !params->is_array() || params->empty() || object.empty()) {
+                 return;
+             }
+-            const json* obj = json_util::find_member((*params)[0], kObject);
++            const json* obj = json_util::find_member((*params)[0], object.c_str());
+             if (!obj || !obj->is_object()) {
+                 return;
+             }
+@@ -598,14 +943,20 @@ void Ad5xPluginsOverlay::query_status() {
+     if (!client || client->get_connection_state() != ConnectionState::CONNECTED) {
+         return;
+     }
++    IMoonrakerAPI* api = get_moonraker_api();
++    const std::string object =
++        api ? ad5x_plugins_object(api->hardware().printer_objects()) : std::string();
++    if (object.empty()) {
++        return;
++    }
+     const auto token = lifetime_.token();
+-    json params = {{"objects", {{kObject, nullptr}}}};
++    json params = {{"objects", {{object, nullptr}}}};
+     client->send_jsonrpc(
+         "printer.objects.query", params,
+-        [this, token](const json& response) {
++        [this, token, object](const json& response) {
+             const json* result = json_util::find_member(response, "result");
+             const json* status = result ? json_util::find_member(*result, "status") : nullptr;
+-            const json* obj = status ? json_util::find_member(*status, kObject) : nullptr;
++            const json* obj = status ? json_util::find_member(*status, object.c_str()) : nullptr;
+             if (!obj || !obj->is_object()) {
+                 return;
+             }
+@@ -617,8 +968,8 @@ void Ad5xPluginsOverlay::query_status() {
+                 render_rows(false);
+             });
+         },
+-        [](const MoonrakerError& err) {
+-            spdlog::debug("[AD5X plugins] {} query failed: {}", kObject, err.message);
++        [object](const MoonrakerError& err) {
++            spdlog::debug("[AD5X plugins] {} query failed: {}", object, err.message);
+         },
+         0, /*silent=*/true);
+ }
+@@ -734,6 +1085,24 @@ void Ad5xPluginsOverlay::set_tab(Ad5xPluginTab tab) {
+     render_rows(true);
+ }
+ 
++void Ad5xPluginsOverlay::set_status_for_test(const json& status) {
++    status_ = status;
++    loaded_ = true;
++    refresh();
++    render_rows(true);
++}
++
++void Ad5xPluginsOverlay::handle_show_other(bool on) {
++    if (on == show_other_) {
++        return;
++    }
++    show_other_ = on;
++    if (subjects_initialized_) {
++        lv_subject_set_int(&show_other_subject_, on ? 1 : 0);
++    }
++    render_rows(true);
++}
++
+ void Ad5xPluginsOverlay::render_rows(bool force) {
+     json lists = json::object();
+     for (const char* key : {"enabled", "available", "catalog", "catalog_info"}) {
+@@ -748,10 +1117,16 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+         lists["failed_job"] = *job;
+     }
+     lists["tab"] = static_cast<int>(tab_);
++    lists["show_other"] = show_other_;
+     const std::string key = json_util::safe_dump(lists);
+     installed_ = ad5x_installed_plugins(status_);
+     const std::vector<Ad5xInstalledPlugin> shown = ad5x_installed_plugins(status_, tab_);
+-    const std::vector<Ad5xCatalogPlugin> catalog = ad5x_catalog_plugins(status_, tab_);
++    const std::vector<Ad5xCatalogPlugin> offered = ad5x_catalog_plugins(status_, tab_);
++    // Plugin API 1.22: AVAILABLE has what fits this printer; without its keys, all of them
++    const std::vector<Ad5xCatalogPlugin> catalog = ad5x_catalog_in_group(offered, Ad5xFitGroup::Fits);
++    const std::vector<Ad5xCatalogPlugin> addable =
++        ad5x_catalog_in_group(offered, Ad5xFitGroup::Addable);
++    const std::vector<Ad5xCatalogPlugin> other = ad5x_catalog_in_group(offered, Ad5xFitGroup::Other);
+     const bool community = tab_ == Ad5xPluginTab::Community;
+ 
+     if (subjects_initialized_) {
+@@ -760,6 +1135,7 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+         // Kiln's tab always has its built-in plugins; Community may have none yet
+         lv_subject_set_int(&installed_none_subject_, community && loaded_ && shown.empty() ? 1 : 0);
+         lv_subject_set_int(&catalog_none_subject_, community && loaded_ && catalog_state == 0 ? 1 : 0);
++        lv_subject_set_int(&other_count_subject_, static_cast<int>(other.size()));
+     }
+ 
+     // A rebuild inside the status deferral would also reset a switch the user
+@@ -773,51 +1149,28 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+     if (group) {
+         clear_group_rows(group);
+         for (const auto& p : shown) {
+-            std::string details = p.version.empty() ? std::string() : "v" + p.version;
+-            // Community rows: "By {author}" and the Root badge; Kiln rows as before
+-            const std::string byline = community ? ad5x_author_line(p.author) : std::string();
+-            const bool root = community && p.root;
+-            // Switching off stays possible for a plugin that is on
+-            const bool blocked = !p.compatible && !p.enabled;
+-            const char* attrs[] = {
+-                "plugin",      p.name.c_str(),
+-                "title",       p.title.c_str(),
+-                "description", p.description.c_str(),
+-                "details",     details.c_str(),
+-                "builtin",     p.builtin ? lv_tr("Built-in") : "",
+-                "checked",     p.enabled ? "true" : "false",
+-                "blocked",     blocked ? "1" : "0",
+-                "note",        p.compatible ? "" : lv_tr("Needs a newer Kiln OS"),
+-                "manage",      p.builtin ? "" : "1",
+-                "update",      p.update ? lv_tr("Update available") : "",
+-                "byline",       byline.c_str(),
+-                "root",         root ? "1" : "",
+-                "byline_shown", !byline.empty() || root ? "1" : "",
+-                "min_height",   community ? "80" : "0",
+-                nullptr};
+-            if (!lv_xml_create(group, "ad5x_plugin_row", attrs)) {
+-                spdlog::warn("[AD5X plugins] cannot create a row for {}", p.name);
+-            }
++            create_row(group, "ad5x_plugin_row", ad5x_installed_row_attrs(p, tab_), p.name);
+         }
+     }
+ 
+-    group = helix::ui::find_required(overlay_root_, "ad5x_plugins_catalog", get_name());
+-    if (group) {
++    // AVAILABLE; plugin API 1.22: NEEDS EXTRA HARDWARE, and the other printers'
++    // plugins under their switch while it is on
++    const std::pair<const char*, const std::vector<Ad5xCatalogPlugin>*> groups[] = {
++        {"ad5x_plugins_catalog", &catalog},
++        {"ad5x_plugins_addable", &addable},
++        {"ad5x_plugins_other", &other},
++    };
++    for (const auto& [name, rows] : groups) {
++        group = helix::ui::find_required(overlay_root_, name, get_name());
++        if (!group) {
++            continue;
++        }
+         clear_group_rows(group);
+-        for (const auto& p : catalog) {
+-            const std::string byline = community ? ad5x_author_line(p.author) : std::string();
+-            const char* attrs[] = {
+-                "plugin",      p.name.c_str(),
+-                "title",       p.title.c_str(),
+-                "description", p.description.c_str(),
+-                "blocked",     p.compatible ? "0" : "1",
+-                "note",        p.compatible ? "" : lv_tr("Needs a newer Kiln OS"),
+-                "byline",      byline.c_str(),
+-                "min_height",  community ? "80" : "0",
+-                nullptr};
+-            if (!lv_xml_create(group, "ad5x_catalog_row", attrs)) {
+-                spdlog::warn("[AD5X plugins] cannot create a row for {}", p.name);
+-            }
++        if (rows == &other && !show_other_) {
++            continue;
++        }
++        for (const auto& p : *rows) {
++            create_row(group, "ad5x_catalog_row", ad5x_catalog_row_attrs(p, tab_), p.name);
+         }
+     }
+ }
+diff --git a/tests/unit/test_settings_ad5x_plugins.cpp b/tests/unit/test_settings_ad5x_plugins.cpp
+index ae00cac107..b5ff7d188e 100644
+--- a/tests/unit/test_settings_ad5x_plugins.cpp
++++ b/tests/unit/test_settings_ad5x_plugins.cpp
+@@ -2,6 +2,8 @@
+ 
+ #include "ui_settings_ad5x_plugins.h"
+ 
++#include "../lvgl_ui_test_fixture.h"
++#include "../test_helpers/widget_in_tree.h"
+ #include "config.h"
+ #include "lvgl/src/others/translation/lv_translation.h"
+ #include "translation_loader.h"
+@@ -562,3 +564,726 @@ TEST_CASE("plugin list updates: the bell notice names each new tested version on
+     CHECK(title == "Есть обновление плагина");
+     CHECK(message == "Есть проверенное обновление для Timelapse. Обновить: Настройки > Плагины.");
+ }
++
++// ============================================================================
++// This printer's plugin groups and the confirmation (plugin API 1.22)
++// ============================================================================
++
++namespace {
++
++/// A row's attributes as patch 0118 built them, before plugin API 1.22.
++Ad5xRowAttrs rows_before_122(const Ad5xInstalledPlugin& p, Ad5xPluginTab tab) {
++    const bool community = tab == Ad5xPluginTab::Community;
++    const std::string byline = community ? ad5x_author_line(p.author) : std::string();
++    const bool root = community && p.root;
++    return {{"plugin", p.name},
++            {"title", p.title},
++            {"description", p.description},
++            {"details", p.version.empty() ? std::string() : "v" + p.version},
++            {"builtin", p.builtin ? "Built-in" : ""},
++            {"checked", p.enabled ? "true" : "false"},
++            {"blocked", !p.compatible && !p.enabled ? "1" : "0"},
++            {"note", p.compatible ? "" : "Needs a newer Kiln OS"},
++            {"manage", p.builtin ? "" : "1"},
++            {"update", p.update ? "Update available" : ""},
++            {"byline", byline},
++            {"root", root ? "1" : ""},
++            {"byline_shown", !byline.empty() || root ? "1" : ""},
++            {"min_height", community ? "80" : "0"}};
++}
++
++Ad5xRowAttrs rows_before_122(const Ad5xCatalogPlugin& p, Ad5xPluginTab tab) {
++    const bool community = tab == Ad5xPluginTab::Community;
++    return {{"plugin", p.name},
++            {"title", p.title},
++            {"description", p.description},
++            {"blocked", p.compatible ? "0" : "1"},
++            {"note", p.compatible ? "" : "Needs a newer Kiln OS"},
++            {"byline", community ? ad5x_author_line(p.author) : std::string()},
++            {"min_height", community ? "80" : "0"}};
++}
++
++/// @p attrs without plugin API 1.22's attributes, which must all be empty.
++Ad5xRowAttrs without_122(const Ad5xRowAttrs& attrs) {
++    Ad5xRowAttrs out;
++    for (const auto& [k, v] : attrs) {
++        if (k == "legacy" || k == "undeclared" || k == "info") {
++            CAPTURE(k);
++            CHECK(v.empty());
++            continue;
++        }
++        out.emplace_back(k, v);
++    }
++    return out;
++}
++
++/// What a 1.22 Kiln OS adds on the AD5X when every plugin fits: the keys with
++/// the values that show nothing (ad5x_plugins.py get_status).
++json as_ad5x_122(json status) {
++    for (auto it = status["available"].begin(); it != status["available"].end(); ++it) {
++        it.value().update({{"group", "fits"}, {"missing", json::array()},
++                           {"missing_choices", json::array()}, {"reason", ""},
++                           {"pending", json::array()}, {"uses_missing", json::array()},
++                           {"legacy", false}, {"declared", true},
++                           {"devices", json::array({"flashforge,ad5x"})}, {"confirm", ""},
++                           {"confirmed", false}, {"blocked", ""}, {"parts", json::object()}});
++    }
++    status["available"]["zmod-compat"]["parts"] = {{"ifs.cfg", true}};
++    for (auto it = status["catalog"].begin(); it != status["catalog"].end(); ++it) {
++        it.value().update({{"group", "fits"}, {"missing", json::array()},
++                           {"missing_choices", json::array()}, {"reason", ""},
++                           {"pending", json::array()}, {"uses_missing", json::array()},
++                           {"legacy", false}, {"declared", true},
++                           {"devices", json::array({"flashforge,ad5x"})}});
++    }
++    status["api_version"] = "1.22";
++    status["device"] = {{"id", "flashforge-ad5x"}, {"ad5x", true},
++                        {"compatible", json::array({"flashforge,ad5x", "ingenic,x2600"})}};
++    return status;
++}
++
++/// The object on a printer that isn't the AD5X (a Creator 5), every 1.22 case once.
++json creator5_status() {
++    return json::parse(R"({
++        "api_version": "1.22",
++        "enabled": ["kiln-core", "macro-pack"],
++        "available": {
++            "kiln-core": {"source": "shipped", "description": "Core macros", "version": "1.4.0",
++                            "compatible": true, "group": "fits", "missing": [], "reason": "",
++                            "pending": [], "uses_missing": [], "legacy": false,
++                            "declared": true, "confirm": "", "confirmed": false,
++                            "blocked": "", "parts": {"ifs.cfg": false}},
++            "macro-pack": {"source": "user", "description": "Macros", "version": "1.3.1",
++                           "compatible": true, "group": "fits", "missing": [], "reason": "",
++                           "pending": [], "uses_missing": ["filament.ifs"], "legacy": false,
++                           "declared": true, "confirm": "", "confirmed": false,
++                           "blocked": "", "parts": {"ifs.cfg": false, "probe.cfg": true}},
++            "by-hand": {"source": "user", "description": "", "version": "", "compatible": true,
++                        "community": true, "root": true, "group": "fits", "missing": [],
++                        "reason": "", "pending": [], "uses_missing": [], "legacy": true,
++                        "declared": false, "confirm": "undeclared", "confirmed": false,
++                        "blocked": "not confirmed for this printer"},
++            "old-hand": {"source": "user", "description": "", "version": "", "compatible": true,
++                         "community": true, "group": "fits", "missing": [], "reason": "",
++                         "pending": [], "uses_missing": [], "legacy": true, "declared": false,
++                         "confirm": "undeclared", "confirmed": true, "blocked": ""},
++            "aux-fan": {"source": "user", "description": "Aux fan", "version": "0.2.0",
++                        "compatible": true, "community": true, "pinned": true, "group": "other",
++                        "missing": [], "reason": "device", "pending": [], "uses_missing": [],
++                        "legacy": false, "declared": true, "confirm": "other",
++                        "confirmed": false, "blocked": "not confirmed for this printer"},
++            "power-relay": {"source": "user", "description": "Relay", "version": "1.0.0",
++                            "compatible": true, "group": "addable", "missing": ["power.relay"],
++                            "reason": "", "pending": [], "uses_missing": [], "legacy": false,
++                            "declared": true, "confirm": "", "confirmed": false,
++                            "blocked": "needs power.relay; this printer has none"},
++            "chamber-cam": {"source": "user", "description": "", "version": "",
++                            "compatible": true, "group": "fits", "missing": [], "reason": "",
++                            "pending": ["camera"], "uses_missing": [], "legacy": false,
++                            "declared": true, "confirm": "", "confirmed": false,
++                            "blocked": "waiting for camera to be detected"}
++        },
++        "catalog": {
++            "macro-pack": {"title": "Macro pack", "description": "Macros", "compatible": true,
++                           "installed": true, "devices": ["*"],
++                           "hardware": {"requires": [], "requires_any": [], "params": {},
++                                        "uses": ["filament.ifs"]},
++                           "parts": {"ifs.cfg": {"requires": ["filament.ifs"],
++                                                 "requires_any": [], "params": {}},
++                                     "probe.cfg": {"requires": ["probe.bed"],
++                                                   "requires_any": [], "params": {}}},
++                           "group": "fits", "missing": [], "reason": "", "pending": [],
++                           "uses_missing": ["filament.ifs"], "declared": true, "legacy": false},
++            "aux-fan": {"title": "Aux fan", "description": "PB7 fan", "compatible": true,
++                        "installed": true, "community": true, "devices": ["flashforge,ad5x"],
++                        "group": "other", "missing": [], "reason": "device", "pending": [],
++                        "uses_missing": [], "declared": true, "legacy": false},
++            "notify": {"title": "Notifications", "description": "Telegram, ntfy, ...",
++                       "compatible": true, "installed": false, "devices": ["*"],
++                       "group": "fits", "missing": [], "reason": "", "pending": [],
++                       "uses_missing": [], "declared": true, "legacy": false},
++            "power-relay": {"title": "Power relay", "description": "Mains relay",
++                            "compatible": true, "installed": true,
++                            "devices": ["flashforge,ad5x", "flashforge,creator5"],
++                            "group": "addable", "missing": ["power.relay"], "reason": "",
++                            "pending": [], "uses_missing": [], "declared": true, "legacy": false},
++            "relay-two": {"title": "Relay two", "description": "Second relay",
++                          "compatible": true, "installed": false, "devices": ["*"],
++                          "group": "addable", "missing": ["power.relay"], "reason": "",
++                          "pending": [], "uses_missing": [], "declared": true, "legacy": false},
++            "happy-hare": {"title": "Happy Hare", "description": "MMU", "compatible": true,
++                           "installed": false, "community": true,
++                           "devices": ["flashforge,ad5x"], "group": "other", "missing": [],
++                           "reason": "device", "pending": [], "uses_missing": [],
++                           "declared": true, "legacy": false},
++            "ifs-tool": {"title": "IFS tool", "description": "", "compatible": true,
++                         "installed": false, "devices": ["*"],
++                         "hardware": {"requires": ["filament.ifs"]}, "group": "other",
++                         "missing": ["filament.ifs"], "reason": "hardware", "pending": [],
++                         "uses_missing": [], "declared": true, "legacy": false},
++            "untagged": {"title": "Untagged", "description": "", "compatible": true,
++                         "installed": false, "group": "fits", "missing": [], "reason": "",
++                         "pending": [], "uses_missing": [], "declared": false, "legacy": true}
++        },
++        "job": {"name": "", "action": "", "state": "idle", "message": ""},
++        "warnings": [],
++        "device": {"id": "flashforge-creator5", "ad5x": false,
++                   "compatible": ["flashforge,creator5", "ingenic,x2600"]}
++    })");
++}
++
++const Ad5xInstalledPlugin& installed_named(const std::vector<Ad5xInstalledPlugin>& rows,
++                                           const std::string& name) {
++    for (const auto& r : rows) {
++        if (r.name == name) {
++            return r;
++        }
++    }
++    FAIL("no installed plugin " << name);
++    return rows.front();
++}
++
++const Ad5xCatalogPlugin& catalog_named(const std::vector<Ad5xCatalogPlugin>& rows,
++                                       const std::string& name) {
++    for (const auto& r : rows) {
++        if (r.name == name) {
++            return r;
++        }
++    }
++    FAIL("no catalog plugin " << name);
++    return rows.front();
++}
++
++std::string attr(const Ad5xRowAttrs& attrs, const char* key) {
++    for (const auto& [k, v] : attrs) {
++        if (k == key) {
++            return v;
++        }
++    }
++    FAIL("no attribute " << key);
++    return {};
++}
++
++} // namespace
++
++TEST_CASE("plugin API 1.22: an older Kiln OS's object gives the same rows as before",
++          "[ad5x_plugins][api122]") {
++    RestoreLanguage restore;
++    lv_translation_set_language("en");
++    for (const json& status : {sample_status(), community_status()}) {
++        for (Ad5xPluginTab tab : {Ad5xPluginTab::Kiln, Ad5xPluginTab::Community}) {
++            CAPTURE(static_cast<int>(tab));
++            for (const auto& p : ad5x_installed_plugins(status, tab)) {
++                CAPTURE(p.name);
++                CHECK(without_122(ad5x_installed_row_attrs(p, tab)) == rows_before_122(p, tab));
++                CHECK(ad5x_toggle_confirm(p, true).gcode.find("FORCE") == std::string::npos);
++            }
++            const auto offered = ad5x_catalog_plugins(status, tab);
++            // Every catalog plugin is in AVAILABLE; nothing else shows
++            CHECK(names(ad5x_catalog_in_group(offered, Ad5xFitGroup::Fits)) == names(offered));
++            CHECK(ad5x_catalog_in_group(offered, Ad5xFitGroup::Addable).empty());
++            CHECK(ad5x_catalog_in_group(offered, Ad5xFitGroup::Other).empty());
++            CHECK(ad5x_other_count(status, tab) == 0);
++            for (const auto& p : offered) {
++                CAPTURE(p.name);
++                CHECK(without_122(ad5x_catalog_row_attrs(p, tab)) == rows_before_122(p, tab));
++            }
++        }
++    }
++    // AVAILABLE's line is as before: 1 some to install, 2 all installed, 0 none
++    CHECK(ad5x_catalog_state(sample_status(), Ad5xPluginTab::Kiln) == 1);
++    json all_in = community_status();
++    all_in["available"]["timelapse"] = {{"source", "user"}, {"compatible", true}};
++    CHECK(ad5x_catalog_state(all_in, Ad5xPluginTab::Kiln) == 2);
++    CHECK(ad5x_catalog_state(sample_status(), Ad5xPluginTab::Community) == 0);
++}
++
++TEST_CASE("plugin API 1.22: on the AD5X with every plugin fitting, nothing new shows",
++          "[ad5x_plugins][api122]") {
++    RestoreLanguage restore;
++    lv_translation_set_language("en");
++    for (const json& before : {sample_status(), community_status()}) {
++        const json status = as_ad5x_122(before);
++        for (Ad5xPluginTab tab : {Ad5xPluginTab::Kiln, Ad5xPluginTab::Community}) {
++            CAPTURE(static_cast<int>(tab));
++            const auto old_rows = ad5x_installed_plugins(before, tab);
++            const auto rows = ad5x_installed_plugins(status, tab);
++            REQUIRE(rows.size() == old_rows.size());
++            for (size_t i = 0; i < rows.size(); ++i) {
++                CAPTURE(rows[i].name);
++                CHECK(ad5x_installed_row_attrs(rows[i], tab) ==
++                      ad5x_installed_row_attrs(old_rows[i], tab));
++                CHECK(without_122(ad5x_installed_row_attrs(rows[i], tab)) ==
++                      rows_before_122(rows[i], tab));
++                CHECK(ad5x_toggle_confirm(rows[i], true).gcode ==
++                      ad5x_toggle_confirm(old_rows[i], true).gcode);
++            }
++            const auto offered = ad5x_catalog_plugins(status, tab);
++            CHECK(names(ad5x_catalog_in_group(offered, Ad5xFitGroup::Fits)) == names(offered));
++            CHECK(ad5x_other_count(status, tab) == 0);
++            CHECK(ad5x_catalog_state(status, tab) == ad5x_catalog_state(before, tab));
++            for (const auto& p : offered) {
++                CAPTURE(p.name);
++                CHECK(without_122(ad5x_catalog_row_attrs(p, tab)) == rows_before_122(p, tab));
++            }
++        }
++    }
++}
++
++TEST_CASE("plugin API 1.22: the catalog in three groups on another printer",
++          "[ad5x_plugins][api122]") {
++    RestoreLanguage restore;
++    lv_translation_set_language("en");
++    const json status = creator5_status();
++    using V = std::vector<std::string>;
++
++    const auto kiln = ad5x_catalog_plugins(status, Ad5xPluginTab::Kiln);
++    CHECK(names(ad5x_catalog_in_group(kiln, Ad5xFitGroup::Fits)) == V{"notify", "untagged"});
++    CHECK(names(ad5x_catalog_in_group(kiln, Ad5xFitGroup::Addable)) == V{"relay-two"});
++    CHECK(names(ad5x_catalog_in_group(kiln, Ad5xFitGroup::Other)) == V{"ifs-tool"});
++    CHECK(ad5x_other_count(status, Ad5xPluginTab::Kiln) == 1);
++    const auto community = ad5x_catalog_plugins(status, Ad5xPluginTab::Community);
++    CHECK(names(ad5x_catalog_in_group(community, Ad5xFitGroup::Other)) == V{"happy-hare"});
++    CHECK(ad5x_other_count(status, Ad5xPluginTab::Community) == 1);
++    // Community has nothing that fits left to install: AVAILABLE says nothing
++    CHECK(ad5x_catalog_state(status, Ad5xPluginTab::Community) == 3);
++    CHECK(ad5x_catalog_state(status, Ad5xPluginTab::Kiln) == 1);
++
++    // Needs extra hardware: greyed, with what's missing
++    const auto relay = ad5x_catalog_row_attrs(catalog_named(kiln, "relay-two"), Ad5xPluginTab::Kiln);
++    CHECK(attr(relay, "blocked") == "1");
++    CHECK(attr(relay, "note") == "needs power.relay; this printer has none");
++    // Not for this printer: greyed, with the reason
++    const auto ifs = ad5x_catalog_row_attrs(catalog_named(kiln, "ifs-tool"), Ad5xPluginTab::Kiln);
++    CHECK(attr(ifs, "blocked") == "1");
++    CHECK(attr(ifs, "note") == "not for this printer's hardware (filament.ifs)");
++    const auto hh = ad5x_catalog_row_attrs(catalog_named(community, "happy-hare"),
++                                           Ad5xPluginTab::Community);
++    CHECK(attr(hh, "blocked") == "1");
++    CHECK(attr(hh, "note") == "made for the AD5X");
++    // Fits: as on the AD5X
++    const auto notify = ad5x_catalog_row_attrs(catalog_named(kiln, "notify"), Ad5xPluginTab::Kiln);
++    CHECK(attr(notify, "blocked") == "0");
++    CHECK(attr(notify, "note").empty());
++    CHECK(attr(notify, "legacy").empty());
++    CHECK(attr(notify, "info").empty());
++    // An untagged catalog entry on the old rules: the Legacy note, nothing greyed
++    const auto untagged =
++        ad5x_catalog_row_attrs(catalog_named(kiln, "untagged"), Ad5xPluginTab::Kiln);
++    CHECK(attr(untagged, "blocked") == "0");
++    CHECK(attr(untagged, "legacy") == "Legacy plugin");
++    CHECK(attr(untagged, "info") == "Made for the old plugin rules. It works; its author can "
++                                    "update it (docs/plugin-api.md).");
++}
++
++TEST_CASE("plugin API 1.22: installed rows say how the plugin stands on this printer",
++          "[ad5x_plugins][api122]") {
++    RestoreLanguage restore;
++    lv_translation_set_language("en");
++    const json status = creator5_status();
++    const auto rows = ad5x_installed_plugins(status);
++
++    // Works better with, and the parts this printer doesn't get (from the catalog's parts)
++    const auto& pack = installed_named(rows, "macro-pack");
++    CHECK(pack.parts_off ==
++          std::vector<std::pair<std::string, std::string>>{{"ifs.cfg", "filament.ifs"}});
++    const auto pack_attrs = ad5x_installed_row_attrs(pack, Ad5xPluginTab::Kiln);
++    CHECK(attr(pack_attrs, "info") ==
++          "Works better with filament.ifs\nifs.cfg only on printers with filament.ifs");
++    CHECK(attr(pack_attrs, "note").empty());
++    CHECK(attr(pack_attrs, "blocked") == "0");
++    CHECK(attr(pack_attrs, "legacy").empty());
++    CHECK(attr(pack_attrs, "undeclared").empty());
++    // A part whose needs no catalog entry names: no line
++    CHECK(installed_named(rows, "kiln-core").parts_off.empty());
++    CHECK(attr(ad5x_installed_row_attrs(installed_named(rows, "kiln-core"), Ad5xPluginTab::Kiln),
++               "info")
++              .empty());
++
++    // Needs extra hardware: switched off it can't go on; switched on it can go off
++    auto relay = installed_named(rows, "power-relay");
++    auto relay_attrs = ad5x_installed_row_attrs(relay, Ad5xPluginTab::Kiln);
++    CHECK(attr(relay_attrs, "note") == "needs power.relay; this printer has none");
++    CHECK(attr(relay_attrs, "blocked") == "1");
++    relay.enabled = true;
++    CHECK(attr(ad5x_installed_row_attrs(relay, Ad5xPluginTab::Kiln), "blocked") == "0");
++
++    // Waiting for a feature to be detected
++    const auto cam = ad5x_installed_row_attrs(installed_named(rows, "chamber-cam"),
++                                              Ad5xPluginTab::Kiln);
++    CHECK(attr(cam, "info") == "Waiting for camera to be detected");
++    CHECK(attr(cam, "blocked") == "0");
++
++    // Legacy and not confirmed yet: the Legacy note, no badge
++    const auto hand = ad5x_installed_row_attrs(installed_named(rows, "by-hand"),
++                                               Ad5xPluginTab::Community);
++    CHECK(attr(hand, "legacy") == "Legacy plugin");
++    CHECK(attr(hand, "undeclared").empty());
++    CHECK_THAT(attr(hand, "info"), ContainsSubstring("Made for the old plugin rules."));
++    CHECK(attr(hand, "blocked") == "0");
++    // Confirmed: the badge
++    const auto old = ad5x_installed_row_attrs(installed_named(rows, "old-hand"),
++                                              Ad5xPluginTab::Community);
++    CHECK(attr(old, "undeclared") == "Not declared for this printer");
++    // Made for another printer: no note on an installed row (the switch asks)
++    const auto fan = ad5x_installed_row_attrs(installed_named(rows, "aux-fan"),
++                                              Ad5xPluginTab::Community);
++    CHECK(attr(fan, "note").empty());
++    CHECK(attr(fan, "blocked") == "0");
++    CHECK(attr(fan, "undeclared").empty());
++
++    // A legacy plugin the catalog declares shows no Legacy note (owner 2026-12-10)
++    Ad5xPluginFit declared;
++    declared.legacy = true;
++    declared.declared = true;
++    CHECK(ad5x_legacy_badge(declared).empty());
++    CHECK(ad5x_fit_info(declared, {}).empty());
++}
++
++TEST_CASE("plugin API 1.22: turning on a plugin not declared for this printer asks first",
++          "[ad5x_plugins][api122]") {
++    RestoreLanguage restore;
++    lv_translation_set_language("en");
++    const json status = creator5_status();
++    const auto rows = ad5x_installed_plugins(status);
++
++    // Names no printer, has root scripts, community: the warning, then 0097's lines
++    const auto& hand = installed_named(rows, "by-hand");
++    const Ad5xToggleConfirm c = ad5x_toggle_confirm(hand, true);
++    CHECK(c.title == "Turn on by-hand?");
++    CHECK_THAT(c.message,
++               ContainsSubstring("This plugin doesn't say it supports this printer. It may have "
++                                 "been made for the AD5X. Check its pins and settings first.\n\n"
++                                 "This plugin runs some of its code as root"));
++    CHECK_THAT(c.message, ContainsSubstring("Install it only if you trust the author."));
++    CHECK(c.button == "Turn on anyway");
++    CHECK(c.gcode == "ENABLE_PLUGIN NAME=by-hand ROOT=1 FORCE=1");
++    CHECK_FALSE(c.restarts);
++
++    // Made for the AD5X (the catalog entry's devices), no root scripts
++    const auto& fan = installed_named(rows, "aux-fan");
++    const Ad5xToggleConfirm f = ad5x_toggle_confirm(fan, true);
++    CHECK(f.message == "Made for the AD5X. It may drive the wrong pins on this printer.");
++    CHECK(f.button == "Turn on anyway");
++    CHECK(f.gcode == "ENABLE_PLUGIN NAME=aux-fan FORCE=1");
++    CHECK(f.restarts);
++    // Without the catalog's devices the printer isn't known: the general warning
++    Ad5xInstalledPlugin nameless = fan;
++    nameless.devices.clear();
++    CHECK_THAT(ad5x_toggle_confirm(nameless, true).message,
++               ContainsSubstring("doesn't say it supports this printer"));
++
++    // Confirmed already: the plain question
++    const Ad5xToggleConfirm old = ad5x_toggle_confirm(installed_named(rows, "old-hand"), true);
++    CHECK(old.gcode == "ENABLE_PLUGIN NAME=old-hand");
++    CHECK(old.message == "Klipper restarts to apply this. Continue?");
++    // Switching off never asks for the confirmation
++    Ad5xInstalledPlugin on = hand;
++    on.enabled = true;
++    CHECK(ad5x_toggle_confirm(on, false).gcode == "DISABLE_PLUGIN NAME=by-hand");
++    // A plugin that fits: as before
++    CHECK(ad5x_toggle_confirm(installed_named(rows, "macro-pack"), true).gcode ==
++          "ENABLE_PLUGIN NAME=macro-pack");
++    CHECK(ad5x_printer_name("flashforge,creator5") == "Creator 5");
++    CHECK(ad5x_printer_name("acme,box") == "acme,box");
++}
++
++TEST_CASE("plugin API 1.22: the object under Kiln's name where ad5x_plugins is absent",
++          "[ad5x_plugins][api122]") {
++    using V = std::vector<std::string>;
++    // The AD5X has both names for one object: it keeps reading ad5x_plugins
++    CHECK(ad5x_plugins_object(V{"toolhead", "kiln_plugins", "ad5x_plugins"}) == "ad5x_plugins");
++    CHECK(ad5x_plugins_object(V{"ad5x_plugins"}) == "ad5x_plugins");
++    // Another printer (the Creator 5) has only kiln_plugins
++    CHECK(ad5x_plugins_object(V{"toolhead", "kiln_plugins"}) == "kiln_plugins");
++    // Neither: no Plugins row
++    CHECK(ad5x_plugins_object(V{"toolhead", "kiln_setup"}).empty());
++    CHECK(ad5x_plugins_object(V{}).empty());
++}
++
++TEST_CASE("plugin API 1.22: a choice of needs is joined on the screen, in its language",
++          "[ad5x_plugins][api122][i18n]") {
++    RestoreLanguage restore;
++    lv_translation_set_language("en");
++    json status = creator5_status();
++    json& relay = status["catalog"]["relay-two"];
++    relay["missing"] = {"power.relay", "probe.load_cell or probe.eddy"};
++    relay["missing_choices"] = {{"power.relay"}, {"probe.load_cell", "probe.eddy"}};
++    const auto kiln = ad5x_catalog_plugins(status, Ad5xPluginTab::Kiln);
++    const auto& p = catalog_named(kiln, "relay-two");
++    CHECK(p.fit.missing == std::vector<std::string>{"power.relay", "probe.load_cell / probe.eddy"});
++    CHECK(attr(ad5x_catalog_row_attrs(p, Ad5xPluginTab::Kiln), "note") ==
++          "needs power.relay, probe.load_cell / probe.eddy; this printer has none");
++    // In Russian no English "or" comes from Kiln's text
++    helix::ui::ensure_translation_loaded("ru");
++    lv_translation_set_language("ru");
++    const std::string ru = attr(ad5x_catalog_row_attrs(p, Ad5xPluginTab::Kiln), "note");
++    CHECK_THAT(ru, ContainsSubstring("probe.load_cell / probe.eddy"));
++    CHECK_THAT(ru, !ContainsSubstring(" or "));
++    // A status without missing_choices: missing's text, as it is
++    relay.erase("missing_choices");
++    CHECK(catalog_named(ad5x_catalog_plugins(status, Ad5xPluginTab::Kiln), "relay-two")
++              .fit.missing ==
++          std::vector<std::string>{"power.relay", "probe.load_cell or probe.eddy"});
++}
++
++TEST_CASE("plugin API 1.22: a plugin installed by hand is made for the printer it names",
++          "[ad5x_plugins][api122]") {
++    RestoreLanguage restore;
++    lv_translation_set_language("en");
++    json status = creator5_status();
++    // No catalog entry: the status's devices (the effective declaration) name the printer
++    status["catalog"].erase("aux-fan");
++    status["available"]["aux-fan"]["devices"] = {"flashforge,ad5x"};
++    status["available"]["aux-fan"]["pinned"] = false;
++    const auto rows = ad5x_installed_plugins(status);
++    const auto& fan = installed_named(rows, "aux-fan");
++    CHECK(fan.devices == std::vector<std::string>{"flashforge,ad5x"});
++    CHECK(ad5x_toggle_confirm(fan, true).message ==
++          "Made for the AD5X. It may drive the wrong pins on this printer.");
++    // The status's devices come before the catalog entry's
++    json both = creator5_status();
++    both["available"]["aux-fan"]["devices"] = {"flashforge,creator5x"};
++    const auto both_rows = ad5x_installed_plugins(both);
++    CHECK(installed_named(both_rows, "aux-fan").devices ==
++          std::vector<std::string>{"flashforge,creator5x"});
++    // null (names no printer): the catalog entry's, as before
++    json none = creator5_status();
++    none["available"]["aux-fan"]["devices"] = nullptr;
++    const auto none_rows = ad5x_installed_plugins(none);
++    CHECK(installed_named(none_rows, "aux-fan").devices ==
++          std::vector<std::string>{"flashforge,ad5x"});
++}
++
++TEST_CASE("plugin API 1.22: the printers a plugin is made for are named and joined",
++          "[ad5x_plugins][api122][i18n]") {
++    RestoreLanguage restore;
++    lv_translation_set_language("en");
++    using V = std::vector<std::string>;
++    // As Kiln's made_for(): "the AD5X or the Creator 5", "*" left out, none: empty
++    CHECK(ad5x_made_for(V{"flashforge,ad5x"}) == "AD5X");
++    CHECK(ad5x_made_for(V{"flashforge,ad5x", "flashforge,creator5"}) == "AD5X or the Creator 5");
++    CHECK(ad5x_made_for(V{"flashforge,ad5x", "*", "flashforge,creator5", "acme,box"}) ==
++          "AD5X or the Creator 5 or the acme,box");
++    CHECK(ad5x_made_for(V{"*"}).empty());
++    CHECK(ad5x_made_for(V{}).empty());
++
++    // An installed plugin made for two other printers: both named, joined with "or"
++    json status = creator5_status();
++    // On a third printer (the screen reads the status's keys, not the device)
++    status["device"] = {{"id", "acme-box"}, {"ad5x", false},
++                        {"compatible", json::array({"acme,box"})}};
++    status["available"]["aux-fan"]["devices"] = {"flashforge,ad5x", "flashforge,creator5"};
++    const auto rows = ad5x_installed_plugins(status);
++    const auto& fan = installed_named(rows, "aux-fan");
++    CHECK(ad5x_toggle_confirm(fan, true).message ==
++          "Made for the AD5X or the Creator 5. It may drive the wrong pins on this printer.");
++
++    // A catalog entry for other printers names them from its devices
++    json& hh = status["catalog"]["happy-hare"];
++    hh["devices"] = {"flashforge,ad5x", "flashforge,creator5"};
++    auto note = [&status] {
++        const auto community = ad5x_catalog_plugins(status, Ad5xPluginTab::Community);
++        return attr(ad5x_catalog_row_attrs(catalog_named(community, "happy-hare"),
++                                           Ad5xPluginTab::Community),
++                    "note");
++    };
++    CHECK(note() == "made for the AD5X or the Creator 5");
++    // Devices that name no printer, or none at all: "another printer", as before
++    hh["devices"] = {"*"};
++    CHECK(note() == "made for another printer");
++    hh["devices"] = json::array();
++    CHECK(note() == "made for another printer");
++    hh.erase("devices");
++    CHECK(note() == "made for another printer");
++    hh["devices"] = nullptr;
++    CHECK(note() == "made for another printer");
++
++    // Russian: «или», no English word
++    helix::ui::ensure_translation_loaded("ru");
++    lv_translation_set_language("ru");
++    CHECK(ad5x_made_for(V{"flashforge,ad5x", "flashforge,creator5"}) == "AD5X или Creator 5");
++    CHECK(ad5x_toggle_confirm(fan, true).message ==
++          "Сделан для AD5X или Creator 5. На этом принтере он может управлять не теми пинами.");
++    hh["devices"] = {"flashforge,ad5x", "flashforge,creator5"};
++    CHECK(note() == "сделан для AD5X или Creator 5");
++    hh["devices"] = {"flashforge,ad5x"};
++    CHECK(note() == "сделан для AD5X");
++    hh.erase("devices");
++    CHECK(note() == "сделан для другого принтера");
++}
++
++TEST_CASE("plugin API 1.22: the new texts in Russian, one language at a time",
++          "[ad5x_plugins][api122][i18n]") {
++    RestoreLanguage restore;
++    helix::ui::ensure_translation_loaded("ru");
++    lv_translation_set_language("ru");
++    const char* sentences[] = {
++        "NEEDS EXTRA HARDWARE",
++        "Show plugins for other printers",
++        "made for another printer",
++        "This plugin doesn't say it supports this printer. It may have been made for the AD5X. "
++        "Check its pins and settings first.",
++        "Not declared for this printer",
++        "Legacy plugin",
++        "Made for the old plugin rules. It works; its author can update it (docs/plugin-api.md).",
++        "Turn on anyway",
++    };
++    for (const char* s : sentences) {
++        CAPTURE(s);
++        CHECK(std::string(lv_tr(s)) != s);
++    }
++    for (const char* s : {"needs {}; this printer has none", "not for this printer's hardware ({})",
++                          "Made for the {}. It may drive the wrong pins on this printer.",
++                          "made for the {}", "Works better with {}", "Waiting for {} to be detected"}) {
++        CAPTURE(s);
++        const std::string t = fmt::format(fmt::runtime(lv_tr(s)), "power.relay");
++        CHECK_THAT(t, ContainsSubstring("power.relay"));
++        CHECK(t != fmt::format(fmt::runtime(s), "power.relay"));
++    }
++
++    const json status = creator5_status();
++    const auto rows = ad5x_installed_plugins(status);
++    const Ad5xToggleConfirm c = ad5x_toggle_confirm(installed_named(rows, "aux-fan"), true);
++    CHECK(c.message == "Сделан для AD5X. На этом принтере он может управлять не теми пинами.");
++    CHECK(c.button == "Всё равно включить");
++    CHECK(c.gcode == "ENABLE_PLUGIN NAME=aux-fan FORCE=1");
++    const auto pack = ad5x_installed_row_attrs(installed_named(rows, "macro-pack"),
++                                               Ad5xPluginTab::Kiln);
++    CHECK(attr(pack, "info") ==
++          "Лучше работает с filament.ifs\nifs.cfg — только на принтерах с filament.ifs");
++    const auto hand = ad5x_installed_row_attrs(installed_named(rows, "by-hand"),
++                                               Ad5xPluginTab::Community);
++    CHECK(attr(hand, "legacy") == "Плагин старого формата");
++    CHECK_THAT(attr(hand, "info"), !ContainsSubstring("plugin rules"));
++    const auto kiln = ad5x_catalog_plugins(status, Ad5xPluginTab::Kiln);
++    CHECK(attr(ad5x_catalog_row_attrs(catalog_named(kiln, "relay-two"), Ad5xPluginTab::Kiln),
++               "note") == "нужно power.relay; на этом принтере его нет");
++}
++
++namespace {
++
++/// Settings > Plugins built as on the screen, with a status object.
++struct PluginsPageFixture : LVGLUITestFixture {
++    Ad5xPluginsOverlay overlay;
++    lv_obj_t* root = nullptr;
++
++    PluginsPageFixture() {
++        overlay.init_subjects();
++        overlay.register_callbacks();
++        root = overlay.create(test_screen());
++        REQUIRE(root != nullptr);
++    }
++    ~PluginsPageFixture() override {
++        if (root && helix::test::widget_in_tree(root)) {
++            lv_obj_delete(root);
++        }
++        process_lvgl(5);
++    }
++
++    void show(const json& status) {
++        overlay.set_status_for_test(status);
++        process_lvgl(5);
++    }
++
++    lv_obj_t* find(const char* name) const {
++        lv_obj_t* obj = lv_obj_find_by_name(root, name);
++        REQUIRE(obj != nullptr);
++        return obj;
++    }
++
++    static bool hidden(lv_obj_t* obj) {
++        return lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN);
++    }
++
++    /// The rows a group shows (children with a title widget).
++    std::vector<lv_obj_t*> rows(const char* group) const {
++        std::vector<lv_obj_t*> out;
++        lv_obj_t* g = find(group);
++        for (uint32_t i = 0; i < lv_obj_get_child_count(g); ++i) {
++            lv_obj_t* child = lv_obj_get_child(g, static_cast<int32_t>(i));
++            if (lv_obj_find_by_name(child, "title") != nullptr) {
++                out.push_back(child);
++            }
++        }
++        return out;
++    }
++
++    /// Whether the row's widget @p name shows; false when the row has none.
++    static bool shows(lv_obj_t* row, const char* name) {
++        lv_obj_t* obj = lv_obj_find_by_name(row, name);
++        return obj != nullptr && !lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN);
++    }
++};
++
++} // namespace
++
++TEST_CASE_METHOD(PluginsPageFixture,
++                 "plugin API 1.22: the AD5X's page shows no new widget, old or new status",
++                 "[ad5x_plugins][api122][ui]") {
++    RestoreLanguage restore;
++    lv_translation_set_language("en");
++    for (const json& status : {community_status(), as_ad5x_122(community_status())}) {
++        show(status);
++        // Kiln OS tab: two installed rows, one to install; nothing else
++        const auto installed = rows("ad5x_plugins_installed");
++        CHECK(installed.size() == 2);
++        CHECK(rows("ad5x_plugins_catalog").size() == 1);
++        CHECK(rows("ad5x_plugins_addable").empty());
++        CHECK(rows("ad5x_plugins_other").empty());
++        CHECK(hidden(find("ad5x_plugins_other_row")));
++        for (lv_obj_t* row : installed) {
++            CHECK_FALSE(shows(row, "legacy_pill"));
++            CHECK_FALSE(shows(row, "undeclared_pill"));
++            CHECK_FALSE(shows(row, "info"));
++            CHECK_FALSE(shows(row, "note"));
++        }
++        for (lv_obj_t* row : rows("ad5x_plugins_catalog")) {
++            CHECK_FALSE(shows(row, "legacy_pill"));
++            CHECK_FALSE(shows(row, "info"));
++            CHECK_FALSE(shows(row, "note"));
++        }
++    }
++}
++
++TEST_CASE_METHOD(PluginsPageFixture,
++                 "plugin API 1.22: another printer's page: the groups, the switch, the notes",
++                 "[ad5x_plugins][api122][ui]") {
++    RestoreLanguage restore;
++    lv_translation_set_language("en");
++    show(creator5_status());
++
++    CHECK(rows("ad5x_plugins_catalog").size() == 2); // notify, untagged
++    const auto addable = rows("ad5x_plugins_addable");
++    REQUIRE(addable.size() == 1);
++    CHECK(shows(addable[0], "note"));
++    CHECK(std::string(lv_label_get_text(lv_obj_find_by_name(addable[0], "note"))) ==
++          "needs power.relay; this printer has none");
++    CHECK(lv_obj_has_state(lv_obj_find_by_name(addable[0], "install_btn"), LV_STATE_DISABLED));
++
++    // The switch shows (one plugin for other hardware), off: its rows hidden
++    CHECK_FALSE(hidden(find("ad5x_plugins_other_row")));
++    CHECK(rows("ad5x_plugins_other").empty());
++    overlay.handle_show_other(true);
++    process_lvgl(5);
++    const auto other = rows("ad5x_plugins_other");
++    REQUIRE(other.size() == 1);
++    CHECK(std::string(lv_label_get_text(lv_obj_find_by_name(other[0], "note"))) ==
++          "not for this printer's hardware (filament.ifs)");
++    CHECK(lv_obj_has_state(lv_obj_find_by_name(other[0], "install_btn"), LV_STATE_DISABLED));
++    overlay.handle_show_other(false);
++    process_lvgl(5);
++    CHECK(rows("ad5x_plugins_other").empty());
++
++    // The Legacy pill on the untagged catalog entry, the info lines on installed rows
++    int legacy = 0;
++    for (lv_obj_t* row : rows("ad5x_plugins_catalog")) {
++        legacy += shows(row, "legacy_pill") ? 1 : 0;
++    }
++    CHECK(legacy == 1);
++    int info = 0;
++    for (lv_obj_t* row : rows("ad5x_plugins_installed")) {
++        info += shows(row, "info") ? 1 : 0;
++    }
++    CHECK(info == 2); // macro-pack (works better, parts), chamber-cam (waiting)
++}
+diff --git a/translations/en.yml b/translations/en.yml
+index 68e0586011..4cef29a47f 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7246,6 +7246,23 @@ translations:
+   'A tested update for {} is available. Update it in Settings > Plugins.': 'A tested update for {} is available. Update it in Settings > Plugins.'
+   'Plugin updates available': 'Plugin updates available'
+   'Tested updates are available for {}. Update them in Settings > Plugins.': 'Tested updates are available for {}. Update them in Settings > Plugins.'
++  # Kiln OS: Settings > Plugins, this printer's plugin groups and confirmation (plugin API 1.22)
++  'NEEDS EXTRA HARDWARE': 'NEEDS EXTRA HARDWARE'
++  'needs {}; this printer has none': 'needs {}; this printer has none'
++  'Show plugins for other printers': 'Show plugins for other printers'
++  'made for another printer': 'made for another printer'
++  'made for the {}': 'made for the {}'
++  '{} or the {}': '{} or the {}'
++  'not for this printer''s hardware ({})': 'not for this printer''s hardware ({})'
++  'This plugin doesn''t say it supports this printer. It may have been made for the AD5X. Check its pins and settings first.': 'This plugin doesn''t say it supports this printer. It may have been made for the AD5X. Check its pins and settings first.'
++  'Made for the {}. It may drive the wrong pins on this printer.': 'Made for the {}. It may drive the wrong pins on this printer.'
++  'Not declared for this printer': 'Not declared for this printer'
++  'Legacy plugin': 'Legacy plugin'
++  'Made for the old plugin rules. It works; its author can update it (docs/plugin-api.md).': 'Made for the old plugin rules. It works; its author can update it (docs/plugin-api.md).'
++  'Works better with {}': 'Works better with {}'
++  '{} only on printers with {}': '{} only on printers with {}'
++  'Waiting for {} to be detected': 'Waiting for {} to be detected'
++  'Turn on anyway': 'Turn on anyway'
+   # Kiln OS: Settings > System > Reset root password, and root's password in the factory reset (patch 0103)
+   'Reset root password': 'Reset root password'
+   'Hold 5 seconds: SSH login root / root': 'Hold 5 seconds: SSH login root / root'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index dc06c3df0c..d2047b7c1d 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2226,6 +2226,23 @@ translations:
+   'A tested update for {} is available. Update it in Settings > Plugins.': 'Есть проверенное обновление для {}. Обновить: Настройки > Плагины.'
+   'Plugin updates available': 'Есть обновления плагинов'
+   'Tested updates are available for {}. Update them in Settings > Plugins.': 'Есть проверенные обновления для: {}. Обновить: Настройки > Плагины.'
++  # Kiln OS: Settings > Plugins, this printer's plugin groups and confirmation (plugin API 1.22)
++  'NEEDS EXTRA HARDWARE': 'НУЖНО ДОПОЛНИТЕЛЬНОЕ ОБОРУДОВАНИЕ'
++  'needs {}; this printer has none': 'нужно {}; на этом принтере его нет'
++  'Show plugins for other printers': 'Показать плагины для других принтеров'
++  'made for another printer': 'сделан для другого принтера'
++  'made for the {}': 'сделан для {}'
++  '{} or the {}': '{} или {}'
++  'not for this printer''s hardware ({})': 'не подходит к оборудованию этого принтера ({})'
++  'This plugin doesn''t say it supports this printer. It may have been made for the AD5X. Check its pins and settings first.': 'Плагин не указывает, что поддерживает этот принтер. Возможно, он сделан для AD5X. Сначала проверьте его пины и настройки.'
++  'Made for the {}. It may drive the wrong pins on this printer.': 'Сделан для {}. На этом принтере он может управлять не теми пинами.'
++  'Not declared for this printer': 'Не заявлен для этого принтера'
++  'Legacy plugin': 'Плагин старого формата'
++  'Made for the old plugin rules. It works; its author can update it (docs/plugin-api.md).': 'Сделан по старым правилам для плагинов. Он работает; автор может его обновить (docs/plugin-api.md).'
++  'Works better with {}': 'Лучше работает с {}'
++  '{} only on printers with {}': '{} — только на принтерах с {}'
++  'Waiting for {} to be detected': 'Ждём определения {}'
++  'Turn on anyway': 'Всё равно включить'
+   # Kiln OS: Settings > System > Reset root password, and root's password in the factory reset (patch 0103)
+   'Reset root password': 'Сбросить пароль root'
+   'Hold 5 seconds: SSH login root / root': 'Удерживайте 5 секунд: вход по SSH root / root'
+diff --git a/ui_xml/components/ad5x_catalog_row.xml b/ui_xml/components/ad5x_catalog_row.xml
+index 30f59f8828..51035e2265 100644
+--- a/ui_xml/components/ad5x_catalog_row.xml
++++ b/ui_xml/components/ad5x_catalog_row.xml
+@@ -2,18 +2,25 @@
+ <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+ <!-- One catalog plugin not installed yet in Settings > Plugins: title, description -->
+ <!-- and Install. Created by Ad5xPluginsOverlay::render_rows(). On the Community tab -->
+-<!-- also "By {author}". -->
++<!-- also "By {author}". Plugin API 1.22: greyed with the reason in NEEDS EXTRA -->
++<!-- HARDWARE and under "Show plugins for other printers". -->
+ <component>
+   <api>
+     <prop name="plugin" type="string" default=""/>
+     <prop name="title" type="string" default=""/>
+     <prop name="description" type="string" default=""/>
+-    <!-- 1: Install never works (plugin API too old), on top of print/busy -->
++    <!-- 1: Install never works (plugin API too old, or plugin API 1.22: not for this
++         printer), on top of print/busy -->
+     <prop name="blocked" type="string" default="0"/>
+     <prop name="note" type="string" default=""/>
+     <prop name="min_height" type="string" default="0"/>
+     <!-- "By {author}", translated by the overlay; empty hides it -->
+     <prop name="byline" type="string" default=""/>
++    <!-- Plugin API 1.22, empty (hidden) for a plugin that fits this printer: "Legacy
++         plugin", and muted lines (the Legacy line, "Works better with ...",
++         "Waiting for ...") -->
++    <prop name="legacy" type="string" default=""/>
++    <prop name="info" type="string" default=""/>
+   </api>
+   <styles>
+     <style name="pad_standard"
+@@ -31,12 +38,15 @@
+             height="content" flex_grow="1" style_pad_all="0" flex_flow="column" style_pad_gap="#space_xs"
+             style_bg_opa="0" style_border_width="0" scrollable="false">
+       <text_body name="title" width="100%" text="$title" long_mode="wrap"/>
++      <status_pill name="legacy_pill" text="$legacy" variant="muted" hidden_if_empty="$legacy"/>
+       <text_small name="byline" width="100%" text="$byline" style_text_color="#text_muted" hidden_if_empty="$byline"/>
+       <text_small name="description"
+                   width="100%" text="$description" long_mode="wrap" style_text_color="#text_muted"
+                   hidden_if_empty="$description"/>
+       <text_small name="note"
+                   width="100%" text="$note" long_mode="wrap" style_text_color="#warning" hidden_if_empty="$note"/>
++      <text_small name="info"
++                  width="100%" text="$info" long_mode="wrap" style_text_color="#text_muted" hidden_if_empty="$info"/>
+     </lv_obj>
+     <ui_button name="install_btn"
+                width="content" height="#button_height_sm" style_min_width="96" text="Install" icon="download"
+diff --git a/ui_xml/components/ad5x_plugin_row.xml b/ui_xml/components/ad5x_plugin_row.xml
+index 5f60dfc3e9..f9df021052 100644
+--- a/ui_xml/components/ad5x_plugin_row.xml
++++ b/ui_xml/components/ad5x_plugin_row.xml
+@@ -3,6 +3,7 @@
+ <!-- One installed AD5X plugin in Settings > Plugins: title, description, version, -->
+ <!-- Built-in tag and an on/off switch; Update and Remove for user-installed plugins. -->
+ <!-- On the Community tab also "By {author}" and, with root scripts, a key and Root. -->
++<!-- Plugin API 1.22: the Legacy and Not declared pills and the info lines. -->
+ <!-- Created by Ad5xPluginsOverlay::render_rows(); every value is fixed at creation -->
+ <!-- (the rows are rebuilt when the plugin lists change). -->
+ <component>
+@@ -14,7 +15,8 @@
+     <!-- Tag text for a plugin shipped with the OS, empty for user plugins -->
+     <prop name="builtin" type="string" default=""/>
+     <prop name="checked" type="string" default="false"/>
+-    <!-- 1: the switch never works (plugin API too old), on top of print/busy -->
++    <!-- 1: the switch never works (plugin API too old, or plugin API 1.22: a need
++         this printer lacks), on top of print/busy -->
+     <prop name="blocked" type="string" default="0"/>
+     <prop name="note" type="string" default=""/>
+     <!-- Non-empty: show Update and Remove -->
+@@ -28,6 +30,13 @@
+     <prop name="root" type="string" default=""/>
+     <!-- "Update available" (pinned, the catalog names another commit); empty hides it -->
+     <prop name="update" type="string" default=""/>
++    <!-- Plugin API 1.22, each empty (hidden) for a plugin that fits this printer:
++         "Legacy plugin" (old plugin rules, nothing declares it), "Not declared for
++         this printer" (confirmed by its owner), and muted lines (the Legacy line,
++         "Works better with ...", parts this printer doesn't get, "Waiting for ...") -->
++    <prop name="legacy" type="string" default=""/>
++    <prop name="undeclared" type="string" default=""/>
++    <prop name="info" type="string" default=""/>
+   </api>
+   <styles>
+     <style name="pad_standard"
+@@ -54,6 +63,8 @@
+           <text_small name="details" text="$details" style_text_color="#text_muted" hidden_if_empty="$details"/>
+           <status_pill name="builtin" text="$builtin" variant="muted" hidden_if_empty="$builtin"/>
+           <status_pill name="update_pill" text="$update" variant="info" hidden_if_empty="$update"/>
++          <status_pill name="legacy_pill" text="$legacy" variant="muted" hidden_if_empty="$legacy"/>
++          <status_pill name="undeclared_pill" text="$undeclared" variant="warning" hidden_if_empty="$undeclared"/>
+         </lv_obj>
+         <lv_obj name="byline_row"
+                 width="100%" height="content" style_pad_all="0" flex_flow="row_wrap" style_flex_cross_place="center"
+@@ -90,6 +101,8 @@
+                     hidden_if_empty="$description"/>
+         <text_small name="note"
+                     width="100%" text="$note" long_mode="wrap" style_text_color="#warning" hidden_if_empty="$note"/>
++        <text_small name="info"
++                    width="100%" text="$info" long_mode="wrap" style_text_color="#text_muted" hidden_if_empty="$info"/>
+       </lv_obj>
+       <ui_switch name="toggle" size="small" checked="$checked" moves_machine="true">
+         <bind_state_if cond="ad5x_plugins_busy or ${blocked}" state="disabled"/>
+diff --git a/ui_xml/settings_ad5x_plugins_overlay.xml b/ui_xml/settings_ad5x_plugins_overlay.xml
+index 014f5b9582..64218089ea 100644
+--- a/ui_xml/settings_ad5x_plugins_overlay.xml
++++ b/ui_xml/settings_ad5x_plugins_overlay.xml
+@@ -120,6 +120,24 @@
+           <text_small text="No community plugins in the catalog"/>
+         </lv_obj>
+       </setting_group>
++      <!-- Plugin API 1.22: catalog plugins that need hardware this printer could get
++           (greyed, with what is missing); collapses when there are none -->
++      <setting_group name="ad5x_plugins_addable">
++        <setting_group_header title="NEEDS EXTRA HARDWARE"/>
++      </setting_group>
++      <!-- Plugin API 1.22: catalog plugins for other printers or hardware this printer
++           can't get, hidden behind a switch (off at each open; hidden itself when the
++           tab has none); switched on, greyed rows with the reason follow it -->
++      <setting_group name="ad5x_plugins_other">
++        <lv_obj name="ad5x_plugins_other_row"
++                width="100%" height="content" style_pad_all="0" style_bg_opa="0" style_border_width="0"
++                flex_flow="column" scrollable="false">
++          <bind_flag_if_eq subject="ad5x_plugins_other_count" flag="hidden" ref_value="0"/>
++          <setting_toggle_row name="ad5x_plugins_show_other"
++                              label="Show plugins for other printers" icon="puzzle_outline"
++                              subject="ad5x_plugins_show_other" callback="on_ad5x_plugins_show_other"/>
++        </lv_obj>
++      </setting_group>
+       <!-- Plugin API 1.17: which plugin list is used, and Check for updates
+            (UPDATE_PLUGIN_CATALOG: the signed list for this Kiln OS line) -->
+       <setting_group name="ad5x_plugins_list">

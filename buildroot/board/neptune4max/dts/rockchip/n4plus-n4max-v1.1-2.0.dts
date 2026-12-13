@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Elegoo Neptune 4 Plus / 4 Max, mainboard ZNP-K1 V1.1 and V2.0.
+ * Source of OpenNept4une's n4plus-n4max-v1.1-2.0.dtb (md5 c940bd30330b5127139f30f4df4d69a4).
+ */
+#include "rk3328-neptune.dtsi"
+
+/ {
+	vcc_host2_5v: vcc-host2-5v-regulator {
+		compatible = "regulator-fixed";
+		enable-active-high;
+		gpio = <&gpio0 RK_PA0 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&usb30_host_drv>;
+		regulator-name = "vcc_host2_5v";
+		regulator-always-on;
+		vin-supply = <&vcc_sys>;
+	};
+
+	/* AP6212 Wi-Fi (SDIO, disabled below); its 32 kHz sleep clock is the RTC pin below, which the kernel gates at boot unless a consumer holds SCLK_RTC32K */
+	sdio_pwrseq: sdio_pwrseq0 {
+		compatible = "mmc-pwrseq-simple";
+		pinctrl-names = "default";
+		pinctrl-0 = <&wifi_enable_h>;
+		reset-gpios = <&gpio1 RK_PC2 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&rtc_32k>;
+
+	rtc {
+		rtc_32k: rtc-32k {
+			rockchip,pins = <1 RK_PD4 1 &pcfg_pull_none>;
+		};
+	};
+
+	sdio-pwrseq {
+		wifi_enable_h: wifi-enable-h {
+			rockchip,pins = <1 RK_PC2 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	spi0_cs0 {
+		pinctrl_spi0_cs0: pinctrl_spi0_cs0 {
+			rockchip,pins = <3 RK_PB0 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
+	spi0_cs1 {
+		pinctrl_spi0_cs1: pinctrl_spi0_cs1 {
+			rockchip,pins = <3 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
+	usb3 {
+		usb30_host_drv: usb30-host-drv {
+			rockchip,pins = <0 RK_PA0 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	wireless-wlan {
+		wifi_wake_host: wifi-wake-host {
+			rockchip,pins = <1 RK_PC3 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+};
+
+&sdio {
+	bus-width = <4>;
+	cap-sd-highspeed;
+	cap-sdio-irq;
+	max-frequency = <150000000>;
+	mmc-pwrseq = <&sdio_pwrseq>;
+	non-removable;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdmmc1_bus4 &sdmmc1_cmd &sdmmc1_clk>;
+	/*
+	 * The AP6212 (BCM43430A1, SDIO 02d0:a9a6) is populated, but Neptune OS
+	 * builds no Wi-Fi stack. With the host off, sdio_pwrseq still probes and
+	 * holds WL_REG_ON (GPIO1_C2) low, so the module stays powered down.
+	 * Wi-Fi later: give sdio_pwrseq clocks = <&cru SCLK_RTC32K> (the kernel
+	 * gates the unused clock at boot), add a brcm,bcm43430a1-fmac child and
+	 * enable BRCMFMAC + firmware.
+	 */
+	status = "disabled";
+};
+
+/*
+ * Two spidev chip selects (ADXL345). "armbian,spi-dev" matches no mainline
+ * driver: Neptune OS binds spidev to them at boot via driver_override.
+ */
+&spi0 {
+	cs-gpios = <&gpio3 RK_PB0 GPIO_ACTIVE_LOW>, <&gpio3 RK_PA7 GPIO_ACTIVE_LOW>;
+
+	spi_for_cs0@0 {
+		compatible = "armbian,spi-dev";
+		reg = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_spi0_cs0>;
+		spi-max-frequency = <5000000>;
+		status = "okay";
+	};
+
+	spi_for_cs1@1 {
+		compatible = "armbian,spi-dev";
+		reg = <1>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_spi0_cs1>;
+		spi-max-frequency = <5000000>;
+		status = "okay";
+	};
+};
+
+/* TJC screen: RX/TX only, as in the prebuilt V2.0 DTB */
+&uart1 {
+	pinctrl-0 = <&uart1_xfer>;
+};

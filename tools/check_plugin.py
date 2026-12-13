@@ -58,6 +58,36 @@ def load_manager():
 ap = load_manager()
 
 
+def load_device_tool():
+    """buildroot/board/common/kiln_device.py: the feature registry and the
+    printers Kiln OS knows"""
+    path = os.path.join(REPO, "buildroot", "board", "common",
+                        "kiln_device.py")
+    spec = importlib.util.spec_from_file_location("kiln_device", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def known_printers(kd):
+    """compatible name -> printer, for every device.toml in the tree"""
+    out = {}
+    board = os.path.join(REPO, "buildroot", "board")
+    for d in sorted(os.listdir(board)):
+        path = os.path.join(board, d, "device.toml")
+        if not os.path.isfile(path):
+            continue
+        try:
+            data = kd.load(path)
+        except (kd.Invalid, OSError, ValueError) as e:
+            # kiln_device's own tests catch a broken device.toml
+            logging.info("check_plugin: %s: %s", path, e)
+            continue
+        for c in kd.compatible(data)[:1]:
+            out[c] = data["device"]["name"]
+    return out
+
+
 def known_plugins():
     """Shipped plugin names and the catalog's (for requires/conflicts)."""
     names = set()
@@ -273,6 +303,7 @@ class Checker:
         if 'owns_ifs' in data and not isinstance(data['owns_ifs'], bool):
             self.error("plugin.json: owns_ifs must be true or false")
         self.check_hosts(data)
+        self.check_devices(data, meta)
         if 'module_dirs' in data:
             dirs, err = ap.parse_module_dirs(data['module_dirs'])
             if err:
@@ -282,6 +313,77 @@ class Checker:
                     self.warn("plugin.json: module_dirs: %s is not there "
                               "(fine if the plugin fetches it itself; its "
                               "modules load once it is)" % (d,))
+
+    # plugin.json devices, hardware and parts (plugin API 1.22,
+    # docs/plugin-api.md "Which printers"): the printers and features
+    # named must be ones Kiln OS knows
+    def check_devices(self, data, meta):
+        fields = [k for k in ap.DECLARE_KEYS if k in data]
+        if ap.is_legacy(meta['requires_os']):
+            if fields:
+                self.warn("plugin.json: %s need%s plugin API 1.22: set "
+                          "\"requires_os\": \"1.22\" (with an older one "
+                          "Kiln ignores %s and the plugin is a legacy "
+                          "plugin)" % (", ".join(fields),
+                                       "s" if len(fields) == 1 else "",
+                                       "it" if len(fields) == 1 else "them"))
+            else:
+                self.note("plugin.json: no devices or hardware: on a "
+                          "printer other than the AD5X its owner must "
+                          "confirm it (ENABLE_PLUGIN FORCE=1)")
+            return
+        if 'devices' not in data and 'hardware' not in data:
+            self.warn("plugin.json: no devices or hardware: on a printer "
+                      "other than the AD5X its owner must confirm it "
+                      "(ENABLE_PLUGIN FORCE=1); say \"devices\": "
+                      "[\"flashforge,ad5x\"] or [\"*\"]")
+        if meta['error']:
+            return      # read_metadata's error says what is malformed
+        kd = load_device_tool()
+        try:
+            reg = kd.registry()
+        except kd.Invalid as e:
+            self.error("the feature registry: %s" % (e,))
+            return
+        printers = known_printers(kd)
+        for dev in meta['devices'] or []:
+            if dev != ap.ANY_DEVICE and dev not in printers:
+                self.warn("plugin.json: devices: %s is not a printer Kiln "
+                          "OS knows (%s)" % (dev, ", ".join(
+                              "%s: %s" % kv for kv in sorted(
+                                  printers.items()))))
+        needs = [("hardware", meta['hardware'])] + [
+            ("parts: " + fn, n) for fn, n in sorted(
+                (meta['parts'] or {}).items())]
+        for where, n in needs:
+            if not n:
+                continue
+            names = list(n.get('requires', [])) + list(n.get('uses', []))
+            for group in n.get('requires_any', []):
+                names.extend(group)
+            for name in names:
+                self.check_feature(where, name, reg)
+            for key in sorted(n.get('params', {})):
+                feat, _, pname = key.rpartition('.')
+                if self.check_feature(where, feat, reg) and \
+                        pname not in reg[feat]['params']:
+                    self.error("plugin.json: %s: %s has no parameter %s%s"
+                               % (where, feat, pname, " (it has %s)" % (
+                                   ", ".join(sorted(reg[feat]['params'])),)
+                                   if reg[feat]['params'] else ""))
+        for fn in sorted(meta['parts'] or {}):
+            if not os.path.isfile(os.path.join(self.dir, *fn.split('/'))):
+                self.error("plugin.json: parts: %s is not there" % (fn,))
+
+    def check_feature(self, where, name, reg):
+        if name in reg:
+            return True
+        near = difflib.get_close_matches(name, list(reg), 1)
+        self.error("plugin.json: %s: %s is not a feature name (docs/"
+                   "devices.md \"Feature names\")%s" % (
+                       where, name, " (did you mean %s?)" % near[0]
+                       if near else ""))
+        return False
 
     # plugin.json hosts (plugin API 1.13, docs/kiln-host.md): the Klipper
     # hosts the plugin is written for. A system before 1.13 ignores the

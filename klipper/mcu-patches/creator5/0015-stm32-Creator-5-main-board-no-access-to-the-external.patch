@@ -1,0 +1,96 @@
+From 50ebbeab9ff1c02300732e6eb554023eec33f46a Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Wed, 9 Dec 2026 21:01:40 -0700
+Subject: [PATCH 15/15] stm32: Creator 5 main board: no access to the external
+ memory window
+
+With the configuration hang gone (patch 0014), the stage B board still
+stopped now and then while moving: the core stood on an ordinary
+access (a GPIO write in the motor switch-off, once), no fault, no
+interrupt taken, until the watchdog reset it. In the default memory
+map 0x60000000-0x9FFFFFFF is Normal, executable memory (ARMv7-M ARM
+DDI 0403E.b, Table B3-1), where the Cortex-M7 may access
+speculatively; on the GD32H757 the window holds the EXMC and the OSPI
+interfaces (datasheet Rev 2.1, Table 2-2), with nothing fitted on this
+board.
+
+Stock's firmware traps the window: its MPU region 0, read on the board,
+is base 0, RASR 0x1000873F (4 GiB, subregions 0-2 and 7 disabled, so
+0x60000000-0xDFFFFFFF; no access, execute never, Strongly-ordered,
+where the architecture permits no speculative data access), with
+PRIVDEFENA and MemManage faults on. The main board now sets the same
+region at start-up, before the caches are on, on stage A and stage B.
+On stage B, the same build with this region (and more) ran 12 of 12
+move runs clean (180 move pairs), where it had hung within 1 to 6.
+---
+ src/stm32/creator5_mainboard.c | 28 ++++++++++++++++++++++++++++
+ src/stm32/gd32h7.c             |  4 ++++
+ src/stm32/internal.h           |  1 +
+ 3 files changed, 33 insertions(+)
+
+diff --git a/src/stm32/creator5_mainboard.c b/src/stm32/creator5_mainboard.c
+index e81191956..04d002b46 100644
+--- a/src/stm32/creator5_mainboard.c
++++ b/src/stm32/creator5_mainboard.c
+@@ -94,6 +94,34 @@ creator5_shutdown(void)
+ }
+ DECL_SHUTDOWN(creator5_shutdown);
+ 
++// The external memory window, 0x60000000-0xDFFFFFFF (the EXMC, OSPI0/1
++// and reserved space, GD32H757xx datasheet Rev 2.1, Table 2-2; nothing is
++// fitted there on the Creator 5 main board): no access, execute never,
++// Strongly-ordered, as stock's firmware sets it (its MPU region 0, read
++// on the board: base 0, RASR 0x1000873F). In the default map
++// 0x60000000-0x9FFFFFFF is Normal and executable (ARMv7-M ARM DDI 0403E.b,
++// Table B3-1), where the Cortex-M7 may access speculatively; such an
++// access stopped this core for good, with no fault, at random points
++// (Kiln OS docs/creator5/mainboard-firmware.md, stage B status). The
++// architecture permits no speculative access to Strongly-ordered data
++// (DDI 0403E.b, A3.5). One 4 GiB region with its 512 MiB subregions 0-2
++// (code, SRAM, peripherals) and 7 (system) disabled: those keep the
++// default map. MemManage faults on, so a real access faults.
++void
++creator5_mpu_external_trap(void)
++{
++    MPU->RNR = 0; // the lowest region: the DMA buffer (15) wins over it
++    MPU->RBAR = 0;
++    MPU->RASR = (1U << MPU_RASR_XN_Pos) | (0U << MPU_RASR_AP_Pos)
++                | (0x87U << MPU_RASR_SRD_Pos)
++                | (31U << MPU_RASR_SIZE_Pos)  // 2^(31+1) = 4 GiB
++                | MPU_RASR_ENABLE_Msk;
++    MPU->CTRL = MPU_CTRL_PRIVDEFENA_Msk | MPU_CTRL_ENABLE_Msk;
++    SCB->SHCSR |= SCB_SHCSR_MEMFAULTENA_Msk;
++    __DSB();
++    __ISB();
++}
++
+ // Faults: motor stage off, then wait for the watchdog (about 0.5s)
+ void
+ creator5_fault(void)
+diff --git a/src/stm32/gd32h7.c b/src/stm32/gd32h7.c
+index eb971432c..cf86a76cf 100644
+--- a/src/stm32/gd32h7.c
++++ b/src/stm32/gd32h7.c
+@@ -195,6 +195,10 @@ armcm_main(void)
+     // the caches on (no cache maintenance needed, which hangs this core)
+     creator5_dma_buf_mpu();
+ #endif
++#if CONFIG_GD32H7_CREATOR5_MAINBOARD
++    // The unused external memory window: no speculative accesses there
++    creator5_mpu_external_trap();
++#endif
+ 
+     clock_setup();
+ 
+diff --git a/src/stm32/internal.h b/src/stm32/internal.h
+index 3e199c864..17a70a645 100644
+--- a/src/stm32/internal.h
++++ b/src/stm32/internal.h
+@@ -60,6 +60,7 @@ void gpio_clock_enable(GPIO_TypeDef *regs);
+ // creator5_mainboard.c
+ int creator5_motor_pin(uint32_t pin);
+ void creator5_stage_off(void);
++void creator5_mpu_external_trap(void);
+ 
+ // creator5_motor.c and Kiln OS's step glue (stepglue_klipper.c): the
+ // virtual motor<N>_step/_dir/_enable pins, STEPGLUE_VPIN_BASE and up

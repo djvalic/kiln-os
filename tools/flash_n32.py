@@ -45,15 +45,37 @@ Protocol:
       programmed region.
     - CMD_SYS_RESET (0x50, 0x00): Trigger NVIC system reset to boot into application.
     - CMD_APP_GO (0x51, 0x00): Jump directly to application reset vector.
+
+The GPIO writes, the BOOT0/NRST sequence and the serial port are in
+tools/mainboard_isp.py, shared with the Creator 5's tools/flash_gd32.py
+(/usr/lib/ad5x/mainboard_isp.py on the printer). tools/test_flash_n32.py
+proves this tool unchanged against its copy from before the move.
 """
 
 import argparse
 import os
-import select
 import struct
 import sys
-import termios
 import time
+
+
+def _shared_dir():
+    """tools/ in a checkout, /usr/lib/ad5x on a printer"""
+    here = os.path.dirname(os.path.realpath(__file__))
+    for d in (here, "/usr/lib/ad5x"):
+        if os.path.isfile(os.path.join(d, "mainboard_isp.py")):
+            return d
+    return here
+
+
+sys.path.insert(0, _shared_dir())
+# The GPIO, ROM entry and serial code the Creator 5's flash_gd32.py shares
+from mainboard_isp import (  # noqa: E402
+    SerialPort,
+    enter_isp_mode,
+    exit_isp_mode,
+    reset_mcu,
+)
 
 FLASH_BASE_ADDR = 0x08000000
 PAGE_SIZE = 2048
@@ -113,115 +135,6 @@ def prepare_crc_check(firmware_data: bytes, base_addr: int = FLASH_BASE_ADDR) ->
     expected_crc = stm32_crc(padded)
     crc_data = (b"\x00" * 16) + struct.pack("<II", base_addr, aligned_size)
     return expected_crc, crc_data, aligned_size
-
-
-def gpio_export(gpio: int):
-    """Exports a sysfs GPIO pin if not already exported."""
-    gpio_dir = f"/sys/class/gpio/gpio{gpio}"
-    if not os.path.exists(gpio_dir):
-        try:
-            with open("/sys/class/gpio/export", "w") as f:
-                f.write(str(gpio))
-        except OSError:
-            pass
-
-
-def gpio_set_direction(gpio: int, direction: str):
-    """Sets direction for a sysfs GPIO pin."""
-    gpio_dir = f"/sys/class/gpio/gpio{gpio}"
-    gpio_export(gpio)
-    time.sleep(0.01)
-    with open(f"{gpio_dir}/direction", "w") as f:
-        f.write(direction)
-
-
-def gpio_set_value(gpio: int, value: int):
-    """Sets value (0 or 1) for a sysfs GPIO pin."""
-    gpio_dir = f"/sys/class/gpio/gpio{gpio}"
-    gpio_export(gpio)
-    with open(f"{gpio_dir}/value", "w") as f:
-        f.write("1" if value else "0")
-
-
-def enter_isp_mode(boot0_pin: int = 50, nrst_pin: int = 49):
-    """Configures GPIOs and resets MCU into ROM ISP bootloader."""
-    gpio_set_direction(boot0_pin, "out")
-    gpio_set_direction(nrst_pin, "out")
-
-    # BOOT0 HIGH
-    gpio_set_value(boot0_pin, 1)
-    time.sleep(0.01)
-
-    # Pulse NRST LOW then HIGH
-    gpio_set_value(nrst_pin, 0)
-    time.sleep(0.2)
-    gpio_set_value(nrst_pin, 1)
-    time.sleep(0.2)
-
-
-def exit_isp_mode(boot0_pin: int = 50, nrst_pin: int = 49):
-    """Drives BOOT0 LOW so subsequent reset runs application."""
-    gpio_set_value(boot0_pin, 0)
-    time.sleep(0.05)
-
-
-class SerialPort:
-    """Raw POSIX serial port wrapper using standard termios."""
-
-    def __init__(self, port: str, baudrate: int = 9600):
-        self.port = port
-        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-        self.configure(baudrate)
-
-    def configure(self, baudrate: int):
-        baud_map = {
-            9600: termios.B9600,
-            19200: termios.B19200,
-            38400: termios.B38400,
-            57600: termios.B57600,
-            115200: termios.B115200,
-            230400: termios.B230400,
-        }
-        b = baud_map.get(baudrate, termios.B9600)
-        attr = termios.tcgetattr(self.fd)
-        attr[0] = 0                      # iflag: raw
-        attr[1] = 0                      # oflag: raw
-        attr[2] = termios.CS8 | termios.CREAD | termios.CLOCAL  # cflag: 8N1
-        attr[3] = 0                      # lflag: raw, no echo
-        attr[4] = b                      # ispeed
-        attr[5] = b                      # ospeed
-        attr[6][termios.VMIN] = 0        # non-blocking
-        attr[6][termios.VTIME] = 0
-        termios.tcsetattr(self.fd, termios.TCSANOW, attr)
-        termios.tcflush(self.fd, termios.TCIOFLUSH)
-
-    def write(self, data: bytes):
-        os.write(self.fd, data)
-
-    def read_exact(self, count: int, timeout_s: float = 2.0) -> bytes:
-        deadline = time.monotonic() + timeout_s
-        buf = bytearray()
-        while len(buf) < count:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            r, _, _ = select.select([self.fd], [], [], max(0.01, remaining))
-            if r:
-                try:
-                    chunk = os.read(self.fd, count - len(buf))
-                except BlockingIOError:
-                    continue
-                if chunk:
-                    buf.extend(chunk)
-        return bytes(buf)
-
-    def flush(self):
-        termios.tcflush(self.fd, termios.TCIOFLUSH)
-
-    def close(self):
-        if self.fd >= 0:
-            os.close(self.fd)
-            self.fd = -1
 
 
 def build_frame(cmd: tuple, param: int = 0, data: bytes = b"") -> bytes:
@@ -289,14 +202,6 @@ def send_and_receive(ser: SerialPort, cmd: tuple, param: int = 0,
         raise RuntimeError(f"Response for another command: {hdr[2:4].hex()}")
 
     return cr1, resp_data
-
-
-def reset_mcu(nrst_pin: int = 49):
-    """Pulses NRST so the chip restarts (after a failed attempt, BOOT0 low)."""
-    gpio_set_value(nrst_pin, 0)
-    time.sleep(0.2)
-    gpio_set_value(nrst_pin, 1)
-    time.sleep(0.2)
 
 
 def write_pin(path: str, uid_hex: str):

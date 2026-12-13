@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 00:00:00 +0000
+Subject: [PATCH] foc_utils: _atan2(0, 0) returns 0, not NaN
+
+The comment says FLT_MIN is added to the denominator, but it isn't:
+_atan2(0.0f, 0.0f) divides 0 by 0 and returns NaN. Sensors built on it
+then stay NaN for good: the MXLEMMING observer's angle_track
+accumulates the NaN difference, so one update with a zero flux estimate
+(motor idle, current sense reading exactly its offsets) loses the angle
+until the observer is reset. Add FLT_MIN as the comment says, as the
+ODrive original does.
+
+Upstream: not yet sent (Arduino-FOC dev at ae7b3ad has the same code)
+SPDX-License-Identifier: MIT
+---
+ src/common/foc_utils.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/common/foc_utils.cpp b/src/common/foc_utils.cpp
+index 7ae372f..6ee0991 100644
+--- a/src/common/foc_utils.cpp
++++ b/src/common/foc_utils.cpp
+@@ -1,4 +1,5 @@
+ #include "foc_utils.h"
++#include <float.h>
+ 
+ 
+ // function approximating the sine calculation by using fixed size array
+@@ -56,7 +57,7 @@ __attribute__((weak)) float _atan2(float y, float x) {
+     float abs_y = fabsf(y);
+     float abs_x = fabsf(x);
+     // inject FLT_MIN in denominator to avoid division by zero
+-    float a = min(abs_x, abs_y) / (max(abs_x, abs_y));
++    float a = min(abs_x, abs_y) / (max(abs_x, abs_y) + FLT_MIN);
+     // s := a * a
+     float s = a * a;
+     // r := ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a

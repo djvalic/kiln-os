@@ -21,6 +21,7 @@ not yet in the public copy on GitHub.
 - [plugins.md](plugins.md): switching plugins on and off, installing them.
 - [zmod-compat.md](zmod-compat.md): printing G-code made for zMod and Bambufy.
 - [zmod-and-kiln-os.md](zmod-and-kiln-os.md): how Kiln OS differs from zMod, and what it owes to it.
+- [creator5/opencreator-and-kiln-os.md](creator5/opencreator-and-kiln-os.md): how Kiln OS on the Creator 5 differs from OpenCreator, and what it owes to it.
 - [borrowed.md](borrowed.md): every piece Kiln OS takes from zMod, Kalico and OpenCreator, with source, license and changes.
 - [orcaslicer.md](orcaslicer.md): OrcaSlicer with Kiln OS.
 - [sound.md](sound.md): the speaker, chimes, `M300` and MIDI files.
@@ -43,6 +44,7 @@ not yet in the public copy on GitHub.
 
 - [../CONTRIBUTING.md](../CONTRIBUTING.md): building, tests, the rules for a change, how pull requests are taken.
 - [architecture.md](architecture.md): how the pieces fit, where each lives in the repo, how a change reaches a printer.
+- [stock-files.md](stock-files.md): the Flashforge files Kiln OS reads or restores, listed per printer (never committed), and the tool that copies them from a printer, a backup or an update package.
 - [glossary.md](glossary.md): the words used in the code and docs.
 - [boot-order.md](boot-order.md): every start-up script of both systems, in order, with the files each reads and writes.
 - [data-layout.md](data-layout.md): `/data/ad5x` and `/run`: writer, reader and meaning of each file.
@@ -79,7 +81,7 @@ Each printer's hardware and stock behaviour has its own folder.
 
 ### Flashforge Creator 5 / 5 Pro (`creator5/`)
 
-Kiln OS doesn't run on the Creator 5 yet: the port is in progress.
+**Experimental.** Kiln OS doesn't run on the Creator 5 yet: the port is in bring-up, no install or update files are published for it, and nothing in this folder is for a printer you rely on.
 
 - [creator5/README.md](creator5/README.md): what the port covers, its state, and the plan.
 - [creator5/hardware.md](creator5/hardware.md): the boards, MCUs, buses and pins, as the stock firmware shows them.

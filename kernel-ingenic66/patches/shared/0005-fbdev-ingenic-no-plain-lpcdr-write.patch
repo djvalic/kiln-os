@@ -1,4 +1,4 @@
-From: AD5X Open OS
+From: djvalic <djvalic@users.noreply.github.com>
 Subject: [PATCH] fbdev: ingenic: no plain LPCDR write in tft_cfg_init on X2600
 
 tft_cfg_init() read-modify-wrote CPM LPCDR (pixel clock) without CE to

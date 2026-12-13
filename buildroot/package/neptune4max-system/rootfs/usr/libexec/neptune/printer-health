@@ -1,0 +1,199 @@
+#!/usr/bin/python3
+"""Neptune OS boot confirmation by the printer stack (S98printer-health).
+
+docs/decisions/0010-health-and-supervision.md
+
+Normal boot: confirmed at once by S98 (as S99 did), then this records in
+the background whether klippy reaches "ready" with the current config.
+
+Boot after an update (U-Boot is trying slot TRY once): confirmed only when
+  - /data is the real data partition (not the RAM fallback),
+  - Moonraker answers /server/info,
+  - klippy answers on its socket, and, if klippy reached "ready" before
+    with the same config files (the record below), it is "ready" again.
+    A Klipper/MCU version mismatch ("protocol error") is accepted: the MCU
+    firmware is updated from the new system.
+within LIMIT seconds. Otherwise the boot is not confirmed and the printer
+reboots, so U-Boot goes back to the previous slot.
+
+HEALTH_REQUIRE_READY in /data/neptune/printer.conf: auto (default, as
+above), yes (always require ready), no (never).
+"""
+import hashlib, json, os, socket, subprocess, sys, time, urllib.request
+
+PD = "/data/printer_data"
+SOCK = PD + "/comms/klippy.sock"
+RECORD = "/data/neptune/klippy-ready"
+# Files Kiln OS writes into the config folder at every start (S61klipper):
+# not the owner's config, so they must not make a first Kiln start look like
+# a config change (which would drop the "ready again" requirement)
+GENERATED = {"plugins-active.cfg"}
+BOOTLOG = "/data/neptune/boot.log"
+LIMIT = 180
+
+
+def log(msg):
+    subprocess.call(["logger", "-t", "neptune-health", msg])
+    print("neptune-health: " + msg, flush=True)
+
+
+def bootlog(msg):
+    try:
+        with open(BOOTLOG, "a") as f:
+            f.write(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + " " + msg + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        pass
+
+
+def setting(name, default):
+    val = default
+    for path in ("/etc/neptune/printer.conf", "/data/neptune/printer.conf"):
+        try:
+            for line in open(path):
+                line = line.strip()
+                if line.startswith(name + "="):
+                    val = line.split("=", 1)[1].strip().strip("\"'")
+        except OSError:
+            pass
+    return val
+
+
+def bootstate():
+    out = subprocess.run(["neptune-bootstate", "show"], capture_output=True, text=True).stdout
+    return dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+
+
+def config_hash():
+    h = hashlib.sha256()
+    cdir = PD + "/config"
+    try:
+        names = sorted(n for n in os.listdir(cdir)
+                       if n.endswith(".cfg") and n not in GENERATED)
+    except OSError:
+        return ""
+    for n in names:
+        try:
+            with open(os.path.join(cdir, n), "rb") as f:
+                h.update(n.encode() + b"\0" + f.read() + b"\0")
+        except OSError:
+            pass
+    return h.hexdigest()
+
+
+def moonraker_ok():
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:7125/server/info", timeout=3) as r:
+            return r.status == 200 and "result" in json.load(r)
+    except Exception:
+        return False
+
+
+def klippy_info():
+    """(state, message) from klippy's API socket, or None."""
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(3)
+        s.connect(SOCK)
+        s.sendall(json.dumps({"id": 1, "method": "info", "params": {}}).encode() + b"\x03")
+        buf = b""
+        while b"\x03" not in buf:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+        s.close()
+        res = json.loads(buf.split(b"\x03")[0])["result"]
+        return res.get("state", ""), res.get("state_message", "")
+    except Exception:
+        return None
+
+
+def record_ready():
+    try:
+        with open(RECORD + ".new", "w") as f:
+            f.write(config_hash() + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.rename(RECORD + ".new", RECORD)
+    except OSError:
+        pass
+
+
+def was_ready_with_this_config():
+    try:
+        return open(RECORD).read().strip() == config_hash() != ""
+    except OSError:
+        return False
+
+
+def watch_normal():
+    """Normal boot (already confirmed): note whether klippy gets ready."""
+    deadline = time.monotonic() + LIMIT
+    while time.monotonic() < deadline:
+        info = klippy_info()
+        if info and info[0] == "ready":
+            record_ready()
+            log("klippy ready")
+            return 0
+        time.sleep(3)
+    log("klippy not ready after %d s (%s)" % (LIMIT, info))
+    return 0
+
+
+def check_try(slot):
+    req = setting("HEALTH_REQUIRE_READY", "auto")
+    need_ready = req == "yes" or (req == "auto" and was_ready_with_this_config())
+    log("slot %s after an update: checking (klippy ready %s)"
+        % (slot, "required" if need_ready else "not required"))
+    if os.path.exists("/run/neptune/data.degraded"):
+        return "data partition not mounted"
+    deadline = time.monotonic() + LIMIT
+    why = "timeout"
+    while time.monotonic() < deadline:
+        mr = moonraker_ok()
+        info = klippy_info()
+        if info and info[0] == "ready":
+            record_ready()
+        if mr and info:
+            state, msg = info
+            if state == "ready" or (not need_ready and state != "shutdown"):
+                return None
+            if state == "error" and "protocol error" in msg.lower():
+                log("klippy reports an MCU protocol mismatch; accepted (update the MCU firmware)")
+                return None
+            if state == "shutdown":
+                # An MCU or host fault, not a config edit: never confirm it
+                why = "klippy shutdown (%s)" % msg.splitlines()[0][:120] if msg else "klippy shutdown"
+                time.sleep(3)
+                continue
+        why = "moonraker %s, klippy %s" % ("ok" if mr else "not answering",
+                                           info[0] if info else "not answering")
+        time.sleep(3)
+    return why + " after %d s" % LIMIT
+
+
+def main():
+    st = bootstate()
+    running, tryslot = st.get("RUNNING", ""), st.get("TRY", "")
+    if not tryslot or tryslot != running:
+        return watch_normal()
+    why = check_try(running)
+    if why is None:
+        rc = subprocess.call(["neptune-bootstate", "confirm"])
+        bootlog("health: slot %s confirmed after the update" % running)
+        log("slot %s healthy, confirmed" % running)
+        if rc == 0:
+            watch_normal()
+        return rc
+    msg = "slot %s NOT confirmed after the update: %s; rebooting to the previous slot" % (running, why)
+    bootlog("health: " + msg)
+    log(msg)
+    subprocess.call(["sync"])
+    subprocess.call(["reboot"])
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
