@@ -43,14 +43,30 @@ def param(shell, jfile, feature, name, default):
               'echo "rc=$?"' % LIB)
     env = dict(os.environ, KILN_DEVICE_JSON=jfile)
     out = subprocess.run([shell, "-c", script, "sh", feature, name, default],
-                         env=env, capture_output=True, text=True).stdout
+                         env=env, capture_output=True, text=True,
+                         check=False).stdout
     lines = out.strip().split("\n")
     return lines[0], lines[-1]
 
 
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+def write(path, text):
+    with open(path, "w") as f:
+        f.write(text)
+
+
+def sed_n(script, path):
+    return subprocess.run(["sed", "-n", script, path], capture_output=True,
+                          text=True, check=False).stdout.strip()
+
+
 def helix_line():
     """S70helixscreen's sed line that turns the conf into N:M"""
-    text = open(S70).read()
+    text = read(S70)
     m = re.search(r"pwm=\$\(sed -n '([^']*)'", text)
     return m.group(1) if m else None
 
@@ -68,13 +84,14 @@ def main():
             jfile = os.path.join(tmp, dev + ".json")
             out = subprocess.run([sys.executable, KD, "json", toml],
                                  capture_output=True, text=True, check=True)
-            open(jfile, "w").write(out.stdout)
+            write(jfile, out.stdout)
             want = json.loads(out.stdout).get("feature_params", {}).get(
                 "sound.buzzer", {})
             chip, rc1 = param(a.shell, jfile, "sound.buzzer", "pwm_chip", "0")
             ch, rc2 = param(a.shell, jfile, "sound.buzzer", "pwm_channel",
                             "13")
-            check("%s: chip %s channel %s, as device.json says" % (dev, chip, ch),
+            check("%s: chip %s channel %s, as device.json says"
+                  % (dev, chip, ch),
                   chip == str(want.get("pwm_chip", 0))
                   and ch == str(want.get("pwm_channel", 13)))
             if dev in ("ad5x", "creator5"):
@@ -88,14 +105,13 @@ def main():
                       n == str(json.loads(out.stdout)["feature_params"]
                                ["filament.lanes"]["count"]))
             conf = os.path.join(tmp, dev + ".conf")
-            open(conf, "w").write("PWM=pwmchip%s/pwm%s\n" % (chip, ch))
-            got = subprocess.run(["sed", "-n", sed, conf], capture_output=True,
-                                 text=True).stdout.strip()
+            write(conf, "PWM=pwmchip%s/pwm%s\n" % (chip, ch))
+            got = sed_n(sed, conf)
             check("%s: HELIX_PWM_SOUND=%s" % (dev, got),
                   got == "%s:%s" % (chip, ch))
         # no parameters, no file: the defaults, status 1
         nop = os.path.join(tmp, "none.json")
-        open(nop, "w").write(json.dumps({"feature_params": {}, "features": {
+        write(nop, json.dumps({"feature_params": {}, "features": {
             "sound.buzzer": True}}, indent=2) + "\n")
         for jf, what in ((nop, "no feature_params"),
                          (os.path.join(tmp, "missing.json"), "no device.json")):
@@ -104,14 +120,12 @@ def main():
                   (v, rc) == ("13", "rc=1"))
         # the AD5X's conf from before (pwmchip0/pwm13) still gives 0:13
         old = os.path.join(tmp, "old.conf")
-        open(old, "w").write("PWM=pwmchip0/pwm13\n")
-        got = subprocess.run(["sed", "-n", sed, old], capture_output=True,
-                             text=True).stdout.strip()
+        write(old, "PWM=pwmchip0/pwm13\n")
+        got = sed_n(sed, old)
         check("conf PWM=pwmchip0/pwm13: HELIX_PWM_SOUND=0:13", got == "0:13")
         bad = os.path.join(tmp, "bad.conf")
-        open(bad, "w").write("ALSA=default\n")
-        got = subprocess.run(["sed", "-n", sed, bad], capture_output=True,
-                             text=True).stdout.strip()
+        write(bad, "ALSA=default\n")
+        got = sed_n(sed, bad)
         check("conf without PWM=: no HELIX_PWM_SOUND", got == "")
     print("all passed" if not fails else "%d failed" % fails)
     return 1 if fails else 0

@@ -67,6 +67,7 @@ _lib=$(dirname "$0")/install-lib.sh
 
 check= yes= reboot_after= retry= usb= DIR= RECOVERY= MAIN= SUMS= EMMC= XLOG=
 while [ $# -gt 0 ]; do
+	# shellcheck disable=SC2034 # XLOG: read by install-lib.sh's log
 	case "$1" in
 	--check) check=1 ;;
 	--yes) yes=1 ;;
