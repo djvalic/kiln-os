@@ -97,6 +97,7 @@ while [ $# -gt 0 ]; do
 	--retry) retry=1 ;;
 	--dir|--root|--sums|--disk|--log)
 		[ $# -ge 2 ] || { usage >&2; exit 2; }
+		# shellcheck disable=SC2034 # XLOG: read by install-lib.sh's log
 		case "$1" in
 		--dir) DIR=$2 ;; --root) IMG=$2 ;; --sums) SUMS=$2 ;;
 		--disk) DISK=$2 ;; --log) XLOG=$2 ;;
