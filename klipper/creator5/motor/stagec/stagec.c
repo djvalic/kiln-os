@@ -95,6 +95,8 @@ struct sc_chan {
     struct stagec_fallback fb; // the last fallback
     uint8_t mh_on;      // above the handover speed in open loop: mh_cur is being kept
     struct stagec_missed mh_cur, mh; // this window; the last missed handover
+    uint8_t dr_on;      // a blend to open loop (or the open loop after it) being kept
+    struct stagec_dropped dr_cur, dr; // this one; the last dropped re-close
     float prev_ia, prev_ib;
     float we_s; // the commanded speed through a 5 ms filter: cruising when it agrees with we_f
     float id_sp, iq_sp, frame;
@@ -122,6 +124,55 @@ struct sc_chan {
 };
 
 static struct sc_chan sc[STEPGLUE_MAX_CHANNELS];
+
+// The dropped-re-close record, once per period after the supervisor
+// decided (prev: the state it decided in): a window opens with a blend to
+// open loop; a re-close drops it; the blend running out keeps it open
+// through the open loop that follows, until a handover (kept as the last
+// dropped re-close) or STAGEC_DROP_OPEN_MS (a stop, dropped)
+STEPGLUE_RAM static void dropped_reclose(struct sc_chan *c, int prev, int fast, int sense_ok)
+{
+    struct stagec_dropped *w = &c->dr_cur;
+    if (prev != STAGEC_TO_OPEN && c->state == STAGEC_TO_OPEN) {
+        memset(w, 0, sizeof(*w));
+        c->dr_on = 1;
+        return;
+    }
+    if (!c->dr_on)
+        return;
+    if (prev == STAGEC_TO_OPEN) {
+        if (fast) {
+            if (w->fast < 0xffff)
+                w->fast++;
+            uint8_t b = (c->confident ? 0 : c->why) | (sense_ok ? 0 : STAGEC_MISS_SENSE)
+                        | (c->holdoff ? STAGEC_MISS_HOLDOFF : 0);
+            w->why |= b;
+            for (int i = 0; i < STAGEC_MISS_REASONS; i++)
+                if ((b & (1u << i)) && w->blocked[i] < 0xffff)
+                    w->blocked[i]++;
+            if (c->conf_cnt > w->conf_max)
+                w->conf_max = c->conf_cnt;
+        }
+        if (c->state == STAGEC_OPEN) {
+            w->vel = c->we_f;
+            w->acc = c->acc_f;
+        } else if (c->state != STAGEC_TO_OPEN) {
+            c->dr_on = 0; // re-closed
+        }
+    } else if (prev == STAGEC_OPEN && c->state == STAGEC_OPEN) {
+        if (w->open < 0xffff)
+            w->open++;
+        if (w->open * c->ts > STAGEC_DROP_OPEN_MS * 1e-3f)
+            c->dr_on = 0; // a stop, not a reversal
+    } else if (prev == STAGEC_OPEN && c->state == STAGEC_TO_CLOSED) {
+        uint16_t n = c->dr.count + 1;
+        c->dr = *w;
+        c->dr.count = n;
+        c->dr_on = 0;
+    } else {
+        c->dr_on = 0;
+    }
+}
 
 // The missed-handover record, once per period before the supervisor
 // decides: a window opens when the commanded speed passes the handover
@@ -682,7 +733,9 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     if (c->cfg.test_closed)
         up = 1, down = 0, c->confident = 1;
     c->conf_cnt = c->confident ? (c->conf_cnt < 0xffff ? c->conf_cnt + 1 : c->conf_cnt) : 0;
-    missed_handover(c, rps > c->cfg.up_rps && !c->cfg.test_closed, in->sense_ok);
+    const int fast = rps > c->cfg.up_rps && !c->cfg.test_closed;
+    const int prev_state = c->state;
+    missed_handover(c, fast, in->sense_ok);
     switch (c->state) {
     case STAGEC_OPEN:
         if (up && (c->conf_cnt >= CONF_PERIODS || (c->primed && c->confident)) && !c->holdoff) {
@@ -761,6 +814,7 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     }
     if (c->state != STAGEC_TO_CLOSED)
         c->reclosing = 0;
+    dropped_reclose(c, prev_state, fast, in->sense_ok);
     if (c->state == STAGEC_CLOSED) {
         if (c->closed_cnt < STEADY_PERIODS && ++c->closed_cnt == STEADY_PERIODS)
             c->lost_run = 0;
@@ -903,6 +957,14 @@ void stagec_get_missed(uint8_t ch, struct stagec_missed *mh)
     if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
         return;
     *mh = sc[ch].mh;
+}
+
+void stagec_get_dropped(uint8_t ch, struct stagec_dropped *dr)
+{
+    memset(dr, 0, sizeof(*dr));
+    if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
+        return;
+    *dr = sc[ch].dr;
 }
 
 void stagec_get_status(uint8_t ch, struct stagec_status *st)

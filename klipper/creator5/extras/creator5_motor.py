@@ -207,6 +207,11 @@ RESP_STAGEC_MISSED = ("motor_stagec_missed oid=%c count=%hu why=%c"
                       " periods=%hu conf_max=%hu slow=%hu flux=%hu track=%hu"
                       " speed=%hu sense=%hu holdoff=%hu vel_mrad=%i"
                       " acc_rad=%i")
+CMD_STAGEC_DROPPED = "motor_stagec_query_dropped oid=%c"
+RESP_STAGEC_DROPPED = ("motor_stagec_dropped oid=%c count=%hu why=%c"
+                       " fast=%hu open=%hu conf_max=%hu slow=%hu flux=%hu"
+                       " track=%hu speed=%hu sense=%hu holdoff=%hu"
+                       " vel_mrad=%i acc_rad=%i")
 # The identification takes about 0.38 s at rest (stagec.c, ID_*_S)
 IDENTIFY_WAIT = 0.5
 IDENTIFY_TIMEOUT = 3.
@@ -462,6 +467,28 @@ def decode_stagec_missed(params, pole_pairs, travel_per_rev, control_hz):
     }
 
 
+def decode_stagec_dropped(params, pole_pairs, travel_per_rev, control_hz):
+    """motor_stagec_dropped -> the last dropped re-close: the time in the
+    blend above the handover speed and what held the re-close back (ms
+    each), the time fully open loop before the handover, the speed and
+    acceleration when the blend ran out as motor travel; None before the
+    first"""
+    if not params['count']:
+        return None
+    per_el_rad = travel_per_rev / (2. * math.pi * pole_pairs)
+    ms = 1000. / control_hz
+    return {
+        'count': params['count'],
+        'fast': params['fast'] * ms,
+        'open': params['open'] * ms,
+        'blocked': [(name, params[key] * ms) for key, name in STAGEC_MISS
+                    if params[key]],
+        'confident': params['conf_max'] * ms,
+        'speed': params['vel_mrad'] / 1000. * per_el_rad,
+        'accel': params['acc_rad'] * per_el_rad,
+    }
+
+
 def decode_status(params, clock_freq):
     """motor_status -> the status dict's motor part"""
     flags = params['flags']
@@ -554,6 +581,7 @@ class Creator5Motor:
         self.stagec_query_cmd = self.identify_cmd = None
         self.fallback_cmd = None
         self.missed_cmd = None
+        self.dropped_cmd = None
         self.clock_freq = 0.
         self.status = {}
         self.last_warned = None
@@ -925,7 +953,7 @@ class Creator5Motor:
                             % (section, self.mcu.get_name()))
             fmts += [CMD_STAGEC_CONFIG, CMD_STAGEC_IDENTIFY, CMD_STAGEC_QUERY,
                      CMD_STAGEC_SET_MOTOR, CMD_STAGEC_FALLBACK,
-                     CMD_STAGEC_MISSED]
+                     CMD_STAGEC_MISSED, CMD_STAGEC_DROPPED]
         for fmt in fmts:
             if self.mcu.try_lookup_command(fmt) is None:
                 raise error("%s: MCU '%s' has no '%s'"
@@ -1060,6 +1088,8 @@ class Creator5Motor:
                 CMD_STAGEC_FALLBACK, RESP_STAGEC_FALLBACK, oid=self.oid)
             self.missed_cmd = self.mcu.lookup_query_command(
                 CMD_STAGEC_MISSED, RESP_STAGEC_MISSED, oid=self.oid)
+            self.dropped_cmd = self.mcu.lookup_query_command(
+                CMD_STAGEC_DROPPED, RESP_STAGEC_DROPPED, oid=self.oid)
         if self.mcu.try_lookup_command(CMD_PROBE) is not None:
             self.probe_cmd = self.mcu.lookup_command(CMD_PROBE)
             # One handler per MCU for every channel's results (the last
@@ -1233,6 +1263,7 @@ class Creator5Motor:
                    sc['reclosures'], sc['fallbacks'], sc['stalls']))
             gcmd.respond_info(self._fallback_text())
             gcmd.respond_info(self._missed_text())
+            gcmd.respond_info(self._dropped_text())
 
     def _fallback_text(self):
         with self.query_mutex:
@@ -1265,6 +1296,28 @@ class Creator5Motor:
                 % (self.stepper_name, mh['count'], mh['time'], mh['speed'],
                    mh['accel'], held or "no reason recorded",
                    mh['confident'], mh['confident_needed']))
+
+    def _dropped_text(self):
+        with self.query_mutex:
+            params = self.dropped_cmd.send([self.oid])
+        dr = decode_stagec_dropped(params, self.pole_pairs,
+                                   self.travel_per_rev, CONTROL_HZ)
+        if dr is None:
+            return "%s stage C: no dropped re-close since start-up" % (
+                self.stepper_name,)
+        if dr['fast']:
+            held = ", ".join("%s %.1f ms" % b for b in dr['blocked'])
+            back = ("%.1f ms of it above the handover speed, not re-closed:"
+                    " %s; longest confident run %.1f ms"
+                    % (dr['fast'], held or "no reason recorded",
+                       dr['confident']))
+        else:
+            back = "never back above the handover speed in it"
+        return ("%s stage C: last dropped re-close (#%d since start-up):"
+                " the blend to open loop ran out at %.1f mm/s, acceleration"
+                " %.0f mm/s^2; %s; open loop %.1f ms until the handover"
+                % (self.stepper_name, dr['count'], dr['speed'], dr['accel'],
+                   back, dr['open']))
 
     cmd_MOTOR_IDENTIFY_help = ("Measure a main board motor's resistance,"
                                " inductance and the driver's dead-time loss"

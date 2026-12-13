@@ -167,6 +167,24 @@ struct stagec_missed {
 };
 void stagec_get_missed(uint8_t ch, struct stagec_missed *mh);
 
+// A dropped re-close: the blend to open loop ran out (TO_OPEN to OPEN) and
+// a handover followed within STAGEC_DROP_OPEN_MS, the motor fully open loop
+// in between (a reversal the re-close mid-blend didn't catch). What held
+// the re-close back while the commanded speed was above the handover speed
+// in the blend: the same bits as a missed handover.
+#define STAGEC_DROP_OPEN_MS 50
+struct stagec_dropped {
+    uint16_t count;       // dropped re-closes since start-up (wraps)
+    uint8_t why;          // every STAGEC_WHY_* / STAGEC_MISS_* bit that held it back
+    uint16_t fast;        // periods in the blend above the handover speed
+    uint16_t open;        // periods fully open loop before the handover
+    uint16_t blocked[STAGEC_MISS_REASONS]; // periods each bit held it back (in fast)
+    uint16_t conf_max;    // the longest confident run in the blend, periods
+    float vel;            // el. rad/s, the commanded speed (filtered) when the blend ran out
+    float acc;            // el. rad/s^2, the commanded acceleration (filtered) then
+};
+void stagec_get_dropped(uint8_t ch, struct stagec_dropped *dr);
+
 #ifdef __cplusplus
 }
 #endif

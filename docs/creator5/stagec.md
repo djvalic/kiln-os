@@ -183,7 +183,19 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
     handovers ("re-closed mid-blend"). `stagec_sim --b2b` (6 x 200 mm at 600 mm/s, no dwell,
     1.8 A): 5 of 6 moves re-close at 20,000 and 30,000 mm/s², none at 5,000 and 10,000; the
     current cut 0.4 → 0.1 % at 20,000 and 0.5 → 0.3 % at 30,000, the error unchanged
-    (12.8 / 95.6 µm and 19.7 / 141.5 µm rms / max), the same on a 30 N·m/rad belt.
+    (12.8 / 95.6 µm and 19.7 / 141.5 µm rms / max), the same on a 30 N·m/rad belt. On the
+    printer at 20,000 the cut went from 78-97 periods to none (2 of 6 moves re-closed per
+    motor); at 30,000 it came back (143-285 periods) with only 1 of 6 re-closed: the others
+    dropped fully to open loop and took a full handover, whose 10 ms blend runs the open loop's
+    share far above its top speed at that acceleration (item 12).
+12. **The dropped-re-close record** (since 2026-12-12): a blend to open loop that ran out, with a
+    handover within 50 ms (`STAGEC_DROP_OPEN_MS`; longer is a stop). The firmware keeps the
+    time in the blend above the handover speed and what held the re-close back meanwhile (the
+    reasons of item 10), the longest confident run, the commanded speed and acceleration when
+    the blend ran out, and the time fully open loop until the handover. `MOTOR_STATUS` shows the
+    last one (`motor_stagec_query_dropped`). At 5,000 and 10,000 mm/s² every reversal is one,
+    never back above the handover speed in the blend (sim: 5 of 6, the blend out at about
+    4 mm/s, 22 ms open loop at 5,000).
 
 ## 3. MIT patches to SimpleFOC (Arduino-FOC-drivers)
 

@@ -474,6 +474,30 @@ command_motor_stagec_query_missed(uint32_t *args)
 DECL_COMMAND_FLAGS(command_motor_stagec_query_missed, HF_IN_SHUTDOWN,
                    "motor_stagec_query_missed oid=%c");
 
+// The last dropped re-close since start-up (count 0: none): the blend to
+// open loop ran out and a handover followed; the reasons as for a missed
+// handover (periods above the handover speed in the blend), the periods
+// fully open loop before the handover, the commanded speed (milli-rad/s)
+// and acceleration (rad/s^2, electrical) when the blend ran out
+void
+command_motor_stagec_query_dropped(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    struct stagec_dropped dr;
+    irq_disable();
+    stagec_get_dropped(m->ch, &dr);
+    irq_enable();
+    sendf("motor_stagec_dropped oid=%c count=%hu why=%c fast=%hu open=%hu"
+          " conf_max=%hu slow=%hu flux=%hu track=%hu speed=%hu sense=%hu"
+          " holdoff=%hu vel_mrad=%i acc_rad=%i"
+          , args[0], dr.count, dr.why, dr.fast, dr.open, dr.conf_max
+          , dr.blocked[0], dr.blocked[1], dr.blocked[2], dr.blocked[3]
+          , dr.blocked[5], dr.blocked[6]
+          , to_int(dr.vel, 1e3f), to_int(dr.acc, 1.f));
+}
+DECL_COMMAND_FLAGS(command_motor_stagec_query_dropped, HF_IN_SHUTDOWN,
+                   "motor_stagec_query_dropped oid=%c");
+
 // Angles in milli-degrees (electrical), alpha in 1/1000, R in micro-ohms,
 // L in nH, ke in uV s/rad, vdt in mV, velocity in milli-rad/s (el.).
 // Handovers, fallbacks, stalls and max_load count since the last query.

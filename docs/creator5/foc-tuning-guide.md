@@ -325,7 +325,9 @@ first fallback, shutdown or unusual sound, and find its cause before going on.
 - [ ] Motor values fixed in the config and checked at top speed (load angle against L); identification kept as a report
 - [ ] Fallbacks read with their reason, speed and acceleration (the fallback record), not only counted
 - [ ] Handovers counted against the moves that passed the handover speed; a missing one read with
-      what held it back (the missed-handover record)
+      what held it back (the missed-handover record); re-closes mid-blend counted, and a
+      reversal that dropped fully to open loop read with what held its re-close back (the
+      dropped-re-close record)
 - [ ] Closed loop up with online estimators off; each turned on alone and benched
 - [ ] Every image run at least twice; known-good image flashed back after each session
 - [ ] Limits raised one at a time, stopping at the first fallback

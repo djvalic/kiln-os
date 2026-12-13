@@ -239,6 +239,7 @@ struct RunResult {
     int ident_flags = 0;
     int fb_count = 0, fb_why = 0;           // the last fallback's record
     stagec_missed mh = {};                  // the last missed handover's record
+    stagec_dropped dr = {};                 // the last dropped re-close's record
     // handover transients: largest change of the error within 20 ms after a
     // handover start, and the largest torque deviation there (the torque's
     // 1 ms mean against what the path needs); torque_ripple: the same
@@ -487,6 +488,7 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
         res.fb_count = fb.count;
         res.fb_why = fb.why;
         stagec_get_missed(0, &res.mh);
+        stagec_get_dropped(0, &res.dr);
     }
     // the fallback record keeps count with the status's counter, and says why
     if (res.fb_count != res.fallbacks || (res.fallbacks && !res.fb_why))
@@ -607,7 +609,7 @@ int main(int argc, char **argv)
         // Experiment: the bench's sweep, back to back (no dwell between the
         // moves), 1.8 A hybrid; STAGEC_TUNE / STAGEC_BELT_KB apply (not a check)
         printf("back-to-back experiment: 6 x 200 mm at 600 mm/s, no dwell, 1.8 A hybrid\n"
-               "   accel  | ho  re-closed  fb  st | closed %%  cut %%  peak A  load max deg | err rms/max um\n");
+               "   accel  | ho  re-closed  dropped  fb  st | closed %%  cut %%  peak A  load max deg | err rms/max um\n");
         for (double acc : {5000.0, 10000.0, 20000.0, 30000.0}) {
             std::vector<Move> mv;
             for (int k = 0; k < 6; k++)
@@ -619,8 +621,8 @@ int main(int argc, char **argv)
             o.run_ma = 1800;
             o.hold_ma = 900;
             RunResult r = run(st, o);
-            printf("   %5.0f  | %2d  %9d  %2d  %2d | %8.1f  %5.1f  %6.2f  %12.1f | %6.1f / %6.1f%s\n", acc,
-                   r.handovers, r.reclosures, r.fallbacks, r.stalls, r.closed_pct, r.sat_pct, r.peak_a,
+            printf("   %5.0f  | %2d  %9d  %7d  %2d  %2d | %8.1f  %5.1f  %6.2f  %12.1f | %6.1f / %6.1f%s\n", acc,
+                   r.handovers, r.reclosures, r.dr.count, r.fallbacks, r.stalls, r.closed_pct, r.sat_pct, r.peak_a,
                    r.max_load_deg, r.rms_um, r.max_um, r.fault ? " FAULT" : "");
         }
         return 0;
@@ -1093,6 +1095,23 @@ int main(int argc, char **argv)
               && r.reclosures >= 4 && r.sat_pct < 0.25,
               "each move closed (a handover or a re-close mid-blend, counted apart), the open"
               " loop's current hardly cut");
+        CHECK(r.dr.count == 0, "no dropped re-close (%d)", r.dr.count);
+        // at 5000 mm/s^2 each reversal is long enough for the blend to run
+        // out first: a dropped re-close each, never back above the handover
+        // speed in the blend, then a short open loop
+        for (auto &m : mv)
+            m.a = 5000;
+        Scenario s5 = scen("reclose5k", "", mv);
+        Stream st5;
+        make_steps(s5, st5);
+        r = run(st5, o);
+        const double ms = 1000.0 / 20000;
+        printf("   at 5000 mm/s^2: %d handovers, %d re-closed, %d dropped (the last: %.1f ms above the"
+               " handover speed in the blend, %.1f ms open loop, ran out at %.1f mm/s)\n", r.handovers,
+               r.reclosures, r.dr.count, r.dr.fast * ms, r.dr.open * ms, r.dr.vel / 50 * MM_PER_RAD);
+        CHECK(r.handovers == 6 && r.reclosures == 0 && r.dr.count == 5 && r.dr.fast == 0
+              && r.dr.open > 0 && r.dr.open * ms < STAGEC_DROP_OPEN_MS,
+              "at 5000 mm/s^2 each reversal a dropped re-close (5), recorded with its open-loop time");
     }
     printf("\n%s\n", g_fail ? "FAIL" : "ok");
     return g_fail;

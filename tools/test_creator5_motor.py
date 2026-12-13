@@ -209,7 +209,8 @@ STAGEC_CMDS = KILN_CMDS | set([creator5_motor.CMD_STAGEC_CONFIG,
                                creator5_motor.CMD_STAGEC_QUERY,
                                creator5_motor.CMD_STAGEC_SET_MOTOR,
                                creator5_motor.CMD_STAGEC_FALLBACK,
-                               creator5_motor.CMD_STAGEC_MISSED])
+                               creator5_motor.CMD_STAGEC_MISSED,
+                               creator5_motor.CMD_STAGEC_DROPPED])
 STAGEC_CONSTANTS = dict(KILN_CONSTANTS, STEPGLUE_STAGEC='1')
 STAGEC_STATUS = {'oid': 5, 'state': 2, 'flags': 0x05, 'load_mdeg': -12500,
                  'max_load_mdeg': 41250, 'alpha': 1000, 'r_uohm': 1712000,
@@ -230,6 +231,14 @@ STAGEC_MISSED = {'oid': 5, 'count': 2, 'why': 0x0a, 'periods': 600,
                  'conf_max': 12, 'slow': 0, 'flux': 40, 'track': 0,
                  'speed': 240, 'sense': 0, 'holdoff': 0,
                  'vel_mrad': 2337610, 'acc_rad': 155841}
+# A dropped re-close: the blend ran out at 120 mm/s accelerating at
+# 30,000 mm/s^2 (935.0 el. rad/s, 233762 el. rad/s^2), 60 periods (3 ms)
+# above the handover speed in it, the tracker error for 20 of them,
+# confident for 30 periods at most, then 50 periods (2.5 ms) open loop
+STAGEC_DROPPED = {'oid': 5, 'count': 4, 'why': 0x04, 'fast': 60, 'open': 50,
+                  'conf_max': 30, 'slow': 0, 'flux': 0, 'track': 20,
+                  'speed': 0, 'sense': 0, 'holdoff': 0,
+                  'vel_mrad': 935044, 'acc_rad': 233762}
 STATUS = {'oid': 5, 'flags': 0x07, 'fault': 0, 'position': -1234,
           'peak_ma': 1650, 'loop_ticks': 4500, 'extrapolated': 12,
           'saturated': 3}
@@ -272,6 +281,7 @@ class MCU:
                  {'oid': 5, 'ok': 1},
                  creator5_motor.RESP_STAGEC_FALLBACK: STAGEC_FALLBACK,
                  creator5_motor.RESP_STAGEC_MISSED: STAGEC_MISSED,
+                 creator5_motor.RESP_STAGEC_DROPPED: STAGEC_DROPPED,
                  creator5_motor.RESP_OFFSET:
                  {'oid': 5, 'a_ma': 72, 'b_ma': -3, 'learned_ms': 2000}}
         return Cmd(self.queries, dict(reply[respformat]))
@@ -701,7 +711,7 @@ connect(printer, mcu, st)
 g = GCmd()
 printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
 check("hybrid MOTOR_STATUS: stage C line (%s)" % g.said[1:2],
-      len(g.said) == 4 and "closed loop, observer confident" in g.said[1]
+      len(g.said) == 5 and "closed loop, observer confident" in g.said[1]
       and "load angle -12.5 deg (largest 41.2)" in g.said[1]
       and "R 1.712 ohm, L 2.58 mH" in g.said[1]
       and "handovers 4 (re-closed mid-blend 2), fallbacks 1, stalls 0"
@@ -736,6 +746,30 @@ printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
 check("hybrid MOTOR_STATUS: no missed handover yet",
       "no missed handover since start-up" in g.said[3])
 obj.missed_cmd.reply['count'] = 2
+check("hybrid MOTOR_STATUS: the last dropped re-close (%s)" % g.said[4:],
+      "last dropped re-close (#4 since start-up): the blend to open loop ran"
+      " out at 120.0 mm/s, acceleration 30000 mm/s^2; 3.0 ms of it above the"
+      " handover speed, not re-closed: tracker error 1.0 ms; longest"
+      " confident run 1.5 ms; open loop 2.5 ms until the handover"
+      in g.said[4])
+obj.dropped_cmd.reply['fast'] = 0
+g = GCmd()
+printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
+check("hybrid MOTOR_STATUS: a dropped re-close never back above the handover"
+      " speed (%s)" % g.said[4:],
+      "never back above the handover speed in it; open loop 2.5 ms"
+      in g.said[4])
+obj.dropped_cmd.reply['count'] = 0
+g = GCmd()
+printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
+check("hybrid MOTOR_STATUS: no dropped re-close yet",
+      "no dropped re-close since start-up" in g.said[4])
+obj.dropped_cmd.reply.update(count=4, fast=60)
+_, printer3, mcu3, st3 = hybrid(mcu=MCU(cmds=STAGEC_CMDS - set(
+    [creator5_motor.CMD_STAGEC_DROPPED]), constants=STAGEC_CONSTANTS))
+err = raises(ConfigError, connect, printer3, mcu3, st3)
+check("hybrid on a firmware without motor_stagec_query_dropped refused (%s)"
+      % err, err and "motor_stagec_query_dropped" in err)
 _, printer2, mcu2, st2 = hybrid(mcu=MCU(cmds=STAGEC_CMDS - set(
     [creator5_motor.CMD_STAGEC_MISSED]), constants=STAGEC_CONSTANTS))
 err = raises(ConfigError, connect, printer2, mcu2, st2)
