@@ -630,3 +630,8 @@ speed or temperature, with no metric worse.
     of the limit for q instead (`vlim_q_min`, Arduino-FOC 0003's `circular_q_min`) made it
     worse on the printer (load angle 134°, then the sense fault) and stays 0. On the printer
     afterwards: joined diagonals at 30,000 mm/s² with no shutdown and no fallback.
+17. **Diagonals at 600 mm/s and 30,000 mm/s² are past the drive's voltage** (2026-12-13): with
+    the lock gone, the last 5 ms of the diagonal's acceleration (750-849 mm/s on the motor,
+    42,400 mm/s²) leave the q axis no voltage, and the load angle peaks at 107° (no tool) or
+    118-180° (tool 4 on the carriage: one motor slipped an electrical cycle). The options and
+    the measurements: [acceleration-30k.md](acceleration-30k.md).
