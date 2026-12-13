@@ -586,3 +586,32 @@ speed or temperature, with no metric worse.
     on 10 and 30 N·m/rad belts, where the 10 ms blend holds: the closed loop taking over that
     fast from an open loop at a large load angle is the bigger bump. Left as it is: the spec
     (no fallbacks, stalls or shutdowns) holds.
+14. **The load angle under hard acceleration and braking** (2026-12-13): the closed loop's load
+    angle grows with the acceleration (about 2.2° per 1,000 mm/s² in the simulation, 62-79° at
+    25,000-30,000 mm/s² on the printer), and a fixed `lost_deg` / `stall_deg` gave up the loop
+    mid-move: the fallback's open loop then stalled. Three changes, each from a bench failure:
+    `fast_lag_deg` (100°: where open loop couldn't make the run current at the commanded speed,
+    the load angle is left to the stall check), no hold-off after a fallback below the
+    handover speed (only the 1 ms blend out, so the next move can hand over), and
+    `lag_acc_deg` (60° per 1,000 motor rev/s² added to `lost_deg` and `stall_deg` while not in
+    open loop) with `speed_acc_ms` (1 ms: the speed check's tolerance plus the commanded
+    acceleration times this). With them: 25,000 mm/s² clean on the printer (Y-only 600 mm/s
+    and diagonals at 600), 30,000 clean for Y-only at 600 and for diagonals at 560 (792 mm/s
+    on the motor). Only `lag_acc_deg` is seen working in the simulation (`STAGEC_BELT_KB=10`
+    or softer, `stagec_sim --b2b`): the speed check's braking fallbacks (why 0x08, 35-72 mm/s
+    at 25,000-37,000 mm/s² on the printer) don't happen there. The blocked-rotor checks
+    (section 7) run at a steady speed and don't change; a rotor blocked during a hard
+    acceleration is caught up to the allowance later (about 45° at 30,000 mm/s²).
+15. **Diagonals at 600 mm/s and 30,000 mm/s²** (2026-12-13): one motor runs at 849 mm/s and
+    brakes at 42,400 mm/s², right at the closed loop's voltage limit at 1.8 A (the speed cap
+    is 855 mm/s on the motor). In the simulation (`STAGEC_J_SCALE=0.8 STAGEC_BELT_KB=30
+    STAGEC_B2B_SPEED=849 STAGEC_B2B_DIST=360 STAGEC_B2B_ACCS=42400 stagec_sim --b2b`) the
+    braking's q current needs more voltage than there is (ωL about 20 Ω), the d and q
+    currents overshoot to 2.7 A and the overcurrent check trips; at 800 mm/s on the motor it
+    holds. On the printer 2 of 6 runs failed, both after a Y-only run at 600 mm/s and both
+    with a handover in the 60 mm/s warm-up (85 mm/s on the motor, below the handover speed):
+    a fallback braking at 246-455 mm/s with a load angle of 140-158°, then a stall; with
+    `stall_shutdown: False` the current then ran past the sense's range ("Motor current
+    sense fault") as the return move started in open loop. 4 runs without the Y-only part
+    were clean, as were all at 560 mm/s. A speed limit per motor (diagonals at about 560 mm/s)
+    keeps the motors out of it; why the warm-up handed over is open.

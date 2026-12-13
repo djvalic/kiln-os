@@ -33,6 +33,13 @@ struct stagec_config {
     float up_rps, down_rps;    // crossover with hysteresis, motor rev/s
     float blend_ms;            // handover blend, each way
     float lost_blend_ms;       // the blend back after a loss of tracking
+    float fast_lag_deg;        // where open loop can't make the run current at the commanded speed
+                               // (a fallback could only end in a stall): no fallback on the load
+                               // angle, and the stall threshold this instead of stall_deg (0: off)
+    float lag_acc_deg;         // closed, the load angle the commanded acceleration explains: lost_deg
+                               // and stall_deg raised by this much per 1000 motor rev/s^2 (0: off)
+    float speed_acc_ms;        // the speed check's tolerance raised by the commanded acceleration
+                               // times this (the belt's ringing under hard braking; 0: off)
     float reclose_blend_ms;    // back to closed loop partway through the blend to open loop:
                                // the rest of the blend takes this (0: blend_ms)
     float pll_hz;              // the angle tracker's bandwidth

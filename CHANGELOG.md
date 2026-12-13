@@ -11,6 +11,7 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- Creator 5 (experimental): **closed loop at 25,000-30,000 mm/s²**. With `mode: hybrid`, the closed loop allows the motor to lag further behind under hard acceleration and braking, in proportion to the acceleration, before it gives up (new tunables `fast_lag_deg`, `lag_acc_deg`, `speed_acc_ms`), and a fallback at low speed no longer keeps the next move in open loop for 20 ms. On the bench printer: 25,000 mm/s² with no fallbacks (straight and diagonal moves at 600 mm/s), 30,000 mm/s² with none for straight moves at 600 mm/s and diagonals at 560 mm/s; a diagonal at 600 mm/s and 30,000 mm/s² still fails now and then (`docs/creator5/stagec.md` section 10). The config stays at 20,000 mm/s². Needs the main board firmware from this version.
 - Creator 5 (experimental): **X and Y in closed loop in the Creator 5 config**. `creator5.cfg` now runs X and Y with `mode: hybrid` at stock's 1.8 A run current, with the motor values measured on the bench printer, and raises the limits to 600 mm/s and 20,000 mm/s² (stock: 30,000). `crossover_down` now defaults to 2.0 rev/s (was 1.5): at 1.5 the closed loop gave up braking from 600 mm/s. Needs the main board firmware with the motor control (`mainboard-stageb.bin`).
 
 ## v1.3.0-rc4 (2026-12-14)

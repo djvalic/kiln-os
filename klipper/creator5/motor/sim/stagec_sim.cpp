@@ -240,6 +240,7 @@ struct RunResult {
     int fb_count = 0, fb_why = 0;           // the last fallback's record
     stagec_missed mh = {};                  // the last missed handover's record
     stagec_dropped dr = {};                 // the last dropped re-close's record
+    stagec_fallback fb = {};                // the last fallback's record
     // handover transients: largest change of the error within 20 ms after a
     // handover start, and the largest torque deviation there (the torque's
     // 1 ms mean against what the path needs); torque_ripple: the same
@@ -286,7 +287,7 @@ static void tune_env(stagec_config &c)
         std::string k = kv.substr(0, eq);
         float v = (float)atof(kv.c_str() + eq + 1);
 #define T(name) if (k == #name) c.name = (decltype(c.name))v;
-        T(up_rps) T(down_rps) T(blend_ms) T(lost_blend_ms) T(reclose_blend_ms) T(pll_hz) T(pos_kp) T(vel_kp) T(vel_ki)
+        T(up_rps) T(down_rps) T(blend_ms) T(lost_blend_ms) T(reclose_blend_ms) T(fast_lag_deg) T(lag_acc_deg) T(speed_acc_ms) T(pll_hz) T(pos_kp) T(vel_kp) T(vel_ki)
         T(flux_tol) T(pll_tol_deg) T(lost_deg) T(lost_ms) T(stall_deg) T(stall_ms) T(stall_min_rps)
         T(stall_fault) T(online) T(flux_gain) T(ff_advance) T(primed_ms) T(accel_ff) T(fw_share) T(lag_fade_ms)
 #undef T
@@ -323,6 +324,11 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
     pp.Jm = o.err.Jm;
     pp.Kb = o.err.Kb;
     pp.Cb = o.err.Cb;
+    // STAGEC_J_SCALE=<x>: the load's inertia this many times the model's
+    // (an experiment, not a check)
+    if (const char *js = getenv("STAGEC_J_SCALE"))
+        if (atof(js) > 0)
+            pp.J *= atof(js);
     HybridStepper plant(pp);
     g_plant = &plant;
     std::mt19937 rng(12345);
@@ -489,6 +495,7 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
         res.fb_why = fb.why;
         stagec_get_missed(0, &res.mh);
         stagec_get_dropped(0, &res.dr);
+        stagec_get_fallback(0, &res.fb);
     }
     // the fallback record keeps count with the status's counter, and says why
     if (res.fb_count != res.fallbacks || (res.fallbacks && !res.fb_why))
@@ -613,20 +620,43 @@ int main(int argc, char **argv)
         const double b2b_dwell = dw ? atof(dw) : 0;
         printf("back-to-back experiment: 6 x 200 mm at 600 mm/s, no dwell, 1.8 A hybrid\n"
                "   accel  | ho  re-closed  dropped  fb  st | closed %%  cut %%  peak A  load max deg | err rms/max um\n");
-        for (double acc : {5000.0, 10000.0, 20000.0, 30000.0}) {
+        // STAGEC_B2B_ACCS="a,b,...": these accelerations instead
+        std::vector<double> accs = {5000.0, 10000.0, 20000.0, 30000.0};
+        if (const char *ae = getenv("STAGEC_B2B_ACCS")) {
+            accs.clear();
+            for (const char *q = ae; *q; ) {
+                accs.push_back(atof(q));
+                const char *cm = strchr(q, ',');
+                if (!cm) break;
+                q = cm + 1;
+            }
+        }
+        // STAGEC_B2B_SPEED=<mm/s>, STAGEC_B2B_DIST=<mm>: the moves' speed and
+        // length (a diagonal drives one motor at 1.41 times the toolhead's)
+        const char *spe = getenv("STAGEC_B2B_SPEED"), *dse = getenv("STAGEC_B2B_DIST");
+        const double b2b_speed = spe ? atof(spe) : 600, b2b_dist = dse ? atof(dse) : 200;
+        for (double acc : accs) {
             std::vector<Move> mv;
             for (int k = 0; k < 6; k++)
-                mv.push_back({k & 1 ? -200.0 : 200.0, 600, acc, k == 5 ? 0.05 : b2b_dwell});
+                mv.push_back({k & 1 ? -b2b_dist : b2b_dist, b2b_speed, acc, k == 5 ? 0.05 : b2b_dwell});
             Scenario sb = scen("b2b", "", mv);
             Stream st;
             make_steps(sb, st);
             RunOpts o;
             o.run_ma = 1800;
             o.hold_ma = 900;
+            // STAGEC_B2B_CSV=<path>: the trace of the last acceleration's run
+            if (const char *ce = getenv("STAGEC_B2B_CSV"))
+                if (acc == accs.back()) o.csv = ce;
             RunResult r = run(st, o);
             printf("   %5.0f  | %2d  %9d  %7d  %2d  %2d | %8.1f  %5.1f  %6.2f  %12.1f | %6.1f / %6.1f%s\n", acc,
                    r.handovers, r.reclosures, r.dr.count, r.fallbacks, r.stalls, r.closed_pct, r.sat_pct, r.peak_a,
                    r.max_load_deg, r.rms_um, r.max_um, r.fault ? " FAULT" : "");
+            if (r.fault) printf("            fault %d\n", r.fault);
+            if (r.fb.count)
+                printf("            last fallback: why 0x%02x at %.0f mm/s, %.0f mm/s^2, load %.1f deg, flux %.0f %%\n",
+                       r.fb.why, r.fb.vel / 50 * MM_PER_RAD, r.fb.acc / 50 * MM_PER_RAD,
+                       r.fb.load_angle * 180 / M_PI, r.fb.flux_ratio * 100);
         }
         return 0;
     }
@@ -901,8 +931,10 @@ int main(int argc, char **argv)
                 printf("   %-7s %3.0f mm/s (%4.2f rev/s): stall after %5.2f ms, the rotor %4.2f full steps behind, fault %s\n",
                        kind ? "load" : "blocked", v, rps, ms, r.stall_lag_um * 1e-3 / FULL_STEP_MM,
                        r.fault == STEPGLUE_FAULT_STALL ? "\"stall\"" : (r.fault ? "other" : "none"));
-                CHECK(r.fault == STEPGLUE_FAULT_STALL && r.stall_lag_um * 1e-3 / FULL_STEP_MM < 2,
-                      "%s at %.0f mm/s: a stall fault, the rotor less than 2 full steps behind", kind ? "load" : "blocked", v);
+                // 2.1: above open loop's top speed the stall threshold is
+                // fast_lag_deg (100 deg, not 75): caught about 0.1 ms later
+                CHECK(r.fault == STEPGLUE_FAULT_STALL && r.stall_lag_um * 1e-3 / FULL_STEP_MM < 2.1,
+                      "%s at %.0f mm/s: a stall fault, the rotor less than 2.1 full steps behind", kind ? "load" : "blocked", v);
             } else {
                 if (r.fault)
                     printf("   %-7s %3.0f mm/s (%4.2f rev/s): the glue's overcurrent trip first (fault %d), no stall flag\n",
