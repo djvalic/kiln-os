@@ -40,6 +40,8 @@ struct stagec_config {
                                // and stall_deg raised by this much per 1000 motor rev/s^2 (0: off)
     float speed_acc_ms;        // the speed check's tolerance raised by the commanded acceleration
                                // times this (the belt's ringing under hard braking; 0: off)
+    float vlim_q_min;          // the voltage limit is d first, but the q axis keeps this share of it
+                               // (0..0.9; 0: d may take it all)
     float reclose_blend_ms;    // back to closed loop partway through the blend to open loop:
                                // the rest of the blend takes this (0: blend_ms)
     float pll_hz;              // the angle tracker's bandwidth
@@ -63,6 +65,9 @@ struct stagec_config {
     float fw_share;            // field weakening: the closed loop's steady-state voltage kept
                                // within this share of the highest winding voltage by a negative
                                // d current (fed forward from the motor's equations); 0: off
+    float iq_vclamp;           // closed loop: the q set point kept to what this share of the
+                               // highest winding voltage drives in steady state at the rotor's
+                               // speed (the motor's equations); 0: off
 };
 #define STAGEC_ONLINE_R  0x01 // R and the dead-time loss at rest / low speed
 #define STAGEC_ONLINE_KE 0x02 // the flux linkage at cruise
@@ -191,6 +196,65 @@ struct stagec_dropped {
     float acc;            // el. rad/s^2, the commanded acceleration (filtered) then
 };
 void stagec_get_dropped(uint8_t ch, struct stagec_dropped *dr);
+
+// The last handover from open loop (OPEN to TO_CLOSED; re-closes mid-blend
+// not counted): what the decision saw. The handover needs the filtered
+// speed (rps) above up_rps; the raw commanded speed then and its peak over
+// the last 32-64 periods show whether a short spike in the speed from the
+// steps put it there.
+#define STAGEC_HO_PRIMED   0x01 // the primed start (from rest)
+#define STAGEC_HO_STEPPING 0x02 // steps arriving (the glue's stepping flag)
+struct stagec_handover {
+    uint16_t count;      // handovers since start-up (wraps)
+    uint8_t flags;       // STAGEC_HO_*
+    float rps;           // motor rev/s, the filtered speed the decision used
+    float vel_raw;       // el. rad/s, the commanded speed (unfiltered), signed
+    float vel_peak;      // el. rad/s, the largest |raw speed| over the last 32-64 periods
+    float vel;           // el. rad/s, the commanded speed (filtered), signed
+    float acc;           // el. rad/s^2, the commanded acceleration (filtered)
+    uint16_t conf;       // periods the observer had been confident
+};
+void stagec_get_handover(uint8_t ch, struct stagec_handover *ho);
+
+// A capture of one channel's control (a diagnostic): every STAGEC_CAP_DECIM
+// periods one sample into a ring of STAGEC_CAP_N; the first trigger after
+// arming (STAGEC_CAP_ON_*) starts the STAGEC_CAP_POST samples after which
+// it freezes. Channel 0 is armed at start-up for a fault and for the end
+// of an acceleration to above STAGEC_CAP_BRAKE_RPS.
+#define STAGEC_CAP_N 512
+#define STAGEC_CAP_DECIM 4
+#define STAGEC_CAP_POST 128
+#define STAGEC_CAP_RUNNING 0
+#define STAGEC_CAP_TRIGGERED 1
+#define STAGEC_CAP_FROZEN 2
+#define STAGEC_CAP_ON_FAULT 0x01 // a fallback or a stall
+#define STAGEC_CAP_ON_BRAKE 0x02 // braking (|acc| above STAGEC_CAP_BRAKE_ACC) from above brake_rps
+#define STAGEC_CAP_ON_ACCEND 0x04 // the end of an acceleration (|acc| below STAGEC_CAP_BRAKE_ACC) to above brake_rps
+#define STAGEC_CAP_BRAKE_RPS 19.0f // motor rev/s (766 mm/s on X/Y)
+#define STAGEC_CAP_BRAKE_ACC 50000.0f // el. rad/s^2 (6,400 mm/s^2 on X/Y)
+struct stagec_cap_sample {
+    int16_t load;        // load angle, 0.01 el. deg
+    int16_t terr;        // the tracker's error against the observer, 0.01 el. deg
+    int16_t flux;        // flux magnitude over ke / pole pairs, x 1000
+    int16_t we;          // commanded speed (filtered), el. rad/s
+    int16_t wt;          // the tracker's speed (filtered), el. rad/s
+    int16_t acc;         // commanded acceleration (filtered), 100 el. rad/s^2
+    int16_t iq_sp, id_sp; // current set points in the frame, mA
+    int16_t iq, id;      // measured currents in the frame, mA
+    int16_t vd_ff, vq_ff; // the feed-forward voltages (as sent), mV
+    int16_t vd, vq;      // the voltages applied (feed-forward + current PIs, circle-limited), mV
+    int16_t ke;          // the back-EMF constant in use, 0.1 mV s/rad
+    int16_t vel_int;     // the velocity loop's integrator, mA
+    uint8_t state;       // STAGEC_* state | 0x10 confident | 0x20 fallback | 0x40 stall | 0x80 brake / acceleration-end trigger (this sample)
+    uint8_t alpha;       // the closed loop's share, x 255
+};
+// arm: clear and run on this channel; on: STAGEC_CAP_ON_* bits, brake_rps
+// the braking trigger's least speed (motor rev/s)
+void stagec_capture_arm(uint8_t ch, uint8_t on, float brake_rps);
+// the sample index (0: oldest) of the channel's capture; returns -1 if the
+// channel isn't the one captured. *state STAGEC_CAP_*, *trig the trigger's index
+int stagec_capture_get(uint8_t ch, uint16_t index, uint8_t *state, uint16_t *trig,
+                       struct stagec_cap_sample *smp);
 
 #ifdef __cplusplus
 }

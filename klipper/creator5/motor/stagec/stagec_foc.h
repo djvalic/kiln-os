@@ -39,6 +39,7 @@ struct stagec_foc_in {
     float id, iq;         // A, set points in that frame
     float vd_ff, vq_ff;   // V, feed-forward in that frame
     float i_limit;        // A, the q set point's limit
+    float vlim_q_min;     // the q axis' least share of the voltage limit (Arduino-FOC 0003)
 };
 
 struct stagec_foc_out {

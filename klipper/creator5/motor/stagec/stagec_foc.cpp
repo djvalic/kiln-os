@@ -100,6 +100,7 @@ extern "C" int stagec_foc_create(uint8_t ch, const struct stagec_foc_params *p)
     m.current_limit = 0;
     m.velocity_limit = 1e9f;
     m.circular_voltage_limit = true;   // Arduino-FOC 0003
+    m.circular_anti_windup = true;     // Arduino-FOC 0005
     m.pwm_update_delay = p->pwm_delay; // Arduino-FOC 0002
     m.motion_downsample = 0;
     const float ts = p->period;
@@ -191,18 +192,24 @@ extern "C" void stagec_foc_run(uint8_t ch, const struct stagec_foc_in *in, struc
     StepperMotor &m = a.motor;
     inputs[ch].frame_mech = in->frame * a.inv_pp;
     m.current_limit = in->i_limit;
+    m.circular_q_min = _constrain(in->vlim_q_min, 0.0f, 0.9f);
     m.feed_forward_current.d = in->id;
     m.feed_forward_current.q = 0;
-    // As the glue: the feed-forward at most 90 % of the highest winding
-    // voltage, the current PIs get what it leaves (output and integrator
-    // clamped: no windup)
+    // The feed-forward at most 90 % of the highest winding voltage. Each
+    // current PI may take its axis anywhere in -vlim..vlim; the vector's
+    // length is the circle's to limit, and what it cuts comes off the
+    // PIs' integrals (Arduino-FOC 0005). Limiting each PI to what its
+    // feed-forward leaves (vlim - |ff|, as the glue does) left the q PI
+    // 3 V with an 18.5 V feed-forward: after a hard acceleration the
+    // rotor ran ahead and the q current couldn't be brought down, the d
+    // PI wound to its rail and the drive locked (printer, 2026-12-13)
     const float ff_max = 0.9f * a.vlim;
     float vd = _constrain(in->vd_ff, -ff_max, ff_max);
     float vq = _constrain(in->vq_ff, -ff_max, ff_max);
     m.feed_forward_voltage.d = vd;
     m.feed_forward_voltage.q = vq;
-    m.PID_current_d.limit = a.vlim - fabsf(vd);
-    m.PID_current_q.limit = a.vlim - fabsf(vq);
+    m.PID_current_d.limit = a.vlim + fabsf(vd);
+    m.PID_current_q.limit = a.vlim + fabsf(vq);
     // Torque mode: move() sets the q set point, loopFOC() uses it at once
     m.move(in->iq);
     m.loopFOC();
