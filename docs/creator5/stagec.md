@@ -245,6 +245,24 @@ stall, the rotor within 50 µm of the path at the end; rms / max µm, peak phase
 - Sampling the current in whichever window is longer would lift the 21.6 V to about 23.4 V; with
   field weakening it added almost nothing in the model, so it isn't done.
 
+**The host's cap in `mode: hybrid`** (`hybrid_top_speed()` in `creator5_motor.py`): the top
+motor speed at which the steady state, at the full run current, fits in 85 % of the drive's
+21.6 V with some d current between 0 and 0.9 × the run current (the firmware's field-weakening
+range; the q current is what remains of the run current). It used to be 0.85 × V / k_e, which
+ignored field weakening and stopped at 417 mm/s toolhead with k_e 0.22. As toolhead speed on
+CoreXY (R 1.7 Ω, L 2.6 mH, 40.318 mm a turn):
+
+| Run current (X/Y) | k_e 0.1729 | k_e 0.22 (the config) |
+|---|---|---|
+| 1.2 A | 983 mm/s | 714 mm/s |
+| 1.5 A | 857 mm/s | 748 mm/s |
+| **1.8 A** | **672 mm/s** | **685 mm/s** |
+| 2.0 A | 570 mm/s | 612 mm/s |
+
+The cap is not monotonic in current: more current gives more d current to cancel the back-EMF,
+and more voltage drop across R and L. Above the cap the firmware still runs; the cap only refuses
+a `max_velocity` the model says can't be held with the margin.
+
 ## 6. Results: identification and robustness
 
 **Identification** (true / identified / after the robustness moves below with online estimation):
@@ -356,8 +374,8 @@ the same code but for the refusal of mode 3: 8 bytes).
   `stagec_setup.vdt` is 0 in the hook, and the estimate at rest finds it. When the board layer
   knows it, `stepglue_board` is where it belongs.
 - **Host module** (`creator5_motor.py`, merged): `mode: hybrid` with its crossover and stall
-  options, the firmware check (`STEPGLUE_STAGEC`), the higher speed cap of section 5
-  (0.85 × V_bus / k_e: 535 mm/s on CoreXY with stock's motors on 24 V), `MOTOR_IDENTIFY`, and
+  options, the firmware check (`STEPGLUE_STAGEC`), the higher speed cap of section 5,
+  `MOTOR_IDENTIFY`, and
   stage C's line in `MOTOR_STATUS`. Not yet: running the identification at start and saving
   it, the stall pin.
 - Seen on the way, not changed: `stepglue_set_mode()` refuses going back from mode 0 to the mode

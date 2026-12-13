@@ -352,7 +352,9 @@ With the stock firmware's own field-oriented control (what this module configure
 is conservative. It rises when stage C (closed loop, [mainboard-firmware.md](mainboard-firmware.md))
 lands. On Kiln's own firmware the check is `creator5_motor`'s (the same formula and margin, at
 config time and for `MOTOR_SET_CURRENT`; [stepglue.md](stepglue.md) section 11), where open loop
-is the motor's real limit; `creator5_mclib` keeps its copy for the stock firmware.
+is the motor's real limit; `creator5_mclib` keeps its copy for the stock firmware. With
+`mode: hybrid` (stage C's closed loop), `creator5_motor` checks a higher cap that counts the
+firmware's field weakening: 685 mm/s at 1.8 A with k_e 0.22 ([stagec.md](stagec.md), section 5).
 
 The module is temporary: it configures Flashforge's closed motor control. When Kiln's own
 GD32 firmware replaces it ([README.md](README.md) step 4), its setup commands will be our

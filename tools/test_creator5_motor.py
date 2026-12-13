@@ -625,16 +625,40 @@ check("hybrid: crossover_down at or above crossover_speed refused",
       raises(ConfigError, hybrid, {'crossover_down': '2.5'}))
 check("stage C options ignored outside hybrid",
       len(make(extra_options={'stall_angle': '60'})[0].config_cmds(0)) == 3)
-check("hybrid: closed-loop speed cap 0.85 x 24 V / ke, over sqrt(2)"
-      " (%.1f)" % hybrid()[0].speed_cap(1.8),
-      abs(hybrid()[0].speed_cap(1.8) - 0.85 * 24 / 0.1729 / (2 * math.pi)
-          * 40.318 / math.sqrt(2)) < 0.01
-      and hybrid()[0].speed_cap(1.8) == hybrid()[0].speed_cap(0.5))
+def stagec_fits(v_mm_s, current, rs=1.7, ls=0.0026, ke=0.1729, pp=50,
+                rd=40.318):
+    """Whether some d current from 0 to 0.9 x CURRENT (stagec.c's fw_id
+    limit), with the q current that leaves, keeps the firmware's
+    steady-state winding voltage within 0.85 x 21.6 V at motor speed
+    V_MM_S: a scan independent of creator5_motor's own"""
+    wm = v_mm_s / rd * 2 * math.pi
+    for k in range(1001):
+        i_d = -0.9 * current * k / 1000.
+        i_q = math.sqrt(current ** 2 - i_d ** 2)
+        vd = rs * i_d - pp * wm * ls * i_q
+        vq = rs * i_q + pp * wm * ls * i_d + ke * wm
+        if math.hypot(vd, vq) <= 0.85 * 21.6:
+            return True
+    return False
+
+
+for amps in (1.8, 1.2, 0.5):
+    cap = hybrid()[0].speed_cap(amps) * math.sqrt(2)
+    check("hybrid: closed-loop cap at %.1f A (%.1f mm/s toolhead): the"
+          " field-weakened voltage fits 0.85 x 21.6 V just below it, not"
+          " just above" % (amps, cap / math.sqrt(2)),
+          stagec_fits(cap * 0.995, amps)
+          and not stagec_fits(cap * 1.005, amps))
+check("hybrid: the cap stays above the open-loop one and above the cap"
+      " without field weakening (0.85 x 21.6 V / ke)",
+      hybrid()[0].speed_cap(1.8) > make()[0].speed_cap(1.8)
+      and hybrid()[0].speed_cap(1.8) * math.sqrt(2)
+      > 0.85 * 21.6 / 0.1729 / (2 * math.pi) * 40.318)
 check("hybrid: max_velocity 500 taken (open loop refuses it)",
       raises(ConfigError, make, printer_opts={'max_velocity': '500'})
       and hybrid(printer_opts={'max_velocity': '500'})[0])
-err = raises(ConfigError, hybrid, printer_opts={'max_velocity': '600'})
-check("hybrid: max_velocity 600 refused, closed-loop cap (%s)" % err,
+err = raises(ConfigError, hybrid, printer_opts={'max_velocity': '1000'})
+check("hybrid: max_velocity 1000 refused at 1.8 A, closed-loop cap (%s)" % err,
       err and "closed-loop speed cap" in err)
 obj, printer, mcu, st = hybrid(mcu=MCU(cmds=STAGEC_CMDS))
 err = raises(ConfigError, connect, printer, mcu, st)
