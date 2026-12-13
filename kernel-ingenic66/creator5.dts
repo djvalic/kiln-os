@@ -93,42 +93,10 @@
  * variant (stock: lcd_kx070_u1.ko). */
 #include "creator5-display.dtsi"
 
-/* ---- Sound: the X2600's internal codec to the speaker ---- */
-
-/*
- * DEVIATION: stock drives the codec with out-of-tree modules
- * (x2600_510_icodec_sound_card, soc_icodec, soc_aic) and the speaker
- * amplifier with a GPIO (kernel GPIO table: spk_gpio, PE17). Here: the SDK's
- * X2600 machine driver (as its halley7 board, which has the amplifier enable
- * on the same PE17), the I2S-to-codec link only.
- */
-/ {
-	sound {
-		compatible = "ingenic,x2660-halley-sound";
-		ingenic,model = "creator5";
-		ingenic,dai-link = "i2s-icodec";
-		ingenic,stream = "i2s-icodec";
-		ingenic,cpu-dai = <&i2s>;
-		ingenic,platform = <&aic>;
-		ingenic,codec = <&icodec>;
-		ingenic,codec-dai = "icodec";
-		ingenic,audio-routing = "Speaker", "HPOUTL";
-		ingenic,spken-gpio = <&gpe 17 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
-		status = "okay";
-	};
-};
-
-&aic {
-	status = "okay";
-};
-
-&i2s {
-	status = "okay";
-};
-
-&icodec {
-	status = "okay";
-};
+/* Sound: the buzzer on PC12, PWM 13 (flashforge-x2600.dtsi). Not here:
+ * stock's internal codec sound card and its amplifier enable (spk_gpio,
+ * PE17): the bench Pro has no speaker on it (no sound with the card
+ * playing and PE17 high, 2026-12-13; docs/sound.md). */
 
 /* ---- SoC blocks stock uses through out-of-tree modules ---- */
 

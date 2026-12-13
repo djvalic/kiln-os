@@ -43,8 +43,7 @@ RECOVERY_MK = os.path.join(ROOT, "buildroot", "package", "ad5x-recovery",
                            "ad5x-recovery.mk")
 
 # Nothing at all on another printer
-AD5X_ONLY = ["S00ad5x-kernel", "S01ad5x-tryboot", "S35ad5x-sound",
-             "S60ad5x-eboard", "S99ad5x-booted",
+AD5X_ONLY = ["S00ad5x-kernel", "S01ad5x-tryboot", "S60ad5x-eboard", "S99ad5x-booted",
              "S99ad5x-install-recovery", "S99ad5x-stock-copy",
              "S99ad5x-update-recovery"]
 # Its AD5X-only part gated inside

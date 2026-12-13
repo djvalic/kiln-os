@@ -12,12 +12,13 @@
 #    installers, the update agent, the MCU start and flashing. A Creator 5
 #    image with lib/printer.sh (VERSION_CODENAME Creator5) skips all eight
 #    itself (docs/creator5/start-scripts.md), and also S07ad5x-board's PC11
-#    heartbeat and S35ad5x-sound: there the stubs are belt and braces. They
-#    stay for older images and the AD5X's image (VERSION_CODENAME AD5X),
-#    which run everything. The update agent is the exception: a Creator 5
-#    image runs it, as its plugins need it (root scripts, Moonraker's
-#    restarts), and it refuses the AD5X's requests itself; on any other
-#    image it is stubbed;
+#    heartbeat: there the stubs are belt and braces. They stay for older
+#    images and the AD5X's image (VERSION_CODENAME AD5X), which run
+#    everything. S35ad5x-sound (the buzzer, on both printers) is not
+#    stubbed on a Creator 5 image that runs it. The update agent is also an
+#    exception: a Creator 5 image runs it, as its plugins need it (root
+#    scripts, Moonraker's restarts), and it refuses the AD5X's requests
+#    itself; on any other image it is stubbed;
 #  - every start-up script that mounts stock's partitions read-only gets
 #    noload there (no journal replay can write): patched copies, bound over;
 #  - Wi-Fi: stock's networks into /data/ad5x/wpa_supplicant.conf, with the
@@ -49,9 +50,11 @@ chmod 755 $W/stub
 # The scripts lib/printer.sh's ad5x_only skips (or, for S07, partly skips)
 # off the AD5X, in images that have it; stubbed here for those that don't.
 # S07ad5x-board toggles PC11 every second (the AD5X's heartbeat): on the
-# Creator 5 PC11 is a GPIO regulator stock holds low. S35ad5x-sound drives
-# the AD5X's speaker PWM channel. Both are skipped by lib/printer.sh on a
-# Creator5 image; stubbed here for images without that check.
+# Creator 5 PC11 is a GPIO regulator stock holds low; lib/printer.sh skips
+# it on a Creator5 image, stubbed here for images without that check.
+# S35ad5x-sound: the buzzer on PC12, PWM 13, the same on both printers;
+# Creator 5 images from 2026-12-13 mux the pin and run it. Older images
+# (and the AD5X's) get the stub.
 # S68ad5x-update-agent: not on a Creator 5 image (lib/printer.sh there says
 # creator5): there it runs the plugins' root scripts and Moonraker's
 # restarts and refuses the AD5X's requests (updates into the slots, boot
@@ -65,6 +68,12 @@ for s in S00ad5x-kernel S01ad5x-tryboot S07ad5x-board S35ad5x-sound \
 	 S99ad5x-stock-copy; do
 	if [ $s = S68ad5x-update-agent ] && [ "$KILN_PRINTER" = creator5 ]; then
 		echo "not stubbed: $s (Creator 5 image: it gates the AD5X's requests itself)"
+		continue
+	fi
+	# A Creator 5 image whose S35ad5x-sound has no printer gate (the buzzer)
+	if [ $s = S35ad5x-sound ] && [ "$KILN_PRINTER" = creator5 ] &&
+	   ! grep -q ad5x_only /etc/init.d/$s 2>/dev/null; then
+		echo "not stubbed: $s (Creator 5 image: the buzzer)"
 		continue
 	fi
 	[ -e /etc/init.d/$s ] && mount --bind $W/stub /etc/init.d/$s && echo "stubbed $s"

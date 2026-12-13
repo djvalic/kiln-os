@@ -50,7 +50,7 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `chamber.filter` | no |  |
 | `chamber.door` | found at start | optional (Pro), found at run time: front door switch PE0 (main board), top door switch PC2 (heater board); TODO(port): how a missing enclosure reads |
 | `air.quality` | no |  |
-| `sound.buzzer` | yes | the X2600 internal codec, amplifier enable PE17, through ALSA: [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md); not tested on a printer yet |
+| `sound.buzzer` | yes | the main board's buzzer on PC12, PWM 13 (as the AD5X's piezo): [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md) |
 | `power.relay` | no |  |
 | `power.button` | yes | X2600 PB11 (KEY_POWER2) |
 | `print.power_loss_resume` | no |  |

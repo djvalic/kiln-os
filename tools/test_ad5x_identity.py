@@ -56,6 +56,26 @@ AD5X_ALLOWED = {
     # tools/test_agent_printer.py: on the AD5X every request answers, runs,
     # logs and leaves files as the script without its gate;
     # tools/test_printer_gate.py: start and stop trace the same.
+    # The buzzer is a part every printer shares (docs/sound.md): the
+    # ad5x_only gate is gone (on the AD5X it let the script run), and the
+    # PWM chip and channel come from the printer's description
+    # (device.json feature_params "sound.buzzer", read by lib/device.sh)
+    # instead of the code. tools/test_buzzer_device.py: the AD5X's gives
+    # chip 0, channel 13, PWM=pwmchip0/pwm13 and HELIX_PWM_SOUND=0:13, as
+    # before; a description without them falls back to the same.
+    "etc/init.d/S35ad5x-sound":
+        "the buzzer's PWM channel from device.json (the AD5X's: 0/13 as"
+        " before), no printer gate",
+    "etc/init.d/S70helixscreen":
+        "HELIX_PWM_SOUND from S35ad5x-sound's conf file, whatever the"
+        " channel (the AD5X's: 0:13 as before)",
+    "usr/lib/ad5x/device.sh":
+        "new: kiln_feature_param, the printer description's feature"
+        " parameters for start scripts",
+    "etc/kiln/device.json":
+        "feature_params gains sound.buzzer pwm_chip 0, pwm_channel 13",
+    "usr/share/kiln/features.json":
+        "sound.buzzer gains its params (pwm_chip, pwm_channel)",
     "etc/init.d/S68ad5x-update-agent":
         "kiln_ad5x gates on the AD5X's own requests; the rest runs on every"
         " printer (plugins on the Creator 5)",
@@ -84,14 +104,6 @@ AD5X_ALLOWED = {
     "usr/lib/ad5x/mainboard_isp.py":
         "new: the main boards' BOOT0/NRST, ROM entry and serial code,"
         " moved out of flash_n32.py",
-    # The player's ALSA backend for the Creator 5's codec (ALSA= in
-    # /run/ad5x-sound.conf, which the AD5X never writes). tools/
-    # test_kiln_sound.py: the AD5X's PWM writes, their values and times the
-    # same as the player at e558870 (v1.3.0-rc3) for tones, stop and every
-    # shipped sound.
-    "usr/bin/ad5x-sound":
-        "ALSA backend for the Creator 5; the AD5X's PWM path is proven the"
-        " same side by side by test_kiln_sound.py",
 }
 
 fails = 0

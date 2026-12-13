@@ -234,6 +234,9 @@ addable = false
 
 ["sound.buzzer"]
 meaning = "a speaker or buzzer"
+# a buzzer on a PWM channel of the SoC: /sys/class/pwm/pwmchip<pwm_chip>,
+# channel <pwm_channel> (S35ad5x-sound, docs/sound.md)
+params = { pwm_chip = "int", pwm_channel = "int" }
 since = "1.22"
 addable = false
 

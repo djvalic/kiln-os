@@ -47,11 +47,6 @@
 #   default without stock's calibration) and the image's moonraker.conf.
 #   Kiln's Klipper stays off all the same (no klipper.enable). The AD5X's /usr/share/ad5x/defaults stay in the image
 #   untouched; S05ad5x-data's AD5X steps are gated off on the Creator 5.
-# - The speaker (sound/, docs/sound.md): S35kiln-sound lets Klipper's
-#   kiln_sound play on the codec (ALSA=default in /run/ad5x-sound.conf);
-#   /etc/asound.conf makes "default" a 48 kHz mixer (dmix) on card 0, so
-#   Klipper's chimes and HelixScreen's taps (aplay) sound together.
-#   alsa-lib and aplay/amixer come from defconfig.fragment.
 # The Creator 5 build's alone: the AD5X build never runs this script.
 set -e
 install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/device.toml" \
@@ -78,10 +73,6 @@ install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-boards-wake/S60k
 	"$1/etc/init.d/S60kiln-boards-wake"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/boards-flash/kiln-boards-flash" \
 	"$1/usr/bin/kiln-boards-flash"
-install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/sound/S35kiln-sound" \
-	"$1/etc/init.d/S35kiln-sound"
-install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/sound/asound.conf" \
-	"$1/etc/asound.conf"
 KL="$BR2_EXTERNAL_AD5X_PATH/../klipper"
 rm -rf "$1/usr/share/kiln/mcu/creator5"
 if [ -f "$KL/mcu-dicts/FLASHED_CREATOR5" ]; then
