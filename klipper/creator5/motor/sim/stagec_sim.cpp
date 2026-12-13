@@ -607,13 +607,16 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "--b2b"))
             continue;
         // Experiment: the bench's sweep, back to back (no dwell between the
-        // moves), 1.8 A hybrid; STAGEC_TUNE / STAGEC_BELT_KB apply (not a check)
+        // moves), 1.8 A hybrid; STAGEC_TUNE / STAGEC_BELT_KB apply (not a check);
+        // STAGEC_B2B_DWELL=<s>: a stop between the moves instead
+        const char *dw = getenv("STAGEC_B2B_DWELL");
+        const double b2b_dwell = dw ? atof(dw) : 0;
         printf("back-to-back experiment: 6 x 200 mm at 600 mm/s, no dwell, 1.8 A hybrid\n"
                "   accel  | ho  re-closed  dropped  fb  st | closed %%  cut %%  peak A  load max deg | err rms/max um\n");
         for (double acc : {5000.0, 10000.0, 20000.0, 30000.0}) {
             std::vector<Move> mv;
             for (int k = 0; k < 6; k++)
-                mv.push_back({k & 1 ? -200.0 : 200.0, 600, acc, k == 5 ? 0.05 : 0});
+                mv.push_back({k & 1 ? -200.0 : 200.0, 600, acc, k == 5 ? 0.05 : b2b_dwell});
             Scenario sb = scen("b2b", "", mv);
             Stream st;
             make_steps(sb, st);
