@@ -152,13 +152,7 @@ PDEV3=$C5_DEV/${DNAME}p3 PDEV4=$C5_DEV/${DNAME}p4 PDEV5=$C5_DEV/${DNAME}p5
 # build is refused until it has been looked at.
 KNOWN_SPL="U-Boot SPL 2013.07-00437-g6b5883518-dirty (Nov 11 2025 - 18:29:19)"
 
-now() { date '+%Y-%m-%d %H:%M:%S'; }
-log() {
-	echo "$*"
-	echo "$(now) $*" >> "$LOG"
-	[ -n "$XLOG" ] && echo "$(now) $*" >> "$XLOG"
-	true
-}
+# now and log: install-lib.sh's
 fail() { log "FAILED: $*"; exit 1; }
 refuse() { log "NOT DONE: $*"; exit 3; }
 # a test's stand-in for a power cut: the process dies at once, no clean-up

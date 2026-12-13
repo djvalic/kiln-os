@@ -7,11 +7,20 @@
 #   INST_SYS     sysfs (/sys)
 #   INST_DEV     device nodes (/dev)
 #   INST_MOUNTS  the mount table (/proc/mounts)
-# and defines log and refuse (check_layout calls them).
+# and defines refuse (check_layout calls it and log). log writes to the
+# screen, to $LOG and, when set, to $XLOG (both read at each call).
 #
 # The AD5X's installer behaves as before it used this file:
 # tools/test_install_lib.py runs it side by side with its copy from before
 # (tools/test_install_lib/ad5x-install.sh.7a4babf).
+
+now() { date '+%Y-%m-%d %H:%M:%S'; }
+log() {	# a line on the screen and in the logs
+	echo "$*"
+	echo "$(now) $*" >> "$LOG"
+	[ -n "$XLOG" ] && echo "$(now) $*" >> "$XLOG"
+	true
+}
 
 part() {	# GPT name -> device
 	for u in "$INST_SYS"/class/block/*/uevent; do

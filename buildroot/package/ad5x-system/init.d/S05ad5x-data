@@ -16,18 +16,12 @@ umask 022
 kiln_ad5x() { :; }
 [ -f "${AD5X_LIB:-/usr/lib/ad5x}/printer.sh" ] && . "${AD5X_LIB:-/usr/lib/ad5x}/printer.sh"
 
-find_part() {
-	for u in /sys/class/block/*/uevent; do
-		grep -qx "PARTNAME=$1" "$u" 2>/dev/null || continue
-		sed -n 's/^DEVNAME=//p' "$u"
-		return 0
-	done
-	return 1
-}
+# kiln_part: a partition by its GPT name
+. /usr/lib/ad5x/device.sh
 
 case "$1" in
 start)
-	dev=$(find_part userdata)
+	dev=$(kiln_part userdata)
 	if grep -q ' /data ' /proc/mounts; then
 		echo "ad5x-data: /data already mounted (USB test mode)"
 	elif [ -n "$dev" ] && mount -t ext4 -o noatime "/dev/$dev" /data; then
@@ -52,7 +46,7 @@ start)
 	# otherwise mount it there for the steps below.
 	us_mounted=
 	if [ ! -d /tmp/usershare/etc ]; then
-		us=$(find_part usershare)
+		us=$(kiln_part usershare)
 		mkdir -p /tmp/usershare
 		# another printer's stock partition: no journal replay either
 		us_opts=ro
