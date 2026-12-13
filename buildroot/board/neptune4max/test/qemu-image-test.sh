@@ -62,6 +62,8 @@ check "PREEMPT_RT kernel" bash -c "${SSH[*]} uname -v 2>/dev/null | grep -q PREE
 check "/data/ad5x/printer_data links to /data/printer_data" test "$(r readlink -f /data/ad5x/printer_data)" = /data/printer_data
 check "printer_data owned by klipper, uid 1000" test "$(r "ls -ldn /data/printer_data | awk '{print \$3}'")" = 1000
 check "klipper is uid 1000" test "$(r 'id -u klipper')" = 1000
+# 2026-12-13: an earlier build's file left in the image (refresh-packages.sh)
+check "no AD5X first-boot printer.cfg in the image (the Neptune's is in /usr/share/kiln/defaults)" test "$(r 'ls /usr/share/ad5x/defaults/printer.cfg 2>/dev/null; ls /usr/share/kiln/defaults/neptune4max/printer.cfg')" = /usr/share/kiln/defaults/neptune4max/printer.cfg
 # QEMU's virt machine has no watchdog: the preinit runs a feeder only when
 # /dev/watchdog0 exists; S05ad5x-watchdog never starts one here
 check "watchdog: the preinit's feeder only, S05ad5x-watchdog stepped aside" test "$(r 'n=$(pidof watchdog | wc -w); [ -e /run/ad5x-watchdog.pid ] && n=x; [ -e /dev/watchdog0 ] && echo "$n" || echo "$((n + 1))"')" = 1

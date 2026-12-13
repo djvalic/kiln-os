@@ -504,7 +504,9 @@ of them.
 
 How a printer other than the AD5X gets the plugin manager: Kiln's core
 Klipper file `/usr/share/kiln/klipper/kiln.cfg` (`klipper/common/kiln.cfg`,
-in every image but the AD5X's) has `[kiln_plugins]` and the include of
+in every image but the AD5X's) has `[kiln_plugins]`, `[kiln_nozzle]`
+with the include of the printer's `nozzle.cfg` (written only by
+`SET_NOZZLE_SIZE`; none, nothing changes) and the include of
 `plugins-active.cfg`, and nothing else, so it never defines a section a
 printer config already has. Kiln's own `printer.cfg` for such a printer
 includes it after the printer's sections (`klipper/neptune4max/printer.cfg`,

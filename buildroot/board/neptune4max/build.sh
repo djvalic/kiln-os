@@ -17,6 +17,8 @@
 #                     LTS fallback (linux/kernel-6.18.fragment), built in
 #                     output-neptune4max-6.18 and output-neptune4max-recovery-6.18
 #   N4M_JOBS=N        make -j (default: the number of CPUs)
+#   N4M_CONFIG_EXTRA=FILE  Buildroot options added to both defconfigs (the
+#                     update builder's ccache, tools/autobuild.sh)
 # Output: buildroot/output-neptune4max[-6.18]/ (main image),
 # buildroot/output-neptune4max-recovery[-6.18]/, and the results in
 # buildroot/output-neptune4max-image[-6.18]/out/ (neptune4max-emmc.img.zst,
@@ -41,7 +43,7 @@ JOBS=${N4M_JOBS:-$(nproc)}
 stages=("$@")
 [ ${#stages[@]} -gt 0 ] || stages=(system recovery uboot image)
 for s in "${stages[@]}"; do
-	case "$s" in system|recovery|uboot|image) ;; *) sed -n '2,24p' "$0"; exit 1 ;; esac
+	case "$s" in system|recovery|uboot|image) ;; *) sed -n '2,26p' "$0"; exit 1 ;; esac
 done
 pin() { sed -n "s/^$1=//p" "$BR/PINS"; }
 [ -d "$SRC/.git" ] || { echo "no Buildroot in $SRC (buildroot/README.md)" >&2; exit 1; }
@@ -54,12 +56,13 @@ SOURCE_DATE_EPOCH=$(git -C "$BR/.." log -1 --format=%ct 2>/dev/null || date +%s)
 export SOURCE_DATE_EPOCH
 
 # br OUT DEFCONFIG: Buildroot's .config from the defconfig (plus the 6.18
-# fragment), redone when either changed; then the build, its log in
-# OUT/build.log
+# fragment and N4M_CONFIG_EXTRA), redone when any of them changed; then the
+# build, its log in OUT/build.log
 br() {
 	local out=$1 def=$BR/configs/$2
 	mkdir -p "$out"
-	{ cat "$def"; [ -z "$frag" ] || cat "$frag"; } > "$out/kiln.defconfig.new"
+	{ cat "$def"; [ -z "$frag" ] || cat "$frag"
+	  [ -z "${N4M_CONFIG_EXTRA:-}" ] || cat "$N4M_CONFIG_EXTRA"; } > "$out/kiln.defconfig.new"
 	if ! cmp -s "$out/kiln.defconfig.new" "$out/kiln.defconfig" || [ ! -f "$out/.config" ]; then
 		mv "$out/kiln.defconfig.new" "$out/kiln.defconfig"
 		make -C "$SRC" O="$out" BR2_EXTERNAL="$BR" BR2_DEFCONFIG="$out/kiln.defconfig" defconfig
@@ -70,13 +73,17 @@ br() {
 		grep -q '^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.18' "$out/.config" ||
 			{ echo "$out/.config: not the 6.18 kernel" >&2; exit 1; }
 	fi
-	# The local packages (sources in this tree) are installed again every
-	# time: Buildroot would keep the first copy it rsynced
-	for p in neptune4max-system neptune4max-recovery; do
+	# Kiln's own packages (sources in this tree) are installed again every
+	# time: Buildroot would keep the first copy it rsynced, and the files
+	# an earlier copy installed are taken out first, so one it no longer
+	# installs doesn't stay in the image (refresh-packages.sh)
+	local refresh=()
+	for p in klipper moonraker ad5x-system neptune4max-system neptune4max-recovery; do
 		if grep -q "^BR2_PACKAGE_$(echo "$p" | tr a-z- A-Z_)=y" "$out/.config"; then
-			make -C "$SRC" O="$out" BR2_EXTERNAL="$BR" "$p-dirclean" >/dev/null
+			refresh+=("$p")
 		fi
 	done
+	[ ${#refresh[@]} -eq 0 ] || "$BOARD/refresh-packages.sh" "$out" "${refresh[@]}"
 	rm -f "$out/.build-rc"
 	{ make -C "$SRC" O="$out" BR2_EXTERNAL="$BR" -j"$JOBS" 2>&1; echo $? > "$out/.build-rc"; } |
 		tee "$out/build.log" | grep -aE --line-buffered '>>>|Error|error:|kernel config:' || true

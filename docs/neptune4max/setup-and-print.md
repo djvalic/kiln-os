@@ -47,6 +47,7 @@ The steps are picked from the config's hardware at Klipper's start
 | Step | When | What it does |
 |---|---|---|
 | `selfcheck` | always | MCUs, the runout switch (not required), the part fan (M106 S255 for a few seconds), homing, nozzle and bed heaters. With an Eddy not calibrated yet it homes X and Y only. |
+| `nozzle` | always (one extruder) | The nozzle size: a button per size, the fitted one marked. A new size is saved in `nozzle.cfg` (it then wins over `printer.cfg`'s `nozzle_diameter`) and Klipper restarts; open the wizard again for the next step. Console: `SET_NOZZLE_SIZE SIZE=0.6`. Slice with a profile for the same nozzle. |
 | `probe` | a probe | The probe's own calibration, below. |
 | `pid` | always | `PID_CALIBRATE` of the nozzle (220 C, part fan on) and the bed (60 C). |
 | `mesh` | a probe and `[bed_mesh]` | Bed at 60 C, then the probe file's mesh hook as a print does it (`_PROBE_HOME_AND_MESH BED_MESH=full`; the Eddy: home, tap at 150 C, rapid_scan mesh at 100 mm/s), kept as the `default` profile at Save. |

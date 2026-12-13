@@ -26,6 +26,10 @@ test_data_setup.py          all
 # Plugins on the Creator 5 (docs/creator5/plugins.md); the AD5X's part too
 test_plugins_creator5.py    all
 test_unit_cfg.py            all
+# The Neptune 4 Max's own
+# The screen emulator and mirror (kiln_screen), S71neptune-display; runs
+# display_connector itself when its sources are in buildroot/dl
+test_tjc_screen.py          neptune4max
 # The Creator 5's own
 test_kiln_model.sh          creator5
 test_mainboard_reset.sh     creator5
@@ -182,3 +186,4 @@ test_zmod_end_print.py         -
 test_zmod_m600.py              -
 test_kiln_setup.py             -
 test_neptune_os_update.sh      -
+test_n4m_refresh.sh            -

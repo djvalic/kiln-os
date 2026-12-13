@@ -83,8 +83,20 @@ load angle.
   dead-time loss. A square wave on the d voltage gives L. Use the square wave's sign as an
   instrumental variable, so current-sense noise doesn't bias L. Refuse results far from the
   configured values.
-- **Repeat it.** Our R came out 1.785 and 1.802 Ω on two runs, 1.786 on a third; the
-  datasheet says 1.7.
+- **Repeat it, and at several rest positions.** Our R came out 1.785 and 1.802 Ω on two runs,
+  1.786 on a third; the datasheet says 1.7. Repeating in place only shows the measurement is
+  repeatable. On a hybrid stepper the rotor's teeth and the holding current's saturation make
+  each phase's inductance depend on where the rotor rests: our Y read 2.69 to 3.51 mH over one
+  electrical turn, the same each time at each spot ([stagec.md](stagec.md) section 6).
+- **Don't let one rest position set the model.** Identified where homing happened to leave
+  the rotor, our Y motor fell back at 600 mm/s on every run; the same moves with fixed values
+  (R, L and the dead-time loss from a good spot) ran clean. We configure the values and use
+  identification as a report, printed next to them. The L that works best at speed was below
+  the turn average at rest: check it on moves (load angle against L at your top speed).
+- **Debug builds that pin it down** (the diffs we used): report each phase's L and the q
+  axis's next to the d axis's, by alternating the injection axis per identification; take L,
+  then R and the loss too, from the config instead of the measurement. One changes the
+  measurement, the other what the controller uses: each answers one question.
 - **Check ke at speed.** Back-EMF learning at cruise moved our ke from 0.1729 to about 0.22
   on every run (section 8), sometimes to the estimator's +30 % limit. We now configure 0.22.
   Whether that is the motor's real ke or another error the estimate absorbs is still open.
@@ -144,6 +156,29 @@ Rules we'd follow from day one on a cached MCU:
   padding and see if the fault moves.
 - Find the GPIO file your chip actually uses. Ours uses `stm32h7_gpio.c`, not `gpio.c`; the
   first attempt marked the wrong one and the toggle stayed in flash.
+
+**The same fault again, at 600 mm/s (2026-12-12), and this time it wasn't layout.** At
+600 mm/s and 3,500 mm/s² or more, with 16 microsteps, "Motor steps too close" came back on every
+run. 8 microsteps hid it but cost 35-40 % more vibration. A debug build recorded, for every
+step, how late it ran against its scheduled time, and where the control interrupt was:
+- The control interrupt took 21.3-22.4 µs (the current sense's DMA wait included), at a higher
+  priority than Klipper's step timer.
+- In every close pair, the interrupt had started within 1.6 µs of the first step's scheduled
+  time; that step ran about 21 µs late, and the next one, due 24 µs after it, ran 0.2 µs behind
+  it.
+- About 7,000 such pairs per motor in one run (4 % of the steps); 37 % of all steps ran more
+  than 2 µs late.
+
+The step code stamped each step when it ran, so every late step also went into the path at the
+wrong time. The fix (MCU patch 0023 and the glue): Klipper's `stepper_event()` records the step's
+scheduled time, and the glue stamps the step with it. A late step then costs nothing, and the
+"too close" check compares scheduled times, which still catches a real step/unstep
+misconfiguration. Two things to carry over:
+- A step can now be due before a control sample but arrive after it. The path must not read
+  that as a stop: ours allows 10 µs (`STEP_LATE_US`) before it does. Without the allowance the
+  simulation failed from 800 mm/s.
+- Making the interrupt faster only makes the problem rarer: at a higher step rate it comes back.
+  Timestamp at the source.
 
 ## 6. Open loop first, and get it as good as stock
 
@@ -287,6 +322,12 @@ first fallback, shutdown or unusual sound, and find its cause before going on.
 - [ ] Open-loop ripple calibrated; vibration at or below stock's on the same moves
 - [ ] Simulation includes the belt; velocity gains tuned on it, then checked for ringing on the printer
 - [ ] Identification repeated at rest and at several rotor angles; raw fit data checked per phase and current direction
+- [ ] Motor values fixed in the config and checked at top speed (load angle against L); identification kept as a report
+- [ ] Fallbacks read with their reason, speed and acceleration (the fallback record), not only counted
+- [ ] Handovers counted against the moves that passed the handover speed; a missing one read with
+      what held it back (the missed-handover record); re-closes mid-blend counted, and a
+      reversal that dropped fully to open loop read with what held its re-close back (the
+      dropped-re-close record)
 - [ ] Closed loop up with online estimators off; each turned on alone and benched
 - [ ] Every image run at least twice; known-good image flashed back after each session
 - [ ] Limits raised one at a time, stopping at the first fallback

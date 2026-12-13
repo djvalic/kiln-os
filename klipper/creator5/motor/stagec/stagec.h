@@ -33,6 +33,8 @@ struct stagec_config {
     float up_rps, down_rps;    // crossover with hysteresis, motor rev/s
     float blend_ms;            // handover blend, each way
     float lost_blend_ms;       // the blend back after a loss of tracking
+    float reclose_blend_ms;    // back to closed loop partway through the blend to open loop:
+                               // the rest of the blend takes this (0: blend_ms)
     float pll_hz;              // the angle tracker's bandwidth
     float pos_kp;              // 1/s: velocity set point per position error
     float accel_ff;            // A s^2/rad: q current per commanded acceleration (J / Kt)
@@ -78,9 +80,12 @@ void stagec_enable(uint8_t ch, int on);
 void stagec_set_config(uint8_t ch, const struct stagec_config *cfg);
 // Start the identification (R, dead-time loss, L) at the next energized
 // periods with no steps; it aborts if steps come. 0 or -1 (not ready).
-int stagec_identify(uint8_t ch);
-// Motor values to use from now on (a saved identification; the
-// simulation's "known" case); the estimators go on from them
+// APPLY: use the results from then on; else they are only reported (the
+// status's ident_*), next to the values in use
+int stagec_identify(uint8_t ch, int apply);
+// Motor values to use from now on (the configured ones, a saved
+// identification; the simulation's "known" case); the estimators go on
+// from them
 void stagec_set_motor(uint8_t ch, float r, float l, float ke, float vdt);
 
 // One control period (from the glue's control interrupt)
@@ -118,12 +123,67 @@ struct stagec_status {
     float r, l, ke, vdt; // the estimates in use
     float ident_r, ident_l, ident_vdt; // the identification's results (0: none)
     uint16_t handovers, fallbacks, stalls; // since the last query
+    uint16_t reclosures; // since the last query: back to closed loop partway
+                         // through a blend to open loop (not in handovers)
     float est_angle;     // el. rad, the tracker's angle (simulation)
     float est_vel;       // el. rad/s
     float id_sp, iq_sp;  // A, in the frame
     float frame;         // el. rad
 };
 void stagec_get_status(uint8_t ch, struct stagec_status *st);
+
+// Why the observer was not confident (or the loop was given up): bits
+#define STAGEC_WHY_SLOW   0x01 // below the speed the observer needs
+#define STAGEC_WHY_FLUX   0x02 // the flux magnitude away from ke / pole pairs
+#define STAGEC_WHY_TRACK  0x04 // the tracker's error beyond its tolerance
+#define STAGEC_WHY_SPEED  0x08 // the tracker's speed away from the commanded one
+#define STAGEC_WHY_LOAD   0x10 // closed, the load angle beyond lost_deg
+// The last fallback since start-up (count 0: none yet); kept until the next
+struct stagec_fallback {
+    uint16_t count;      // fallbacks since start-up (wraps)
+    uint8_t why;         // STAGEC_WHY_* in the period the loop was given up
+    float vel;           // el. rad/s, the commanded speed (filtered), signed
+    float acc;           // el. rad/s^2, the commanded acceleration (filtered)
+    float load_angle;    // el. rad
+    float flux_ratio;    // the flux magnitude over ke / pole pairs
+};
+void stagec_get_fallback(uint8_t ch, struct stagec_fallback *fb);
+
+// A missed handover: the commanded speed went above the handover speed
+// (up_rps) in open loop and fell back below it with no handover. What
+// held it back, besides the STAGEC_WHY_* bits (observer not confident):
+#define STAGEC_MISS_SENSE   0x20 // the current sense's offset not known yet
+#define STAGEC_MISS_HOLDOFF 0x40 // waiting after a loss of tracking
+#define STAGEC_MISS_REASONS 7    // blocked[i] counts bit (1 << i)
+// The last missed handover since start-up (count 0: none yet)
+struct stagec_missed {
+    uint16_t count;       // missed handovers since start-up (wraps)
+    uint8_t why;          // every STAGEC_WHY_* / STAGEC_MISS_* bit that held it back
+    uint16_t periods;     // control periods above the handover speed (saturates)
+    uint16_t blocked[STAGEC_MISS_REASONS]; // periods each bit held it back
+    uint16_t conf_max;    // the longest confident run, periods (40 needed)
+    float vel;            // el. rad/s, the fastest commanded speed (filtered), signed
+    float acc;            // el. rad/s^2, the largest commanded acceleration (filtered), signed
+};
+void stagec_get_missed(uint8_t ch, struct stagec_missed *mh);
+
+// A dropped re-close: the blend to open loop ran out (TO_OPEN to OPEN) and
+// a handover followed within STAGEC_DROP_OPEN_MS, the motor fully open loop
+// in between (a reversal the re-close mid-blend didn't catch). What held
+// the re-close back while the commanded speed was above the handover speed
+// in the blend: the same bits as a missed handover.
+#define STAGEC_DROP_OPEN_MS 50
+struct stagec_dropped {
+    uint16_t count;       // dropped re-closes since start-up (wraps)
+    uint8_t why;          // every STAGEC_WHY_* / STAGEC_MISS_* bit that held it back
+    uint16_t fast;        // periods in the blend above the handover speed
+    uint16_t open;        // periods fully open loop before the handover
+    uint16_t blocked[STAGEC_MISS_REASONS]; // periods each bit held it back (in fast)
+    uint16_t conf_max;    // the longest confident run in the blend, periods
+    float vel;            // el. rad/s, the commanded speed (filtered) when the blend ran out
+    float acc;            // el. rad/s^2, the commanded acceleration (filtered) then
+};
+void stagec_get_dropped(uint8_t ch, struct stagec_dropped *dr);
 
 #ifdef __cplusplus
 }

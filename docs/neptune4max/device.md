@@ -2,7 +2,7 @@
 
 Generated from `buildroot/board/neptune4max/device.toml` by `buildroot/board/common/kiln_device.py page`; edit that file, not this one.
 
-**Experimental.** Kiln OS is in bring-up on this printer: no install or update files are published for it, and nothing here is for a printer you rely on (`docs/devices.md`, "Status").
+**Experimental.** Kiln OS is in bring-up on this printer: no install files are published for it; each release carries its update file, installed only where the printer's owner turned updates on, and nothing here is for a printer you rely on (`docs/devices.md`, "Status").
 
 | | |
 |---|---|
@@ -44,7 +44,7 @@ Generated from `buildroot/board/neptune4max/device.toml` by `buildroot/board/com
 | `fan.aux` | no |  |
 | `fan.exhaust` | no |  |
 | `fan.circulation` | no |  |
-| `fan.board` | yes | heatbreak and mainboard controller_fan on PC7 |
+| `fan.board` | yes | heatbreak and mainboard fan on PC7 (pcb_fan_watch) |
 | `light.chamber` | no |  |
 | `chamber.sensor` | no |  |
 | `chamber.heater` | no |  |

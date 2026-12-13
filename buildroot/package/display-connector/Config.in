@@ -20,4 +20,9 @@ config BR2_PACKAGE_DISPLAY_CONNECTOR
 	  display-connector: systemd-python optional, unchanged screen
 	  fields not rewritten). GPL-3.0.
 
+	  With it, Kiln's kiln_screen (its own, GPL-3.0, standard
+	  library only): a screen emulator for development and a
+	  view-only mirror of the screen in the browser
+	  (SCREEN_MIRROR=yes on the Neptune 4 Max).
+
 	  https://github.com/OpenNeptune3D/display_connector

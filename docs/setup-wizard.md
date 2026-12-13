@@ -451,10 +451,15 @@ differs from the AD5X:
 
 - The steps come from the config's objects at Klipper's connect
   (`steps` in the status; `KILN_STEPS` order): `selfcheck`, `pid`,
-  `summary`, `finish` always; `probe` with a probe; `mesh` with a probe
+  `summary`, `finish` always; `nozzle` with `[kiln_nozzle]` (Kiln's core
+  `kiln.cfg`) and one extruder; `probe` with a probe; `mesh` with a probe
   and `[bed_mesh]`; `zoffset` with a probe and the `start_gcode` macro;
   `shaper` with an accelerometer and `[resonance_tester]`; the IFS steps
   only with Kiln's IFS module. Another step is refused.
+- The `nozzle` step: without `SIZE=` it shows a button per size (the
+  one fitted now marked); `SIZE=` (endpoint param `size`) keeps it as the
+  step's result and, when it differs, runs `SET_NOZZLE_SIZE`, which saves
+  `nozzle.cfg` and restarts Klipper. Same size: done, no restart.
 - A `probe` step calibrates the probe itself: an eddy current probe's
   drive current, height (paper test) and tap, or `PROBE_CALIBRATE`. Its
   prompts are `place_nozzle` (move the nozzle by hand, `ACTION=accept`)

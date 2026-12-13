@@ -80,14 +80,23 @@ struct sc_chan {
     float pll_a, pll_b, wf_k;
     float rps_f, rps_k; // the commanded speed, filtered for the supervisor
     float we_f, wef_k;  // the commanded speed, filtered for the closed loop
+    float pll_wf;       // the tracker's speed through the same filter (the speed check)
     float acc_f, we_f_prev; // its derivative (el. rad/s^2), filtered
     float vel_int;
     uint16_t conf_cnt, lost_cnt, stall_cnt, holdoff, rest_cnt, closed_cnt;
     uint8_t lost_run;    // losses of tracking in a row
     uint16_t primed;    // periods the observer's angle from rest is still good for
     uint8_t stalled, confident;
+    uint8_t reclosing;  // TO_CLOSED from partway through TO_OPEN
     float load_angle, max_load;
-    uint16_t handovers, fallbacks, stalls;
+    uint16_t handovers, fallbacks, stalls, reclosures;
+    uint8_t why;        // STAGEC_WHY_* this period (observer not confident)
+    float flux_ratio;   // the flux magnitude over ke / pole pairs, this period
+    struct stagec_fallback fb; // the last fallback
+    uint8_t mh_on;      // above the handover speed in open loop: mh_cur is being kept
+    struct stagec_missed mh_cur, mh; // this window; the last missed handover
+    uint8_t dr_on;      // a blend to open loop (or the open loop after it) being kept
+    struct stagec_dropped dr_cur, dr; // this one; the last dropped re-close
     float prev_ia, prev_ib;
     float we_s; // the commanded speed through a 5 ms filter: cruising when it agrees with we_f
     float id_sp, iq_sp, frame;
@@ -103,6 +112,8 @@ struct sc_chan {
 
     // identification
     uint8_t ident_req, ident_flags;
+    uint8_t ident_apply; // use the identification's results (else report only)
+    uint8_t model_set;   // motor values set (stagec_set_motor): the model is known
     uint8_t id_phase;
     uint32_t id_t;
     float id_frame, id_level[2];
@@ -113,6 +124,91 @@ struct sc_chan {
 };
 
 static struct sc_chan sc[STEPGLUE_MAX_CHANNELS];
+
+// The dropped-re-close record, once per period after the supervisor
+// decided (prev: the state it decided in): a window opens with a blend to
+// open loop; a re-close drops it; the blend running out keeps it open
+// through the open loop that follows, until a handover (kept as the last
+// dropped re-close) or STAGEC_DROP_OPEN_MS (a stop, dropped)
+STEPGLUE_RAM static void dropped_reclose(struct sc_chan *c, int prev, int fast, int sense_ok)
+{
+    struct stagec_dropped *w = &c->dr_cur;
+    if (prev != STAGEC_TO_OPEN && c->state == STAGEC_TO_OPEN) {
+        memset(w, 0, sizeof(*w));
+        c->dr_on = 1;
+        return;
+    }
+    if (!c->dr_on)
+        return;
+    if (prev == STAGEC_TO_OPEN) {
+        if (fast) {
+            if (w->fast < 0xffff)
+                w->fast++;
+            uint8_t b = (c->confident ? 0 : c->why) | (sense_ok ? 0 : STAGEC_MISS_SENSE)
+                        | (c->holdoff ? STAGEC_MISS_HOLDOFF : 0);
+            w->why |= b;
+            for (int i = 0; i < STAGEC_MISS_REASONS; i++)
+                if ((b & (1u << i)) && w->blocked[i] < 0xffff)
+                    w->blocked[i]++;
+            if (c->conf_cnt > w->conf_max)
+                w->conf_max = c->conf_cnt;
+        }
+        if (c->state == STAGEC_OPEN) {
+            w->vel = c->we_f;
+            w->acc = c->acc_f;
+        } else if (c->state != STAGEC_TO_OPEN) {
+            c->dr_on = 0; // re-closed
+        }
+    } else if (prev == STAGEC_OPEN && c->state == STAGEC_OPEN) {
+        if (w->open < 0xffff)
+            w->open++;
+        if (w->open * c->ts > STAGEC_DROP_OPEN_MS * 1e-3f)
+            c->dr_on = 0; // a stop, not a reversal
+    } else if (prev == STAGEC_OPEN && c->state == STAGEC_TO_CLOSED) {
+        uint16_t n = c->dr.count + 1;
+        c->dr = *w;
+        c->dr.count = n;
+        c->dr_on = 0;
+    } else {
+        c->dr_on = 0;
+    }
+}
+
+// The missed-handover record, once per period before the supervisor
+// decides: a window opens when the commanded speed passes the handover
+// speed in open loop and closes at a handover (dropped) or when the speed
+// falls below it again in open loop (kept as the last missed handover)
+STEPGLUE_RAM static void missed_handover(struct sc_chan *c, int fast, int sense_ok)
+{
+    struct stagec_missed *w = &c->mh_cur;
+    if (c->state == STAGEC_OPEN && fast) {
+        if (!c->mh_on) {
+            memset(w, 0, sizeof(*w));
+            c->mh_on = 1;
+        }
+        if (w->periods < 0xffff)
+            w->periods++;
+        uint8_t b = (c->confident ? 0 : c->why) | (sense_ok ? 0 : STAGEC_MISS_SENSE)
+                    | (c->holdoff ? STAGEC_MISS_HOLDOFF : 0);
+        w->why |= b;
+        for (int i = 0; i < STAGEC_MISS_REASONS; i++)
+            if ((b & (1u << i)) && w->blocked[i] < 0xffff)
+                w->blocked[i]++;
+        if (c->conf_cnt > w->conf_max)
+            w->conf_max = c->conf_cnt;
+        if (fabsf(c->we_f) > fabsf(w->vel))
+            w->vel = c->we_f;
+        if (fabsf(c->acc_f) > fabsf(w->acc))
+            w->acc = c->acc_f;
+    } else if (c->mh_on) {
+        c->mh_on = 0;
+        if (c->state == STAGEC_OPEN) {
+            uint16_t n = c->mh.count + 1;
+            c->mh = *w;
+            c->mh.count = n;
+        }
+    }
+}
 
 STEPGLUE_RAM static float wrap_pi(float x)
 {
@@ -154,6 +250,7 @@ void stagec_default_config(struct stagec_config *cfg)
     cfg->down_rps = 1.5f;    // 60 mm/s
     cfg->blend_ms = 10.0f;
     cfg->lost_blend_ms = 1.0f;
+    cfg->reclose_blend_ms = 1.0f; // the rest of the open loop's share goes at once
     cfg->pll_hz = 1500.0f;
     cfg->pos_kp = 250.0f;
     cfg->accel_ff = 3.0e-5f / 0.1729f; // the stock motor and carriage (simplefoc.md 5)
@@ -265,14 +362,16 @@ void stagec_set_motor(uint8_t ch, float r, float l, float ke, float vdt)
     c->l = l;
     c->ke = ke;
     c->vdt = vdt;
+    c->model_set = 1;
     push_params(ch, c);
 }
 
-int stagec_identify(uint8_t ch)
+int stagec_identify(uint8_t ch, int apply)
 {
     if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created || !sc[ch].ready)
         return -1;
     sc[ch].ident_req = 1;
+    sc[ch].ident_apply = apply ? 1 : 0;
     sc[ch].ident_flags = 0;
     return 0;
 }
@@ -375,13 +474,18 @@ STEPGLUE_RAM static int identify(uint8_t ch, struct sc_chan *c, const struct sta
             c->ident_vdt = vdt;
             if (r > c->r0 / 3 && r < 3 * c->r0 && l > c->l0 / 3 && l < 3 * c->l0
                 && vdt > -0.1f && vdt < 3.0f) {
-                c->r = r;
-                c->l = l;
-                c->vdt = vdt < 0 ? 0 : vdt;
-                push_params(ch, c);
                 c->ident_flags = STAGEC_ST_IDENT_DONE;
-                // the online sums restart from these
-                c->s11 = c->s12 = c->s22 = c->s1y = c->s2y = 0;
+                // L in particular depends on where in the electrical turn
+                // the rotor rests (docs/creator5/stagec.md, section 6):
+                // used only when asked for
+                if (c->ident_apply) {
+                    c->r = r;
+                    c->l = l;
+                    c->vdt = vdt < 0 ? 0 : vdt;
+                    push_params(ch, c);
+                    // the online sums restart from these
+                    c->s11 = c->s12 = c->s22 = c->s1y = c->s2y = 0;
+                }
             } else {
                 c->ident_flags = STAGEC_ST_IDENT_FAIL;
             }
@@ -546,10 +650,21 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     const float mag = sqrtf(o.flux_a * o.flux_a + o.flux_b * o.flux_b);
     const int flux_ok = fabsf(mag - psi) < c->cfg.flux_tol * psi;
     // the tracker's speed near the commanded one (not while primed: the
-    // rotor only starts to follow)
-    const int agree = c->primed || fabsf(c->pll_w - we) < 0.3f * fabsf(we) + 0.2f * TWO_PI * c->pp;
+    // rotor only starts to follow). Both through the same 0.5 ms filter:
+    // the commanded speed from the steps jumps near a crossing at low step
+    // rates, and on the belt the rotor rings around the commanded speed by
+    // tens of mm/s under hard braking; unfiltered, the two read as a lost
+    // observer at the low-speed handover (600 mm/s at 10,000 mm/s^2 on the
+    // printer, 2026-12-12; docs/creator5/stagec.md, section 4)
+    c->pll_wf += c->wef_k * (c->pll_w - c->pll_wf);
+    const int agree = c->primed
+        || fabsf(c->pll_wf - c->we_f) < 0.3f * fabsf(c->we_f) + 0.2f * TWO_PI * c->pp;
     const int moving = c->primed || rps > CONF_MIN_RPS;
-    c->confident = moving && flux_ok && fabsf(e) < c->cfg.pll_tol_deg * DEG && agree;
+    const int tracking = fabsf(e) < c->cfg.pll_tol_deg * DEG;
+    c->confident = moving && flux_ok && tracking && agree;
+    c->why = (moving ? 0 : STAGEC_WHY_SLOW) | (flux_ok ? 0 : STAGEC_WHY_FLUX)
+             | (tracking ? 0 : STAGEC_WHY_TRACK) | (agree ? 0 : STAGEC_WHY_SPEED);
+    c->flux_ratio = psi > 0 ? mag / psi : 0;
 
     struct stagec_foc_in f;
     memset(&f, 0, sizeof(f));
@@ -593,6 +708,7 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
             c->pll_th = wrap_2pi(th_ref);
             c->pll_w = 0;
             c->wf = 0;
+            c->pll_wf = 0;
             c->primed = (uint16_t)(c->cfg.primed_ms * 1e-3f / c->ts + 0.5f);
         }
     } else {
@@ -617,6 +733,9 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     if (c->cfg.test_closed)
         up = 1, down = 0, c->confident = 1;
     c->conf_cnt = c->confident ? (c->conf_cnt < 0xffff ? c->conf_cnt + 1 : c->conf_cnt) : 0;
+    const int fast = rps > c->cfg.up_rps && !c->cfg.test_closed;
+    const int prev_state = c->state;
+    missed_handover(c, fast, in->sense_ok);
     switch (c->state) {
     case STAGEC_OPEN:
         if (up && (c->conf_cnt >= CONF_PERIODS || (c->primed && c->confident)) && !c->holdoff) {
@@ -646,6 +765,13 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
             if (++c->lost_cnt >= lost_periods) {
                 c->state = STAGEC_TO_OPEN;
                 c->fallbacks++;
+                // what it looked like: for MOTOR_STATUS
+                c->fb.count++;
+                c->fb.why = c->why | (fabsf(delta) > lost ? STAGEC_WHY_LOAD : 0);
+                c->fb.vel = c->we_f;
+                c->fb.acc = c->acc_f;
+                c->fb.load_angle = delta;
+                c->fb.flux_ratio = c->flux_ratio;
                 // each loss in a row waits twice as long: a model too far
                 // off for the observer then stays in open loop, not
                 // switching back and forth
@@ -662,7 +788,12 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
         } else if (c->state == STAGEC_TO_CLOSED) {
             // from rest (primed) the rotor sits at the commanded angle and the
             // open loop makes no torque: the short blend
-            c->alpha += c->primed ? c->ts / (c->cfg.lost_blend_ms * 1e-3f + c->ts) : blend_step;
+            if (c->primed)
+                c->alpha += c->ts / (c->cfg.lost_blend_ms * 1e-3f + c->ts);
+            else if (c->reclosing && c->cfg.reclose_blend_ms > 0)
+                c->alpha += c->ts / (c->cfg.reclose_blend_ms * 1e-3f + c->ts);
+            else
+                c->alpha += blend_step;
             if (c->alpha >= 1.0f) {
                 c->alpha = 1.0f;
                 c->state = STAGEC_CLOSED;
@@ -676,9 +807,14 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
             c->state = STAGEC_OPEN;
         } else if (up && c->confident && !c->holdoff) {
             c->state = STAGEC_TO_CLOSED;
+            c->reclosures++;
+            c->reclosing = 1;
         }
         break;
     }
+    if (c->state != STAGEC_TO_CLOSED)
+        c->reclosing = 0;
+    dropped_reclose(c, prev_state, fast, in->sense_ok);
     if (c->state == STAGEC_CLOSED) {
         if (c->closed_cnt < STEADY_PERIODS && ++c->closed_cnt == STEADY_PERIODS)
             c->lost_run = 0;
@@ -791,7 +927,8 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
         c->we_s += c->ts / (0.005f + c->ts) * (c->we_f - c->we_s);
         int steady = fabsf(c->we_f - c->we_s) < 0.02f * fabsf(c->we_f);
         int gate = rps > KE_MIN_RPS && steady
-                   && (c->state == STAGEC_CLOSED || (c->ident_flags & STAGEC_ST_IDENT_DONE));
+                   && (c->state == STAGEC_CLOSED || c->model_set
+                       || (c->ident_flags & STAGEC_ST_IDENT_DONE));
         online_ke(ch, c, in, &o, th_ref - 0.5f * we * c->ts, w_mech, gate);
     }
     c->prev_ia = in->ia;
@@ -804,6 +941,30 @@ int stagec_voltage(uint8_t ch, float *ua, float *ub)
     *ua = sc[ch].u_last[0];
     *ub = sc[ch].u_last[1];
     return sc[ch].u_open;
+}
+
+void stagec_get_fallback(uint8_t ch, struct stagec_fallback *fb)
+{
+    memset(fb, 0, sizeof(*fb));
+    if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
+        return;
+    *fb = sc[ch].fb;
+}
+
+void stagec_get_missed(uint8_t ch, struct stagec_missed *mh)
+{
+    memset(mh, 0, sizeof(*mh));
+    if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
+        return;
+    *mh = sc[ch].mh;
+}
+
+void stagec_get_dropped(uint8_t ch, struct stagec_dropped *dr)
+{
+    memset(dr, 0, sizeof(*dr));
+    if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
+        return;
+    *dr = sc[ch].dr;
 }
 
 void stagec_get_status(uint8_t ch, struct stagec_status *st)
@@ -830,11 +991,12 @@ void stagec_get_status(uint8_t ch, struct stagec_status *st)
     st->handovers = c->handovers;
     st->fallbacks = c->fallbacks;
     st->stalls = c->stalls;
+    st->reclosures = c->reclosures;
     st->est_angle = c->pll_th;
     st->est_vel = c->pll_w;
     st->id_sp = c->id_sp;
     st->iq_sp = c->iq_sp;
     st->frame = c->frame;
-    c->handovers = c->fallbacks = c->stalls = 0;
+    c->handovers = c->fallbacks = c->stalls = c->reclosures = 0;
     c->max_load = 0;
 }

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neptune 4 Max screen</title>
+<link rel="stylesheet" href="screen.css">
+</head>
+<body>
+<!-- Kiln's drawing of the TJC screen's pages from what the host sends
+     (kiln_screen/model.py); not a picture of the screen -->
+<div id="stage">
+ <div id="device">
+  <header>
+    <span id="title">Connecting</span>
+    <span id="badge"></span>
+  </header>
+  <div id="screen">
+    <main id="content">
+      <div id="fields"></div>
+      <div id="bar" hidden><div id="bar-fill"></div></div>
+      <div id="buttons"></div>
+      <div id="inputs"></div>
+      <p id="note"></p>
+    </main>
+    <svg id="draw" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="asleep" hidden>Screen asleep</div>
+    <div id="offline" hidden>No connection to the screen service</div>
+    <button id="more" type="button" title="Details">i</button>
+    <section id="details" hidden>
+      <div class="row">
+        <button id="close" type="button">Close</button>
+        <label><input id="drawings" type="checkbox" checked> Drawings</label>
+      </div>
+      <dl id="facts"></dl>
+      <h2>Components on this page</h2>
+      <table id="comps"></table>
+      <h2>Traffic (&gt; to the screen, &lt; from it)</h2>
+      <ol id="log"></ol>
+    </section>
+  </div>
+ </div>
+</div>
+<script src="screen.js"></script>
+</body>
+</html>

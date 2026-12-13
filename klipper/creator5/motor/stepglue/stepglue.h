@@ -132,7 +132,9 @@ uint32_t stepglue_init_step(uint8_t ch);
 // The virtual pins. Each step pin toggle is one step (Klipper's "step on
 // both edges"); dir: 1 counts up; enable: 1 energizes (when the mode isn't
 // off and SimpleFOC is ready).
-void stepglue_pin_step(uint8_t ch);
+// clock: the step's scheduled time (stepglue_hw_clock() ticks), not the
+// time it runs
+void stepglue_pin_step(uint8_t ch, uint32_t clock);
 void stepglue_pin_dir(uint8_t ch, uint8_t value);
 void stepglue_pin_enable(uint8_t ch, uint8_t value);
 

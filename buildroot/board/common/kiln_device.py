@@ -537,7 +537,20 @@ def page(data):
         f"kiln_device.py page`; edit that file, not this one.",
         "",
     ]
-    if dev["status"] == "experimental":
+    if dev["status"] == "experimental" and \
+            data.get("updates", {}).get("package"):
+        # Its update file is in each release (the update builder; for the
+        # Neptune 4 Max tools/release.sh --neptune4max), off on a printer
+        # until its owner turns updates on
+        lines += [
+            "**Experimental.** Kiln OS is in bring-up on this printer: no "
+            "install files are published for it; each release carries its "
+            "update file, installed only where the printer's owner turned "
+            "updates on, and nothing here is for a printer you rely on "
+            "(`docs/devices.md`, \"Status\").",
+            "",
+        ]
+    elif dev["status"] == "experimental":
         lines += [
             "**Experimental.** Kiln OS is in bring-up on this printer: no "
             "install or update files are published for it, and nothing here "

@@ -50,6 +50,11 @@ struct motor {
 };
 void command_config_motor(uint32_t *args);
 
+// The scheduled time of the step stepper_event() is running (Klipper's
+// src/stepper.c with klipper/mcu-patches/creator5/0023): the step pins
+// stamp each step with it, not the time the toggle comes
+extern uint32_t stepper_event_time;
+
 static struct timer supervisor;
 static struct task_wake init_wake;
 static uint8_t dir_level[STEPGLUE_MAX_CHANNELS];
@@ -89,7 +94,7 @@ stepglue_vpin_toggle(uint32_t vpin)
         return;
     switch (n % 3) {
     case 0:
-        stepglue_pin_step(ch);
+        stepglue_pin_step(ch, stepper_event_time);
         break;
     case 1:
         dir_level[ch] = !dir_level[ch];
@@ -393,17 +398,105 @@ DECL_COMMAND(command_motor_stagec_config,
              " primed_ms=%hu");
 
 // Measure R, L and the dead-time loss at rest (the motor energized, no
-// steps). ok=0: the channel isn't in mode 3 or not started up yet.
+// steps); apply=1 uses the results, else they are only reported. ok=0:
+// the channel isn't in mode 3 or not started up yet.
 void
 command_motor_stagec_identify(uint32_t *args)
 {
     struct motor *m = motor_oid_lookup(args[0]);
     irq_disable();
-    int ret = stagec_identify(m->ch);
+    int ret = stagec_identify(m->ch, args[1]);
     irq_enable();
     sendf("motor_stagec_identify_result oid=%c ok=%c", args[0], ret == 0);
 }
-DECL_COMMAND(command_motor_stagec_identify, "motor_stagec_identify oid=%c");
+DECL_COMMAND(command_motor_stagec_identify,
+             "motor_stagec_identify oid=%c apply=%c");
+
+// The motor values stage C uses: R in micro-ohms, L in nH, ke in uV s/rad,
+// the driver's dead-time loss in mV (after motor_set_mode 3)
+void
+command_motor_stagec_set_motor(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    if (!args[1] || !args[2] || !args[3] || args[4] > 3000)
+        shutdown("Invalid motor parameter");
+    irq_disable();
+    stagec_set_motor(m->ch, args[1] * 1e-6f, args[2] * 1e-9f, args[3] * 1e-6f,
+                     args[4] * 1e-3f);
+    irq_enable();
+}
+DECL_COMMAND(command_motor_stagec_set_motor,
+             "motor_stagec_set_motor oid=%c r_uohm=%u l_nh=%u ke_uvs=%u"
+             " vdt_mv=%u");
+
+// The last fallback since start-up (count 0: none): why (STAGEC_WHY_*),
+// the commanded speed in milli-rad/s and acceleration in rad/s^2
+// (electrical), the load angle in milli-degrees (electrical), the flux
+// magnitude over its expected value in 1/1000
+void
+command_motor_stagec_query_fallback(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    struct stagec_fallback fb;
+    irq_disable();
+    stagec_get_fallback(m->ch, &fb);
+    irq_enable();
+    sendf("motor_stagec_fallback oid=%c count=%hu why=%c vel_mrad=%i"
+          " acc_rad=%i load_mdeg=%i flux_pm=%hu"
+          , args[0], fb.count, fb.why, to_int(fb.vel, 1e3f), to_int(fb.acc, 1.f)
+          , to_int(fb.load_angle, RAD_TO_MDEG)
+          , (uint16_t)to_int(fb.flux_ratio, 1000.f));
+}
+DECL_COMMAND_FLAGS(command_motor_stagec_query_fallback, HF_IN_SHUTDOWN,
+                   "motor_stagec_query_fallback oid=%c");
+
+// The last missed handover since start-up (count 0: none): every reason
+// that held it back (STAGEC_WHY_* / STAGEC_MISS_*), the control periods
+// above the handover speed and those each reason held it back, the longest
+// confident run (periods), the fastest commanded speed in milli-rad/s and
+// the largest acceleration in rad/s^2 (electrical)
+void
+command_motor_stagec_query_missed(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    struct stagec_missed mh;
+    irq_disable();
+    stagec_get_missed(m->ch, &mh);
+    irq_enable();
+    sendf("motor_stagec_missed oid=%c count=%hu why=%c periods=%hu conf_max=%hu"
+          " slow=%hu flux=%hu track=%hu speed=%hu sense=%hu holdoff=%hu"
+          " vel_mrad=%i acc_rad=%i"
+          , args[0], mh.count, mh.why, mh.periods, mh.conf_max
+          , mh.blocked[0], mh.blocked[1], mh.blocked[2], mh.blocked[3]
+          , mh.blocked[5], mh.blocked[6]
+          , to_int(mh.vel, 1e3f), to_int(mh.acc, 1.f));
+}
+DECL_COMMAND_FLAGS(command_motor_stagec_query_missed, HF_IN_SHUTDOWN,
+                   "motor_stagec_query_missed oid=%c");
+
+// The last dropped re-close since start-up (count 0: none): the blend to
+// open loop ran out and a handover followed; the reasons as for a missed
+// handover (periods above the handover speed in the blend), the periods
+// fully open loop before the handover, the commanded speed (milli-rad/s)
+// and acceleration (rad/s^2, electrical) when the blend ran out
+void
+command_motor_stagec_query_dropped(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    struct stagec_dropped dr;
+    irq_disable();
+    stagec_get_dropped(m->ch, &dr);
+    irq_enable();
+    sendf("motor_stagec_dropped oid=%c count=%hu why=%c fast=%hu open=%hu"
+          " conf_max=%hu slow=%hu flux=%hu track=%hu speed=%hu sense=%hu"
+          " holdoff=%hu vel_mrad=%i acc_rad=%i"
+          , args[0], dr.count, dr.why, dr.fast, dr.open, dr.conf_max
+          , dr.blocked[0], dr.blocked[1], dr.blocked[2], dr.blocked[3]
+          , dr.blocked[5], dr.blocked[6]
+          , to_int(dr.vel, 1e3f), to_int(dr.acc, 1.f));
+}
+DECL_COMMAND_FLAGS(command_motor_stagec_query_dropped, HF_IN_SHUTDOWN,
+                   "motor_stagec_query_dropped oid=%c");
 
 // Angles in milli-degrees (electrical), alpha in 1/1000, R in micro-ohms,
 // L in nH, ke in uV s/rad, vdt in mV, velocity in milli-rad/s (el.).
@@ -420,12 +513,14 @@ command_motor_stagec_query(uint32_t *args)
           " max_load_mdeg=%i alpha=%hu r_uohm=%u l_nh=%u ke_uvs=%u vdt_mv=%u"
           " ident_r_uohm=%u ident_l_nh=%u ident_vdt_mv=%u"
           " handovers=%hu fallbacks=%hu stalls=%hu vel_mrad=%i"
+          " reclosures=%hu"
           , args[0], st.state, st.flags, to_int(st.load_angle, RAD_TO_MDEG)
           , to_int(st.max_load_angle, RAD_TO_MDEG), (uint16_t)to_int(st.alpha, 1000.f)
           , to_int(st.r, 1e6f), to_int(st.l, 1e9f), to_int(st.ke, 1e6f)
           , to_int(st.vdt, 1e3f), to_int(st.ident_r, 1e6f)
           , to_int(st.ident_l, 1e9f), to_int(st.ident_vdt, 1e3f)
-          , st.handovers, st.fallbacks, st.stalls, to_int(st.est_vel, 1e3f));
+          , st.handovers, st.fallbacks, st.stalls, to_int(st.est_vel, 1e3f)
+          , st.reclosures);
 }
 DECL_COMMAND_FLAGS(command_motor_stagec_query, HF_IN_SHUTDOWN,
                    "motor_stagec_query oid=%c");

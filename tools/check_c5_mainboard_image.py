@@ -40,6 +40,7 @@ Build properties (simplefoc.md section 4, mainboard-firmware.md 6):
     the twelve motor pins reserved, no debug_test_* commands.
 """
 import json
+import re
 import struct
 import sys
 
@@ -227,7 +228,9 @@ def check(elf_data, bin_data, dictionary, stage="a"):
     if len(bin_data) >= (ADC0_1_VECTOR + 1) * 4:
         vec, = struct.unpack_from("<I", bin_data, ADC0_1_VECTOR * 4)
         name = elf.name_at(vec)
-        if name != "creator5_sense_irq":
+        # link-time optimization may make it file-local under its name
+        # plus ".lto_priv.<n>": the same function
+        if re.sub(r"\.lto_priv\.\d+$", "", name or "") != "creator5_sense_irq":
             problems.append("ADC0/1 interrupt goes to %s, not"
                             " creator5_sense_irq" % (name or "%#x" % vec,))
     return problems

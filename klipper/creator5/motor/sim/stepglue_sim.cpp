@@ -323,14 +323,15 @@ static RunResult run(const sg_scenario &s, const Stream &st, const RunOpts &o)
     for (int k = 0; k < N; k++) {
         const double t = k * TS;
         const uint64_t sample = (uint64_t)std::llround(t * FREQ);
-        // the steps up to the sampling instant, each at its (late) stamp
+        // the steps run up to the sampling instant, each late (stamps[si])
+        // and stamped with its scheduled time (Klipper's stepper_event_time)
         while (si < st.steps.size() && stamps[si] <= sample) {
             if (st.steps[si].dir != cur_dir) {
                 cur_dir = st.steps[si].dir;
                 stepglue_pin_dir(0, cur_dir > 0);
             }
             g_clock = g_base_clock + (uint32_t)stamps[si];
-            stepglue_pin_step(0);
+            stepglue_pin_step(0, g_base_clock + (uint32_t)st.steps[si].clock);
             si++;
         }
         const double so = g_hw[0].on ? o.sense_ofs : 0;
@@ -535,14 +536,25 @@ static void unit_checks()
     clk = g_clock;
     tick(clk);
     g_clock = clk + 100;
-    stepglue_pin_step(0);
+    stepglue_pin_step(0, g_clock);
     g_clock = clk + 100 + 1200; // 2 us later: Klipper's unstep toggle
-    stepglue_pin_step(0);
+    stepglue_pin_step(0, g_clock);
     CHECK(stepglue_fault() == STEPGLUE_FAULT_STEP_RATE, "a step/unstep pair 2 us apart: step rate fault");
+    // a step run late behind the control interrupt (scheduled 25 us apart,
+    // the first run 21 us late, the second right behind it): not a pair,
+    // and each crossing at its scheduled time
     setup_bare();
     clk = g_clock;
     tick(clk);
-    for (int i = 0; i < 130; i++) { g_clock = clk + 6000 * i; stepglue_pin_step(0); }
+    g_clock = clk + 100 + 12600; // ran 21 us after its time
+    stepglue_pin_step(0, clk + 100);
+    g_clock += 120; // 0.2 us later
+    stepglue_pin_step(0, clk + 100 + 15000);
+    CHECK(stepglue_fault() == STEPGLUE_FAULT_NONE, "a late step and the next one 0.2 us behind it, 25 us apart as scheduled: no fault");
+    setup_bare();
+    clk = g_clock;
+    tick(clk);
+    for (int i = 0; i < 130; i++) { g_clock = clk + 6000 * i; stepglue_pin_step(0, g_clock); }
     CHECK(stepglue_fault() == STEPGLUE_FAULT_STEP_OVERFLOW, "130 steps with the control loop stopped: overflow fault");
 
     // reconstruction at constant speed: 25 us steps (500 mm/s), 0.5 ms
@@ -557,7 +569,7 @@ static void unit_checks()
         Stats e;
         for (int k = 0; k < 400; k++) {
             uint32_t next = clk + 30000;
-            while (t0 + n * iv <= next && n < 2000) { g_clock = t0 + n * iv; stepglue_pin_step(0); n++; }
+            while (t0 + n * iv <= next && n < 2000) { g_clock = t0 + n * iv; stepglue_pin_step(0, g_clock); n++; }
             g_clock = next;
             tick(clk);
             stepglue_debug d;
@@ -572,13 +584,48 @@ static void unit_checks()
         else
             CHECK(e.mx < 0.01, "lead %d us, 40 kHz steps: extrapolated, within %.4f steps", lead, e.mx);
     }
+    // the same 0.5 ms behind, every step that falls due in the 22 us the
+    // control interrupt runs after its sample run at its end (Klipper's
+    // step timer waits behind it), stamped with its scheduled time: the
+    // path stays exact
+    {
+        setup_bare(STEPGLUE_MODE_OPEN_LOOP, -500);
+        stepglue_pin_enable(0, 1);
+        clk = g_clock;
+        const uint32_t iv = 15000, busy = 13200; // 25 us steps, 22 us interrupt
+        uint32_t t0 = clk + 3000, last = clk;
+        int n = 0, late = 0;
+        Stats e;
+        for (int k = 0; k < 400; k++) {
+            uint32_t next = clk + 30000;
+            while (t0 + n * iv <= next && n < 2000) {
+                uint32_t sched = t0 + n * iv;
+                uint32_t ran = (int32_t)(sched - last) < (int32_t)busy ? last + busy : sched;
+                late += ran != sched;
+                g_clock = ran;
+                stepglue_pin_step(0, sched);
+                n++;
+            }
+            g_clock = next;
+            tick(clk);
+            last = next;
+            stepglue_debug d;
+            stepglue_get_debug(0, &d);
+            double te = (double)(int32_t)(clk - 500 * 600 - t0) / iv;
+            if (k > 40 && n < 2000)
+                e.add(d.pos_int + d.pos_frac - (te + 0.5));
+        }
+        CHECK(e.mx < 0.01 && late > 100 && stepglue_fault() == STEPGLUE_FAULT_NONE,
+              "lead -500 us, 40 kHz steps, %d run late behind the control interrupt: path within %.4f steps of exact",
+              late, e.mx);
+    }
 
     // hold current: run while stepping, hold after the delay, back to run
     setup_bare();
     clk = g_clock;
     stepglue_pin_enable(0, 1);
     g_clock = clk + 10;
-    stepglue_pin_step(0);
+    stepglue_pin_step(0, g_clock);
     tick(clk, 20);
     stepglue_debug d;
     stepglue_get_debug(0, &d);
@@ -588,7 +635,7 @@ static void unit_checks()
     stepglue_get_status(0, &st);
     CHECK(std::fabs(d.current - 0.6f) < 1e-4 && (st.flags & STEPGLUE_ST_HOLD), "hold current after the delay: %.3f A", d.current);
     g_clock = clk + 10;
-    stepglue_pin_step(0);
+    stepglue_pin_step(0, g_clock);
     tick(clk);
     stepglue_get_debug(0, &d);
     CHECK(std::fabs(d.current - 1.2f) < 1e-4, "run current at once on the next step: %.3f A", d.current);
@@ -604,7 +651,7 @@ static void unit_checks()
         int n = 0;
         for (int k = 0; k < 40; k++) {
             uint32_t next = clk + 30000;
-            while (t0 + n * 15000u <= next && n < 30) { g_clock = t0 + n * 15000u; stepglue_pin_step(0); n++; }
+            while (t0 + n * 15000u <= next && n < 30) { g_clock = t0 + n * 15000u; stepglue_pin_step(0, g_clock); n++; }
             g_clock = next;
             tick(clk);
         }

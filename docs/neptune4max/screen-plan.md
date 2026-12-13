@@ -13,6 +13,12 @@ screen"). This page is about what comes after that.
   Nextion instructions on `/dev/ttyS1` at 115200 (`page`, `t0.txt="..."`,
   `vis`, `pic`, numeric attributes, each ended by `0xFF 0xFF 0xFF`) and
   reads touch and return codes back.
+- The stock UI runs it in **portrait**: display_connector's drawing
+  coordinates go to x 272, y 480 (its `draw_kamp_page`, the shutdown
+  dialog), so an own HMI is 272 x 480 too.
+- Kiln's view of it in the browser (an emulator for development and a
+  view-only mirror, README.md "Screen in the browser") is drawn from the
+  host's instructions, not from the screen; it needs nothing flashed.
 - TJC files are **not interchangeable with Nextion's**: a TJC screen needs a
   `.tft` built by **TJC's own USART HMI editor** (Windows) for its exact
   model string (`TJC4827X243_011`); a Nextion Editor file is refused.

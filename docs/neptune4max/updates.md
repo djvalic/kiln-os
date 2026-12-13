@@ -1,8 +1,10 @@
 # Neptune 4 Max: root agent, plugin root scripts and Kiln OS updates
 
 Status: **built, tested on a computer only, off by default for updates.**
-No printer test yet (end of this page). Nothing is published for this
-printer (status experimental, [docs/devices.md](../devices.md) "Status").
+No printer test yet (end of this page). The update builder publishes this
+printer's update file with every Kiln OS release (below, "The update
+file"); nothing else is published for it (status experimental,
+[docs/devices.md](../devices.md) "Status").
 
 The Neptune 4 Max uses the AD5X's root update agent, `S68ad5x-update-agent`,
 in its **device mode** ([docs/devices.md](../devices.md), "Root agent"). Its
@@ -69,8 +71,17 @@ same `SHA256SUMS`. It is `build.sh`'s `neptune4max-system.squashfs`
 renamed: the system image for one slot (zstd squashfs with `/boot/Image`
 and the device tree). Not signed, the same rule as the AD5X's update zip
 ([update-signing.md](../update-signing.md)): the sha256 in the release's
-`SHA256SUMS` is the check. None is published yet: the release process
-(`tools/release.sh`, the builder) doesn't make or upload it.
+`SHA256SUMS` is the check.
+
+The update builder ([builder.md](../builder.md)) builds this printer's
+images in every run, from the same tree and with the same upstream
+updates as the AD5X's, checks the system image vendor-free and boots the
+whole eMMC image in QEMU (`test/qemu-image-test.sh`); a failure there
+fails the run. A release (`tools/release.sh --neptune4max`) then attaches
+the file to the Gitea and GitHub release and lists it in `SHA256SUMS`, with
+a line in the release notes. A printer without the switch above never
+sees it. The eMMC image (`neptune4max-emmc.img.zst`) and the boot loader
+are not published.
 
 ### What happens on Update
 

@@ -12,6 +12,14 @@
 # width, the IFS purge lengths (nozzle / 0.4), the setup wizard's Z test,
 # Klipper's max_extrude_cross_section.
 #
+# Other printers: Kiln's core kiln.cfg has the same two lines as ad5x.cfg
+# ([kiln_nozzle], kiln_nozzle.py, and the nozzle.cfg include; docs/
+# devices.md "Kiln names": the AD5X's [ad5x_nozzle] is printer.kiln_nozzle
+# too), after the printer's own
+# [extruder], so a saved size wins over printer.cfg's nozzle_diameter. A
+# printer with more than one extruder ([extruder1]) is refused: each tool's
+# size goes in its own section of the printer's config.
+#
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
 import os
@@ -84,6 +92,10 @@ class AD5XNozzle:
             raise gcmd.error("SIZE is one of %s (mm)" % (
                 ", ".join("%g" % s for s in SIZES),))
         size = match[0]
+        if self.printer.lookup_object('extruder1', None) is not None:
+            raise gcmd.error("This printer has more than one extruder: set "
+                             "each one's nozzle_diameter in its own "
+                             "section of printer.cfg")
         ps = self.printer.lookup_object('print_stats', None)
         # print_stats works out its durations from the time it is given
         # while printing (None would fail there and shut Klipper down)
@@ -117,4 +129,10 @@ class AD5XNozzle:
 
 
 def load_config(config):
-    return AD5XNozzle(config)
+    obj = AD5XNozzle(config)
+    # Kiln's name too (docs/devices.md, "Kiln names"): [ad5x_nozzle] is also
+    # printer.kiln_nozzle on the AD5X; another printer's config has
+    # [kiln_nozzle] (kiln_nozzle.py) and only that name
+    if config.get_name() == "ad5x_nozzle":
+        config.get_printer().add_object("kiln_nozzle", obj)
+    return obj

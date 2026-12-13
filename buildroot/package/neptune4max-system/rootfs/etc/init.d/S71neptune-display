@@ -18,6 +18,14 @@
 # temperature presets into it, as on Neptune OS). DISPLAY=no in
 # /data/neptune/printer.conf turns the service off. Output and tracebacks:
 # printer_data/logs/display-stdout.log; its own log: display_connector.log.
+#
+# SCREEN_MIRROR=yes (printer.conf, off by default): display_connector runs
+# under kiln_screen.mirror (in $DIR/kiln_screen, Kiln's), which copies what
+# it sends to and reads from the screen into a view-only page on
+# 127.0.0.1:8092 (nginx's /screen/), and Fluidd gets a "screen" camera
+# tile for it (kiln_screen/tile.py, a Moonraker webcam entry, enabled
+# while the page answers). Off, or with DISPLAY=no, Kiln's tile entry is
+# removed. docs/neptune4max/README.md, "Screen in the browser".
 
 umask 022
 . /usr/lib/neptune/printer-common.sh
@@ -26,11 +34,32 @@ DIR=/usr/lib/display_connector
 CFG=$PD/config/display_connector.cfg
 DEFAULT=/usr/share/neptune/defaults/display_connector.cfg
 TTY=/dev/ttyS1
+
+mirror_on() {
+	[ "$DISPLAY" = yes ] && [ "$SCREEN_MIRROR" = yes ] &&
+		[ -f $DIR/kiln_screen/mirror.py ]
+}
+
+# Fluidd's tile: register|remove in the background (Moonraker may not
+# answer yet at boot), disable in the foreground (at stop)
+screen_tile() {
+	[ -f $DIR/kiln_screen/tile.py ] || return 0
+	if [ "$1" = disable ]; then
+		(cd $DIR && /usr/bin/python3 -m kiln_screen.tile disable --wait 5)
+	else
+		(cd $DIR && exec /usr/bin/python3 -m kiln_screen.tile "$1") &
+	fi
+}
+
 case "$1" in
 start)
 	[ -f /usr/lib/kiln/device/tjc-display ] || exit 0
 	[ -f $DIR/display.py ] || exit 0
-	[ "$DISPLAY" = yes ] || { echo "display: off (DISPLAY=$DISPLAY)"; exit 0; }
+	if [ "$DISPLAY" != yes ]; then
+		echo "display: off (DISPLAY=$DISPLAY)"
+		screen_tile remove
+		exit 0
+	fi
 	[ -d "$PD/config" ] || { echo "display: no $PD/config"; exit 0; }
 	if [ ! -e "$CFG" ] && [ -f $DEFAULT ]; then
 		cp $DEFAULT "$CFG" && chown "$PRINTER_USER:$PRINTER_USER" "$CFG" &&
@@ -45,6 +74,12 @@ start)
 		echo "display: no $TTY"
 	fi
 	supervised_start display
+	if mirror_on; then
+		echo "display: screen mirror on (/screen/)"
+		screen_tile register
+	else
+		screen_tile remove
+	fi
 	;;
 supervise)
 	svc_post() {
@@ -54,14 +89,18 @@ supervise)
 	}
 	export HOME="$PRINTER_HOME"
 	# "-m display" from its directory: the bytecode compiled into the
-	# image is used (a script given by path is compiled at every start)
+	# image is used (a script given by path is compiled at every start).
+	# kiln_screen.mirror runs display.py the same way, with its hooks.
+	module=display
+	mirror_on && module=kiln_screen.mirror
 	cd $DIR || exit 1
 	supervise display TERM "$PID" \
 		start-stop-daemon -S -p "$SSD_NOCHECK" -c "$PRINTER_USER" -N "$DISPLAY_NICE" \
-		-x /usr/bin/python3 -- -m display
+		-x /usr/bin/python3 -- -m $module
 	;;
 stop)
 	supervised_stop display "$PID"
+	mirror_on && screen_tile disable
 	;;
 restart)
 	$0 stop; sleep 1; $0 start

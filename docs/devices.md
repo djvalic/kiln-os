@@ -66,11 +66,11 @@ shares uses `kiln_` names.
 
 ### Kiln names
 
-Four of the AD5X's Klipper objects that every device will have also
+Five of the AD5X's Klipper objects that every device will have also
 answer to a `kiln_` name: `ad5x_setup` (the setup wizard) is also
 `kiln_setup`, `ad5x_resume` (power-loss resume) `kiln_resume`,
-`ad5x_plugins` (the plugin manager) `kiln_plugins` and `ad5x_sound` (the
-speaker) `kiln_sound`. On the AD5X its config keeps the `[ad5x_*]`
+`ad5x_plugins` (the plugin manager) `kiln_plugins`, `ad5x_sound` (the
+speaker) `kiln_sound` and `ad5x_nozzle` (the nozzle size) `kiln_nozzle`. On the AD5X its config keeps the `[ad5x_*]`
 sections, and each object is in Klipper twice, under both names
 (`printer.ad5x_plugins` and `printer.kiln_plugins` are one object), for
 good. Another printer's config has `[kiln_setup]` and so on
@@ -476,7 +476,7 @@ the file itself too (the Neptune's reads the image's `device.json`).
 |---|---|---|
 | official | passes the checklist; the owner releases it | stable and test channel |
 | community | passes the checklist; its maintainer builds its test-channel updates | test channel |
-| experimental | in bring-up: no install or update files are published, not for a printer you rely on | none |
+| experimental | in bring-up: no install files are published, not for a printer you rely on | none, unless the owner decides otherwise for a printer: the Neptune 4 Max's update file is in each release, installed only where its owner turned updates on ([neptune4max/updates.md](neptune4max/updates.md)) |
 
 The checklist: kiln-port-kit's `kiln-checks` stages all pass, plus install
 from stock, update A/B and recovery, return to stock, Wi-Fi, camera, a full

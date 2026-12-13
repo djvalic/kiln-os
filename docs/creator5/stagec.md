@@ -74,7 +74,17 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
      the acceleration feed-forward (bumpless).
    - **Confidence**: the flux estimate's length within 30 % of the flux linkage, the tracker within
      30° of the observer, the tracker's speed within 30 % (+0.2 rev/s) of the commanded speed
-     (not while primed: the rotor only starts to follow).
+     (not while primed: the rotor only starts to follow). Both speeds go through the same
+     0.5 ms filter (since 2026-12-12). Compared unfiltered, the speed check gave up the loop on
+     the printer at 600 mm/s and 10,000 mm/s² (Y, 2 fallbacks in 2 runs, at 70 mm/s braking
+     through the low-speed handover). The simulation shows why: the commanded speed from the
+     steps jumps near a step crossing at low step rates (5 mm/s against 36 filtered), and on a
+     belt the rotor rings around the commanded speed by tens of mm/s under hard braking. The
+     tracker's own lag is small (a type-2 tracker at 1,500 Hz lags α × 0.12 ms: 1.5 mm/s at
+     11,700 mm/s²). With the filter, the worst disagreement in the 600 mm/s runs at 5,000 to
+     30,000 mm/s², rigid and on 10 and 30 N·m/rad belts, is 0.72 of the allowance (1.03 for
+     2 periods once, on the 30 N·m/rad belt at 30,000; a fallback needs 10); unfiltered it was up
+     to 3.3 (rigid) and 5.7 (belt). A lost observer is caught at most about 0.5 ms later.
    - **Loss of tracking** (fallback to open loop, 1 ms blend, no new handover for 20 ms, twice
      as long for each loss in a row up to 0.64 s, the count reset by 50 ms of closed loop): the
      observer not confident for 0.5 ms, or, once fully closed, the load angle above 60° for
@@ -141,6 +151,51 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
    phases whose current stays clear of zero. Results outside a third to three times the
    configured values are refused. All through SimpleFOC's current loop; the current sense
    gain cancels out (R and L come out divided by it, which is what the observer needs).
+   **Since 2026-12-13 the results are reported, not used**, unless asked for
+   (`MOTOR_IDENTIFY APPLY=1`): on the printer they depend on where in the electrical turn the
+   rotor rests (section 6), and an unlucky rest made 600 mm/s fall back. Stage C runs on the
+   configured values (`phase_resistance`, `phase_inductance`, `torque_constant`,
+   `dead_time_loss`), sent at start-up (`motor_stagec_set_motor`). `MOTOR_IDENTIFY` waits
+   for the result and prints it next to those, with the difference in percent.
+9. **The fallback record**: when the loop is given up, the firmware keeps why (too slow for the
+   observer, flux magnitude off, tracker error, tracker speed off the commanded, load angle
+   beyond `lost_deg`: any of them), the commanded speed and acceleration, the load angle and
+   the flux magnitude against its expected value. `MOTOR_STATUS` shows the last one, in motor
+   mm/s and mm/s², with the count since start-up (`motor_stagec_query_fallback`).
+10. **The missed-handover record** (since 2026-12-12): a move whose commanded speed passes the
+    handover speed in open loop and falls back below it without a handover. The firmware keeps
+    how long it was above the handover speed, how long each reason held the handover back (the
+    observer's reasons from item 9, the current sense's offset not known yet, the hold-off
+    after a fallback), the longest confident run against the 2 ms needed, and the fastest speed
+    and largest acceleration. `MOTOR_STATUS` shows the last one next to the last fallback
+    (`motor_stagec_query_missed`). Such a move runs open loop at whatever speed it reaches,
+    above open loop's own cap if the closed-loop cap let it through: at 600 mm/s and
+    20,000 mm/s² on the printer 1 to 2 of 6 moves stayed open loop, with the current cut by the
+    bus voltage (2026-12-12), which is what this record was added to explain. The record
+    found no missed handover there: those moves had **re-closed mid-blend** (item 11).
+11. **Re-closing mid-blend** (since 2026-12-12): braking through `down_rps` starts the blend to
+    open loop (`blend_ms`, 10 ms); a reversal that is back above `up_rps` with the observer
+    confident before the blend ends turns it around without a new handover. At 600 mm/s and
+    20,000 mm/s² back to back the motor spends about 8 ms below 80 mm/s, so the blend got
+    80-90 % of the way to open loop, and the 10 ms back let the open loop carry much of the
+    torque up to about 300 mm/s, where its current is cut by the bus voltage. The rest of the
+    blend back now takes `reclose_blend_ms` (1 ms). `MOTOR_STATUS` counts these apart from the
+    handovers ("re-closed mid-blend"). `stagec_sim --b2b` (6 x 200 mm at 600 mm/s, no dwell,
+    1.8 A): 5 of 6 moves re-close at 20,000 and 30,000 mm/s², none at 5,000 and 10,000; the
+    current cut 0.4 → 0.1 % at 20,000 and 0.5 → 0.3 % at 30,000, the error unchanged
+    (12.8 / 95.6 µm and 19.7 / 141.5 µm rms / max), the same on a 30 N·m/rad belt. On the
+    printer at 20,000 the cut went from 78-97 periods to none (2 of 6 moves re-closed per
+    motor); at 30,000 it came back (143-285 periods) with only 1 of 6 re-closed: the others
+    dropped fully to open loop and took a full handover, whose 10 ms blend runs the open loop's
+    share far above its top speed at that acceleration (item 12).
+12. **The dropped-re-close record** (since 2026-12-12): a blend to open loop that ran out, with a
+    handover within 50 ms (`STAGEC_DROP_OPEN_MS`; longer is a stop). The firmware keeps the
+    time in the blend above the handover speed and what held the re-close back meanwhile (the
+    reasons of item 10), the longest confident run, the commanded speed and acceleration when
+    the blend ran out, and the time fully open loop until the handover. `MOTOR_STATUS` shows the
+    last one (`motor_stagec_query_dropped`). At 5,000 and 10,000 mm/s² every reversal is one,
+    never back above the handover speed in the blend (sim: 5 of 6, the blend out at about
+    4 mm/s, 22 ms open loop at 5,000).
 
 ## 3. MIT patches to SimpleFOC (Arduino-FOC-drivers)
 
@@ -222,11 +277,17 @@ stall, the rotor within 50 µm of the path at the end; rms / max µm, peak phase
 
 | Motor speed | 5,000 mm/s² | 20,000 mm/s² | 30,000 mm/s² |
 |---|---|---|---|
-| 600 mm/s | ok, 5.5 / 36, 2.22 A | ok, 15.4 / 97 | ok, 27.3 / 143 |
-| 700 mm/s | ok, 8.7 / 45 | ok, 17.1 / 97 | ok, 28.4 / 143 |
-| 800 mm/s | ok, 11.1 / 58, 2.49 A | ok, 21.4 / 97 | ok, 28.9 / 143 |
-| 849-850 mm/s | overcurrent, 2.67 A | ok, 19.8 / 97 | ok, 29.6 / 143 |
-| 1,000 mm/s | overcurrent, 2.72 A | ok, 19.8 / 97, 2.58 A | not run |
+| 600 mm/s | ok, 5.7 / 36, 2.22 A | ok, 14.6 / 97 | ok, 27.3 / 143 |
+| 700 mm/s | ok, 5.9 / 36 | ok, 14.7 / 98 | ok, 27.7 / 143 |
+| 800 mm/s | ok, 5.8 / 36 | ok, 14.9 / 97 | ok, 27.4 / 143 |
+| 849-850 mm/s | ok, 5.9 / 36 | ok, 14.8 / 97 | ok, 27.3 / 143 |
+| 1,000 mm/s | ok, 6.0 / 36, 2.22 A | ok, 14.9 / 97, 2.22 A | not run |
+
+Since 2026-12-12 the steps reach the glue with their scheduled times (MCU patch 0023) and the
+path allows a step up to 10 µs to arrive (stepglue.md, section 2). Before, with the
+simulation's steps running up to 2 µs late, the runs from 700 mm/s at 5,000 mm/s² were up to
+6 µm rms worse, and those at 850 and 1,000 mm/s ended in the glue's overcurrent trip (2.67 and
+2.72 A).
 
 - **Before field weakening**, on the same 21.6 V (the model had run at 24 V): 600 mm/s at
   5,000 mm/s², 700 at 20,000, nothing at 30,000. Field weakening moves the limit from the
@@ -234,11 +295,14 @@ stall, the rotor within 50 µm of the path at the end; rms / max µm, peak phase
 - **At 1.2 A** the hybrid holds to 1,000 mm/s at 5,000 and 20,000 mm/s², and fails at 30,000
   (the acceleration needs about 0.93 A of q current, too much of 1.2 A in open loop at the
   handover).
-- **The long 5,000 mm/s² cruises at 850 mm/s and above** end in the glue's overcurrent trip:
-  isolated peaks of 2.4-2.9 A while the average current vector is about 0.65 A, the current
-  loop ragged near 1 kHz electrical frequency (its own bandwidth). `ff_advance` 2 held 850 here
-  but fell back on Klipper's input-shaped moves (section 4).
-- **On a belt** (`STAGEC_BELT_KB=<N·m/rad>` puts every run on one, as `--belt`): at 30 N·m/rad
+- **The long 5,000 mm/s² cruises at 850 mm/s and above** ended in the glue's overcurrent trip
+  until patch 0023: isolated peaks of 2.4-2.9 A while the average current vector was about
+  0.65 A. The cause was the path, not the current loop: a step due just before a sample but run
+  after it read as a step that hadn't come, and the path dropped its lead for that period (a
+  jump of up to three steps at these speeds). With the allowance they hold to 1,000 mm/s at
+  2.22 A.
+- **On a belt** (`STAGEC_BELT_KB=<N·m/rad>` puts every run on one, as `--belt`; run before patch
+  0023, not rerun since): at 30 N·m/rad
   (414 Hz, near the printer's 470 Hz ringing) 900 mm/s at 5,000, 1,000 at 20,000, 750 at
   30,000; at 10 N·m/rad (239 Hz) 850 at 5,000 and 20,000, nothing at 30,000. The belt decides
   whether stock's top case holds; a bench measurement, not this model.
@@ -264,6 +328,33 @@ and more voltage drop across R and L. Above the cap the firmware still runs; the
 a `max_velocity` the model says can't be held with the margin.
 
 ## 6. Results: identification and robustness
+
+**On the printer, the rest position** (2026-12-13, Y at 1.8 A, the debug builds in
+[foc-tuning-guide.md](foc-tuning-guide.md) section 3): identification is repeatable at one
+spot (to 0.01 mH a turn later) but not from spot to spot. Y's L over one electrical turn
+(0.8 mm, X stepped by 0.1 mm), the square wave on d:
+
+| Rest | 30.0 | 30.1 | 30.2 | 30.3 | 30.4 | 30.5 | 30.6 | 30.7 |
+|---|---|---|---|---|---|---|---|---|
+| Kind | half step | full step | half | full | half | full | half | full |
+| L (mH) | 3.14 | 2.69 | 2.91 | 2.75 | 3.15 | 2.94 | 3.50 | 3.03 |
+
+Each phase's own L changes with the rotor angle (phase A alone 2.75-3.67 mH), and q reads
+higher than d on average (Y 3.14 against 3.01, X 3.51 against 3.06): the rotor's teeth and the
+holding current's saturation, not a phase mismatch. R (1.58-1.70 Ω) and the dead-time loss
+(0.18-0.30 V) move with it, low R with high loss. At 600 mm/s (X 30-230 mm, 2,000 mm/s²,
+both motors closed loop at 1.8 A), identified at the spot homing leaves at X 30.0:
+
+| Y's model | Runs | Y fallbacks | Largest load angle Y / X |
+|---|---|---|---|
+| as identified there: 1.64 Ω, 3.15 mH, 0.24 V | 2 | 3, 3 | 38-43° / 32-33° |
+| L fixed at 2.5 / 2.7 / 3.2 mH, R and loss as identified | 1 each | 3 / 3 / 2 | 28.6 / 14.8 / 35.7° / 13.7-16.9° |
+| **fixed: 1.69 Ω, 2.7 mH, 0.18 V** (X 1.60 Ω, 3.0 mH, 0.25 V) | 3 | **0, 0, 0** | **16-17° / 13-16°** |
+| identified at X 30.1 (Y 1.69 Ω, 2.70 mH, 0.18 V) | 2 | 0, 0 | 15° / 15-16° |
+
+L sets the load angle at speed, best near 2.7 mH for Y (below its turn average of 3.0) and
+3.0 for X (its identification read 3.4); R and the dead-time loss decide the fallbacks. Hence
+the configured values in use and identification as a report (section 2, item 8).
 
 **Identification** (true / identified / after the robustness moves below with online estimation):
 
@@ -477,3 +568,10 @@ speed or temperature, with no metric worse.
     term the model is missing or a real difference. The debug builds that found patch 0022's
     cause (identification at chosen current levels, its raw means read back) are in
     [foc-tuning-guide.md](foc-tuning-guide.md) section 8.
+12. **The motor values at speed** (2026-12-13): the L that works best at 600 mm/s is below the
+    turn average measured at rest (section 6), and small differences in R and the dead-time
+    loss decide whether the loop holds. A calibration on moves (sweep the values, keep those
+    with the lowest load angle and no fallback), as `MOTOR_RIPPLE_CALIBRATE` does for the
+    ripple, would give each printer its own; until then the values are this printer's, from
+    the bench. Which speed and which part of the move the fallbacks come at is what the
+    fallback record (section 2, item 9) is for.

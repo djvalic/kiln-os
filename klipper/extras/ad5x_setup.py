@@ -45,8 +45,11 @@ STEPS = ("selfcheck", "pid", "mesh", "shaper", "filament", "ifs", "trash",
 # the ones its config's objects allow (_kiln_steps). probe: the probe's own
 # calibration (an eddy current probe's drive current, height and tap;
 # another probe's PROBE_CALIBRATE), before anything that homes Z with it.
-KILN_STEPS = ("selfcheck", "probe", "pid", "mesh", "shaper", "filament",
-              "ifs", "trash", "zoffset", "soak", "summary", "finish")
+# nozzle: the nozzle size ([kiln_nozzle], one extruder), before anything
+# sized from it (the Z offset patch).
+KILN_STEPS = ("selfcheck", "nozzle", "probe", "pid", "mesh", "shaper",
+              "filament", "ifs", "trash", "zoffset", "soak", "summary",
+              "finish")
 
 # Klipper's accelerometer sections: the self-check asks one only when the
 # config has one (another printer may have none)
@@ -469,7 +472,8 @@ class AD5XSetup:
     # Commands and the API endpoint
     cmd_SETUP_WIZARD_STEP_help = (
         "Setup wizard step: STEP=selfcheck|pid|mesh|shaper|filament|ifs|"
-        "trash|zoffset|soak|summary|finish [ACTION=start|abort|adjust|accept] "
+        "trash|zoffset|soak|summary|finish (another printer: also probe, "
+        "nozzle SIZE=) [ACTION=start|abort|adjust|accept] "
         "[DELTA=] [WAIT=1] [ESTIMATE=1] [MATERIAL_<n>=] [HEAD=<n>|AUTO]; "
         "ACTION=wizard asks the screen to run the wizard again")
     def cmd_SETUP_WIZARD_STEP(self, gcmd):
@@ -506,7 +510,7 @@ class AD5XSetup:
             params = {}
             for key in ('material', 'extruder', 'bed', 'keep_bed', 'tube',
                         'channel', 'heaters', 'estimate', 'force', 'head',
-                        'part',
+                        'part', 'size',
                         'material_1', 'material_2', 'material_3',
                         'material_4'):
                 if web_request.get(key, None) is not None:
@@ -525,6 +529,10 @@ class AD5XSetup:
         web_request.send({'state': self.state, 'step': self.step,
                           'message': msg})
     def _dispatch(self, step, action, params, delta):
+        if (action == 'start' and step == "nozzle" and self.kiln
+                and 'SIZE' not in params and step in self.steps):
+            # The size buttons first; a button starts the step with SIZE=
+            return self._nozzle_choice()
         if action == 'start':
             self._start(step, params, inline=False)
             return "%s: %s started" % (self.label, step)
@@ -1821,7 +1829,8 @@ class AD5XSetup:
     # [kiln_setup]'s defaults; the IFS steps come only with Kiln's IFS
     # module.
     STEP_LABELS = {
-        "selfcheck": "Self-check", "probe": "Probe calibration",
+        "selfcheck": "Self-check", "nozzle": "Nozzle size",
+        "probe": "Probe calibration",
         "pid": "PID tune", "mesh": "Bed mesh",
         "shaper": "Vibration compensation", "filament": "Filament",
         "ifs": "IFS tuning", "trash": "Purge box check",
@@ -1882,6 +1891,10 @@ class AD5XSetup:
         (filament, IFS; the purge box with its macro), the soak module."""
         kind = self._probe_kind()[0]
         have = {"selfcheck", "pid", "summary", "finish"}
+        # One nozzle: its size (a printer with more tools sets each one's
+        # in its config; SET_NOZZLE_SIZE refuses there)
+        if self._has('kiln_nozzle') and not self._has('extruder1'):
+            have.add("nozzle")
         if kind:
             have.add("probe")
             if self._has('bed_mesh'):
@@ -2048,6 +2061,50 @@ class AD5XSetup:
             self._prompt("Z offset saved", [
                 "Remove the test print from the bed, then Done."],
                 [("Done", w + "accept", "primary")])
+    def _nozzle_choice(self):
+        """The nozzle step's sizes as Fluidd/Mainsail prompt buttons."""
+        nz = self.printer.lookup_object('kiln_nozzle')
+        st = nz.get_status(self.reactor.monotonic())
+        size = st.get('size')
+        buttons = [("%g mm%s" % (s, " (now)" if size is not None
+                                 and abs(s - size) < .001 else ""),
+                    "SETUP_WIZARD_STEP STEP=nozzle SIZE=%g" % (s,),
+                    "primary" if size is not None and abs(s - size) < .001
+                    else "secondary") for s in st.get('sizes', ())]
+        self._prompt("Nozzle size", [
+            "The nozzle fitted now: %s. Pick its size. A new size is saved "
+            "(nozzle.cfg) and Klipper restarts; then run the wizard on from "
+            "the next step. Slice with a profile for the same nozzle." % (
+                "%g mm" % (size,) if size is not None else "unknown")],
+            buttons, footer=[("Back", "SETUP_WIZARD_STEP ACTION=wizard",
+                              "secondary")])
+        return "%s: nozzle sizes shown" % (self.label,)
+    def _kstep_nozzle(self, params):
+        """Another printer: save the nozzle size (SET_NOZZLE_SIZE, which
+        restarts Klipper when it changes). The result is kept first, so
+        the wizard shows it after the restart."""
+        nz = self.printer.lookup_object('kiln_nozzle')
+        try:
+            size = float(params.get('SIZE', ''))
+        except ValueError:
+            size = None
+        sizes = nz.get_status(self.reactor.monotonic()).get('sizes', ())
+        match = [s for s in sizes if size is not None and abs(s - size) < .001]
+        if not match:
+            raise self.printer.command_error(
+                "Nozzle size: SIZE= one of %s (mm)" % (
+                    ", ".join("%g" % s for s in sizes),))
+        size = match[0]
+        running = nz.get_status(self.reactor.monotonic()).get('size')
+        if running is not None and abs(running - size) < .001:
+            self._result("nozzle", "%g mm" % (size,))
+            self._set("Nozzle size %g mm (unchanged)" % (size,), 1.)
+            return
+        self._result("nozzle", "%g mm (Klipper restarted)" % (size,))
+        self._set("Saving nozzle size %g mm; Klipper restarts" % (size,), .5)
+        self.state = "done"
+        self._persist(False)
+        self._gcode("SET_NOZZLE_SIZE SIZE=%g" % (size,))
     def _kiln_step_ended(self, step):
         """Another printer: the step's end in the console, and the wizard
         prompt again when it was open."""

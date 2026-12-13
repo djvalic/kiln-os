@@ -245,11 +245,12 @@ Your own print macros stay. Steps and macros:
   (README.md, "Touch screen"); not yet run on the printer under Kiln. A
   Kiln-styled screen: [screen-plan.md](screen-plan.md).
 - Updates: Moonraker's `Kiln OS` entry and the agent's install are built
-  but off by default and not tried on the printer ([updates.md](updates.md));
-  no update file is published (the release process doesn't make
-  `kiln-os-<version>-neptune4max-update.squashfs` yet), so `neptune-update`
-  by hand is still the way. Release signing and the builder job are not
-  set up.
+  but off by default and not tried on the printer ([updates.md](updates.md)).
+  The update builder builds and QEMU-tests this printer in every run and
+  each release carries `kiln-os-<version>-neptune4max-update.squashfs`;
+  until the first update through Fluidd is tried on the printer,
+  `neptune-update` by hand is the tested way. Release signing is not set
+  up (unsigned, as the AD5X's update zip).
 - kiln-host (the Rust klippy) on aarch64: off; klippy runs.
 - The recovery is Neptune OS's (its banner and `neptune-flash`), not the
   AD5X's recovery OS.

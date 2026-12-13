@@ -323,11 +323,12 @@ from stock.
 **Steps.** Each motor gets three virtual output pins (`motor0_step`, `motor0_dir`,
 `motor0_enable`, ... `motor2_*`) through Klipper's pin enumeration, and one virtual input,
 `motor0_stall`. Klipper's own stepper code toggles the step pin; our pin handler adds one
-microstep to the motor's commanded position and stamps it with the timer time. Stage B
-interpolates between steps from those time stamps. Mainline's stepper code is unchanged. If the
-jitter matters (to be measured: Klipper's step timer runs within a microsecond at 600 MHz, against
-a 50 µs control period), a small hook that hands the motor the step's scheduled time and the next
-step's time (both known to `stepper.c`) is added later, written so it could go upstream.
+microstep to the motor's commanded position and stamps it with the step's scheduled time,
+which `stepper_event()` records for it (MCU patch 0023, `stepper_event_time`). Stage B
+interpolates between steps from those time stamps. Stamping on arrival, as first built, didn't
+hold: the control interrupt (about 22 µs of each 50 µs period, at a higher priority) held steps
+off by up to 22 µs, and at 600 mm/s the step after a late one came 2-4 µs behind it ("Motor
+steps too close"; [stepglue.md](stepglue.md), section 2).
 
 Names are our own, not stock's `PJ*` pins: a stock config won't load by accident on our
 firmware, and our config can't be loaded on stock's.

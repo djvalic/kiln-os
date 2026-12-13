@@ -12,6 +12,7 @@ OTHERS_AVOID_KLIPPY_CPU=yes
 HOST_MCU=yes
 DISPLAY=yes
 DISPLAY_NICE=19
+SCREEN_MIRROR=no
 MOONRAKER_NICE=5
 # Who the kernel kills first if memory runs out (no swap): never klippy or
 # the host MCU while Moonraker or the display service can go

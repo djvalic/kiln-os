@@ -31,7 +31,10 @@ are built into both images, tested (our Klipper modules, Klipper against
 the boards' flashed firmware, Moonraker start-up, the recovery OS's update
 and the installer), and released only if every test passes. Daily Klipper
 and Moonraker packages go through the same tests inside the newest
-release. Versions: `vMAJOR.MINOR.PATCH`; release candidates
+release. The same run builds the Elegoo Neptune 4 Max's image from the
+same tree and boots it in QEMU; its update file is in the same release
+(docs/neptune4max/updates.md; experimental, off on a Neptune until its
+owner turns updates on). Versions: `vMAJOR.MINOR.PATCH`; release candidates
 `vMAJOR.MINOR.PATCH-rcN` come before their release
 (v0.0.61 < v0.1.0-rc1 < v1.0.0-rc2 < v1.0.0). The 1.0 candidates ran
 from v0.1.0-rc1 to v1.0.0-rc7; v1.0.0 is the first stable release

@@ -11,6 +11,9 @@
 #                      (package, version, licence, source), the licence
 #                      texts, buildroot.config, legal-info.sha256 (sha256 of
 #                      every source file)
+#   neptune4max/       the same for the Elegoo Neptune 4 Max's main image
+#                      (buildroot/output-neptune4max), when DIST has its
+#                      update file (tools/release.sh --neptune4max)
 # and uploads the sources to the GitHub release "sources" (a pre-release, so
 # never "latest", which stable printers read; the test channel takes only
 # vX.Y.Z tags, docs/updates.md). Each
@@ -50,8 +53,10 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 # Same bytes for the same content (an archive is never uploaded twice)
 TARX=(tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner)
 
-# --- legal-info of both images ----------------------------------------------
-[ -n "$FROM" ] || for o in output output-recovery; do
+# --- legal-info of both images (and the Neptune 4 Max's) ----------------------
+OUTS=(output output-recovery)
+[ ! -f "$DIST/kiln-os-$TAG-neptune4max-update.squashfs" ] || OUTS+=(output-neptune4max)
+[ -n "$FROM" ] || for o in "${OUTS[@]}"; do
 	[ -d "buildroot/$o" ] || die "no buildroot/$o (build first)"
 	make -C buildroot/src O="$REPO/buildroot/$o" BR2_EXTERNAL="$REPO/buildroot" \
 		legal-info > "$work/legal-$o.log" 2>&1 || die "legal-info in buildroot/$o failed"
@@ -95,8 +100,8 @@ fi
 LIST=$work/list	# PACKAGE VERSION LICENCE -> archive, for README.txt
 : > "$LIST"
 
-# Packages from legal-info (both images; the same version once)
-for o in output output-recovery; do
+# Packages from legal-info (every image; the same version once)
+for o in "${OUTS[@]}"; do
 	li=buildroot/$o/legal-info
 	python3 - "$li/manifest.csv" <<'EOF' > "$work/pk-$o"
 import csv, sys
@@ -233,8 +238,9 @@ printf '%s\t%s\t%s\t%s\n' buildroot "$bv" GPL-2.0 "$a" >> "$LIST"
 # --- the licences archive for the release ----------------------------------------
 L=$work/kiln-os-$TAG-licenses
 mkdir -p "$L"
-for o in output:main output-recovery:recovery; do
-	li=buildroot/${o%%:*}/legal-info n=${o##*:}
+for o in "${OUTS[@]}"; do
+	case $o in output) n=main ;; output-recovery) n=recovery ;; *) n=${o#output-} ;; esac
+	li=buildroot/$o/legal-info
 	mkdir -p "$L/$n"
 	cp -a "$li/manifest.csv" "$li/licenses" "$li/buildroot.config" \
 		"$li/legal-info.sha256" "$L/$n/"
@@ -243,6 +249,7 @@ done
 	echo "Kiln OS $TAG: licences and source code"
 	echo
 	echo "Licence texts: main/licenses/ (main OS) and recovery/licenses/ (recovery OS)."
+	[ ${#OUTS[@]} -eq 2 ] || echo "The Elegoo Neptune 4 Max's main OS: neptune4max/licenses/."
 	echo "Package list with licences and original download sites: */manifest.csv."
 	echo "sha256 of every source file: */legal-info.sha256."
 	echo

@@ -3,7 +3,7 @@
 Device id `neptune4max`, platform `rk3328` (aarch64, Cortex-A53), status
 **experimental**: images build, and the system runs on one printer (the
 owner's, with a BTT Eddy): it boots, Klipper is ready, it homes and meshes
-with the Eddy. Nothing has been printed yet, and no images are published. Never give these files to an AD5X or a Creator 5.
+with the Eddy. Nothing has been printed yet, and no install images are published; each Kiln OS release carries its update file, which a Neptune installs only after its owner turns updates on ([updates.md](updates.md)). Never give these files to an AD5X or a Creator 5.
 
 - [device.md](device.md): the device profile (generated from
   `buildroot/board/neptune4max/device.toml`)
@@ -80,6 +80,7 @@ runs the same service as Neptune OS for it: OpenNeptune3D's
 | Settings | `printer_data/config/display_connector.cfg`. A printer without one gets the image's default (`/usr/share/neptune/defaults/display_connector.cfg`: `printer_model = N4Max`, `display_type = elegoo`); an existing file (one from Neptune OS) is kept as it is. The service writes the file itself when the screen's temperature presets are saved |
 | Off | `DISPLAY=no` in `/data/neptune/printer.conf` (as on Neptune OS) |
 | Logs | `printer_data/logs/display_connector.log` (errors), `display-stdout.log` (output, tracebacks, restarts) |
+| In the browser | `SCREEN_MIRROR=yes` in `/data/neptune/printer.conf`: a view-only copy of the screen as Fluidd's "screen" tile ("Screen in the browser" below); off by default |
 | Service buttons | `neptune-service` and the supervisorctl shim know `display`, so Fluidd's restart button for it works with a Neptune OS `moonraker.conf` |
 
 It doesn't clash with the AD5X's screen scripts: `S65ad5x-screen` needs
@@ -89,6 +90,82 @@ Creator 5's images don't have the package or the marker (their defconfigs
 are unchanged).
 
 A Kiln-styled screen (own HMI) is planned: [screen-plan.md](screen-plan.md).
+
+### Screen in the browser
+
+The screen can't be read back (no framebuffer, its UI runs in its own
+firmware), so Kiln draws its own view of it: `kiln_screen` (Kiln's,
+GPL-3.0, standard library only, in
+`buildroot/package/display-connector/kiln_screen`, installed as
+`/usr/lib/display_connector/kiln_screen`) keeps a model of each page from
+the instructions display_connector sends (`page`, `X.txt=`, `X.val=`,
+`vis`, `fill`, `xstr`, `cls`, ...) and shows it in a web page in Kiln's
+colours: the page's title, the values display_connector wrote, the
+buttons and touch areas from display_connector's own tables
+(`src/response_actions.py`), and the shapes and text it draws. It is not
+a picture of the screen: Elegoo's pictures, labels and layout are in the
+screen's firmware and are never copied. Page names and ids are those of
+display_connector's Elegoo mapping (`display_type = elegoo`).
+
+**Emulator (development, no screen needed).** A stand-in screen on a
+pseudo-terminal, which answers display_connector as the screen does
+(`comok`, `01` after `bkcmd=3`, `get` and `sendme` answers) and sends a
+click in the page back as the screen's touch event (`65` touch, `72`
+number typed in, `67` touch position after `sendxy=1`). On a laptop:
+
+```
+cd buildroot/package/display-connector
+python3 -m kiln_screen.emulator --dc <display_connector source> --link /tmp/ttyTJC
+# pty: /tmp/ttyTJC
+# web: http://127.0.0.1:8092/
+```
+
+then point display_connector at it (`[general] serial_port = /tmp/ttyTJC`
+in its `display_connector.cfg`). display_connector also needs Moonraker's
+Unix socket (`~/printer_data/comms/moonraker.sock`);
+`tools/test_tjc_screen.py` runs it against the emulator with a fake one.
+
+**Mirror (the real screen).** `SCREEN_MIRROR=yes` in
+`/data/neptune/printer.conf`, then `/etc/init.d/S71neptune-display
+restart`: display_connector runs as `python3 -m kiln_screen.mirror`,
+which starts display.py exactly as `python3 -m display` does, with two
+hooks on its serial protocol class (`src.tjc.TJCProtocol.write` and
+`data_received`) copying each instruction and each byte from the screen
+into the model. display_connector's files are not changed (no patch);
+an error in the model is logged once and never reaches it. The page is
+served on `127.0.0.1:8092` (nginx's `/screen/`, the port the AD5X's
+screen stream uses; nothing listens there on the Neptune), and Fluidd
+gets a **screen** camera tile (a Moonraker webcam: `service: iframe`,
+`stream_url: /screen/`, aspect ratio 9:16; Fluidd's and Mainsail's
+"HTTP page" camera), enabled while the page answers, disabled when the
+service stops. `SCREEN_MIRROR=no` (the default) or `DISPLAY=no` removes
+Kiln's tile entry; a `screen` webcam of your own in `moonraker.conf` is
+left alone.
+
+The mirror is **view only**: the page refuses touches (HTTP 403). A
+touch from the browser would be made for the page the model shows, which
+can be behind the screen, so it could move an axis or heat on a page the
+person at the printer doesn't see; and it would bypass what the screen's
+firmware does on that button by itself.
+
+What the mirror can't show:
+
+- the screen's own pictures, labels, icons and layout (only the values
+  display_connector writes into them);
+- page changes and keyboards the screen handles by itself without telling
+  the host: the model learns the page again from the next `page`
+  instruction or from the page id in the screen's next touch event;
+- pressed buttons, animations, the screen's sleep timer (only its sleep
+  and wake events), and thumbnails (their bytes are counted, not drawn);
+- anything while display_connector is not running.
+
+The screen draws in portrait, 272 x 480 (display_connector's drawing
+coordinates), though the panel is sold as 480x272.
+
+Tested on a laptop only (`tools/test_tjc_screen.py`: the emulator with
+the pinned display_connector, a fake Moonraker, web clicks reaching it as
+touches, the mirror's copy against the emulator's, S71's switch and the
+tile against a fake Moonraker). Not yet run on the printer.
 
 ## The Kiln OS changes it needed
 

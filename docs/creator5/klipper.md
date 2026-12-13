@@ -357,7 +357,9 @@ lands. On Kiln's own firmware the check is `creator5_motor`'s (the same formula 
 config time and for `MOTOR_SET_CURRENT`; [stepglue.md](stepglue.md) section 11), where open loop
 is the motor's real limit; `creator5_mclib` keeps its copy for the stock firmware. With
 `mode: hybrid` (stage C's closed loop), `creator5_motor` checks a higher cap that counts the
-firmware's field weakening: 685 mm/s at 1.8 A with k_e 0.22 ([stagec.md](stagec.md), section 5).
+firmware's field weakening: 685 mm/s at 1.8 A with k_e 0.22 and `phase_inductance` 2.6 mH
+([stagec.md](stagec.md), section 5). It depends on L: with 3.0 mH, what this printer's X
+needs at speed, it is 599 mm/s.
 
 The module is temporary: it configures Flashforge's closed motor control. When Kiln's own
 GD32 firmware replaces it ([README.md](README.md) step 4), its setup commands will be our
@@ -1138,6 +1140,15 @@ ran from flash and the motor control from the AXI SRAM, both through the instruc
 Patch 0021 runs both from ITCM (no wait states, no cache), copied there at reset. With it, the
 stage C build, the padded build and a third layout (stage C not inlined into the interrupt) ran
 2 of 2 open-loop sweeps each, X 30-180 at 60-200 mm/s after a main board reset, with no fault.
+
+**"Motor steps too close" at 600 mm/s, fixed (MCU patch 0023, 2026-12-12).** With both motors
+closed loop, X 30-230 at 600 mm/s faulted on every run from 3,500 mm/s² up at 16 microsteps
+(2,000 mm/s² passed: the moves barely reach 600). Not layout this time: the control interrupt
+(about 22 µs, above the step timer) held off any step that fell due as it started, and the next
+step ran right behind the late one, 1.7-4 µs apart (a debug build counted about 7,000 such pairs
+per motor in one run). `stepper_event()` now records each step's scheduled time and the glue
+stamps the step with it, and the path waits 10 µs for a late step before taking it for a stop
+(stepglue.md, section 2).
 
 **ADC2 stall, fixed (MCU patch 0017, 2026-12-12).** The first test print (T3, bed at 60 C)
 stopped after about 6 minutes with "Missed scheduling of next digital out event": the bed
