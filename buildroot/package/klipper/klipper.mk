@@ -73,6 +73,10 @@ define KLIPPER_INSTALL_AD5X_CONFIG
 endef
 
 define KLIPPER_INSTALL_KILN
+	# Print macros the AD5X and the Creator 5 share (ad5x.cfg and the
+	# Creator 5's print.cfg include it)
+	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/common/kiln-print.cfg \
+		$(TARGET_DIR)/usr/share/ad5x/config/kiln-print.cfg
 	# Shipped plugins (docs/plugins.md), read-only; the printer's
 	# plugins.cfg says which are on
 	rm -rf $(TARGET_DIR)/usr/share/ad5x/plugins
