@@ -12,8 +12,8 @@ section follow `kiln_sound`; its fields and commands (SOUND_SETUP,
 PLAY_SOUND) are the same.
 
 HelixScreen's own UI sounds need nothing here: on the Creator 5 they go
-to the codec through upstream's PCM pipe backend (aplay), which the image
-now carries (docs/sound.md).
+to the buzzer through patch 0007's PWM backend, as on the AD5X (the same
+pin and channel, PC12 = PWM 13; docs/sound.md).
 
 Upstream: not applicable (Kiln OS specific)
 

@@ -355,9 +355,9 @@ camera = true
 # the light is in creator5-pro.cfg, which kiln-model loads with the
 # enclosure: found at run time (probe-features)
 "light.chamber" = "runtime"
-# the codec through ALSA (board/creator5/sound, [kiln_sound]); not tested
-# on a printer yet (docs/sound.md, "Test on the printer")
-"sound.buzzer" = true
+# the main board's buzzer on PC12: PWM chip 0, channel 13, as the AD5X's
+# piezo (S35ad5x-sound, docs/sound.md)
+"sound.buzzer" = { present = true, pwm_chip = 0, pwm_channel = 13 }
 "power.button" = true
 "net.wifi" = true
 "os.own_bootloader" = false
@@ -379,7 +379,7 @@ camera = "USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer)"
 "bed.mesh" = "10x10"
 "motion.accelerometer" = "LIS2DW on the toolhead board (SPI1)"
 "light.chamber" = "optional (Pro), found at run time with the enclosure: main board PB5, Klipper [led chamber_led] (creator5-pro.cfg)"
-"sound.buzzer" = "the X2600 internal codec, amplifier enable PE17, through ALSA: [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md); not tested on a printer yet"
+"sound.buzzer" = "the main board's buzzer on PC12, PWM 13 (as the AD5X's piezo): [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md)"
 "power.button" = "X2600 PB11 (KEY_POWER2)"
 "net.wifi" = "RTL8821CU on USB (rtw88), power PB7"
 mmu = "none"

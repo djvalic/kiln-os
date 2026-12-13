@@ -56,7 +56,8 @@ On the AD5X the RS-485 port (with the same PC3 enable) is UART4 and carries the 
 | PC10 | Display reset | `lcd_kx070_u1.ko gpio_lcd_rst=PC10` |
 | PC11 | A GPIO regulator, `GPIO-POWER0`, **active low**; stock leaves it off (PC11 high). No driver uses it; what it feeds is unknown | stock's `gpio_regulator.sh` (`regulator_gpio0=PC11 active_gpio0=0`), `/sys/class/regulator` (disabled, no users), GPIO registers (2026-12-09) |
 | PC14 | Backlight enable, active high | kernel GPIO table (`backlight_gpio0`) |
-| PE17 | Speaker amplifier enable, active high (stock leaves it low between sounds) | kernel GPIO table (`spk_gpio`, gpio-145 out lo, 2026-12 recon) |
+| PC12 | Buzzer, PWM channel 13 (as the AD5X's piezo) | OpenCreator's hardware notes; a 2.5 kHz tone on PWM 13 sounded on the bench Pro (2026-12-13) |
+| PE17 | Speaker amplifier enable (no speaker fitted on the bench Pro) | kernel GPIO table (`spk_gpio`) |
 
 ## 4. USB
 
@@ -86,28 +87,16 @@ connector is not known yet. There is no Ethernet: the device tree has no MAC ena
 - **Touch:** Goodix GT9xx at I2C0 address 0x14, 800 x 480, two touch points, interrupt PC7, reset
   PC8. Stock also carries a `cst8xx_touch.ko` (Hynitron), the likely partner of the ST7701S panel.
   The AD5X uses a TSC2007 at 0x48 instead.
-- **Sound:** the X2600's internal codec (`x2600_510_icodec_sound_card`) with the amplifier
-  enable on PE17. Stock loads `soc_aic`, `soc_icodec` and the sound card module; its device
-  tree has the AIC (I2S) and codec nodes. Kiln:
-  the SDK's X2600 machine driver in `creator5.dts`, played through ALSA by Klipper's
-  `kiln_sound` and HelixScreen ([../sound.md](../sound.md), "The Creator 5", with the test
-  steps). The AD5X's speaker is a piezo on PWM 13 instead; whether its board also carries the
-  codec amplifier is not known.
-- **Buzzer:** a KUNLUN buzzer is on the main board (section 13). Its drive pin is **not known**;
-  what the stock files we have show (our recon of the 5 Pro, outside the repo):
-  - stock's kernel GPIO table names no buzzer: its only output named for sound is `spk_gpio`
-    (PE17, the codec's amplifier). Stock's device tree lists the PWM controller's possible pin
-    groups but gives the controller no pin mux, so it names no buzzer pin either;
-  - stock's Klipper config has no section or macro named for a beeper, buzzer, tone or sound,
-    and no `M300`; the four boards' data dictionaries have no such names either (a dictionary
-    names commands, not what a pin drives, so this rules out little);
-  - stock's start script on our 5 Pro bind-mounts `/bin/echo` over `/usr/bin/cmd_pwm` (by its
-    name, stock's PWM command tool), so nothing played through it there. Whether Flashforge or
-    zMod (installed on that printer) added the line is not known; it hints that something is
-    driven from an X2600 PWM channel, but which channel and pin is unconfirmed;
-  - the "buzzer" may also be the speaker itself (a magnetic transducer on the amplifier's
-    output): not checked. Next steps: follow the buzzer's pads on the board, or with stock
-    running read the X2600's PWM and GPIO registers before and during a stock UI sound.
+- **Sound:** the buzzer on the main board, on PC12 = PWM channel 13, the same pin and channel as
+  the AD5X's piezo. Stock plays it with its `cmd_pwm` tool (on the bench Pro, whose start-up
+  has zMod's lines, `/bin/echo` is bound over `cmd_pwm`, which silences it); Kiln OS with the
+  AD5X's `S35ad5x-sound`, `ad5x-sound` and `[kiln_sound]` ([../sound.md](../sound.md)).
+  OpenCreator's hardware notes name the same pin; a 2.5 kHz tone on PWM 13 sounded on the bench
+  Pro (2026-12-13).
+  Stock also loads the X2600's internal codec (`x2600_510_icodec_sound_card`) with a speaker
+  amplifier enable on PE17. On the bench Pro nothing sounds from it: with Kiln's sound card
+  playing, the codec's output stage powered and PE17 high, there was no sound (2026-12-13).
+  Likely no speaker is fitted; Kiln OS doesn't drive the codec.
 
 ## 6. eMMC
 
@@ -323,10 +312,10 @@ where one is named.
 | Main board | U15 | "AH2X S-04L" | Not identified; next to U3's core-voltage test point | Seen |
 | Main board | U4 | RTL8811CU module | Wi-Fi, 2.4/5 GHz, USB `0bda:c811`, driver `8821cu.ko` | Seen; stock |
 | Main board | — | Genesys Logic GL852G | USB 2.0 hub, `05e3:0610`, own 12 MHz crystal | Seen; stock |
-| Main board | — | KUNLUN buzzer | Buzzer | Seen |
+| Main board | — | KUNLUN buzzer | Buzzer on PC12, PWM 13 | Seen; sounded on PWM 13 (2026-12-13) |
 | Main board | U9, U10, U11 | not read | 8-pin parts with inductors L13-L17 next to the X2600: its supplies (1.8, 1.5, 0.9, 3.3 V test points) | Seen (no markings read) |
 | Main board | — | not seen | RS-485 transceiver for the drying box (UART3, enable PC3) | Stock (driver) |
-| Main board | — | not seen | Speaker amplifier (enable PE17) and the X2600's codec output | Stock (`spk_gpio`, `soc_icodec`) |
+| Main board | — | not seen | Speaker amplifier (enable PE17) and the X2600's codec output; no sound from it on the bench Pro (2026-12-13) | Stock (`spk_gpio`, `soc_icodec`) |
 | AC board | K2, K3 | under heatsinks | Mains switches for the AC heaters; layout of triacs | Seen |
 | AC board | U29, U30 | not read | Their drivers; 6-pin, layout of opto-triacs | Seen |
 | Power | — | ATAZ AM150-B24 | 24 V, 6.5 A supply | Seen |

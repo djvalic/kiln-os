@@ -59,6 +59,10 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 	# image only, ad5x-recovery.mk doesn't install it
 	$(INSTALL) -D -m 0644 $(@D)/lib/printer.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/printer.sh
+	# What the printer is, from its device.json (S35ad5x-sound's PWM
+	# channel; main image only)
+	$(INSTALL) -D -m 0644 $(@D)/lib/device.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/device.sh
 	# Which printer an update package is for (ad5x-update; the recovery
 	# OS installs it too: docs/devices.md)
 	$(INSTALL) -D -m 0644 $(@D)/lib/kiln-package.sh \

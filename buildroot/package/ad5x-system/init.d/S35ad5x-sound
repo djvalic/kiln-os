@@ -1,21 +1,23 @@
 #!/bin/sh
-# The speaker: a piezo on PC12, PWM channel 13 of pwmchip0 (our kernel's
-# device tree muxes the pin, kernel-ingenic66/ad5x.dts). Exports the channel,
-# lets user klipper drive it (Klipper's ad5x_sound runs /usr/bin/ad5x-sound,
-# HelixScreen its own PWM sounds) and writes /run/ad5x-sound.conf, which
-# tells them where it is. Without the channel (the stock kernel, whose PWM
-# driver is Flashforge's) there is no speaker and no conf file.
+# The buzzer: a PWM channel, the one the printer's description names
+# (device.json feature_params "sound.buzzer": pwm_chip, pwm_channel; lib/
+# device.sh). On the AD5X (a piezo) and the Creator 5 (the main board's
+# buzzer) alike it is PC12, channel 13 of pwmchip0, which our kernel's
+# device tree muxes (kernel-ingenic66/flashforge-x2600.dtsi); a
+# description without them gets those. Exports the channel, lets user klipper drive it (Klipper's ad5x_sound runs
+# /usr/bin/ad5x-sound, HelixScreen its own PWM sounds) and writes
+# /run/ad5x-sound.conf, which tells them where it is. Without the channel
+# (the stock kernel, whose PWM driver is Flashforge's) there is no buzzer
+# and no conf file.
 
 # Files this creates are readable by klipper and www-data, whoever started
 # it (a root SSH session may run with umask 077; issue #31)
 umask 022
 
-# The AD5X's only: its piezo on PC12, PWM channel 13. On another printer
-# nothing at all (lib/printer.sh, docs/creator5/start-scripts.md).
-. ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
-ad5x_only S35ad5x-sound "$1" || exit 0
-CHIP=/sys/class/pwm/pwmchip0
-CH=13
+. ${AD5X_LIB:-/usr/lib/ad5x}/device.sh
+CHIPN=$(kiln_feature_param sound.buzzer pwm_chip 0)
+CH=$(kiln_feature_param sound.buzzer pwm_channel 13)
+CHIP=/sys/class/pwm/pwmchip$CHIPN
 CONF=/run/ad5x-sound.conf
 case "$1" in
 start)
@@ -29,7 +31,7 @@ start)
 		$CHIP/pwm$CH/enable
 	mkdir -p /run/ad5x-sound
 	chown klipper:klipper /run/ad5x-sound
-	echo "PWM=pwmchip0/pwm$CH" > $CONF
+	echo "PWM=pwmchip$CHIPN/pwm$CH" > $CONF
 	;;
 stop)
 	[ -f $CHIP/pwm$CH/enable ] && echo 0 > $CHIP/pwm$CH/enable
