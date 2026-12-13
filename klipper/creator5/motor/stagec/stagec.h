@@ -78,9 +78,12 @@ void stagec_enable(uint8_t ch, int on);
 void stagec_set_config(uint8_t ch, const struct stagec_config *cfg);
 // Start the identification (R, dead-time loss, L) at the next energized
 // periods with no steps; it aborts if steps come. 0 or -1 (not ready).
-int stagec_identify(uint8_t ch);
-// Motor values to use from now on (a saved identification; the
-// simulation's "known" case); the estimators go on from them
+// APPLY: use the results from then on; else they are only reported (the
+// status's ident_*), next to the values in use
+int stagec_identify(uint8_t ch, int apply);
+// Motor values to use from now on (the configured ones, a saved
+// identification; the simulation's "known" case); the estimators go on
+// from them
 void stagec_set_motor(uint8_t ch, float r, float l, float ke, float vdt);
 
 // One control period (from the glue's control interrupt)
@@ -124,6 +127,23 @@ struct stagec_status {
     float frame;         // el. rad
 };
 void stagec_get_status(uint8_t ch, struct stagec_status *st);
+
+// Why the observer was not confident (or the loop was given up): bits
+#define STAGEC_WHY_SLOW   0x01 // below the speed the observer needs
+#define STAGEC_WHY_FLUX   0x02 // the flux magnitude away from ke / pole pairs
+#define STAGEC_WHY_TRACK  0x04 // the tracker's error beyond its tolerance
+#define STAGEC_WHY_SPEED  0x08 // the tracker's speed away from the commanded one
+#define STAGEC_WHY_LOAD   0x10 // closed, the load angle beyond lost_deg
+// The last fallback since start-up (count 0: none yet); kept until the next
+struct stagec_fallback {
+    uint16_t count;      // fallbacks since start-up (wraps)
+    uint8_t why;         // STAGEC_WHY_* in the period the loop was given up
+    float vel;           // el. rad/s, the commanded speed (filtered), signed
+    float acc;           // el. rad/s^2, the commanded acceleration (filtered)
+    float load_angle;    // el. rad
+    float flux_ratio;    // the flux magnitude over ke / pole pairs
+};
+void stagec_get_fallback(uint8_t ch, struct stagec_fallback *fb);
 
 #ifdef __cplusplus
 }

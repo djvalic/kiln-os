@@ -393,17 +393,57 @@ DECL_COMMAND(command_motor_stagec_config,
              " primed_ms=%hu");
 
 // Measure R, L and the dead-time loss at rest (the motor energized, no
-// steps). ok=0: the channel isn't in mode 3 or not started up yet.
+// steps); apply=1 uses the results, else they are only reported. ok=0:
+// the channel isn't in mode 3 or not started up yet.
 void
 command_motor_stagec_identify(uint32_t *args)
 {
     struct motor *m = motor_oid_lookup(args[0]);
     irq_disable();
-    int ret = stagec_identify(m->ch);
+    int ret = stagec_identify(m->ch, args[1]);
     irq_enable();
     sendf("motor_stagec_identify_result oid=%c ok=%c", args[0], ret == 0);
 }
-DECL_COMMAND(command_motor_stagec_identify, "motor_stagec_identify oid=%c");
+DECL_COMMAND(command_motor_stagec_identify,
+             "motor_stagec_identify oid=%c apply=%c");
+
+// The motor values stage C uses: R in micro-ohms, L in nH, ke in uV s/rad,
+// the driver's dead-time loss in mV (after motor_set_mode 3)
+void
+command_motor_stagec_set_motor(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    if (!args[1] || !args[2] || !args[3] || args[4] > 3000)
+        shutdown("Invalid motor parameter");
+    irq_disable();
+    stagec_set_motor(m->ch, args[1] * 1e-6f, args[2] * 1e-9f, args[3] * 1e-6f,
+                     args[4] * 1e-3f);
+    irq_enable();
+}
+DECL_COMMAND(command_motor_stagec_set_motor,
+             "motor_stagec_set_motor oid=%c r_uohm=%u l_nh=%u ke_uvs=%u"
+             " vdt_mv=%u");
+
+// The last fallback since start-up (count 0: none): why (STAGEC_WHY_*),
+// the commanded speed in milli-rad/s and acceleration in rad/s^2
+// (electrical), the load angle in milli-degrees (electrical), the flux
+// magnitude over its expected value in 1/1000
+void
+command_motor_stagec_query_fallback(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    struct stagec_fallback fb;
+    irq_disable();
+    stagec_get_fallback(m->ch, &fb);
+    irq_enable();
+    sendf("motor_stagec_fallback oid=%c count=%hu why=%c vel_mrad=%i"
+          " acc_rad=%i load_mdeg=%i flux_pm=%hu"
+          , args[0], fb.count, fb.why, to_int(fb.vel, 1e3f), to_int(fb.acc, 1.f)
+          , to_int(fb.load_angle, RAD_TO_MDEG)
+          , (uint16_t)to_int(fb.flux_ratio, 1000.f));
+}
+DECL_COMMAND_FLAGS(command_motor_stagec_query_fallback, HF_IN_SHUTDOWN,
+                   "motor_stagec_query_fallback oid=%c");
 
 // Angles in milli-degrees (electrical), alpha in 1/1000, R in micro-ohms,
 // L in nH, ke in uV s/rad, vdt in mV, velocity in milli-rad/s (el.).

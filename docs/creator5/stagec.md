@@ -141,6 +141,17 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
    phases whose current stays clear of zero. Results outside a third to three times the
    configured values are refused. All through SimpleFOC's current loop; the current sense
    gain cancels out (R and L come out divided by it, which is what the observer needs).
+   **Since 2026-12-13 the results are reported, not used**, unless asked for
+   (`MOTOR_IDENTIFY APPLY=1`): on the printer they depend on where in the electrical turn the
+   rotor rests (section 6), and an unlucky rest made 600 mm/s fall back. Stage C runs on the
+   configured values (`phase_resistance`, `phase_inductance`, `torque_constant`,
+   `dead_time_loss`), sent at start-up (`motor_stagec_set_motor`). `MOTOR_IDENTIFY` waits
+   for the result and prints it next to those, with the difference in percent.
+9. **The fallback record**: when the loop is given up, the firmware keeps why (too slow for the
+   observer, flux magnitude off, tracker error, tracker speed off the commanded, load angle
+   beyond `lost_deg`: any of them), the commanded speed and acceleration, the load angle and
+   the flux magnitude against its expected value. `MOTOR_STATUS` shows the last one, in motor
+   mm/s and mm/s², with the count since start-up (`motor_stagec_query_fallback`).
 
 ## 3. MIT patches to SimpleFOC (Arduino-FOC-drivers)
 
@@ -264,6 +275,33 @@ and more voltage drop across R and L. Above the cap the firmware still runs; the
 a `max_velocity` the model says can't be held with the margin.
 
 ## 6. Results: identification and robustness
+
+**On the printer, the rest position** (2026-12-13, Y at 1.8 A, the debug builds in
+[foc-tuning-guide.md](foc-tuning-guide.md) section 3): identification is repeatable at one
+spot (to 0.01 mH a turn later) but not from spot to spot. Y's L over one electrical turn
+(0.8 mm, X stepped by 0.1 mm), the square wave on d:
+
+| Rest | 30.0 | 30.1 | 30.2 | 30.3 | 30.4 | 30.5 | 30.6 | 30.7 |
+|---|---|---|---|---|---|---|---|---|
+| Kind | half step | full step | half | full | half | full | half | full |
+| L (mH) | 3.14 | 2.69 | 2.91 | 2.75 | 3.15 | 2.94 | 3.50 | 3.03 |
+
+Each phase's own L changes with the rotor angle (phase A alone 2.75-3.67 mH), and q reads
+higher than d on average (Y 3.14 against 3.01, X 3.51 against 3.06): the rotor's teeth and the
+holding current's saturation, not a phase mismatch. R (1.58-1.70 Ω) and the dead-time loss
+(0.18-0.30 V) move with it, low R with high loss. At 600 mm/s (X 30-230 mm, 2,000 mm/s²,
+both motors closed loop at 1.8 A), identified at the spot homing leaves at X 30.0:
+
+| Y's model | Runs | Y fallbacks | Largest load angle Y / X |
+|---|---|---|---|
+| as identified there: 1.64 Ω, 3.15 mH, 0.24 V | 2 | 3, 3 | 38-43° / 32-33° |
+| L fixed at 2.5 / 2.7 / 3.2 mH, R and loss as identified | 1 each | 3 / 3 / 2 | 28.6 / 14.8 / 35.7° / 13.7-16.9° |
+| **fixed: 1.69 Ω, 2.7 mH, 0.18 V** (X 1.60 Ω, 3.0 mH, 0.25 V) | 3 | **0, 0, 0** | **16-17° / 13-16°** |
+| identified at X 30.1 (Y 1.69 Ω, 2.70 mH, 0.18 V) | 2 | 0, 0 | 15° / 15-16° |
+
+L sets the load angle at speed, best near 2.7 mH for Y (below its turn average of 3.0) and
+3.0 for X (its identification read 3.4); R and the dead-time loss decide the fallbacks. Hence
+the configured values in use and identification as a report (section 2, item 8).
 
 **Identification** (true / identified / after the robustness moves below with online estimation):
 
@@ -477,3 +515,10 @@ speed or temperature, with no metric worse.
     term the model is missing or a real difference. The debug builds that found patch 0022's
     cause (identification at chosen current levels, its raw means read back) are in
     [foc-tuning-guide.md](foc-tuning-guide.md) section 8.
+12. **The motor values at speed** (2026-12-13): the L that works best at 600 mm/s is below the
+    turn average measured at rest (section 6), and small differences in R and the dead-time
+    loss decide whether the loop holds. A calibration on moves (sweep the values, keep those
+    with the lowest load angle and no fallback), as `MOTOR_RIPPLE_CALIBRATE` does for the
+    ripple, would give each printer its own; until then the values are this printer's, from
+    the bench. Which speed and which part of the move the fallbacks come at is what the
+    fallback record (section 2, item 9) is for.

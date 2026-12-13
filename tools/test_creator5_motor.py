@@ -206,7 +206,9 @@ STOCK_CMDS = set([creator5_motor.STOCK_CMD])
 # ... built with stage C (STEPGLUE_STAGEC)
 STAGEC_CMDS = KILN_CMDS | set([creator5_motor.CMD_STAGEC_CONFIG,
                                creator5_motor.CMD_STAGEC_IDENTIFY,
-                               creator5_motor.CMD_STAGEC_QUERY])
+                               creator5_motor.CMD_STAGEC_QUERY,
+                               creator5_motor.CMD_STAGEC_SET_MOTOR,
+                               creator5_motor.CMD_STAGEC_FALLBACK])
 STAGEC_CONSTANTS = dict(KILN_CONSTANTS, STEPGLUE_STAGEC='1')
 STAGEC_STATUS = {'oid': 5, 'state': 2, 'flags': 0x05, 'load_mdeg': -12500,
                  'max_load_mdeg': 41250, 'alpha': 1000, 'r_uohm': 1712000,
@@ -214,6 +216,11 @@ STAGEC_STATUS = {'oid': 5, 'state': 2, 'flags': 0x05, 'load_mdeg': -12500,
                  'ident_r_uohm': 0, 'ident_l_nh': 0, 'ident_vdt_mv': 0,
                  'handovers': 4, 'fallbacks': 1, 'stalls': 0,
                  'vel_mrad': 785400}
+# A fallback at 300 mm/s motor speed decelerating at 10,000 mm/s^2 (50
+# pole pairs, 40.318 mm a turn: 2337.61 el. rad/s, -77920 el. rad/s^2),
+# the flux 62 % of expected
+STAGEC_FALLBACK = {'oid': 5, 'count': 3, 'why': 0x06, 'vel_mrad': 2337610,
+                   'acc_rad': -77920, 'load_mdeg': 23400, 'flux_pm': 620}
 STATUS = {'oid': 5, 'flags': 0x07, 'fault': 0, 'position': -1234,
           'peak_ma': 1650, 'loop_ticks': 4500, 'extrapolated': 12,
           'saturated': 3}
@@ -254,6 +261,7 @@ class MCU:
                  creator5_motor.RESP_STAGEC_STATUS: STAGEC_STATUS,
                  creator5_motor.RESP_STAGEC_IDENTIFY:
                  {'oid': 5, 'ok': 1},
+                 creator5_motor.RESP_STAGEC_FALLBACK: STAGEC_FALLBACK,
                  creator5_motor.RESP_OFFSET:
                  {'oid': 5, 'a_ma': 72, 'b_ma': -3, 'learned_ms': 2000}}
         return Cmd(self.queries, dict(reply[respformat]))
@@ -363,9 +371,10 @@ class Reactor:
     def __init__(self):
         self.timers = []
         self.async_completed = 0
+        self.now = 100.
 
     def monotonic(self):
-        return 100.
+        return self.now
 
     def completion(self):
         return Completion()
@@ -379,6 +388,9 @@ class Reactor:
 
     def pause(self, waketime):
         self.paused = getattr(self, 'paused', 0) + 1
+        self.now = max(self.now, waketime)
+        for hook in getattr(self, 'on_pause', []):
+            hook(self.now)
 
     def register_timer(self, cb, waketime):
         self.timers.append((cb, waketime))
@@ -608,11 +620,19 @@ def hybrid(extra=None, **kw):
 
 obj, printer, mcu, st = hybrid()
 connect(printer, mcu, st)
-check("hybrid: mode 3, then stage C's defaults in its units",
+check("hybrid: mode 3, then stage C's defaults in its units, then the"
+      " configured motor values (dead-time loss 0 by default)",
       mcu.config_cmds[2:] == [
           "motor_set_mode oid=5 mode=3",
           "motor_stagec_config oid=5 up_crps=250 down_crps=150 stall_deg=75"
-          " stall_dms=5 stall_min_crps=100 stall_fault=1 primed_ms=0"])
+          " stall_dms=5 stall_min_crps=100 stall_fault=1 primed_ms=0",
+          "motor_stagec_set_motor oid=5 r_uohm=1700000 l_nh=2600000"
+          " ke_uvs=172900 vdt_mv=0"])
+check("hybrid: dead_time_loss sent in mV",
+      hybrid({'dead_time_loss': '0.18'})[0].config_cmds(0)[4]
+      .endswith(" vdt_mv=180"))
+check("hybrid: dead_time_loss above 3 V refused",
+      raises(ConfigError, hybrid, {'dead_time_loss': '3.5'}))
 check("hybrid: options sent",
       hybrid({'crossover_speed': '3', 'crossover_down': '2',
               'stall_angle': '60', 'stall_time': '0.001',
@@ -670,16 +690,62 @@ obj, printer, mcu, st = hybrid()
 connect(printer, mcu, st)
 g = GCmd()
 printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
-check("hybrid MOTOR_STATUS: stage C line (%s)" % g.said[-1:],
-      len(g.said) == 2 and "closed loop, observer confident" in g.said[1]
+check("hybrid MOTOR_STATUS: stage C line (%s)" % g.said[1:2],
+      len(g.said) == 3 and "closed loop, observer confident" in g.said[1]
       and "load angle -12.5 deg (largest 41.2)" in g.said[1]
       and "R 1.712 ohm, L 2.58 mH" in g.said[1]
       and "handovers 4, fallbacks 1, stalls 0" in g.said[1])
+check("hybrid MOTOR_STATUS: the last fallback in mm/s, mm/s^2 and why (%s)"
+      % g.said[2:],
+      "last fallback (#3 since start-up) at motor speed 300.0 mm/s,"
+      " acceleration -10000 mm/s^2: flux magnitude off, tracker error;"
+      " load angle 23.4 deg, flux 62 % of expected" in g.said[2])
+obj.fallback_cmd.reply['count'] = 0
+g = GCmd()
+printer.gcode.mux[("MOTOR_STATUS", "STEPPER", "stepper_x")](g)
+check("hybrid MOTOR_STATUS: no fallback yet",
+      "no fallback since start-up" in g.said[2])
+# The identification: running, then done (flags 0x20) with its results
+sq = obj.stagec_query_cmd.reply
+sq.update(state=4, flags=0x10)
+
+
+def ident_done(now):
+    if now >= 100.5:
+        sq.update(state=0, flags=0x20, ident_r_uohm=1634000,
+                  ident_l_nh=3170000, ident_vdt_mv=240)
+
+
+printer.reactor.on_pause = [ident_done]
 g = GCmd()
 printer.gcode.mux[("MOTOR_IDENTIFY", "STEPPER", "stepper_x")](g)
-check("MOTOR_IDENTIFY: sent after the moves, started",
-      mcu.queries[-1] == [5] and printer.toolhead.waits == 1
-      and "identification started" in g.said[0])
+check("MOTOR_IDENTIFY: sent after the moves, not applied by default",
+      [5, 0] in mcu.queries and printer.toolhead.waits == 1)
+check("MOTOR_IDENTIFY: waits for the result, reports it against the"
+      " configured values (%s)" % g.said,
+      len(g.said) == 1 and "(not applied; APPLY=1 uses these values)"
+      in g.said[0]
+      and "R 1.634 ohm (configured 1.700, -3.9 %)" in g.said[0]
+      and "L 3.17 mH (configured 2.60, +21.9 %)" in g.said[0]
+      and "dead-time loss 0.24 V (configured 0.00)" in g.said[0])
+sq.update(state=4, flags=0x10)
+printer.reactor.now = 100.
+g = GCmd(APPLY='1')
+printer.gcode.mux[("MOTOR_IDENTIFY", "STEPPER", "stepper_x")](g)
+check("MOTOR_IDENTIFY APPLY=1: sent with apply, says so",
+      mcu.queries.count([5, 1]) == 1 and "in use from now on" in g.said[0])
+sq.update(state=4, flags=0x10)
+printer.reactor.on_pause = []
+printer.reactor.now = 100.
+err = raises(CommandError, printer.gcode.mux[
+    ("MOTOR_IDENTIFY", "STEPPER", "stepper_x")], GCmd())
+check("MOTOR_IDENTIFY: no result in time is an error (%s)" % err,
+      err and "no result after" in err)
+sq.update(state=0, flags=0x40)
+err = raises(CommandError, printer.gcode.mux[
+    ("MOTOR_IDENTIFY", "STEPPER", "stepper_x")], GCmd())
+check("MOTOR_IDENTIFY: results out of range are an error (%s)" % err,
+      err and "out of range" in err)
 obj.identify_cmd.reply['ok'] = 0
 check("MOTOR_IDENTIFY before start-up: error",
       raises(CommandError, printer.gcode.mux[

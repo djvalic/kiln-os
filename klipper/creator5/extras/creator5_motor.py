@@ -91,6 +91,9 @@
 #   #stall_shutdown: True     # a stall shuts Klipper down ("Motor stall")
 #   #primed_time: 0           # s of closed loop from each move's start,
 #                             # whatever the speed (0: off)
+#   #dead_time_loss: 0        # volt, the driver's dead-time loss; with
+#                             # phase_resistance, phase_inductance and
+#                             # torque_constant, the model stage C uses
 #
 # The primed start (closed loop at once from rest, the observer set to the
 # commanded angle) worked in the simulation but not on the printer: at
@@ -100,9 +103,13 @@
 # Below about 1 rev/s there is no back-EMF to see, so no stall detection
 # (Z at its usual speeds: 1 mm/s is 0.3 rev/s). The speed cap rises to
 # where the voltage, with the firmware's field weakening at its limit,
-# reaches HYBRID_SHARE of the drive's (hybrid_top_speed). MOTOR_IDENTIFY
-# measures R, L and the driver's dead-time loss on an energized motor at
-# rest; MOTOR_STATUS reports stage C's state, estimates and counts.
+# reaches HYBRID_SHARE of the drive's (hybrid_top_speed). Stage C runs on
+# the configured motor values. MOTOR_IDENTIFY measures R, L and the
+# driver's dead-time loss on an energized motor at rest and reports them
+# next to those (APPLY=1 uses them: L depends on where the rotor rests,
+# up to 13 % either way on the Creator 5, docs/creator5/stagec.md,
+# section 6). MOTOR_STATUS reports stage C's state, estimates and counts,
+# and how the last fallback to open loop looked.
 #
 # On the printer: stage B has moved X and Y; stage C has run on X
 # (docs/creator5/stagec.md, section 10). It stays in open loop until the
@@ -187,8 +194,16 @@ RESP_PROBE = ("motor_probe_result channel=%c input=%c status=%c used=%hu"
 CMD_STAGEC_CONFIG = ("motor_stagec_config oid=%c up_crps=%hu down_crps=%hu"
                      " stall_deg=%hu stall_dms=%hu stall_min_crps=%hu"
                      " stall_fault=%c primed_ms=%hu")
-CMD_STAGEC_IDENTIFY = "motor_stagec_identify oid=%c"
+CMD_STAGEC_IDENTIFY = "motor_stagec_identify oid=%c apply=%c"
 RESP_STAGEC_IDENTIFY = "motor_stagec_identify_result oid=%c ok=%c"
+CMD_STAGEC_SET_MOTOR = ("motor_stagec_set_motor oid=%c r_uohm=%u l_nh=%u"
+                        " ke_uvs=%u vdt_mv=%u")
+CMD_STAGEC_FALLBACK = "motor_stagec_query_fallback oid=%c"
+RESP_STAGEC_FALLBACK = ("motor_stagec_fallback oid=%c count=%hu why=%c"
+                        " vel_mrad=%i acc_rad=%i load_mdeg=%i flux_pm=%hu")
+# The identification takes about 0.38 s at rest (stagec.c, ID_*_S)
+IDENTIFY_WAIT = 0.5
+IDENTIFY_TIMEOUT = 3.
 CMD_STAGEC_QUERY = "motor_stagec_query oid=%c"
 RESP_STAGEC_STATUS = (
     "motor_stagec_status oid=%c state=%c flags=%c load_mdeg=%i"
@@ -209,6 +224,12 @@ STAGEC_STATES = {0: 'open loop', 1: 'to closed loop', 2: 'closed loop',
                  3: 'to open loop', 4: 'identifying'}
 STAGEC_FLAGS = [(0x04, 'observer confident'), (0x08, 'stalled'),
                 (0x20, 'identified'), (0x40, 'identification failed')]
+# Why the observer wasn't confident when the loop was given up (stagec.h)
+STAGEC_WHY = [(0x01, 'too slow for the observer'),
+              (0x02, 'flux magnitude off'),
+              (0x04, 'tracker error'),
+              (0x08, 'tracker speed off the commanded'),
+              (0x10, 'load angle beyond the limit')]
 QUERY_INTERVAL = 1.
 
 
@@ -382,6 +403,22 @@ def decode_stagec_status(params):
     }
 
 
+def decode_stagec_fallback(params, pole_pairs, travel_per_rev):
+    """motor_stagec_fallback -> the last fallback, the speed and
+    acceleration as motor travel (mm/s, mm/s^2); None before the first"""
+    if not params['count']:
+        return None
+    per_el_rad = travel_per_rev / (2. * math.pi * pole_pairs)
+    return {
+        'count': params['count'],
+        'why': [name for bit, name in STAGEC_WHY if params['why'] & bit],
+        'speed': params['vel_mrad'] / 1000. * per_el_rad,
+        'accel': params['acc_rad'] * per_el_rad,
+        'load_angle': params['load_mdeg'] / 1000.,
+        'flux_ratio': params['flux_pm'] / 1000.,
+    }
+
+
 def decode_status(params, clock_freq):
     """motor_status -> the status dict's motor part"""
     flags = params['flags']
@@ -445,6 +482,8 @@ class Creator5Motor:
                 'stall_shutdown': config.getboolean('stall_shutdown', True),
                 'primed_time': config.getfloat('primed_time', 0., minval=0.,
                                                maxval=0.1),
+                'dead_time_loss': config.getfloat('dead_time_loss', 0.,
+                                                  minval=0., maxval=3.),
             }
         self.lead = config.getfloat('lead', DEFAULT_LEAD,
                                     minval=MIN_LEAD, maxval=MAX_LEAD)
@@ -470,6 +509,7 @@ class Creator5Motor:
         self.ripple_cmd = self.offset_cmd = self.set_offset_cmd = None
         self.knot_cmd = None
         self.stagec_query_cmd = self.identify_cmd = None
+        self.fallback_cmd = None
         self.clock_freq = 0.
         self.status = {}
         self.last_warned = None
@@ -839,7 +879,8 @@ class Creator5Motor:
                 raise error("%s: mode hybrid needs stage C in the firmware"
                             " of MCU '%s' (no STEPGLUE_STAGEC)"
                             % (section, self.mcu.get_name()))
-            fmts += [CMD_STAGEC_CONFIG, CMD_STAGEC_IDENTIFY, CMD_STAGEC_QUERY]
+            fmts += [CMD_STAGEC_CONFIG, CMD_STAGEC_IDENTIFY, CMD_STAGEC_QUERY,
+                     CMD_STAGEC_SET_MOTOR, CMD_STAGEC_FALLBACK]
         for fmt in fmts:
             if self.mcu.try_lookup_command(fmt) is None:
                 raise error("%s: MCU '%s' has no '%s'"
@@ -876,6 +917,13 @@ class Creator5Motor:
                    round(sc['stall_min_speed'] * 100.),
                    1 if sc['stall_shutdown'] else 0,
                    round(sc['primed_time'] * 1000.)))
+            # The model stage C uses: the configured values, not an
+            # identification at wherever the rotor happens to rest
+            cmds.append(
+                "motor_stagec_set_motor oid=%d r_uohm=%d l_nh=%d ke_uvs=%d"
+                " vdt_mv=%d"
+                % (oid, round(self.rs * 1e6), round(self.ls * 1e9),
+                   round(self.ke * 1e6), round(sc['dead_time_loss'] * 1e3)))
         return cmds
 
     def ripple_sends(self, clear=False):
@@ -963,6 +1011,8 @@ class Creator5Motor:
                 CMD_STAGEC_QUERY, RESP_STAGEC_STATUS, oid=self.oid)
             self.identify_cmd = self.mcu.lookup_query_command(
                 CMD_STAGEC_IDENTIFY, RESP_STAGEC_IDENTIFY, oid=self.oid)
+            self.fallback_cmd = self.mcu.lookup_query_command(
+                CMD_STAGEC_FALLBACK, RESP_STAGEC_FALLBACK, oid=self.oid)
         if self.mcu.try_lookup_command(CMD_PROBE) is not None:
             self.probe_cmd = self.mcu.lookup_command(CMD_PROBE)
             # One handler per MCU for every channel's results (the last
@@ -1134,26 +1184,80 @@ class Creator5Motor:
                    sc['load_angle'], sc['max_load_angle'], sc['r'],
                    sc['l'] * 1e3, sc['ke'], sc['vdt'], sc['handovers'],
                    sc['fallbacks'], sc['stalls']))
+            gcmd.respond_info(self._fallback_text())
+
+    def _fallback_text(self):
+        with self.query_mutex:
+            params = self.fallback_cmd.send([self.oid])
+        fb = decode_stagec_fallback(params, self.pole_pairs,
+                                    self.travel_per_rev)
+        if fb is None:
+            return "%s stage C: no fallback since start-up" % (
+                self.stepper_name,)
+        return ("%s stage C: last fallback (#%d since start-up) at motor"
+                " speed %.1f mm/s, acceleration %.0f mm/s^2: %s; load angle"
+                " %.1f deg, flux %.0f %% of expected"
+                % (self.stepper_name, fb['count'], fb['speed'], fb['accel'],
+                   ", ".join(fb['why']) or "no reason recorded",
+                   fb['load_angle'], fb['flux_ratio'] * 100.))
 
     cmd_MOTOR_IDENTIFY_help = ("Measure a main board motor's resistance,"
                                " inductance and the driver's dead-time loss"
-                               " (stage C; energized, at rest)")
+                               " and compare them with the configured"
+                               " values (stage C; energized, at rest;"
+                               " APPLY=1 uses them)")
 
     def cmd_MOTOR_IDENTIFY(self, gcmd):
         if self.identify_cmd is None:
             raise gcmd.error("MOTOR_IDENTIFY %s: the main board is not"
                              " configured" % (self.stepper_name,))
+        apply = gcmd.get_int('APPLY', 0, minval=0, maxval=1)
         self.printer.lookup_object('toolhead').wait_moves()
         with self.query_mutex:
-            params = self.identify_cmd.send([self.oid])
+            params = self.identify_cmd.send([self.oid, apply])
         if not params['ok']:
             raise gcmd.error("MOTOR_IDENTIFY %s: stage C not started up yet"
                              " (energize the motor first)"
                              % (self.stepper_name,))
-        gcmd.respond_info("%s: identification started; it runs while the"
-                          " motor is energized and at rest (steps abort it)."
-                          " MOTOR_STATUS shows the result"
-                          % (self.stepper_name,))
+        reactor = self.printer.get_reactor()
+        start = reactor.monotonic()
+        reactor.pause(start + IDENTIFY_WAIT)
+        while True:
+            with self.query_mutex:
+                sc = decode_stagec_status(
+                    self.stagec_query_cmd.send([self.oid]))
+            if sc['state'] != 'identifying' and (
+                    'identified' in sc['flags']
+                    or 'identification failed' in sc['flags']):
+                break
+            now = reactor.monotonic()
+            if now > start + IDENTIFY_TIMEOUT:
+                raise gcmd.error("MOTOR_IDENTIFY %s: no result after %.0f s"
+                                 " (steps abort it: keep the motor at rest)"
+                                 % (self.stepper_name, IDENTIFY_TIMEOUT))
+            reactor.pause(now + 0.1)
+        gcmd.respond_info(self.identify_text(sc, apply))
+        if 'identification failed' in sc['flags']:
+            raise gcmd.error("MOTOR_IDENTIFY %s: the results are out of"
+                             " range (a third to three times the configured"
+                             " values): not used" % (self.stepper_name,))
+
+    def identify_text(self, sc, applied):
+        """The identification's results next to the configured values"""
+        def pct(measured, configured):
+            return (measured / configured - 1.) * 100. if configured else 0.
+        vdt = self.stagec['dead_time_loss']
+        return ("%s identified at rest%s: R %.3f ohm (configured %.3f,"
+                " %+.1f %%), L %.2f mH (configured %.2f, %+.1f %%),"
+                " dead-time loss %.2f V (configured %.2f). L depends on"
+                " where the rotor rests, up to 13 %% either way on the"
+                " Creator 5 (docs/creator5/stagec.md, section 6)"
+                % (self.stepper_name,
+                   ", in use from now on" if applied
+                   else " (not applied; APPLY=1 uses these values)",
+                   sc['ident_r'], self.rs, pct(sc['ident_r'], self.rs),
+                   sc['ident_l'] * 1e3, self.ls * 1e3,
+                   pct(sc['ident_l'], self.ls), sc['ident_vdt'], vdt))
 
     cmd_MOTOR_PROBE_help = ("Check a stopped main board motor's bridge"
                             " and current sense wiring")

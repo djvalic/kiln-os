@@ -53,6 +53,7 @@ struct HwChan {
 };
 static HwChan g_hw[STEPGLUE_MAX_CHANNELS];
 static uint32_t g_clock;
+static int g_fb_mismatch, g_fb_runs; // hybrid runs whose fallback record disagreed / with a fallback
 
 extern "C" {
 uint32_t stepglue_hw_clock(void) { return g_clock; }
@@ -209,6 +210,7 @@ struct RunOpts {
     PlantErr err;
     bool known = true;     // the firmware is told the stock values and the dead-time loss (0.24 V)
     bool identify = false; // the start-up identification before the first move
+    bool ident_apply = true; // ... its results used (else only reported)
     bool sense_told = true; // the firmware is told the sense offset is 0 (else it learns it first)
     bool cfg_set = false;
     stagec_config cfg;
@@ -235,6 +237,7 @@ struct RunResult {
     double ident_r = 0, ident_l = 0, ident_vdt = 0;
     double r_end = 0, l_end = 0, ke_end = 0, vdt_end = 0;
     int ident_flags = 0;
+    int fb_count = 0, fb_why = 0;           // the last fallback's record
     // handover transients: largest change of the error within 20 ms after a
     // handover start, and the largest torque deviation there (the torque's
     // 1 ms mean against what the path needs); torque_ripple: the same
@@ -343,7 +346,7 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
     if (o.mode == STEPGLUE_MODE_HYBRID) {
         if (o.cfg_set) stagec_set_config(0, &o.cfg);
         if (o.known) stagec_set_motor(0, 1.7f, 2.6e-3f, 0.1729f, 0.24f);
-        if (o.identify) stagec_identify(0);
+        if (o.identify) stagec_identify(0, o.ident_apply);
     }
     stepglue_pin_enable(0, 1);
     stagec_config cfgc;
@@ -463,6 +466,10 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
     if (o.mode == STEPGLUE_MODE_HYBRID) {
         stagec_status sst;
         stagec_get_status(0, &sst);
+        // what came since the loop's last query
+        res.handovers += sst.handovers;
+        res.fallbacks += sst.fallbacks;
+        res.stalls += sst.stalls;
         res.ident_r = sst.ident_r;
         res.ident_l = sst.ident_l;
         res.ident_vdt = sst.ident_vdt;
@@ -471,7 +478,16 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
         res.l_end = sst.l;
         res.ke_end = sst.ke;
         res.vdt_end = sst.vdt;
+        stagec_fallback fb;
+        stagec_get_fallback(0, &fb);
+        res.fb_count = fb.count;
+        res.fb_why = fb.why;
     }
+    // the fallback record keeps count with the status's counter, and says why
+    if (res.fb_count != res.fallbacks || (res.fallbacks && !res.fb_why))
+        g_fb_mismatch++;
+    if (res.fallbacks)
+        g_fb_runs++;
     // handover transients: the torque (1 ms mean) against what the path
     // needs (J a + B w + Coulomb friction, the model's own values), within
     // 20 ms of each handover start, and the same elsewhere while moving
@@ -563,7 +579,7 @@ static void unit_checks()
     stagec_get_status(0, &sst);
     CHECK(sst.state == STAGEC_OPEN && std::fabs(sst.r - 1.7f) < 1e-6 && sst.vdt == 0,
           "starts in open loop with the configured values (R %.2f ohm, dead-time loss unknown: %.2f V)", sst.r, sst.vdt);
-    CHECK(stagec_identify(1) == -1, "identification on a channel without stage C refused");
+    CHECK(stagec_identify(1, 1) == -1, "identification on a channel without stage C refused");
     stepglue_pin_enable(0, 1);
     uint32_t clk = g_clock;
     for (int i = 0; i < 10; i++) { clk += 30000; g_clock = clk; stepglue_control(clk); }
@@ -813,6 +829,16 @@ int main(int argc, char **argv)
                       && std::fabs(r.ident_vdt - c.e.Vdt) < 0.06 && std::fabs(r.ke_end / ke - 1) < 0.05,
                       "%s: R within 5 %%, L within 8 %%, dead time within 0.06 V, flux within 5 %%", c.name);
         }
+        // reported only: the configured values stay in use
+        RunOpts o;
+        o.err = cases[1].e;
+        o.identify = true;
+        o.ident_apply = false;
+        RunResult r = run(st, o);
+        CHECK(r.ident_flags == STAGEC_ST_IDENT_DONE && std::fabs(r.ident_r / (1.7 * 1.3) - 1) < 0.05
+              && std::fabs(r.r_end - 1.7) < 1e-3 && std::fabs(r.l_end - 2.6e-3) < 1e-6,
+              "identification without apply: measured R %.3f ohm reported, the configured model kept"
+              " (R %.3f ohm, L %.2f mH)", r.ident_r, r.r_end, r.l_end * 1e3);
     }
 
     // S: stall detection
@@ -989,6 +1015,10 @@ int main(int argc, char **argv)
                   r.fault ? ", fault" : "");
         }
     }
+    printf("\nF. the fallback record (MOTOR_STATUS's last fallback)\n");
+    CHECK(g_fb_mismatch == 0 && g_fb_runs > 0,
+          "every hybrid run's record counts its fallbacks and names a reason (%d runs had fallbacks,"
+          " %d disagreed)", g_fb_runs, g_fb_mismatch);
     printf("\n%s\n", g_fail ? "FAIL" : "ok");
     return g_fail;
 }

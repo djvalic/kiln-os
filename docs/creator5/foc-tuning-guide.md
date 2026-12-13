@@ -83,8 +83,20 @@ load angle.
   dead-time loss. A square wave on the d voltage gives L. Use the square wave's sign as an
   instrumental variable, so current-sense noise doesn't bias L. Refuse results far from the
   configured values.
-- **Repeat it.** Our R came out 1.785 and 1.802 Ω on two runs, 1.786 on a third; the
-  datasheet says 1.7.
+- **Repeat it, and at several rest positions.** Our R came out 1.785 and 1.802 Ω on two runs,
+  1.786 on a third; the datasheet says 1.7. Repeating in place only shows the measurement is
+  repeatable. On a hybrid stepper the rotor's teeth and the holding current's saturation make
+  each phase's inductance depend on where the rotor rests: our Y read 2.69 to 3.51 mH over one
+  electrical turn, the same each time at each spot ([stagec.md](stagec.md) section 6).
+- **Don't let one rest position set the model.** Identified where homing happened to leave
+  the rotor, our Y motor fell back at 600 mm/s on every run; the same moves with fixed values
+  (R, L and the dead-time loss from a good spot) ran clean. We configure the values and use
+  identification as a report, printed next to them. The L that works best at speed was below
+  the turn average at rest: check it on moves (load angle against L at your top speed).
+- **Debug builds that pin it down** (the diffs we used): report each phase's L and the q
+  axis's next to the d axis's, by alternating the injection axis per identification; take L,
+  then R and the loss too, from the config instead of the measurement. One changes the
+  measurement, the other what the controller uses: each answers one question.
 - **Check ke at speed.** Back-EMF learning at cruise moved our ke from 0.1729 to about 0.22
   on every run (section 8), sometimes to the estimator's +30 % limit. We now configure 0.22.
   Whether that is the motor's real ke or another error the estimate absorbs is still open.
@@ -287,6 +299,8 @@ first fallback, shutdown or unusual sound, and find its cause before going on.
 - [ ] Open-loop ripple calibrated; vibration at or below stock's on the same moves
 - [ ] Simulation includes the belt; velocity gains tuned on it, then checked for ringing on the printer
 - [ ] Identification repeated at rest and at several rotor angles; raw fit data checked per phase and current direction
+- [ ] Motor values fixed in the config and checked at top speed (load angle against L); identification kept as a report
+- [ ] Fallbacks read with their reason, speed and acceleration (the fallback record), not only counted
 - [ ] Closed loop up with online estimators off; each turned on alone and benched
 - [ ] Every image run at least twice; known-good image flashed back after each session
 - [ ] Limits raised one at a time, stopping at the first fallback

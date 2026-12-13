@@ -354,7 +354,9 @@ lands. On Kiln's own firmware the check is `creator5_motor`'s (the same formula 
 config time and for `MOTOR_SET_CURRENT`; [stepglue.md](stepglue.md) section 11), where open loop
 is the motor's real limit; `creator5_mclib` keeps its copy for the stock firmware. With
 `mode: hybrid` (stage C's closed loop), `creator5_motor` checks a higher cap that counts the
-firmware's field weakening: 685 mm/s at 1.8 A with k_e 0.22 ([stagec.md](stagec.md), section 5).
+firmware's field weakening: 685 mm/s at 1.8 A with k_e 0.22 and `phase_inductance` 2.6 mH
+([stagec.md](stagec.md), section 5). It depends on L: with 3.0 mH, what this printer's X
+needs at speed, it is 599 mm/s.
 
 The module is temporary: it configures Flashforge's closed motor control. When Kiln's own
 GD32 firmware replaces it ([README.md](README.md) step 4), its setup commands will be our
