@@ -1137,6 +1137,15 @@ Patch 0021 runs both from ITCM (no wait states, no cache), copied there at reset
 stage C build, the padded build and a third layout (stage C not inlined into the interrupt) ran
 2 of 2 open-loop sweeps each, X 30-180 at 60-200 mm/s after a main board reset, with no fault.
 
+**"Motor steps too close" at 600 mm/s, fixed (MCU patch 0023, 2026-12-12).** With both motors
+closed loop, X 30-230 at 600 mm/s faulted on every run from 3,500 mm/s² up at 16 microsteps
+(2,000 mm/s² passed: the moves barely reach 600). Not layout this time: the control interrupt
+(about 22 µs, above the step timer) held off any step that fell due as it started, and the next
+step ran right behind the late one, 1.7-4 µs apart (a debug build counted about 7,000 such pairs
+per motor in one run). `stepper_event()` now records each step's scheduled time and the glue
+stamps the step with it, and the path waits 10 µs for a late step before taking it for a stop
+(stepglue.md, section 2).
+
 **ADC2 stall, fixed (MCU patch 0017, 2026-12-12).** The first test print (T3, bed at 60 C)
 stopped after about 6 minutes with "Missed scheduling of next digital out event": the bed
 heater's PD2 output ran out of schedule because the host sends its updates only on new

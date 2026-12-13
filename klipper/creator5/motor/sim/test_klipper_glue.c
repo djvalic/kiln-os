@@ -174,7 +174,8 @@ stepglue_init_step(uint8_t ch)
     init_steps_done++;
     return 20000;
 }
-void stepglue_pin_step(uint8_t ch) { (void)ch; }
+void stepglue_pin_step(uint8_t ch, uint32_t clock) { (void)ch; (void)clock; }
+uint32_t stepper_event_time;
 void stepglue_pin_dir(uint8_t ch, uint8_t v) { (void)ch; (void)v; }
 void stepglue_pin_enable(uint8_t ch, uint8_t v) { (void)ch; (void)v; }
 uint8_t stepglue_check(uint32_t now) { (void)now; return STEPGLUE_FAULT_NONE; }

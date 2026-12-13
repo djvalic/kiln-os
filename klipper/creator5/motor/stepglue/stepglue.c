@@ -4,8 +4,8 @@
 // SimpleFOC target per motor and control period out.
 //
 // Klipper's stepper code toggles a virtual step pin at each step's
-// scheduled time; stepglue_pin_step() stamps it with the clock and queues
-// it. Klipper's host generates a step when the commanded position crosses
+// scheduled time; stepglue_pin_step() queues it with that time (not the
+// time it ran: a step can run late behind the control interrupt). Klipper's host generates a step when the commanded position crosses
 // the middle between two step positions (klippy/chelper/itersolve.c), so a
 // step to position p in direction d marks the instant the path crossed
 // p - d/2. The control interrupt rebuilds the path from these crossings:
@@ -35,6 +35,10 @@
 #define START_HALF_US 1000 // time assumed from rest to the first crossing
 #define REST_AGE_US 1000000 // a crossing this old is a rest: its age is held there
 #define MIN_STEP_GAP_US 4  // closer steps: not a real move (see the doc)
+// A step is stamped with its scheduled time but reaches the glue when
+// Klipper's step timer gets to run it: a step this late is still not
+// overdue (the path doesn't take it for a stop yet)
+#define STEP_LATE_US 10
 #define OVERCURRENT_SAMPLES 3
 #define HOLD_RAMP_MS 50 // run -> hold current ramp
 #define CURRENT_BW_HZ 1000.0f
@@ -131,7 +135,7 @@ static volatile uint32_t last_sample_clock, loop_ticks_max;
 static uint32_t period_ticks;
 // The time constants above in clock ticks (set by stepglue_configure(),
 // so the interrupts don't divide)
-static uint32_t rest_gap_ticks, start_half_ticks, vel_span_ticks, min_step_gap_ticks, rest_age_ticks;
+static uint32_t rest_gap_ticks, start_half_ticks, vel_span_ticks, min_step_gap_ticks, rest_age_ticks, step_late_ticks;
 int (*stepglue_test_path)(uint8_t ch, uint32_t t, int32_t *base, float *off);
 
 // The highest winding voltage, V (stepglue_board.vlimit_mv)
@@ -284,6 +288,7 @@ int stepglue_configure(uint8_t ch, const struct stepglue_config *cfg)
     rest_age_ticks = us_to_ticks(REST_AGE_US);
     vel_span_ticks = us_to_ticks(VEL_SPAN_US);
     min_step_gap_ticks = us_to_ticks(MIN_STEP_GAP_US);
+    step_late_ticks = us_to_ticks(STEP_LATE_US);
     c->configured = 1;
     return STEPGLUE_OK;
 }
@@ -502,13 +507,15 @@ uint32_t stepglue_init_step(uint8_t ch)
  * Virtual pins (Klipper's step timer)
  ****************************************************************/
 
-STEPGLUE_RAM void stepglue_pin_step(uint8_t ch)
+STEPGLUE_RAM void stepglue_pin_step(uint8_t ch, uint32_t clock)
 {
     struct channel *c = lookup(ch);
     if (!c)
         return;
-    uint32_t now = stepglue_hw_clock();
-    if (c->have_step && now - c->last_step_clock < min_step_gap_ticks) {
+    // On the scheduled times: a step that ran late behind the control
+    // interrupt and the next one, run right after it, are still a step
+    // interval apart
+    if (c->have_step && clock - c->last_step_clock < min_step_gap_ticks) {
         // Klipper's step/unstep pair: the host isn't stepping on both edges
         raise_fault(STEPGLUE_FAULT_STEP_RATE);
         return;
@@ -520,12 +527,12 @@ STEPGLUE_RAM void stepglue_pin_step(uint8_t ch)
         return;
     }
     struct knot *k = &c->ring[h & RING_MASK];
-    k->clock = now;
+    k->clock = clock;
     k->pos = c->pos;
     k->dir = c->dir;
     barrier();
     c->head = h + 1;
-    c->last_step_clock = now;
+    c->last_step_clock = clock;
     c->have_step = 1;
 }
 
@@ -647,13 +654,15 @@ STEPGLUE_RAM static int reconstruct(struct channel *c, uint32_t t, uint32_t now,
             *off = c1 * (float)(e - (span - h_in)) / (float)h_in;
         return 0;
     }
-    // Next crossing not known yet: on at the run's speed. Up to now the
-    // path can't have reached the next crossing (no step came); past now
-    // (the PWM lead) it goes on at that speed. A step overdue by half an
-    // interval means a stop: settle on the rest point p0.
+    // Next crossing not known yet: on at the run's speed. Up to now, less
+    // the time a step can take to reach the glue (STEP_LATE_US), the path
+    // can't have reached the next crossing (no step came); past that it
+    // goes on at that speed. A step overdue by half an interval means a
+    // stop: settle on the rest point p0.
     float x; // steps from the crossing, in d0's direction
     if (c->v_knot > 0) {
         uint32_t e_now = now - c->k0.clock;
+        e_now = (int32_t)e_now > (int32_t)step_late_ticks ? e_now - step_late_ticks : 0;
         float s_now = c->v_knot * (float)((int32_t)e_now < (int32_t)e ? e_now : e);
         if (s_now < 1.0f) {
             x = c->v_knot * (float)e;

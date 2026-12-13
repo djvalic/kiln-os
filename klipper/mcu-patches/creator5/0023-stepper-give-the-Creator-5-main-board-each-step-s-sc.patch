@@ -1,0 +1,52 @@
+From 0068ab4a0f3be00c83c6dfee8d48dc364801a9e7 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sat, 12 Dec 2026 21:42:08 -0700
+Subject: [PATCH] stepper: give the Creator 5 main board each step's scheduled
+ time
+
+The Creator 5 main board's virtual step pins stamped each step with
+the time the step event ran. The motor control interrupt runs at a
+higher priority than SysTick and takes about 22 us of every 50 us
+control period; a step that fell due as it started ran about 21 us
+late, and the next one, scheduled 21 to 25 us after it at 500 to
+600 mm/s, ran right behind it. The glue read the pair as a step/unstep
+pair ("Motor steps too close"), about 7,000 times per motor in one
+600 mm/s run at 5,000 mm/s^2, and every late step went into the path
+at the wrong time (37 % of the steps more than 2 us late).
+
+stepper_event() now records the step's scheduled time
+(stepper_event_time) before running it, so the glue stamps each step
+with the time Klipper meant. Other boards are unchanged.
+---
+ src/stepper.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/src/stepper.c b/src/stepper.c
+index 57df14705..34c9beb50 100644
+--- a/src/stepper.c
++++ b/src/stepper.c
+@@ -205,10 +205,21 @@ reschedule_min:
+     return SF_RESCHEDULE;
+ }
+ 
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++// The scheduled time of the step being run. The Creator 5 main board's
++// virtual step pins stamp each step with it: the motor control interrupt
++// runs at a higher priority than the step timer, and a step that falls
++// due while it runs comes up to one control period's work late
++uint32_t stepper_event_time;
++#endif
++
+ // Optimized entry point for step function (may be inlined into sched.c code)
+ uint_fast8_t __fastcode
+ stepper_event(struct timer *t)
+ {
++#if CONFIG_GD32H7_CREATOR5_MOTORS
++    stepper_event_time = t->waketime;
++#endif
+     if (HAVE_EDGE_OPTIMIZATION)
+         return stepper_event_edge(t);
+     if (HAVE_AVR_OPTIMIZATION)
+-- 
+2.43.0
+

@@ -105,10 +105,11 @@ class Machine:
         self.uc.mem_write(0x2000, code)
         self.uc.emu_start(0x2000 | 1, 0x2004)
 
-    def call(self, name, r0=0, s0=None):
+    def call(self, name, r0=0, s0=None, r1=0):
         self.uc.reg_write(A.UC_ARM_REG_SP, self.stack)
         self.uc.reg_write(A.UC_ARM_REG_LR, RET | 1)
         self.uc.reg_write(A.UC_ARM_REG_R0, r0)
+        self.uc.reg_write(A.UC_ARM_REG_R1, r1)
         if s0 is not None:
             bits = struct.unpack("<I", struct.pack("<f", s0))[0]
             self.uc.reg_write(A.UC_ARM_REG_S0, bits)
@@ -225,7 +226,7 @@ def run_glue(path, objdump, mode, periods=400, closed=False):
         while next_step <= clock:
             m.uc.mem_write(base, struct.pack("<I", next_step & 0xFFFFFFFF))
             for ch in range(3):
-                m.call("sg_m7_step", ch)
+                m.call("sg_m7_step", ch, r1=next_step & 0xFFFFFFFF)
             next_step += step_ticks
         th = 2 * 2 * math.pi * k * PERIOD_US * 1e-6
         the = 50 * th

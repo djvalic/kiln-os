@@ -380,8 +380,9 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
                 cur_dir = st.steps[si].dir;
                 stepglue_pin_dir(0, cur_dir > 0);
             }
+            // runs late (stamps[si]), stamped with its scheduled time
             g_clock = base_clock + (uint32_t)stamps[si];
-            stepglue_pin_step(0);
+            stepglue_pin_step(0, base_clock + (uint32_t)st.steps[si].clock);
             si++;
         }
         if (o.load_t >= 0 && t >= o.load_t) plant.p_.T_load = o.load_nm;
@@ -981,7 +982,7 @@ int main(int argc, char **argv)
             auto t0 = std::chrono::steady_clock::now();
             for (int k = 0; k < n; k++) {
                 clk += 30000;
-                while ((int32_t)(clk - next) >= 0) { g_clock = next; stepglue_pin_step(0); next += 93750; }
+                while ((int32_t)(clk - next) >= 0) { g_clock = next; stepglue_pin_step(0, g_clock); next += 93750; }
                 double th = 2 * 2 * M_PI * k * TS, the = 50 * th;
                 g_hw[0].ia = (float)-std::sin(the);
                 g_hw[0].ib = (float)std::cos(the);

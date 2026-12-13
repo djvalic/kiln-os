@@ -50,6 +50,11 @@ struct motor {
 };
 void command_config_motor(uint32_t *args);
 
+// The scheduled time of the step stepper_event() is running (Klipper's
+// src/stepper.c with klipper/mcu-patches/creator5/0023): the step pins
+// stamp each step with it, not the time the toggle comes
+extern uint32_t stepper_event_time;
+
 static struct timer supervisor;
 static struct task_wake init_wake;
 static uint8_t dir_level[STEPGLUE_MAX_CHANNELS];
@@ -89,7 +94,7 @@ stepglue_vpin_toggle(uint32_t vpin)
         return;
     switch (n % 3) {
     case 0:
-        stepglue_pin_step(ch);
+        stepglue_pin_step(ch, stepper_event_time);
         break;
     case 1:
         dir_level[ch] = !dir_level[ch];

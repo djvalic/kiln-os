@@ -157,6 +157,29 @@ Rules we'd follow from day one on a cached MCU:
 - Find the GPIO file your chip actually uses. Ours uses `stm32h7_gpio.c`, not `gpio.c`; the
   first attempt marked the wrong one and the toggle stayed in flash.
 
+**The same fault again, at 600 mm/s (2026-12-12), and this time it wasn't layout.** At
+600 mm/s and 3,500 mm/s² or more, with 16 microsteps, "Motor steps too close" came back on every
+run. 8 microsteps hid it but cost 35-40 % more vibration. A debug build recorded, for every
+step, how late it ran against its scheduled time, and where the control interrupt was:
+- The control interrupt took 21.3-22.4 µs (the current sense's DMA wait included), at a higher
+  priority than Klipper's step timer.
+- In every close pair, the interrupt had started within 1.6 µs of the first step's scheduled
+  time; that step ran about 21 µs late, and the next one, due 24 µs after it, ran 0.2 µs behind
+  it.
+- About 7,000 such pairs per motor in one run (4 % of the steps); 37 % of all steps ran more
+  than 2 µs late.
+
+The step code stamped each step when it ran, so every late step also went into the path at the
+wrong time. The fix (MCU patch 0023 and the glue): Klipper's `stepper_event()` records the step's
+scheduled time, and the glue stamps the step with it. A late step then costs nothing, and the
+"too close" check compares scheduled times, which still catches a real step/unstep
+misconfiguration. Two things to carry over:
+- A step can now be due before a control sample but arrive after it. The path must not read
+  that as a stop: ours allows 10 µs (`STEP_LATE_US`) before it does. Without the allowance the
+  simulation failed from 800 mm/s.
+- Making the interrupt faster only makes the problem rarer: at a higher step rate it comes back.
+  Timestamp at the source.
+
 ## 6. Open loop first, and get it as good as stock
 
 Closed loop builds on open loop: the handover starts from it, and it is the fallback. On the

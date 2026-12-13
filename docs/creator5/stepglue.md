@@ -41,9 +41,21 @@ host module in `klipper/creator5/extras/creator5_motor.py` (section 11).
 
 Klipper's X, Y and Z stay ordinary Klipper steppers. Each motor channel has three virtual
 output pins, `motor<N>_step`, `motor<N>_dir`, `motor<N>_enable` (N = 0, 1, 2; which motor is
-which: [mainboard-firmware.md](mainboard-firmware.md), 2.2). Klipper's unchanged `stepper.c`
-toggles the step pin at each step's scheduled time; the chip layer routes that toggle to
-`stepglue_pin_step()`, which stamps it with the clock and queues it (128 steps per channel).
+which: [mainboard-firmware.md](mainboard-firmware.md), 2.2). Klipper's `stepper.c` toggles the
+step pin at each step's scheduled time and, with MCU patch 0023, records that time
+(`stepper_event_time`) first; the chip layer routes the toggle to `stepglue_pin_step()`, which
+queues the step with its scheduled time (128 steps per channel).
+
+- **Scheduled time, not arrival time.** The control interrupt runs above Klipper's step timer
+  and takes about 22 µs of each 50 µs period (the current sense's DMA included). A step that
+  falls due as it starts runs about 21 µs late, and the next one, due 21-25 µs after it at
+  500-600 mm/s, runs right behind it. Stamped on arrival (until patch 0023), the pair looked like a
+  step/unstep pair ("Motor steps too close", about 7,000 times per motor in one 600 mm/s run at
+  5,000 mm/s² on the printer, 2026-12-12) and 37 % of the steps went into the path more than 2 µs
+  late. Stamped with the scheduled time, a late step costs nothing. The path also allows a step
+  up to 10 µs to arrive (`STEP_LATE_US`) before it takes a missing step for a stop: without that
+  allowance, a step due just before a sample but run after it dropped the path's lead for that
+  period, and the simulation's hybrid failed from 800 mm/s at 1.8 A (section 8).
 
 - **One toggle, one step.** Klipper's host steps on both edges when the MCU declares
   `STEPPER_STEP_BOTH_EDGE` (mainline does), a driver module asks for it and
@@ -214,8 +226,8 @@ What the board layer (the GD32H7 chip layer and power stage driver) provides, in
 | `stepglue_vpin_write(pin, val)`, `stepglue_vpin_toggle(pin)` | Called by the chip layer | `gpio_out_setup()`/`gpio_out_write()` and `gpio_out_toggle()`/`_noirq()` on a virtual pin |
 
 **Priorities.** The control interrupt above Klipper's timer interrupt (the step pins); the step
-queue is single-producer, single-consumer and needs no locks. A step stamped late because the
-control interrupt held the timer off costs little (section 8, 10 µs stamps).
+queue is single-producer, single-consumer and needs no locks. A step the control interrupt held
+off carries its scheduled time (section 2), so it costs nothing (section 8, steps 10 µs late).
 
 **Build (simplefoc.md, section 4).** `stepglue.c` and `stepglue_klipper.c` are C and go into
 Klipper's build like its own files. `stepglue_foc.cpp` and `stepglue_cxxrt.cpp` go with
@@ -287,23 +299,26 @@ continuous one; steps alone as targets gave 1,306 µm rms at 500 mm/s.)
   angle loop from 29 to 16 (back-EMF on q, the time base right).
 - **Extrapolate, don't delay.** Behind the step stream, the reconstruction is exact but the motor
   late: 0.5 ms behind gives 189 µm rms at 500 mm/s in open loop, the same 43 µm as the ideal once
-  the delay is taken out. The extrapolating default needs no hook in Klipper's stepper code.
+  the delay is taken out. The extrapolating default needs only the steps' scheduled times from
+  Klipper's stepper code (patch 0023, section 2).
 
 Lead scan, rms / max µm (the simulation prints it for every move):
 
 | Lead | Open loop, fast | Open loop, medium | Angle loop, fast | Angle loop, medium |
 |---|---|---|---|---|
-| +150 µs | fault: 2.65 A overshoot | 10.9 / 53 | | |
-| **+75 µs** (open loop default) | **44.2 / 163** | **12.2 / 55** | | |
-| +25 µs | | | 20.9 / 66 | 5.9 / 22 |
-| **0** (angle loop default) | | | **16.0 / 54** | **3.8 / 18** |
-| −100 µs | 73.9 / 205 | 29.7 / 68 | 26.9 / 50 | 10.9 / 21 |
-| −500 µs | 189 / 365 | 77.9 / 128 | 147 / 249 | 59.9 / 75 |
+| +150 µs | 46.2 / 164 | 11.2 / 54 | | |
+| **+75 µs** (open loop default) | **43.0 / 163** | **12.3 / 56** | | |
+| +25 µs | | | 21.1 / 67 | 6.0 / 22 |
+| **0** (angle loop default) | | | **16.1 / 55** | **3.8 / 18** |
+| −100 µs | 73.5 / 203 | 29.7 / 72 | 26.7 / 49 | 10.8 / 21 |
+| −500 µs | 189 / 363 | 77.8 / 130 | 147 / 249 | 59.7 / 75 |
 
-Step timing (the default leads): with the steps up to 10 µs late instead of 2, 54.9 / 163 µm
-(fast, open loop) and 15.5 / 52 (fast, angle loop); with uncompressed steps instead of Klipper's,
-44.7 / 165 and 14.6 / 46. Klipper's step compression (steps up to 25 µs early) costs under 1.5 µm rms;
-late stamps cost up to 11 µm rms in open loop at 500 mm/s, less elsewhere.
+Step timing (the default leads): with the steps run up to 10 µs late instead of 2, the same
+43.0 / 163 µm (fast, open loop) and 16.1 / 55 (fast, angle loop): each step carries its
+scheduled time (section 2). With uncompressed steps instead of Klipper's, 43.2 / 168 and
+14.7 / 46. Klipper's step compression (steps up to 25 µs early) costs under 1.5 µm rms. Until
+patch 0023 the steps were stamped when they ran, and steps 10 µs late cost up to 11 µm rms in
+open loop at 500 mm/s; +150 µs of lead then ended in a 2.65 A overshoot.
 
 ## 9. Cortex-M7 size and cost
 
@@ -342,9 +357,9 @@ statistics, 66 instructions per motor) could go.
    time by `creator5_motor`, section 11); the host module logs `saturated` periods as a warning.
 2. **Lead on the hardware**: +75 µs assumes one period of PWM delay and the model's current loop;
    measure on the bench (step response against the commanded angle) and adjust `lead_us`.
-3. **The step timer's priority against the control interrupt**: the 10 µs stamp case costs 11 µm
-   at 500 mm/s; if the board's ADC interrupt runs longer, a hook handing over the scheduled step
-   time (not the stamp) would remove it.
+3. **The step timer's priority against the control interrupt**: done (patch 0023, 2026-12-12).
+   The board's control interrupt runs about 22 µs, so steps did run up to 22 µs late; each step
+   now carries its scheduled time (section 2).
 4. **Trip margin**: twice the run current covers open loop's overshoot near the voltage limit
    (1.65 A at 1.2 A set). Check against the power stage's rating once known (2.4 item 3).
 5. **Klipper clock rate**: the glue assumes nothing, but the simulation uses 600 MHz; the chip

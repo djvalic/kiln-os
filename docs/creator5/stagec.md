@@ -233,11 +233,17 @@ stall, the rotor within 50 µm of the path at the end; rms / max µm, peak phase
 
 | Motor speed | 5,000 mm/s² | 20,000 mm/s² | 30,000 mm/s² |
 |---|---|---|---|
-| 600 mm/s | ok, 5.5 / 36, 2.22 A | ok, 15.4 / 97 | ok, 27.3 / 143 |
-| 700 mm/s | ok, 8.7 / 45 | ok, 17.1 / 97 | ok, 28.4 / 143 |
-| 800 mm/s | ok, 11.1 / 58, 2.49 A | ok, 21.4 / 97 | ok, 28.9 / 143 |
-| 849-850 mm/s | overcurrent, 2.67 A | ok, 19.8 / 97 | ok, 29.6 / 143 |
-| 1,000 mm/s | overcurrent, 2.72 A | ok, 19.8 / 97, 2.58 A | not run |
+| 600 mm/s | ok, 5.7 / 36, 2.22 A | ok, 14.6 / 97 | ok, 27.3 / 143 |
+| 700 mm/s | ok, 5.9 / 36 | ok, 14.7 / 98 | ok, 27.7 / 143 |
+| 800 mm/s | ok, 5.8 / 36 | ok, 14.9 / 97 | ok, 27.4 / 143 |
+| 849-850 mm/s | ok, 5.9 / 36 | ok, 14.8 / 97 | ok, 27.3 / 143 |
+| 1,000 mm/s | ok, 6.0 / 36, 2.22 A | ok, 14.9 / 97, 2.22 A | not run |
+
+Since 2026-12-12 the steps reach the glue with their scheduled times (MCU patch 0023) and the
+path allows a step up to 10 µs to arrive (stepglue.md, section 2). Before, with the
+simulation's steps running up to 2 µs late, the runs from 700 mm/s at 5,000 mm/s² were up to
+6 µm rms worse, and those at 850 and 1,000 mm/s ended in the glue's overcurrent trip (2.67 and
+2.72 A).
 
 - **Before field weakening**, on the same 21.6 V (the model had run at 24 V): 600 mm/s at
   5,000 mm/s², 700 at 20,000, nothing at 30,000. Field weakening moves the limit from the
@@ -245,11 +251,14 @@ stall, the rotor within 50 µm of the path at the end; rms / max µm, peak phase
 - **At 1.2 A** the hybrid holds to 1,000 mm/s at 5,000 and 20,000 mm/s², and fails at 30,000
   (the acceleration needs about 0.93 A of q current, too much of 1.2 A in open loop at the
   handover).
-- **The long 5,000 mm/s² cruises at 850 mm/s and above** end in the glue's overcurrent trip:
-  isolated peaks of 2.4-2.9 A while the average current vector is about 0.65 A, the current
-  loop ragged near 1 kHz electrical frequency (its own bandwidth). `ff_advance` 2 held 850 here
-  but fell back on Klipper's input-shaped moves (section 4).
-- **On a belt** (`STAGEC_BELT_KB=<N·m/rad>` puts every run on one, as `--belt`): at 30 N·m/rad
+- **The long 5,000 mm/s² cruises at 850 mm/s and above** ended in the glue's overcurrent trip
+  until patch 0023: isolated peaks of 2.4-2.9 A while the average current vector was about
+  0.65 A. The cause was the path, not the current loop: a step due just before a sample but run
+  after it read as a step that hadn't come, and the path dropped its lead for that period (a
+  jump of up to three steps at these speeds). With the allowance they hold to 1,000 mm/s at
+  2.22 A.
+- **On a belt** (`STAGEC_BELT_KB=<N·m/rad>` puts every run on one, as `--belt`; run before patch
+  0023, not rerun since): at 30 N·m/rad
   (414 Hz, near the printer's 470 Hz ringing) 900 mm/s at 5,000, 1,000 at 20,000, 750 at
   30,000; at 10 N·m/rad (239 Hz) 850 at 5,000 and 20,000, nothing at 30,000. The belt decides
   whether stock's top case holds; a bench measurement, not this model.

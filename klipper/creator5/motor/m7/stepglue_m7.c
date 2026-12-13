@@ -78,9 +78,9 @@ STEPGLUE_VISIBLE void sg_m7_period(uint32_t sample_clock)
 }
 
 // One step on a channel: what Klipper's step timer does
-STEPGLUE_VISIBLE void sg_m7_step(uint8_t ch)
+STEPGLUE_VISIBLE void sg_m7_step(uint8_t ch, uint32_t clock)
 {
-    stepglue_pin_step(ch);
+    stepglue_pin_step(ch, clock);
 }
 
 // The rest of what Klipper's side calls (stepglue_klipper.c), so the size
