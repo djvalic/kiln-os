@@ -38,6 +38,8 @@
 #define REST_PERIODS 400    // at rest this long: the observer gets the commanded angle
 #define HOLDOFF_PERIODS 400 // no new handover this long after a loss of tracking,
 #define HOLDOFF_MAX_SHIFT 5 // doubled for each loss in a row (up to 32 times)
+#define HOLDOFF_SLOW_PERIODS 40 // below the handover speed: only the 1 ms
+                                // blend out (2 ms at 20 kHz)
 #define STEADY_PERIODS 1000 // 50 ms closed: tracking holds, the losses in a row reset
 #define CONF_PERIODS 40     // confident this long before a handover
 #define CONF_MIN_RPS 0.5f   // no confidence below this (no back-EMF to see:
@@ -88,6 +90,8 @@ struct sc_chan {
     uint16_t primed;    // periods the observer's angle from rest is still good for
     uint8_t stalled, confident;
     uint8_t reclosing;  // TO_CLOSED from partway through TO_OPEN
+    uint8_t ol_short;   // open loop can't make the run current at the commanded speed
+    float lag_acc;      // el. rad: the load angle the commanded acceleration explains (closed)
     float load_angle, max_load;
     uint16_t handovers, fallbacks, stalls, reclosures;
     uint8_t why;        // STAGEC_WHY_* this period (observer not confident)
@@ -251,6 +255,18 @@ void stagec_default_config(struct stagec_config *cfg)
     cfg->blend_ms = 10.0f;
     cfg->lost_blend_ms = 1.0f;
     cfg->reclose_blend_ms = 1.0f; // the rest of the open loop's share goes at once
+    // where a fallback could only end in a stall: the load angle left to the
+    // stall check at this (2026-12-13: falling back at 62-67 deg at 600 mm/s
+    // stalled the motors at 25,000-30,000 mm/s^2 on the printer)
+    cfg->fast_lag_deg = 100.0f;
+    // the load angle grows with the acceleration (about 2.2 deg per
+    // 1000 mm/s^2, 90 deg per 1000 rev/s^2, in the simulation): a fixed
+    // lost_deg/stall_deg gave up the loop mid-acceleration at 25,000-30,000
+    // mm/s^2 on the printer and on a soft belt in the simulation (2026-12-13)
+    cfg->lag_acc_deg = 60.0f;
+    // braking at 25,000-37,000 mm/s^2 the speed check failed at 35-72 mm/s
+    // on the printer, load angle 4-11 deg, flux right (2026-12-13)
+    cfg->speed_acc_ms = 1.0f;
     cfg->pll_hz = 1500.0f;
     cfg->pos_kp = 250.0f;
     cfg->accel_ff = 3.0e-5f / 0.1729f; // the stock motor and carriage (simplefoc.md 5)
@@ -658,7 +674,8 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     // printer, 2026-12-12; docs/creator5/stagec.md, section 4)
     c->pll_wf += c->wef_k * (c->pll_w - c->pll_wf);
     const int agree = c->primed
-        || fabsf(c->pll_wf - c->we_f) < 0.3f * fabsf(c->we_f) + 0.2f * TWO_PI * c->pp;
+        || fabsf(c->pll_wf - c->we_f) < 0.3f * fabsf(c->we_f) + 0.2f * TWO_PI * c->pp
+                                         + c->cfg.speed_acc_ms * 1e-3f * fabsf(c->acc_f);
     const int moving = c->primed || rps > CONF_MIN_RPS;
     const int tracking = fabsf(e) < c->cfg.pll_tol_deg * DEG;
     c->confident = moving && flux_ok && tracking && agree;
@@ -720,7 +737,10 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     // The supervisor
     if (c->holdoff)
         c->holdoff--;
-    const float lost = c->cfg.lost_deg * DEG;
+    // closed: the share of the load angle the commanded acceleration explains
+    c->lag_acc = c->state == STAGEC_OPEN ? 0
+        : c->cfg.lag_acc_deg * DEG * 1e-3f * fabsf(c->acc_f) / (TWO_PI * c->pp);
+    const float lost = c->cfg.lost_deg * DEG + c->lag_acc;
     const int lost_periods = (int)(c->cfg.lost_ms * 1e-3f / c->ts + 0.5f);
     const float blend_step = c->ts / (c->cfg.blend_ms * 1e-3f + c->ts);
     // Above the crossover; or, starting from rest, at once: the observer
@@ -735,6 +755,10 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     c->conf_cnt = c->confident ? (c->conf_cnt < 0xffff ? c->conf_cnt + 1 : c->conf_cnt) : 0;
     const int fast = rps > c->cfg.up_rps && !c->cfg.test_closed;
     const int prev_state = c->state;
+    c->ol_short = (c->ke + c->pp * c->l * in->run) * fabsf(w_mech) > VFF_SHARE * c->s.vlimit;
+    // closed and fast_lag_deg on: a load angle that open loop couldn't
+    // carry on from is left to the stall check
+    const int lag_ok = c->cfg.fast_lag_deg > 0 && c->ol_short;
     missed_handover(c, fast, in->sense_ok);
     switch (c->state) {
     case STAGEC_OPEN:
@@ -761,7 +785,7 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
         // angle beyond what the closed loop should ever let it reach (open
         // loop may hand over with a large one: closing the loop is what
         // brings it back)
-        if (!c->confident || (c->state == STAGEC_CLOSED && fabsf(delta) > lost)) {
+        if (!c->confident || (c->state == STAGEC_CLOSED && fabsf(delta) > lost && !lag_ok)) {
             if (++c->lost_cnt >= lost_periods) {
                 c->state = STAGEC_TO_OPEN;
                 c->fallbacks++;
@@ -774,10 +798,19 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
                 c->fb.flux_ratio = c->flux_ratio;
                 // each loss in a row waits twice as long: a model too far
                 // off for the observer then stays in open loop, not
-                // switching back and forth
-                c->holdoff = HOLDOFF_PERIODS << c->lost_run;
-                if (c->lost_run < HOLDOFF_MAX_SHIFT)
-                    c->lost_run++;
+                // switching back and forth. Below the handover speed only
+                // the short blend out: the move is slow or ending, and the
+                // next one must be free to hand over at speed (2026-12-13:
+                // a speed-check fallback at 35 mm/s, braking at
+                // 34,000 mm/s², held the return move in open loop until
+                // it stalled)
+                if (fast) {
+                    c->holdoff = HOLDOFF_PERIODS << c->lost_run;
+                    if (c->lost_run < HOLDOFF_MAX_SHIFT)
+                        c->lost_run++;
+                } else {
+                    c->holdoff = HOLDOFF_SLOW_PERIODS;
+                }
                 break;
             }
         } else {
@@ -906,7 +939,9 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     if (rps > c->cfg.stall_min_rps && flux_ok) {
         if (fabsf(delta) > c->max_load)
             c->max_load = fabsf(delta);
-        if (fabsf(delta) > c->cfg.stall_deg * DEG) {
+        const float stall_deg = c->cfg.fast_lag_deg > 0 && c->ol_short && c->state == STAGEC_CLOSED
+                                ? c->cfg.fast_lag_deg : c->cfg.stall_deg;
+        if (fabsf(delta) > stall_deg * DEG + c->lag_acc) {
             if (++c->stall_cnt >= (uint16_t)(c->cfg.stall_ms * 1e-3f / c->ts + 0.5f) && !c->stalled) {
                 c->stalled = 1;
                 c->stalls++;
