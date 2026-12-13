@@ -575,3 +575,12 @@ speed or temperature, with no metric worse.
     ripple, would give each printer its own; until then the values are this printer's, from
     the bench. Which speed and which part of the move the fallbacks come at is what the
     fallback record (section 2, item 9) is for.
+13. **The open loop's current cut in a handover at 30,000 mm/s²** (2026-12-12): from rest the
+    handover comes at 100 mm/s and the 10 ms blend ends near 460 mm/s, above the open loop's top
+    speed at 1.8 A, so the open loop's share has its current cut for a few ms (139-143 periods
+    a motor on the printer's sweep, no fallback; none at 20,000). A blend shortened under hard
+    acceleration (at most 1.25-5 rev/s of speed rise, `STAGEC_B2B_DWELL=0.1 stagec_sim --b2b`,
+    moves from rest) removed the cut at 20,000 but at 30,000 fell back and stalled, rigid and
+    on 10 and 30 N·m/rad belts, where the 10 ms blend holds: the closed loop taking over that
+    fast from an open loop at a large load angle is the bigger bump. Left as it is: the spec
+    (no fallbacks, stalls or shutdowns) holds.
