@@ -89,6 +89,8 @@ few small reads (below, "What a normal start does more").
 | `patches/0050` | jolting (PR #81): eMMC by ADMA2 in U-Boot proper (`MMC_SDHCI_ADMA`), as Ingenic's driver and Linux: PIO reads returned wrong words while the Ethernet DMA ran (netconsole on: 4 of 20 reads of p1 wrong on printer 2, 0 of 54 by ADMA); physical addresses in the descriptors, none across a 128 MiB boundary (one spare table entry for the split). Partly covered cache lines: 0040 (the PR's own 0040 not taken) |
 | `patches/0051` | SPL: no eFuse "TRIM1" read before the DDR setup (`x2600_efuse_trim1_overrides()` from 0010 removed): it put TRIM1's byte address 0x61 into EFUCTRL's word-address field (read CHIPKEY words 0x21-0x24, set reserved bit 27), and bits 8/9 of that word switched chip ODT (DDRC_CFG bit 2) and auto self-refresh off; neither the stock SPL nor Ingenic's SDK does it, and TRIM1 is Hamming-coded there. Tested boards read 0 (no `SPL: efuse:` line), so no change for them. The eFuse clock gate in `x2600_clk_init()` stays (0029's `x2600_socid()` reads after it) |
 | `patches/0052` | state and records (`ota` 0x90000, 0x90200) written a line at a time (`ad5x_sec_add`, `bootlogic.c`): a line goes in whole or not at all, only shorter than the parsers' 192 bytes, without a newline in it, and with room for the crc32 line and a NUL after it; one that doesn't fit is left out (the console says so), the crc32 line always written, so the sector always parses, only without that key (issue #83). Was: one `snprintf()` and the crc32 line at its returned length, unchecked. Same bytes as before for every record that fits |
+| `patches/0053` | the Creator 5's 6.6 (`Linux-6.6-creator5`) counts as Kiln's 6.6 as `Linux-6.6-ad5x` does: in the SPL's command line for a kernel slot (`x2600_kiln66_name`, `mach/x2600_ram.h`) and for slot A's recovery OS kernel (`ad5x_slot_a_kernel_ok`). One SPL for both printers; which printer a kernel is for stays Kiln OS's check |
+| `patches/0054` | `creator5.dts`: U-Boot proper for the Creator 5 and 5 Pro, the AD5X's tree with its own compatible and model and the MAC off (no Ethernet on that board). `build.sh BOARD=creator5` picks it; the SPL has no device tree and is byte for byte the AD5X build's |
 | `USB-BOOT.md` | starting the SPL from the boot ROM over J28 (phase 4): wiring, soft entry and K4, the cold-start test; the eMMC as a USB disk (`run-uboot`) |
 | `build.sh` | fetch v2026.10 (sha256-pinned), patch, build, check; `--container` for the laptop |
 | `Containerfile` | the builder's pinned Debian base + Debian's `gcc-mipsel-linux-gnu` |
@@ -115,6 +117,7 @@ own (0013-0016 would need them for an upstream submission).
 ```
 u-boot/build.sh --container          # laptop: podman (or docker), u-boot/Containerfile
 u-boot/build.sh                      # builder: Buildroot's toolchain ($TOOLBIN), or Debian's
+BOARD=creator5 u-boot/build.sh       # the Creator 5: same SPL, its own U-Boot proper (out-creator5)
 FIRST_MIB_DUMP=unit.img FIRST_MIB_ALSO=other.img u-boot/build.sh --container
 ```
 

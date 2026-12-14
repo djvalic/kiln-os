@@ -1,0 +1,61 @@
+From a8d9a98e5bca6bb26c889f2251057d0eb420fe9d Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 13 Dec 2026 21:06:35 -0700
+Subject: [PATCH 54/54] mips: dts: Flashforge Creator 5
+
+U-Boot proper for the Creator 5 and Creator 5 Pro: the AD5X's device
+tree (the same X2600, eMMC, UART0, stock SPL and layout) with the
+Creator 5's compatible and model and the MAC off (no Ethernet on this
+board). The SPL doesn't use the device tree: one SPL for both.
+---
+ arch/mips/dts/Makefile     |  2 +-
+ arch/mips/dts/creator5.dts | 24 ++++++++++++++++++++++++
+ 2 files changed, 25 insertions(+), 1 deletion(-)
+ create mode 100644 arch/mips/dts/creator5.dts
+
+diff --git a/arch/mips/dts/Makefile b/arch/mips/dts/Makefile
+index 407f6aa6..29315066 100644
+--- a/arch/mips/dts/Makefile
++++ b/arch/mips/dts/Makefile
+@@ -30,7 +30,7 @@ dtb-$(CONFIG_BOARD_SFR_NB4_SER) += sfr,nb4-ser.dtb
+ dtb-$(CONFIG_BOARD_TPLINK_WDR4300) += tplink_wdr4300.dtb
+ dtb-$(CONFIG_BOARD_VOCORE2) += vocore_vocore2.dtb
+ dtb-$(CONFIG_TARGET_JZ4780_CI20) += ci20.dtb
+-dtb-$(CONFIG_TARGET_AD5X) += ad5x.dtb
++dtb-$(CONFIG_TARGET_AD5X) += ad5x.dtb creator5.dtb
+ dtb-$(CONFIG_SOC_LUTON) += luton_pcb090.dtb luton_pcb091.dtb
+ dtb-$(CONFIG_SOC_OCELOT) += ocelot_pcb120.dtb ocelot_pcb123.dtb
+ dtb-$(CONFIG_SOC_JR2) += jr2_pcb110.dtb jr2_pcb111.dtb serval2_pcb112.dtb
+diff --git a/arch/mips/dts/creator5.dts b/arch/mips/dts/creator5.dts
+new file mode 100644
+index 00000000..e60e5e0f
+--- /dev/null
++++ b/arch/mips/dts/creator5.dts
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Flashforge Creator 5 and Creator 5 Pro (Ingenic X2600), U-Boot proper.
++ *
++ * As far as the boot goes the AD5X's board: the same X2600, eMMC on MSC0,
++ * UART0 and the same stock SPL and partition layout. No Ethernet: the
++ * MAC has no PHY on this board, so it stays off (no network rescue or
++ * netconsole). The OTG controller's connector is inside the case.
++ */
++
++#include "ad5x.dts"
++
++/ {
++	compatible = "flashforge,creator5", "ingenic,x2600";
++	model = "Flashforge Creator 5";
++
++	aliases {
++		/delete-property/ ethernet0;
++	};
++};
++
++&mac {
++	status = "disabled";
++};
+-- 
+2.43.0
+

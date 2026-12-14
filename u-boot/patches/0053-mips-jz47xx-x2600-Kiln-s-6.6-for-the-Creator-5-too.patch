@@ -1,0 +1,109 @@
+From 6bb700a0d460121f542d7aa76a3bd33bc111e7cc Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 13 Dec 2026 21:06:15 -0700
+Subject: [PATCH 53/54] mips: jz47xx: x2600: Kiln's 6.6 for the Creator 5 too
+
+The Flashforge Creator 5 has the same X2600 and, as far as the boot is
+concerned, the same board as the AD5X: the same stock SPL (the 00437
+build), partition layout and boot flag. Kiln's 6.6 for it is named
+"Linux-6.6-creator5" (kernel-ingenic66/build.sh BOARD=creator5).
+
+Take that name as Kiln's 6.6 wherever "Linux-6.6-ad5x" is: the SPL's
+command line for a kernel slot (x2600_kiln66_name, mach/x2600_ram.h)
+and slot A's recovery OS kernel in U-Boot proper
+(ad5x_slot_a_kernel_ok). One SPL for both printers; which printer a
+kernel belongs to stays Kiln OS's check.
+---
+ .../mips/mach-jz47xx/include/mach/x2600_ram.h | 34 ++++++++++++++-----
+ board/flashforge/ad5x/bootlogic.c             |  4 ++-
+ board/flashforge/ad5x/bootlogic.h             |  4 +--
+ 3 files changed, 30 insertions(+), 12 deletions(-)
+
+diff --git a/arch/mips/mach-jz47xx/include/mach/x2600_ram.h b/arch/mips/mach-jz47xx/include/mach/x2600_ram.h
+index 3f94a0c4..a150de27 100644
+--- a/arch/mips/mach-jz47xx/include/mach/x2600_ram.h
++++ b/arch/mips/mach-jz47xx/include/mach/x2600_ram.h
+@@ -291,8 +291,27 @@ static inline void x2600_args_lpj(char *s, unsigned int mib)
+ 	}
+ }
+ 
+-/* Kiln's 6.6, by the start of its uImage name (kernel-ingenic66/build.sh) */
+-#define X2600_KILN66_NAME	"Linux-6.6-ad5x"
++/*
++ * Kiln's 6.6, by the start of its uImage name: "Linux-6.6-<board>"
++ * (kernel-ingenic66/build.sh), for every printer Kiln's SPL starts, the
++ * same list as ad5x_slot_a_kernel_ok (bootlogic.c). One SPL for them all:
++ * which printer a kernel belongs to is Kiln OS's check, not the SPL's.
++ */
++static inline int x2600_kiln66_name(const char *name)
++{
++	static const char *const kiln[] = {
++		"Linux-6.6-ad5x", "Linux-6.6-creator5",
++	};
++	unsigned int k, i;
++
++	for (k = 0; k < sizeof(kiln) / sizeof(kiln[0]); k++) {
++		for (i = 0; kiln[k][i] && name[i] == kiln[k][i]; i++)
++			;
++		if (!kiln[k][i])
++			return 1;
++	}
++	return 0;
++}
+ 
+ /*
+  * The SPL's own start of a kernel slot (no U-Boot proper): command line
+@@ -309,16 +328,13 @@ static inline void x2600_args_lpj(char *s, unsigned int mib)
+ static inline void x2600_args_spl(char *s, unsigned int size,
+ 				  unsigned int mib, const char *name)
+ {
+-	static const char kiln[] = X2600_KILN66_NAME;
+-	unsigned int i;
++	int kiln = x2600_kiln66_name(name);
+ 
+-	for (i = 0; kiln[i] && name[i] == kiln[i]; i++)
+-		;
+-	if (!kiln[i])
++	if (kiln)
+ 		x2600_args_kiln_low(s);
+-	if (!kiln[i] || mib < 512)
++	if (kiln || mib < 512)
+ 		x2600_args_drop_high_bank(s);
+-	if (!kiln[i])
++	if (kiln)
+ 		x2600_args_memory_words(s, size, mib, 0);
+ 	x2600_args_lpj(s, mib);
+ }
+diff --git a/board/flashforge/ad5x/bootlogic.c b/board/flashforge/ad5x/bootlogic.c
+index 1c59ad01..b4db4aa3 100644
+--- a/board/flashforge/ad5x/bootlogic.c
++++ b/board/flashforge/ad5x/bootlogic.c
+@@ -326,7 +326,9 @@ int ad5x_records_parse(const char *buf, struct ad5x_records *rec)
+ 
+ int ad5x_slot_a_kernel_ok(const char *name)
+ {
+-	return !strncmp(name, "Linux-6.6-ad5x", 14);
++	/* the same list as x2600_kiln66_name (mach/x2600_ram.h) */
++	return !strncmp(name, "Linux-6.6-ad5x", 14) ||
++	       !strncmp(name, "Linux-6.6-creator5", 18);
+ }
+ 
+ static int same(const char *a, const char *b)
+diff --git a/board/flashforge/ad5x/bootlogic.h b/board/flashforge/ad5x/bootlogic.h
+index 7694bbf2..9dbf79a6 100644
+--- a/board/flashforge/ad5x/bootlogic.h
++++ b/board/flashforge/ad5x/bootlogic.h
+@@ -141,8 +141,8 @@ unsigned int ad5x_wdt_seconds(const struct ad5x_inputs *in,
+ 
+ /*
+  * Whether p1's kernel, by its uImage name (ih_name, @name NUL-terminated),
+- * may start the recovery OS: only Kiln's 6.6 ("Linux-6.6-ad5x...", as
+- * kernel-ingenic66/build.sh names it). Kiln's main OS puts it there once
++ * may start the recovery OS: only Kiln's 6.6 ("Linux-6.6-ad5x..." or
++ * "Linux-6.6-creator5...", as kernel-ingenic66/build.sh names it). Kiln's main OS puts it there once
+  * Kiln's SPL is in the first MiB; Flashforge's 5.10 is never started by
+  * this U-Boot, a p1 holding it makes slot A not startable.
+  */
+-- 
+2.43.0
+
