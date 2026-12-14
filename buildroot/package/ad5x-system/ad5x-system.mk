@@ -37,6 +37,8 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 	# The AD5X's own steps in /data's setup (S05ad5x-data's hooks)
 	$(INSTALL) -D -m 0644 $(@D)/lib/printer-data.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/printer-data.sh
+	# and in S07ad5x-board's (the heartbeat, stock's board tools)
+	$(INSTALL) -D -m 0644 $(@D)/lib/board.sh $(TARGET_DIR)/usr/lib/ad5x/board.sh
 	for f in $(@D)/init.d/S*; do \
 		$(INSTALL) -D -m 0755 $$f $(TARGET_DIR)/etc/init.d/$$(basename $$f) \
 			|| exit 1; \

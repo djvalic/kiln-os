@@ -60,7 +60,7 @@ Flashforge boot loaders.
 |---|---|
 | Start scripts | `S60ad5x-eboard`, `S99ad5x-stock-copy` |
 | Programs | `ad5x-mcu`, `ad5x-mcu-version`, `boot_eboard`, `ad5x-flash-n32`, `ad5x-flash-ifs` and `ad5x-flash-eboard` (links to `ad5x-flash-iap`), `ad5x-restore-stock`, `ad5x-stock-copy`, `ad5x-touch-units` (the TSC2007), `ad5x-fb-progress` |
-| Libraries (`/usr/lib/ad5x`) | `printer-data.sh`: the AD5X's steps in `/data`'s setup (`S05ad5x-data` calls its hooks: stock's `Adventurer5M.json`, the old `printer.cfg` conversion, `plugins.cfg`, the editable macros) |
+| Libraries (`/usr/lib/ad5x`) | `printer-data.sh`: the AD5X's steps in `/data`'s setup (`S05ad5x-data` calls its hooks: stock's `Adventurer5M.json`, the old `printer.cfg` conversion, `plugins.cfg`, the editable macros); `board.sh`: its steps in `S07ad5x-board` (the PC11 heartbeat, stock's board tools on Flashforge's kernel) |
 | Data | the boards' Klipper firmware and its screens (`/usr/share/ad5x/mcu`, `/usr/share/ad5x/screens`) |
 
 ## The recovery OS
@@ -95,9 +95,10 @@ not a platform's), and replaces its overlay list and post-build scripts.
   `kiln_creator5`, `ifeq ($(BR2_KILN_PRINTER_CREATOR5),y)`). Each of these
   becomes a setting in the printer's `device.toml`, or a file in the
   printer's own package. Examples: `S00ad5x-kernel`'s Creator 5 pass on the
-  stock kernel, `S07ad5x-board`'s PC11 heartbeat, and the printer cases in
+  stock kernel and the printer cases in
   `tools/ad5x_unit_cfg.py`. A printer's own steps in a shared script can be
-  hooks it defines, as `S05ad5x-data`'s are (`lib/printer-data.sh`).
+  hooks it defines, as `S05ad5x-data`'s and `S07ad5x-board`'s are
+  (`lib/printer-data.sh`, `lib/board.sh`).
 - `board/flashforge-x2600/rootfs-overlay` holds the boot logo
   (`logo.jpg` and its 800x480 frames) and Fluidd's macro groups
   (`fluidd-macros.json`), because both Flashforge printers get them today.

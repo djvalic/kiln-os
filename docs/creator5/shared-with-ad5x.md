@@ -210,7 +210,7 @@ script-by-script reasons.
 | Group | Scripts |
 |---|---|
 | AD5X-only, gated (7) | `S00ad5x-kernel`, `S01ad5x-tryboot`, `S60ad5x-eboard`, `S99ad5x-booted`, `S99ad5x-install-recovery`, `S99ad5x-stock-copy`, `S99ad5x-update-recovery` |
-| Partly gated (1) | `S07ad5x-board`: PC11 heartbeat and stock tools AD5X-only; logo and backlight on both |
+| Partly gated (1) | `S07ad5x-board`: PC11 heartbeat and stock tools AD5X-only (hooks in its `lib/board.sh`, `ad5x-system`); logo and backlight on both |
 | Device mode (1) | `S68ad5x-update-agent` (gate `kiln_root_agent`): in full on the AD5X; on the Creator 5 (`[kiln] root_agent = true`) its device mode only: plugin root scripts, Moonraker's restart for plugins, an install (refused: no installer in the image) ([../devices.md](../devices.md) "Root agent", [plugins.md](plugins.md)) |
 | AD5X-only, not gated (1) | `S06ad5x-modules`: the recovery OS installs it unchanged; does nothing on Kiln's kernel |
 | Shared, AD5X steps gated (1) | `S05ad5x-data`: the Creator 5's own steps are `S05kiln-data` |
