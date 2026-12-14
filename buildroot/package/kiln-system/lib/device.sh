@@ -2,7 +2,7 @@
 # by buildroot/board/common/kiln_device.py from the device's device.toml;
 # docs/devices.md). Sourced by the start scripts of parts every printer
 # shares, so each takes its printer's values from the description instead
-# of from code (S35ad5x-sound: the buzzer's PWM channel), and finds the
+# of from code (S35ad5x-sound: the buzzer's PWM channel, if the description names one), and finds the
 # printer's partitions by their GPT names.
 #
 #   kiln_feature_param FEATURE PARAM [DEFAULT]

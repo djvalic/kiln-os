@@ -7,6 +7,12 @@ The Creator 5's buzzer, on its main board, is on the same pin and channel
 beeps and MIDI files on it, and HelixScreen plays its own UI sounds on the
 same channel.
 
+None of this is tied to the AD5X. Any printer whose buzzer is a PWM channel
+of its SoC names that channel in its `device.toml`
+(`"sound.buzzer" = { present = true, pwm_chip = 0, pwm_channel = 13 }`), and
+`S35ad5x-sound` (package `kiln-system`) sets it up at start. A printer
+whose description names no channel gets no buzzer from it.
+
 ## What it can do
 
 A piezo on a PWM pin makes a square wave at one pitch at a time, so a
