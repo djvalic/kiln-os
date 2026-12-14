@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a Kiln OS plugin folder before you copy it to the printer.
 
-Uses the plugin manager's own rules (klipper/extras/ad5x_plugins.py: the
+Uses the plugin manager's own rules (klipper/common/extras/ad5x_plugins.py: the
 same name, plugin.json, requires_os, plugin.cfg and extras checks that
 decide whether the printer loads or skips the plugin), adds a few of its
 own (unknown plugin.json keys, command names Klipper refuses, Python
@@ -46,9 +46,17 @@ TEST_TIMEOUT = 300
 CATALOG = os.path.join(REPO, "klipper", "plugin-catalog.json")
 
 
+def core_extras():
+    """Kiln's own Klipper modules a plugin's may not clash with: every
+    printer's (klipper/common/extras, klipper/<printer>/extras)."""
+    base = os.path.join(REPO, "klipper")
+    return sorted(os.path.join(base, d, "extras") for d in os.listdir(base)
+                  if os.path.isdir(os.path.join(base, d, "extras")))
+
+
 def load_manager():
-    """klipper/extras/ad5x_plugins.py, imported without Klipper."""
-    path = os.path.join(REPO, "klipper", "extras", "ad5x_plugins.py")
+    """klipper/common/extras/ad5x_plugins.py, imported without Klipper."""
+    path = os.path.join(REPO, "klipper", "common", "extras", "ad5x_plugins.py")
     spec = importlib.util.spec_from_file_location("ad5x_plugins", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -599,7 +607,7 @@ class Checker:
         ext = os.path.join(self.dir, "extras")
         if not os.path.isdir(ext):
             return
-        cores = [os.path.join(REPO, "klipper", "extras")]
+        cores = core_extras()
         if self.klippy:
             cores.append(os.path.join(self.klippy, "extras"))
         prefix = self.name.replace('-', '_')
@@ -657,7 +665,7 @@ class Checker:
         if not dirs:
             return
         self.need_api((1, 7), "plugin.json module_dirs")
-        cores = [os.path.join(REPO, "klipper", "extras")]
+        cores = core_extras()
         if self.klippy:
             cores.append(os.path.join(self.klippy, "extras"))
         # lower-case name -> where (the printer takes names that differ

@@ -72,7 +72,7 @@ The shipped sounds (`start`, `complete`, `error`, `paused`, `refill`,
 | `device.toml` | `"sound.buzzer" = { present = true, pwm_chip = 0, pwm_channel = 13 }`: which PWM channel the buzzer is on, per printer (device.json `feature_params`; [devices.md](devices.md)) |
 | `S35ad5x-sound` | Reads the chip and channel from device.json (`lib/device.sh`'s `kiln_feature_param`; without them 0 and 13), exports the channel (`pwmchip0/pwm13` on the AD5X and the Creator 5), lets user `klipper` drive it, writes `/run/ad5x-sound.conf` (`PWM=pwmchip0/pwm13`); no file means no buzzer (e.g. on the stock kernel). Runs on every printer |
 | `/usr/bin/ad5x-sound` | The player: `tone FREQ MS`, `play FILE.mid`, `notes FILE.mid` (prints the notes), `stop`; one at a time |
-| `klipper/extras/ad5x_sound.py` (`[ad5x_sound]`) | `M300`, `PLAY_MIDI`, `PLAY_SOUND`, `SOUND_STOP`, `SOUND_SETUP`, event sounds (watches `print_stats` and `ifs.refill`) |
+| `klipper/common/extras/ad5x_sound.py` (`[ad5x_sound]`) | `M300`, `PLAY_MIDI`, `PLAY_SOUND`, `SOUND_STOP`, `SOUND_SETUP`, event sounds (watches `print_stats` and `ifs.refill`) |
 | HelixScreen patch `0007` | Its sysfs PWM sound backend on our build (`HELIX_PWM_SOUND=<chip>:<channel>` from `S70helixscreen`, read from the conf file), and the Printer Sounds card |
 
 Never write the channel's `polarity`: this kernel driver applies it to

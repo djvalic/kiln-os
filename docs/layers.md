@@ -8,7 +8,7 @@ build, and the AD5X has no Creator 5 code.
 
 | Layer | Who pulls it in | Where |
 |---|---|---|
-| Kiln | every printer | `buildroot/package/kiln-system/`, `buildroot/board/common/` (`rootfs-overlay/`: nginx, NetworkManager, chrony, udev, `rcS`, dropbear, sudo) |
+| Kiln | every printer | `buildroot/package/kiln-system/`, `buildroot/board/common/` (`rootfs-overlay/`: nginx, NetworkManager, chrony, udev, `rcS`, dropbear, sudo), `klipper/common/` (`kiln.cfg` and the Klipper modules every printer gets: plugin manager, setup wizard, sound, nozzle, resume, print start, PCB fan) |
 | Flashforge X2600 | the AD5X, the Creator 5 | `buildroot/package/flashforge-x2600/`, `buildroot/board/flashforge-x2600/rootfs-overlay/` (the `/data/ad5x` links), `buildroot/platform/x2600/` (the CPU's Buildroot options), U-Boot's `board/flashforge/common/` (`u-boot/patches/0061`) |
 | A printer | that printer | `buildroot/board/<printer>/` (its `rootfs-overlay/`: the boot logo `logo.jpg` and its framebuffer frames, Fluidd's macro groups `fluidd-macros.json`, HelixScreen's settings), `buildroot/package/<printer>-system/`, `klipper/<printer>/`, U-Boot's `board/flashforge/<printer>/` |
 

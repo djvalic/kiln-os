@@ -16,7 +16,7 @@
 # TRASH_OFFSET [X=<dx>] [Y=<dy>] [DX=<step>] [DY=<step>] [RESET=1] [MOVE=1]
 # sets the offset (X/Y absolute, DX/DY added to it; RESET=1 back to the
 # factory spot) and saves it; MOVE=1 then moves the nozzle there. The AD5X's
-# macro of the same name (klipper/ad5x.cfg) takes the same parameters,
+# macro of the same name (klipper/ad5x/ad5x.cfg) takes the same parameters,
 # so HelixScreen drives both. Creator 5 only for now: the AD5X keeps its
 # macros (_PURGE_BOX_POS, which its IFS and setup wizard read) until it
 # moves to this module with a test on an AD5X; then it goes to

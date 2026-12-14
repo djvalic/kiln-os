@@ -14,7 +14,7 @@ The interface plugins may rely on is in `docs/plugin-api.md`.
 | Which plugins are on | `printer_data/config/plugins.cfg` | `ENABLE_PLUGIN` / `DISABLE_PLUGIN`, or you |
 | Moonraker parts of the enabled plugins | `printer_data/config/moonraker-plugins.conf` (generated) | Klipper and `S62moonraker`; don't edit |
 | Root's copies of the plugins' root scripts, and their boot scripts | `/data/ad5x/plugins-root/` (owned by root) | The update agent, when a plugin with root scripts is enabled, updated or disabled (`docs/plugin-root-hooks.md`) |
-| Plugin manager | `klipper/extras/ad5x_plugins.py`, `[ad5x_plugins]` in `ad5x.cfg` (other printers: `[kiln_plugins]` in Kiln's core `kiln.cfg`, `docs/creator5/plugins.md`) | System updates |
+| Plugin manager | `klipper/common/extras/ad5x_plugins.py`, `[ad5x_plugins]` in `ad5x.cfg` (other printers: `[kiln_plugins]` in Kiln's core `kiln.cfg`, `docs/creator5/plugins.md`) | System updates |
 
 `printer_data/config` is `/home/klipper/printer_data/config`, the same as
 `/data/ad5x/printer_data/config`.

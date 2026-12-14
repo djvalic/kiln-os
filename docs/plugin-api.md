@@ -14,7 +14,7 @@ Current: **1.23**.
   `LIST_PLUGINS`).
 - On the system: `AD5X_PLUGIN_API="1.23"` in `/usr/lib/os-release`
   (`/etc/os-release`), for scripts.
-- In the code: `PLUGIN_API_VERSION` in `klipper/extras/ad5x_plugins.py`
+- In the code: `PLUGIN_API_VERSION` in `klipper/common/extras/ad5x_plugins.py`
   (the build copies it to os-release). `tools/test_plugin_api_doc.py`
   checks that every command and status field of Kiln's Klipper modules
   is listed on this page or marked internal there.
@@ -508,7 +508,7 @@ screen show them) and `printer.ad5x_plugins.warnings`.
 ### What every printer config provides (1.22)
 
 A plugin can rely on these in every Kiln OS printer's Klipper config.
-The AD5X's config (`klipper/ad5x.cfg` and the files it includes) has all
+The AD5X's config (`klipper/ad5x/ad5x.cfg` and the files it includes) has all
 of them.
 
 | Object | |
@@ -903,7 +903,7 @@ check that a variable is there before using it.
 | `z_lift` | 5 | mm the bed is lifted off the bottom Z switch before homing when it rests on it | 1.13 |
 | `box_z` | 5 | Z at the purge box | 1.13 |
 
-### IFS (`klipper/extras/ifs.py`)
+### IFS (`klipper/ad5x/extras/ifs.py`)
 
 | Command | Parameters | What | Since |
 |---|---|---|---|
@@ -958,7 +958,7 @@ to cut, and `exclude_object` lists objects with outlines, none of them
 current, the print position at least 5 mm outside each outline's
 bounding box; else at the box.
 
-### Power-loss recovery (`klipper/extras/ad5x_resume.py`)
+### Power-loss recovery (`klipper/common/extras/ad5x_resume.py`)
 
 | Command | Parameters | What | Since |
 |---|---|---|---|

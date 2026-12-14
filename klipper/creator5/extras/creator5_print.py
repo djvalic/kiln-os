@@ -53,7 +53,7 @@
 #   #docked_delay: 3.0
 #
 # The cancel wrapper and the heating wait are kiln_print_start.py's
-# (klipper/extras/), shared with the AD5X's ad5x_soak. Our own code.
+# (klipper/common/extras/), shared with the AD5X's ad5x_soak. Our own code.
 #
 # Copyright (C) 2026  Kiln OS contributors
 #

@@ -97,7 +97,7 @@ colour when a print starts (`AUTO_ASSIGN_COLORS`, on by default); with
 
 | `auto_assign_colors` | `START_PRINT` | Tool map for the print |
 |---|---|---|
-| not set (the default), 1 | `IFS_MAP_MODE MODE=loaded ZMOD=1` before `PRINT_START` | the file's tools to the loaded slots by material and colour (`klipper/extras/ifs.py`); the map mode from before comes back when the print ends, in any state |
+| not set (the default), 1 | `IFS_MAP_MODE MODE=loaded ZMOD=1` before `PRINT_START` | the file's tools to the loaded slots by material and colour (`klipper/ad5x/extras/ifs.py`); the map mode from before comes back when the print ends, in any state |
 | 0 | no `IFS_MAP_MODE`, one console line | as the printer has it: fixed mode keeps T0-T3 -> slots 1-4 and any `IFS_MAP_TOOL` (console or screen) set before the print; loaded mode stays loaded |
 | 2-30 | as 1 | as 1; zMod's checks that stop a silent print on a poor match are not done (a line says so when it is saved) |
 
@@ -291,7 +291,7 @@ Differences from zMod:
 | `[extruder] pressure_advance: 0.035` (0.6 nozzle) | the files set it with `SET_PRESSURE_ADVANCE`; for others put it in `local.cfg` |
 | `[quickswap] insert_base_distance: 8.0` | `[ifs] prime_length` (see above) |
 | `filament_unload_before_cutting` | `[ifs] pre_cut_retract_length` (experimental, mode 2 PLA only; see above) |
-| `[zmod_ifs]` | none needed (`klipper/extras/ifs.py`) |
+| `[zmod_ifs]` | none needed (`klipper/ad5x/extras/ifs.py`) |
 
 Example `local.cfg` lines:
 

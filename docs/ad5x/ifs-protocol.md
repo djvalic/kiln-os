@@ -1,7 +1,7 @@
 # IFS protocol (stock IFS firmware 3.0.7)
 
 Source: IFS controller firmware `ifs.hex` from stock update 3.1.0 (IFS firmware reports version 3.0.7).
-Method: static analysis of the IFS firmware, then use. Kiln OS's `klipper/extras/ifs.py` drives the stock IFS firmware with part of this protocol on every printer; those parts are marked **used by Kiln OS** below. Everything not marked that way comes from the firmware alone and is **unconfirmed**: it has not been seen on the wire.
+Method: static analysis of the IFS firmware, then use. Kiln OS's `klipper/ad5x/extras/ifs.py` drives the stock IFS firmware with part of this protocol on every printer; those parts are marked **used by Kiln OS** below. Everything not marked that way comes from the firmware alone and is **unconfirmed**: it has not been seen on the wire.
 
 Clean-room note: this file describes behavior only. Decompiled output stays in scratch and never enters the repo.
 

@@ -74,7 +74,7 @@ speaker) `kiln_sound` and `ad5x_nozzle` (the nozzle size) `kiln_nozzle`. On the 
 sections, and each object is in Klipper twice, under both names
 (`printer.ad5x_plugins` and `printer.kiln_plugins` are one object), for
 good. Another printer's config has `[kiln_setup]` and so on
-(`klipper/extras/kiln_*.py` load the same modules) and only the `kiln_`
+(`klipper/common/extras/kiln_*.py` load the same modules) and only the `kiln_`
 names. A config never has both sections of one pair. Moonraker's kiln_os
 reads the plugin manager under either name; new readers ask for the
 `kiln_` name and fall back to the `ad5x_` one for releases before

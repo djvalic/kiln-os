@@ -111,7 +111,7 @@ start)
 	if [ -w $WQ ]; then
 		echo -10 > $WQ 2>/dev/null
 	fi
-	# Klippy locks its memory (klipper/extras/ad5x_mlock.py, docs/memory.md):
+	# Klippy locks its memory (klipper/ad5x/extras/ad5x_mlock.py, docs/memory.md):
 	# pages it touches stay in RAM, so page reclaim and the 256 MiB
 	# board's zram swap can't stall it mid-print. The kernel counts a
 	# locked mapping's whole size, not what is used, so a bounded limit

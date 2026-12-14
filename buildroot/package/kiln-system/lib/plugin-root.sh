@@ -15,7 +15,7 @@
 # The recovery image gets neither this file nor S06ad5x-early-hooks nor
 # S69 (kiln-recovery.mk, flashforge-x2600-recovery.mk).
 #
-# How a request comes in: Klipper (klipper/extras/ad5x_plugins.py) packs the
+# How a request comes in: Klipper (klipper/common/extras/ad5x_plugins.py) packs the
 # plugin's root/ folder into $D/plugin-NAME.tar and then writes
 # $D/plugin-request: three lines, the action (install, update or
 # uninstall), the plugin name and the tar's sha256 (empty for uninstall).

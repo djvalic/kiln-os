@@ -70,7 +70,8 @@
 # edit them. Moonraker follows links to folders in a root and keeps .git
 # folders out of reach. Fluidd 1.38 shows a root of its own read-only, so
 # a link it is, not register_directory. Uploading runs nothing: root/
-# scripts still need ENABLE_PLUGIN ... ROOT=1 (klipper/extras/ad5x_plugins.py).
+# scripts still need ENABLE_PLUGIN ... ROOT=1
+# (klipper/common/extras/ad5x_plugins.py).
 # For clients (docs/api.md):
 #   GET  /machine/kiln_os/info          OS version, API version (the plugin
 #                                       API's, from os-release), running

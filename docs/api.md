@@ -228,7 +228,7 @@ Klipper has started (`printer.objects.list`).
 
 The first eleven are Moonraker's `kiln_os` component
 (`moonraker/components/kiln_os.py`); the last two come from Klipper
-(`klipper/extras/ad5x_setup.py`, `ad5x_soak.py`) and Moonraker passes them
+(`klipper/common/extras/ad5x_setup.py`, `ad5x_soak.py`) and Moonraker passes them
 on.
 
 ### GET /machine/kiln_os/info

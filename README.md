@@ -187,7 +187,7 @@ section).
 ## IFS
 
 The IFS (the AD5X's 4-colour filament system) is driven by a Klipper module,
-`klipper/extras/ifs.py`. It handles tool changes, cut, unload and load,
+`klipper/ad5x/extras/ifs.py`. It handles tool changes, cut, unload and load,
 purge modes, swap tuning and new-spool pre-feed. HelixScreen shows an IFS
 panel. The serial protocol, as far as it is known, is documented in
 [docs/ad5x/ifs-protocol.md](docs/ad5x/ifs-protocol.md). Each IFS behaviour that

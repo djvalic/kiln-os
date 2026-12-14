@@ -69,7 +69,7 @@ start)
 	pwm=$(sed -n 's|^PWM=pwmchip\([0-9][0-9]*\)/pwm\([0-9][0-9]*\)$|\1:\2|p' \
 		/run/ad5x-sound.conf 2>/dev/null)
 	[ -n "$pwm" ] && export HELIX_PWM_SOUND=$pwm
-	# Log detail follows Klipper's LOG_MODE (klipper/extras/ad5x_log.py
+	# Log detail follows Klipper's LOG_MODE (klipper/ad5x/extras/ad5x_log.py
 	# writes comms/log-mode: "short" or "extended [until]"; docs/logs.md):
 	# short = warnings and errors, extended = debug. Klipper rewrites the
 	# file when it connects; the screen then follows printer.ad5x_log

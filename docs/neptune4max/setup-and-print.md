@@ -1,7 +1,7 @@
 # Neptune 4 Max: setup wizard and print macros (experimental)
 
 Kiln OS gives the Neptune 4 Max the same setup wizard as the AD5X
-(`klipper/extras/ad5x_setup.py`, here as `[kiln_setup]`) and its own print
+(`klipper/common/extras/ad5x_setup.py`, here as `[kiln_setup]`) and its own print
 macros (`klipper/neptune4max/print.cfg`) under the standard names Klipper,
 Fluidd, Mainsail and the slicers use. None of this has run on the printer
 yet: the laptop tests (`tools/test_kiln_setup.py`) are all it has.

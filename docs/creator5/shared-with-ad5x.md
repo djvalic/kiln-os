@@ -31,9 +31,9 @@ Three words are used throughout:
 | Runtime identity | Shared helper, per-printer value | os-release `VERSION_CODENAME`, `lib/printer.sh` (both printers' scripts), `kiln_os.py` |
 | Stock calibration import | Shared tool, per-printer sources | `tools/ad5x_unit_cfg.py` (`ad5x-unit-cfg`, `--printer creator5`), run by `S05ad5x-data` on the AD5X and `S05kiln-data` on the Creator 5 |
 | Moonraker components and API | Shared, AD5X features hidden elsewhere | `moonraker/components/kiln_os.py`, `kiln_lanes.py` |
-| Plugins | Shared system, per-printer config section and fit | `klipper/extras/ad5x_plugins.py` (`[ad5x_plugins]` / `[kiln_plugins]`), `device.json`, `S68ad5x-update-agent`'s device mode ([plugins.md](plugins.md)) |
+| Plugins | Shared system, per-printer config section and fit | `klipper/common/extras/ad5x_plugins.py` (`[ad5x_plugins]` / `[kiln_plugins]`), `device.json`, `S68ad5x-update-agent`'s device mode ([plugins.md](plugins.md)) |
 | HelixScreen | Shared build, per-printer define, patches and settings | `helixscreen.mk`, `patches/*/helixscreen`, `board/creator5/helixscreen-settings.json` |
-| Klipper host (config, modules) | Shared install step, per-printer modules and config | `klipper.mk`; `klipper/*.cfg`, `klipper/extras/` vs `klipper/creator5/` |
+| Klipper host (config, modules) | Shared install step, per-printer modules and config | `klipper.mk`; `klipper/common/extras/` vs `klipper/ad5x/`, `klipper/creator5/` |
 | MCU firmware (boards) | Per printer configs and patches, shared Klipper source and toolchain lookup | `klipper/mcu-configs/`, `tools/build_mcu.sh --printer`, `tools/arm_toolchain.sh` |
 | Tests | Some on both, most on one | `tools/test_*` |
 | Docs | Per printer folders + shared pages | `docs/ad5x/`, `docs/creator5/`, `docs/*.md` |
@@ -298,10 +298,10 @@ plugins fit:
 
 The config and modules are **per printer**; the install step is shared. Details:
 
-- `klipper.mk` installs `klipper/extras/*.py` into `klippy/extras` on both images, so the AD5X's
-  14 modules are also in the Creator 5 image, next to the Creator 5's six. The AD5X's configs,
-  plugins, sounds and first-boot files are in the Creator 5 image too; `S05ad5x-data`'s AD5X
-  steps are gated off there, so nothing reads them.
+- `klipper.mk` installs `klipper/common/extras/*.py` into `klippy/extras` on every image, and
+  each printer's own `klipper/<printer>/extras/*.py` next to them; the AD5X-only modules (IFS,
+  bed weighing, soak, log, mlock, config, envelope, ADC filament sensor) are only in the AD5X
+  image. Plugins and sounds are in the Creator 5 image too.
 - The AD5X image gets no per-printer step; `tools/test_klipper_mk.py` checks that `klipper.mk`
   expands to the same install text for it.
 - Kiln's Klipper stays off on the Creator 5: nothing writes `/data/ad5x/klipper.enable`.
@@ -383,7 +383,7 @@ that runs the old and new code on the same inputs and compares calls, output and
 | Klipper module install | `klipper.mk`'s per-printer step for `klipper/<printer>/extras` | `c5-klipper-image` | `test_klipper_mk.py` |
 | First-boot files | `S05ad5x-data` copies the AD5X's defaults folder and runs `ad5x-config-templates`; the Creator 5's `S05kiln-data` copies its own folder (with `unit.cfg`) | `c5-klipper-image` | `test_data_setup.py` |
 | Partition lookup | `kiln_part` in `lib/device.sh` (a partition's device by its GPT name, from `/sys/class/block`), used by `S05ad5x-data`, the Creator 5's `S05kiln-data` and `kiln-model`; each had its own `find_part` | `c5-rebase-1.3` | `test_data_setup.py` (the AD5X's runs as before) |
-| Print start cancel and heating wait | `klipper/extras/kiln_print_start.py`: the `pause_resume/cancel` endpoint wrapper (`CancelWatch`) and M109's / `TEMPERATURE_WAIT`'s wait that a cancel ends (`wait_heater`). `ad5x_soak` and `creator5_print` use it; the Creator 5 adds its tool-left-the-carriage check | `c5-rebase-1.3` | `test_kiln_print_start.py` (against `ad5x_soak.py` from e558870: errors, pauses, log, the endpoint and `cancel`) |
+| Print start cancel and heating wait | `klipper/common/extras/kiln_print_start.py`: the `pause_resume/cancel` endpoint wrapper (`CancelWatch`) and M109's / `TEMPERATURE_WAIT`'s wait that a cancel ends (`wait_heater`). `ad5x_soak` and `creator5_print` use it; the Creator 5 adds its tool-left-the-carriage check | `c5-rebase-1.3` | `test_kiln_print_start.py` (against `ad5x_soak.py` from e558870: errors, pauses, log, the endpoint and `cancel`) |
 | Shared print macros | `klipper/common/kiln-print.cfg` (installed as `/usr/share/ad5x/config/kiln-print.cfg`): `_PRINT_STATUS`, `_KILN_MOTION_RESET`, `M190` and `_KILN_PAUSE`, moved out of `ad5x.cfg` and the Creator 5's `print.cfg`, which include it. Each printer keeps what they call (`_PRINT_START_WAIT`, `_KILN_PAUSE_PARK`) | `c5-rebase-1.3` | `test_ad5x_config_merge.py` (the AD5X's merged config, every section and value, against the base commit) |
 | Installer log | `now` and `log` in `tools/install/install-lib.sh`, used by `ad5x-install.sh` and `c5-install.sh` | `c5-rebase-1.3` | `test_install_lib.py`, `test_c5_install.py` |
 | Arm toolchain lookup | `tools/arm_toolchain.sh`, sourced by `tools/build_mcu.sh` and `tools/test_creator5_simplefoc.sh` | `c5-foc2` | |
@@ -394,7 +394,7 @@ that runs the old and new code on the same inputs and compares calls, output and
 | Candidate | AD5X side | Creator 5 side | Why left |
 |---|---|---|---|
 | Boot-stage waker | `tools/boot_eboard.py` (`boot_eboard`, used by `ad5x-mcu`) | `kiln-boards-wake`, written from it: the same "Ready" / `A` / ack exchange | The Creator 5's waker listens up to 24 s for "Ready". Using it on the AD5X could add up to 24 s to every AD5X start, and needs an AD5X test first |
-| Print start and pause macros | `klipper/macros/print_start.cfg`, `prime_line.cfg`, `ad5x.cfg`'s pause and end | `klipper/creator5/print.cfg` | Shared by interface, not by file: the same macro names, parameters and status texts. The four identical macros are now one file (Shared, above); `_PRINT_START_END` is in the AD5X's editable `macros/print_start.cfg` template and is copied word for word (`tools/test_creator5_print_macros.py` checks it). The rest differ in positions, the purge box, the probe and the IFS; `ad5x_soak` uses AD5X positions and the weighing board's tare |
+| Print start and pause macros | `klipper/ad5x/macros/print_start.cfg`, `prime_line.cfg`, `ad5x.cfg`'s pause and end | `klipper/creator5/print.cfg` | Shared by interface, not by file: the same macro names, parameters and status texts. The four identical macros are now one file (Shared, above); `_PRINT_START_END` is in the AD5X's editable `macros/print_start.cfg` template and is copied word for word (`tools/test_creator5_print_macros.py` checks it). The rest differ in positions, the purge box, the probe and the IFS; `ad5x_soak` uses AD5X positions and the weighing board's tare |
 | Purge box | `TRASH_OFFSET`, `_PURGE_BOX_POS` and `_TRASH_CHECK` in `ad5x.cfg` | `purge_box.py` (`[purge_box]`, the same `TRASH_OFFSET` parameters) | `_PURGE_BOX_POS` is read by the IFS swap templates, zmod-compat, the setup wizard and the owner's copies of `macros/*.cfg` (an update doesn't rewrite them); the AD5X's falls back to `unit.cfg`'s offsets and keeps 1 mm from the end of Y. Moving the AD5X to the module changes its print path and needs a test on an AD5X |
 | Probe macros | `_CHECK_Z`, the print start Z check in `ad5x.cfg` | `creator5_eddy` (level board), `probe-kiln.cfg` / `creator5_pin_probe` (Kiln's toolhead firmware), `probe-stock.cfg` (stock's) | The AD5X's macros are built around its nozzle-contact probe and the weighing board's tare. The Creator 5 has no counterpart yet ([board-firmware.md](board-firmware.md) §6.5) |
 | Tool change checks | the homed and printing checks in `ifs.py` | `creator5_toolchange` | Candidates for sharing once AD5X tests can run: moving them changes the AD5X's module without its tests (`test_ifs.py` is not in this tree) ([klipper.md](klipper.md)) |

@@ -191,7 +191,7 @@ default = false
 cmdline_expect = ["ad5x.kernel=own"]
 notes = "On with 'ad5x-kernel mainline on' (/data/ad5x/kernel/mainline); DRM display (fbdev at RGB565)"
 
-# docs/architecture.md "The boards"; klipper/ad5x.cfg; klipper/generic-flashforge-ifs.cfg
+# docs/architecture.md "The boards"; klipper/ad5x/ad5x.cfg; klipper/ad5x/generic-flashforge-ifs.cfg
 [[mcus]]
 name = "mainboard"
 klipper_name = "mcu"
@@ -235,7 +235,7 @@ firmware_options = ["vendor", "klipper"]
 flash_method = "vendor-bootloader"
 flash_tool = "ad5x-flash-ifs"
 required = false
-notes = "4-slot filament unit. Flashforge's firmware by default, driven by klipper/extras/ifs.py; Klipper firmware with /data/ad5x/ifs-klipper.enable (docs/ad5x/ifs-protocol.md, docs/ad5x/mcu-flashing.md)"
+notes = "4-slot filament unit. Flashforge's firmware by default, driven by klipper/ad5x/extras/ifs.py; Klipper firmware with /data/ad5x/ifs-klipper.enable (docs/ad5x/ifs-protocol.md, docs/ad5x/mcu-flashing.md)"
 
 [[mcus]]
 name = "weighing"
@@ -247,7 +247,7 @@ baud = 9600
 firmware = "vendor"
 flash_method = "none"
 required = false
-notes = "Bed weighing board (load cells): not a Klipper MCU, stock firmware, never flashed; driven by klipper/extras/ad5x_weight.py (docs/ad5x/bed-weighing-board.md)"
+notes = "Bed weighing board (load cells): not a Klipper MCU, stock firmware, never flashed; driven by klipper/ad5x/extras/ad5x_weight.py (docs/ad5x/bed-weighing-board.md)"
 
 [display]
 # kernel-ingenic66/README.md (ad5x-display.dtsi), docs/ad5x/pinout.md "J5 LCD"
@@ -271,7 +271,7 @@ stock_config = "/usr/data/config/printer.cfg"
 stock_config_dir = "/usr/data/config"
 stock_host = "Flashforge Klipper fork under Python 3.8.2 (/usr/prog/klipper)"
 config_dir = "/home/klipper/printer_data/config"
-kiln_config = "klipper/ad5x.cfg (installed read-only as /usr/share/ad5x/config/ad5x.cfg)"
+kiln_config = "klipper/ad5x/ad5x.cfg (installed read-only as /usr/share/ad5x/config/ad5x.cfg)"
 kinematics = "corexy"
 # The Klipper host started by default (docs/devices.md, "Klipper host"):
 # kiln-host, Kiln's Rust host, on by default on the AD5X (owner
@@ -336,13 +336,13 @@ camera = true
 "display.touch" = true
 
 [feature_notes]
-"filament.ifs" = "4-slot filament unit on /dev/ttyS4 (klipper/extras/ifs.py, docs/ad5x/ifs-protocol.md)"
+"filament.ifs" = "4-slot filament unit on /dev/ttyS4 (klipper/ad5x/extras/ifs.py, docs/ad5x/ifs-protocol.md)"
 "filament.lanes" = "the IFS's 4 slots, lane1..lane4 in lane_data (kiln_lanes)"
 "probe.bed" = "the bed weighing board: the nozzle touching the bed is read as force (contact)"
 "probe.load_cell" = "bed weighing board on /dev/ttyS7 (docs/ad5x/bed-weighing-board.md)"
 "probe.tare" = "LOAD_CELL_TARE (WEIGHT_TARE)"
 "safety.nozzle_force" = "from the load cell: the nozzle-guard plugin (docs/nozzle-guard.md)"
-"motion.drivers" = "TMC2209 drivers (Z current, StallGuard; klipper/ad5x.cfg)"
+"motion.drivers" = "TMC2209 drivers (Z current, StallGuard; klipper/ad5x/ad5x.cfg)"
 "motion.current_control" = "TMC2209 run current (Z current setting)"
 "motion.stall_detect" = "TMC2209 StallGuard"
 "power.relay" = "none on the board: a plugin drives one from a GPIO with early boot hooks and the recovery OS's pins (#98, docs/plugin-root-hooks.md)"
@@ -351,7 +351,7 @@ camera = "USB UVC, at most two (ustreamer, S64ad5x-camera)"
 "os.return_stock" = "Return to Flashforge firmware from the recovery OS (ad5x-return-stock)"
 "os.boot_recovery" = "the recovery OS in slot A (docs/recovery-os.md)"
 "os.extended_memory" = "512 MiB boards only: kiln_os lists memory_mode there (docs/memory.md)"
-"filament.runout" = "toolhead filament and cutter sensors (ADC, klipper/ad5x.cfg)"
+"filament.runout" = "toolhead filament and cutter sensors (ADC, klipper/ad5x/ad5x.cfg)"
 "home.z" = "a switch at Z max; Z homes first, then X and Y"
 "bed.mesh" = "5x5"
 "nozzle.clean" = "a brush at the purge box, and the bed edge"
@@ -371,7 +371,7 @@ camera = "USB UVC, at most two (ustreamer, S64ad5x-camera)"
 mmu = "ifs, 4 slots"
 nfc = "no reader on the board; the LaneTag plugin works with a USB NFC reader (docs/plugins.md)"
 sound = "piezo speaker on PC12, PWM channel 13 (docs/sound.md)"
-filament_sensor = "toolhead filament and cutter sensors (ADC, klipper/ad5x.cfg)"
+filament_sensor = "toolhead filament and cutter sensors (ADC, klipper/ad5x/ad5x.cfg)"
 wifi = "RTL8821CU on USB (rtw88, kernel-ingenic66/README.md)"
 chamber_light = "yes"
 
