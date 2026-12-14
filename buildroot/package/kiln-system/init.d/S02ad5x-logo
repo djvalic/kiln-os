@@ -5,10 +5,16 @@
 # ad5x-fb-show needs Python and PIL, which add a second or more, and runs
 # after S05 and S06.
 #
-# The frames are /usr/share/ad5x/logo.jpg rendered ahead of time
-# (tools/make_logo.py --raw; tools/test_fb_show.sh checks they match it):
-#   logo-16.raw.gz  RGB565 little-endian, stride 1600 (7.3 kernel)
-#   logo-32.raw.gz  XRGB8888 (BGRX bytes), stride 3200 (6.6 kernel)
+# The frames are the printer's /usr/share/ad5x/logo.jpg rendered ahead of
+# time, from its own overlay (board/<printer>/rootfs-overlay), each exactly
+# the framebuffer's line wide:
+#   logo-BPP.raw.gz         800 pixels a line (the AD5X: tools/make_logo.py
+#                           --raw, tools/test_fb_show.sh checks they match):
+#     logo-16.raw.gz  RGB565 little-endian, stride 1600 (7.3 kernel)
+#     logo-32.raw.gz  XRGB8888 (BGRX bytes), stride 3200 (6.6 kernel)
+#   logo-BPP-STRIDE.raw.gz  any other line (the Creator 5's 480x800 panel,
+#                           turned: logo-32-1920.raw.gz, make_logo.py
+#                           --raw-turned)
 # Order: fbcon's cursor blink off (6.6 has fbcon; its blinking cursor would
 # be stamped on the logo), the frame, the pan to frame 0 (7.3 turns the
 # panel and its backlight on with this first modeset), then the backlight:
@@ -22,8 +28,8 @@
 # returns (our kernel starts and runs this from the top); when it falls back
 # to the stock kernel, S07 draws the logo with stock's tools. Nothing in USB
 # test mode either (stock has drawn its own). Another depth than 16 or 32
-# bpp, a stride other than 800 pixels, no frame file or no framebuffer
-# within 2 s: nothing drawn here, S07 draws the logo as before.
+# bpp, no frame file for the framebuffer's stride or no framebuffer within
+# 2 s: nothing drawn here, S07 draws the logo as before.
 # The work runs in the background, so it never holds the boot up.
 #
 # Test overrides (tools/test_boot_logo.sh): AD5X_LIB (/usr/lib/ad5x),
@@ -56,12 +62,16 @@ early_logo() {
 	16|32) ;;
 	*) echo "logo: $bpp bits per pixel: S07 draws it"; return 1 ;;
 	esac
-	# the frames are exactly 800 pixels a line, no padding
-	if [ "$stride" != $((800 * bpp / 8)) ]; then
-		echo "logo: stride $stride at $bpp bpp is not 800 pixels: S07 draws it"
-		return 1
+	# the frames are exactly a line wide, no padding
+	if [ "$stride" = $((800 * bpp / 8)) ]; then
+		raw=$SHARE/logo-$bpp.raw.gz
+	else
+		raw=$SHARE/logo-$bpp-$stride.raw.gz
+		if [ ! -f $raw ]; then
+			echo "logo: stride $stride at $bpp bpp is not 800 pixels: S07 draws it"
+			return 1
+		fi
 	fi
-	raw=$SHARE/logo-$bpp.raw.gz
 	[ -f $raw ] || { echo "logo: no $raw: S07 draws it"; return 1; }
 	echo 0 > $SYS/class/graphics/fbcon/cursor_blink 2>/dev/null
 	zcat $raw > $DEV/fb0 || { echo "logo: writing $raw failed: S07 draws it"; return 1; }

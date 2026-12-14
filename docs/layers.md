@@ -10,7 +10,7 @@ build, and the AD5X has no Creator 5 code.
 |---|---|---|
 | Kiln | every printer | `buildroot/package/kiln-system/`, `buildroot/board/common/` (`rootfs-overlay/`: nginx, NetworkManager, chrony, udev, `rcS`, dropbear, sudo) |
 | Flashforge X2600 | the AD5X, the Creator 5 | `buildroot/package/flashforge-x2600/`, `buildroot/board/flashforge-x2600/rootfs-overlay/` (the `/data/ad5x` links), `buildroot/platform/x2600/` (the CPU's Buildroot options), U-Boot's `board/flashforge/common/` (`u-boot/patches/0061`) |
-| A printer | that printer | `buildroot/board/<printer>/`, `buildroot/package/<printer>-system/`, `klipper/<printer>/`, U-Boot's `board/flashforge/<printer>/` |
+| A printer | that printer | `buildroot/board/<printer>/` (its `rootfs-overlay/`: the boot logo `logo.jpg` and its framebuffer frames, Fluidd's macro groups `fluidd-macros.json`, HelixScreen's settings), `buildroot/package/<printer>-system/`, `klipper/<printer>/`, U-Boot's `board/flashforge/<printer>/` |
 
 The recovery OS has the same three layers (section "The recovery OS").
 
@@ -98,11 +98,6 @@ not a platform's), and replaces its overlay list and post-build scripts.
   `tools/ad5x_unit_cfg.py`. A printer's own steps in a shared script can be
   hooks it defines, as `S05ad5x-data`'s and `S07ad5x-board`'s are
   (`lib/printer-data.sh`, `lib/board.sh`).
-- `board/flashforge-x2600/rootfs-overlay` holds the boot logo
-  (`logo.jpg` and its 800x480 frames) and Fluidd's macro groups
-  (`fluidd-macros.json`), because both Flashforge printers get them today.
-  The Creator 5's panel is 480x800 turned: it needs its own frames. The
-  macro groups need splitting into Kiln's and the AD5X's IFS group.
 - The Creator 5's own files, which `board/creator5/post-build.sh` installs
   today, move into a `creator5-system` package.
 - Recovery OS: `lib/recovery.sh` is the X2600's (the SPL table, the `ota`

@@ -2,7 +2,7 @@
 """Boot logo for Kiln OS: 800x480 baseline JPEG (the panel size).
 
 usage: make_logo.py [--recovery] [-o logo.jpg] [--rgb565 preview.png]
-                    [--wordmark-font TTF]
+                    [--wordmark-font TTF] [--tagline TEXT]
 The brand lockup (docs/brand/logo/kiln-lockup-single-dark.svg) on the
 brand ground: the mark (ring with four gaps and the K, drawn from the SVG's
 own geometry, no font), "KILN OS" in Fira Sans Compressed ExtraBold (the
@@ -14,6 +14,9 @@ Shown at boot by S07ad5x-board until HelixScreen takes the screen.
 (board/common/recovery/rootfs-overlay/usr/share/ad5x/recovery-logo.jpg):
 the same mark and scale, "RECOVERY" in the warning colour in place of
 "KILN OS" (a word, not only a colour) and its own tagline.
+--tagline: the main logo's line under the wordmark, the printer's name
+(default "for the Flashforge AD5X"; the Creator 5's logo has "for the
+Flashforge Creator 5", board/creator5/rootfs-overlay).
 --raw JPEG / --raw-turned JPEG OUT: framebuffer frames (below).
 --rgb565: also write a PNG of what a 16 bpp panel shows (ad5x-fb-show's
 packing). The fonts are needed only to make the JPEGs, not on the printer.
@@ -102,12 +105,12 @@ def rgb565_view(img):
                                b.point(lambda v: (v & 0xf8) | (v >> 5))))
 
 
-def render(recovery, wordmark_path=None):
+def render(recovery, wordmark_path=None, tagline=None):
     s = SCALE * SS
     word_f = wordmark_font(wordmark_path, round(WORD_SIZE * s))
     tag_f = font("Regular", round(TAG_SIZE * s))
     tagline = ("update  ·  backup  ·  rescue" if recovery
-               else "for the Flashforge AD5X")
+               else tagline or "for the Flashforge AD5X")
     # "KILN RECOVERY" would not fit the panel at the lockup's scale
     words = [("RECOVERY", WARNING)] if recovery else [("KILN OS", TEXT)]
     polys = mark_polygons()
@@ -147,8 +150,11 @@ def main():
                     help="also write what a 16 bpp (RGB565) panel shows")
     ap.add_argument("--wordmark-font", metavar="TTF",
                     help="Fira Sans Compressed ExtraBold, if not in a system path")
+    ap.add_argument("--tagline", metavar="TEXT",
+                    help="the main logo's line under the wordmark "
+                    "(default: for the Flashforge AD5X)")
     args = ap.parse_args()
-    img = render(args.recovery, args.wordmark_font)
+    img = render(args.recovery, args.wordmark_font, args.tagline)
     # baseline, full-resolution colour: what stock's cmd_jpeg_display reads
     img.save(args.output, "JPEG", quality=90, optimize=True, progressive=False,
              subsampling=0)
