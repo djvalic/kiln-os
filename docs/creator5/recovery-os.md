@@ -85,4 +85,23 @@ written. Its stock save rewrites `SHA256SUMS` without `kernel2.img`, which
 Then the flag to A and a restart: Flashforge's SPL, p1's 5.10, `S00ad5x-recovery-kernel`'s
 chainload, the recovery OS on 6.6 ready at 7.6 s (`slot=A`), the menu on the screen;
 `ad5x-boot-main` back to Kiln. Back to stock: `c5-install.sh --undo`.
-Not tested yet: the 6.6 fall-back to slot B, an `.swu` install.
+Not tested yet: the 6.6 fall-back to slot B.
+
+## Updates (step 4)
+
+The main image carries the Creator 5's recovery OS: build `creator5_recovery_defconfig`
+first, then the main image with `AD5X_RECOVERY_IMAGE=.../output-creator5-recovery/images/
+rootfs.squashfs`. The recovery build writes `rootfs.hwrevision` next to its image
+(`board/ad5x-recovery/post-image.sh`) and the main build refuses a recovery image made
+for another printer (`board/common/post-build.sh`). `S99ad5x-update-recovery` runs on an
+installed Creator 5 (gated with `slot_scripts`): slot A gets the carried recovery OS when
+its content ID differs; its kernel comes from slot B's stock 5.10 (Flashforge's SPL), and
+kernel2 and the boot loader notice stay the AD5X's. Updates: `tools/make_swu.sh -r
+buildroot/output-creator5/images/rootfs.squashfs` (device `creator5`, no kernel), then
+`ad5x-update --reboot FILE.swu` on the printer, or the recovery's own upload page.
+
+Result (2026-12-14, first unit): `c5-step4.swu` (v1.3.0-rc3+252.gdddf8b6, 96 MB) staged
+from Kiln, the recovery OS took it (hardware `creator5 1.0` verified, kernel2 kept,
+slot B written and verified, flag `ota:kernel2`) and restarted into Kiln from slot B
+(`last-ok` 1.93 s slot B 6.6.18-rt23-c5, Klipper ready). Slot A's ID `67f9f52121c4f895`
+equals the carried one: `S99ad5x-update-recovery` left it alone (no update log, no tries).

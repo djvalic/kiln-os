@@ -35,10 +35,13 @@
 umask 022
 
 LIB=${AD5X_LIB:-/usr/lib/ad5x}
-# The AD5X's only: writes slot A and kernel2. On another printer nothing
-# at all (lib/printer.sh, docs/creator5/start-scripts.md).
+# Writes slot A (and kernel2 under Kiln's SPL): the AD5X's, and an
+# installed Creator 5's (its own recovery OS, docs/creator5/recovery-os.md;
+# Flashforge's SPL there, so slot A gets slot B's stock 5.10 and kernel2
+# nothing). On another printer nothing at all (lib/printer.sh,
+# docs/creator5/start-scripts.md).
 . $LIB/printer.sh
-ad5x_only S99ad5x-update-recovery "$1" || exit 0
+slot_scripts S99ad5x-update-recovery "$1" || exit 0
 . $LIB/slot.sh
 [ -f $LIB/uboot.sh ] && . $LIB/uboot.sh
 R=${AD5X_RECOVERY_IMG:-/usr/share/ad5x/recovery}
@@ -119,8 +122,10 @@ kernel2_due() {
 	return 0
 }
 
-# the boot loader notice for the touch screen (above)
+# the boot loader notice for the touch screen (above): Kiln's boot loader
+# is the AD5X's
 bl_notice() {
+	kiln_ad5x || return 0
 	command -v ad5x-bootloader-notice >/dev/null 2>&1 || return 0
 	mkdir -p /data/ad5x/bootloader-notice &&
 		ad5x-bootloader-notice --start > /data/ad5x/bootloader-notice/last 2>&1

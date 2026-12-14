@@ -41,8 +41,8 @@
 # from board/<device>/device.toml), else its os-release codename (roots
 # before device.json: the AD5X's). The .swu's sw-description puts
 # everything under a section named for the board and says kiln_device;
-# the .zip carries device.txt. Only AD5X roots are made into updates so
-# far: another printer's image is experimental (no updates).
+# the .zip carries device.txt. Updates are made for the printers with a
+# Kiln recovery OS: the AD5X and the Creator 5 (docs/creator5/recovery-os.md).
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 IMG=$REPO/buildroot/output/images
@@ -101,11 +101,12 @@ if [ -x "$US" ] || command -v "$US" >/dev/null; then
 	! grep -qx 'squashfs-root/etc/ad5x-recovery' <<<"$LIST" ||
 		die "$ROOTFS is the recovery OS, not the main OS"
 	# The printer it was built for (board/common/post-build.sh:
-	# /etc/kiln/device.json from BR2_KILN_PRINTER's device.toml). The
-	# recovery OS is the AD5X's: another printer's root (creator5_defconfig,
-	# work in progress) must never become an update an AD5X takes. A root
-	# without device.json (older builds) is told by its codename; without
-	# that too it is an AD5X's.
+	# /etc/kiln/device.json from BR2_KILN_PRINTER's device.toml). Updates
+	# are made for printers with a Kiln recovery OS in slot A: the AD5X and
+	# the Creator 5 (docs/creator5/recovery-os.md). The update carries the
+	# device and revision; each recovery takes only its own printer's
+	# (kiln_package_check). A root without device.json (older builds) is
+	# told by its codename; without that too it is an AD5X's.
 	DEVICE=$("$US" -cat "$ROOTFS" etc/kiln/device.json 2>/dev/null |
 		sed -n 's/^  "id": "\([a-z0-9]*\)",\{0,1\}$/\1/p' | head -1 || :)
 	HWREV=$("$US" -cat "$ROOTFS" etc/kiln/device.json 2>/dev/null |
@@ -118,8 +119,10 @@ if [ -x "$US" ] || command -v "$US" >/dev/null; then
 		*) DEVICE=$CODENAME ;;
 		esac
 	fi
-	[ "$DEVICE" = ad5x ] ||
-		die "$ROOTFS is a $DEVICE root (${CODENAME:-no codename}), not an AD5X's: no update is made for it"
+	case $DEVICE in
+	ad5x | creator5) ;;
+	*) die "$ROOTFS is a $DEVICE root (${CODENAME:-no codename}): no update is made for it (no Kiln recovery OS)" ;;
+	esac
 fi
 DEVICE=${DEVICE:-ad5x} HWREV=${HWREV:-1.0}
 if [ -z "$NOKERNEL" ]; then
