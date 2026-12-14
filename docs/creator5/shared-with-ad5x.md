@@ -202,9 +202,10 @@ structure: a shared Flashforge X2600 `.dtsi` and a thin board file per printer.
 
 ## Start-up
 
-The 30 scripts in `init.d/` of `buildroot/package/kiln-system/`, `flashforge-x2600/` and `ad5x-system/` ([../layers.md](../layers.md)); the Creator 5's image has the first two packages' 28, not the AD5X's `S60ad5x-eboard` and `S99ad5x-stock-copy`. Scripts that are
-the AD5X's alone source `lib/printer.sh` and end early with `ad5x_only NAME "$1" || exit 0`. On
-the AD5X the gate returns at once and prints nothing. `docs/creator5/start-scripts.md` has the
+The 30 scripts in `init.d/` of `buildroot/package/kiln-system/`, `flashforge-x2600/` and `ad5x-system/` ([../layers.md](../layers.md)); the Creator 5's image has the first two packages' 28, not the AD5X's `S60ad5x-eboard` and `S99ad5x-stock-copy`. A shared script
+that is the AD5X's alone for now (`S99ad5x-install-recovery`) sources `lib/printer.sh` and ends
+early with `ad5x_only NAME "$1" || exit 0`. On the AD5X the gate returns at once and prints
+nothing. `docs/creator5/start-scripts.md` has the
 script-by-script reasons.
 
 | Group | Scripts |
@@ -241,7 +242,7 @@ An unknown codename gets the shared steps only.
 | Piece | What it does | Status |
 |---|---|---|
 | os-release `VERSION_CODENAME` | Written by `board/common/post-build.sh`: `AD5X` or `Creator5`. None counts as the AD5X | Shared mechanism |
-| `lib/printer.sh` | The one printer check for shell scripts on both printers: `KILN_PRINTER` (`ad5x`, `creator5` for `Creator5` and `Creator5Pro`, or the codename), `KILN_CODENAME`, `kiln_printer`, `kiln_ad5x`, `kiln_creator5`, `ad5x_only`. Reads the first `VERSION_CODENAME` line, as `kiln_os.read_codename`. Used by the AD5X-only start scripts, `S05ad5x-data`, `S05kiln-data`, `kiln-model`, `kiln-mainboard-reset` and `S59kiln-mainboard-reset` | Shared |
+| `lib/printer.sh` | The one printer check for shell scripts on both printers: `KILN_PRINTER` (the id in `/etc/kiln/device.json`: `ad5x`, `creator5` for the Creator 5 and the 5 Pro; `ad5x` without it), `KILN_CODENAME` (the first `VERSION_CODENAME` line, as `kiln_os.read_codename`), `kiln_printer`, `kiln_ad5x`, `kiln_creator5`, `ad5x_only`. Used by `S99ad5x-install-recovery`, `S68ad5x-update-agent`, `S05ad5x-data`, `S05kiln-data`, `kiln-model`, `kiln-mainboard-reset` and `S59kiln-mainboard-reset` | Shared |
 | `kiln-model` + `S05kiln-model` | Creator 5 only. Takes the image's codename from `lib/printer.sh` and finds usershare with `lib/device.sh`'s `kiln_part`; finds the Creator 5 or 5 Pro and its extras; writes `/run/kiln/model.json`; on a Pro binds `/run/kiln/os-release` (codename `Creator5Pro`, plus `KILN_IMAGE_CODENAME`) over `/usr/lib/os-release` | Separate (uses the shared helper) |
 | `moonraker/components/kiln_os.py` | `read_codename`, `is_ad5x` (codename empty or `AD5X`), `AD5X_ONLY_FEATURES` removed from `/machine/kiln_os/info` elsewhere and answered 409 there; `model` field from `model.json`, never on the AD5X | Shared |
 | `/usr/share/kiln/device.toml` | kiln-port-kit device profile | Creator 5 only |
@@ -376,7 +377,7 @@ that runs the old and new code on the same inputs and compares calls, output and
 
 | Piece | Now | Branch | AD5X check |
 |---|---|---|---|
-| Printer identity | `lib/printer.sh` for both printers' scripts: `KILN_CODENAME`, `kiln_creator5`, `Creator5Pro` counted as creator5. `kiln-model` dropped its own os-release parser; `kiln-mainboard-reset` and `S59kiln-mainboard-reset` gate on `kiln_creator5` | `c5-share` | `test_printer_sh.py` |
+| Printer identity | `lib/printer.sh` for both printers' scripts: `KILN_CODENAME`, `kiln_creator5`, `KILN_PRINTER` from `device.json`'s id (the 5 Pro's image is `creator5`). `kiln-model` dropped its own os-release parser; `kiln-mainboard-reset` and `S59kiln-mainboard-reset` gate on `kiln_creator5` | `c5-share` | `test_printer_sh.py` |
 | Reading the codename | The first `VERSION_CODENAME` line everywhere: `lib/printer.sh`, `kiln_os.read_codename`, `kiln-model` (through `printer.sh`), `tools/make_swu.sh` | `c5-share` and later | `test_printer_sh.py` |
 | Stock calibration import | One tool, `ad5x-unit-cfg`, with per-printer sources: `Adventurer5M.json` (AD5X); stock's Klipper `printer.cfg` and `firmwareRes/config/*.json` (Creator 5) | `c5-klipper-image` | `test_unit_cfg.py`, `test_data_setup.py` |
 | Klipper module install | `klipper.mk`'s per-printer step for `klipper/<printer>/extras` | `c5-klipper-image` | `test_klipper_mk.py` |

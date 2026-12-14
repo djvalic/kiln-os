@@ -21,11 +21,8 @@
 # it (a root SSH session may run with umask 077; issue #31)
 umask 022
 
-# The boot flag, Kiln's U-Boot's state, the first MiB saved: the AD5X's,
-# and an installed Creator 5's (the same flag and boot loader). On another
-# printer nothing at all (lib/printer.sh, docs/creator5/start-scripts.md).
-. ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
-slot_scripts S99ad5x-booted "$1" || exit 0
+# The boot flag, Kiln's U-Boot's state, the first MiB saved: the same on
+# every Flashforge X2600 printer (flag and boot loader).
 . ${AD5X_LIB:-/usr/lib/ad5x}/slot.sh
 # lib/uboot.sh: optional, so that a missing file can't stop this script
 # (the boot flag goes back to this slot here)

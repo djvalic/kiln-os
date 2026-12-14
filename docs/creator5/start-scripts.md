@@ -9,27 +9,35 @@ Creator 5.
 
 ## How a script knows the printer
 
-`lib/printer.sh` (installed as `/usr/lib/ad5x/printer.sh`, main image only) reads os-release's
-`VERSION_CODENAME` once, when a script sources it: `AD5X` or none gives `KILN_PRINTER=ad5x`,
-`Creator5` (and the `Creator5Pro` that `S05kiln-model` binds on a 5 Pro) gives `creator5` (as
-Moonraker's `kiln_os`, `read_codename` and `is_ad5x`). The build writes the codename
-(`board/common/post-build.sh`, from `BR2_KILN_PRINTER`). The helper uses shell builtins only.
-`KILN_CODENAME` keeps the codename itself and `kiln_creator5` is true on the Creator 5 and the
-5 Pro: the Creator 5's own scripts (`kiln-model`, `kiln-mainboard-reset`,
-`S59kiln-mainboard-reset`) read the printer through the same helper as the AD5X's, not with a
-parser of their own.
+Mostly it doesn't need to: each printer's image has only its own packages
+([../layers.md](../layers.md)). `ad5x-system`'s scripts (`S60ad5x-eboard`, `S99ad5x-stock-copy`)
+are only in the AD5X's image; `flashforge-x2600`'s slot scripts (`S00ad5x-kernel`,
+`S01ad5x-tryboot`, `S99ad5x-booted`, `S99ad5x-update-recovery`) run on every Flashforge X2600
+printer and take what differs from the printer's description (`device.toml`: `chainload.conf`,
+`os.own_bootloader`) or from hooks the printer's package installs (`lib/printer-data.sh`,
+`lib/board.sh`).
 
-A script that is the AD5X's alone starts with
+Where a shared script still has to ask, `lib/printer.sh` (installed as
+`/usr/lib/ad5x/printer.sh`, main image only) answers once, when a script sources it:
+`KILN_PRINTER` is the id in the image's description (`/etc/kiln/device.json`: `ad5x`,
+`creator5` for the Creator 5 and the 5 Pro, `neptune4max`; `ad5x` without one, as every image
+before it was the AD5X's). `KILN_CODENAME` keeps os-release's `VERSION_CODENAME` (`Creator5Pro`
+where `S05kiln-model` bound its own os-release on a 5 Pro). The helper uses shell builtins only.
+`kiln_creator5` is true on the Creator 5 and the 5 Pro: the Creator 5's own scripts
+(`kiln-model`, `kiln-mainboard-reset`, `S59kiln-mainboard-reset`) read the printer through the
+same helper as the AD5X's, not with a parser of their own.
+
+A shared script that is the AD5X's alone for now (`S99ad5x-install-recovery`) starts with
 
 ```sh
 . ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
-ad5x_only S60ad5x-eboard "$1" || exit 0
+ad5x_only S99ad5x-install-recovery "$1" || exit 0
 ```
 
 before anything but `umask` and plain assignments. On the AD5X `ad5x_only` returns at once and
 prints nothing, so the script runs exactly as before. On another printer it prints one line for
-`start` (`S60ad5x-eboard: the AD5X's only, nothing to do on this printer (creator5)`), none for
-`stop`, and the script ends.
+`start` (`S99ad5x-install-recovery: the AD5X's only, nothing to do on this printer (creator5)`),
+none for `stop`, and the script ends.
 
 The recovery OS is the AD5X's and installs four of the main OS's scripts (`S05ad5x-watchdog`,
 `S06ad5x-modules`, `S41ad5x-eth`, `S42ad5x-wifi`). None of them is changed and `printer.sh` is not
@@ -147,7 +155,8 @@ Still open for an installed Creator 5:
 `kernel-ingenic66/creator5/kiln-pre-init.sh` still binds `exit 0` over `S00ad5x-kernel`,
 `S01ad5x-tryboot`, `S07ad5x-board`, `S35ad5x-sound`, `S60ad5x-eboard`, `S99ad5x-booted`,
 `S99ad5x-install-recovery`, `S99ad5x-update-recovery` and `S99ad5x-stock-copy`. On a Creator 5
-image with `lib/printer.sh` the gate covers them, so there they are belt and braces. They stay:
+image they are belt and braces: the AD5X's own are not in it, the rest are gated, follow the
+printer's description or do nothing without a slot. They stay:
 the bring-up also runs older images and the AD5X's image (`VERSION_CODENAME` AD5X), where the
 gate lets everything through. `S35ad5x-sound` is not stubbed on a Creator 5 image whose copy has
 no printer gate (images from 2026-12-13 on: the buzzer). `S68ad5x-update-agent` is stubbed too,

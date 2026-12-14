@@ -71,12 +71,14 @@ model_name() {
 	esac
 }
 
-# The image's printer, from os-release's VERSION_CODENAME as every start-up
-# script reads it (lib/printer.sh, the AD5X's too): KILN_PRINTER creator5
-# and KILN_CODENAME Creator5 on this image
+# The image's printer as every start-up script reads it (lib/printer.sh,
+# the AD5X's too): KILN_PRINTER creator5 (device.json's id) and
+# KILN_CODENAME Creator5 (os-release's VERSION_CODENAME) on this image
 image_printer() {
 	# shellcheck disable=SC2034 # read by lib/printer.sh, sourced next
 	KILN_OS_RELEASE=$OS_RELEASE
+	# shellcheck disable=SC2034
+	KILN_DEVICE_JSON=${KILN_DEVICE_JSON:-$R/etc/kiln/device.json}
 	. "$LIB/printer.sh"
 }
 

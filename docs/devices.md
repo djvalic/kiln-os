@@ -90,8 +90,8 @@ printer is. The format is kiln-port-kit's device profile
   `Creator5`, `Neptune4Max`), `status` (below) and `maintainers`;
   `Creator5Pro` is not a device and has no `device.toml`: it is a codename
   only at run time, which the Creator 5 image's `S05kiln-model` binds over
-  os-release on a printer it found to be a 5 Pro (`lib/printer.sh` counts
-  it as the Creator 5; `docs/creator5/model-detection.md`). One image, one
+  os-release on a printer it found to be a 5 Pro (`lib/printer.sh` takes
+  the printer from `device.json`'s id, `creator5`; `docs/creator5/model-detection.md`). One image, one
   device, `creator5`, serves both;
 - `[features]` has the feature names below, quoted because they are
   dotted (`"filament.ifs" = true`; TOML reads an unquoted `filament.ifs`
@@ -130,8 +130,9 @@ build makes, from it alone (`board/common/post-build.sh`):
   `device.toml` sets it. Its `schema` stays 1: fields are only added;
 - `/usr/share/kiln/features.json`: the feature registry (below), the
   same on every printer (`kiln_device.py features`);
-- os-release's `VERSION_CODENAME` (HelixScreen and `lib/printer.sh` read
-  it, PR #118);
+- os-release's `VERSION_CODENAME` (HelixScreen reads it, and
+  `lib/printer.sh` keeps it as `KILN_CODENAME`, PR #118); `lib/printer.sh`'s
+  `KILN_PRINTER` is `device.json`'s id;
 - the device id the update packages carry (`tools/make_swu.sh` reads it
   from the root's `device.json`);
 - `docs/<device>/device.md` (`kiln_device.py page`; the test checks it is

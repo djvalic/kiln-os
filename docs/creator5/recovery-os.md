@@ -95,7 +95,7 @@ first, then the main image with `AD5X_RECOVERY_IMAGE=.../output-creator5-recover
 rootfs.squashfs`. The recovery build writes `rootfs.hwrevision` next to its image
 (`board/flashforge-x2600-recovery/post-image.sh`) and the main build refuses a recovery image made
 for another printer (`board/common/post-build.sh`). `S99ad5x-update-recovery` runs on an
-installed Creator 5 (gated with `slot_scripts`): slot A gets the carried recovery OS when
+installed Creator 5 (a `flashforge-x2600` script): slot A gets the carried recovery OS when
 its content ID differs; its kernel comes from slot B's stock 5.10 (Flashforge's SPL), and
 kernel2 stays the AD5X's, and the boot loader notice needs `os.own_bootloader` in the
 printer's description (the AD5X's only). Updates: `tools/make_swu.sh -r
