@@ -87,11 +87,16 @@ list of the Creator 5's vendor modules (touch `gt9xx_touch`, panel `lcd_kx070_u1
 because 6.6 has every driver built in. So when the chainload fails, the Creator 5 can't carry on
 on 5.10 as the AD5X can; it has to go back to the other slot (try-once, below).
 
-**Kiln's own boot loader later, not now.** `u-boot/tools/check_first_mib.py` refuses the 00437
-build by name, Kiln's SPL has no DDR table checked against the Creator 5's, and a first MiB that
-doesn't start can only be repaired from outside: on the AD5X through J28 and the boot ROM's USB
-mode, on the Creator 5 through nothing known yet. The first MiB is not written on a Creator 5
-until a way to write the eMMC from outside has been found and used on that printer.
+**Kiln's own boot loader later, not now.** The Creator 5's stock first MiB is byte for byte the
+one printer 2 (an AD5X with the same X2600E, SoC info `0x18000`, 256 MiB) came with, and printer 2
+has started from Kiln's SPL and U-Boot since 2026-11-17; `u-boot/tools/check_first_mib.py` takes
+it (every DDR table of Kiln's SPL is in the 00437 build with the same values, the clocks too). A
+first MiB that doesn't start can only be repaired from outside: on the AD5X through J28 and the
+boot ROM's USB mode; on the Creator 5 the matching header, J29, is not fitted (a backup that
+needs a header soldered on). So Kiln's SPL and U-Boot run on a Creator 5 first without
+writing anything (the chainload-test SPL from Linux), and the first MiB is written only after
+that and its own decision. The rescue once Kiln's boot loader runs: holding the touchscreen at
+start picks the recovery OS (the Creator 5 has no Ethernet, so no network rescue in U-Boot).
 
 ### Try-once before the chainload
 

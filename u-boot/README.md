@@ -216,8 +216,14 @@ passes only when:
   `remap[]`) as the candidate's, and builds every value of the
   candidate's `KILNCLK` record (CPCCR 0x55700000, 0x557B5410,
   0x9A0B5410; APLL 0x03004901, MPLL 0x04B04901, EPLL 0x01905101) with
-  `lui`/`addiu` immediates. A unit with another board build (the Nov 2025
-  00437 one) is refused until its own dump has been looked at.
+  `lui`/`addiu` immediates. The Nov 2025 00437 build carries one table
+  per chip (`X2600H-DDR3L`, `X2600E-DDR3`, `X2600N-DDR3`, `X2600M-DDR2`,
+  picked by the eFuse): there every table Kiln's SPL carries (0x80 and
+  0x84) must be in the stock SPL with the same values, since the chip
+  decides which one runs (the installer checks the chip on the printer).
+  Printer 2 (an X2600E with that build) has started from Kiln's SPL since
+  2026-11-17, and the Creator 5's stock first MiB is the same as printer
+  2's, byte for byte.
 
 ### Writing it: the write plan
 
@@ -392,11 +398,10 @@ header, so the two can't disagree.
   screen) until Kiln's SPL has run from the eMMC on one. A board it can't
   tell is an X2600H or an X2600E (from MemTotal and the `mem=` bank) is
   refused even with the override. jolting's X2600E test ran over USB (J28)
-  with nothing written, and its stock SPL (the 00437 build) isn't one
-  `check_first_mib.py` accepts yet. The checker matches Kiln's DDR tables
-  to the stock SPL's by DDR ID (0x84, 0x80), not by name, as jolting's
-  #74 change does, but still refuses the 00437 build by its banner and its
-  per-chip tables.
+  with nothing written. The checker matches Kiln's DDR tables to the
+  stock SPL's by DDR ID (0x84, 0x80), not by name, as jolting's #74
+  change does, and takes the 00437 build when every table of Kiln's SPL
+  is in it with the same values (above).
 
 ## Memory mode (0032)
 
@@ -1126,9 +1131,9 @@ against a fake device and the bench helper with stubs
   the USB path's MSC0CDR reset and phase 3, the debug lines, the
   400 kHz 1-bit step (alexshev86's MMC8GB, #68).
 - Behaviour on the Nov 2025 board build (00437): its SPL and GPT differ;
-  `check_first_mib.py` refuses it until its stock SPL's DDR table and
-  clock immediates match Kiln's (or Kiln's SPL is made for its values);
   build its first MiB with `FIRST_MIB_DUMP` from that unit's own dump.
+  Printer 2 (X2600E) runs Kiln's SPL and U-Boot from it; an X2600H with
+  this build has not been tried.
 - USB boot (phase 4, `USB-BOOT.md`, "Only hardware can tell"): the ROM
   taking spl-usb.bin at 0x80001000 and starting 0x80001800, FLUSH_CACHE
   before PROG_START1, the SPL's clocks/DDR/eMMC from the ROM's USB state,
