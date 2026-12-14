@@ -27,7 +27,7 @@ Three words are used throughout:
 | 6.6 kernel | Per printer | `kernel-ingenic66` `BOARD=creator5`: own `.dts`, `.config` on top of `ad5x.config` |
 | Mainline 7.3 kernel | AD5X only | `kernel-mainline/patches/{shared,ad5x}`; not built for the Creator 5 |
 | U-Boot, recovery OS, updates, install | AD5X only | `u-boot/patches`, `ad5x_recovery_defconfig`, `tools/make_swu.sh`, `tools/install/ad5x-install.sh` |
-| Start-up scripts | Mostly shared; some AD5X-only (gated); three Creator 5-only | `buildroot/package/ad5x-system/init.d`, `buildroot/board/creator5/*/S*` |
+| Start-up scripts | Mostly shared; some AD5X-only (gated); three Creator 5-only | `buildroot/package/kiln-system/init.d`, `buildroot/package/flashforge-x2600/init.d` (`ad5x-system/init.d` the AD5X's), `buildroot/board/creator5/*/S*` |
 | Runtime identity | Shared helper, per-printer value | os-release `VERSION_CODENAME`, `lib/printer.sh` (both printers' scripts), `kiln_os.py` |
 | Stock calibration import | Shared tool, per-printer sources | `tools/ad5x_unit_cfg.py` (`ad5x-unit-cfg`, `--printer creator5`), run by `S05ad5x-data` on the AD5X and `S05kiln-data` on the Creator 5 |
 | Moonraker components and API | Shared, AD5X features hidden elsewhere | `moonraker/components/kiln_os.py`, `kiln_lanes.py` |
@@ -202,7 +202,7 @@ structure: a shared Flashforge X2600 `.dtsi` and a thin board file per printer.
 
 ## Start-up
 
-All 30 scripts in `buildroot/package/ad5x-system/init.d/` are in both images. Scripts that are
+The 30 scripts in `init.d/` of `buildroot/package/kiln-system/`, `flashforge-x2600/` and `ad5x-system/` ([../layers.md](../layers.md)); the Creator 5's image has the first two packages' 28, not the AD5X's `S60ad5x-eboard` and `S99ad5x-stock-copy`. Scripts that are
 the AD5X's alone source `lib/printer.sh` and end early with `ad5x_only NAME "$1" || exit 0`. On
 the AD5X the gate returns at once and prints nothing. `docs/creator5/start-scripts.md` has the
 script-by-script reasons.

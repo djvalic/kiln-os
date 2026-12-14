@@ -175,7 +175,7 @@ dts = "kernel-ingenic66/ad5x.dts"
 image_format = "uimage"
 load_addr = "0x80f00000"
 default = true
-# buildroot/package/ad5x-system/init.d/S00ad5x-kernel adds ad5x.kernel=own
+# buildroot/package/flashforge-x2600/init.d/S00ad5x-kernel adds ad5x.kernel=own
 # (and ad5x.ram=, ad5x.memmode=) to the line it chainloads with
 cmdline_expect = ["ad5x.kernel=own", "rootfstype=squashfs"]
 notes = "Installed in the image at /usr/lib/ad5x/kernel66/; 5.9 MiB of the 8 MiB slot"

@@ -135,7 +135,9 @@ def main():
     # codename: Creator5Pro is the creator5 family there. None is fine: the
     # scripts gate with kiln_ad5x / kiln_creator5 today.
     arms = []
-    dirs = [os.path.join(ROOT, "buildroot", "package", "ad5x-system"), BOARD]
+    dirs = [os.path.join(ROOT, "buildroot", "package", d)
+            for d in ("kiln-system", "flashforge-x2600", "ad5x-system")]
+    dirs.append(BOARD)
     for d in dirs:
         for r, _, fs in os.walk(d):
             if "rootfs-overlay" in r:

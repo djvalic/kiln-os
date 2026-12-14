@@ -20,7 +20,7 @@ printer: it installs every Kiln OS update. Background on the slots and the boot 
   start-up. The userspace also runs on our 6.6 (see "Our kernel" below),
   which Kiln's own U-Boot starts from p1 once the main OS has put it there.
   `S06ad5x-modules` is installed unchanged
-  from `package/ad5x-system`: `ad5x-vendor ensure` (the printer's own vendor
+  from the main OS's packages (`kiln-system`, `flashforge-x2600`, `ad5x-system`): `ad5x-vendor ensure` (the printer's own vendor
   files in `/data/ad5x/vendor`, filled from the saved stock system or a stock
   slot when missing; `docs/install.md`, "Vendor files"), then utils and
   `gpio_backlight` first, stock's `driver_default_init_script.sh`,

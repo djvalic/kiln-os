@@ -25,6 +25,11 @@ BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-image.sh
 # Touch screen UI on the panel (S70helixscreen, on by default;
 # /data/ad5x/helixscreen.disable keeps it off)
 BR2_PACKAGE_HELIXSCREEN=y
+
+# Flashforge's X2600 boot platform and the AD5X's own start-up
+# (docs/layers.md)
+BR2_PACKAGE_FLASHFORGE_X2600=y
+BR2_PACKAGE_AD5X_SYSTEM=y
 # The opt-in mainline 7.3 kernel (kernel-mainline/: the AD5X's device tree)
 BR2_PACKAGE_AD5X_KERNEL_MAINLINE=y
 

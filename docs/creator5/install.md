@@ -259,8 +259,8 @@ the default of every new setting).
 
 | File | Change |
 |---|---|
-| `buildroot/package/ad5x-system/lib/slot.sh` | Partition names and flag format: none (the Creator 5's are the AD5X's). `kiln_kernel`: the uImage name `Linux-6.6-ad5x*` becomes the image's own (`Linux-6.6-creator5` on the Creator 5, from the build), default the AD5X's. `boot_loader`: none (the 00437 banner is found as on the AD5X) |
-| `buildroot/package/ad5x-system/lib/printer.sh` | A second gate next to `ad5x_only`: "installed slot scripts" that run on the AD5X and on an installed Creator 5 (`S00`, `S01`, `S99ad5x-booted`), off in the bring-up (no slot) |
+| `buildroot/package/flashforge-x2600/lib/slot.sh` | Partition names and flag format: none (the Creator 5's are the AD5X's). `kiln_kernel`: the uImage name `Linux-6.6-ad5x*` becomes the image's own (`Linux-6.6-creator5` on the Creator 5, from the build), default the AD5X's. `boot_loader`: none (the 00437 banner is found as on the AD5X) |
+| `buildroot/package/kiln-system/lib/printer.sh` | A second gate next to `ad5x_only`: "installed slot scripts" that run on the AD5X and on an installed Creator 5 (`S00`, `S01`, `S99ad5x-booted`), off in the bring-up (no slot) |
 | `init.d/S00ad5x-kernel` | A Creator 5 branch: the Creator 5's 6.6 (`/usr/lib/ad5x/kernel66/xImage` of the Creator 5 build), `kiln_mem` as now (the Creator 5's SPL gives the same `mem=236M@0x0 rmem=16M@0xec00000 rtos_size=4M@0xfc00000`), `fbcon=rotate:3`; the flag to the other slot before `go`; no run on 5.10 after a failed chainload (flag to the other slot and restart instead) |
 | `init.d/S01ad5x-tryboot` | Runs on an installed Creator 5 (its check that the other slot can start works unchanged on stock's p1/p2) |
 | `init.d/S99ad5x-booted` | Runs on an installed Creator 5: flag back, `/run/ad5x-booted`, the first MiB saved to `/data/ad5x/stock/boot.img` (reading only); the eboard record skipped |

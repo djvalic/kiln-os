@@ -1,7 +1,7 @@
 # Kiln OS's start-up scripts on the Creator 5
 
 The Creator 5 image (`creator5_defconfig`) has the same start-up scripts as the AD5X
-(`buildroot/package/ad5x-system/init.d/`). Many of them were written for the AD5X alone: its
+(`init.d/` of `buildroot/package/kiln-system/`, `flashforge-x2600/` and `ad5x-system/`; [../layers.md](../layers.md)). Many of them were written for the AD5X alone: its
 boot slots and boot flag, the chainload from Flashforge's 5.10 kernel, the recovery OS
 installers, the update agent, its boards and pins. This page says, script by script, which ones
 run on the Creator 5, which do nothing there, and what each still needs for an installed

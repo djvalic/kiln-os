@@ -1,0 +1,13 @@
+config BR2_PACKAGE_FLASHFORGE_X2600
+	bool "flashforge-x2600"
+	depends on BR2_PACKAGE_KILN_SYSTEM
+	select BR2_PACKAGE_PYTHON_SERIAL
+	# unsquashfs: vendor files from the saved stock root (ad5x-vendor)
+	select BR2_PACKAGE_SQUASHFS
+	select BR2_PACKAGE_SQUASHFS_LZO
+	help
+	  Flashforge's Ingenic X2600 printers (the AD5X, the Creator 5):
+	  Kiln's 6.6 started from the stock kernel, the A/B slots, Kiln's
+	  U-Boot's state, the memory mode, the stock kernel's vendor
+	  drivers, updates through the recovery OS, the stock calibration
+	  import and the boards' flashers (docs/layers.md).

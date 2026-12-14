@@ -16,7 +16,7 @@ stable branch (v1.1.x) gets no style changes, only what a fix needs.
 python3 tools/lint_baseline.py            # fails on new findings only
 python3 tools/lint_baseline.py --report   # counts per rule and folder
 ruff check klipper/extras/ad5x_log.py     # one file, all its findings
-shellcheck buildroot/package/ad5x-system/init.d/S61klipper
+shellcheck buildroot/package/kiln-system/init.d/S61klipper
 ```
 
 Tools: ruff 0.17.6, ShellCheck 0.12.0 (`RUFF=`, `SHELLCHECK=` or on
@@ -129,7 +129,7 @@ The dialect comes from the first line:
 
 | Rule | Example | Today | Check |
 |---|---|---|---|
-| Line 2 on: a comment saying what the script does and its usage | `buildroot/package/ad5x-system/init.d/S61klipper` | 168/168 | [review] |
+| Line 2 on: a comment saying what the script does and its usage | `buildroot/package/kiln-system/init.d/S61klipper` | 168/168 | [review] |
 | Tabs for indent | | 155/168 (13 space-indented, mostly tests) | `.editorconfig` |
 | `if ...; then` on one line; `case` patterns not indented; `cmd ;;` on the last command's line | `S61klipper` | 1403/1404; `;;` same line 84 % | [review] (shfmt not used: it would rewrite 160 of 168 scripts) |
 | `$(...)`, never backticks | | none in sh scripts; about 25 in bash ones | [review] |

@@ -3,7 +3,7 @@
 Every start-up script of the main OS and of the recovery OS, in the order
 they run, with what each one reads and writes. The scripts are plain
 BusyBox shell. Kiln's own scripts are in
-`buildroot/package/ad5x-system/init.d/` (main OS) and
+`init.d/` of `buildroot/package/kiln-system/`, `flashforge-x2600/` and `ad5x-system/` (main OS, [layers.md](layers.md)) and
 `buildroot/package/ad5x-recovery/init.d/` (recovery OS). The rest come
 from Buildroot packages or from the board overlay
 (`buildroot/board/ad5x/rootfs-overlay/etc/init.d/`).

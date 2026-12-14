@@ -81,7 +81,7 @@ br() {
 	# installed with it (2026-12-13: an output built before kiln_screen
 	# existed kept the old install, and the image had no screen mirror)
 	local refresh=()
-	for p in klipper moonraker ad5x-system neptune4max-system neptune4max-recovery display-connector; do
+	for p in klipper moonraker kiln-system neptune4max-system neptune4max-recovery display-connector; do
 		if grep -q "^BR2_PACKAGE_$(echo "$p" | tr a-z- A-Z_)=y" "$out/.config"; then
 			refresh+=("$p")
 		fi

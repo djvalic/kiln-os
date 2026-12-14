@@ -171,7 +171,7 @@ def raw_frames(jpeg):
     import importlib.util
     sys.dont_write_bytecode = True    # no __pycache__ next to ad5x-fb-show
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir,
-                        "buildroot/package/ad5x-system/bin/ad5x-fb-show")
+                        "buildroot/package/kiln-system/bin/ad5x-fb-show")
     loader = importlib.machinery.SourceFileLoader("ad5x_fb_show", path)
     spec = importlib.util.spec_from_loader(loader.name, loader)
     fb_show = importlib.util.module_from_spec(spec)
@@ -199,7 +199,7 @@ def raw_turned(jpeg, out):
     import importlib.util
     sys.dont_write_bytecode = True
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir,
-                        "buildroot/package/ad5x-system/bin/ad5x-fb-show")
+                        "buildroot/package/kiln-system/bin/ad5x-fb-show")
     loader = importlib.machinery.SourceFileLoader("ad5x_fb_show", path)
     spec = importlib.util.spec_from_loader(loader.name, loader)
     fb_show = importlib.util.module_from_spec(spec)

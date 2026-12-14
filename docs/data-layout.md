@@ -270,6 +270,6 @@ Recovery OS:
   can replace: see how `S68ad5x-update-agent` stages requests and renames
   its answers.
 - An append-only log should be added to `KILN_APPEND_LOGS` in
-  `buildroot/package/ad5x-system/lib/logs.sh`, which keeps the last
+  `buildroot/package/kiln-system/lib/logs.sh`, which keeps the last
   64 KiB of each at every boot.
 - Add the file to this page in the same commit.

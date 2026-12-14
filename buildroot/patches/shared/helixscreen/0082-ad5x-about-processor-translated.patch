@@ -75,7 +75,7 @@ index bd2bf242..1bd1af9b 100644
   * 256 or 512; nullopt without one, for other values, or when it is given
 - * twice with different values.
 + * twice with different values. This is deliberately bl_variant's rule in
-+ * buildroot/package/ad5x-system/lib/bootloader.sh (any value other than
++ * buildroot/package/flashforge-x2600/lib/bootloader.sh (any value other than
 + * one 256 or one 512 is unknown), not mem_hw_mib's in lib/memory.sh, where
 + * the last ad5x.ram= wins: the row names the board, so a command line that
 + * disagrees with itself shows no size rather than a guess.

@@ -50,13 +50,16 @@ start)
 	# calibration; until then taps map by the range alone (issue #90)
 	[ -f $D/config/settings.json ] || \
 		cp /usr/share/ad5x/helixscreen-settings.json $D/config/settings.json
-	# touch calibration in the running kernel's units (stock 0-800/0-480
-	# with Y flipped, our 6.6 raw 0-4095; without a valid affine the flip
-	# goes into the range): ad5x-touch-units. The same
-	# range in stock units for the recovery OS's touch UI (S80ad5x-recovery-ui
-	# reads it and converts it at use on our kernel, issue #47)
-	ad5x-touch-units $D/config/settings.json \
-		--recovery-cal /data/ad5x/recovery/touch-cal
+	# The AD5X's TSC2007 (ad5x-touch-units, ad5x-system; not on other
+	# printers): touch calibration in the running kernel's units (stock
+	# 0-800/0-480 with Y flipped, our 6.6 raw 0-4095; without a valid
+	# affine the flip goes into the range). The same range in stock units
+	# for the recovery OS's touch UI (S80ad5x-recovery-ui reads it and
+	# converts it at use on our kernel, issue #47)
+	if command -v ad5x-touch-units >/dev/null; then
+		ad5x-touch-units $D/config/settings.json \
+			--recovery-cal /data/ad5x/recovery/touch-cal
+	fi
 	i=0
 	while [ ! -c /dev/fb0 ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
 	# The buzzer (S35ad5x-sound: the printer's PWM channel, pwmchipN/pwmM

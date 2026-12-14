@@ -14,7 +14,10 @@ AD5X_RECOVERY_LICENSE = GPL-3.0
 # the slot/network helpers, the update package's device check
 # (lib/kiln-package.sh), and root's password kept on /data (ad5x-passwd,
 # lib/rootpw.sh).
-AD5X_RECOVERY_MAIN = $(BR2_EXTERNAL_AD5X_PATH)/package/ad5x-system
+# The main OS's packages it takes files from (docs/layers.md)
+AD5X_RECOVERY_KILN = $(BR2_EXTERNAL_AD5X_PATH)/package/kiln-system
+AD5X_RECOVERY_FF = $(BR2_EXTERNAL_AD5X_PATH)/package/flashforge-x2600
+AD5X_RECOVERY_AD5X = $(BR2_EXTERNAL_AD5X_PATH)/package/ad5x-system
 # ad5x-ff-decrypt (Return to Flashforge firmware: a Flashforge AD5X-*.tgz
 # from a USB stick) uses mbedTLS's MD5 and DES, which SWUpdate brings
 AD5X_RECOVERY_DEPENDENCIES = mbedtls
@@ -44,34 +47,38 @@ define AD5X_RECOVERY_INSTALL_TARGET_CMDS
 	done
 	# A copy of the stock files on a USB stick (Return to Flashforge
 	# firmware's Save files to USB)
-	$(INSTALL) -D -m 0755 $(AD5X_RECOVERY_MAIN)/bin/ad5x-stock-copy \
+	$(INSTALL) -D -m 0755 $(AD5X_RECOVERY_AD5X)/bin/ad5x-stock-copy \
 		$(TARGET_DIR)/usr/bin/ad5x-stock-copy
-	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/slot.sh \
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_FF)/lib/slot.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/slot.sh
-	# Stock's IFS step off when its board update is armed (issue #124)
-	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/stock-ifs.sh \
+	# Stock's IFS step off when its board update is armed (issue #124);
+	# the AD5X's ad5x-return-stock and ad5x-restore-stock read it
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_FF)/lib/stock-ifs.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/stock-ifs.sh
 	# Which printer an update is for (ad5x-swu-apply, docs/devices.md)
-	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/kiln-package.sh \
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_KILN)/lib/kiln-package.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/kiln-package.sh
-	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/network.sh \
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_KILN)/lib/network.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/network.sh
-	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/kernel.sh \
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_FF)/lib/kernel.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/kernel.sh
 	# Kiln's own boot loader (ad5x-bootloader-install, ad5x-return-stock);
 	# memory.sh: the board's RAM for its bl_variant (ad5x.ram=)
-	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/bootloader.sh \
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_FF)/lib/bootloader.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/bootloader.sh
-	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/memory.sh \
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_FF)/lib/memory.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/memory.sh
-	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/watchdog.conf \
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_KILN)/lib/watchdog.conf \
 		$(TARGET_DIR)/usr/lib/ad5x/watchdog.conf
-	$(AD5X_SYSTEM_INSTALL_VENDOR_SUPPORT)
-	$(AD5X_SYSTEM_INSTALL_ROOT_PASSWORD)
-	for s in S05ad5x-watchdog S06ad5x-modules S41ad5x-eth S42ad5x-wifi; do \
-		$(INSTALL) -D -m 0755 $(AD5X_RECOVERY_MAIN)/init.d/$$s \
+	$(FLASHFORGE_X2600_INSTALL_VENDOR_SUPPORT)
+	$(KILN_SYSTEM_INSTALL_CLOCK)
+	$(KILN_SYSTEM_INSTALL_ROOT_PASSWORD)
+	for s in S05ad5x-watchdog S41ad5x-eth S42ad5x-wifi; do \
+		$(INSTALL) -D -m 0755 $(AD5X_RECOVERY_KILN)/init.d/$$s \
 			$(TARGET_DIR)/etc/init.d/$$s || exit 1; \
 	done
+	$(INSTALL) -D -m 0755 $(AD5X_RECOVERY_FF)/init.d/S06ad5x-modules \
+		$(TARGET_DIR)/etc/init.d/S06ad5x-modules
 	$(AD5X_RECOVERY_INSTALL_PRINTER)
 endef
 
@@ -97,7 +104,7 @@ define AD5X_RECOVERY_INSTALL_PRINTER
 		$(INSTALL) -D -m 0755 $(@D)/creator5/ad5x-only \
 			$(TARGET_DIR)/usr/bin/$$f || exit 1; \
 	done
-	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/chainload.sh \
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_FF)/lib/chainload.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/chainload.sh
 	grep -q 'userdata:2543616:12238848"$$' $(TARGET_DIR)/usr/lib/ad5x-recovery/recovery.sh
 	sed -i 's/userdata:2543616:12238848"$$/userdata:2543616:11935744"/' \

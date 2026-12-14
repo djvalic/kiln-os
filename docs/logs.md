@@ -61,7 +61,7 @@ Code: `klipper/extras/ad5x_log.py`, `[ad5x_log]` in `ad5x.cfg`.
 Klipper keeps at most 5 dated files. Before Klipper starts (boot, Klipper
 service restart), `S61klipper` also removes the oldest dated files once
 they and `klippy.log` pass 50 MB together; `klippy.log` and the newest dated
-file always stay (`buildroot/package/ad5x-system/lib/logs.sh`).
+file always stay (`buildroot/package/kiln-system/lib/logs.sh`).
 
 ## The touch screen's and Moonraker's logs
 

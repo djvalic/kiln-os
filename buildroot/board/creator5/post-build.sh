@@ -25,13 +25,13 @@
 #   mainboard-firmware.md "The flasher"): kiln-flash-gd32, by hand only,
 #   through the GD32's ROM boot loader; the one tool that drives BOOT0
 #   high, under the main board's lock. Its shared part, mainboard_isp.py,
-#   comes with the ad5x-system package (/usr/lib/ad5x).
+#   comes with the flashforge-x2600 package (/usr/lib/ad5x).
 # - The small boards' waker (kiln-boards-wake/, docs/creator5/klipper.md):
 #   S60kiln-boards-wake starts the heater, toolhead and level boards from
 #   Flashforge's boot stage before S61klipper, when Klipper is on.
 # - The small boards' flasher (boards-flash/, docs/creator5/
 #   board-firmware.md section 5): kiln-boards-flash, by hand only, with
-#   ad5x-flash-iap (the ad5x-system package's). Its firmware bundle,
+#   ad5x-flash-iap (the flashforge-x2600 package's). Its firmware bundle,
 #   /usr/share/kiln/mcu/creator5, once klipper/mcu-dicts/FLASHED_CREATOR5
 #   names a build in klipper/mcu-firmware/creator5/ (none yet: the boards'
 #   firmware isn't flashed on a printer so far); checked against its

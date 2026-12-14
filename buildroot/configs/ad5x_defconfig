@@ -112,7 +112,7 @@ BR2_PACKAGE_NGINX_HTTP_GUNZIP_MODULE=y
 # BR2_PACKAGE_NGINX_HTTP_UWSGI_MODULE is not set
 # BR2_PACKAGE_NGINX_HTTP_SCGI_MODULE is not set
 # BR2_PACKAGE_NGINX_HTTP_MEMCACHED_MODULE is not set
-BR2_PACKAGE_AD5X_SYSTEM=y
+BR2_PACKAGE_KILN_SYSTEM=y
 # Kiln's Rust programs kiln-host, kiln-metadata and kiln-agent, built from
 # their public source with the pinned Rust nightly (host-kiln-rust,
 # pkg-kiln-cargo.mk). Fallback: BR2_PACKAGE_KILN_RUST_BIN=y in place of
@@ -153,6 +153,11 @@ BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-image.sh
 # Touch screen UI on the panel (S70helixscreen, on by default;
 # /data/ad5x/helixscreen.disable keeps it off)
 BR2_PACKAGE_HELIXSCREEN=y
+
+# Flashforge's X2600 boot platform and the AD5X's own start-up
+# (docs/layers.md)
+BR2_PACKAGE_FLASHFORGE_X2600=y
+BR2_PACKAGE_AD5X_SYSTEM=y
 # The opt-in mainline 7.3 kernel (kernel-mainline/: the AD5X's device tree)
 BR2_PACKAGE_AD5X_KERNEL_MAINLINE=y
 

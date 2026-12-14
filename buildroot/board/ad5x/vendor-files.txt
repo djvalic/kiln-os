@@ -11,6 +11,6 @@
 # Empty for the AD5X: its vendor files (stock's driver modules, cmd_gpio,
 # cmd_fb, cmd_jpeg_display and their libraries) are copied from the printer
 # by ad5x-vendor into /data/ad5x/vendor since before this list (docs/install.md,
-# buildroot/package/ad5x-system/bin/ad5x-vendor). They move here when the
+# buildroot/package/flashforge-x2600/bin/ad5x-vendor). They move here when the
 # list's copying is written; until then this file stays empty so nothing
 # copies them twice.
