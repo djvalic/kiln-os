@@ -78,9 +78,9 @@ flag and the kernel are the platform's; a few tools are the printer's.
 | Layer | Files |
 |---|---|
 | Kiln | `S05ad5x-data`, `S70swupdate`, `S80ad5x-recovery-ui`, `S85ad5x-auto`, `S99ad5x-recovery-ready`; `ad5x-backup`, `ad5x-bootlog`, `ad5x-recovery-auto`, `ad5x-status`, `ad5x-swu-apply`, `ad5x-usb`, `ad5x-usb-rescue`, `ad5x-zip-to-swu`; `swu-postupdate`, `mk-sw-description.sh`, SWUpdate's configs; from the main OS's `kiln-system`: `S05ad5x-watchdog`, `S41ad5x-eth`, `S42ad5x-wifi`, the clock, root's password, `kiln-package.sh`, `network.sh` |
-| Flashforge X2600 | `lib/recovery.sh`, `S01ad5x-recovery`, `S06ad5x-early-pins`; `ad5x-boot-main`, `ad5x-bootloader-install`, `ad5x-restore`, `ad5x-ff-decrypt`; `ad5x-slot-b.sh`; from the main OS's `flashforge-x2600`: `S06ad5x-modules`, the vendor tools, `slot.sh`, `kernel.sh`, `bootloader.sh`, `memory.sh`; `ad5x-stock-copy` (from `ad5x-system`) |
+| Flashforge X2600 | `lib/recovery.sh`, `S01ad5x-recovery`, `S06ad5x-early-pins`; with Kiln's 6.6 in the image: `S00ad5x-recovery-kernel`, `chainload.sh`, `kernel.conf` (from the printer's `device.toml`: `[boot.kernel] chainload_cmdline`, `[boot.vendor_kernel] runs_recovery_os`); `ad5x-boot-main`, `ad5x-bootloader-install`, `ad5x-restore`, `ad5x-ff-decrypt`; `ad5x-slot-b.sh`; from the main OS's `flashforge-x2600`: `S06ad5x-modules`, the vendor tools, `slot.sh`, `kernel.sh`, `bootloader.sh`, `memory.sh`; `ad5x-stock-copy` (from `ad5x-system`) |
 | AD5X | `S07ad5x-board` (the PC11 heartbeat), `ad5x-return-stock`, `ad5x-restore-stock` |
-| Creator 5 | `S00ad5x-recovery-kernel` (its 6.6 by chainload), its `S07ad5x-board`; no `S06ad5x-modules`; `ad5x-only` in place of the AD5X's three stock and boot loader tools; `chainload.sh`; its SPL table's userdata |
+| Creator 5 | its 6.6 in the image (so the platform's chainload), its `S07ad5x-board`; no `S06ad5x-modules`; `ad5x-only` in place of the AD5X's three stock and boot loader tools; its SPL table's userdata |
 
 `creator5_recovery_defconfig` starts from `ad5x_recovery_defconfig`
 (`tools/make_defconfig.py` takes another printer's defconfig as a base,
@@ -107,6 +107,9 @@ not a platform's), and replaces its overlay list and post-build scripts.
   file with the slot and boot flag functions. Then the Neptune 4 Max's
   own recovery (`neptune4max-recovery`: `neptune-flash`, SSH) can move to
   `kiln-recovery` with an RK3328 platform file.
+- The main OS's `S00ad5x-kernel` still writes `fbcon=rotate:3` into the
+  Creator 5's chainload line itself; it can take `[boot.kernel]
+  chainload_cmdline` as the recovery OS's `S00ad5x-recovery-kernel` does.
 - Recovery OS: `S06ad5x-early-pins` holds J19's pins, which the AD5X has;
   the Creator 5 has no J19 but gets it. `ad5x-stock-copy` (the AD5X's
   stock files) is in both printers' recovery OS.

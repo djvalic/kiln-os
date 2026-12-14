@@ -65,6 +65,34 @@ define FLASHFORGE_X2600_RECOVERY_INSTALL_TARGET_CMDS
 	$(FLASHFORGE_X2600_INSTALL_VENDOR_SUPPORT)
 	$(INSTALL) -D -m 0755 $(FLASHFORGE_X2600_RECOVERY_FF)/init.d/S06ad5x-modules \
 		$(TARGET_DIR)/etc/init.d/S06ad5x-modules
+	$(FLASHFORGE_X2600_RECOVERY_INSTALL_KERNEL66)
 endef
+
+# An image that carries Kiln's 6.6 (BR2_PACKAGE_AD5X_KERNEL66; the Creator
+# 5's) starts it from the stock 5.10 first thing: S00ad5x-recovery-kernel,
+# the main OS's lib/chainload.sh, and kernel.conf with the printer's
+# settings from its device.toml (kiln_device.py get): chainload_cmdline
+# ([boot.kernel]) and vendor_kernel_runs_recovery ([boot.vendor_kernel]
+# runs_recovery_os). Without the 6.6 (the AD5X's) none of these.
+ifeq ($(BR2_PACKAGE_AD5X_KERNEL66),y)
+FLASHFORGE_X2600_RECOVERY_DEPENDENCIES += host-python3
+FLASHFORGE_X2600_RECOVERY_DEVICE = \
+	$(BR2_EXTERNAL_AD5X_PATH)/board/$(call qstrip,$(BR2_KILN_PRINTER))/device.toml
+FLASHFORGE_X2600_RECOVERY_GET = $(HOST_DIR)/bin/python3 \
+	$(BR2_EXTERNAL_AD5X_PATH)/board/common/kiln_device.py get \
+	$(FLASHFORGE_X2600_RECOVERY_DEVICE)
+define FLASHFORGE_X2600_RECOVERY_INSTALL_KERNEL66
+	$(INSTALL) -D -m 0755 $(@D)/kernel66/S00ad5x-recovery-kernel \
+		$(TARGET_DIR)/etc/init.d/S00ad5x-recovery-kernel
+	$(INSTALL) -D -m 0644 $(FLASHFORGE_X2600_RECOVERY_FF)/lib/chainload.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/chainload.sh
+	c=$$($(FLASHFORGE_X2600_RECOVERY_GET) chainload_cmdline) && \
+	r=$$($(FLASHFORGE_X2600_RECOVERY_GET) vendor_kernel_runs_recovery) && \
+	case "$$c" in *\'*) echo "chainload_cmdline: no ' in it" >&2; exit 1 ;; esac && \
+	printf "# %s's (board/%s/device.toml; S00ad5x-recovery-kernel)\nCHAINLOAD_CMDLINE='%s'\nSTOCK_RUNS_RECOVERY=%s\n" \
+		$(call qstrip,$(BR2_KILN_PRINTER)) $(call qstrip,$(BR2_KILN_PRINTER)) "$$c" "$$r" \
+		> $(TARGET_DIR)/usr/lib/ad5x-recovery/kernel.conf
+endef
+endif
 
 $(eval $(generic-package))

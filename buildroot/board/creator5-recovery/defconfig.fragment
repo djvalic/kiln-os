@@ -14,8 +14,8 @@ BR2_KILN_PRINTER_CREATOR5=y
 
 BR2_TARGET_GENERIC_HOSTNAME="creator5-recovery"
 
-# Kiln's recovery overlay, then the Creator 5's (its S00ad5x-recovery-kernel
-# and S07ad5x-board, its turned logo frame); not the AD5X's
+# Kiln's recovery overlay, then the Creator 5's (its S07ad5x-board, its
+# turned logo frame); not the AD5X's
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/common/recovery/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/creator5-recovery/rootfs-overlay"
 # Kiln's recovery post-build, then the Creator 5's
 BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/recovery/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/creator5-recovery/post-build.sh"

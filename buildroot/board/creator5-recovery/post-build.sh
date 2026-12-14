@@ -2,13 +2,12 @@
 # Creator 5 recovery image, after board/common/recovery/post-build.sh
 # ($1 = target dir; creator5_recovery_defconfig names both):
 # - what the X2600 platform's recovery package installs and the Creator 5
-#   does differently (its S00ad5x-recovery-kernel and S07ad5x-board come
-#   from rootfs-overlay; docs/creator5/recovery-os.md):
+#   does differently (its S07ad5x-board comes from rootfs-overlay;
+#   docs/creator5/recovery-os.md):
 #   - no S06ad5x-modules: its 6.6 has every driver built in, and the
 #     AD5X's stock drivers and pins are not the Creator 5's
 #   - ad5x-return-stock, ad5x-restore-stock, ad5x-bootloader-install: a
 #     refusal (ad5x-only): AD5X stock files, boards, boot loader
-#   - lib/chainload.sh for S00ad5x-recovery-kernel (the main OS's)
 #   - the SPL's table with the Creator 5's shorter userdata
 # - /etc/hwrevision "creator5 1.0": SWUpdate's hardware check and the
 #   update packages' device check (lib/kiln-package.sh) take the Creator
@@ -32,8 +31,6 @@ rm -f "$TARGET/etc/init.d/S06ad5x-modules"
 for f in ad5x-return-stock ad5x-restore-stock ad5x-bootloader-install; do
 	install -D -m 0755 "$EXT/board/creator5-recovery/ad5x-only" "$TARGET/usr/bin/$f"
 done
-install -D -m 0644 "$EXT/package/flashforge-x2600/lib/chainload.sh" \
-	"$TARGET/usr/lib/ad5x/chainload.sh"
 RS=$TARGET/usr/lib/ad5x-recovery/recovery.sh
 grep -q 'userdata:2543616:12238848"$' "$RS" ||
 	{ echo "post-build: no AD5X userdata entry in $RS's SPL table" >&2; exit 1; }

@@ -529,13 +529,24 @@ def device_json(data):
 
 def get(data, key):
     dev, upd = data["device"], data["updates"]
+    boot = data.get("boot", {})
     vals = {"id": dev["id"], "codename": dev["codename"],
             "name": dev["name"], "status": dev["status"],
             "board": upd["board"], "hw_revision": upd["hw_revision"],
             "klipper_host": klipper_host(data),
             "platform": data.get("soc", {}).get("platform", ""),
             "root_agent": "true" if root_agent(data) else "false",
-            "package": upd.get("package", "")}
+            "package": upd.get("package", ""),
+            # what Kiln's kernel's command line adds when it is chainloaded
+            # ([boot.kernel] chainload_cmdline: the Creator 5's console
+            # rotation); empty without one
+            "chainload_cmdline": boot.get("kernel", {}).get(
+                "chainload_cmdline", ""),
+            # whether the recovery OS does its job on the vendor kernel
+            # ([boot.vendor_kernel] runs_recovery_os; true unless false)
+            "vendor_kernel_runs_recovery":
+                "false" if boot.get("vendor_kernel", {}).get(
+                    "runs_recovery_os") is False else "true"}
     if key not in vals:
         raise KeyError(key)
     return vals[key]

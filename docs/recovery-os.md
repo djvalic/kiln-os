@@ -736,7 +736,14 @@ environment (for example `AD5X_RUI_CMD_BACKUP='ad5x-backup --no-boot
 ### Our kernel (6.6)
 
 The recovery OS boots whatever kernel p1 holds. On Flashforge's SPL that
-is the stock kernel, and it stays so. Its userspace also runs on our 6.6
+is the stock kernel, and it stays so, unless the image carries our 6.6
+(`BR2_PACKAGE_AD5X_KERNEL66`, the Creator 5's): then `S00ad5x-recovery-kernel`
+(`flashforge-x2600-recovery`) chainloads it from the stock kernel first
+thing, with what the printer's `device.toml` adds to the command line
+(`[boot.kernel] chainload_cmdline`). When that start stays on the stock
+kernel, it goes on there, or, with `[boot.vendor_kernel] runs_recovery_os
+= false` (the Creator 5: no screen, touch or network on it), restarts into
+slot B (`docs/creator5/recovery-os.md`). Its userspace also runs on our 6.6
 (`kernel-ingenic66/`): on a printer with Kiln's own boot loader (Kiln's
 SPL in the first MiB), the main OS puts its own 6.6
 (`/usr/lib/ad5x/kernel66/xImage`, the same file U-Boot starts the main OS

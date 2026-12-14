@@ -1,13 +1,20 @@
 #!/bin/sh
-# Creator 5 recovery OS, first script: from the stock 5.10 that
-# Flashforge's SPL starts from p1, chainload the image's own 6.6
-# (/usr/lib/ad5x/kernel66, lib/chainload.sh), as the main OS's
-# S00ad5x-kernel does (docs/creator5/recovery-os.md). The stock 5.10 has
-# none of the Creator 5's drivers Kiln uses (screen, touch, Wi-Fi).
+# Recovery OS on Flashforge's X2600 printers, first script, in an image
+# that carries Kiln's 6.6 (BR2_PACKAGE_AD5X_KERNEL66; the Creator 5's):
+# from the stock 5.10 that Flashforge's SPL starts from p1, chainload the
+# image's own 6.6 (/usr/lib/ad5x/kernel66, lib/chainload.sh), as the main
+# OS's S00ad5x-kernel does (docs/recovery-os.md, "Our kernel";
+# docs/creator5/recovery-os.md). The Creator 5's stock 5.10 has none of
+# its drivers Kiln uses (screen, touch, Wi-Fi).
+# The printer's settings come from its device.toml at build time
+# (/usr/lib/ad5x-recovery/kernel.conf, flashforge-x2600-recovery.mk):
+#   CHAINLOAD_CMDLINE  what the command line adds ([boot.kernel]
+#                      chainload_cmdline; the Creator 5's fbcon=rotate:3)
+#   STOCK_RUNS_RECOVERY  true|false ([boot.vendor_kernel] runs_recovery_os)
 # The command line is the stock one (root=/dev/mmcblk0p2: this slot) in
-# our kernels' memory window (kiln_mem), standard memory, the console
-# turned as the panel (fbcon=rotate:3), and ad5x.kernel=own panic=10
-# loglevel=5. The boot flag is written only to leave for slot B (below).
+# our kernels' memory window (kiln_mem), standard memory,
+# CHAINLOAD_CMDLINE, and ad5x.kernel=own panic=10 loglevel=5. The boot
+# flag is written only to leave for slot B (below).
 # A 6.6 that never comes back: kernel-pending on userdata
 # (/data/ad5x/recovery/kernel-pending), written and synced before the jump
 # and removed by this script on 6.6. Found here on the stock kernel, the
@@ -16,9 +23,10 @@
 # /data/ad5x/recovery/kernel.log. Without a userdata that mounts, no
 # guard: the jump all the same.
 # Whenever this start stays on the stock 5.10 (that, or no 6.6 to start),
-# the recovery OS can't do its job on the Creator 5 (no screen, touch or
-# network there), so unlike the AD5X's it points the boot flag at slot B
-# and restarts, when slot B holds a system (a squashfs root and a whole
+# it goes on there when STOCK_RUNS_RECOVERY is true. When it is false (the
+# Creator 5: no screen, touch or network on the stock kernel), the
+# recovery OS can't do its job there, so it points the boot flag at slot
+# B and restarts, when slot B holds a system (a squashfs root and a whole
 # uImage): the main OS's try-once brings it back here if that fails too.
 # Otherwise it goes on, on the serial console only.
 # Bench only (tools/bench/README.md, "Creator 5: U-Boot proper from RAM"):
@@ -30,11 +38,16 @@
 # written. Anything refused: the flag back on slot A, 6.6 as usual. The
 # Creator 5's stock kernel has no network for the bench script's own
 # checks (tools/bench/ad5x-uboot-chainload), hence here.
-# The Creator 5's recovery build only (ad5x-recovery.mk).
 # Test overrides: AD5X_LIB (/usr/lib/ad5x), AD5X_PROC (/proc), AD5X_SYS
-# (/sys), AD5X_KERNEL (kernel.sh), AD5X_RUN_DATA (the mount point).
+# (/sys), AD5X_KERNEL (kernel.sh), AD5X_RUN_DATA (the mount point),
+# AD5X_RECOVERY_KERNEL_CONF (kernel.conf).
 LIB=${AD5X_LIB:-/usr/lib/ad5x}
 PROC=${AD5X_PROC:-/proc}
+CHAINLOAD_CMDLINE=
+STOCK_RUNS_RECOVERY=true
+CONF=${AD5X_RECOVERY_KERNEL_CONF:-/usr/lib/ad5x-recovery/kernel.conf}
+# shellcheck source=/dev/null # kernel.conf, written at build time
+[ -f "$CONF" ] && . "$CONF"
 . $LIB/kernel.sh
 . $LIB/slot.sh
 . $LIB/memory.sh
@@ -57,10 +70,15 @@ log() {
 	ad5x-bootlog "  $*" 2>/dev/null
 }
 
-# stay_stock WHY: no 6.6 this start: to slot B when it holds a system,
-# else on (stock kernel, serial console)
+# stay_stock WHY: no 6.6 this start: on, on the stock kernel, where the
+# recovery OS runs there; else to slot B when it holds a system, else on
+# (stock kernel, serial console)
 stay_stock() {
 	log "$1"
+	if [ "$STOCK_RUNS_RECOVERY" != false ]; then
+		log "staying on the stock kernel"
+		exit 0
+	fi
 	if [ "$(head -c 4 "$(rootfs_of B)" 2>/dev/null)" = hsqs ] &&
 	   uimage_ok "$(kernel_of B)"; then
 		set_flag B
@@ -139,7 +157,7 @@ start)
 	fi
 	hw=256
 	mem_bank_on "$(cat $PROC/cmdline)" && hw=512
-	cmdline="$(kiln_mem < $PROC/cmdline) fbcon=rotate:3 ad5x.kernel=own panic=10 loglevel=5"
+	cmdline="$(kiln_mem < $PROC/cmdline)${CHAINLOAD_CMDLINE:+ $CHAINLOAD_CMDLINE} ad5x.kernel=own panic=10 loglevel=5"
 	cmdline="$(printf '%s\n' "$cmdline" | mem_drop_bank) ad5x.ram=$hw ad5x.memmode=standard"
 	if ! insmod $K/chainload.ko image=$K/xImage krp=0x$krp cmdline="\"$cmdline\""; then
 		[ -n "$guard" ] && umount $M
