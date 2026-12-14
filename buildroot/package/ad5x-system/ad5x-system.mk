@@ -54,9 +54,13 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/lib/ad5x/stock-ifs.sh
 	$(INSTALL) -D -m 0644 $(@D)/lib/kernel.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/kernel.sh
+	# Our kernel's start from the stock 5.10 (S00ad5x-kernel; the Creator
+	# 5's recovery OS installs it too)
+	$(INSTALL) -D -m 0644 $(@D)/lib/chainload.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/chainload.sh
 	# Which printer (os-release VERSION_CODENAME): the AD5X's own start-up
-	# scripts do nothing on another (docs/creator5/start-scripts.md); main
-	# image only, ad5x-recovery.mk doesn't install it
+	# scripts do nothing on another (docs/creator5/start-scripts.md); the
+	# recovery OS installs it too (its own os-release)
 	$(INSTALL) -D -m 0644 $(@D)/lib/printer.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/printer.sh
 	# What the printer is, from its device.json (S35ad5x-sound's PWM
