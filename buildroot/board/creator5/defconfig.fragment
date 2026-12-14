@@ -7,9 +7,12 @@
 # modules (board/creator5/post-build.sh, board/creator5/README.md); the
 # root overlay and the shared start scripts are the AD5X's, the AD5X-only
 # ones skipped (lib/printer.sh). No mainline 7.3 kernel (only the AD5X's
-# device tree exists there). Not for installing on a printer: the build
-# makes no update or install files (board/creator5/post-image.sh), the
-# bring-up runs from a USB stick (docs/creator5/bring-up.md).
+# device tree exists there). Installed into slot B by c5-install.sh
+# (docs/creator5/install.md), then updated through the Creator 5's
+# recovery OS in slot A (tools/make_swu.sh, docs/creator5/recovery-os.md).
+# With AD5X_RECOVERY_IMAGE set to the Creator 5's recovery
+# (creator5_recovery_defconfig) the image carries it and keeps slot A
+# current.
 # Build: make -C buildroot/src O=$PWD/buildroot/output-creator5 \
 #   BR2_EXTERNAL=$PWD/buildroot creator5_defconfig all
 # base: ad5x_defconfig
@@ -29,8 +32,8 @@ BR2_TARGET_GENERIC_HOSTNAME="creator5"
 # the image)
 BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/creator5/post-build.sh"
 
-# The root images only: no USB test stick, stock kernel or update files
-# until an image can be installed on a Creator 5
+# The root images only: no USB test stick or stock kernel (the AD5X's);
+# updates come from tools/make_swu.sh
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/creator5/post-image.sh"
 
 # ext4 copy of the root (the AD5X's goes on its USB test stick)

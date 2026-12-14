@@ -57,11 +57,14 @@ builder and the docs would need the extra step.
 ## Images
 
 `post-image.sh` replaces the AD5X's (`board/ad5x/post-image.sh`, which the
-AD5X build keeps, unchanged). Until an image can be installed on a
-Creator 5 it makes no file a printer takes: no `usb-test.img` (the AD5X's
-stock firmware runs its `flashforge_init.sh`), no stock kernel (the
-AD5X's). `tools/make_swu.sh` refuses a root whose `os-release` names
-another printer than the AD5X (`VERSION_CODENAME`, set by `post-build.sh`
-from `BR2_KILN_PRINTER`), so no update is made from it either. The
-bring-up uses `rootfs.squashfs` from a USB stick
-(`docs/creator5/bring-up.md`).
+AD5X build keeps, unchanged). It makes no `usb-test.img` (the AD5X's
+stock firmware runs its `flashforge_init.sh`) and no stock kernel (the
+AD5X's). The first install is `c5-install.sh` into slot B
+(`docs/creator5/install.md`); after that `tools/make_swu.sh` makes
+updates from `rootfs.squashfs` (device `creator5` from
+`/etc/kiln/device.json`), which the Creator 5's recovery OS in slot A
+installs (`docs/creator5/recovery-os.md`). Built with
+`AD5X_RECOVERY_IMAGE` pointing at the Creator 5's recovery
+(`output-creator5-recovery/images/rootfs.squashfs`), the image carries
+it and `S99ad5x-update-recovery` keeps slot A current; the build
+refuses another printer's recovery image.

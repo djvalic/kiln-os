@@ -19,11 +19,12 @@ docs/creator5/start-scripts.md).
   runs no program and prints one line ("start") or none ("stop");
   S07ad5x-board shows its logo but neither drives PC11 nor uses stock's
   tools.
-- The boot slot scripts (S00ad5x-kernel, S01ad5x-tryboot, S99ad5x-booted)
-  are gated with slot_scripts instead: the same as without the gate under
-  the AD5X's os-release, as above; under Creator5 without a slot nothing,
-  and with one the same as under the AD5X's, but for S00ad5x-kernel on the
-  stock kernel (the Creator 5's own pass: tools/test_c5_stock_pass.py).
+- The boot slot scripts (S00ad5x-kernel, S01ad5x-tryboot, S99ad5x-booted,
+  S99ad5x-update-recovery) are gated with slot_scripts instead: the same as
+  without the gate under the AD5X's os-release, as above; under Creator5
+  without a slot nothing, and with one the same as under the AD5X's, but
+  for S00ad5x-kernel on the stock kernel (the Creator 5's own pass:
+  tools/test_c5_stock_pass.py) and without the AD5X's boot loader notice.
 
 Not as root: the stubs do the work, but the scripts' own redirections
 (echo > /sys/..., /run/...) would then reach the system.
@@ -49,10 +50,13 @@ RECOVERY_MK = os.path.join(ROOT, "buildroot", "package", "ad5x-recovery",
 
 # Nothing at all on another printer
 AD5X_ONLY = ["S60ad5x-eboard",
-             "S99ad5x-install-recovery", "S99ad5x-stock-copy",
-             "S99ad5x-update-recovery"]
+             "S99ad5x-install-recovery", "S99ad5x-stock-copy"]
 # The AD5X's and an installed Creator 5's (slot_scripts)
-SLOT_SCRIPTS = ["S00ad5x-kernel", "S01ad5x-tryboot", "S99ad5x-booted"]
+SLOT_SCRIPTS = ["S00ad5x-kernel", "S01ad5x-tryboot", "S99ad5x-booted",
+                "S99ad5x-update-recovery"]
+# Calls a slot script makes on the AD5X only (S99ad5x-update-recovery: the
+# boot loader notice, Kiln's boot loader being the AD5X's)
+AD5X_CALLS = ("ad5x-bootloader-notice",)
 # Its AD5X-only part gated inside
 PARTLY = ["S07ad5x-board", "S68ad5x-update-agent"]
 # Per-printer steps, with their own test (tools/test_data_setup.py)
@@ -454,6 +458,10 @@ def test_runs(shell, tmp):
                         continue
                     b = run(shell, tmp, stubs, lib, new, args, rels["AD5X"],
                             slot, kernel, rc)
+                    if any(c.split()[0] in AD5X_CALLS for c in called):
+                        bad.append("%s: AD5X-only calls %r" % (where, called))
+                    b = (b[0], b[1], [c for c in b[2]
+                                      if c.split()[0] not in AD5X_CALLS])
                     if (code, out, called) != b[:3]:
                         bad.append("%s: rc %s/%s, out %r/%r, calls %r/%r"
                                    % (where, code, b[0], out, b[1],

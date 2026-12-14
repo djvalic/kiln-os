@@ -30,6 +30,9 @@ xImage-6.6        our 6.6 kernel ($(cat "$K66/release" 2>/dev/null)), also in th
 fi
 # The content ID next to the image (the main image carries both: post-build.sh)
 cp "$TARGET_DIR/etc/ad5x-recovery-id" "$BINARIES_DIR/rootfs.id"
+# and the board it is for ("ad5x 1.0", "creator5 1.0"): a main image only
+# takes its own printer's recovery OS (board/common/post-build.sh)
+cp "$TARGET_DIR/etc/hwrevision" "$BINARIES_DIR/rootfs.hwrevision"
 size=$(wc -c < "$BINARIES_DIR/rootfs.squashfs")
 [ "$size" -le 104857600 ] || { echo "post-image: rootfs.squashfs $size bytes > 100 MiB slot"; exit 1; }
 cat > "$BINARIES_DIR/IMAGES.txt" <<TXT

@@ -154,6 +154,15 @@ rm -rf "$R"
 if [ -n "${AD5X_RECOVERY_IMAGE:-}" ]; then
 	[ "$(head -c 4 "$AD5X_RECOVERY_IMAGE")" = hsqs ] ||
 		{ echo "post-build: $AD5X_RECOVERY_IMAGE is not a squashfs image" >&2; exit 1; }
+	# This printer's recovery OS only (board/ad5x-recovery/post-image.sh
+	# writes rootfs.hwrevision next to it; an image without one is from
+	# before the Creator 5's, so the AD5X's)
+	rboard=ad5x
+	[ -f "${AD5X_RECOVERY_IMAGE%/*}/rootfs.hwrevision" ] &&
+		read -r rboard _ < "${AD5X_RECOVERY_IMAGE%/*}/rootfs.hwrevision"
+	rprinter=$(sed -n 's/^BR2_KILN_PRINTER="\(.*\)"$/\1/p' "${BR2_CONFIG:?}")
+	[ "$rboard" = "${rprinter:-ad5x}" ] ||
+		{ echo "post-build: $AD5X_RECOVERY_IMAGE is the $rboard's recovery OS, this image is for the ${rprinter:-ad5x}" >&2; exit 1; }
 	mkdir -p "$R"
 	cp "$AD5X_RECOVERY_IMAGE" "$R/rootfs.squashfs"
 	sha256sum < "$R/rootfs.squashfs" | cut -d' ' -f1 > "$R/rootfs.sha256"

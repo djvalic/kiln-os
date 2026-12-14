@@ -75,6 +75,11 @@ AD5X_ALLOWED = {
     "etc/init.d/S99ad5x-booted":
         "slot_scripts gate (an installed Creator 5 too); the AD5X the same"
         " (test_printer_gate.py)",
+    # Keeps an installed Creator 5's slot A (its own recovery OS) current
+    # too; the boot loader notice stays the AD5X's (kiln_ad5x).
+    "etc/init.d/S99ad5x-update-recovery":
+        "slot_scripts gate (an installed Creator 5 too), boot loader notice"
+        " on the AD5X only; the AD5X the same (test_printer_gate.py)",
     # The root agent on every printer, the AD5X's requests (updates, boot
     # flag, kernel, memory, IFS, the Rust agent) gated with kiln_ad5x.
     # tools/test_agent_printer.py: on the AD5X every request answers, runs,
@@ -325,9 +330,10 @@ def skeleton(target):
             fh.write(text)
 
 
-def stage_main(tree, tmp, printer, recovery_image):
+def stage_main(tree, tmp, printer, recovery_image, suffix=""):
     """What Kiln's steps put into PRINTER's main root, from TREE."""
-    tag = "%s-%s-%s" % (os.path.basename(tree), printer, "rec" if recovery_image else "norec")
+    tag = "%s-%s-%s%s" % (os.path.basename(tree), printer,
+                          "rec" if recovery_image else "norec", suffix)
     # One build path for both trees, as in a real build: compiled bytecode
     # records it. Moved to its own name when done.
     target = os.path.join(tmp, "target")
@@ -429,14 +435,20 @@ def main():
         for rec in (None, "with"):
             img = None
             if rec:
-                d = os.path.join(tmp, "recovery-image")
-                os.makedirs(d, exist_ok=True)
-                img = os.path.join(d, "rootfs.squashfs")
+                rdir = os.path.join(tmp, "recovery-image")
+                os.makedirs(rdir, exist_ok=True)
+                img = os.path.join(rdir, "rootfs.squashfs")
                 with open(img, "wb") as f:
                     f.write(b"hsqs" + b"\0" * 60)
-                with open(os.path.join(d, "rootfs.id"), "w") as f:
+                with open(os.path.join(rdir, "rootfs.id"), "w") as f:
                     f.write("0123abcd\n")
             label = "with a recovery OS image" if rec else "without a recovery OS image"
+            # The recovery build's board (board/ad5x-recovery/post-image.sh)
+            def board(name):
+                if rec:
+                    with open(os.path.join(rdir, "rootfs.hwrevision"), "w") as f:
+                        f.write(name + " 1.0\n")
+            board("ad5x")
             ta, ca = stage_main(old, tmp, "ad5x", img)
             tb, cb = stage_main(new, tmp, "ad5x", img)
             la, lb = listing(ta), listing(tb)
@@ -457,6 +469,17 @@ def main():
             check("AD5X defconfig: every other line the same",
                   same == samb, "%r" % ({k: (same.get(k), samb.get(k)) for k in
                                          set(same) | set(samb) if same.get(k) != samb.get(k)}))
+            if rec:
+                # Another printer's recovery OS is refused (post-build.sh)
+                board("creator5")
+                try:
+                    stage_main(new, tmp, "ad5x", img, "-other")
+                    msg = "built"
+                except RuntimeError as e:
+                    msg = str(e)
+                shutil.rmtree(os.path.join(tmp, "target"), ignore_errors=True)
+                check("AD5X main image refuses the Creator 5's recovery OS",
+                      "is the creator5's recovery OS" in msg, msg[-400:])
             ta, _ = stage_main(old, tmp, "creator5", img)
             tb, _ = stage_main(new, tmp, "creator5", img)
             d = diff(listing(ta), listing(tb))
