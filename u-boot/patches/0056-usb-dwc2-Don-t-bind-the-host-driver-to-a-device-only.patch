@@ -1,0 +1,54 @@
+From 7b9b7fa48a5cde0cb67ce8cf216a58e49ab1aae0 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 13 Dec 2026 22:37:21 -0700
+Subject: [PATCH 56/58] usb: dwc2: Don't bind the host driver to a device-only
+ controller
+
+The host driver (dwc2_usb) and the gadget driver (dwc2_udc_otg) both
+match "snps,dwc2". The gadget driver refuses a controller whose dr_mode
+is "host"; the host driver took any, so on a board with one controller
+of each kind the driver linked first could take both. Refuse dr_mode
+"peripheral" in a bind hook, as the gadget driver does the other way:
+binding goes on to the next driver.
+---
+ drivers/usb/host/dwc2.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/drivers/usb/host/dwc2.c b/drivers/usb/host/dwc2.c
+index 16f21fa9..c7917233 100644
+--- a/drivers/usb/host/dwc2.c
++++ b/drivers/usb/host/dwc2.c
+@@ -1364,6 +1364,22 @@ struct dm_usb_ops dwc2_usb_ops = {
+ 	.interrupt = dwc2_submit_int_msg,
+ };
+ 
++/*
++ * A controller wired for device mode only is the gadget driver's
++ * (dwc2_udc_otg), which refuses host-only ones the same way: both match
++ * "snps,dwc2", and the first driver that binds would otherwise take
++ * every controller.
++ */
++static int dwc2_usb_bind(struct udevice *dev)
++{
++	if (usb_get_dr_mode(dev_ofnode(dev)) == USB_DR_MODE_PERIPHERAL) {
++		dev_dbg(dev, "dr_mode peripheral: not a host\n");
++		return -ENODEV;
++	}
++
++	return 0;
++}
++
+ static const struct udevice_id dwc2_usb_ids[] = {
+ 	{ .compatible = "brcm,bcm2835-usb" },
+ 	{ .compatible = "brcm,bcm2708-usb" },
+@@ -1376,6 +1392,7 @@ U_BOOT_DRIVER(usb_dwc2) = {
+ 	.id	= UCLASS_USB,
+ 	.of_match = dwc2_usb_ids,
+ 	.of_to_plat = dwc2_usb_of_to_plat,
++	.bind	= dwc2_usb_bind,
+ 	.probe	= dwc2_usb_probe,
+ 	.remove = dwc2_usb_remove,
+ 	.ops	= &dwc2_usb_ops,
+-- 
+2.43.0
+
