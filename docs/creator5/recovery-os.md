@@ -48,7 +48,7 @@ image carries it and keeps slot A current, `.swu` updates through it) is next.
 | File | What |
 |---|---|
 | `board/creator5-recovery/defconfig.fragment` | the differences from `ad5x_recovery_defconfig` (`tools/make_defconfig.py creator5-recovery`) |
-| `board/creator5-recovery/post-build.sh` | `/etc/hwrevision` `creator5 1.0`, os-release's codename; no `S06ad5x-modules`; the refusal (`ad5x-only`) for the AD5X-only tools; `lib/chainload.sh`; the SPL table's shorter userdata; the kernel's source ID, the content ID again |
+| `board/creator5-recovery/post-build.sh` | os-release's codename; no `S06ad5x-modules`, no `ad5x-stock-copy`; the refusal (`ad5x-only`) for the AD5X-only tools; `lib/chainload.sh`; the SPL table's shorter userdata; the kernel's source ID, the content ID again |
 | `board/creator5-recovery/rootfs-overlay` | its `S07ad5x-board`, the turned logo frame (`tools/make_logo.py --raw-turned`), the UI's panel file |
 | `package/flashforge-x2600-recovery/kernel66/S00ad5x-recovery-kernel` | the chainload of the image's 6.6, the platform's, installed with the 6.6; the Creator 5's settings from `board/creator5/device.toml` (`chainload_cmdline = "fbcon=rotate:3"`, `runs_recovery_os = false`) in `/usr/lib/ad5x-recovery/kernel.conf` |
 | `board/creator5-recovery/ad5x-only` | the refusal installed as `ad5x-return-stock`, `ad5x-restore-stock`, `ad5x-bootloader-install`; only the Creator 5's build has these files, so the AD5X's recovery image stays the same (`tools/test_ad5x_identity.py`) |

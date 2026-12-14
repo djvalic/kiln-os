@@ -2,14 +2,16 @@
 # Kiln's recovery image, every printer's, after the target tree is
 # assembled ($1 = target dir; docs/layers.md). A printer's own post-build
 # may follow (board/creator5-recovery/post-build.sh).
-# - Vendor files as the main image (board/ad5x/bundle-stock.sh): none by
+# - Vendor files as the main image (board/flashforge-x2600/bundle-stock.sh): none by
 #   default, bundled only in a private build.
 # - rcS (boot trace), S10udevd, its network-name rule, its v4l rule (no
 #   v4l_id on the H.264 decoder) and its serial-port rule (group dialout,
 #   as the main OS) from Kiln's main overlay (board/common/rootfs-overlay).
 # - Release marks: /etc/ad5x-release ("Kiln OS recovery <version> (<date>)"),
 #   /etc/ad5x-recovery
-#   (tells it from the main OS), /etc/hwrevision for SWUpdate's hardware check.
+#   (tells it from the main OS), /etc/hwrevision for SWUpdate's hardware
+#   check ("<board> <hw_revision>" from the printer's device.toml,
+#   [updates]: "ad5x 1.0" on the AD5X).
 # - SWUpdate's public key /etc/swupdate/public.pem (docs/recovery-os.md):
 #   AD5X_SWU_PUBKEY (a PEM public key), else ~/.config/ad5x/swupdate-public.pem,
 #   else derived from the private key AD5X_SWU_KEY or
@@ -26,7 +28,7 @@ TARGET=$1
 root_default_shadow "$TARGET"
 EXT=$BR2_EXTERNAL_AD5X_PATH
 
-. "$EXT/board/ad5x/bundle-stock.sh"
+. "$EXT/board/flashforge-x2600/bundle-stock.sh"
 bundle_stock "$TARGET"
 
 MAIN=$EXT/board/common/rootfs-overlay
@@ -47,7 +49,10 @@ install -D -m 0644 "$MAIN/etc/network/interfaces" "$TARGET/etc/network/interface
 RVER=${AD5X_VERSION:-$(git -C "$EXT/.." describe --tags --match 'v[0-9]*' 2>/dev/null || echo dev)}
 echo "Kiln OS recovery $RVER ($(SOURCE_DATE_EPOCH= date -u +%Y-%m-%d))" > "$TARGET/etc/ad5x-release"
 echo "Kiln OS recovery (slot A); see docs/recovery-os.md" > "$TARGET/etc/ad5x-recovery"
-echo "ad5x 1.0" > "$TARGET/etc/hwrevision"
+KILN_PRINTER=$(sed -n 's/^BR2_KILN_PRINTER="\(.*\)"$/\1/p' "${BR2_CONFIG:?}")
+DEVICE_TOML=$EXT/board/${KILN_PRINTER:?no BR2_KILN_PRINTER}/device.toml
+dget() { "$HOST_DIR/bin/python3" "$EXT/board/common/kiln_device.py" get "$DEVICE_TOML" "$1"; }
+echo "$(dget board) $(dget hw_revision)" > "$TARGET/etc/hwrevision"
 
 mkdir -p "$TARGET/etc/swupdate"
 rm -f "$TARGET/etc/swupdate/public.pem"

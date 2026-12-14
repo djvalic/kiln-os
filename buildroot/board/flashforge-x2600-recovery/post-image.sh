@@ -9,7 +9,7 @@
 # kernel"); nothing writes it to p1.
 set -e
 REPO=$(cd "$BR2_EXTERNAL_AD5X_PATH/.." && pwd)
-. "$BR2_EXTERNAL_AD5X_PATH/board/ad5x/bundle-stock.sh"
+. "$BR2_EXTERNAL_AD5X_PATH/board/flashforge-x2600/bundle-stock.sh"
 K=${AD5X_STOCK_KERNEL_DIR:-$REPO/firmware/stock-3.1.0/unpacked/kernel-2.0.1}
 rm -f "$BINARIES_DIR/xImage-stock"
 if ad5x_bundle_vendor; then

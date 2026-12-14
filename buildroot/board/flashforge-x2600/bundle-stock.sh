@@ -1,5 +1,7 @@
-# Sourced by the post-build and post-image scripts of both images
-# (board/ad5x and board/ad5x-recovery).
+# Sourced by the post-build and post-image scripts of the Flashforge X2600
+# printers' images, main and recovery (board/common/post-build.sh where
+# the image has flashforge-x2600, board/common/recovery/post-build.sh,
+# board/ad5x/post-image.sh, board/flashforge-x2600-recovery/post-image.sh).
 #
 # ad5x_bundle_vendor: true when this build bundles Flashforge/Ingenic files
 # (private builds): BR2_AD5X_BUNDLE_VENDOR=y in the configuration, unless the

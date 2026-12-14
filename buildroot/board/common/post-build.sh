@@ -4,7 +4,8 @@
 # own post-build.sh, if any, runs after it: docs/devices.md).
 # - The device: /etc/kiln/device.json and os-release's VERSION_CODENAME from
 #   board/<BR2_KILN_PRINTER>/device.toml (kiln_device.py).
-# - Vendor files (board/ad5x/bundle-stock.sh, the AD5X's): none by default (the printer's own
+# - Vendor files on the Flashforge X2600 printers (board/flashforge-x2600/
+#   bundle-stock.sh): none by default (the printer's own
 #   copies in /data/ad5x/vendor are used); a private build
 #   (BR2_AD5X_BUNDLE_VENDOR=y or AD5X_VENDOR_FREE=0) copies the stock driver
 #   modules and board tools from the local firmware download.
@@ -35,9 +36,13 @@ done
 rmdir "$TARGET/etc/cron/crontabs" "$TARGET/etc/cron" 2>/dev/null || true
 REPO=$(cd "$BR2_EXTERNAL_AD5X_PATH/.." && pwd)
 
-# Vendor files: none, or bundled in a private build (shared with the recovery image)
-. "$BR2_EXTERNAL_AD5X_PATH/board/ad5x/bundle-stock.sh"
-bundle_stock "$TARGET"
+# Vendor files on the Flashforge X2600 printers (flashforge-x2600 in the
+# image): none, or bundled in a private build (shared with the recovery
+# image)
+if grep -qx 'BR2_PACKAGE_FLASHFORGE_X2600=y' "${BR2_CONFIG:?}"; then
+	. "$BR2_EXTERNAL_AD5X_PATH/board/flashforge-x2600/bundle-stock.sh"
+	bundle_stock "$TARGET"
+fi
 
 rm -f "$TARGET/etc/init.d/S50nginx" "$TARGET/etc/logrotate.d/nginx"
 rm -rf "$TARGET/usr/html"

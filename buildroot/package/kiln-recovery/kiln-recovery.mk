@@ -16,6 +16,9 @@ KILN_RECOVERY_VERSION = 1
 KILN_RECOVERY_SITE = $(BR2_EXTERNAL_AD5X_PATH)/package/kiln-recovery
 KILN_RECOVERY_SITE_METHOD = local
 KILN_RECOVERY_LICENSE = GPL-3.0
+# board/common/recovery/post-build.sh reads the printer's device.toml
+# (kiln_device.py: /etc/hwrevision)
+KILN_RECOVERY_DEPENDENCIES = host-python3
 # Shared with the main OS, installed from its sources unchanged: Ethernet
 # (stock MAC; DHCP or static from /data/ad5x/network.conf), Wi-Fi, the
 # watchdog feeder (on Kiln's 6.6 only), the network helpers, the update

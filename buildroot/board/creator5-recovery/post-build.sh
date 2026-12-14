@@ -8,10 +8,8 @@
 #     AD5X's stock drivers and pins are not the Creator 5's
 #   - ad5x-return-stock, ad5x-restore-stock, ad5x-bootloader-install: a
 #     refusal (ad5x-only): AD5X stock files, boards, boot loader
+#   - no ad5x-stock-copy: only ad5x-bootloader-install uses it
 #   - the SPL's table with the Creator 5's shorter userdata
-# - /etc/hwrevision "creator5 1.0": SWUpdate's hardware check and the
-#   update packages' device check (lib/kiln-package.sh) take the Creator
-#   5's packages only
 # - os-release's VERSION_CODENAME, as the main image's (lib/printer.sh)
 # - the 6.6 kernel's build isn't reproducible, so the content ID leaves
 #   out xImage and chainload.ko and counts what they are built from
@@ -23,11 +21,10 @@ TARGET=$1
 EXT=$BR2_EXTERNAL_AD5X_PATH
 REPO=$(cd "$EXT/.." && pwd)
 
-echo "creator5 1.0" > "$TARGET/etc/hwrevision"
 sed -i '/^VERSION_CODENAME=/d' "$TARGET/usr/lib/os-release"
 echo 'VERSION_CODENAME="Creator5"' >> "$TARGET/usr/lib/os-release"
 
-rm -f "$TARGET/etc/init.d/S06ad5x-modules"
+rm -f "$TARGET/etc/init.d/S06ad5x-modules" "$TARGET/usr/bin/ad5x-stock-copy"
 for f in ad5x-return-stock ad5x-restore-stock ad5x-bootloader-install; do
 	install -D -m 0755 "$EXT/board/creator5-recovery/ad5x-only" "$TARGET/usr/bin/$f"
 done
