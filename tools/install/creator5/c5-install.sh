@@ -42,7 +42,8 @@
 # (and on a first install root_B too, to save it); p3 and p4 not mounted;
 # the image: squashfs, at most 100 MiB, listed in SHA256SUMS with its
 # sha256, VERSION_CODENAME="Creator5" with /etc/ad5x-release and /linuxrc
-# (mounted read-only, loop), not the recovery OS, and its boards
+# (mounted read-only, loop; with no loop driver in the kernel, as stock's
+# on a 5 Pro, on p4 right after step 4), not the recovery OS, and its boards
 # (/etc/kiln/device.json "compatible") not refused by this
 # printer's device tree (refused when the tree is another Kiln printer's;
 # stock's says only ingenic,x2600: the codename decides); room on userdata.
@@ -533,13 +534,25 @@ w=$(grep " \*\{0,1\}\(.*/\)\{0,1\}${IMG##*/}\$" "$SUMS" | head -n 1 | cut -d' ' 
 ISHA=$(sha "$IMG")
 [ "$ISHA" = "$w" ] || refuse "${IMG##*/} is damaged (sha256 differs from $SUMS)"
 mkdir -p "$T/img"
-mount -t squashfs -o loop,ro "$IMG" "$T/img" 2>/dev/null ||
+# Its contents (root_why_not) are checked through a loop mount. Stock's
+# kernel on a Creator 5 Pro has no loop driver (2026-12-13): then they are
+# checked on p4 right after step 4 instead, before the state says
+# root-written. A wrong image fails there with the flag still on stock,
+# and --undo writes stock's root back; the sha256 above has already tied
+# the image to its SHA256SUMS.
+later=
+if mount -t squashfs -o loop,ro "$IMG" "$T/img" 2>/dev/null; then
+	why=$(root_why_not "$T/img")
+	rel=$(cat "$T/img/etc/ad5x-release" 2>/dev/null)
+	umount "$T/img" 2>/dev/null
+	[ -z "$why" ] || refuse "$IMG: $why"
+	log "image: $IMG, $ISIZE bytes, sha256 $ISHA (as $SUMS), $rel, Creator5"
+elif ! grep -qw loop "$C5_PROC/devices" 2>/dev/null; then
+	later=1
+	log "image: $IMG, $ISIZE bytes, sha256 $ISHA (as $SUMS); no loop driver in this kernel: its contents are checked on p4 after step 4"
+else
 	refuse "can't mount $IMG read-only (loop) to check it"
-why=$(root_why_not "$T/img")
-rel=$(cat "$T/img/etc/ad5x-release" 2>/dev/null)
-umount "$T/img" 2>/dev/null
-[ -z "$why" ] || refuse "$IMG: $why"
-log "image: $IMG, $ISIZE bytes, sha256 $ISHA (as $SUMS), $rel, Creator5"
+fi
 
 # room on userdata for step 1 (and a margin for the log and state)
 need=4096
@@ -649,8 +662,9 @@ fi
 [ "$(sread 4 4)" = hsqs ] || fail "no squashfs magic in p4"
 p4_mount "$T/p4" || fail "p4 doesn't mount as squashfs after writing"
 why=$(root_why_not "$T/p4")
+[ -n "$later" ] && rel=$(cat "$T/p4/etc/ad5x-release" 2>/dev/null)
 p4_umount "$T/p4"
-[ -z "$why" ] || fail "p4 after writing: $why"
+[ -z "$why" ] || fail "p4 after writing: $why (the flag is on stock; --undo writes stock's root back)"
 st_set state=root-written root_size="$ISIZE" root_sha="$ISHA" root_image="${IMG##*/}"
 log "p4: $ISIZE bytes, read back, mounts: $rel"
 
