@@ -91,6 +91,7 @@ few small reads (below, "What a normal start does more").
 | `patches/0052` | state and records (`ota` 0x90000, 0x90200) written a line at a time (`ad5x_sec_add`, `bootlogic.c`): a line goes in whole or not at all, only shorter than the parsers' 192 bytes, without a newline in it, and with room for the crc32 line and a NUL after it; one that doesn't fit is left out (the console says so), the crc32 line always written, so the sector always parses, only without that key (issue #83). Was: one `snprintf()` and the crc32 line at its returned length, unchecked. Same bytes as before for every record that fits |
 | `patches/0053` | the Creator 5's 6.6 (`Linux-6.6-creator5`) counts as Kiln's 6.6 as `Linux-6.6-ad5x` does: in the SPL's command line for a kernel slot (`x2600_kiln66_name`, `mach/x2600_ram.h`) and for slot A's recovery OS kernel (`ad5x_slot_a_kernel_ok`). One SPL for both printers; which printer a kernel is for stays Kiln OS's check |
 | `patches/0054` | `creator5.dts`: U-Boot proper for the Creator 5 and 5 Pro, the AD5X's tree with its own compatible and model and the MAC off (no Ethernet on that board). `build.sh BOARD=creator5` picks it; the SPL has no device tree and is byte for byte the AD5X build's |
+| `patches/0055` | the touchscreen held at power on starts the recovery OS, this start only (`touchhold.h`): PC07 read every 100 us through the key window, no GPIO setup, nothing sent to the controller; the device tree's `/touch-hold` says how: `level` (AD5X, TSC2007 PENIRQ: low in 80 % of a ~1 s block) or `pulses` (Creator 5, GT911 INT: 50 falling edges in a block; its low time stays high after a release). `ad5x.rescue=touch` on the recovery OS's command line; slot A not startable: the main OS with `ad5x.rescue=touch-no-recovery`. Every kernel gets `ad5x.touch=MODE,HELD,BLOCKS,LOW%,EDGES` (the last block), to look into a rescue without a serial console |
 | `USB-BOOT.md` | starting the SPL from the boot ROM over J28 (phase 4): wiring, soft entry and K4, the cold-start test; the eMMC as a USB disk (`run-uboot`) |
 | `build.sh` | fetch v2026.10 (sha256-pinned), patch, build, check; `--container` for the laptop |
 | `Containerfile` | the builder's pinned Debian base + Debian's `gcc-mipsel-linux-gnu` |
@@ -100,7 +101,8 @@ few small reads (below, "What a normal start does more").
 | `../tools/ad5x_netconsole.py` | PC: U-Boot's netconsole, any OS with Python 3 (UDP 6666; Ctrl-C sends the stop key) |
 | `tools/bootlogic_cli.c` | host driver for the boot rules (tests) |
 | `tools/spl_uimage_cli.c` | host driver for the SPL's uImage loader, cut out of `spl.c` (`test_spl_uimage.py`) |
-| `tools/ad5x_start_cli.c` | host driver for the start-up tries, the stop key and the chip variant decision (`test_ad5x_start.py`) |
+| `tools/ad5x_start_cli.c` | host driver for the start-up tries, the stop key, the touch hold and the chip variant decision (`test_ad5x_start.py`, `test_touchhold.py`) |
+| `tools/test_touchhold.py` | the touch hold and its boot rule on the laptop, with the GT911 patterns measured on the Creator 5 (`USRC=` a patched tree) |
 | `tools/ad5x_usbboot.py` | laptop: the X2600 boot ROM's USB protocol, `info`, `run-spl` and `run-uboot` (pyusb; `--dry-run` without) |
 | `../tools/bench/ad5x-usbboot-mode` | printer (bench only, copied over SSH): the soft entry into USB boot, with checks |
 | `../tools/bench/ad5x-uboot-chainload` | recovery OS on 5.10 (bench only): U-Boot proper started from RAM with `chainload_uboot.ko`, nothing written (`tools/bench/README.md`, step 2) |

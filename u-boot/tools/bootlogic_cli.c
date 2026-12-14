@@ -35,13 +35,15 @@
  *                           the note, a line each
  *
  * Input keys: flag_b data_ok mainline_wanted after_install have_66 have_73
- * slot_a_ok wdt_off wdt_capable ext_wanted ext_failed state_mem_ext (0/1),
+ * slot_a_ok wdt_off wdt_capable ext_wanted ext_failed state_mem_ext
+ * touch_held (0/1),
  * ram_mib, rel_66 rel_73 s00_failed
  * s00_failed_mainline, state_tries state_kernel (66|73|none; anything
  * else, as an older build's "stock", is none) state_release,
  * rec_failed_own rec_failed_mainline rec_failed_mem
  * rec_fallbacks, wdt_os (the environment's, default 0). Output "wdt" is
- * ad5x_wdt_seconds() for the decision, "mem_ext" the memory mode.
+ * ad5x_wdt_seconds() for the decision, "mem_ext" the memory mode,
+ * "touch" 1 for a recovery start because the touchscreen was held.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,7 +71,7 @@ static void set(struct ad5x_inputs *in, const char *k, const char *v)
 	I(flag_b) I(data_ok) I(mainline_wanted) I(after_install)
 	I(have_66) I(have_73) I(slot_a_ok)
 	I(wdt_off) I(wdt_capable)
-	I(ext_wanted) I(ext_failed) I(ram_mib)
+	I(ext_wanted) I(ext_failed) I(ram_mib) I(touch_held)
 	S("rel_66", in->rel_66) S("rel_73", in->rel_73)
 	S("s00_failed", in->s00_failed)
 	S("s00_failed_mainline", in->s00_failed_mainline)
@@ -118,13 +120,13 @@ static int decide(void)
 	       "rec_changed %d\nstate_tries %u\nstate_kernel %s\n"
 	       "state_release %s\nrec_failed_own %s\nrec_failed_mainline %s\n"
 	       "rec_fallbacks %u\nrec_reason %s\nmsg %s\nwdt %u\n"
-	       "mem_ext %d\nstate_mem_ext %d\nrec_failed_mem %s\n",
+	       "mem_ext %d\nstate_mem_ext %d\nrec_failed_mem %s\ntouch %d\n",
 	       target(d.target), ad5x_kernel_name(d.kernel), d.write_flag,
 	       d.state_changed, d.rec_changed, d.state.tries,
 	       ad5x_kernel_name(d.state.kernel), d.state.release,
 	       d.rec.failed_own, d.rec.failed_mainline, d.rec.fallbacks,
 	       d.rec.reason, d.msg, ad5x_wdt_seconds(&in, &d, wdt_os),
-	       d.mem_ext, d.state.mem_ext, d.rec.failed_mem);
+	       d.mem_ext, d.state.mem_ext, d.rec.failed_mem, d.touch);
 	ad5x_state_format(&d.state, buf);
 	printf("--state--\n%s--end--\n", buf);
 	ad5x_records_format(&d.rec, buf);

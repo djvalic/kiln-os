@@ -1,0 +1,410 @@
+From 4f2480cbfb4e57e2313f2be44cce49c67d6ec6fb Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 13 Dec 2026 22:02:17 -0700
+Subject: [PATCH 55/55] ad5x: The touchscreen held at power on starts the
+ recovery OS
+
+A way into the recovery OS without a serial cable or a button: the
+touchscreen held while the printer starts. U-Boot proper samples the
+touch controller's interrupt line (PC07 on the AD5X and the Creator 5)
+every 100 us through its key window (ad5x_delay, 2 s), only reading
+the pin: no GPIO setup, nothing sent to the controller. A block of
+10000 samples (~1 s) counts as held by the device tree's /touch-hold
+node: "level" (AD5X, TSC2007 PENIRQ low while pressed): low in 80 % of
+it; "pulses" (Creator 5, GT911 INT): 50 falling edges or more. The
+GT911 pulses ~72 times a second under a finger and, with a report left
+unread, ~25 times a second at ~99 % low after it is gone, so only the
+edges tell a held screen from a released one (measured from Linux,
+driver unbound). A tap fills no block.
+
+Held and slot A startable: the recovery OS this start only (the flag
+stays; the state is cleared as for any recovery start), with
+ad5x.rescue=touch on its command line. Slot A not startable: the rules
+as without it, and ad5x.rescue=touch-no-recovery on the main OS's
+command line (a Creator 5 still has stock's 5.10 in p1).
+Every kernel's command line gets ad5x.touch=MODE,HELD,BLOCKS,LOW%,EDGES
+(the last whole block), so a rescue that didn't happen can be looked
+into without a serial console. The logic is plain C (touchhold.h, bootlogic.c), tested
+on the laptop (u-boot/tools/test_touchhold.py).
+---
+ arch/mips/dts/ad5x.dts            |  10 +++
+ arch/mips/dts/creator5.dts        |   8 ++-
+ board/flashforge/ad5x/ad5x.c      | 108 ++++++++++++++++++++++++++++--
+ board/flashforge/ad5x/bootlogic.c |  18 +++++
+ board/flashforge/ad5x/bootlogic.h |   3 +
+ board/flashforge/ad5x/touchhold.h |  82 +++++++++++++++++++++++
+ 6 files changed, 221 insertions(+), 8 deletions(-)
+ create mode 100644 board/flashforge/ad5x/touchhold.h
+
+diff --git a/arch/mips/dts/ad5x.dts b/arch/mips/dts/ad5x.dts
+index d0307641..5de461f5 100644
+--- a/arch/mips/dts/ad5x.dts
++++ b/arch/mips/dts/ad5x.dts
+@@ -21,6 +21,16 @@
+ 		stdout-path = "serial0:115200n8";
+ 	};
+ 
++	/*
++	 * The touchscreen held at power on starts the recovery OS
++	 * (board/flashforge/ad5x/touchhold.h): the TSC2007's PENIRQ on
++	 * PC07, low while pressed. Read only.
++	 */
++	touch-hold {
++		kiln,pin = <2 7>;
++		kiln,mode = "level";
++	};
++
+ 	memory@0 {
+ 		device_type = "memory";
+ 		reg = <0x00000000 0x0ec00000>;
+diff --git a/arch/mips/dts/creator5.dts b/arch/mips/dts/creator5.dts
+index e60e5e0f..5e47fadd 100644
+--- a/arch/mips/dts/creator5.dts
++++ b/arch/mips/dts/creator5.dts
+@@ -5,7 +5,8 @@
+  * As far as the boot goes the AD5X's board: the same X2600, eMMC on MSC0,
+  * UART0 and the same stock SPL and partition layout. No Ethernet: the
+  * MAC has no PHY on this board, so it stays off (no network rescue or
+- * netconsole). The OTG controller's connector is inside the case.
++ * netconsole). The OTG controller's connector is inside the case. The
++ * touchscreen is a GT911 (touch-hold: pulses).
+  */
+ 
+ #include "ad5x.dts"
+@@ -17,6 +18,11 @@
+ 	aliases {
+ 		/delete-property/ ethernet0;
+ 	};
++
++	/* the GT911's INT on PC07: pulses while a finger is on the screen */
++	touch-hold {
++		kiln,mode = "pulses";
++	};
+ };
+ 
+ &mac {
+diff --git a/board/flashforge/ad5x/ad5x.c b/board/flashforge/ad5x/ad5x.c
+index 1b770fa9..68699528 100644
+--- a/board/flashforge/ad5x/ad5x.c
++++ b/board/flashforge/ad5x/ad5x.c
+@@ -28,6 +28,8 @@
+ #include <net.h>
+ #include <part.h>
+ #include <asm/cache.h>
++#include <asm/io.h>
++#include <dm/ofnode.h>
+ #include <asm/global_data.h>
+ #include <mach/ad5x_start.h>
+ #include <mach/x2600.h>
+@@ -37,6 +39,7 @@
+ #include <version_string.h>
+ #include "bootlogic.h"
+ #include "stopkey.h"
++#include "touchhold.h"
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+@@ -784,6 +787,13 @@ static void ad5x_bootargs(const char *root, int own, int extra_ok,
+ 	/* Kiln's kernel: the low window it gets (mach/x2600_ram.h) */
+ 	if (own)
+ 		x2600_args_kiln_low(args);
++	/*
++	 * what the touch line did in the key window (ad5x_wait_key): mode,
++	 * held, blocks, the last block's low % and falling edges
++	 */
++	if (env_get("ad5x_touch"))
++		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
++			 " ad5x.touch=%s", env_get("ad5x_touch"));
+ 	/* the watchdog runs into this kernel: for how long (information) */
+ 	if (wdt)
+ 		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
+@@ -841,16 +851,64 @@ static void ad5x_to_prompt(const char *why)
+ 	ad5x_ethaddr();		/* for dhcp, wget... typed here */
+ }
+ 
+-/* the U-Boot prompt when the stop key comes within ad5x_delay seconds */
+-static int ad5x_wait_key(void)
++/* ---- the touchscreen held at power on (touchhold.h) ---- */
++
++/* GPIO port n's registers; PXPIN (offset 0) the pins' levels */
++#define X2600_GPIO_PORT(n)	(0xb3601000UL + (n) * 0x1000)
++
++/*
++ * The device tree's /touch-hold node: "kiln,pin" = <port pin> (port 2:
++ * C) of the touch controller's interrupt line, "kiln,mode" "level" or
++ * "pulses". No node or a bad one: AD5X_TOUCH_OFF.
++ */
++static enum ad5x_touch_mode ad5x_touch_dt(void __iomem **reg, u32 *bit)
++{
++	ofnode node = ofnode_path("/touch-hold");
++	const char *mode;
++	u32 pin[2];
++
++	if (!ofnode_valid(node) ||
++	    ofnode_read_u32_array(node, "kiln,pin", pin, 2) ||
++	    pin[0] > 4 || pin[1] > 31)
++		return AD5X_TOUCH_OFF;
++	mode = ofnode_read_string(node, "kiln,mode");
++	*reg = (void __iomem *)X2600_GPIO_PORT(pin[0]);
++	*bit = BIT(pin[1]);
++	if (mode && !strcmp(mode, "level"))
++		return AD5X_TOUCH_LEVEL;
++	if (mode && !strcmp(mode, "pulses"))
++		return AD5X_TOUCH_PULSES;
++	return AD5X_TOUCH_OFF;
++}
++
++static const char *ad5x_touch_name(enum ad5x_touch_mode m)
++{
++	return m == AD5X_TOUCH_LEVEL ? "level" :
++	       m == AD5X_TOUCH_PULSES ? "pulses" : "off";
++}
++
++/*
++ * The U-Boot prompt when the stop key comes within ad5x_delay seconds
++ * (1). Over the same seconds the touch line is sampled (touchhold.h):
++ * *touch_held once a block was held; the window still runs to its end,
++ * for the stop key.
++ */
++static int ad5x_wait_key(int *touch_held)
+ {
+ 	ulong s = env_get_ulong("ad5x_delay", 10, 2), ms;
+-	unsigned int st = 0, n;
++	unsigned int st = 0, n, i;
++	struct ad5x_touch t;
++	void __iomem *reg = NULL;
++	u32 bit = 0;
+ 
++	*touch_held = 0;
++	env_set("ad5x_touch", NULL);
+ 	if (!s)
+ 		return 0;
+-	printf("ad5x: Ctrl-C or \"%s\" within %lu s for the U-Boot prompt\n",
+-	       AD5X_STOP_STRING, s);
++	ad5x_touch_start(&t, ad5x_touch_dt(&reg, &bit));
++	printf("ad5x: Ctrl-C or \"%s\" within %lu s for the U-Boot prompt; "
++	       "touchscreen held: the recovery OS (%s)\n", AD5X_STOP_STRING, s,
++	       ad5x_touch_name(t.mode));
+ 	for (ms = 0; ms < s * 1000; ms += 10) {
+ 		/* a bounded number per tick: a noisy line can't stall this */
+ 		for (n = 0; n < 64 && tstc(); n++) {
+@@ -859,8 +917,27 @@ static int ad5x_wait_key(void)
+ 				return 1;
+ 			}
+ 		}
+-		mdelay(10);
++		/* 10 ms */
++		for (i = 0; i < 10000 / AD5X_TOUCH_US; i++) {
++			if (t.mode != AD5X_TOUCH_OFF)
++				ad5x_touch_sample(&t, readl(reg) & bit);
++			udelay(AD5X_TOUCH_US);
++		}
+ 	}
++	if (t.mode != AD5X_TOUCH_OFF) {
++		char m[48];
++
++		printf("ad5x: touchscreen %s (%u blocks; last: %u%% low, %u "
++		       "falling edges)\n", t.held ? "held" : "not held",
++		       t.blocks, t.last_lows / (AD5X_TOUCH_BLOCK / 100),
++		       t.last_edges);
++		/* for the kernel's command line (ad5x_bootargs) */
++		snprintf(m, sizeof(m), "%s,%d,%u,%u,%u", ad5x_touch_name(t.mode),
++			 t.held, t.blocks, t.last_lows / (AD5X_TOUCH_BLOCK / 100),
++			 t.last_edges);
++		env_set("ad5x_touch", m);
++	}
++	*touch_held = t.held;
+ 	return 0;
+ }
+ 
+@@ -870,17 +947,20 @@ static int do_ad5x_boot(struct cmd_tbl *cmdtp, int flag, int argc,
+ 	struct ad5x_inputs in;
+ 	struct ad5x_decision d;
+ 	int dry = argc > 1 && !strcmp(argv[1], "-n");
++	int touch_held = 0;
+ 	unsigned int wdt;
++	static char touch_args[CONFIG_SYS_CBSIZE + 40];
+ 	int round;
+ 	long len;
+ 
+ 	if (!dry)
+ 		ad5x_netconsole();
+-	if (!dry && ad5x_wait_key()) {
++	if (!dry && ad5x_wait_key(&touch_held)) {
+ 		ad5x_to_prompt("key pressed");
+ 		return CMD_RET_SUCCESS;
+ 	}
+ 	ad5x_gather(&in);
++	in.touch_held = touch_held;
+ 	ad5x_print(&in);
+ 
+ 	/* a kernel that can't even be loaded is left out, and decided again */
+@@ -907,6 +987,13 @@ static int do_ad5x_boot(struct cmd_tbl *cmdtp, int flag, int argc,
+ 		if (d.target == AD5X_BOOT_RECOVERY) {
+ 			/* p1's Kiln 6.6, loaded and checked by ad5x_gather */
+ 			ad5x_bootargs("/dev/mmcblk0p2", 1, 0, 0, 0);
++			/* for the recovery OS: why it was started */
++			if (d.touch && env_get("bootargs")) {
++				snprintf(touch_args, sizeof(touch_args),
++					 "%s ad5x.rescue=touch",
++					 env_get("bootargs"));
++				env_set("bootargs", touch_args);
++			}
+ 			ad5x_ub_what = AD5X_UB_RECOVERY;
+ 			ad5x_ub_tries = 0;
+ 			ad5x_bootm(AD5X_LOAD_A);
+@@ -924,6 +1011,13 @@ static int do_ad5x_boot(struct cmd_tbl *cmdtp, int flag, int argc,
+ 			if (len > 0) {
+ 				ad5x_bootargs("/dev/mmcblk0p4", 1, 1, wdt,
+ 					      d.mem_ext);
++				/* held, but slot A not startable: say so */
++				if (in.touch_held && env_get("bootargs")) {
++					snprintf(touch_args, sizeof(touch_args),
++						 "%s ad5x.rescue=touch-no-recovery",
++						 env_get("bootargs"));
++					env_set("bootargs", touch_args);
++				}
+ 				ad5x_wdt_s = wdt;
+ 				ad5x_ub_what = d.kernel == AD5X_K_73 ?
+ 					AD5X_UB_MAIN_73 : AD5X_UB_MAIN_66;
+diff --git a/board/flashforge/ad5x/bootlogic.c b/board/flashforge/ad5x/bootlogic.c
+index b4db4aa3..5da28a73 100644
+--- a/board/flashforge/ad5x/bootlogic.c
++++ b/board/flashforge/ad5x/bootlogic.c
+@@ -417,6 +417,24 @@ void ad5x_decide(const struct ad5x_inputs *in, struct ad5x_decision *out)
+ 		out->rec_changed = 1;
+ 	}
+ 
++	/*
++	 * The touchscreen held at power on: the recovery OS, this start only
++	 * (the flag stays). The state is cleared as for any recovery start.
++	 * Slot A not startable: the rules below, as if it weren't held.
++	 */
++	if (in->touch_held && in->slot_a_ok) {
++		if (st->tries || st->kernel) {
++			memset(&out->state, 0, sizeof(out->state));
++			out->state_changed = 1;
++		}
++		out->target = AD5X_BOOT_RECOVERY;
++		out->touch = 1;
++		snprintf(out->msg, sizeof(out->msg), "touchscreen held: "
++			 "recovery OS, this start only (flag on slot %s)",
++			 in->flag_b ? "B" : "A");
++		return;
++	}
++
+ 	if (!in->flag_b) {
+ 		if (in->slot_a_ok) {
+ 			if (st->tries || st->kernel) {
+diff --git a/board/flashforge/ad5x/bootlogic.h b/board/flashforge/ad5x/bootlogic.h
+index 9dbf79a6..7661fa70 100644
+--- a/board/flashforge/ad5x/bootlogic.h
++++ b/board/flashforge/ad5x/bootlogic.h
+@@ -108,6 +108,8 @@ struct ad5x_inputs {
+ 	unsigned int ram_mib;	/* the board's: x2600_ram_mib() */
+ 	int ext_wanted;		/* /data/ad5x/kernel/extended-memory exists */
+ 	int ext_failed;		/* ... extended-memory-failed exists */
++	/* the touchscreen held through the key window (touchhold.h) */
++	int touch_held;
+ };
+ 
+ struct ad5x_decision {
+@@ -118,6 +120,7 @@ struct ad5x_decision {
+ 	struct ad5x_records rec;	/* to write before the start */
+ 	int state_changed, rec_changed;
+ 	int mem_ext;	/* AD5X_BOOT_MAIN with the second bank (= state's) */
++	int touch;	/* AD5X_BOOT_RECOVERY because the touchscreen was held */
+ 	char msg[AD5X_REASON_LEN];	/* what was decided and why */
+ };
+ 
+diff --git a/board/flashforge/ad5x/touchhold.h b/board/flashforge/ad5x/touchhold.h
+new file mode 100644
+index 00000000..78a8fd35
+--- /dev/null
++++ b/board/flashforge/ad5x/touchhold.h
+@@ -0,0 +1,82 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Flashforge AD5X and Creator 5: the touchscreen held at power on starts
++ * the recovery OS (this start only). U-Boot proper reads the touch
++ * controller's interrupt line (PC07 on both) during its key window,
++ * every AD5X_TOUCH_US microseconds, only reading the pin: no GPIO setup,
++ * nothing sent to the controller. Plain C: Kiln's laptop tests
++ * (u-boot/tools/ad5x_start_cli.c) build it on the host.
++ *
++ * Held means a whole block of AD5X_TOUCH_BLOCK samples (about a second)
++ * that looks like a finger on the screen:
++ *
++ *   level   (AD5X, TSC2007): PENIRQ low while pressed, high otherwise:
++ *           low in at least AD5X_TOUCH_LEVEL_PCT % of the block
++ *   pulses  (Creator 5, GT911): INT pulses while a finger is on the
++ *           screen, about 72 a second; once a report goes unread (no
++ *           driver in U-Boot) it stays mostly low and pulses about 25 a
++ *           second after the finger is gone, so the low time says
++ *           nothing: at least AD5X_TOUCH_PULSES_MIN falling edges
++ *
++ * A tap fills no block. The first block held decides: further blocks
++ * aren't needed.
++ */
++#ifndef __AD5X_TOUCHHOLD_H__
++#define __AD5X_TOUCHHOLD_H__
++
++#define AD5X_TOUCH_US		100
++#define AD5X_TOUCH_BLOCK	10000	/* samples: ~1 s at AD5X_TOUCH_US */
++#define AD5X_TOUCH_LEVEL_PCT	80
++#define AD5X_TOUCH_PULSES_MIN	50
++
++enum ad5x_touch_mode {
++	AD5X_TOUCH_OFF,		/* no touch-hold node: nothing is read */
++	AD5X_TOUCH_LEVEL,
++	AD5X_TOUCH_PULSES,
++};
++
++struct ad5x_touch {
++	enum ad5x_touch_mode mode;
++	unsigned int n, lows, edges;	/* in the block being sampled */
++	int last;			/* the previous sample, -1: none */
++	int held;			/* a block counted as held */
++	/* the last whole block, for the console */
++	unsigned int last_lows, last_edges, blocks;
++};
++
++static inline void ad5x_touch_start(struct ad5x_touch *t,
++				    enum ad5x_touch_mode mode)
++{
++	t->mode = mode;
++	t->n = t->lows = t->edges = 0;
++	t->last = -1;
++	t->held = 0;
++	t->last_lows = t->last_edges = t->blocks = 0;
++}
++
++/* one sample of the line (0 low, else high); 1 once a block was held */
++static inline int ad5x_touch_sample(struct ad5x_touch *t, int pin)
++{
++	pin = pin != 0;
++	if (t->mode == AD5X_TOUCH_OFF || t->held)
++		return t->held;
++	if (!pin) {
++		t->lows++;
++		if (t->last == 1)
++			t->edges++;
++	}
++	t->last = pin;
++	if (++t->n < AD5X_TOUCH_BLOCK)
++		return 0;
++	if (t->mode == AD5X_TOUCH_LEVEL)
++		t->held = t->lows * 100 >= AD5X_TOUCH_LEVEL_PCT * t->n;
++	else
++		t->held = t->edges >= AD5X_TOUCH_PULSES_MIN;
++	t->last_lows = t->lows;
++	t->last_edges = t->edges;
++	t->blocks++;
++	t->n = t->lows = t->edges = 0;
++	return t->held;
++}
++
++#endif
+-- 
+2.43.0
+
