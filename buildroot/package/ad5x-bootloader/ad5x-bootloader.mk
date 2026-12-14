@@ -12,7 +12,9 @@
 # size). Only spl-mmc.img and u-boot-emmc.img go into the image (the
 # recovery OS: /usr/share/ad5x/bootloader, ~370 KB), for the opt-in
 # ad5x-bootloader-install; nothing installs them by itself. The whole dist
-# goes to images/bootloader as well.
+# goes to images/bootloader as well. BOARD is the printer
+# (BR2_KILN_PRINTER): the SPL is the same for every one, U-Boot proper
+# gets its device tree.
 AD5X_BOOTLOADER_VERSION = 2026.10
 AD5X_BOOTLOADER_SITE = $(call github,u-boot,u-boot,v$(AD5X_BOOTLOADER_VERSION))
 AD5X_BOOTLOADER_LICENSE = GPL-2.0+
@@ -41,6 +43,7 @@ define AD5X_BOOTLOADER_BUILD_CMDS
 		$(if $(AD5X_BOOTLOADER_EPOCH),SOURCE_DATE_EPOCH=$(AD5X_BOOTLOADER_EPOCH),-u SOURCE_DATE_EPOCH) \
 		USRC=$(@D) WORK=$(@D)/kiln-work O=$(@D)/kiln-out \
 		TOOLBIN=$(HOST_DIR)/bin JOBS=$(PARALLEL_JOBS) \
+		BOARD=$(call qstrip,$(BR2_KILN_PRINTER)) \
 		bash $(AD5X_BOOTLOADER_UBOOT)/build.sh
 	cd $(@D)/kiln-out/dist && \
 		sha256sum spl-mmc.img u-boot-emmc.img > $(@D)/kiln-out/SHA256SUMS
