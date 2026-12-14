@@ -1,0 +1,150 @@
+From a97fb1920cb1c309d6881c860c1be8e31fcb96d2 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 13 Dec 2026 22:38:56 -0700
+Subject: [PATCH 58/58] ad5x: Creator 5: USB host and USB Ethernet
+
+The Creator 5 has no Ethernet of its own (its MAC has no PHY), so the
+network rescue and netconsole had nothing to use. Its host-only DWC2
+(0x13540000, the X2600 PHY of patch 0057) reaches the internal hub's
+outside USB-A port: a USB Ethernet adapter there serves instead.
+
+creator5.dts gets the PHY and the host controller. "usb start" runs
+once before the network is first used: netconsole (before its DHCP),
+the network rescue's script (kr_start) and the prompt; never on a
+normal start, which stays as fast as before. The stock /MAC address
+(usershare) is only given to the board's own MAC (an ethernet0 alias):
+an adapter keeps the address in its ROM. The options are build.sh's
+u-boot/creator5.config (U-Boot proper only; the SPL is the AD5X's).
+---
+ arch/mips/dts/creator5.dts   | 29 +++++++++++++++++++++++++++--
+ board/flashforge/ad5x/ad5x.c | 35 +++++++++++++++++++++++++++++++++--
+ 2 files changed, 60 insertions(+), 4 deletions(-)
+
+diff --git a/arch/mips/dts/creator5.dts b/arch/mips/dts/creator5.dts
+index 5e47fadd..e4e7e17d 100644
+--- a/arch/mips/dts/creator5.dts
++++ b/arch/mips/dts/creator5.dts
+@@ -5,8 +5,10 @@
+  * As far as the boot goes the AD5X's board: the same X2600, eMMC on MSC0,
+  * UART0 and the same stock SPL and partition layout. No Ethernet: the
+  * MAC has no PHY on this board, so it stays off (no network rescue or
+- * netconsole). The OTG controller's connector is inside the case. The
+- * touchscreen is a GT911 (touch-hold: pulses).
++ * netconsole over it); a USB Ethernet adapter on the outside USB-A port
++ * (the host-only DWC2 behind the internal hub) instead. The OTG
++ * controller's connector is inside the case. The touchscreen is a GT911
++ * (touch-hold: pulses).
+  */
+ 
+ #include "ad5x.dts"
+@@ -28,3 +30,26 @@
+ &mac {
+ 	status = "disabled";
+ };
++
++/*
++ * The host-only DWC2 and its PHY: the internal hub (GL850G) with the
++ * outside USB-A port, the camera and the Wi-Fi. U-Boot uses it for a USB
++ * Ethernet adapter on that port ("usb start" before the network rescue
++ * and netconsole). The PHY's controls are in the CPM (first reg).
++ */
++&{/soc} {
++	usbphy1: usb-phy@10078400 {
++		compatible = "ingenic,x2600-usbphy1";
++		reg = <0x10000000 0x100>, <0x10078400 0x100>;
++		#phy-cells = <0>;
++	};
++
++	usbh: usb@13540000 {
++		compatible = "snps,dwc2";
++		reg = <0x13540000 0x40000>;
++		dr_mode = "host";
++		phys = <&usbphy1>;
++		phy-names = "usb2-phy";
++		disable-over-current;
++	};
++};
+diff --git a/board/flashforge/ad5x/ad5x.c b/board/flashforge/ad5x/ad5x.c
+index 68699528..ebd440ff 100644
+--- a/board/flashforge/ad5x/ad5x.c
++++ b/board/flashforge/ad5x/ad5x.c
+@@ -340,6 +340,12 @@ static void ad5x_ethaddr(void)
+ 
+ 	if (env_get("ethaddr"))
+ 		return;
++	/*
++	 * Only for the board's own MAC (the device tree's ethernet0): a USB
++	 * adapter (the Creator 5) keeps the address in its ROM
++	 */
++	if (!ofnode_valid(ofnode_get_aliases_node("ethernet0")))
++		return;
+ 	bd = ad5x_emmc();
+ 	if (!bd || part_get_info(bd, AD5X_USERSHARE, &info) ||
+ 	    strcmp((const char *)info.name, "usershare"))
+@@ -356,6 +362,23 @@ static void ad5x_ethaddr(void)
+ 	eth_env_set_enetaddr("ethaddr", mac);
+ }
+ 
++/*
++ * USB Ethernet (the Creator 5: no Ethernet of its own, an adapter on the
++ * host port): "usb start" once, before the network is first used. Its
++ * adapters appear as Ethernet devices only after that. Not on a normal
++ * start: only the network rescue, netconsole and the prompt use it.
++ */
++static void ad5x_usb_net(void)
++{
++	static int done;
++
++	if (!IS_ENABLED(CONFIG_USB_HOST_ETHER) || done)
++		return;
++	done = 1;
++	printf("ad5x: USB for a USB Ethernet adapter (usb start)\n");
++	run_command("usb start", 0);
++}
++
+ /* ---- netconsole ---- */
+ 
+ /*
+@@ -427,6 +450,7 @@ static void ad5x_netconsole(void)
+ 		printf("ad5x: netconsole: %s\n", nc.note);
+ 	if (nc.mode == AD5X_NC_OFF)
+ 		return;
++	ad5x_usb_net();
+ 	ad5x_ethaddr();
+ 	env_set("autoload", "no");
+ 	env_set("bootpretryperiod", "10000");
+@@ -477,6 +501,12 @@ static void ad5x_netconsole(void)
+  * magic line.
+  */
+ #define AD5X_RESCUE_WDT_S	"900"
++/* a USB Ethernet adapter appears only after "usb start" (ad5x_usb_net) */
++#ifdef CONFIG_USB_HOST_ETHER
++#define AD5X_KR_USB		"usb start; "
++#else
++#define AD5X_KR_USB		""
++#endif
+ 
+ static enum ad5x_rescue_state ad5x_rescue_read(char *sec,
+ 					       struct ad5x_rescue_rec *r)
+@@ -553,7 +583,7 @@ static int ad5x_rescue(void)
+ 	/* the console to the PC that serves, output only */
+ 	env_set("ncip", r.server);
+ 	env_set("kr_start", "ad5x_wdt " AD5X_RESCUE_WDT_S "; mmc dev 0; "
+-		"run kr_net || run kr_fail; "
++		AD5X_KR_USB "run kr_net || run kr_fail; "
+ 		"setenv stdout serial,nc; setenv stderr serial,nc; "
+ 		"wget ${kr_sa} ${kr_srv}:/rescue/rescue.scr || run kr_fail; "
+ 		"hash -v sha256 ${kr_sa} ${filesize} ${kr_sha} || run kr_fail; "
+@@ -848,7 +878,8 @@ static void ad5x_to_prompt(const char *why)
+ 	x2600_wdt_stop();
+ 	x2600_cpspr_write(0);
+ 	printf("ad5x: %s: U-Boot prompt, watchdog off\n", why);
+-	ad5x_ethaddr();		/* for dhcp, wget... typed here */
++	ad5x_usb_net();		/* for dhcp, wget... typed here */
++	ad5x_ethaddr();
+ }
+ 
+ /* ---- the touchscreen held at power on (touchhold.h) ---- */
+-- 
+2.43.0
+

@@ -1,0 +1,146 @@
+From a8004355c6ba1eea65b1d85fc386cc1405cc1c1d Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 14 Dec 2026 01:31:09 -0700
+Subject: [PATCH 60/60] ad5x: Creator 5: X2600 host port match, ad5x.net= state
+
+The Creator 5's host controller takes the X2600 match (16-bit UTMI+,
+FIFOs sized after host mode) and is forced into host mode
+(hnp-srp-disable): its core reports OTG and follows its ID input
+otherwise, and U-Boot doesn't power the port.
+
+Netconsole reports how far it got on the kernel's command line,
+ad5x.net=off|no-eth|no-dhcp|on, after a "usb start" with
+:usb=ok|failed:hubs=N:devs=M, and skips DHCP when there is no Ethernet
+device.
+---
+ arch/mips/dts/creator5.dts   | 10 +++++++-
+ board/flashforge/ad5x/ad5x.c | 45 +++++++++++++++++++++++++++++++++---
+ 2 files changed, 51 insertions(+), 4 deletions(-)
+
+diff --git a/arch/mips/dts/creator5.dts b/arch/mips/dts/creator5.dts
+index e4e7e17d..52be6fcf 100644
+--- a/arch/mips/dts/creator5.dts
++++ b/arch/mips/dts/creator5.dts
+@@ -45,9 +45,17 @@
+ 	};
+ 
+ 	usbh: usb@13540000 {
+-		compatible = "snps,dwc2";
++		/* the X2600's: its PHY's UTMI+ bus is 16 bits */
++		compatible = "ingenic,x2600-dwc2-hsotg", "snps,dwc2";
+ 		reg = <0x13540000 0x40000>;
+ 		dr_mode = "host";
++		/*
++		 * A host-only port, but its core reports OTG (GHWCFG2) and
++		 * follows its ID input unless forced: host mode forced
++		 * (GUSBCFG bit 29, as Linux runs it), without which U-Boot
++		 * doesn't power the port either
++		 */
++		hnp-srp-disable;
+ 		phys = <&usbphy1>;
+ 		phy-names = "usb2-phy";
+ 		disable-over-current;
+diff --git a/board/flashforge/ad5x/ad5x.c b/board/flashforge/ad5x/ad5x.c
+index ebd440ff..43db9788 100644
+--- a/board/flashforge/ad5x/ad5x.c
++++ b/board/flashforge/ad5x/ad5x.c
+@@ -30,6 +30,7 @@
+ #include <asm/cache.h>
+ #include <asm/io.h>
+ #include <dm/ofnode.h>
++#include <dm/uclass.h>
+ #include <asm/global_data.h>
+ #include <mach/ad5x_start.h>
+ #include <mach/x2600.h>
+@@ -368,15 +369,41 @@ static void ad5x_ethaddr(void)
+  * adapters appear as Ethernet devices only after that. Not on a normal
+  * start: only the network rescue, netconsole and the prompt use it.
+  */
++/* what "usb start" found, for ad5x.net= (ad5x_net_state) */
++static char ad5x_usb_sum[48];
++
+ static void ad5x_usb_net(void)
+ {
+ 	static int done;
++	int ret;
+ 
+ 	if (!IS_ENABLED(CONFIG_USB_HOST_ETHER) || done)
+ 		return;
+ 	done = 1;
+ 	printf("ad5x: USB for a USB Ethernet adapter (usb start)\n");
+-	run_command("usb start", 0);
++	ret = run_command("usb start", 0);
++	snprintf(ad5x_usb_sum, sizeof(ad5x_usb_sum), ":usb=%s:hubs=%d:devs=%d",
++		 ret ? "failed" : "ok", uclass_id_count(UCLASS_USB_HUB),
++		 uclass_id_count(UCLASS_USB_DEV_GENERIC) +
++		 uclass_id_count(UCLASS_ETH));
++	printf("ad5x: usb start %s; %d hubs, %d Ethernet devices\n",
++	       ret ? "failed" : "done", uclass_id_count(UCLASS_USB_HUB),
++	       uclass_id_count(UCLASS_ETH));
++}
++
++/*
++ * How far netconsole got, for the kernel's command line (ad5x.net=, by
++ * ad5x_bootargs): off (the file says so), no-eth (no Ethernet device),
++ * no-dhcp, or on; after a "usb start" also :usb=ok|failed:hubs=N:devs=M
++ * (hubs, and other USB devices plus Ethernet devices). Nothing without
++ * /data/ad5x/netconsole.
++ */
++static void ad5x_net_state(const char *state)
++{
++	char v[64];
++
++	snprintf(v, sizeof(v), "%s%s", state, ad5x_usb_sum);
++	env_set("ad5x_net", v);
+ }
+ 
+ /* ---- netconsole ---- */
+@@ -413,7 +440,7 @@ static void ad5x_nc_reset(void)
+ {
+ 	static const char *const vars[] = {
+ 		"ncip", "ncinport", "ncoutport", "bootretry", "ad5x_nc",
+-		"ad5x_nc_up",
++		"ad5x_nc_up", "ad5x_net", "ad5x_touch",
+ 	};
+ 	unsigned int i;
+ 
+@@ -448,16 +475,25 @@ static void ad5x_netconsole(void)
+ 	ad5x_nc_decide(1, line, ad5x_exists(7, "/ad5x/netconsole-input"), &nc);
+ 	if (nc.note[0])
+ 		printf("ad5x: netconsole: %s\n", nc.note);
+-	if (nc.mode == AD5X_NC_OFF)
++	if (nc.mode == AD5X_NC_OFF) {
++		ad5x_net_state("off");
+ 		return;
++	}
+ 	ad5x_usb_net();
++	if (!uclass_id_count(UCLASS_ETH)) {
++		printf("ad5x: netconsole: no Ethernet device: serial only\n");
++		ad5x_net_state("no-eth");
++		return;
++	}
+ 	ad5x_ethaddr();
+ 	env_set("autoload", "no");
+ 	env_set("bootpretryperiod", "10000");
+ 	if (run_command("dhcp", 0)) {
+ 		printf("ad5x: netconsole: no address by DHCP: serial only\n");
++		ad5x_net_state("no-dhcp");
+ 		return;
+ 	}
++	ad5x_net_state("on");
+ 	if (nc.mode == AD5X_NC_IN && ad5x_nc_subnet_bcast(nc.ip)) {
+ 		printf("ad5x: netconsole: %s is this network's broadcast "
+ 		       "address: output only\n", nc.ip);
+@@ -824,6 +860,9 @@ static void ad5x_bootargs(const char *root, int own, int extra_ok,
+ 	if (env_get("ad5x_touch"))
+ 		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
+ 			 " ad5x.touch=%s", env_get("ad5x_touch"));
++	if (env_get("ad5x_net"))
++		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
++			 " ad5x.net=%s", env_get("ad5x_net"));
+ 	/* the watchdog runs into this kernel: for how long (information) */
+ 	if (wdt)
+ 		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
+-- 
+2.43.0
+

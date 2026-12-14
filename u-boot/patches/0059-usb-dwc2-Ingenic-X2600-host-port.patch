@@ -1,0 +1,189 @@
+From 54b5c58baa9667f9e31210b7b9577775b538c653 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 14 Dec 2026 01:31:09 -0700
+Subject: [PATCH 59/60] usb: dwc2: Ingenic X2600 host port
+
+The X2600's host-only DWC2 needs four things U-Boot's driver didn't do:
+
+- Its PHY's UTMI+ bus is 16 bits: an "ingenic,x2600-dwc2-hsotg" match
+  sets GUSBCFG.PHYIF16 (DWC2_UTMI_WIDTH stays the default for others).
+- Its core is forced into host mode (hnp-srp-disable), which takes
+  effect only milliseconds after GUSBCFG is written. The FIFO sizes were
+  written before that, into the device-mode registers, and parts were
+  dropped: the non-periodic TX FIFO kept its 0xe40-word reset depth,
+  past the FIFO RAM, and the bus failed about 2 s after a hub was
+  configured (root port disconnected, never seen again until a re-init).
+  As Linux's dwc2_force_mode(): wait for host mode (GINTSTS.CurMod, up
+  to 110 ms), then size the FIFOs as Linux does (RX, non-periodic TX and
+  periodic TX, 1024 words each).
+- HFIR after a root port reset, as Linux's dwc2_calc_frame_interval():
+  125 us microframes at the 30 MHz UTMI clock instead of the reset value.
+- The channel DMA address is the buffer's physical address
+  (virt_to_phys), not its KSEG0 address.
+
+All four only for the X2600 match; other DWC2 users are unchanged.
+---
+ drivers/usb/host/dwc2.c | 77 +++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 71 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/usb/host/dwc2.c b/drivers/usb/host/dwc2.c
+index c7917233..427fb5f3 100644
+--- a/drivers/usb/host/dwc2.c
++++ b/drivers/usb/host/dwc2.c
+@@ -37,6 +37,9 @@
+ #define MAX_DEVICE			16
+ #define MAX_ENDPOINT			16
+ 
++/* driver data of a dwc2_usb_ids entry */
++#define DWC2_HOST_UTMI16	BIT(0)	/* the PHY's UTMI+ bus is 16 bits */
++
+ struct dwc2_priv {
+ #if CONFIG_IS_ENABLED(DM_USB)
+ 	u8 aligned_buffer[DWC2_DATA_BUF_SIZE] __aligned(ARCH_DMA_MINALIGN);
+@@ -61,6 +64,8 @@ struct dwc2_priv {
+ 	 */
+ 	bool hnp_srp_disable;
+ 	bool oc_disable;
++	/* UTMI+ data width: 8 or 16 (DWC2_UTMI_WIDTH unless the match says) */
++	unsigned int utmi_width;
+ 
+ 	struct reset_ctl_bulk	resets;
+ };
+@@ -205,6 +210,32 @@ static void dwc_otg_core_host_init(struct udevice *dev,
+ 	}
+ #endif
+ 
++	/*
++	 * X2600: the core is forced into host mode (hnp-srp-disable), which
++	 * takes effect only some milliseconds after GUSBCFG is written; until
++	 * then the FIFO size registers are the device-mode ones and drop parts
++	 * of the writes above. The non-periodic TX FIFO then keeps its
++	 * 0xe40-word reset depth, past the FIFO RAM, and the bus fails within
++	 * ~2 s of a hub being configured. As Linux's dwc2_force_mode(): wait
++	 * for host mode, then size the FIFOs as Linux does (RX, non-periodic
++	 * TX and periodic TX, 1024 words each, back to back).
++	 */
++	if (dev && ((struct dwc2_priv *)dev_get_priv(dev))->utmi_width == 16) {
++		ulong t = get_timer(0);
++
++		while (!(readl(&regs->global_regs.gintsts) & GINTSTS_CURMODE_HOST) &&
++		       get_timer(t) < 110)
++			udelay(100);
++
++		writel(0x400, &regs->global_regs.grxfsiz);
++		writel(FIELD_PREP(FIFOSIZE_DEPTH_MASK, 0x400) |
++		       FIELD_PREP(FIFOSIZE_STARTADDR_MASK, 0x400),
++		       &regs->global_regs.gnptxfsiz);
++		writel(FIELD_PREP(FIFOSIZE_DEPTH_MASK, 0x400) |
++		       FIELD_PREP(FIFOSIZE_STARTADDR_MASK, 0x800),
++		       &regs->global_regs.hptxfsiz);
++	}
++
+ 	/* Clear Host Set HNP Enable in the OTG Control Register */
+ 	clrbits_le32(&regs->global_regs.gotgctl, GOTGCTL_HSTSETHNPEN);
+ 
+@@ -331,11 +362,10 @@ static void dwc_otg_core_init(struct udevice *dev)
+ #endif /* DWC2_PHY_ULPI_DDR */
+ #elif (DWC2_PHY_TYPE == DWC2_PHY_TYPE_UTMI)
+ 	usbcfg &= ~GUSBCFG_ULPI_UTMI_SEL;
+-#if (DWC2_UTMI_WIDTH == 16)
+-	usbcfg |= GUSBCFG_PHYIF16;
+-#else
+-	usbcfg &= ~GUSBCFG_PHYIF16;
+-#endif /* DWC2_UTMI_WIDTH */
++	if (priv->utmi_width == 16)
++		usbcfg |= GUSBCFG_PHYIF16;
++	else
++		usbcfg &= ~GUSBCFG_PHYIF16;
+ #endif /* DWC2_PHY_TYPE */
+ 
+ 	writel(usbcfg, &regs->global_regs.gusbcfg);
+@@ -361,6 +391,7 @@ static void dwc_otg_core_init(struct udevice *dev)
+ 
+ 	writel(usbcfg, &regs->global_regs.gusbcfg);
+ 
++
+ 	/* Program the GAHBCFG Register. */
+ 	switch (FIELD_GET(GHWCFG2_ARCHITECTURE_MASK, readl(&regs->global_regs.ghwcfg2))) {
+ 	case GHWCFG2_SLAVE_ONLY_ARCH:
+@@ -642,6 +673,32 @@ static int dwc_otg_submit_rh_msg_in(struct dwc2_priv *priv,
+ }
+ 
+ /* Direction: Out */
++/*
++ * As Linux's dwc2_calc_frame_interval(): the frame interval for the port's
++ * speed and the PHY clock, after a root port reset. The reset value
++ * (60000) is a full-speed 1 ms frame at 60 MHz; at the X2600's 16-bit
++ * UTMI clock (30 MHz) high speed wants 125 us microframes (3749).
++ */
++static void dwc2_set_frame_interval(struct dwc2_priv *priv)
++{
++	struct dwc2_core_regs *regs = priv->regs;
++	u32 usbcfg, hprt0, fi;
++	int clock = 60;
++
++	if (priv->utmi_width != 16)
++		return;
++	usbcfg = readl(&regs->global_regs.gusbcfg);
++	hprt0 = readl(&regs->host_regs.hprt0);
++	if (!(usbcfg & (GUSBCFG_PHYSEL | GUSBCFG_ULPI_UTMI_SEL)) &&
++	    (usbcfg & GUSBCFG_PHYIF16))
++		clock = 30;
++	if (FIELD_GET(HPRT0_SPD_MASK, hprt0) == HPRT0_SPD_HIGH_SPEED)
++		fi = 125 * clock - 1;
++	else
++		fi = 1000 * clock - 1;
++	writel(BIT(16) | fi, &regs->host_regs.hfir);	/* HFIRRldCtrl */
++}
++
+ static int dwc_otg_submit_rh_msg_out(struct dwc2_priv *priv,
+ 				     struct usb_device *dev,
+ 				     void *buffer, int txlen,
+@@ -675,6 +732,8 @@ static int dwc_otg_submit_rh_msg_out(struct dwc2_priv *priv,
+ 			clrsetbits_le32(&regs->host_regs.hprt0, HPRT0_W1C_MASK, HPRT0_RST);
+ 			mdelay(50);
+ 			clrbits_le32(&regs->host_regs.hprt0, HPRT0_W1C_MASK | HPRT0_RST);
++			mdelay(1);
++			dwc2_set_frame_interval(priv);
+ 			break;
+ 
+ 		case USB_PORT_FEAT_POWER:
+@@ -789,7 +848,7 @@ static int transfer_chunk(struct dwc2_hc_regs *hc_regs, void *aligned_buffer,
+ 		}
+ 	}
+ 
+-	writel(phys_to_bus((unsigned long)aligned_buffer), &hc_regs->hcdma);
++	writel(phys_to_bus(virt_to_phys(aligned_buffer)), &hc_regs->hcdma);
+ 
+ 	/* Clear old interrupt conditions for this host channel. */
+ 	writel(0x3fff, &hc_regs->hcint);
+@@ -1119,6 +1178,8 @@ static int dwc2_init_common(struct udevice *dev, struct dwc2_priv *priv)
+ 	clrsetbits_le32(&regs->host_regs.hprt0, HPRT0_W1C_MASK, HPRT0_RST);
+ 	mdelay(50);
+ 	clrbits_le32(&regs->host_regs.hprt0, HPRT0_W1C_MASK | HPRT0_RST);
++	mdelay(1);
++	dwc2_set_frame_interval(priv);
+ 
+ 	for (i = 0; i < MAX_DEVICE; i++) {
+ 		for (j = 0; j < MAX_ENDPOINT; j++) {
+@@ -1237,6 +1298,8 @@ static int dwc2_usb_of_to_plat(struct udevice *dev)
+ 		return -EINVAL;
+ 
+ 	priv->oc_disable = dev_read_bool(dev, "disable-over-current");
++	priv->utmi_width = dev_get_driver_data(dev) & DWC2_HOST_UTMI16 ?
++			   16 : DWC2_UTMI_WIDTH;
+ 	priv->hnp_srp_disable = dev_read_bool(dev, "hnp-srp-disable");
+ 
+ 	return 0;
+@@ -1383,6 +1446,8 @@ static int dwc2_usb_bind(struct udevice *dev)
+ static const struct udevice_id dwc2_usb_ids[] = {
+ 	{ .compatible = "brcm,bcm2835-usb" },
+ 	{ .compatible = "brcm,bcm2708-usb" },
++	/* Ingenic X2600: a 16-bit UTMI+ PHY (as Linux's dwc2 params) */
++	{ .compatible = "ingenic,x2600-dwc2-hsotg", .data = DWC2_HOST_UTMI16 },
+ 	{ .compatible = "snps,dwc2" },
+ 	{ }
+ };
+-- 
+2.43.0
+

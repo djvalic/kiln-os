@@ -134,6 +134,12 @@ build() {	# build OUTDIR [config line...]
 	mk "$out" ad5x_defconfig
 	# another printer: its device tree for U-Boot proper (the SPL has none)
 	[ "$BOARD" = ad5x ] || set -- "$@" "CONFIG_DEFAULT_DEVICE_TREE=\"$BOARD\""
+	# and its own options (u-boot/BOARD.config: U-Boot proper only)
+	[ "$BOARD" = ad5x ] || [ ! -f "$REPO/u-boot/$BOARD.config" ] ||
+		while read -r l; do
+			case $l in ''|'#'*) continue ;; esac
+			set -- "$@" "$l"
+		done < "$REPO/u-boot/$BOARD.config"
 	for l in "$@"; do echo "$l" >> "$out/.config"; done
 	[ $# -eq 0 ] || mk "$out" olddefconfig
 }
