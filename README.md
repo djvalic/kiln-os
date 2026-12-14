@@ -2,28 +2,46 @@
 
 # Kiln OS
 
-*An open operating system for the Flashforge Adventurer 5X: mainline Klipper, Fluidd and a touch screen, with a recovery system.*
+*An open operating system for 3D printers: mainline Klipper, Fluidd and a touch screen, with a recovery system. It started on the Flashforge Adventurer 5X, and more printers are being added.*
 
-[![Sponsor](https://img.shields.io/badge/Sponsor-djvalic-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/djvalic) (optional, a thank-you: [what sponsoring means](docs/sponsoring.md))
+[![Sponsor](https://img.shields.io/badge/Sponsor-Kiln%20OS-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/djvalic) (optional, a thank-you: [what sponsoring means](docs/sponsoring.md))
 
 [![Discord](https://img.shields.io/badge/Discord-Kiln%20OS-5865F2?logo=discord&logoColor=white)](https://discord.gg/nyAj7VY9Eh)
 
-An open operating system for the **Flashforge Adventurer 5X (AD5X)**. It
-replaces the stock firmware with a Buildroot Linux system running mainline
-Klipper on the host and on both printer boards, Moonraker, Fluidd, the
-HelixScreen touch interface, a Klipper driver for the AD5X's 4-colour IFS,
+An open operating system for 3D printers. It replaces the stock firmware
+with a Buildroot Linux system running mainline Klipper on the host and on
+the printer's boards, Moonraker, Fluidd, the HelixScreen touch interface,
 and a small recovery OS for updates and rescue.
 
-> Not affiliated with or endorsed by Flashforge. "Flashforge" and
-> "Adventurer 5X" are their trademarks. Use at your own risk: this replaces
-> the printer's firmware.
+It started on the **Flashforge Adventurer 5X (AD5X)**, which is the printer
+it is released for today, with a Klipper driver for the AD5X's 4-colour
+IFS. Other printers are being ported by people who own them
+([Printers](#printers)).
 
-## Other printers
+> Not affiliated with or endorsed by Flashforge, Elegoo or any other
+> printer maker. Their names and their printers' names are their
+> trademarks. Use at your own risk: this replaces the printer's firmware.
 
-Kiln OS supports the Flashforge AD5X only, and 1.x stays that way: I don't
-have the other printers to build and test on. A port to another printer is
-welcome as a fork; after v1.0 I'd consider taking one in if someone who owns
-that printer builds and tests every release.
+## Printers
+
+| Printer | Status | Maintainer | What that means today |
+|---|---|---|---|
+| Flashforge Adventurer 5X (AD5X) | official | djvalic | Stable releases, install from stock, updates, recovery and return to stock. The rest of this page describes it. |
+| Flashforge Creator 5 / Creator 5 Pro | experimental | jolting | In bring-up. No install files are published: [docs/creator5/](https://github.com/kilnos-labs/kiln-os/blob/development/docs/creator5/README.md). |
+| Elegoo Neptune 4 Max | experimental | djvalic | Runs on one printer. Test releases carry its update file; no install files are published yet: [docs/neptune4max/](https://github.com/kilnos-labs/kiln-os/blob/development/docs/neptune4max/README.md). |
+
+Experimental means what it says: not for a printer you rely on. A printer
+becomes official or community-maintained when it passes the checklist in
+[docs/devices.md](https://github.com/kilnos-labs/kiln-os/blob/development/docs/devices.md) ("Status"): install from stock, updates
+and recovery, return to stock, Wi-Fi, camera and a full print.
+
+A printer is added when someone who owns it maintains it: they build and
+test it, and they review changes to its files. How a printer is described
+to Kiln OS, and what a port needs, is in [docs/devices.md](https://github.com/kilnos-labs/kiln-os/blob/development/docs/devices.md).
+The experimental printers' code and documents are on the
+[development branch](https://github.com/kilnos-labs/kiln-os/tree/development),
+not in the stable release. More ports are being worked on by their owners; they are listed here once
+their code is in this repository.
 
 ## Status
 
@@ -38,7 +56,7 @@ stick was done on that printer too (2026-11-18: back to the stock firmware,
 Kiln OS's data removed, then a fresh install from the stick); the
 restart at its end, fixed after that run, has been tested under emulation
 so far ([docs/install.md](docs/install.md)). It is still a young project
-run by one person, so read
+run by a few people in their free time, so read
 [docs/deviations-from-stock.md](docs/deviations-from-stock.md) before
 installing: it lists every behaviour that differs from stock, what to look
 for if it goes wrong, and how to go back.
@@ -232,7 +250,7 @@ come back in line, see [docs/ifs-troubleshooting.md](docs/ifs-troubleshooting.md
 ## Getting help
 
 - **Bugs and feature requests:** please open an
-  [issue here on GitHub](https://github.com/djvalic/kiln-os/issues), with
+  [issue here on GitHub](https://github.com/kilnos-labs/kiln-os/issues), with
   the Kiln OS version (`cat /etc/ad5x-release`) and the logs if you have
   them. Issues are where fixes are tracked.
 - **Questions, prints and mods:** the
@@ -255,11 +273,13 @@ files.
 
 ## Sponsoring
 
-[![Sponsor](https://img.shields.io/badge/Sponsor-djvalic-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/djvalic)
+[![Sponsor](https://img.shields.io/badge/Sponsor-Kiln%20OS-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/djvalic)
 
-Kiln OS is a hobby project I work on for fun. Sponsoring is a thank-you and
-always optional: it doesn't make issues or requests go any faster, and
-nothing is held back for sponsors. More in
+Kiln OS is a hobby project: a small group of people build it in their free
+time, for fun. Sponsoring is a thank-you and always optional: it doesn't
+make issues or requests go any faster, and nothing is held back for
+sponsors. The link goes to djvalic, who started Kiln OS and builds its
+releases. More in
 [docs/sponsoring.md](docs/sponsoring.md).
 
 ## Credits

@@ -1,10 +1,15 @@
 # Sponsoring Kiln OS
 
-Kiln OS is a project I build in my free time, because I enjoy it and
-because I like making things I think are cool. If it is useful to you and
-you would like to say thanks, you can sponsor it through
+Kiln OS is built by a small group of people in their free time, because we
+enjoy it and like making things we think are cool. If it is useful to you
+and you would like to say thanks, you can sponsor it through
 [GitHub Sponsors](https://github.com/sponsors/djvalic). That is
 appreciated, and it is always optional.
+
+The link goes to djvalic, who started Kiln OS, maintains the AD5X and the
+Neptune 4 Max and builds the releases. The people who maintain other
+printers may have sponsor links of their own; this page doesn't collect
+for them.
 
 ## What sponsoring means
 
@@ -12,9 +17,9 @@ appreciated, and it is always optional.
   priority or a say in the roadmap, and it doesn't come with a support
   contract, a response time or a warranty. Kiln OS is provided as is, as
   [LICENSE](../LICENSE) says.
-- **Everyone's issues and requests are treated the same.** I decide what
+- **Everyone's issues and requests are treated the same.** We decide what
   to work on by what keeps printers safe and stable, how many people a
-  change helps, and what I find worth my free time. Whether someone
+  change helps, and what we find worth our free time. Whether someone
   sponsors doesn't change the order or the speed.
 - **Nothing is held back for sponsors.** Every feature, release and
   document is public, and Kiln OS stays free and open source under the
