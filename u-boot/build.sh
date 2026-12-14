@@ -12,10 +12,12 @@
 #                                 unit's dump (read only) and check it;
 #   FIRST_MIB_ALSO="FILE ..."     other units' dumps to compare it with
 #   JOBS=8, WORK=DIR, O=DIR       parallelism, work and output directories
-#   BOARD=ad5x|creator5           the printer (default ad5x). The SPL is the
-#                                 same for both; U-Boot proper gets the
-#                                 board's device tree (creator5: no
-#                                 Ethernet). O defaults to $WORK/out, or
+#   BOARD=ad5x|creator5           the printer (default ad5x): U-Boot's
+#                                 BOARD_defconfig. The SPL is the same for
+#                                 both; U-Boot proper gets the printer's
+#                                 board code (board/flashforge/BOARD, with
+#                                 the shared board/flashforge/common) and
+#                                 device tree. O defaults to $WORK/out, or
 #                                 $WORK/out-creator5 for the Creator 5
 #
 # Output ($O/dist):
@@ -131,15 +133,9 @@ mk() {	# mk OUTDIR [make args...]
 build() {	# build OUTDIR [config line...]
 	local out=$1 l; shift
 	rm -rf "$out"
-	mk "$out" ad5x_defconfig
-	# another printer: its device tree for U-Boot proper (the SPL has none)
-	[ "$BOARD" = ad5x ] || set -- "$@" "CONFIG_DEFAULT_DEVICE_TREE=\"$BOARD\""
-	# and its own options (u-boot/BOARD.config: U-Boot proper only)
-	[ "$BOARD" = ad5x ] || [ ! -f "$REPO/u-boot/$BOARD.config" ] ||
-		while read -r l; do
-			case $l in ''|'#'*) continue ;; esac
-			set -- "$@" "$l"
-		done < "$REPO/u-boot/$BOARD.config"
+	# the printer's defconfig: the shared configs/flashforge-x2600.config
+	# and its own target, device tree and hardware
+	mk "$out" "${BOARD}_defconfig"
 	for l in "$@"; do echo "$l" >> "$out/.config"; done
 	[ $# -eq 0 ] || mk "$out" olddefconfig
 }
