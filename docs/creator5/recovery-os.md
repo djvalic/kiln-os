@@ -97,7 +97,8 @@ rootfs.squashfs`. The recovery build writes `rootfs.hwrevision` next to its imag
 for another printer (`board/common/post-build.sh`). `S99ad5x-update-recovery` runs on an
 installed Creator 5 (gated with `slot_scripts`): slot A gets the carried recovery OS when
 its content ID differs; its kernel comes from slot B's stock 5.10 (Flashforge's SPL), and
-kernel2 and the boot loader notice stay the AD5X's. Updates: `tools/make_swu.sh -r
+kernel2 stays the AD5X's, and the boot loader notice needs `os.own_bootloader` in the
+printer's description (the AD5X's only). Updates: `tools/make_swu.sh -r
 buildroot/output-creator5/images/rootfs.squashfs` (device `creator5`, no kernel), then
 `ad5x-update --reboot FILE.swu` on the printer, or the recovery's own upload page.
 

@@ -2,8 +2,14 @@
 # by buildroot/board/common/kiln_device.py from the device's device.toml;
 # docs/devices.md). Sourced by the start scripts of parts every printer
 # shares, so each takes its printer's values from the description instead
-# of from code (S35ad5x-sound: the buzzer's PWM channel, if the description names one), and finds the
+# of from code (S35ad5x-sound: the buzzer's PWM channel, if the description names one;
+# S99ad5x-update-recovery: whether Kiln's own boot loader exists for it), and finds the
 # printer's partitions by their GPT names.
+#
+#   kiln_feature FEATURE
+#       true when device.json "features" has FEATURE true (e.g.
+#       os.own_bootloader); false for false, "runtime", not listed, or no
+#       device.json.
 #
 #   kiln_feature_param FEATURE PARAM [DEFAULT]
 #       prints the parameter's value from device.json "feature_params"
@@ -20,6 +26,11 @@
 #       is NAME (userdata, usershare), from /sys/class/block; status 1 when
 #       there is none. KILN_SYS names another sysfs root (tests). Used by
 #       S05ad5x-data, the Creator 5's S05kiln-data and kiln-model.
+
+kiln_feature() {
+	sed -n '/^  "features": {/,/^  }/p' "${KILN_DEVICE_JSON:-/etc/kiln/device.json}" \
+		2>/dev/null | grep -qxF -e "    \"$1\": true" -e "    \"$1\": true,"
+}
 
 kiln_feature_param() {
 	kiln_fp=$(sed -n "/^  \"feature_params\": {/,/^  }/{

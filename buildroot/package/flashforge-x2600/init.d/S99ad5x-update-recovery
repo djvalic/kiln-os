@@ -43,6 +43,7 @@ LIB=${AD5X_LIB:-/usr/lib/ad5x}
 . $LIB/printer.sh
 slot_scripts S99ad5x-update-recovery "$1" || exit 0
 . $LIB/slot.sh
+. $LIB/device.sh
 [ -f $LIB/uboot.sh ] && . $LIB/uboot.sh
 R=${AD5X_RECOVERY_IMG:-/usr/share/ad5x/recovery}
 D=/data/ad5x/recovery
@@ -122,10 +123,11 @@ kernel2_due() {
 	return 0
 }
 
-# the boot loader notice for the touch screen (above): Kiln's boot loader
-# is the AD5X's
+# the boot loader notice for the touch screen (above): only where Kiln's
+# own boot loader exists for this printer (its description's
+# os.own_bootloader: the AD5X)
 bl_notice() {
-	kiln_ad5x || return 0
+	kiln_feature os.own_bootloader || return 0
 	command -v ad5x-bootloader-notice >/dev/null 2>&1 || return 0
 	mkdir -p /data/ad5x/bootloader-notice &&
 		ad5x-bootloader-notice --start > /data/ad5x/bootloader-notice/last 2>&1
