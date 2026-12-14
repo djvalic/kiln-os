@@ -1,0 +1,274 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 16:00:00 -0700
+Subject: [PATCH] presets: the Creator 5 presets name Kiln OS's Klipper objects
+
+Upstream's creator5 and creator5_pro presets name the objects of
+Flashforge's stock Klipper and Z-Mod. Kiln OS's Creator 5 config
+(klipper/creator5/) names them its own way, so on a fresh install the
+screen mapped roles to objects that aren't there:
+
+- part fan fan_generic fanM106: Kiln's part fan is [fan];
+- hotend fan heater_fan heat_fan: Kiln's are heater_fan hotend_fan,
+  hotend_fan1..3 (the role takes the first);
+- LED strip led chamber_led in creator5: the Creator 5 has no light,
+  and a strip name that is missing raises "Configured LED strip not
+  found" at every start. The 5 Pro's light is Kiln's [led chamber_led]
+  too, so creator5_pro keeps it;
+- the head switches fd_ex0..3: Kiln's are filament_switch_sensor
+  filament_t0..3 (same lanes, runout role);
+- Cool Down turned off extruder..extruder3, heater_bed and (Pro)
+  chamber_heater one by one. Kiln's draft config has no heater_bed and
+  no chamber heater yet, and Klipper stops the script at the first
+  unknown heater; TURN_OFF_HEATERS turns off whichever heaters the
+  config has;
+- macro_1/macro_2 (Park Tool TOOLCHANGE_PARK, Bed Mesh
+  BED_MESH_CALIBRATE): stock macros Kiln doesn't define. Removed; the
+  quick buttons follow the macros the printer has (StandardMacros).
+
+The chamber mappings of creator5_pro (heater_generic chamber_heater,
+fan_generic chamber_fan, fan_generic chamber_loop_fan) are Kiln's names
+already and stay: the chamber sensor and heater fall back to what
+discovery finds when the named object is missing
+(chamber_heater_assignment.cpp), so the heater controls appear once
+creator5-pro.cfg enables it and stay hidden on a Creator 5.
+
+Tests: the runout lanes check reads filament_t; a new case checks both
+presets' fan, light and Cool Down entries.
+
+Kiln per-printer split: Creator 5 only (creator5/); the AD5X build never
+applies it.
+---
+ assets/config/presets/creator5.json     | 24 +++++--------
+ assets/config/presets/creator5_pro.json | 24 +++++--------
+ tests/unit/test_config_preset.cpp       | 48 +++++++++++++++++++------
+ 3 files changed, 53 insertions(+), 43 deletions(-)
+
+diff --git a/assets/config/presets/creator5.json b/assets/config/presets/creator5.json
+index 01fd93b0..d0908a54 100644
+--- a/assets/config/presets/creator5.json
++++ b/assets/config/presets/creator5.json
+@@ -25,39 +25,39 @@
+       "hotend": "extruder"
+     },
+     "fans": {
+-      "hotend": "heater_fan heat_fan",
+-      "part": "fan_generic fanM106"
++      "hotend": "heater_fan hotend_fan",
++      "part": "fan"
+     },
+     "leds": {
+-      "strip": "led chamber_led"
++      "strip": ""
+     },
+     "filament_sensors": {
+       "master_enabled": true,
+       "sensors": [
+         {
+           "enabled": true,
+-          "klipper_name": "filament_switch_sensor fd_ex0",
++          "klipper_name": "filament_switch_sensor filament_t0",
+           "lane": 0,
+           "role": "runout",
+           "type": "switch"
+         },
+         {
+           "enabled": true,
+-          "klipper_name": "filament_switch_sensor fd_ex1",
++          "klipper_name": "filament_switch_sensor filament_t1",
+           "lane": 1,
+           "role": "runout",
+           "type": "switch"
+         },
+         {
+           "enabled": true,
+-          "klipper_name": "filament_switch_sensor fd_ex2",
++          "klipper_name": "filament_switch_sensor filament_t2",
+           "lane": 2,
+           "role": "runout",
+           "type": "switch"
+         },
+         {
+           "enabled": true,
+-          "klipper_name": "filament_switch_sensor fd_ex3",
++          "klipper_name": "filament_switch_sensor filament_t3",
+           "lane": 3,
+           "role": "runout",
+           "type": "switch"
+@@ -65,15 +65,7 @@
+       ]
+     },
+     "default_macros": {
+-      "cooldown": "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0\nSET_HEATER_TEMPERATURE HEATER=extruder1 TARGET=0\nSET_HEATER_TEMPERATURE HEATER=extruder2 TARGET=0\nSET_HEATER_TEMPERATURE HEATER=extruder3 TARGET=0\nSET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0",
+-      "macro_1": {
+-        "label": "Park Tool",
+-        "gcode": "TOOLCHANGE_PARK"
+-      },
+-      "macro_2": {
+-        "label": "Bed Mesh",
+-        "gcode": "BED_MESH_CALIBRATE"
+-      }
++      "cooldown": "TURN_OFF_HEATERS"
+     }
+   }
+ }
+diff --git a/assets/config/presets/creator5_pro.json b/assets/config/presets/creator5_pro.json
+index 96775ab1..bfc682f2 100644
+--- a/assets/config/presets/creator5_pro.json
++++ b/assets/config/presets/creator5_pro.json
+@@ -27,41 +27,41 @@
+       "chamber": "heater_generic chamber_heater"
+     },
+     "fans": {
+-      "hotend": "heater_fan heat_fan",
+-      "part": "fan_generic fanM106",
++      "hotend": "heater_fan hotend_fan",
++      "part": "fan",
+       "chamber": "fan_generic chamber_fan",
+       "aux": "fan_generic chamber_loop_fan"
+     },
+     "leds": {
+       "strip": "led chamber_led"
+     },
+     "filament_sensors": {
+       "master_enabled": true,
+       "sensors": [
+         {
+           "enabled": true,
+-          "klipper_name": "filament_switch_sensor fd_ex0",
++          "klipper_name": "filament_switch_sensor filament_t0",
+           "lane": 0,
+           "role": "runout",
+           "type": "switch"
+         },
+         {
+           "enabled": true,
+-          "klipper_name": "filament_switch_sensor fd_ex1",
++          "klipper_name": "filament_switch_sensor filament_t1",
+           "lane": 1,
+           "role": "runout",
+           "type": "switch"
+         },
+         {
+           "enabled": true,
+-          "klipper_name": "filament_switch_sensor fd_ex2",
++          "klipper_name": "filament_switch_sensor filament_t2",
+           "lane": 2,
+           "role": "runout",
+           "type": "switch"
+         },
+         {
+           "enabled": true,
+-          "klipper_name": "filament_switch_sensor fd_ex3",
++          "klipper_name": "filament_switch_sensor filament_t3",
+           "lane": 3,
+           "role": "runout",
+           "type": "switch"
+@@ -69,15 +69,7 @@
+       ]
+     },
+     "default_macros": {
+-      "cooldown": "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0\nSET_HEATER_TEMPERATURE HEATER=extruder1 TARGET=0\nSET_HEATER_TEMPERATURE HEATER=extruder2 TARGET=0\nSET_HEATER_TEMPERATURE HEATER=extruder3 TARGET=0\nSET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0\nSET_HEATER_TEMPERATURE HEATER=chamber_heater TARGET=0",
+-      "macro_1": {
+-        "label": "Park Tool",
+-        "gcode": "TOOLCHANGE_PARK"
+-      },
+-      "macro_2": {
+-        "label": "Bed Mesh",
+-        "gcode": "BED_MESH_CALIBRATE"
+-      }
++      "cooldown": "TURN_OFF_HEATERS"
+     }
+   }
+ }
+diff --git a/tests/unit/test_config_preset.cpp b/tests/unit/test_config_preset.cpp
+index 4ab09f0d..fafffde6 100644
+--- a/tests/unit/test_config_preset.cpp
++++ b/tests/unit/test_config_preset.cpp
+@@ -829,16 +829,17 @@ TEST_CASE_METHOD(PresetConfigFixture, "k1 preset claims no aux fan and no fixed
+     TearDown();
+ }
+ 
+-// The creator5 presets give each fd_ex head switch the runout role and name the
+-// head it watches in "lane": the names encode no head, and without the lane a
+-// switch cannot speak for its own head in the pre-print check
+-// (prestonbrown/helixscreen#1714). mutate-diff does not mutate assets/*.json,
+-// which leaves this the only guard over that data.
+-static void check_fd_ex_runout_lanes(const nlohmann::json& sensors) {
++// The creator5 presets give each head switch the runout role and name the
++// head it watches in "lane": without the lane a switch cannot speak for its
++// own head in the pre-print check (prestonbrown/helixscreen#1714).
++// mutate-diff does not mutate assets/*.json, which leaves this the only guard
++// over that data. Kiln OS names them filament_t0..3 (klipper/creator5/
++// creator5.cfg), not stock's fd_ex0..3.
++static void check_head_runout_lanes(const nlohmann::json& sensors) {
+     int switches = 0;
+     for (const auto& sensor : sensors) {
+         const std::string klipper_name = sensor.at("klipper_name").get<std::string>();
+-        const std::string prefix = "filament_switch_sensor fd_ex";
++        const std::string prefix = "filament_switch_sensor filament_t";
+         if (klipper_name.rfind(prefix, 0) != 0) {
+             continue;
+         }
+@@ -852,7 +853,7 @@ static void check_fd_ex_runout_lanes(const nlohmann::json& sensors) {
+ }
+ 
+ TEST_CASE_METHOD(PresetConfigFixture,
+-                 "creator5 preset gives each fd_ex switch the runout role for its own head",
++                 "creator5 preset gives each head switch the runout role for its own head",
+                  "[config][preset][creator5]") {
+     SetUp();
+ 
+@@ -862,7 +863,7 @@ TEST_CASE_METHOD(PresetConfigFixture,
+     auto& pd = printer_data();
+ 
+     REQUIRE(pd.contains("filament_sensors"));
+-    check_fd_ex_runout_lanes(pd["filament_sensors"]["sensors"]);
++    check_head_runout_lanes(pd["filament_sensors"]["sensors"]);
+ 
+     TearDown();
+ }
+@@ -888,8 +889,33 @@ TEST_CASE_METHOD(PresetConfigFixture, "creator5 preset carries no chamber heater
+     TearDown();
+ }
+ 
++// Kiln OS's Creator 5 config: its part fan is [fan], its hotend fans
++// heater_fan hotend_fan.., its light led chamber_led on the 5 Pro (none on the
++// Creator 5), and Cool Down turns off whatever heaters the config
++// has, so it never names one that is missing.
++TEST_CASE_METHOD(PresetConfigFixture, "creator5 presets name Kiln OS's objects",
++                 "[config][preset][creator5]") {
++    const std::string stem = GENERATE(as<std::string>{}, "creator5", "creator5_pro");
++    INFO(stem);
++    SetUp();
++
++    copy_shipped_preset(stem);
++    REQUIRE(config.apply_preset_file(stem) == true);
++
++    auto& pd = printer_data();
++
++    CHECK(pd["fans"].value("part", "") == "fan");
++    CHECK(pd["fans"].value("hotend", "") == "heater_fan hotend_fan");
++    CHECK(pd["leds"].value("strip", "x") == (stem == "creator5_pro" ? "led chamber_led" : ""));
++    CHECK(pd["default_macros"].value("cooldown", "") == "TURN_OFF_HEATERS");
++    CHECK_FALSE(pd["default_macros"].contains("macro_1"));
++    CHECK_FALSE(pd["default_macros"].contains("macro_2"));
++
++    TearDown();
++}
++
+ TEST_CASE_METHOD(PresetConfigFixture,
+-                 "creator5_pro preset gives each fd_ex switch the runout role for its own head",
++                 "creator5_pro preset gives each head switch the runout role for its own head",
+                  "[config][preset][creator5]") {
+     SetUp();
+ 
+@@ -899,7 +925,7 @@ TEST_CASE_METHOD(PresetConfigFixture,
+     auto& pd = printer_data();
+ 
+     REQUIRE(pd.contains("filament_sensors"));
+-    check_fd_ex_runout_lanes(pd["filament_sensors"]["sensors"]);
++    check_head_runout_lanes(pd["filament_sensors"]["sensors"]);
+ 
+     // The Pro's chamber heater is what separates it from the Creator 5; the
+     // preset must keep mapping it.

@@ -108,14 +108,23 @@ def run_timers(limit=600):
 class ConfigFile:
     def __init__(self):
         self.warnings = []
+        # SAVE_CONFIG changes not written yet (Klipper's
+        # save_config_pending)
+        self.pending = False
     def runtime_warning(self, msg):
         self.warnings.append(msg)
+    def get_status(self, eventtime):
+        return {"save_config_pending": self.pending}
 
 class Printer:
     def __init__(self, log):
         self.objects = {"gcode": GCode(log), "print_stats": PrintStats(),
                         "configfile": ConfigFile()}
         self.handlers = {}
+        # Klipper's start arguments: a test sets config_file (printer.cfg)
+        self.start_args = {}
+    def get_start_args(self):
+        return self.start_args
     def lookup_object(self, name, default=None):
         return self.objects.get(name, default)
     def add_object(self, name, obj):
@@ -232,6 +241,10 @@ class Rig:
                 ifs_flag=self.flag, **extra)
         self.log = []
         self.printer = Printer(self.log)
+        # printer.cfg (plugin API 1.23's saved_sections edit it): a test
+        # sets rig.config_file
+        if getattr(self, "config_file", None):
+            self.printer.start_args["config_file"] = self.config_file
         if ifs:
             self.printer.objects["ifs"] = object()
         opts = {"plugins_file": self.pfile, "moonraker_file": self.mfile,

@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 18:00:00 -0700
+Subject: [PATCH] printer: Kiln's Creator 5 tool change is a tool changer of
+ its own
+
+Kiln OS's Creator 5 config gets its own tool change module,
+[creator5_toolchange] (klipper/creator5/extras/creator5_toolchange.py).
+It publishes `toolchanger` and `tool T0`..`tool T3` shaped like
+klipper-toolchanger's (status, tool_number, tool_numbers, tool_names;
+active, mounted, detect_state, extruder, fan), so HelixScreen finds a
+tool changer. As plain klipper-toolchanger it would send commands the
+module does not have: SELECT_TOOL TOOL="tool T<n>" works, but Reset and
+Recover send INITIALIZE_TOOLCHANGER, tool mapping sends ASSIGN_TOOL, and
+the per-tool offset editor SET_TOOL_PARAMETER.
+
+On HELIX_KILN_CREATOR5 builds:
+
+- toolchanger_addon: a "Kiln Creator 5" provider row, detected by the
+  creator5_toolchange object. It owns the swap (SELECT_TOOL T=<n>,
+  UNSELECT_TOOL), its toolchanger object is a view (no
+  INITIALIZE_TOOLCHANGER), and filament feeds through the mounted tool
+  (one extruder motor on the carriage). No add-on sensor object:
+  tool_number already comes from the dock and grip switches.
+- tool_offsets: a read-only row ahead of klipper-toolchanger. Kiln keeps
+  no per-tool offsets yet, so no offset edit is offered.
+
+Kiln per-printer split: Creator 5 only (creator5/); the code is under
+HELIX_KILN_CREATOR5 and the AD5X build never applies the patch.
+---
+ src/printer/tool_offsets.cpp      | 20 ++++++++++++++++++++
+ src/printer/toolchanger_addon.cpp | 28 ++++++++++++++++++++++++++++
+ 2 files changed, 48 insertions(+)
+
+diff --git a/src/printer/tool_offsets.cpp b/src/printer/tool_offsets.cpp
+index a2a884b8..b7e3a191 100644
+--- a/src/printer/tool_offsets.cpp
++++ b/src/printer/tool_offsets.cpp
+@@ -374,6 +374,22 @@ bool detect_reforge(const PrinterDiscovery& hw) {
+            std::find(objects.begin(), objects.end(), kReforgeChangerObject) != objects.end();
+ }
+ 
++#if defined(HELIX_KILN_CREATOR5)
++// --- Kiln OS on the Creator 5 -------------------------------------------------
++//
++// Kiln's [creator5_toolchange] publishes klipper-toolchanger's `toolchanger`
++// and `tool T<n>` objects but keeps no per-tool offsets yet (no gcode_*_offset
++// fields, no SET_TOOL_PARAMETER): read-only, so nothing offers an edit that
++// the printer would refuse. Ahead of klipper-toolchanger, which it matches too.
++constexpr const char* kKilnC5ChangerObject = "creator5_toolchange";
++
++bool detect_kiln_c5(const PrinterDiscovery& hw) {
++    const auto& objects = hw.printer_objects();
++    return hw.has_tool_changer() &&
++           std::find(objects.begin(), objects.end(), kKilnC5ChangerObject) != objects.end();
++}
++#endif
++
+ const std::vector<Provider>& providers() {
+     // Row order is match priority, as in z_offset_persistence.cpp. MedusaHC
+     // before klipper-toolchanger: it can run klipper-toolchanger too, so it
+@@ -395,6 +411,10 @@ const std::vector<Provider>& providers() {
+          // (Z carries each tool's own station gap), so this keeps the
+          // klipper-toolchanger answer.
+          0, &stage_reforge},
++#if defined(HELIX_KILN_CREATOR5)
++        {"Kiln creator5_toolchange", &detect_kiln_c5, &supports_axis_toolchanger,
++         &status_objects_none, &read_toolchanger, nullptr, nullptr, nullptr, false, nullptr, 0},
++#endif
+         {"klipper-toolchanger", &detect_toolchanger, &supports_axis_toolchanger,
+          &status_objects_none, &read_toolchanger, nullptr, &set_toolchanger, &save_toolchanger,
+          true, nullptr,
+diff --git a/src/printer/toolchanger_addon.cpp b/src/printer/toolchanger_addon.cpp
+index 6bfbb87e..355d5437 100644
+--- a/src/printer/toolchanger_addon.cpp
++++ b/src/printer/toolchanger_addon.cpp
+@@ -299,6 +299,27 @@ std::string reforge_unselect_gcode(const PrinterDiscovery& /*hw*/) {
+     return "UNSELECT_TOOL";
+ }
+ 
++#if defined(HELIX_KILN_CREATOR5)
++// --- Kiln OS on the FlashForge Creator 5 --------------------------------------
++//
++// Kiln's [creator5_toolchange] extra publishes `toolchanger` and `tool T<n>` as
++// read-only views shaped like klipper-toolchanger's: toolchanger.tool_number is
++// read off the dock and grip switches (-1 nothing on the carriage, -2 they
++// disagree), status is ready, changing or error. Its SELECT_TOOL takes a tool
++// number (`T=<n>`); UNSELECT_TOOL docks whatever is mounted. Both refuse until
++// the owner enables the change. There is no INITIALIZE_TOOLCHANGER, ASSIGN_TOOL
++// or SET_TOOL_PARAMETER. One extruder motor on the carriage drives every tool,
++// so filament moves only through the mounted tool.
++
++bool kiln_c5_detect(const PrinterDiscovery& hw) {
++    return printer_has_object(hw, "creator5_toolchange");
++}
++
++std::string kiln_c5_unselect_gcode(const PrinterDiscovery& /*hw*/) {
++    return "UNSELECT_TOOL";
++}
++#endif
++
+ const std::vector<Provider>& providers() {
+     static const std::vector<Provider> table = {
+         // T<n> and DROP_TOOL swap tools on every MedusaHC, with or without
+@@ -317,6 +338,13 @@ const std::vector<Provider>& providers() {
+          "SELECT_TOOL T=", reforge_unselect_gcode, /*owns_swap=*/true, nullptr, nullptr,
+          /*feeds_through_mount=*/false, /*resume_min_nozzle_c=*/0, nullptr,
+          /*resume_command=*/nullptr, /*toolchanger_is_a_view=*/true},
++#if defined(HELIX_KILN_CREATOR5)
++        {"Kiln Creator 5", kiln_c5_detect, /*status_objects=*/nullptr, nullptr, nullptr,
++         // HEAD_LABEL_OK: Kiln's select command for a toolchanger whose tools are its heads
++         "SELECT_TOOL T=", kiln_c5_unselect_gcode, /*owns_swap=*/true, nullptr, nullptr,
++         /*feeds_through_mount=*/true, /*resume_min_nozzle_c=*/0, nullptr,
++         /*resume_command=*/nullptr, /*toolchanger_is_a_view=*/true},
++#endif
+     };
+     return table;
+ }

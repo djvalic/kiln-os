@@ -48,7 +48,8 @@ cameras() {
 # Moonraker's webcam list (Fluidd, HelixScreen). Camera n is registered
 # ("Chamber/Bed", then "Camera n") once its snapshot answers, and as disabled
 # when it does not, so a camera that is plugged in but dead is not a tile.
-# Only cameras that were started are registered. Only database webcams can be
+# Only cameras that were started are registered, and none that a webcam in
+# moonraker.conf shows already (prune_webcams). Only database webcams can be
 # changed through the API (config webcams cannot).
 MOONRAKER=http://127.0.0.1:7125
 WEBCAM_API=$MOONRAKER/server/webcams/item
@@ -65,7 +66,13 @@ PYTHON=/usr/bin/python3
 # named as Kiln names it, with exactly Kiln's URLs for that slot
 # (/webcam$n/stream, /webcam$n/snapshot; slot 1 has no number). Any other
 # entry, the screen and the user's own cameras included, is never touched.
-# BusyBox wget cannot send DELETE or JSON, hence python3.
+# A slot whose stream a webcam in moonraker.conf already shows (an enabled
+# config webcam with stream_url /webcam$n/stream or /webcam$n/?action=stream,
+# as a path on this printer) is the user's: Kiln's entry for it is deleted,
+# and the slot is printed as "config-slot N" so sync_webcams does not
+# register it again (one tile per camera; the config webcam keeps the
+# user's rotation). Removing that section brings Kiln's entry back at the
+# next start. BusyBox wget cannot send DELETE or JSON, hence python3.
 prune_webcams() {
 	$PYTHON - "$MOONRAKER" "$1" "$MAX_CAMERAS" <<'PY'
 import json, re, sys, urllib.parse, urllib.request
@@ -77,6 +84,25 @@ try:
 except Exception:
     print("camera: could not read Moonraker's webcam list")
     sys.exit(0)
+def config_slot(url):
+    # the camera slot a config webcam's stream_url shows, or None
+    u = urllib.parse.urlsplit(str(url or ""))
+    if u.scheme or u.netloc:
+        return None                     # another host: another camera
+    m = re.fullmatch(r"/webcam([2-9]|[1-9][0-9]+)?/(stream)?", u.path)
+    if not m:
+        return None
+    if not m.group(2) and urllib.parse.parse_qs(u.query).get("action") != ["stream"]:
+        return None
+    return int(m.group(1) or 1)
+taken = set()
+for cam in cams:
+    if cam.get("source") == "config" and cam.get("enabled") is not False:
+        slot = config_slot(cam.get("stream_url"))
+        if slot is not None:
+            taken.add(slot)
+for slot in sorted(taken):
+    print("config-slot %d" % slot)
 for cam in cams:
     if cam.get("source") != "database":
         continue
@@ -92,6 +118,17 @@ for cam in cams:
     current = "Chamber/Bed" if slot == 1 else "Camera %d" % slot
     if name not in (current, "camera%d" % slot):
         continue                        # not an entry Kiln made
+    if slot in taken:
+        uid = str(cam.get("uid", ""))
+        try:
+            req = urllib.request.Request(
+                item + "?" + urllib.parse.urlencode({"uid": uid}), method="DELETE")
+            urllib.request.urlopen(req, timeout=5).close()
+            print("camera: removed webcam '%s' (moonraker.conf has a webcam "
+                  "for camera %d)" % (name, slot))
+        except Exception:
+            print("camera: could not update webcam '%s'" % name)
+        continue
     if slot <= running and name == current:
         continue                        # this camera runs now
     uid = str(cam.get("uid", ""))
@@ -126,12 +163,21 @@ sync_webcams() {
 		w=$((w + 1))
 		sleep 2
 	done
-	prune_webcams $count
+	out=$(prune_webcams $count)
+	printf '%s\n' "$out" | sed '/^config-slot /d;/^$/d'
+	# slots a moonraker.conf webcam shows already, as " 1 2 "
+	taken=" $(printf '%s\n' "$out" | sed -n 's/^config-slot //p' | tr '\n' ' ')"
 	i=1
 	while [ $i -le $count ]; do
 		port=$((BASE_PORT + i - 1))
 		suffix=""
 		[ $i -gt 1 ] && suffix=$i
+		case "$taken" in
+		*" $i "*)
+			echo "camera $i: shown by a webcam in moonraker.conf, not registered"
+			i=$((i + 1))
+			continue ;;
+		esac
 		enabled=false
 		# Moonraker and the streamer take a few seconds to come up
 		for try in 1 2 3 4 5 6 7 8; do

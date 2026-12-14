@@ -97,6 +97,12 @@ zram_swap() {
 
 case "$1" in
 start)
+	# A device with its own boot layer (/usr/lib/kiln/device/own-boot-layer,
+	# the Neptune 4 Max): its RAM and mounts aren't the X2600 boards' above
+	if [ -e "${AD5X_MEMORY_ROOT:-}/usr/lib/kiln/device/own-boot-layer" ]; then
+		echo "memory: this printer's own settings (no X2600 memory setup)"
+		exit 0
+	fi
 	kb=$(awk '$1 == "MemTotal:" { print $2; exit }' "$R/proc/meminfo" 2>/dev/null)
 	case "$kb" in
 	''|*[!0-9]*) echo "memory: no MemTotal in /proc/meminfo; nothing changed"; exit 0 ;;

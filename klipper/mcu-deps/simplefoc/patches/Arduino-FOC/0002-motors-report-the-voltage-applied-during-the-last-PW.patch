@@ -1,0 +1,165 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 17:22:39 -0700
+Subject: [PATCH] motors: report the voltage applied during the last PWM period
+
+Observers (the MXLEMMING flux observer in Arduino-FOC-drivers) integrate
+motor.Ualpha/Ubeta, the command of the previous setPhaseVoltage(). That
+is not the voltage that drove the currents they read:
+
+- the driver limits it (StepperDriver4PWM clamps each phase to
+  voltage_limit and the duty cycle to 0..1);
+- with preloaded timer registers, the usual case when the loop runs
+  synchronised to the PWM, new duty cycles take effect one period later.
+
+FOCMotor gets Ualpha_applied/Ubeta_applied, the alpha/beta voltage in
+effect during the last period, and pwm_update_delay (0, the default:
+duty cycles take effect at once; 1: at the next period).
+setPhaseVoltage() updates them: StepperMotor from the voltages the
+stepper drivers now report after their limits (StepperDriver::voltage_a/
+voltage_b, set by StepperDriver4PWM and StepperDriver2PWM), BLDCMotor
+from Ualpha/Ubeta (its drivers don't report back), HybridStepperMotor
+from the coil voltages Ua - Uc, Ub - Uc (it never set Ualpha/Ubeta).
+With pwm_update_delay 0 and no limiting, Ualpha_applied equals the old
+Ualpha, so nothing changes for existing users.
+
+Upstream: not yet sent
+SPDX-License-Identifier: MIT
+---
+ src/BLDCMotor.cpp                       |  2 ++
+ src/HybridStepperMotor.cpp              |  3 ++-
+ src/StepperMotor.cpp                    |  2 ++
+ src/common/base_classes/FOCMotor.h      | 30 +++++++++++++++++++++++++
+ src/common/base_classes/StepperDriver.h |  3 +++
+ src/drivers/StepperDriver2PWM.cpp       |  4 ++++
+ src/drivers/StepperDriver4PWM.cpp       |  3 +++
+ 7 files changed, 46 insertions(+), 1 deletion(-)
+
+diff --git a/src/BLDCMotor.cpp b/src/BLDCMotor.cpp
+index bc76596..bf7245c 100644
+--- a/src/BLDCMotor.cpp
++++ b/src/BLDCMotor.cpp
+@@ -267,4 +267,6 @@ void BLDCMotor::setPhaseVoltage(float Uq, float Ud, float angle_el) {
+ 
+   // set the voltages in driver
+   driver->setPwm(Ua, Ub, Uc);
++  // the commanded alpha/beta voltages (the driver's limits are not reported back)
++  updateAppliedVoltage(Ualpha, Ubeta);
+ }
+\ No newline at end of file
+diff --git a/src/HybridStepperMotor.cpp b/src/HybridStepperMotor.cpp
+index ce79e81..a0a543c 100644
+--- a/src/HybridStepperMotor.cpp
++++ b/src/HybridStepperMotor.cpp
+@@ -173,5 +173,6 @@ void HybridStepperMotor::setPhaseVoltage(float Uq, float Ud, float angle_el)
+     Uc = Vo;
+   }
+   driver->setPwm(Ua, Ub, Uc);
+-  
++  // the coil voltages (phase C is the common point)
++  updateAppliedVoltage(Ua - Uc, Ub - Uc);
+ }
+diff --git a/src/StepperMotor.cpp b/src/StepperMotor.cpp
+index d86bc36..e430e10 100644
+--- a/src/StepperMotor.cpp
++++ b/src/StepperMotor.cpp
+@@ -131,4 +131,6 @@ void StepperMotor::setPhaseVoltage(float Uq, float Ud, float angle_el) {
+ 
+   // set the voltages in hardware
+   driver->setPwm(Ualpha, Ubeta);
++  // and what the driver made of them (its limits)
++  updateAppliedVoltage(driver->voltage_a, driver->voltage_b);
+ }
+diff --git a/src/common/base_classes/FOCMotor.h b/src/common/base_classes/FOCMotor.h
+index e769c0f..1aba02f 100644
+--- a/src/common/base_classes/FOCMotor.h
++++ b/src/common/base_classes/FOCMotor.h
+@@ -219,6 +219,20 @@ class FOCMotor
+     DQCurrent_s current;//!< current d and q current measured
+     float voltage_bemf; //!< estimated backemf voltage (if provided KV constant)
+     float	Ualpha, Ubeta; //!< Phase voltages U alpha and U beta used for inverse Park and Clarke transform
++    /**
++     * Alpha/beta voltages the driver applied during the last PWM period:
++     * Ualpha/Ubeta after the driver's limits, pwm_update_delay periods late.
++     * For observers (they integrate the voltage that drove the measured current).
++     * Updated by setPhaseVoltage(), read before the next call.
++     */
++    float Ualpha_applied = 0.0f, Ubeta_applied = 0.0f;
++    /**
++     * PWM periods between setPhaseVoltage() and the new duty cycles taking
++     * effect: 0 (default) if the timer takes them at once, 1 if it takes them
++     * at the next period (preloaded/shadow registers, the usual case when the
++     * loop runs synchronised to the PWM)
++     */
++    uint8_t pwm_update_delay = 0;
+ 
+     DQCurrent_s feed_forward_current;//!< current d and q current measured
+     DQVoltage_s feed_forward_voltage;//!< current d and q voltage set to the motor
+@@ -398,6 +412,22 @@ class FOCMotor
+       updateTime(move_time_us, last_move_time_us, last_move_timestamp_us);
+     }
+ 
++    /**
++     * Record the alpha/beta voltage the driver has just been set to
++     * (call from setPhaseVoltage()); updates Ualpha_applied/Ubeta_applied
++     */
++    void updateAppliedVoltage(float u_alpha, float u_beta){
++      if(pwm_update_delay){
++        Ualpha_applied = Ualpha_next;
++        Ubeta_applied = Ubeta_next;
++        Ualpha_next = u_alpha;
++        Ubeta_next = u_beta;
++      }else{
++        Ualpha_applied = u_alpha;
++        Ubeta_applied = u_beta;
++      }
++    }
++    float Ualpha_next = 0.0f, Ubeta_next = 0.0f; //!< set, not yet in effect (pwm_update_delay)
+     /** Sensor alignment to electrical 0 angle of the motor */
+     int alignSensor();
+     /** Current sense and motor phase alignment */
+diff --git a/src/common/base_classes/StepperDriver.h b/src/common/base_classes/StepperDriver.h
+index 9864b23..40fdc4b 100644
+--- a/src/common/base_classes/StepperDriver.h
++++ b/src/common/base_classes/StepperDriver.h
+@@ -15,6 +15,9 @@ class StepperDriver: public FOCDriver{
+         */
+         virtual void setPwm(float Ua, float Ub) = 0;
+ 
++        float voltage_a = 0.0f; //!< phase A voltage set by the last setPwm(), after the limits
++        float voltage_b = 0.0f; //!< phase B voltage set by the last setPwm(), after the limits
++
+         /**
+          * Set phase state, enable/disable
+          *
+diff --git a/src/drivers/StepperDriver2PWM.cpp b/src/drivers/StepperDriver2PWM.cpp
+index e8ccc6c..dd9f13c 100644
+--- a/src/drivers/StepperDriver2PWM.cpp
++++ b/src/drivers/StepperDriver2PWM.cpp
+@@ -110,6 +110,10 @@ void StepperDriver2PWM::setPwm(float Ua, float Ub) {
+   digitalWrite(dir2a, Ub >= 0 ? LOW : HIGH);
+   if( _isset(dir2b) ) digitalWrite(dir2b, Ub >= 0 ? HIGH : LOW );
+ 
++  // the voltages these duty cycles give
++  voltage_a = Ua >= 0 ? duty_cycle1 * voltage_power_supply : -duty_cycle1 * voltage_power_supply;
++  voltage_b = Ub >= 0 ? duty_cycle2 * voltage_power_supply : -duty_cycle2 * voltage_power_supply;
++
+   // write to hardware
+   _writeDutyCycle2PWM(duty_cycle1, duty_cycle2, params);
+ }
+\ No newline at end of file
+diff --git a/src/drivers/StepperDriver4PWM.cpp b/src/drivers/StepperDriver4PWM.cpp
+index 52f1c1d..b36a643 100644
+--- a/src/drivers/StepperDriver4PWM.cpp
++++ b/src/drivers/StepperDriver4PWM.cpp
+@@ -85,6 +85,9 @@ void StepperDriver4PWM::setPwm(float Ualpha, float Ubeta) {
+     duty_cycle2B = _constrain(abs(Ubeta)/voltage_power_supply,0.0f,1.0f);
+   else
+     duty_cycle2A = _constrain(abs(Ubeta)/voltage_power_supply,0.0f,1.0f);
++  // the voltages these duty cycles give
++  voltage_a = (duty_cycle1B - duty_cycle1A) * voltage_power_supply;
++  voltage_b = (duty_cycle2B - duty_cycle2A) * voltage_power_supply;
+   // write to hardware
+   _writeDutyCycle4PWM(duty_cycle1A, duty_cycle1B, duty_cycle2A, duty_cycle2B, params);
+ }
+\ No newline at end of file

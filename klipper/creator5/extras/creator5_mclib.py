@@ -38,6 +38,18 @@
 # sent; values the firmware doesn't guard (motor index, zero inductance,
 # microstep exponent) are range-checked here.
 #
+# Speed cap until closed loop (docs/creator5/stepglue.md, section 4): our
+# own motor control's stage B drives the motors open loop, where the
+# back-EMF and the inductive drop add up on one axis and run out of the bus
+# voltage early (about 460 mm/s of belt at 1.2 A, 370 mm/s at 1.8 A on
+# 24 V). The config is refused when the toolhead could ask a motor for more
+# than OPEN_LOOP_MARGIN of that top speed at the configured run current
+# (CoreXY: a 45 degree move runs one motor sqrt(2) times faster than the
+# toolhead), and so is an MCLIB_SET_CURRENT that would lower the top speed
+# below the toolhead's velocity limit. With the stock firmware's own
+# field-oriented control the cap is conservative; it rises when stage C
+# (closed loop) lands.
+#
 # Nothing here can help when the main board hangs: the stock firmware has no
 # watchdog and no motor shutdown handler, so motors that are enabled stay
 # energized until NRST or a power cycle (docs/creator5/klipper.md).
@@ -47,6 +59,7 @@
 # Copyright (C) 2026  Kiln OS contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
+import math
 
 # Port J groups (step, dir, enable, stall) -> the firmware's motor name
 # ("stepper" enumeration of its dictionary). PJ12-14 (the firmware's
@@ -56,6 +69,10 @@ PJ_GROUPS = {0: 'stepper_y', 4: 'stepper_x', 8: 'stepper_z'}
 # Hard current limits, amps. Stock runs X/Y at 1.8 A (hold 1.5 A), Z at
 # 1.3 A (hold 1.1 A); its config's notes give 1.5-2 A as the motors' range.
 MAX_RUN_CURRENT = {'stepper_x': 2.0, 'stepper_y': 2.0, 'stepper_z': 1.5}
+
+# Share of the open-loop top speed the toolhead may ask of a motor
+# (a 10 % margin)
+OPEN_LOOP_MARGIN = 0.9
 
 # Klipper microsteps -> the firmware's exponent (mstep=)
 MICROSTEP_CODE = {1: 0, 2: 1, 4: 2, 8: 3, 16: 4, 32: 5, 64: 6, 128: 7,
@@ -107,6 +124,39 @@ def pj_index(chip, pin):
     return n if n < 16 else None
 
 
+def open_loop_top_speed(rs, ls, ke, bus_voltage, current, full_steps,
+                        travel_per_rev):
+    """Motor travel speed (mm/s) where open loop runs out of the bus
+    voltage at CURRENT (stepglue.md, section 4): the back-EMF and the
+    inductive drop on one axis, (ke + p L i) w, with R i on the other,
+    reach the bus voltage. p = full_steps / 4 pole pairs, w in rad/s of
+    the motor, ke = the torque constant (V s/rad)."""
+    pole_pairs = full_steps / 4.
+    vr = rs * current
+    if vr >= bus_voltage:
+        return 0.
+    w = math.sqrt(bus_voltage ** 2 - vr ** 2) / (ke + pole_pairs * ls
+                                                  * current)
+    return w * travel_per_rev / (2. * math.pi)
+
+
+def parse_gear_ratio(text):
+    """Klipper's gear_ratio ("2.4:1", "80:16, 48:16") as one factor, or
+    None when it doesn't parse"""
+    if text is None or not text.strip():
+        return 1.
+    ratio = 1.
+    try:
+        for pair in text.split(','):
+            g1, g2 = [float(v) for v in pair.split(':')]
+            if g1 <= 0. or g2 <= 0.:
+                return None
+            ratio *= g1 / g2
+    except ValueError:
+        return None
+    return ratio
+
+
 def stall_pins():
     return ['PJ%d' % (base + 3,) for base in sorted(PJ_GROUPS)]
 
@@ -145,6 +195,7 @@ class Creator5Mclib:
         self.stall_threshold = config.getfloat('stall_threshold', None,
                                                above=0.,
                                                maxval=self.max_current)
+        self._read_speed_limit(config, sconfig)
         self.mcu = None
         self.oid = None
         self.set_current_cmd = None
@@ -188,6 +239,70 @@ class Creator5Mclib:
                     "[%s]: endstop_pin %s is the motor control's stall flag;"
                     " home on a switch or the probe" % (name, endstop))
         return PJ_GROUPS[n]
+
+    def _read_speed_limit(self, config, sconfig):
+        """The open-loop speed cap (above): the motor's travel per turn
+        and the toolhead's velocity limit it must stay under; the config
+        is refused when the run current's cap is below it."""
+        rd = sconfig.getfloat('rotation_distance', note_valid=False)
+        gear = parse_gear_ratio(sconfig.get('gear_ratio', None,
+                                            note_valid=False))
+        if not rd or rd <= 0. or gear is None:
+            raise config.error("[%s]: rotation_distance/gear_ratio not"
+                               " usable" % (self.stepper_name,))
+        self.full_steps = sconfig.getint('full_steps_per_rotation', 200,
+                                         note_valid=False)
+        self.travel_per_rev = abs(rd) / gear
+        pconfig = config.getsection('printer')
+        kin = pconfig.get('kinematics', None, note_valid=False)
+        max_v = pconfig.getfloat('max_velocity', None, note_valid=False)
+        if self.motor == 'stepper_z':
+            self.speed_factor = 1.
+            self.limit_option = 'max_z_velocity'
+            max_v = pconfig.getfloat('max_z_velocity', max_v,
+                                     note_valid=False)
+        else:
+            # CoreXY: each motor runs at |vx +- vy|, up to sqrt(2) times
+            # the toolhead's speed
+            self.speed_factor = math.sqrt(2.) if kin == 'corexy' else 1.
+            self.limit_option = 'max_velocity'
+        self.config_velocity = max_v
+        if max_v is not None:
+            err = self.check_speed(self.run_current, max_v)
+            if err:
+                raise config.error("[%s]: %s" % (config.get_name(), err))
+
+    def speed_cap(self, run_current):
+        """The toolhead velocity limit (mm/s) open loop allows at
+        RUN_CURRENT, with the margin"""
+        top = open_loop_top_speed(self.rs, self.ls, self.km,
+                                  self.bus_voltage, run_current,
+                                  self.full_steps, self.travel_per_rev)
+        return OPEN_LOOP_MARGIN * top / self.speed_factor
+
+    def check_speed(self, run_current, velocity):
+        """An error text when VELOCITY (the toolhead's limit for this
+        motor's axis) is above the cap at RUN_CURRENT, else None"""
+        cap = self.speed_cap(run_current)
+        if velocity <= cap:
+            return None
+        return ("%s %.1f mm/s is above the open-loop speed cap at run"
+                " current %.3f A: %.1f mm/s (%d%% of the motor's top"
+                " speed on %.0f V%s; docs/creator5/stepglue.md, section 4)."
+                " Lower %s or the run current; the cap rises with closed"
+                " loop (stage C)"
+                % (self.limit_option, velocity, run_current, cap,
+                   round(OPEN_LOOP_MARGIN * 100), self.bus_voltage,
+                   ", over sqrt(2) for CoreXY" if self.speed_factor > 1.
+                   else "", self.limit_option))
+
+    def _velocity_now(self):
+        """The toolhead's velocity limit for this motor's axis now"""
+        if self.motor != 'stepper_z':
+            toolhead = self.printer.lookup_object('toolhead', None)
+            if toolhead is not None:
+                return toolhead.get_max_velocity()[0]
+        return self.config_velocity
 
     def _handle_mcu_identify(self):
         force_move = self.printer.lookup_object('force_move')
@@ -266,6 +381,12 @@ class Creator5Mclib:
             except ValueError as e:
                 raise gcmd.error("MCLIB_SET_CURRENT %s: %s"
                                  % (self.stepper_name, e))
+            velocity = self._velocity_now()
+            err = (self.check_speed(run_current, velocity)
+                   if velocity is not None else None)
+            if err:
+                raise gcmd.error("MCLIB_SET_CURRENT %s: %s"
+                                 % (self.stepper_name, err))
             if self.set_current_cmd is None:
                 raise gcmd.error("MCLIB_SET_CURRENT %s: the main board is not"
                                  " configured" % (self.stepper_name,))
@@ -283,7 +404,8 @@ class Creator5Mclib:
         return {'motor': self.motor,
                 'run_current': self.run_current,
                 'hold_current': self.hold_current,
-                'max_current': self.max_current}
+                'max_current': self.max_current,
+                'speed_cap': round(self.speed_cap(self.run_current), 1)}
 
 
 def load_config_prefix(config):

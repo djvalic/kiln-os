@@ -1,0 +1,15 @@
+config BR2_PACKAGE_NEPTUNE4MAX_RECOVERY
+	bool "neptune4max-recovery"
+	depends on BR2_aarch64
+	depends on BR2_INIT_BUSYBOX
+	select BR2_PACKAGE_DROPBEAR
+	select BR2_PACKAGE_ZSTD
+	select BR2_PACKAGE_UTIL_LINUX
+	select BR2_PACKAGE_UTIL_LINUX_BINARIES
+	help
+	  The Elegoo Neptune 4 Max's recovery (an initramfs on GPT p2),
+	  from the owner's Neptune OS (recovery/ and common/): network
+	  with DHCP and an optional static fallback (neptune.conf), SSH
+	  with keys from the boot partition, the serial banner and
+	  neptune-flash (info, backup, restore, write-part). The eMMC
+	  is set read-only at its start.

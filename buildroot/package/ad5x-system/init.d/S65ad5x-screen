@@ -5,6 +5,10 @@
 # The tile is a Moonraker database webcam: enabled while the streamer
 # answers, disabled when SCREEN=off or it does not answer (so it is not a
 # dead tile). It is set at boot, in the background, like the USB cameras.
+# A printer without a framebuffer (/dev/fb0) has no screen stream (the
+# Neptune 4 Max's TJC serial screen runs its own firmware): there the
+# tile is not registered, and Kiln's own "screen" entry from an earlier
+# start is removed, so Fluidd lists no screen it cannot show.
 # /data/ad5x/screen.conf (optional): SCREEN=off, FPS=2, QUALITY=70.
 
 # Files this creates are readable by klipper and www-data, whoever started
@@ -14,12 +18,15 @@ umask 022
 BIN=/usr/bin/ad5x-fbstream
 PID=/run/ad5x-screen.pid
 CONF=/data/ad5x/screen.conf
-WEBCAM_API=http://127.0.0.1:7125/server/webcams/item
+FB=/dev/fb0
+MOONRAKER=http://127.0.0.1:7125
+WEBCAM_API=$MOONRAKER/server/webcams/item
+PYTHON=/usr/bin/python3
 
 # Moonraker (S62) normally answers already; the wait covers a slow boot
 wait_moonraker() {
 	w=0
-	while [ $w -lt 60 ] && ! wget -q -O /dev/null -T 3 http://127.0.0.1:7125/server/info; do
+	while [ $w -lt 60 ] && ! wget -q -O /dev/null -T 3 $MOONRAKER/server/info; do
 		w=$((w + 1))
 		sleep 2
 	done
@@ -29,6 +36,34 @@ register_webcam() {	# true or false
 	wget -q -O /dev/null -T 5 --post-data "name=screen&enabled=$1&service=iframe&stream_url=/screen/&snapshot_url=/screen/?action=snapshot&location=printer&icon=mdiMonitor" \
 		"$WEBCAM_API" || echo "screen: could not register with Moonraker"
 	echo "screen: webcam enabled=$1"
+}
+
+# Delete Kiln's own "screen" entry: a database webcam named screen with
+# exactly the URLs register_webcam sends. A user's own entry is kept.
+# BusyBox wget cannot send DELETE, hence python3.
+remove_webcam() {
+	$PYTHON - "$MOONRAKER" <<'PY'
+import json, sys, urllib.parse, urllib.request
+base = sys.argv[1]
+try:
+    with urllib.request.urlopen(base + "/server/webcams/list", timeout=5) as r:
+        cams = json.load(r)["result"]["webcams"]
+except Exception:
+    print("screen: could not read Moonraker's webcam list")
+    sys.exit(0)
+for cam in cams:
+    if (cam.get("source") != "database" or cam.get("name") != "screen" or
+            cam.get("service") != "iframe" or cam.get("stream_url") != "/screen/" or
+            cam.get("snapshot_url") != "/screen/?action=snapshot"):
+        continue
+    try:
+        req = urllib.request.Request(base + "/server/webcams/item?" +
+            urllib.parse.urlencode({"uid": str(cam.get("uid", ""))}), method="DELETE")
+        urllib.request.urlopen(req, timeout=5).close()
+        print("screen: removed webcam 'screen' (no framebuffer, no screen stream)")
+    except Exception:
+        print("screen: could not remove webcam 'screen'")
+PY
 }
 
 # The streamer takes a few seconds to answer after start
@@ -50,7 +85,10 @@ case "$1" in
 start)
 	SCREEN=on FPS=2 QUALITY=70
 	[ -f $CONF ] && . $CONF
-	if [ -x $BIN ] && [ "$SCREEN" != off ]; then
+	if [ ! -c $FB ]; then
+		echo "screen: no framebuffer ($FB), no screen stream"
+		( wait_moonraker; remove_webcam ) &
+	elif [ -x $BIN ] && [ "$SCREEN" != off ]; then
 		start-stop-daemon -S -b -m -p $PID -x $BIN -- -p 8092 -f $FPS -q $QUALITY
 		sync_webcam &
 	else
@@ -60,7 +98,7 @@ start)
 stop)
 	start-stop-daemon -K -p $PID -q
 	rm -f $PID
-	register_webcam false
+	[ -c $FB ] && register_webcam false
 	;;
 restart)
 	$0 stop; sleep 1; $0 start

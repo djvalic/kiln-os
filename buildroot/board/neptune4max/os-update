@@ -1,0 +1,97 @@
+#!/bin/sh
+# Kiln OS updates on the Elegoo Neptune 4 Max (docs/neptune4max/updates.md):
+# the device's installer that the root agent's device mode runs as root
+# (S68ad5x-update-agent, docs/devices.md "Root agent"), installed as
+# /usr/lib/kiln/device/os-update by board/neptune4max/post-build.sh:
+#   os-update install FILE SHA256
+# FILE is kiln-os-<version>-neptune4max-update.squashfs, build.sh's
+# neptune4max-system.squashfs: the system image for the slot that isn't
+# running. Moonraker checked its sha256 against the release's SHA256SUMS;
+# nothing else signs it, as with the AD5X's update zip
+# (docs/update-signing.md). Checked here before anything is written:
+#   - this start is confirmed (neptune-bootstate: no TRY, BOOTCOUNT 0):
+#     never while a slot is tried after an update (the other slot is the
+#     one that works) or while an update waits for its reboot;
+#   - the file's sha256 is SHA256;
+#   - it is a system image for this printer: its etc/kiln/device.json has
+#     this printer's id (/etc/kiln/device.json), and it has etc/kiln-version,
+#     boot/Image and the device tree (read through a read-only loop mount:
+#     the kernel reads the zstd squashfs, this image's unsquashfs can't).
+# Then neptune-update FILE SHA256 writes it into the other slot, reads it
+# back and sets TRY: the next boot tries it once, S98printer-health
+# confirms it when Moonraker and Klipper come up healthy, else the printer
+# reboots and U-Boot starts this slot again.
+# Exit: 0 written (the agent reboots), 3 refused (the last line says why,
+# for Moonraker's reason), 1 failed, 2 wrong use.
+# NEPTUNE_BOOTSTATE, NEPTUNE_UPDATE, KILN_DEVICE_JSON, KILN_MOUNT,
+# KILN_UMOUNT and KILN_RUN replace the programs and places
+# (tools/test_neptune_os_update.sh).
+set -u
+BOOTSTATE=${NEPTUNE_BOOTSTATE:-neptune-bootstate}
+UPDATE=${NEPTUNE_UPDATE:-neptune-update}
+DEVJSON=${KILN_DEVICE_JSON:-/etc/kiln/device.json}
+MOUNT=${KILN_MOUNT:-mount}
+UMOUNT=${KILN_UMOUNT:-umount}
+RUN=${KILN_RUN:-/run}
+# What a system image for this printer has (board/neptune4max/post-build.sh)
+NEEDS="etc/kiln/device.json etc/kiln-version boot/Image boot/n4plus-n4max-v1.1-2.0.dtb"
+
+refuse() { echo "os-update: $*"; exit 3; }
+fail() { echo "os-update: $*"; exit 1; }
+
+# json_id: the top-level "id" of a device.json (kiln_device.py json: two
+# spaces in, one key a line)
+json_id() { sed -n 's/^  "id": "\([a-z][a-z0-9]*\)",\{0,1\}$/\1/p' | head -n 1; }
+
+[ "${1:-}" = install ] && [ $# = 3 ] ||
+	{ echo "usage: os-update install FILE SHA256" >&2; exit 2; }
+f=$2 want=$3
+case $want in ''|*[!0-9a-f]*) fail "not a sha256: $want" ;; esac
+[ ${#want} = 64 ] || fail "not a sha256: $want"
+[ -f "$f" ] && [ ! -L "$f" ] || fail "no file $f"
+
+# The boot state: only from a confirmed start, with nothing waiting
+st=$($BOOTSTATE show 2>/dev/null) || fail "can't read the boot state ($BOOTSTATE show)"
+try=$(printf '%s\n' "$st" | sed -n 's/^TRY=//p')
+count=$(printf '%s\n' "$st" | sed -n 's/^BOOTCOUNT=//p')
+running=$(printf '%s\n' "$st" | sed -n 's/^RUNNING=//p')
+case $running in
+a|b) ;;
+*) refuse "this printer isn't running from slot A or B ($running): no update" ;;
+esac
+if [ -n "$try" ] && [ "$try" = "$running" ]; then
+	refuse "start-up has not finished yet (slot $running is tried after an update and not confirmed yet), try again in a few minutes"
+elif [ -n "$try" ]; then
+	refuse "an update is waiting for a reboot already (slot $try): reboot the printer first"
+fi
+[ "$count" = 0 ] ||
+	refuse "start-up has not finished yet (this start isn't confirmed yet), try again in a few minutes"
+
+have=$(sha256sum < "$f" | cut -d' ' -f1)
+[ "$have" = "$want" ] || fail "sha256 mismatch: $have, expected $want"
+
+mine=$(json_id < "$DEVJSON")
+[ -n "$mine" ] || fail "no device id in $DEVJSON"
+mnt=$(mktemp -d "$RUN/kiln-os-update.XXXXXX") || fail "no folder in $RUN"
+if ! $MOUNT -t squashfs -o ro,loop "$f" "$mnt" 2>/dev/null; then
+	rmdir "$mnt"
+	refuse "this update is not a system image for this printer (not a squashfs it can read): not installed"
+fi
+miss= theirs=
+for n in $NEEDS; do
+	[ -f "$mnt/$n" ] || miss="$miss $n"
+done
+[ -f "$mnt/etc/kiln/device.json" ] && theirs=$(json_id < "$mnt/etc/kiln/device.json")
+ver=$(sed -n 's/^VERSION=//p' "$mnt/etc/kiln-version" 2>/dev/null | head -n 1)
+$UMOUNT "$mnt" && rmdir "$mnt"
+if [ -z "$theirs" ]; then
+	refuse "this update is for another printer (no device id in it): not installed"
+elif [ "$theirs" != "$mine" ]; then
+	refuse "this update is for $theirs, this printer is $mine: not installed"
+elif [ -n "$miss" ]; then
+	refuse "this update is not a whole system image (missing:$miss): not installed"
+fi
+
+echo "os-update: Kiln OS ${ver:-?} for $mine, sha256 $have"
+$UPDATE "$f" "$want" || fail "neptune-update failed"
+exit 0

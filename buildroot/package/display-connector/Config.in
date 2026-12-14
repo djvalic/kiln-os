@@ -1,0 +1,28 @@
+config BR2_PACKAGE_DISPLAY_CONNECTOR
+	bool "display-connector"
+	depends on BR2_PACKAGE_PYTHON3
+	depends on BR2_INSTALL_LIBSTDCPP # numpy, pillow
+	select BR2_PACKAGE_PYTHON_NEXTION
+	select BR2_PACKAGE_PYTHON_SERIAL
+	select BR2_PACKAGE_PYTHON_PILLOW
+	select BR2_PACKAGE_PYTHON_NUMPY
+	select BR2_PACKAGE_PYTHON_WATCHDOG
+	select BR2_PACKAGE_PYTHON_AIOHTTP
+	help
+	  OpenNeptune3D's service for the Elegoo Neptune 4 TJC serial
+	  touch screen (/dev/ttyS1, 115200): a Moonraker client (its
+	  Unix socket, ~/printer_data/comms/moonraker.sock) that drives
+	  the screen's stock Elegoo firmware or OpenNeptune's. Installed
+	  in /usr/lib/display_connector; started by the device's own
+	  start script (the Neptune 4 Max: S71neptune-display in
+	  neptune4max-system). As the owner's Neptune OS packaged it:
+	  same commit, its two patches (patches/neptune4max/
+	  display-connector: systemd-python optional, unchanged screen
+	  fields not rewritten). GPL-3.0.
+
+	  With it, Kiln's kiln_screen (its own, GPL-3.0, standard
+	  library only): a screen emulator for development and a
+	  view-only mirror of the screen in the browser
+	  (SCREEN_MIRROR=yes on the Neptune 4 Max).
+
+	  https://github.com/OpenNeptune3D/display_connector

@@ -185,6 +185,16 @@ mkdir -p "$TARGET/etc/kiln"
 # printer: the plugin manager reads which features an owner can add
 mkdir -p "$TARGET/usr/share/kiln"
 "$HOST_DIR/bin/python3" "$KILN_DEVICE_PY" features > "$TARGET/usr/share/kiln/features.json"
+# The root agent's device mode (device.toml [kiln] root_agent; docs/
+# devices.md, "Root agent"): /usr/lib/kiln/device/root-agent, which
+# S68ad5x-update-agent's gate (lib/printer.sh kiln_root_agent) looks for.
+# Never on the AD5X (its agent runs in full; kiln_device.py refuses the
+# key there), so its image gets nothing new here.
+rm -f "$TARGET/usr/lib/kiln/device/root-agent"
+if [ "$("$HOST_DIR/bin/python3" "$KILN_DEVICE_PY" get "$DEVICE_TOML" root_agent)" = true ]; then
+	mkdir -p "$TARGET/usr/lib/kiln/device"
+	: > "$TARGET/usr/lib/kiln/device/root-agent"
+fi
 CODENAME=$("$HOST_DIR/bin/python3" "$KILN_DEVICE_PY" get "$DEVICE_TOML" codename)
 echo "VERSION_CODENAME=\"$CODENAME\"" >> "$TARGET/usr/lib/os-release"
 # The OS name Fluidd/Moonraker show (ID stays buildroot)

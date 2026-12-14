@@ -9,6 +9,10 @@ and boot scripts that run at every start. Parts: the root update agent
 `klipper/extras/ad5x_plugins.py`. Offline tests: `tools/test_plugin_root.sh`
 (root's side) and `tools/test_plugin_root_klipper.py` (Klipper's side). A
 printer test boot is still needed (end of this page).
+On another printer the agent runs these scripts in its device mode, where
+the image has it (`docs/devices.md`, "Root agent"; the Neptune 4 Max):
+the same requests, checks and paths; `tools/test_plugin_root.sh --device`
+runs every case through it.
 
 Use them for a root step a plugin needs, for example:
 

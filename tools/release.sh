@@ -4,6 +4,7 @@
 #
 # usage: tools/release.sh VERSION [--public] [--draft] [--pre] [--no-build]
 #                         [--notes FILE] [--dry-run] [--no-push] [--staged DIR]
+#                         [--neptune4max]
 #   VERSION     vMAJOR.MINOR.PATCH (e.g. v1.0.0). Any suffix, a release
 #               candidate v1.0.0-rc2..9 too, makes a pre-release on Gitea and
 #               GitHub: only printers on the test update channel are
@@ -25,6 +26,10 @@
 #               the notes are D's RELEASE_NOTES.md. Needs --public. When a
 #               publish of D tried before (D/publish.state) already tagged
 #               the staged commit, the tag is used, not made again
+#   --neptune4max  also the Elegoo Neptune 4 Max's update file, from the
+#               image buildroot/board/neptune4max/build.sh made (not built
+#               here: build it first with AD5X_VERSION=VERSION); refused
+#               when it is missing or carries another version
 #
 # Gitea: ~/.config/ad5x/gitea.env (GITEA_URL, GITEA_REPO, GITEA_TOKEN;
 # mode 600, never in the repository). Remote "origin" must point at it.
@@ -40,6 +45,12 @@
 #                                  the eMMC when nothing starts, with the
 #                                  files that start Kiln's U-Boot over USB
 #                                  (tools/make_rescue_kit.sh)
+#   kiln-os-VERSION-neptune4max-update.squashfs
+#                                  with --neptune4max: the Neptune 4 Max's
+#                                  system image for one slot, its Kiln OS
+#                                  update (experimental, off on a printer
+#                                  until its owner opts in;
+#                                  docs/neptune4max/updates.md)
 #   SHA256SUMS, RELEASE_NOTES.md
 # The main OS carries the recovery OS too: after an update, a printer
 # rewrites its slot A when that recovery OS differs (S99ad5x-update-recovery).
@@ -48,9 +59,9 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
 
 die() { echo "release: $*" >&2; exit 1; }
-usage() { sed -n '2,30p' "$0"; exit "${1:-2}"; }
+usage() { sed -n '2,35p' "$0"; exit "${1:-2}"; }
 
-VERSION= PUBLIC= DRAFT=false PRE=false BUILD=1 NOTES= DRY= PUSH=1 STAGED= TAGGED=
+VERSION= PUBLIC= DRAFT=false PRE=false BUILD=1 NOTES= DRY= PUSH=1 STAGED= TAGGED= N4M=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--public) PUBLIC=1 ;;
@@ -61,6 +72,7 @@ while [ $# -gt 0 ]; do
 	--dry-run) DRY=1 ;;
 	--no-push) PUSH= ;;
 	--staged) shift; STAGED=${1:?--staged needs a folder} ;;
+	--neptune4max) N4M=1 ;;
 	-h|--help) usage 0 ;;
 	-*) die "unknown option $1" ;;
 	*) [ -z "$VERSION" ] || die "one VERSION only"; VERSION=$1 ;;
@@ -201,6 +213,28 @@ BLDIST=buildroot/output-recovery/images/bootloader
 for f in spl-usb2.bin u-boot.bin; do
 	[ -f "$BLDIST/$f" ] || die "$BLDIST/$f missing: the boot loader build has no USB stage 2 (u-boot/build.sh); the rescue kit needs it"
 done
+# The Neptune 4 Max's update file (--neptune4max): build.sh's system image
+# for one slot, renamed to the name the printer asks for (Moonraker's
+# kiln_os: kiln-os-TAG-ID-update.FORMAT, device.toml's id and
+# updates.package). Checked before the artifacts: this release's version,
+# the kiln-version beside it from the same image build (its SHA256SUMS),
+# vendor-free for --public
+N4M_OUT=buildroot/output-neptune4max-image/out
+N4M_SQ=$N4M_OUT/neptune4max-system.squashfs
+if [ -n "$N4M" ]; then
+	[ -f "$N4M_SQ" ] && [ -f "$N4M_OUT/kiln-version" ] && [ -f "$N4M_OUT/SHA256SUMS" ] ||
+		die "--neptune4max: no $N4M_SQ (buildroot/board/neptune4max/build.sh, AD5X_VERSION=$VERSION)"
+	n4mver=$(sed -n 's/^VERSION=//p' "$N4M_OUT/kiln-version")
+	[ "$n4mver" = "$VERSION" ] ||
+		die "--neptune4max: $N4M_SQ is ${n4mver:-unversioned}, not $VERSION (build it with AD5X_VERSION=$VERSION)"
+	[ "$(grep -cE '  (neptune4max-system\.squashfs|kiln-version)$' "$N4M_OUT/SHA256SUMS")" = 2 ] &&
+		( cd "$N4M_OUT" && grep -E '  (neptune4max-system\.squashfs|kiln-version)$' SHA256SUMS |
+			sha256sum -c --quiet ) ||
+		die "--neptune4max: $N4M_SQ or its kiln-version doesn't match $N4M_OUT/SHA256SUMS (build it again)"
+	if [ -n "$PUBLIC" ]; then
+		tools/check_vendor_free.sh -q "$N4M_SQ" || die "the Neptune 4 Max image contains vendor files"
+	fi
+fi
 
 # --- Artifacts -------------------------------------------------------------
 KOPT=()
@@ -223,6 +257,7 @@ if [ -n "$PUBLIC" ]; then
 	tools/check_vendor_free.sh -q "$DIST/$NAME-rescue.zip" ||
 		die "the rescue kit contains Flashforge files"
 fi
+[ -z "$N4M" ] || cp "$N4M_SQ" "$DIST/$NAME-neptune4max-update.squashfs"
 
 # --- Notes -----------------------------------------------------------------
 if [ -n "$NOTES" ]; then
@@ -254,6 +289,13 @@ else
 		echo "PC tools to check, back up and repair its eMMC over USB, or with"
 		echo "USBCloner and the network (docs/ad5x/emmc-repair.md)."
 		echo
+		if [ -n "$N4M" ]; then
+			echo "Elegoo Neptune 4 Max (experimental, not for the AD5X):"
+			echo "\`$NAME-neptune4max-update.squashfs\` is its Kiln OS update. Updates are"
+			echo "off on a Neptune until its owner turns them on"
+			echo "(\`/data/ad5x/os-updates.enable\`); see docs/neptune4max/updates.md."
+			echo
+		fi
 		# What's new: the release's CHANGELOG.md section
 		new=$(tools/changelog_section.sh "$VERSION")
 		if [ -n "$new" ]; then

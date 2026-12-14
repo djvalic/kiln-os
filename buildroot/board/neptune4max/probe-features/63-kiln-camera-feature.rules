@@ -1,0 +1,5 @@
+# Neptune 4 Max: the "camera" feature follows a USB camera plugged in or
+# out after the start (board/neptune4max/probe-features; docs/devices.md,
+# "Features found at start"). ustreamer itself starts at the next start or
+# with /etc/init.d/S64ad5x-camera restart.
+SUBSYSTEM=="video4linux", ACTION=="add|remove", RUN+="/usr/lib/kiln/device/probe-features"

@@ -1,0 +1,14 @@
+#!/bin/sh
+# A/B boot confirmation: the system came up, so reset the boot counter and,
+# after an update, make the tried slot the default (neptune-bootstate confirm).
+# The printer stack can take this over (confirm when Klipper is ready) by
+# creating /etc/neptune/confirm-by-printer-stack; then this script skips.
+start() {
+	[ -e /etc/neptune/confirm-by-printer-stack ] && return 0
+	/usr/bin/neptune-bootstate confirm
+}
+case "$1" in
+start) start ;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac

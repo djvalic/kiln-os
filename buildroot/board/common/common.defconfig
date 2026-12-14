@@ -1,0 +1,117 @@
+# Kiln OS main image: what every printer's image has, whatever its CPU.
+# tools/make_defconfig.py puts it after the platform's lines
+# (platform/<platform>/platform.defconfig) in a defconfig whose fragment
+# says "# base: common"; the device's fragment
+# (board/<device>/defconfig.fragment) goes on top (docs/devices.md,
+# "Platforms"). No CPU, toolchain headers, kernel, printer, serial port,
+# board folder or image size here: those are the platform's or the
+# device's.
+
+# Toolchain: C++ too (the platform picks the C library and the kernel
+# headers)
+BR2_TOOLCHAIN_BUILDROOT_CXX=y
+BR2_DL_DIR="$(BR2_EXTERNAL_AD5X_PATH)/dl"
+
+# System. The AD5X's stock kernel has no cgroups, so no systemd: BusyBox
+# init, as stock.
+BR2_TARGET_GENERIC_ISSUE="Kiln OS"
+BR2_INIT_BUSYBOX=y
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/common/busybox.fragment"
+# eudev: /etc/init.d/S10udevd, no hardware database (vendor names, nothing
+# here reads them)
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
+# BR2_PACKAGE_EUDEV_ENABLE_HWDB is not set
+# squashfs root: read-only
+# BR2_TARGET_GENERIC_REMOUNT_ROOTFS_RW is not set
+# eth0 and wlan0: NetworkManager, or the old path S41ad5x-eth (stock MAC,
+# DHCP) and S42ad5x-wifi (S40ad5x-network chooses, docs/network.md)
+BR2_TARGET_TZ_INFO=y
+BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_AD5X_PATH)/board/common/users.table"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/post-build.sh"
+
+# Python for Klipper
+BR2_PACKAGE_PYTHON3=y
+# Bytecode only (room in the AD5X's 100 MiB slot; board/common/post-build.sh)
+BR2_PACKAGE_PYTHON3_PYC_ONLY=y
+BR2_PACKAGE_PYTHON3_SSL=y
+BR2_PACKAGE_PYTHON_CFFI=y
+BR2_PACKAGE_PYTHON_GREENLET=y
+BR2_PACKAGE_PYTHON_JINJA2=y
+BR2_PACKAGE_PYTHON_MARKUPSAFE=y
+BR2_PACKAGE_PYTHON_SERIAL=y
+BR2_PACKAGE_PYTHON_CAN=y
+
+# Network and access
+BR2_PACKAGE_DROPBEAR=y
+BR2_PACKAGE_WPA_SUPPLICANT=y
+BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
+BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
+BR2_PACKAGE_WPA_SUPPLICANT_PASSPHRASE=y
+# NetworkManager runs the network (docs/network.md): Ethernet and Wi-Fi,
+# DHCP with its internal client, nmcli for HelixScreen's NetworkManager
+# backend. wpa_supplicant stays: NetworkManager drives it over D-Bus, and
+# the old path (S42ad5x-wifi) runs it as before. Nothing else: no
+# ModemManager, PPP, OVS, nmtui, polkit or TLS library (no gnutls/NSS:
+# crypto=null, only 802.1X certificates would need one); unused parts
+# dropped in board/common/post-build.sh. The recovery OS has none of it.
+BR2_PACKAGE_WPA_SUPPLICANT_DBUS=y
+BR2_PACKAGE_DBUS=y
+BR2_PACKAGE_NETWORK_MANAGER=y
+BR2_PACKAGE_NETWORK_MANAGER_CLI=y
+BR2_PACKAGE_IW=y
+BR2_PACKAGE_WIRELESS_REGDB=y
+BR2_PACKAGE_CHRONY=y
+BR2_PACKAGE_E2FSPROGS=y
+# HTTPS (Moonraker announcements, HelixScreen)
+BR2_PACKAGE_CA_CERTIFICATES=y
+# ip -json, for Moonraker's network status
+BR2_PACKAGE_IPROUTE2=y
+# sudo: /etc/sudoers (rootfs overlay) grants klipper nothing; Moonraker's
+# reboot and shutdown go through Kiln's root update agent
+BR2_PACKAGE_SUDO=y
+# git over https: plugins from their own repositories (docs/plugins.md),
+# cloned and kept up to date by Moonraker's update manager. Trimmed in
+# post-build.sh.
+BR2_PACKAGE_GIT=y
+BR2_PACKAGE_LIBCURL=y
+
+# This project
+BR2_PACKAGE_KLIPPER=y
+BR2_PACKAGE_MOONRAKER=y
+# Fluidd on port 80 through nginx (S63nginx, board/ad5x/rootfs-overlay/etc/nginx)
+BR2_PACKAGE_FLUIDD=y
+# Mainsail beside it, served instead of Fluidd once the owner picks it
+# (ad5x-webui, docs/web-interface.md)
+BR2_PACKAGE_MAINSAIL=y
+# Web files gzipped only in the image (board/common/web-trim.py): unpacked
+# for a client without gzip (nginx.conf, /assets/)
+BR2_PACKAGE_NGINX_HTTP_GUNZIP_MODULE=y
+# Only static files and the proxy: no PCRE, FastCGI, uWSGI, SCGI
+# BR2_PACKAGE_NGINX_HTTP_REWRITE_MODULE is not set
+# BR2_PACKAGE_NGINX_HTTP_FASTCGI_MODULE is not set
+# BR2_PACKAGE_NGINX_HTTP_UWSGI_MODULE is not set
+# BR2_PACKAGE_NGINX_HTTP_SCGI_MODULE is not set
+# BR2_PACKAGE_NGINX_HTTP_MEMCACHED_MODULE is not set
+BR2_PACKAGE_AD5X_SYSTEM=y
+# Kiln's Rust programs kiln-host, kiln-metadata and kiln-agent, built from
+# their public source with the pinned Rust nightly (host-kiln-rust,
+# pkg-kiln-cargo.mk). Fallback: BR2_PACKAGE_KILN_RUST_BIN=y in place of
+# the three lines below installs the prebuilt files
+# (package/kiln-rust-bin/README.md) and turns the source packages off.
+# Only where Kiln's Rust target exists (kiln-rust/Config.in.host,
+# BR2_PACKAGE_HOST_KILN_RUST_ARCH_SUPPORTS): on another CPU the three are
+# left out.
+BR2_PACKAGE_KILN_HOST=y
+BR2_PACKAGE_KILN_METADATA=y
+BR2_PACKAGE_KILN_AGENT=y
+
+# Images: squashfs with LZO (what the AD5X's stock kernel reads), plus a
+# tarball
+BR2_TARGET_ROOTFS_SQUASHFS=y
+BR2_TARGET_ROOTFS_SQUASHFS4_LZO=y
+BR2_TARGET_ROOTFS_TAR=y
+BR2_PACKAGE_HOST_GENIMAGE=y
+BR2_PACKAGE_HOST_DOSFSTOOLS=y
+BR2_PACKAGE_HOST_MTOOLS=y
+BR2_PACKAGE_PYTHON_NUMPY=y
+BR2_PACKAGE_USTREAMER=y

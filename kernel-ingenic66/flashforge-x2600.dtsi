@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Flashforge's Ingenic X2600 main boards (Adventurer 5X, Creator 5): what
+ * both have, for the Ingenic X2600 SDK Linux 6.6 kernel (module_drivers/
+ * vendor drivers). The board files (ad5x.dts, creator5.dts) include this
+ * and state only their differences, by label.
+ *
+ * Source of truth: the device trees built into the stock 5.10 kernels
+ * (AD5X: decompiled, see kernel-mainline/dts/reference/x2600-ad5x-stock-5.10.dts
+ * in ad5xrecon; Creator 5: /sys/firmware/fdt, docs/creator5/hardware.md) plus
+ * the stock out-of-tree module parameters (/module_driver/*.sh,
+ * app_startup.sh). Every deviation from the stock trees is marked "DEVIATION".
+ *
+ * Boot contract with the stock SPL (no DTB passed, fixed command line):
+ *   console=ttyS0,115200n8 ... mem=... rmem=... rtos_size=4M@0xfc00000
+ *   root=/dev/mmcblk0pN rootwait rootfstype=squashfs ro lpj=11935744
+ * so: no /chosen bootargs here (MIPS_CMDLINE_FROM_DTB falls back to the
+ * SPL's argv when the DT has none), uart0 = ttyS0, msc0 = mmc0, and no
+ * /memory node (as stock: the SPL's or chainload's mem= describes RAM).
+ *
+ * Aliases come from x2600.dtsi and are identical to stock (uart0..7,
+ * i2c0..3, mmc0/1, mac0, spi0/1, can0/1). ingenic_uart numbers ports from
+ * the "uartN" alias, so the ttySN names match stock.
+ */
+
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include "x2600.dtsi"		/* also pulls in x2600-pinctrl.dtsi */
+
+/ {
+	/*
+	 * DEVIATION: the stock trees have no reserved-memory. Stock reserves
+	 * the RISC-V RTOS area in userspace/out-of-tree (rmem_manager.ko reads
+	 * rtos_size=4M@0xfc00000 from /proc/cmdline); this 6.6 kernel parses
+	 * neither rmem= nor rtos_size=. Keep the RTOS's 4 MiB out of Linux'
+	 * hands. Harmless if the SPL's mem= already excludes it.
+	 * This kernel gets mem=252M@0x0 (S00ad5x-kernel, Kiln's U-Boot and
+	 * SPL turn stock's mem=236M@0x0 into it and drop rmem=): the 16 MiB
+	 * at 0x0ec00000 stock keeps for its media drivers are RAM here.
+	 */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		rtos@fc00000 {
+			reg = <0x0fc00000 0x00400000>;
+			no-map;
+		};
+
+		/*
+		 * Crash log (issue #29): the last 256 KiB of System RAM
+		 * (mem=252M ends at 0x0fbfffff), kept out of Linux' hands. It
+		 * is above the 236 MiB that Kiln's U-Boot uses and that the
+		 * stock kernel, which runs before this one on the stock SPL's
+		 * chain, has as System RAM. A panic writes its log here (two
+		 * 64 KiB records, 128 KiB of console); pstore reads it back
+		 * after the next boot.
+		 */
+		ramoops@fbc0000 {
+			compatible = "ramoops";
+			reg = <0x0fbc0000 0x00040000>;
+			no-map;
+			record-size = <0x10000>;
+			console-size = <0x20000>;
+		};
+	};
+
+	/*
+	 * DEVIATION (stock: gpio_backlight backlight_gpio=PC14, active high):
+	 * a DT node. Whether it starts on is the board's (default-on).
+	 */
+	backlight: backlight {
+		compatible = "gpio-backlight";
+		gpios = <&gpc 14 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+	};
+
+	/*
+	 * DEVIATION (stock: KEY_POWER2 on PB11, active low; AD5X:
+	 * keyboard_gpio_add.ko gpio=PB11 key_code=0x164 active_level=0,
+	 * Creator 5: its kernel's GPIO table).
+	 */
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		key-power2 {
+			label = "KEY_POWER2";
+			gpios = <&gpb 11 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+			linux,code = <KEY_POWER2>;
+			debounce-interval = <20>;
+		};
+	};
+
+	/*
+	 * DEVIATION / ASSUMPTION: stock powers the RTL8821CU with
+	 * "insmod 8821cu.ko power_on=PB07" (and on the AD5X firmwareExe toggles
+	 * PB07 in restartWifiDevice). In-tree rtw88_8821cu has no such
+	 * parameter, so hold PB07 on here. Active-high is assumed (Realtek's
+	 * Ingenic platform glue drives power_on high) - VERIFY with a
+	 * multimeter or stock's /sys/class/gpio state before relying on it.
+	 */
+	wifi_pwr: regulator-wifi {
+		compatible = "regulator-fixed";
+		regulator-name = "wifi-power";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpb 7 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		enable-active-high;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+&pinctrl {
+	/* As stock: GPIO port A and the port E/MSC0 domain run at 1.8 V. */
+	ingenic,gpa_voltage = <GPIO_VOLTAGE_1V8>;
+	ingenic,gpe_msc_voltage = <GPIO_VOLTAGE_1V8>;
+};
+
+/*
+ * ---- UARTs ----
+ * The console here; the ports to the printer's boards (same pins on both)
+ * in flashforge-x2600-mcu-uarts.dtsi, which a board file includes when it
+ * turns them on.
+ */
+
+&uart0 {	/* ttyS0 console, PE9-PE12 f1 (port E is the 1.8 V domain) */
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pe>;
+};
+
+/* ---- I2C ---- */
+
+/*
+ * DEVIATION: the stock trees leave i2c0 disabled and drive it from the
+ * out-of-tree soc_i2c.ko (i2c0_is_enable=1 i2c0_rate=400000 PC00/PC01).
+ * Here the in-tree ingenic I2C driver takes it; the board file adds its
+ * touch controller.
+ */
+&i2c0 {
+	status = "okay";
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pc>;
+};
+
+/*
+ * DEVIATION (AD5X): its stock tree leaves i2c3 "okay" (SoC dtsi default)
+ * with no pinmux and no clients; its candidate pins PC21/PC22 are RMII pins
+ * there. Off on both.
+ */
+&i2c3 {
+	status = "disabled";
+};
+
+/* ---- eMMC: as stock (25 MHz, HS200 at 1.8 V, 8 bit) ---- */
+
+&msc0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&msc0_8bit_low>, <&msc0_8bit_high>;
+	pinctrl-1 = <&msc0_8bit_high>;
+	mmc-hs200-1_8v;
+	non-removable;
+	max-frequency = <25000000>;
+	bus-width = <8>;
+	voltage-ranges = <1800 3300>;
+	ingenic,rst-gpios = <0>;
+};
+
+/* ---- USB: as stock (OTG port + host-only port with the RTL8821CU; on the
+ * Creator 5 a hub on it: USB stick, camera, RTL8821CU) ---- */
+
+&otg_phy {
+	status = "okay";
+	external-vbus-detect;	/* stock has it; SDK dtsi only under #ifdef */
+};
+
+&usb_phy {
+	status = "okay";
+};
+
+&otg {
+	status = "okay";
+	dr_mode = "otg";
+};
+
+&usb {
+	status = "okay";
+	dr_mode = "host";
+};
+
+/*
+ * DEVIATION (AD5X): its stock tree leaves sfc (SPI NOR/NAND controller)
+ * enabled by default; the boards boot from eMMC and the SFC pins PD0-PD5
+ * are the MSC0 pins. Off on both.
+ */
+&sfc {
+	status = "disabled";
+};
+
+/* ---- DMA, media blocks: as the AD5X's stock tree ---- */
+
+&pdma {
+	status = "okay";
+};
+
+&pdma1 {	/* ahb_mcu PDMA: stock enables it (PWM/SADC DMA) */
+	status = "okay";
+};
+
+&jpegd {
+	status = "okay";
+};
+
+&jpege {
+	status = "okay";
+};
+
+/* Felix, the H.264 decoder: off. Nothing here decodes H.264 (the camera
+ * sends MJPEG), and the vendor driver needs a reserved DMA pool
+ * (memory-region, 16-32 MB on the vendor boards) that these boards don't
+ * give it. Without one, every open() of its /dev/video node is a NULL
+ * dereference in dma_coherent_mem_available() (eudev's v4l_id opens it at
+ * each start). */
+&felix {
+	status = "disabled";
+};

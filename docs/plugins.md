@@ -14,7 +14,7 @@ The interface plugins may rely on is in `docs/plugin-api.md`.
 | Which plugins are on | `printer_data/config/plugins.cfg` | `ENABLE_PLUGIN` / `DISABLE_PLUGIN`, or you |
 | Moonraker parts of the enabled plugins | `printer_data/config/moonraker-plugins.conf` (generated) | Klipper and `S62moonraker`; don't edit |
 | Root's copies of the plugins' root scripts, and their boot scripts | `/data/ad5x/plugins-root/` (owned by root) | The update agent, when a plugin with root scripts is enabled, updated or disabled (`docs/plugin-root-hooks.md`) |
-| Plugin manager | `klipper/extras/ad5x_plugins.py`, `[ad5x_plugins]` in `ad5x.cfg` | System updates |
+| Plugin manager | `klipper/extras/ad5x_plugins.py`, `[ad5x_plugins]` in `ad5x.cfg` (other printers: `[kiln_plugins]` in Kiln's core `kiln.cfg`, `docs/creator5/plugins.md`) | System updates |
 
 `printer_data/config` is `/home/klipper/printer_data/config`, the same as
 `/data/ad5x/printer_data/config`.
@@ -132,6 +132,11 @@ it runs during a print. Enable only plugins you trust: these scripts can do
 anything on the printer. The details, for plugin authors too, are in
 `docs/plugin-root-hooks.md`; the log is
 `/data/ad5x/kiln-log/plugins-root.log`.
+
+On a printer other than the AD5X, root scripts run where its image has the
+root agent's device mode (`docs/devices.md`, "Root agent"; today the
+Neptune 4 Max, `docs/neptune4max/updates.md`). Without it, `ROOT=1` is
+refused at once ("no root update agent here").
 
 ## How they are loaded
 
@@ -367,7 +372,15 @@ installs or updates by itself.
   printer only ever takes a 1.2 list, the one tested with 1.2 builds. The
   1.3 list's entries say which printers each plugin is for (`devices`,
   `hardware`; docs/plugin-api.md "Which printers"), which v1.2.x would
-  ignore.
+  ignore. Each entry fits at least one printer it names (a feature the
+  printer finds at start, such as the Neptune 4 Max's Eddy, may still be
+  undetected; `tools/test_plugin_catalog.py`). The AD5X leaves out an
+  entry whose `devices` names other printers only (kiln-eddy, for the
+  Neptune 4 Max): the touch screen, Fluidd and Mainsail don't list it,
+  `INSTALL_PLUGIN` refuses it ("Plugin kiln-eddy is made for the Neptune 4
+  Max; the AD5X doesn't offer it") and it shows no update. Every other
+  entry is on the AD5X as before. Other printers list every entry, sorted
+  by whether it fits.
 - **Signed.** RSA (3072 bits) PKCS#1 v1.5 with SHA-256, by Kiln OS's
   catalog key; the printer has the public key
   (`/usr/share/ad5x/catalog-key.json`, `klipper/catalog-key.json`). A list
@@ -527,7 +540,51 @@ or in #plugin-dev on the Kiln OS Discord. A listed plugin:
   such as one that keeps a web interface the plugin installs up to date;
 - runs as root only through `root/` scripts (`docs/plugin-root-hooks.md`),
   and its `uninstall.sh` undoes what `install.sh` did;
-- fetches git submodules over https only (plugin API 1.7).
+- fetches git submodules over https only (plugin API 1.7);
+- builds every program it ships from source ("Programs built from source"
+  below).
+
+#### Programs built from source
+
+This applies to every listed plugin, Kiln's own included. A plugin may ship
+compiled files (programs, libraries, WebAssembly) in its repository, as
+long as anyone can make them again from source:
+
+- **a `SOURCES` file** in the same folder or a folder above it, saying for
+  each compiled file what it is built from: the upstream source (its URL,
+  or "this repository"), the exact version, tag or commit, the plugin's
+  own patches (kept in the repository, with their checksums), the
+  compiler and the build options;
+- **a build script** in the repository (`tools/build_*.sh`, `build*` or a
+  `Makefile`) that makes them from that source for the printer;
+- your changes to someone else's program published, as patches in the
+  repository or as a public fork at a named commit.
+
+A file the upstream project builds and publishes itself (a release asset, an
+npm package, a file in its repository) may be taken unchanged instead: then
+`SOURCES` names that release, its version and the file's checksum, the
+upstream source it is built from, and the build script fetches exactly that
+release. A changed copy is never "upstream's own build": changes mean
+building it yourself.
+
+Why:
+- A binary nobody can rebuild can't be reviewed: the catalog pins a plugin
+  so that everyone gets exactly the code that was looked at, and that only
+  means something when the code can be seen.
+- It can't be fixed by anyone but its author: a security fix in the
+  upstream program, a new compiler, or a new printer with another CPU
+  (Kiln OS runs on the AD5X, the Neptune 4 Max and the Creator 5, with
+  MIPS and ARM processors) needs a rebuild.
+- Licences such as the GPL require the source to be available with the
+  binary.
+- Kiln OS holds itself to the same rule: its own programs (kiln-host,
+  ffmpeg in kiln-timelapse, tailscaled in the Tailscale plugin, microspool)
+  are built from pinned source.
+
+`tools/check_plugin.py` refuses a compiled file with no `SOURCES` file
+next to it or above it, and compiled files with no build script; what
+`SOURCES` says is checked when the plugin is reviewed. Data files (models,
+fonts, test vectors) are not compiled files.
 
 The catalog entry:
 

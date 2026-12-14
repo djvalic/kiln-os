@@ -26,7 +26,9 @@ HOST_KILN_RUST_EXTRA_DOWNLOADS = \
 
 # Own prefix, not $(HOST_DIR)/bin: no clash with Buildroot's host-rustc
 KILN_RUST_PREFIX = $(HOST_DIR)/lib/kiln-rust
-KILN_RUST_TARGET_NAME = mipsel-kiln-linux-gnu
+# KILN_RUST_TARGET_NAME (per CPU) is set in pkg-kiln-cargo.mk, read
+# before the packages. Only MIPS has a spec file; a Rust built-in target
+# (KILN_RUST_TARGET_BUILTIN) installs none.
 KILN_RUST_TARGET_SPEC = $(KILN_RUST_PREFIX)/targets/$(KILN_RUST_TARGET_NAME).json
 # The spec as Kiln's Rust sources carry it (rust/targets/ in kiln-host,
 # targets/ in kiln-metadata; the same file): packages built from those
@@ -56,7 +58,7 @@ define HOST_KILN_RUST_INSTALL_CMDS
 		cd $(@D)/extra/$(f:.tar.xz=) && \
 			./install.sh $(HOST_KILN_RUST_INSTALL_OPTS)$(sep))
 	rm -rf $(KILN_RUST_PREFIX)/share/doc $(KILN_RUST_PREFIX)/share/man
-	$(INSTALL) -D -m 0644 $(KILN_RUST_TARGET_SPEC_SRC) $(KILN_RUST_TARGET_SPEC)
+	$(if $(KILN_RUST_TARGET_BUILTIN),,$(INSTALL) -D -m 0644 $(KILN_RUST_TARGET_SPEC_SRC) $(KILN_RUST_TARGET_SPEC))
 	$(KILN_RUST_PREFIX)/bin/rustc -vV | grep -q '^release: $(KILN_RUST_RUSTC_VERSION)$$'
 	test -d $(KILN_RUST_STD_VENDOR)
 endef

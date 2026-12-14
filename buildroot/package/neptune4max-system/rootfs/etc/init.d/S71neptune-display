@@ -1,0 +1,109 @@
+#!/bin/sh
+# The Neptune 4 Max's TJC touch screen: OpenNeptune3D's display_connector
+# (package display-connector) on /dev/ttyS1 at 115200, as user klipper, at
+# nice DISPLAY_NICE, off klippy's CPU, restarted if it exits. It talks to
+# Moonraker on its Unix socket (printer_data/comms/moonraker.sock) and
+# drives the screen's own firmware (display_type = elegoo: Elegoo's stock
+# UI). From the owner's Neptune OS (S70display), with Kiln OS's paths.
+#
+# Runs only where the build put /usr/lib/kiln/device/tjc-display
+# (board/neptune4max/post-build.sh), so no other Kiln printer starts it
+# even with the package in its image. Its own name, after S70helixscreen:
+# HelixScreen and S65ad5x-screen need a framebuffer this board doesn't
+# have, and neither opens ttyS1.
+#
+# Settings: printer_data/config/display_connector.cfg. A missing file is
+# copied from the image's default (/usr/share/neptune/defaults); an existing
+# one is never changed here (the service itself saves the screen's
+# temperature presets into it, as on Neptune OS). DISPLAY=no in
+# /data/neptune/printer.conf turns the service off. Output and tracebacks:
+# printer_data/logs/display-stdout.log; its own log: display_connector.log.
+#
+# SCREEN_MIRROR=yes (printer.conf, off by default): display_connector runs
+# under kiln_screen.mirror (in $DIR/kiln_screen, Kiln's), which copies what
+# it sends to and reads from the screen into a view-only page on
+# 127.0.0.1:8092 (nginx's /screen/), and Fluidd gets a "screen" camera
+# tile for it (kiln_screen/tile.py, a Moonraker webcam entry, enabled
+# while the page answers). Off, or with DISPLAY=no, Kiln's tile entry is
+# removed. docs/neptune4max/README.md, "Screen in the browser".
+
+umask 022
+. /usr/lib/neptune/printer-common.sh
+PID=/run/display.pid
+DIR=/usr/lib/display_connector
+CFG=$PD/config/display_connector.cfg
+DEFAULT=/usr/share/neptune/defaults/display_connector.cfg
+TTY=/dev/ttyS1
+
+mirror_on() {
+	[ "$DISPLAY" = yes ] && [ "$SCREEN_MIRROR" = yes ] &&
+		[ -f $DIR/kiln_screen/mirror.py ]
+}
+
+# Fluidd's tile: register|remove in the background (Moonraker may not
+# answer yet at boot), disable in the foreground (at stop)
+screen_tile() {
+	[ -f $DIR/kiln_screen/tile.py ] || return 0
+	if [ "$1" = disable ]; then
+		(cd $DIR && /usr/bin/python3 -m kiln_screen.tile disable --wait 5)
+	else
+		(cd $DIR && exec /usr/bin/python3 -m kiln_screen.tile "$1") &
+	fi
+}
+
+case "$1" in
+start)
+	[ -f /usr/lib/kiln/device/tjc-display ] || exit 0
+	[ -f $DIR/display.py ] || exit 0
+	if [ "$DISPLAY" != yes ]; then
+		echo "display: off (DISPLAY=$DISPLAY)"
+		screen_tile remove
+		exit 0
+	fi
+	[ -d "$PD/config" ] || { echo "display: no $PD/config"; exit 0; }
+	if [ ! -e "$CFG" ] && [ -f $DEFAULT ]; then
+		cp $DEFAULT "$CFG" && chown "$PRINTER_USER:$PRINTER_USER" "$CFG" &&
+			echo "display: $CFG created"
+	fi
+	# The screen's UART for user klipper (group dialout): udev's
+	# 61-kiln-serial.rules sets this; kept here too, so the service can't
+	# start on a port it can't open
+	if [ -c $TTY ]; then
+		chgrp dialout $TTY && chmod g+rw $TTY
+	else
+		echo "display: no $TTY"
+	fi
+	supervised_start display
+	if mirror_on; then
+		echo "display: screen mirror on (/screen/)"
+		screen_tile register
+	else
+		screen_tile remove
+	fi
+	;;
+supervise)
+	svc_post() {
+		others=$(other_cpus)
+		[ -n "$others" ] && taskset -a -p -c "$others" "$1" >/dev/null 2>&1
+		oom_adjust "$PID" "$DISPLAY_OOM"
+	}
+	export HOME="$PRINTER_HOME"
+	# "-m display" from its directory: the bytecode compiled into the
+	# image is used (a script given by path is compiled at every start).
+	# kiln_screen.mirror runs display.py the same way, with its hooks.
+	module=display
+	mirror_on && module=kiln_screen.mirror
+	cd $DIR || exit 1
+	supervise display TERM "$PID" \
+		start-stop-daemon -S -p "$SSD_NOCHECK" -c "$PRINTER_USER" -N "$DISPLAY_NICE" \
+		-x /usr/bin/python3 -- -m $module
+	;;
+stop)
+	supervised_stop display "$PID"
+	mirror_on && screen_tile disable
+	;;
+restart)
+	$0 stop; sleep 1; $0 start
+	;;
+esac
+exit 0

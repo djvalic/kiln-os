@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 00:00:00 +0000
+Subject: [PATCH] MXLEMMING: optional nonlinear flux correction
+
+The observer's flux estimate is the integral of the voltage less the
+resistive and inductive drops, held only by a clamp at flux_linkage per
+axis. Errors in those drops (resistance, dead time, current sense
+offsets, a flux linkage that is off) make it drift against the clamp,
+which then distorts the angle.
+
+flux_gain (1/s; 0, the default, keeps the clamp alone) adds the
+correction of the nonlinear observer of Lee, Hong, Nam, Ortega, Praly
+and Astolfi ("Sensorless control of surface-mount permanent-magnet
+synchronous motors based on a nonlinear observer", IEEE Trans. Power
+Electron. 25(2), 2010): the estimate is pulled towards a length of
+flux_linkage along its own direction, gamma * eta * (psi^2 - |eta|^2)
+with gamma = flux_gain / (2 psi^2), so flux_gain is the rate at which a
+length error decays. Written from the paper. David Molony's attribution
+note stays as it is.
+
+In a host simulation of a 50-pole-pair hybrid stepper at 20 kHz with the
+observer driving the current loop above 2.5 rev/s (Kiln OS,
+docs/creator5/stagec.md), flux_gain 300 against the clamp alone, with
+fixed parameters: angle error 1.7 against 3.7 electrical degrees rms with
+the flux linkage 10 % off; with 50 mA of current sense offset on one
+phase 3.7 against 4.5 degrees and no loss of tracking against five; with
+the dead time half the compensated value no loss of tracking against
+two. With exact parameters the same (0.6 degrees rms). 1000 is too much
+at 20 kHz (the flux error case gets worse).
+
+Upstream: not yet sent
+SPDX-License-Identifier: MIT
+---
+ .../MXLEMMING_observer/MXLEMMINGObserverSensor.cpp       | 8 ++++++++
+ .../MXLEMMING_observer/MXLEMMINGObserverSensor.h         | 7 +++++++
+ src/encoders/MXLEMMING_observer/README.md                | 9 +++++++++
+ 3 files changed, 24 insertions(+)
+
+diff --git a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
+index ec7043e..c679083 100644
+--- a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
++++ b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.cpp
+@@ -77,6 +77,14 @@ void MXLEMMINGObserverSensor::update() {
+     u_beta  -= dead_time_voltage * _constrain(ABcurrent.beta / dead_time_current, -1.0f, 1.0f);
+   }
+ 
++  // Optional nonlinear correction of the flux length (flux_gain, see the header)
++  if (flux_gain > 0) {
++    float psi2 = flux_linkage * flux_linkage;
++    float k = 0.5f * flux_gain * (psi2 - flux_alpha * flux_alpha - flux_beta * flux_beta) / psi2;
++    u_alpha += k * flux_alpha;
++    u_beta  += k * flux_beta;
++  }
++
+   flux_alpha = _constrain( flux_alpha + (u_alpha - resistive_term_a) * dt - inductive_term_a ,-flux_linkage, flux_linkage);
+   flux_beta  = _constrain( flux_beta  + (u_beta  - resistive_term_b) * dt - inductive_term_b ,-flux_linkage, flux_linkage);
+   
+diff --git a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
+index a542633..b907c20 100644
+--- a/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
++++ b/src/encoders/MXLEMMING_observer/MXLEMMINGObserverSensor.h
+@@ -46,6 +46,13 @@ class MXLEMMINGObserverSensor : public Sensor
+     // PWM interrupt, say) and doesn't read the time; 0 (default): measured
+     // with _micros() between calls
+     float Ts = 0;
++    // Nonlinear flux correction (Lee, Hong, Nam, Ortega, Praly, Astolfi,
++    // IEEE Trans. Power Electron. 25(2), 2010): pulls the length of the flux
++    // estimate towards flux_linkage along its own direction, which removes
++    // the integrator's drift without the clamp's distortion. The rate in 1/s
++    // at which a length error decays (the paper's gamma = flux_gain /
++    // (2 flux_linkage^2)); 0 (default) = off, the clamp alone
++    float flux_gain = 0;
+     
+   protected:    
+     const FOCMotor& _motor;
+diff --git a/src/encoders/MXLEMMING_observer/README.md b/src/encoders/MXLEMMING_observer/README.md
+index f362aa7..6619d2d 100644
+--- a/src/encoders/MXLEMMING_observer/README.md
++++ b/src/encoders/MXLEMMING_observer/README.md
+@@ -39,6 +39,15 @@ a fixed rate (from the PWM or ADC interrupt, as the current loop is), set `Ts` t
+ seconds: no time read, and the integration doesn't depend on when the call happens within the
+ period.
+ 
++### Flux correction
++The flux estimate is an integral of the voltage less the resistive and inductive drops; errors in
++those (resistance, dead time, current offsets) make it drift, and the clamp at `flux_linkage`
++per axis is all that holds it. `flux_gain` (1/s, 0 = off) adds the nonlinear correction of
++Lee, Hong, Nam, Ortega, Praly and Astolfi ("Sensorless control of surface-mount permanent-magnet
++synchronous motors based on a nonlinear observer", IEEE Trans. Power Electron. 25(2), 2010): the
++estimate's length is pulled towards `flux_linkage` along its own direction, at this rate. A rate
++of a few hundred per second suits a 20 kHz update; it needs a good `flux_linkage`.
++
+ ### Current Sense
+ The current sense is required as this flux observer only relies on phase currents.
+ 

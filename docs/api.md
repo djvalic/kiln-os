@@ -113,16 +113,19 @@ inside Moonraker's `result`; their replies keep that inner `result`
 | `bad_3mf` | 400 | The uploaded `.3mf` can't be printed (no sliced plate, not a zip, encrypted, damaged, too large) | upload |
 | `printing` | 409 | A print is running or paused | `kernel_retry`, `boot_recovery`, `ifs_firmware`, `kiln_host`, service actions, reboot and shutdown, Kiln OS and package updates, `ad5x_setup/control` |
 | `print_state_unknown` | 409 | The agent couldn't tell whether a print is running (Klipper or Moonraker didn't say); try again | as `printing`, not `ad5x_setup/control` |
-| `starting_up` | 409 | Start-up hasn't finished (the boot flag still points elsewhere, or `S99ad5x-booted` hasn't marked this boot's start-up finished); try again in a minute | `kernel_retry`, `boot_recovery`, Kiln OS update, reboot and shutdown (only in the first 10 minutes after boot) |
+| `starting_up` | 409 | Start-up hasn't finished (the boot flag still points elsewhere, or `S99ad5x-booted` hasn't marked this boot's start-up finished; on the Neptune 4 Max, `S98printer-health` hasn't confirmed this start); try again in a minute | `kernel_retry`, `boot_recovery`, Kiln OS update, reboot and shutdown (only in the first 10 minutes after boot) |
 | `recovery_updating` | 409 | The recovery OS is being written into slot A; try again in a few minutes | `boot_recovery`, Kiln OS update, reboot and shutdown |
 | `no_recovery` | 409 | Slot A doesn't hold the recovery OS, or not its whole kernel | `boot_recovery`, Kiln OS update |
 | `wrong_device` | 409 | The update package is for another printer (`This update is for creator5, this printer is ad5x: not installed`; a package that names none is the AD5X's, [devices.md](devices.md)); API 1.20 | Kiln OS update |
+| `update_pending` | 409 | Another printer's Kiln OS update (the root agent's device mode, [devices.md](devices.md) "Root agent"): an update is already written and waits for a reboot | Kiln OS update |
+| `bad_update` | 409 | Another printer's Kiln OS update: the file isn't a whole system image this printer can read | Kiln OS update |
 | `refused` | 409 | Another refusal of the agent (the message says why) | `boot_recovery` |
 | `nothing_to_retry` | 409 | Kiln's kernel runs and nothing is recorded as failed | `kernel_retry` |
 | `no_own_kernel` | 409 | This image has no kernel of its own | `kernel_retry` |
 | `not_available` | 409 | Extended memory needs a printer with 512 MiB (this one has 256 MiB, or its size is unknown); the image has no Klipper firmware for the IFS; the printer has no copy of that web interface; the feature is the AD5X's only (another printer's image) | `memory` (POST), `ifs_firmware` (POST), `webui` (POST), `boot_recovery`, `return_stock`, `kernel_retry`, `channel` |
 | `plugin_manages_webui` | 409 | The mainsail-kiln plugin serves both web interfaces (ports 80 and 81) and picks port 80 itself (its `WEB` macro); disable it to switch with Kiln | `webui` (POST) |
-| `not_enabled` | 409 | The owner hasn't turned the IFS firmware switch on (`/data/ad5x/ifs-switch.enable`) | `ifs_firmware` (POST, `klipper`) |
+| `not_enabled` | 409 | The owner hasn't turned the IFS firmware switch on (`/data/ad5x/ifs-switch.enable`); on another printer, Kiln OS updates are off (`/data/ad5x/os-updates.enable`, [devices.md](devices.md) "Root agent") | `ifs_firmware` (POST, `klipper`), Kiln OS update |
+| `ifs_klipper` | 409 | The IFS is set to Kiln's Klipper firmware: switch it to Stock first (Settings > Devices > IFS firmware), Kiln's flasher puts Flashforge's IFS firmware back (issue #124) | `return_stock` |
 | `ifs_switching` | 409 | The IFS firmware is being switched (Klipper is stopped); try again in a few minutes | `ifs_firmware` (POST), `kiln_host` (POST), `kernel_retry`, `boot_recovery`, `return_stock`, service actions, reboot and shutdown, Kiln OS and package updates |
 | `printer_busy` | 409 | Klipper is running a command (`idle_timeout` `Printing`, such as a filament load from the console) | `ifs_firmware` (POST), `kiln_host` (POST) |
 | `update_running` | 409 | The update manager is running an update; try again when it has finished | `kiln_host` (POST) |
@@ -1104,8 +1107,12 @@ below.
 ### "Kiln OS"
 
 The OS itself. `name` and key are both `Kiln OS` (with the space). On
-the AD5X only: another printer's image has no `Kiln OS` entry, and its
-`klipper` and `moonraker` entries are upstream's plain ones (below).
+the AD5X, and on another printer only where its image installs Kiln OS
+updates through the root agent's device mode and its owner turned them on
+(`/data/ad5x/os-updates.enable`, read at Moonraker's start; [devices.md](devices.md)
+"Root agent"; today the Neptune 4 Max). Elsewhere there is no `Kiln OS`
+entry. Another printer's `klipper` and `moonraker` entries are upstream's
+plain ones (below).
 
 ```sh
 curl http://PRINTER/machine/update/status
@@ -1145,6 +1152,19 @@ agent waited up to 3 minutes for the write while Moonraker gave up after
 incomplete or doesn't match `SHA256SUMS`. Moonraker waits up to 180 s for
 the agent. Moonraker's own refusals (another update running) have no
 reason.
+
+Another printer (the device mode): upgrade downloads
+`kiln-os-<version>-<id>-update.<format>` (device.json `updates.package`;
+the Neptune 4 Max's `kiln-os-<version>-neptune4max-update.squashfs`) from
+the same release, checks it against `SHA256SUMS`, and the agent hands it
+to the device's installer, which writes it where the printer starts it
+next; the printer reboots (`Writing the update into the other system
+slot...`, then `Kiln OS vX written. The printer reboots now and tries it
+once ...` with `complete: true`). Errors as above, and 409 `not_enabled`
+(updates off), `wrong_device`, `bad_update` (not a whole system image),
+`update_pending` (one is written already, reboot first) and `starting_up`
+(this start isn't confirmed yet). Moonraker waits up to 900 s for the
+agent (the installer writes and reads back a whole slot).
 
 Since v0.0.1 (named `Kiln OS` since v0.0.2).
 

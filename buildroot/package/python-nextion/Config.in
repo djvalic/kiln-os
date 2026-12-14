@@ -1,0 +1,9 @@
+config BR2_PACKAGE_PYTHON_NEXTION
+	bool "python-nextion"
+	select BR2_PACKAGE_PYTHON_SERIAL_ASYNCIO_FAST # runtime
+	help
+	  asyncio library for Nextion/TJC serial displays (used by the
+	  OpenNept4une touch screen service). Version 2.0.0, as
+	  OpenNept4une ran it.
+
+	  https://github.com/yozik04/nextion

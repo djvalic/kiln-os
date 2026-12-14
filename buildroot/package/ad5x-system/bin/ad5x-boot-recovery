@@ -19,8 +19,14 @@
 # firmware (/data/ad5x/return-stock/request, read by ad5x-recovery-auto),
 # which still waits for a tap there (HelixScreen's Settings > System >
 # Return to Flashforge firmware, POST /machine/kiln_os/return_stock).
+# Refused while the IFS is set to Kiln's Klipper firmware (ifs-klipper.enable,
+# lib/stock-ifs.sh): Kiln's own flasher puts Flashforge's IFS firmware back
+# more safely than stock's update (reason ifs_klipper, docs/api.md).
 # AD5X_LIB overrides /usr/lib/ad5x, AD5X_DATA /data (tests).
 . ${AD5X_LIB:-/usr/lib/ad5x}/slot.sh
+# stock_ifs_klipper_on (issue #124)
+[ -f "${AD5X_LIB:-/usr/lib/ad5x}/stock-ifs.sh" ] || { echo "ad5x-boot-recovery: no stock-ifs.sh" >&2; exit 1; }
+. "${AD5X_LIB:-/usr/lib/ad5x}/stock-ifs.sh"
 
 die() { echo "ad5x-boot-recovery: $*" >&2; exit 1; }
 
@@ -34,6 +40,10 @@ for a in "$@"; do
 	esac
 done
 
+# Kiln's own flasher puts Flashforge's IFS firmware back more safely than
+# stock's update (issue #124)
+[ -n "$ret" ] && stock_ifs_klipper_on "${AD5X_DATA:-/data}" &&
+	die "the IFS is set to Kiln's Klipper firmware: switch it to Stock first (Settings > Devices > IFS firmware)"
 [ "$SLOT" = B ] || die "run from the main OS in slot B (this is slot '${SLOT:-?}')"
 
 # The same test as ad5x-update's

@@ -1,3 +1,8 @@
+# Where Kiln's Rust programs build: the X2600's ABI, Kiln's own target
+# mipsel-kiln-linux-gnu. aarch64 has its target chosen already
+# (pkg-kiln-cargo.mk: Rust's built-in aarch64-unknown-linux-gnu) but is
+# not on yet: no build or test of the programs has run there. Elsewhere
+# kiln-host, kiln-metadata and kiln-agent are left out of the image.
 config BR2_PACKAGE_HOST_KILN_RUST_ARCH_SUPPORTS
 	bool
 	default y if BR2_HOSTARCH = "x86_64" && BR2_mipsel && \

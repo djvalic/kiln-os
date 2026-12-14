@@ -1,0 +1,24 @@
+#!/bin/sh
+# SSH keys: root's authorized_keys from neptune/authorized_keys on the FAT
+# boot partition (none are built in; Neptune OS decision 0005), into
+# /root/.ssh (the preinit binds /data/root on /root). From the owner's
+# Neptune OS (S45neptune-ssh). The host keys are Kiln's (kept on /data by
+# S05ad5x-data, dropbear started by S50dropbear); /etc/default/dropbear
+# allows keys only.
+. /usr/lib/neptune/common.sh
+start() {
+	mkdir -p /root/.ssh
+	chmod 700 /root/.ssh
+	if [ -s "$NEPTUNE_BOOTCFG/authorized_keys" ]; then
+		install -m 600 "$NEPTUNE_BOOTCFG/authorized_keys" /root/.ssh/authorized_keys
+		echo "neptune-ssh: keys from neptune/authorized_keys"
+	else
+		rm -f /root/.ssh/authorized_keys
+		echo "neptune-ssh: no neptune/authorized_keys on the boot partition, SSH has no keys"
+	fi
+}
+case "$1" in
+start) start ;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac

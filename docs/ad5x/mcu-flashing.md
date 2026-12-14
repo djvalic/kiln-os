@@ -341,6 +341,32 @@ dismissed. If it heard anything, it sends `A` and carries on, even without an AC
 `/usr/prog/klipper/checkEboard` is a standalone copy of the eboard routine; `firmwareExe` doesn't
 call it; its caller (probably zMod) is unconfirmed. `firmwareExe` starts stock Klipper itself (`/usr/prog/klipper/start.sh &`).
 
+### Stock's IFS step switched off (issue #124)
+
+Wherever Kiln OS arms stock's board update (`ad5x-mcu`'s `arm_stock`, and
+`arm_boards` in the recovery OS's `ad5x-restore-stock` and
+`ad5x-return-stock`), it also renames `IFSCommand` in that control folder to
+`IFSCommand.kiln-skip` (`lib/stock-ifs.sh`), so `run.sh` skips its IFS step
+(`if [ -f $WORK_DIR/IFSCommand ]`). The eboard and mainboard steps are
+unchanged. Why: the IFS stays on Flashforge's firmware unless the Klipper IFS
+was switched on, and `IFSCommand`'s write is a risk with nothing to gain: it
+resends a frame after a late reply, which the bootloader writes twice (see
+"A lost frame ACK" below; seen on a tester's printer after Return to
+Flashforge firmware: the IFS no longer answered, on stock or on Kiln).
+While the IFS is set to Kiln's Klipper firmware (`/data/ad5x/ifs-klipper.enable`)
+the step stays on, or is put back: Kiln's IFS build takes `ifsF37`'s `F37`
+(MCU patch 0007), so it is how stock puts its own IFS firmware back. Kiln's
+own flasher does that more safely, so `ad5x-restore-stock` (main OS) and
+`ad5x-boot-recovery --return-stock` (the screen's Return to Flashforge
+firmware, reason `ifs_klipper`) refuse until Settings > Devices > IFS
+firmware is back on Stock; the recovery OS's paths go on and its check
+notes it.
+Stock's Machine Info IFS update uses the copies in the control folder's
+parent, which stay; a stock update from a USB stick unpacks a new control
+folder with its own `IFSCommand`; `md5sum.list` is checked only on a freshly
+unpacked update (`flashforge_init.sh`). Tests: `tools/test_stock_ifs.sh`,
+`test_mcu.sh`, `test_restore_stock.sh`, `test_return_stock.sh`.
+
 ### IFS update from the UI
 
 `MachineInfo::doUpdateIfs`, reached only from `on_btnIfs_clicked` (Machine Info screen, when not

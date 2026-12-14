@@ -507,11 +507,16 @@ static int touch(const char *state, double x, double y)
 // The page drops the stream while it is hidden (a background browser tab,
 // also Fluidd's camera iframe in one): every frame costs uncached reads of
 // fb0 and a JPEG encode on the printer, for nobody.
+//
+// Its title is "<printer> screen", the printer os-release's
+// VERSION_CODENAME (as lib/printer.sh reads it; none: AD5X).
 
-static const char page[] =
+static const char page_head[] =
 "<!doctype html><html><head><meta charset=utf-8>"
 "<meta name=viewport content='width=device-width,initial-scale=1'>"
-"<title>AD5X screen</title><style>"
+"<title>";
+static const char page_tail[] =
+" screen</title><style>"
 "html,body{margin:0;height:100%;background:#111;display:flex;"
 "align-items:center;justify-content:center}"
 "img{max-width:100%;max-height:100vh;touch-action:none;user-select:none;"
@@ -532,6 +537,61 @@ static const char page[] =
 "document.addEventListener('visibilitychange',()=>{if(document.hidden)"
 "s.removeAttribute('src');else s.src='stream?'+Date.now();});"
 "</script></body></html>";
+
+static char *page;
+static size_t page_len;
+
+// The first VERSION_CODENAME line of os-release, letters, digits, '.',
+// '_' and '-' only (it goes into HTML); none: AD5X
+static void codename(char *out, size_t n)
+{
+	static const char *const files[] = { "/etc/os-release", "/usr/lib/os-release" };
+	char line[256];
+	unsigned i;
+
+	snprintf(out, n, "AD5X");
+	for (i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+		FILE *f = fopen(files[i], "r");
+		if (!f)
+			continue;
+		while (fgets(line, sizeof(line), f)) {
+			const char *v;
+			size_t k = 0;
+			if (strncmp(line, "VERSION_CODENAME=", 17))
+				continue;
+			for (v = line + 17; *v && *v != '\n' && k + 1 < n; v++) {
+				if (*v == '"' || *v == '\'')
+					continue;
+				if (!((*v >= 'a' && *v <= 'z') || (*v >= 'A' && *v <= 'Z')
+				      || (*v >= '0' && *v <= '9') || *v == '.' || *v == '_'
+				      || *v == '-'))
+					break;
+				out[k++] = *v;
+			}
+			if (k) {
+				out[k] = 0;
+			} else {
+				snprintf(out, n, "AD5X");
+			}
+			break;
+		}
+		fclose(f);
+		return;
+	}
+}
+
+static int build_page(void)
+{
+	char name[33];
+
+	codename(name, sizeof(name));
+	page_len = strlen(page_head) + strlen(name) + strlen(page_tail);
+	page = malloc(page_len + 1);
+	if (!page)
+		return -1;
+	snprintf(page, page_len + 1, "%s%s%s", page_head, name, page_tail);
+	return 0;
+}
 
 static int send_all(int fd, const void *buf, size_t len)
 {
@@ -632,7 +692,7 @@ static void *client(void *arg)
 	} else if (strstr(path, "action=stream") || strncmp(path, "/stream", 7) == 0) {
 		stream(fd);
 	} else {
-		reply(fd, "200 OK", "text/html; charset=utf-8", page, sizeof(page) - 1);
+		reply(fd, "200 OK", "text/html; charset=utf-8", page, page_len);
 	}
 out:
 	close(fd);
@@ -660,6 +720,8 @@ int main(int argc, char **argv)
 			return 2;
 		}
 	}
+	if (build_page() < 0)
+		return 1;
 	drm_open();
 	if (fb_open() < 0 && drm_fd < 0)
 		return 1;

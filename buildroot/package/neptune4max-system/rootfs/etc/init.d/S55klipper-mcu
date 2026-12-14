@@ -1,0 +1,34 @@
+#!/bin/sh
+# Klipper's Linux host MCU (klipper_mcu): the RK3328's GPIOs (frame and
+# part lights) and the SPI ADXL345, as [mcu rpi] at /tmp/klipper_host_mcu.
+# Runs as root with SCHED_FIFO (-r), like upstream's klipper-mcu service,
+# restarted if it exits. HOST_MCU=no in /data/neptune/printer.conf turns it off.
+
+. /usr/lib/neptune/printer-common.sh
+PID=/run/klipper_mcu.pid
+case "$1" in
+start)
+	[ "$HOST_MCU" = yes ] || { echo "klipper-mcu: off (HOST_MCU=$HOST_MCU)"; exit 0; }
+	supervised_start klipper_mcu
+	wait_for /tmp/klipper_host_mcu 5 || echo "klipper-mcu: no /tmp/klipper_host_mcu yet"
+	;;
+supervise)
+	svc_post() {
+		# Off klippy's CPU (the threads it starts inherit the mask)
+		others=$(other_cpus)
+		[ -n "$others" ] && taskset -a -p -c "$others" "$1" >/dev/null 2>&1
+		oom_adjust $PID "$HOST_MCU_OOM"
+	}
+	cd /
+	rm -f /tmp/klipper_host_mcu
+	supervise klipper_mcu TERM $PID /usr/bin/klipper_mcu -r -I /tmp/klipper_host_mcu
+	;;
+stop)
+	supervised_stop klipper_mcu $PID
+	rm -f /tmp/klipper_host_mcu
+	;;
+restart)
+	$0 stop; $0 start
+	;;
+esac
+exit 0

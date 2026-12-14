@@ -1,0 +1,70 @@
+#!/bin/sh
+# probe-features: the Neptune 4 Max's "runtime" features (device.toml)
+# found now, for Moonraker's kiln_os and Klipper's plugin manager
+# (docs/devices.md, "Features found at start"). Installed as
+# /usr/lib/kiln/device/probe-features by board/neptune4max/post-build.sh;
+# run at every start by S60neptune-features (before Klipper and
+# Moonraker) and by udev when a video4linux node comes or goes
+# (63-kiln-camera-feature.rules), so a camera plugged in after the start
+# counts for plugin checks without a restart.
+#
+# camera: a USB camera is not stock on this printer. True when a UVC
+# camera's capture node is there, by the test S64ad5x-camera uses to start
+# ustreamer for it (cameras() there: /sys/class/video4linux/video*, index
+# 0, driver uvcvideo, not a vendor:product in CAMERA_IGNORE; the two must
+# stay the same, tools/test_kiln_device.py checks it). The feature is the
+# hardware: /data/ad5x/camera.conf CAMERA=off doesn't change it.
+#
+# probe.eddy: a BTT Eddy / Eddy Duo is not stock either (the kiln-eddy
+# plugin provides it as the printer's probe). True when a USB device with
+# Klipper's RP2040 ids is there (vendor 1d50, product 614e, product name
+# "rp2040", as Klipper's own USB firmware for the RP2040 reports it). Any
+# other Klipper RP2040 board (a toolhead board, a USB accelerometer)
+# answers the same: the honest answer is "a Klipper RP2040 board", and the
+# plugin's owner still sets its serial. Found at start only (no udev rule
+# for it: plugging an Eddy in counts at the next start).
+#   /run/kiln/device-features.json  {"camera": B, "probe.eddy": B}
+# Nothing else is read or written. KILN_PROBE_ROOT prefixes the paths
+# (tests).
+
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ROOT=${KILN_PROBE_ROOT:-}
+RUN=$ROOT/run/kiln
+# as in S64ad5x-camera
+CAMERA_IGNORE="0bda:d565"
+
+camera() {	# true when a UVC camera's capture node is there
+	for v in "$ROOT"/sys/class/video4linux/video*; do
+		[ -e "$v" ] || continue
+		[ "$(cat "$v/index" 2>/dev/null)" = 0 ] || continue
+		drv=$(basename "$(readlink -f "$v/device/driver")" 2>/dev/null)
+		[ "$drv" = uvcvideo ] || continue
+		usb=$(dirname "$(readlink -f "$v/device")")
+		ids="$(cat "$usb/idVendor" 2>/dev/null):$(cat "$usb/idProduct" 2>/dev/null)"
+		case " $CAMERA_IGNORE " in *" $ids "*) continue ;; esac
+		echo true
+		return
+	done
+	echo false
+}
+
+eddy() {	# true when a Klipper RP2040 is on USB
+	for d in "$ROOT"/sys/bus/usb/devices/*; do
+		[ "$(cat "$d/idVendor" 2>/dev/null)" = 1d50 ] || continue
+		[ "$(cat "$d/idProduct" 2>/dev/null)" = 614e ] || continue
+		case "$(cat "$d/product" 2>/dev/null)" in
+		[Rr][Pp]2040) ;;
+		*) continue ;;
+		esac
+		echo true
+		return
+	done
+	echo false
+}
+
+mkdir -p "$RUN"
+# a file of its own per run: udev may run two at once (video0, video1)
+tmp=$RUN/device-features.json.$$
+printf '{"camera": %s, "probe.eddy": %s}\n' "$(camera)" "$(eddy)" > "$tmp" &&
+	mv -f "$tmp" "$RUN/device-features.json" || rm -f "$tmp"

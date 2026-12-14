@@ -1,0 +1,78 @@
+From: djvalic <djvalic@users.noreply.github.com>
+Subject: display: only write screen fields whose text changed
+
+Every Moonraker status update rewrote every mapped field on every page
+(six fields per heater temperature), each followed by a 50 ms sleep and
+a TJC ack round trip. Klipper reports temperatures with 0.01 jitter
+several times a second while the panel shows 0.1, so at idle the
+service sent ~25 identical commands/s over ttyS1 (~810 B/s) and used
+~7% of a core. Remember the last command per field and skip repeats;
+forget everything on page changes, touches and reconnects (the panel
+reloads page defaults), and re-send unchanged fields every 10 s.
+
+Upstream: not submitted (Neptune OS)
+
+--- a/display.py
++++ b/display.py
+@@ -1440,6 +1440,8 @@
+                     return
+ 
+     async def display_event_handler(self, type, data):
++        # A touch or a reconnect may change the panel's page behind our back
++        self.display.invalidate_sent_fields()
+         if type == EventType.TOUCH:
+             self.handle_response(data.page_id, data.component_id)
+         elif type == EventType.TOUCH_COORDINATE:
+--- a/src/communicator.py
++++ b/src/communicator.py
+@@ -1,4 +1,5 @@
+ import asyncio
++import time
+ from logging import Logger
+ from src.tjc import TJCClient
+ from nextion.exceptions import CommandFailed
+@@ -24,6 +25,9 @@
+         self.z_display = "mm"
+ 
+         self.current_data = {}
++        # Neptune OS: last text sent to each mapped field, so status updates
++        # only write fields whose displayed text changed (see _update_data_leaf)
++        self._sent_fields = {}
+         self.blocked_by = None
+         self.blocked_buffer = []
+         self.ips = "--"
+@@ -125,8 +129,17 @@
+                 return None
+         return current
+ 
++    # Re-send a mapped field at least this often even if its text is the same
++    FIELD_REFRESH_INTERVAL = 10.0
++
++    def invalidate_sent_fields(self):
++        """Forget what the panel shows: call when the page may have changed."""
++        self._sent_fields.clear()
++
+     async def navigate_to(self, page_id):
+         # Block other writes while we switch pages
++        # The new page loads its components with their HMI defaults
++        self.invalidate_sent_fields()
+         try:
+             await self.write(f"page {page_id}", blocked_key="__nav__", auto_unblock=False)
+             await asyncio.sleep(0.25)  # give the HMI time to swap pages
+@@ -171,6 +184,16 @@
+                         if mapping_leaf.field_type == "txt"
+                         else f"{mapped_key}.{mapping_leaf.field_type}={formatted}"
+                     )
++                    # Klipper reports temperatures with 0.01 jitter several
++                    # times a second, but the panel shows 0.1: skip writes
++                    # that would not change what the field shows.
++                    field = f"{mapped_key}.{mapping_leaf.field_type}"
++                    now = time.monotonic()
++                    last = self._sent_fields.get(field)
++                    if (last is not None and last[0] == command
++                            and now - last[1] < self.FIELD_REFRESH_INTERVAL):
++                        continue
++                    self._sent_fields[field] = (command, now)
+                     await self.write(command)
+                     await asyncio.sleep(0.05)  # Small delay to ensure each command is processed
+             except Exception as e:

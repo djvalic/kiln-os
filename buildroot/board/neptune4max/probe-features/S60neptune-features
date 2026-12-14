@@ -1,0 +1,17 @@
+#!/bin/sh
+# Neptune 4 Max image only (board/neptune4max/post-build.sh installs it):
+# the device's "runtime" features (device.toml: camera, probe.eddy) found at this
+# start, /run/kiln/device-features.json from
+# /usr/lib/kiln/device/probe-features (docs/devices.md, "Features found at
+# start"). Before Klipper (S61: its plugin manager reads the file) and
+# Moonraker (S62: kiln_os). udev runs the probe again when a camera comes
+# or goes (63-kiln-camera-feature.rules).
+
+case "$1" in
+start | restart)
+	[ -x /usr/lib/kiln/device/probe-features ] &&
+		/usr/lib/kiln/device/probe-features
+	;;
+stop) ;;
+esac
+exit 0

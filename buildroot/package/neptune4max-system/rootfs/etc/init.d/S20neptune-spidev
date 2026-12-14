@@ -1,0 +1,18 @@
+#!/bin/sh
+# Bind spidev to the SPI devices the Neptune DTs declare for the ADXL345
+# (compatible "armbian,spi-dev", which no mainline driver matches) via
+# driver_override: /dev/spidev0.0, 0.1 (V2.0) or 0.2 (V1.x).
+start() {
+	for d in /sys/bus/spi/devices/spi*; do
+		[ -e "$d/of_node/compatible" ] || continue
+		grep -q 'armbian,spi-dev' "$d/of_node/compatible" || continue
+		[ -e "$d/driver" ] && continue
+		echo spidev > "$d/driver_override"
+		echo "${d##*/}" > /sys/bus/spi/drivers/spidev/bind 2>/dev/null
+	done
+}
+case "$1" in
+start) start ;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac

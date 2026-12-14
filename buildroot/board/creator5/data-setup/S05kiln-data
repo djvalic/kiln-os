@@ -1,0 +1,100 @@
+#!/bin/sh
+# The Creator 5's own /data steps, after the shared S05ad5x-data (which
+# mounted /data and laid out printer_data) and before S05kiln-model.
+# Creator 5 image only (board/creator5/post-build.sh); on another printer
+# it does nothing. docs/creator5/start-scripts.md.
+# - unit.cfg from stock's calibration on userdata, once (ad5x-unit-cfg
+#   --printer creator5; numbers only), in place of the image's default
+#   that S05ad5x-data copied (only while it is that default, unchanged);
+#   without stock's calibration the default stays.
+# - printer.cfg: a printer.cfg that doesn't include creator5.cfg (the
+#   AD5X's first-boot copy on a bring-up data.img) is kept as a backup,
+#   its SAVE_CONFIG block with it, and the Creator 5's put in its place.
+# - Stock's bed mesh as the untouched first-boot printer.cfg's SAVE_CONFIG
+#   block, once. The first-boot files themselves (/usr/share/kiln/defaults/
+#   creator5: printer.cfg, unit.cfg; the image's moonraker.conf) are
+#   S05ad5x-data's, as on every printer.
+# Stock's files (userdata, usershare) are only read. Klipper stays off all
+# the same (S61klipper: no klipper.enable, which nothing here writes).
+
+umask 022
+
+[ "$1" = start ] || exit 0
+[ -f /usr/lib/ad5x/printer.sh ] || exit 0
+. /usr/lib/ad5x/printer.sh
+kiln_creator5 || exit 0
+
+pd=/data/ad5x/printer_data
+defaults=/usr/share/kiln/defaults/creator5
+cfg=$pd/config/printer.cfg
+
+find_part() {
+	for u in /sys/class/block/*/uevent; do
+		grep -qx "PARTNAME=$1" "$u" 2>/dev/null || continue
+		sed -n 's/^DEVNAME=//p' "$u"
+		return
+	done
+}
+
+# A current printer.cfg includes creator5.cfg: the image's, or a hand
+# copy's "[include creator5.cfg]" next to it
+current_cfg() {
+	grep -Eq '^[[:space:]]*\[include[[:space:]]+(/usr/share/kiln/klipper/creator5/)?creator5\.cfg[[:space:]]*\]' "$1"
+}
+
+# Stock's calibration is on userdata (its Klipper printer.cfg,
+# firmwareRes/config/*.json): /data itself, or in USB test mode (/data is
+# the stick's) userdata mounted read-only without a journal replay at
+# /tmp/userdata. No userdata partition (tmpfs): none.
+dev=$(find_part userdata)
+stock_data= stock= ud_mounted=
+if [ -n "$dev" ]; then
+	if grep -q ' /data ' /proc/mounts && ! grep -q "^/dev/$dev /data " /proc/mounts; then
+		mkdir -p /tmp/userdata
+		mount -t ext4 -o ro,noload "/dev/$dev" /tmp/userdata \
+			&& ud_mounted=1 && stock_data=/tmp/userdata
+	else
+		stock_data=/data
+	fi
+fi
+if [ -n "$stock_data" ] && { [ -f "$stock_data/config/printer.cfg" ] ||
+		[ -d "$stock_data/firmwareRes/config" ]; }; then
+	stock=$stock_data
+fi
+
+mkdir -p $pd/config
+unit=$pd/config/unit.cfg
+if [ -n "$stock" ] && { [ ! -e $unit ] || cmp -s $defaults/unit.cfg $unit; } &&
+		ad5x-unit-cfg --printer creator5 "$stock" -o $unit.new &&
+		mv $unit.new $unit; then
+	echo "kiln-data: unit.cfg from stock's calibration"
+fi
+rm -f $unit.new
+
+if [ -f $cfg ] && ! current_cfg $cfg; then
+	# Numbered: the clock isn't set yet this early in boot.
+	n=1
+	while [ -e $pd/config/backup-full-config-$n ]; do n=$((n + 1)); done
+	bk=$pd/config/backup-full-config-$n
+	mkdir -p $bk
+	mv $cfg $bk/printer.cfg
+	[ -f $pd/config/ifs.cfg ] && mv $pd/config/ifs.cfg $bk/ifs.cfg
+	cp $defaults/printer.cfg $cfg
+	echo "kiln-data: printer.cfg converted (old copy in ${bk##*/})"
+fi
+
+# Stock's bed mesh as printer.cfg's SAVE_CONFIG block (the "default"
+# profile), once, and only into the untouched first-boot copy (where
+# Klipper's SAVE_CONFIG can change it later). Stock's input shaper is not
+# in it: unit.cfg has it as data only
+if [ -n "$stock" ] && cmp -s $defaults/printer.cfg $cfg; then
+	blk=$(ad5x-unit-cfg --printer creator5 --save-config "$stock")
+	if [ -n "$blk" ] && { cat $cfg; echo; printf '%s\n' "$blk"; } \
+			> $cfg.new && mv $cfg.new $cfg; then
+		echo "kiln-data: printer.cfg: stock's calibration in its SAVE_CONFIG block"
+	fi
+	rm -f $cfg.new
+fi
+[ -n "$ud_mounted" ] && umount /tmp/userdata
+chown -R klipper:klipper $pd
+exit 0

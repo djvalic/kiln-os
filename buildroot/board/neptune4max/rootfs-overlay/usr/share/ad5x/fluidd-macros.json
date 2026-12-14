@@ -1,0 +1,68 @@
+{
+  "categories": [
+    {"id": "ad5x-filament", "name": "Filament"},
+    {"id": "ad5x-calibration", "name": "Calibration"},
+    {"id": "ad5x-print", "name": "During print"},
+    {"id": "ad5x-light", "name": "Light & sound"},
+    {"id": "ad5x-system", "name": "System"}
+  ],
+  "colors": {
+    "ad5x-filament": "#43A047",
+    "ad5x-calibration": "#8E24AA",
+    "ad5x-print": "#1E88E5",
+    "ad5x-light": "#FFA000",
+    "ad5x-system": "#757575"
+  },
+  "groups": {
+    "ad5x-filament": [
+      ["LOAD_FILAMENT", "Load", 1],
+      ["UNLOAD_FILAMENT", "Unload", 1],
+      ["M600", "Change filament (pause)", 0],
+      ["NEPTUNE_PURGE", "Purge line", 1]
+    ],
+    "ad5x-calibration": [
+      ["SETUP_WIZARD", "Setup wizard", 1],
+      ["KILN_PROBE_HOME_AND_MESH", "Home, tap and mesh (Eddy)", 1],
+      ["Auto_Full_Bed_Level", "Full bed mesh", 1],
+      ["Bed_Level_Screws_Tune", "Bed screws", 1],
+      ["SCREWS_LIVE", "Bed screw live reading", 1],
+      ["SCREWS_LIVE_STOP", "Stop live reading", 0],
+      ["Axis_Twist_Comp_Tune", "Axis twist compensation", 1],
+      ["PID_Tune_EXTRUDER", "PID tune nozzle", 1],
+      ["PID_Tune_BED", "PID tune bed", 1]
+    ],
+    "ad5x-print": [
+      ["NEPTUNE_PARK", "Park head", 1],
+      ["SET_PAUSE_AT_LAYER", "Pause at layer", 0],
+      ["SET_PAUSE_NEXT_LAYER", "Pause next layer", 0],
+      ["HYPERLAPSE", "Hyperlapse", 0],
+      ["TIMELAPSE_RENDER", "Render timelapse", 1]
+    ],
+    "ad5x-light": [
+      ["Frame_Light_ON", "Frame light on", 0],
+      ["Frame_Light_OFF", "Frame light off", 0],
+      ["Part_Light_ON", "Part light on", 0],
+      ["Part_Light_OFF", "Part light off", 0],
+      ["M300", "Beep", 0],
+      ["PAUSE_TUNE", "Pause tune", 0],
+      ["END_TUNE", "End tune", 0]
+    ],
+    "ad5x-system": [
+      ["PLUGINS_LIST", "List plugins", 0],
+      ["PLUGIN_ENABLE", "Enable plugin", 1],
+      ["PLUGIN_DISABLE", "Disable plugin", 1],
+      ["CONFIG_BACKUPS_SHOW", "Update backups", 0],
+      ["GET_TIMELAPSE_SETUP", "Timelapse settings", 0],
+      ["TAILSCALE_STATUS", "Tailscale status", 0],
+      ["TAILSCALE_LOGIN", "Tailscale login", 1],
+      ["TAILSCALE_LOGOUT", "Tailscale logout", 1]
+    ]
+  },
+  "hidden": [
+    "START_PRINT", "END_PRINT", "PRINT_START", "PRINT_END", "CANCEL_PRINT",
+    "M106", "M107", "M900", "SET_GCODE_OFFSET", "SET_PRINT_STATS_INFO",
+    "TIMELAPSE_TAKE_FRAME", "SET_ACTIVE_SPOOL", "CLEAR_ACTIVE_SPOOL",
+    "LINE_PURGE", "VORON_PURGE", "SMART_PARK", "KILN_PROBE_PRINT_START",
+    "BED_TEMPERATURE_WAIT", "SET_BED_TEMPERATURE", "TEST_STREAM_DELAY"
+  ]
+}

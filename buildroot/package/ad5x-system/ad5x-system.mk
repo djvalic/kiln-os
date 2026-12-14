@@ -30,6 +30,10 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 	ln -sf ad5x-flash-iap $(TARGET_DIR)/usr/bin/ad5x-flash-eboard
 	$(INSTALL) -D -m 0755 $(AD5X_SYSTEM_TOOLS)/flash_n32.py \
 		$(TARGET_DIR)/usr/bin/ad5x-flash-n32
+	# The main boards' BOOT0/NRST, ROM entry and serial code: ad5x-flash-n32
+	# and the Creator 5's kiln-flash-gd32 import it
+	$(INSTALL) -D -m 0644 $(AD5X_SYSTEM_TOOLS)/mainboard_isp.py \
+		$(TARGET_DIR)/usr/lib/ad5x/mainboard_isp.py
 	$(INSTALL) -D -m 0755 $(@D)/bin/ad5x-mcu $(TARGET_DIR)/usr/bin/ad5x-mcu
 	$(INSTALL) -D -m 0755 $(@D)/bin/ad5x-fb-show $(TARGET_DIR)/usr/bin/ad5x-fb-show
 	$(INSTALL) -D -m 0755 $(@D)/bin/ad5x-fb-progress $(TARGET_DIR)/usr/bin/ad5x-fb-progress
@@ -45,6 +49,9 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/lib/ad5x/network-event
 	$(INSTALL) -D -m 0644 $(@D)/lib/slot.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/slot.sh
+	# Stock's IFS step off when its board update is armed (issue #124)
+	$(INSTALL) -D -m 0644 $(@D)/lib/stock-ifs.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/stock-ifs.sh
 	$(INSTALL) -D -m 0644 $(@D)/lib/kernel.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/kernel.sh
 	# Which printer (os-release VERSION_CODENAME): the AD5X's own start-up

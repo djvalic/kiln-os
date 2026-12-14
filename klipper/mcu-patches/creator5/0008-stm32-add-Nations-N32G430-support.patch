@@ -1,0 +1,715 @@
+From ebba0e0ab53ee7b529f29ca03f9848907085afd1 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 12:00:00 +0000
+Subject: [PATCH] stm32: add Nations N32G430 support
+
+The N32G430 (Cortex-M4, 128MHz, up to 64KiB flash, 16KiB RAM) runs the
+Flashforge Creator 5's level board. Unlike the N32G45x it is not an
+STM32F1 copy: its GPIO mode registers are laid out as on the STM32F4,
+its RCC, flash controller and interrupt numbers are its own.
+
+Add MACH_N32G430 with its own clock, clock line and pin setup
+(n32g430.c) and a register header written from Nations' N32G430 user
+manual V1.0 (n32g430.h). The header names the registers the STM32 way
+where they match (USART, IWDG, timers, GPIO data registers), so the
+shared serial, watchdog, gpio and timer code builds unchanged; serial.c
+only learns that USART1 on PA9/PA10 is AF5 here.
+
+- Clock: HSI or a crystal through the PLL to 128MHz; APB1 /4 (32MHz),
+  APB2 /2 (64MHz); flash latency 3 with prefetch and the instruction
+  cache. The PLL is reconfigured from HSI, as a boot loader may have
+  left it running.
+- Only serial on USART1 (PA10/PA9) is offered; ADC, SPI, I2C and
+  hardware PWM are not ported.
+- 16KiB boot loader offset (Flashforge's boot stage on the level
+  board); a bootloader request is a plain reset, after which that boot
+  stage waits for a new image.
+
+armcm_reset.c: compile the Flashforge 5M eboard reset (BKP register
+writes) only for the builds that use it, as other chips have no BKP
+block.
+---
+ src/generic/armcm_reset.c |  19 ++--
+ src/stm32/Kconfig         |  26 +++--
+ src/stm32/Makefile        |   3 +
+ src/stm32/internal.h      |   2 +
+ src/stm32/n32g430.c       | 232 ++++++++++++++++++++++++++++++++++++++
+ src/stm32/n32g430.h       | 222 ++++++++++++++++++++++++++++++++++++
+ src/stm32/serial.c        |   2 +-
+ 7 files changed, 487 insertions(+), 19 deletions(-)
+ create mode 100644 src/stm32/n32g430.c
+ create mode 100644 src/stm32/n32g430.h
+
+diff --git a/src/generic/armcm_reset.c b/src/generic/armcm_reset.c
+index 58280eb58..974441114 100644
+--- a/src/generic/armcm_reset.c
++++ b/src/generic/armcm_reset.c
+@@ -41,6 +41,7 @@ try_request_canboot(void)
+     canboot_reset(CANBOOT_REQUEST);
+ }
+ 
++#if CONFIG_MACH_N32G455 && CONFIG_STM32_FLASH_START_10000
+ static void
+ flashforge_command_reset(void)
+ {
+@@ -57,19 +58,17 @@ flashforge_command_reset(void)
+ 
+     NVIC_SystemReset();
+ }
++#endif
+ 
+ void
+ command_reset(uint32_t *args)
+ {
+-    if (CONFIG_MACH_N32G455 && CONFIG_STM32_FLASH_START_10000)
+-    {
+-        // Bootloader bypass for Flashforge 5M(Pro) eboard MCU
+-        flashforge_command_reset();
+-    }
+-    else
+-    {
+-        canboot_reset(CANBOOT_BYPASS);
+-        NVIC_SystemReset();
+-    }
++#if CONFIG_MACH_N32G455 && CONFIG_STM32_FLASH_START_10000
++    // Bootloader bypass for Flashforge 5M(Pro) eboard MCU
++    flashforge_command_reset();
++#else
++    canboot_reset(CANBOOT_BYPASS);
++    NVIC_SystemReset();
++#endif
+ }
+ DECL_COMMAND_FLAGS(command_reset, HF_IN_SHUTDOWN, "reset");
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index 7b306c052..a195fb527 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -6,16 +6,16 @@ config STM32_SELECT
+     bool
+     default y
+     select HAVE_GPIO
+-    select HAVE_GPIO_ADC
+-    select HAVE_GPIO_I2C if !MACH_STM32F031
+-    select HAVE_GPIO_SPI if !MACH_STM32F031
++    select HAVE_GPIO_ADC if !MACH_N32G430
++    select HAVE_GPIO_I2C if !MACH_STM32F031 && !MACH_N32G430
++    select HAVE_GPIO_SPI if !MACH_STM32F031 && !MACH_N32G430
+     select HAVE_GPIO_SDIO if MACH_STM32F4
+     select HAVE_GPIO_HARD_PWM if MACH_STM32F042 || MACH_STM32F070 || MACH_STM32F072 || MACH_STM32F1 || MACH_STM32F4 || MACH_STM32F7 || MACH_STM32G0 || MACH_STM32G4 || MACH_STM32H7
+     select HAVE_STRICT_TIMING
+     select HAVE_CHIPID
+     select HAVE_STEPPER_OPTIMIZED_BOTH_EDGE if !MACH_STM32H7
+     select HAVE_BOOTLOADER_REQUEST
+-    select HAVE_LIMITED_CODE_SIZE if FLASH_SIZE < 0x10000
++    select HAVE_LIMITED_CODE_SIZE if FLASH_SIZE < 0x10000 || MACH_N32G430
+ 
+ config BOARD_DIRECTORY
+     string
+@@ -111,6 +111,8 @@ choice
+         bool "Nation N32G455"
+         select MACH_N32G45x
+         select MACH_STM32F1
++    config MACH_N32G430
++        bool "Nation N32G430"
+ endchoice
+ 
+ config MACH_STM32F103x6
+@@ -149,6 +151,8 @@ config MACH_STM32L4
+     bool
+ config MACH_N32G45x
+     bool
++config MACH_N32G430
++    bool
+ config HAVE_STM32_USBFS
+     bool
+     default y if MACH_STM32F0x2 || MACH_STM32G0Bx || MACH_STM32L4 || MACH_STM32G4
+@@ -197,6 +201,7 @@ config MCU
+     default "stm32h750xx" if MACH_STM32H750
+     default "stm32l412xx" if MACH_STM32L412
+     default "stm32f103xe" if MACH_N32G45x
++    default "n32g430" if MACH_N32G430
+ 
+ config CLOCK_FREQ
+     int
+@@ -217,6 +222,7 @@ config CLOCK_FREQ
+     default 80000000 if MACH_STM32L412
+     default 64000000 if MACH_N32G45x && STM32_CLOCK_REF_INTERNAL
+     default 144000000 if MACH_N32G45x
++    default 128000000 if MACH_N32G430
+ 
+ config FLASH_SIZE
+     hex
+@@ -230,6 +236,7 @@ config FLASH_SIZE
+     default 0x20000 if MACH_STM32H750
+     default 0x200000 if MACH_STM32H743 || MACH_STM32F765
+     default 0x20000 if MACH_N32G45x
++    default 0x10000 if MACH_N32G430 # 64KiB part (the Creator 5 level board's)
+ 
+ config FLASH_BOOT_ADDRESS
+     hex
+@@ -259,6 +266,7 @@ config RAM_SIZE
+     default 0x20000 if MACH_STM32H7
+     default 0x20000 if MACH_N32G455 # AD5X: as stock; the eboard bootloader checks the stack pointer
+     default 0x10000 if MACH_N32G45x
++    default 0x4000 if MACH_N32G430
+ 
+ config STACK_SIZE
+     int
+@@ -314,7 +322,7 @@ choice
+     config STM32_FLASH_START_1000
+         bool "4KiB bootloader" if MACH_STM32F1 || MACH_STM32F0
+     config STM32_FLASH_START_4000
+-        bool "16KiB bootloader" if MACH_STM32F207 || MACH_STM32F401 || MACH_STM32F4x5 || MACH_STM32F103 || MACH_STM32F072
++        bool "16KiB bootloader" if MACH_STM32F207 || MACH_STM32F401 || MACH_STM32F4x5 || MACH_STM32F103 || MACH_STM32F072 || MACH_N32G430
+     config STM32_FLASH_START_20000
+         bool "128KiB bootloader" if MACH_STM32H743 || MACH_STM32H723 || MACH_STM32F7 || MACH_STM32H750
+ 
+@@ -407,9 +415,11 @@ choice
+         select SERIAL
+     config STM32_SERIAL_USART1_ALT_PB7_PB6
+         bool "Serial (on USART1 PB7/PB6)" if LOW_LEVEL_OPTIONS
++        depends on !MACH_N32G430
+         select SERIAL
+     config STM32_SERIAL_USART2
+         bool "Serial (on USART2 PA3/PA2)" if LOW_LEVEL_OPTIONS
++        depends on !MACH_N32G430
+         select SERIAL
+     config STM32_SERIAL_USART2_ALT_PA15_PA14
+         bool "Serial (on USART2 PA15/PA14)" if LOW_LEVEL_OPTIONS && (MACH_STM32F0 || MACH_STM32G4)
+@@ -418,15 +428,15 @@ choice
+         bool "Serial (on USART2 PB4/PB3)" if LOW_LEVEL_OPTIONS && MACH_STM32G4
+         select SERIAL
+     config STM32_SERIAL_USART2_ALT_PD6_PD5
+-        bool "Serial (on USART2 PD6/PD5)" if LOW_LEVEL_OPTIONS && !MACH_STM32F0
++        bool "Serial (on USART2 PD6/PD5)" if LOW_LEVEL_OPTIONS && !MACH_STM32F0 && !MACH_N32G430
+         select SERIAL
+     config STM32_SERIAL_USART3
+         bool "Serial (on USART3 PB11/PB10)" if LOW_LEVEL_OPTIONS
+-        depends on !MACH_STM32F0 && !MACH_STM32F401
++        depends on !MACH_STM32F0 && !MACH_STM32F401 && !MACH_N32G430
+         select SERIAL
+     config STM32_SERIAL_USART3_ALT_PD9_PD8
+         bool "Serial (on USART3 PD9/PD8)" if LOW_LEVEL_OPTIONS
+-        depends on !MACH_STM32F0 && !MACH_STM32F401
++        depends on !MACH_STM32F0 && !MACH_STM32F401 && !MACH_N32G430
+         select SERIAL
+     config STM32_SERIAL_USART3_ALT_PC11_PC10
+         bool "Serial (on USART3 PC11/PC10)" if LOW_LEVEL_OPTIONS
+diff --git a/src/stm32/Makefile b/src/stm32/Makefile
+index 3c158d518..388fd28e2 100644
+--- a/src/stm32/Makefile
++++ b/src/stm32/Makefile
+@@ -22,6 +22,7 @@ CFLAGS-$(CONFIG_HAVE_LIMITED_CODE_SIZE) += -Os
+ CFLAGS-$(CONFIG_MACH_STM32F0) += -mcpu=cortex-m0 -Ilib/stm32f0/include
+ CFLAGS-$(CONFIG_MACH_STM32F103) += -mcpu=cortex-m3
+ CFLAGS-$(CONFIG_MACH_N32G45x) += -mcpu=cortex-m4 -Ilib/n32g45x/include
++CFLAGS-$(CONFIG_MACH_N32G430) += -mcpu=cortex-m4
+ CFLAGS-$(CONFIG_MACH_STM32F1) += -Ilib/stm32f1/include
+ CFLAGS-$(CONFIG_MACH_STM32F2) += -mcpu=cortex-m3 -Ilib/stm32f2/include
+ CFLAGS-$(CONFIG_MACH_STM32F4) += -mcpu=cortex-m4 -Ilib/stm32f4/include
+@@ -49,11 +50,13 @@ src-$(CONFIG_MACH_STM32G0) += stm32/stm32g0.c
+ src-$(CONFIG_MACH_STM32G4) += stm32/stm32g4.c ../lib/stm32g4/system_stm32g4xx.c
+ src-$(CONFIG_MACH_STM32H7) += stm32/stm32h7.c ../lib/stm32h7/system_stm32h7xx.c
+ src-$(CONFIG_MACH_STM32L4) += stm32/stm32l4.c ../lib/stm32l4/system_stm32l4xx.c
++src-$(CONFIG_MACH_N32G430) += stm32/n32g430.c
+ timer-src-y := generic/armcm_timer.c
+ timer-src-$(CONFIG_MACH_STM32F0) := generic/timer_irq.c stm32/stm32f0_timer.c
+ timer-src-$(CONFIG_MACH_STM32G0) := generic/timer_irq.c stm32/stm32f0_timer.c
+ gpio-src-y := stm32/gpio.c stm32/gpioperiph.c
+ gpio-src-$(CONFIG_MACH_STM32F1) := stm32/gpio.c
++gpio-src-$(CONFIG_MACH_N32G430) := stm32/gpio.c
+ gpio-src-$(CONFIG_MACH_STM32H7) := stm32/stm32h7_gpio.c stm32/gpioperiph.c
+ src-y += $(timer-src-y) $(gpio-src-y)
+ adc-src-y := stm32/adc.c
+diff --git a/src/stm32/internal.h b/src/stm32/internal.h
+index a30bb6219..5fa390271 100644
+--- a/src/stm32/internal.h
++++ b/src/stm32/internal.h
+@@ -22,6 +22,8 @@
+ #include "stm32h7xx.h"
+ #elif CONFIG_MACH_STM32L4
+ #include "stm32l4xx.h"
++#elif CONFIG_MACH_N32G430
++#include "n32g430.h"
+ #endif
+ 
+ // gpio.c
+diff --git a/src/stm32/n32g430.c b/src/stm32/n32g430.c
+new file mode 100644
+index 000000000..f78136780
+--- /dev/null
++++ b/src/stm32/n32g430.c
+@@ -0,0 +1,232 @@
++// Code to setup clocks and gpio on the Nations N32G430
++//
++// Copyright (C) 2026  Kiln OS contributors
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#include "autoconf.h" // CONFIG_CLOCK_REF_FREQ
++#include "board/armcm_boot.h" // VectorTable
++#include "board/armcm_reset.h" // try_request_canboot
++#include "board/irq.h" // irq_disable
++#include "board/misc.h" // bootloader_request
++#include "internal.h" // enable_pclock
++#include "sched.h" // sched_main
++
++// Register facts below are from Nations' N32G430 user manual V1.0
++// (chapter 4 RCC, chapter 2 FLASH, chapter 5 GPIO) and its data sheet.
++
++#if CONFIG_CLOCK_FREQ > 128000000
++  #error "The N32G430 runs at 128MHz at most"
++#endif
++#if CONFIG_CLOCK_FREQ % 8000000
++  #error "Choose a clock frequency that is a multiple of 8MHz"
++#endif
++#if !CONFIG_STM32_CLOCK_REF_INTERNAL && CONFIG_CLOCK_FREQ % CONFIG_CLOCK_REF_FREQ
++  #error "Unable to generate the requested clock rate from this crystal"
++#endif
++
++
++/****************************************************************
++ * Clock setup
++ ****************************************************************/
++
++// APB1 (PCLK1) runs at 32MHz at most, APB2 (PCLK2) at 64MHz at most
++#define PCLK1_DIV (CONFIG_CLOCK_FREQ > 64000000 ? 4                    \
++                   : (CONFIG_CLOCK_FREQ > 32000000 ? 2 : 1))
++#define PCLK2_DIV (CONFIG_CLOCK_FREQ > 64000000 ? 2 : 1)
++
++// Map a peripheral address to its enable bits. Most APB peripherals
++// sit at bit (offset / 0x400) of their bus's enable register; the
++// exceptions and the AHB ones are listed.
++struct cline
++lookup_clock_line(uint32_t periph_base)
++{
++    uint32_t bit;
++    if (periph_base >= AHBPERIPH_BASE) {
++        if (periph_base >= GPIOA_BASE)
++            bit = 7 + (periph_base - GPIOA_BASE) / 0x400;
++        else if (periph_base == ADC_BASE)
++            bit = 12;
++        else if (periph_base == CRC_BASE)
++            bit = 6;
++        else
++            bit = 0; // DMA
++        return (struct cline){.en=&RCC->AHBPCLKEN, .rst=&RCC->AHBPRST
++                              , .bit=1 << bit};
++    } else if (periph_base >= APB2PERIPH_BASE) {
++        if (periph_base == BEEPER_BASE)
++            bit = 1;
++        else if (periph_base == UART3_BASE)
++            bit = 17;
++        else if (periph_base == UART4_BASE)
++            bit = 18;
++        else if (periph_base == SPI2_BASE)
++            bit = 19;
++        else
++            bit = (periph_base - APB2PERIPH_BASE) / 0x400;
++        return (struct cline){.en=&RCC->APB2PCLKEN, .rst=&RCC->APB2PRST
++                              , .bit=1 << bit};
++    } else {
++        if (periph_base == COMP_BASE)
++            bit = 6;
++        else
++            bit = (periph_base - APB1PERIPH_BASE) / 0x400;
++        return (struct cline){.en=&RCC->APB1PCLKEN, .rst=&RCC->APB1PRST
++                              , .bit=1 << bit};
++    }
++}
++
++// Return the frequency of the given peripheral clock
++uint32_t
++get_pclock_frequency(uint32_t periph_base)
++{
++    if (periph_base >= AHBPERIPH_BASE)
++        return CONFIG_CLOCK_FREQ;
++    if (periph_base >= APB2PERIPH_BASE)
++        return CONFIG_CLOCK_FREQ / PCLK2_DIV;
++    return CONFIG_CLOCK_FREQ / PCLK1_DIV;
++}
++
++// Enable a GPIO peripheral clock
++void
++gpio_clock_enable(GPIO_TypeDef *regs)
++{
++    enable_pclock((uint32_t)regs);
++}
++
++// Return the RCC_CFG bits for an APB prescaler (1, 2, 4, 8 or 16)
++static uint32_t
++apb_prescaler_bits(uint32_t div)
++{
++    return div == 1 ? 0 : 3 + __builtin_ctz(div);
++}
++
++// Return the RCC_CFG bits for a PLL multiplier from 2 to 32
++static uint32_t
++pll_multiplier_bits(uint32_t mul)
++{
++    if (mul > 16)
++        return ((mul - 17) << RCC_CFG_PLLMULFCT_Pos) | RCC_CFG_PLLMULFCT4;
++    return (mul - 2) << RCC_CFG_PLLMULFCT_Pos;
++}
++
++// Main clock setup called at chip startup
++static void
++clock_setup(void)
++{
++    // A boot loader may have left the PLL running as the system clock:
++    // run from HSI while the PLL is reconfigured
++    RCC->CTRL |= RCC_CTRL_HSIEN;
++    while (!(RCC->CTRL & RCC_CTRL_HSIRDF))
++        ;
++    RCC->CFG = (RCC->CFG & ~RCC_CFG_SCLKSW_Msk) | RCC_CFG_SCLKSW_HSI;
++    while ((RCC->CFG & RCC_CFG_SCLKSTS_Msk) != RCC_CFG_SCLKSTS_HSI)
++        ;
++    RCC->CTRL &= ~RCC_CTRL_PLLEN;
++    while (RCC->CTRL & RCC_CTRL_PLLRDF)
++        ;
++
++    // Flash wait states: one per 32MHz of HCLK, prefetch on
++    uint32_t latency = (CONFIG_CLOCK_FREQ - 1) / 32000000;
++    FLASH->AC = (FLASH->AC & ~FLASH_AC_LATENCY_Msk)
++                | (latency << FLASH_AC_LATENCY_Pos) | FLASH_AC_PRFTBFE;
++
++    // Configure the PLL (input 4 to 32MHz, output 32 to 128MHz)
++    uint32_t cfg;
++    if (!CONFIG_STM32_CLOCK_REF_INTERNAL) {
++        RCC->CTRL |= RCC_CTRL_HSEEN;
++        while (!(RCC->CTRL & RCC_CTRL_HSERDF))
++            ;
++        cfg = RCC_CFG_PLLSRC
++              | pll_multiplier_bits(CONFIG_CLOCK_FREQ / CONFIG_CLOCK_REF_FREQ);
++    } else {
++        // HSI (8MHz) undivided into the PLL
++        RCC->PLLHSIPRE &= ~RCC_PLLHSIPRE_DIV2;
++        cfg = pll_multiplier_bits(CONFIG_CLOCK_FREQ / 8000000);
++    }
++    cfg |= ((apb_prescaler_bits(PCLK1_DIV) << RCC_CFG_APB1PRES_Pos)
++            | (apb_prescaler_bits(PCLK2_DIV) << RCC_CFG_APB2PRES_Pos)
++            | (RCC->CFG & RCC_CFG_MCOPRES_Msk)); // 0 and 1 not allowed
++    RCC->CFG = cfg | RCC_CFG_SCLKSW_HSI;
++    RCC->CTRL |= RCC_CTRL_PLLEN;
++    while (!(RCC->CTRL & RCC_CTRL_PLLRDF))
++        ;
++
++    // Switch the system clock to the PLL
++    RCC->CFG = cfg | RCC_CFG_SCLKSW_PLL;
++    while ((RCC->CFG & RCC_CFG_SCLKSTS_Msk) != RCC_CFG_SCLKSTS_PLL)
++        ;
++
++    // Instruction cache on (reset it first, as the manual asks)
++    FLASH->AC &= ~FLASH_AC_ICAHEN;
++    FLASH->AC |= FLASH_AC_ICAHRST;
++    FLASH->AC |= FLASH_AC_ICAHEN;
++}
++
++
++/****************************************************************
++ * GPIO setup
++ ****************************************************************/
++
++// Set the mode and extended function of a pin
++void
++gpio_peripheral(uint32_t gpio, uint32_t mode, int pullup)
++{
++    GPIO_TypeDef *regs = gpio_pin_to_regs(gpio);
++
++    // Enable GPIO clock
++    gpio_clock_enable(regs);
++
++    // Mode, alternate function, pull and output type registers are as on
++    // the stm32f4; there is no speed register, only a slew rate bit
++    // (left at its reset value, slow) at the same offset
++    uint32_t mode_bits = mode & 0xf, func = (mode >> 4) & 0xf;
++    uint32_t od = (mode >> 8) & 0x1;
++    uint32_t pup = pullup ? (pullup > 0 ? 1 : 2) : 0;
++    uint32_t pos = gpio % 16, af_reg = pos / 8;
++    uint32_t af_shift = (pos % 8) * 4, af_msk = 0x0f << af_shift;
++    uint32_t m_shift = pos * 2, m_msk = 0x03 << m_shift;
++
++    regs->AFR[af_reg] = (regs->AFR[af_reg] & ~af_msk) | (func << af_shift);
++    regs->PMODE = (regs->PMODE & ~m_msk) | (mode_bits << m_shift);
++    regs->PUPD = (regs->PUPD & ~m_msk) | (pup << m_shift);
++    regs->POTYPE = (regs->POTYPE & ~(1 << pos)) | (od << pos);
++}
++
++
++/****************************************************************
++ * Bootloader
++ ****************************************************************/
++
++// Handle reboot requests
++void
++bootloader_request(void)
++{
++    try_request_canboot();
++    // Flashforge's boot stage (the Creator 5 level board) waits for a
++    // new image after every reset: a plain reset is the request
++    if (CONFIG_STM32_FLASH_START_4000)
++        NVIC_SystemReset();
++}
++
++
++/****************************************************************
++ * Startup
++ ****************************************************************/
++
++// Main entry point - called from armcm_boot.c:ResetHandler()
++void
++armcm_main(void)
++{
++    SCB->VTOR = (uint32_t)VectorTable;
++
++    // Reset peripheral clocks (for boot loaders that don't). The AHB
++    // reset value keeps the flash and SRAM clocks in sleep mode on.
++    RCC->AHBPCLKEN = 0x14;
++    RCC->APB1PCLKEN = 0;
++    RCC->APB2PCLKEN = 0;
++
++    clock_setup();
++
++    sched_main();
++}
+diff --git a/src/stm32/n32g430.h b/src/stm32/n32g430.h
+new file mode 100644
+index 000000000..9ce2011d5
+--- /dev/null
++++ b/src/stm32/n32g430.h
+@@ -0,0 +1,222 @@
++#ifndef __STM32_N32G430_H
++#define __STM32_N32G430_H
++// Register definitions for the Nations N32G430
++//
++// Written for Klipper from Nations' "N32G430 series user manual" V1.0
++// (register maps and bit fields) and the N32G430 data sheet V1.0. The
++// names follow ST's CMSIS headers wherever the register is the same as
++// on the STM32 (USART, IWDG, timers, GPIO data registers), so that the
++// shared code in src/stm32/ builds unchanged; registers that differ
++// (RCC, FLASH, GPIO mode registers) keep Nations' names.
++//
++// Copyright (C) 2026  Kiln OS contributors
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#include <stdint.h>
++
++// Interrupt numbers (user manual, vector table)
++typedef enum IRQn {
++    NonMaskableInt_IRQn = -14, HardFault_IRQn = -13,
++    MemoryManagement_IRQn = -12, BusFault_IRQn = -11,
++    UsageFault_IRQn = -10, SVCall_IRQn = -5, DebugMonitor_IRQn = -4,
++    PendSV_IRQn = -2, SysTick_IRQn = -1,
++    TIM2_IRQn = 27,
++    USART1_IRQn = 36,
++    TIM8_UP_IRQn = 43,
++} IRQn_Type;
++
++#define __CM4_REV                 0x0001U
++#define __MPU_PRESENT             1U
++#define __NVIC_PRIO_BITS          4U
++#define __Vendor_SysTickConfig    0U
++#define __FPU_PRESENT             1U
++
++#include "core_cm4.h"
++
++// Memory map
++#define FLASH_BASE      0x08000000UL
++#define SRAM_BASE       0x20000000UL
++#define PERIPH_BASE     0x40000000UL
++#define APB1PERIPH_BASE PERIPH_BASE
++#define APB2PERIPH_BASE (PERIPH_BASE + 0x10000UL)
++#define AHBPERIPH_BASE  (PERIPH_BASE + 0x20000UL)
++
++#define TIM2_BASE   (APB1PERIPH_BASE + 0x0000UL)
++#define TIM3_BASE   (APB1PERIPH_BASE + 0x0400UL)
++#define TIM4_BASE   (APB1PERIPH_BASE + 0x0800UL)
++#define TIM5_BASE   (APB1PERIPH_BASE + 0x0C00UL)
++#define TIM6_BASE   (APB1PERIPH_BASE + 0x1000UL)
++#define COMP_BASE   (APB1PERIPH_BASE + 0x2400UL)
++#define IWDG_BASE   (APB1PERIPH_BASE + 0x3000UL)
++#define USART2_BASE (APB1PERIPH_BASE + 0x4400UL)
++#define PWR_BASE    (APB1PERIPH_BASE + 0x7000UL)
++#define AFIO_BASE   (APB2PERIPH_BASE + 0x0000UL)
++#define BEEPER_BASE (APB2PERIPH_BASE + 0x0800UL)
++#define TIM1_BASE   (APB2PERIPH_BASE + 0x2C00UL)
++#define SPI1_BASE   (APB2PERIPH_BASE + 0x3000UL)
++#define TIM8_BASE   (APB2PERIPH_BASE + 0x3400UL)
++#define USART1_BASE (APB2PERIPH_BASE + 0x3800UL)
++#define SPI2_BASE   (APB2PERIPH_BASE + 0x3C00UL)
++#define UART3_BASE  (APB2PERIPH_BASE + 0x5000UL)
++#define UART4_BASE  (APB2PERIPH_BASE + 0x5400UL)
++#define DMA_BASE    (AHBPERIPH_BASE + 0x0000UL)
++#define ADC_BASE    (AHBPERIPH_BASE + 0x0800UL)
++#define RCC_BASE    (AHBPERIPH_BASE + 0x1000UL)
++#define FLASH_R_BASE (AHBPERIPH_BASE + 0x2000UL)
++#define CRC_BASE    (AHBPERIPH_BASE + 0x3000UL)
++#define GPIOA_BASE  (AHBPERIPH_BASE + 0x3400UL)
++#define GPIOB_BASE  (AHBPERIPH_BASE + 0x3800UL)
++#define GPIOC_BASE  (AHBPERIPH_BASE + 0x3C00UL)
++#define GPIOD_BASE  (AHBPERIPH_BASE + 0x4000UL)
++
++// Reset and clock control (user manual chapter 4)
++typedef struct {
++    volatile uint32_t CTRL;       // 0x00
++    volatile uint32_t CFG;        // 0x04
++    volatile uint32_t CLKINT;     // 0x08
++    volatile uint32_t APB2PRST;   // 0x0C
++    volatile uint32_t APB1PRST;   // 0x10
++    volatile uint32_t AHBPCLKEN;  // 0x14
++    volatile uint32_t APB2PCLKEN; // 0x18
++    volatile uint32_t APB1PCLKEN; // 0x1C
++    volatile uint32_t BDCTRL;     // 0x20
++    volatile uint32_t CTRLSTS;    // 0x24
++    volatile uint32_t AHBPRST;    // 0x28
++    volatile uint32_t CFG2;       // 0x2C
++    uint32_t RESERVED0;           // 0x30
++    volatile uint32_t RDCTRL;     // 0x34
++    uint32_t RESERVED1[2];        // 0x38
++    volatile uint32_t PLLHSIPRE;  // 0x40
++} RCC_TypeDef;
++
++#define RCC_CTRL_HSIEN          (1U << 0)
++#define RCC_CTRL_HSIRDF         (1U << 1)
++#define RCC_CTRL_HSEEN          (1U << 16)
++#define RCC_CTRL_HSERDF         (1U << 17)
++#define RCC_CTRL_PLLEN          (1U << 24)
++#define RCC_CTRL_PLLRDF         (1U << 25)
++#define RCC_CFG_SCLKSW_Msk      (3U << 0)
++#define RCC_CFG_SCLKSW_HSI      (0U << 0)
++#define RCC_CFG_SCLKSW_PLL      (2U << 0)
++#define RCC_CFG_SCLKSTS_Msk     (3U << 2)
++#define RCC_CFG_SCLKSTS_HSI     (0U << 2)
++#define RCC_CFG_SCLKSTS_PLL     (2U << 2)
++#define RCC_CFG_APB1PRES_Pos    8
++#define RCC_CFG_APB2PRES_Pos    11
++#define RCC_CFG_PLLSRC          (1U << 16)
++#define RCC_CFG_PLLHSEPRES      (1U << 17)
++#define RCC_CFG_PLLMULFCT_Pos   18
++#define RCC_CFG_PLLMULFCT4      (1U << 27)
++#define RCC_CFG_MCOPRES_Msk     (0xfU << 28)
++#define RCC_PLLHSIPRE_DIV2      (1U << 0)
++
++// Flash controller (user manual chapter 2)
++typedef struct {
++    volatile uint32_t AC;         // 0x00
++    volatile uint32_t KEY;        // 0x04
++    volatile uint32_t OPTKEY;     // 0x08
++    volatile uint32_t STS;        // 0x0C
++    volatile uint32_t CTRL;       // 0x10
++} FLASH_TypeDef;
++
++#define FLASH_AC_LATENCY_Pos    0
++#define FLASH_AC_LATENCY_Msk    (7U << 0)
++#define FLASH_AC_PRFTBFE        (1U << 4)
++#define FLASH_AC_ICAHRST        (1U << 6)
++#define FLASH_AC_ICAHEN         (1U << 7)
++
++// GPIO (user manual chapter 5): mode, type, pull and alternate function
++// registers are laid out as on the STM32F4; offset 0x08 is a one bit per
++// pin slew rate register (SR), not a two bit speed register
++typedef struct {
++    volatile uint32_t PMODE;      // 0x00 two bits per pin
++    volatile uint32_t POTYPE;     // 0x04
++    volatile uint32_t SR;         // 0x08 slew rate: 0 fast, 1 slow
++    volatile uint32_t PUPD;       // 0x0C
++    volatile uint32_t IDR;        // 0x10 PID
++    volatile uint32_t ODR;        // 0x14 POD
++    volatile uint32_t BSRR;       // 0x18 PBSC
++    volatile uint32_t PLOCK;      // 0x1C
++    volatile uint32_t AFR[2];     // 0x20 AFL, 0x24 AFH
++    volatile uint32_t BRR;        // 0x28 PBC
++    volatile uint32_t DS;         // 0x2C drive strength
++} GPIO_TypeDef;
++
++// USART: same registers and bits as the STM32F1's
++typedef struct {
++    volatile uint32_t SR;         // 0x00 STS
++    volatile uint32_t DR;         // 0x04 DAT
++    volatile uint32_t BRR;        // 0x08 BRCF
++    volatile uint32_t CR1;        // 0x0C CTRL1
++    volatile uint32_t CR2;        // 0x10 CTRL2
++    volatile uint32_t CR3;        // 0x14 CTRL3
++    volatile uint32_t GTPR;       // 0x18 GTP
++} USART_TypeDef;
++
++#define USART_SR_ORE                (1U << 3)
++#define USART_SR_RXNE               (1U << 5)
++#define USART_SR_TC                 (1U << 6)
++#define USART_SR_TXE                (1U << 7)
++#define USART_CR1_RE                (1U << 2)
++#define USART_CR1_TE                (1U << 3)
++#define USART_CR1_RXNEIE            (1U << 5)
++#define USART_CR1_TCIE              (1U << 6)
++#define USART_CR1_TXEIE             (1U << 7)
++#define USART_CR1_UE                (1U << 13)
++#define USART_BRR_DIV_Fraction_Pos  0
++#define USART_BRR_DIV_Mantissa_Pos  4
++
++// Independent watchdog: same registers as the STM32's
++typedef struct {
++    volatile uint32_t KR;         // 0x00 KEY
++    volatile uint32_t PR;         // 0x04 PREDIV
++    volatile uint32_t RLR;        // 0x08 RELV
++    volatile uint32_t SR;         // 0x0C STS
++} IWDG_TypeDef;
++
++// Timers: the registers used here sit where the STM32's do
++typedef struct {
++    volatile uint32_t CR1;        // 0x00 CTRL1
++    volatile uint32_t CR2;        // 0x04 CTRL2
++    volatile uint32_t SMCR;       // 0x08 SMCTRL
++    volatile uint32_t DIER;       // 0x0C DINTEN
++    volatile uint32_t SR;         // 0x10 STS
++    volatile uint32_t EGR;        // 0x14 EVTGEN
++    volatile uint32_t CCMR1;      // 0x18 CCMOD1
++    volatile uint32_t CCMR2;      // 0x1C CCMOD2
++    volatile uint32_t CCER;       // 0x20 CCEN
++    volatile uint32_t CNT;        // 0x24
++    volatile uint32_t PSC;        // 0x28
++    volatile uint32_t ARR;        // 0x2C AR
++    volatile uint32_t RCR;        // 0x30 REPCNT
++    volatile uint32_t CCR1;       // 0x34 CCDAT1
++} TIM_TypeDef;
++
++#define TIM_CR1_CEN             (1U << 0)
++#define TIM_CR1_ARPE            (1U << 7)
++#define TIM_CR2_MMS_Pos         4
++#define TIM_CR2_MMS_UPDATE      (2U << TIM_CR2_MMS_Pos)
++#define TIM_SMCR_TS_Pos         4
++#define TIM_SMCR_ETF_Pos        8
++#define TIM_SMCR_ETPS_Pos       12
++#define TIM_SMCR_ECE            (1U << 14)
++#define TIM_DIER_CC1IE          (1U << 1)
++#define TIM_SR_CC1IF            (1U << 1)
++#define TIM_SR_CC1OF            (1U << 9)
++#define TIM_EGR_UG              (1U << 0)
++#define TIM_CCMR1_CC1S_TRC      (3U << 0)
++#define TIM_CCER_CC1E           (1U << 0)
++
++#define RCC    ((RCC_TypeDef *)RCC_BASE)
++#define FLASH  ((FLASH_TypeDef *)FLASH_R_BASE)
++#define GPIOA  ((GPIO_TypeDef *)GPIOA_BASE)
++#define GPIOB  ((GPIO_TypeDef *)GPIOB_BASE)
++#define GPIOC  ((GPIO_TypeDef *)GPIOC_BASE)
++#define GPIOD  ((GPIO_TypeDef *)GPIOD_BASE)
++#define USART1 ((USART_TypeDef *)USART1_BASE)
++#define IWDG   ((IWDG_TypeDef *)IWDG_BASE)
++#define TIM2   ((TIM_TypeDef *)TIM2_BASE)
++#define TIM8   ((TIM_TypeDef *)TIM8_BASE)
++
++#endif // n32g430.h
+diff --git a/src/stm32/serial.c b/src/stm32/serial.c
+index 0b62c7e00..222010baa 100644
+--- a/src/stm32/serial.c
++++ b/src/stm32/serial.c
+@@ -18,7 +18,7 @@
+   DECL_CONSTANT_STR("RESERVE_PINS_serial", "PA10,PA9");
+   #define GPIO_Rx GPIO('A', 10)
+   #define GPIO_Tx GPIO('A', 9)
+-  #define GPIO_AF_MODE 7
++  #define GPIO_AF_MODE (CONFIG_MACH_N32G430 ? 5 : 7)
+   #define USARTx USART1
+   #define USARTx_IRQn USART1_IRQn
+ #elif CONFIG_STM32_SERIAL_USART1_ALT_PB7_PB6

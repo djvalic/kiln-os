@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Fri, 11 Dec 2026 12:00:00 +0000
+Subject: [PATCH] trdispatch: send a trsync timeout extension at once
+
+The host extends each board's trsync expiry as the boards' reports come
+in, queueing trsync_set_timeout with req_clock set to the new expiry.
+serialqueue holds a message until 100 ms before its req_clock, so with
+an expiry over 100 ms the extension can leave after the old expiry has
+passed. Klipper's own multi-MCU homing uses 25-50 ms and never meets
+this; creator5_pin_guard keeps the probe pin (toolhead board) armed
+against the Z motors (main board) for hours, and arms with 250 ms so a
+short host stall doesn't stop Z. With the extension due at the new
+expiry, the toolhead board timed out 250 ms after arming, every time
+(2026-12-11: armed at 0.272, expiry 0.522; the extension worked out at
+0.382 was due at 0.632, held until 0.532; the board stopped at 0.520).
+Due at the board's last report instead, it leaves as soon as it is
+worked out. The MCU side is unchanged: the message carries the expiry
+clock as before.
+---
+ klippy/chelper/trdispatch.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/klippy/chelper/trdispatch.c b/klippy/chelper/trdispatch.c
+--- a/klippy/chelper/trdispatch.c
++++ b/klippy/chelper/trdispatch.c
+@@ -54,7 +54,10 @@
+         tdm->set_timeout_msgtag, tdm->trsync_oid, tdm->expire_clock
+     };
+     struct queue_message *qm = message_alloc_and_encode(msg, ARRAY_SIZE(msg));
+-    qm->req_clock = tdm->expire_clock;
++    // Due now: serialqueue holds a message until 100 ms before its
++    // req_clock, so with an expiry over 100 ms an extension due at the
++    // new expiry could leave after the old one passed
++    qm->req_clock = tdm->last_status_clock;
+     serialqueue_send_one(tdm->sq, tdm->cq, qm);
+ }
+ 
+-- 
+2.43.0

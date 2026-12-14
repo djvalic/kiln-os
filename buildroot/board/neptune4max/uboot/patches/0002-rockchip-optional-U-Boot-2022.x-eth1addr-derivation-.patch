@@ -1,0 +1,52 @@
+From 29d53c74a9dd1ba76f9a82b2db6554257d83fdeb Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Fri, 13 Nov 2026 21:17:06 -0500
+Subject: [PATCH 2/3] rockchip: optional U-Boot 2022.x eth1addr derivation
+ (ethaddr + 0x20)
+
+---
+ arch/arm/mach-rockchip/Kconfig | 11 +++++++++++
+ arch/arm/mach-rockchip/board.c |  5 ++++-
+ 2 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/mach-rockchip/Kconfig b/arch/arm/mach-rockchip/Kconfig
+index 92bb4aa6..9814a120 100644
+--- a/arch/arm/mach-rockchip/Kconfig
++++ b/arch/arm/mach-rockchip/Kconfig
+@@ -607,6 +607,17 @@ config ROCKCHIP_EXTERNAL_TPL
+ 	  Enable this option and build with ROCKCHIP_TPL=/path/to/ddr.bin to
+ 	  include the external TPL in the image built by binman.
+ 
++config ROCKCHIP_ETH1ADDR_PLUS_0X20
++	bool "Derive eth1addr as ethaddr + 0x20 (U-Boot 2022.x scheme)"
++	depends on MISC_INIT_R
++	help
++	  U-Boot derives ethaddr from a SHA256 of the CPU ID and makes
++	  eth1addr from it. Up to v2022.x eth1addr was ethaddr with 0x20
++	  added to the last byte; later versions flip the lowest bit
++	  instead. Say y to keep the old second address, so a board whose
++	  network port is ethernet1 keeps the MAC (and DHCP lease) it had
++	  with an older U-Boot.
++
+ config ROCKCHIP_BOOT_MODE_REG
+ 	hex "Rockchip boot mode flag register address"
+ 	help
+diff --git a/arch/arm/mach-rockchip/board.c b/arch/arm/mach-rockchip/board.c
+index 2e6bb38b..622dad60 100644
+--- a/arch/arm/mach-rockchip/board.c
++++ b/arch/arm/mach-rockchip/board.c
+@@ -355,7 +355,10 @@ int rockchip_setup_macaddr(void)
+ 	eth_env_set_enetaddr("ethaddr", mac_addr);
+ 
+ 	/* Make a valid MAC address for ethernet1 */
+-	mac_addr[5] ^= 0x01;
++	if (IS_ENABLED(CONFIG_ROCKCHIP_ETH1ADDR_PLUS_0X20))
++		mac_addr[5] += 0x20;	/* as U-Boot up to v2022.x did */
++	else
++		mac_addr[5] ^= 0x01;
+ 	eth_env_set_enetaddr("eth1addr", mac_addr);
+ #endif
+ 	return 0;
+-- 
+2.56.0
+

@@ -1,0 +1,55 @@
+#!/bin/sh
+# Neptune recovery, early start: state dir, write protection of the eMMC,
+# and the optional config files from the FAT boot partition (read-only).
+. /usr/lib/neptune/common.sh
+
+start() {
+	mkdir -p "$NEPTUNE_RUN" "$NEPTUNE_BOOTCFG"
+	dmesg -n 4 2>/dev/null
+	# Hardware watchdog (common.sh): a hung recovery resets and U-Boot boots
+	# the recovery again (BOOTCOUNT stays above BOOTLIMIT). Longer default
+	# than the main system; neptune.watchdog=N/0 on the command line wins.
+	echo "neptune: $(neptune_watchdog_start 120)"
+	c=$(neptune_reset_cause) && echo "$c" > "$NEPTUNE_RUN/reset-cause" && echo "neptune: last reset: $c"
+	emmc=""
+	# The eMMC may still be probing when init starts
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		emmc=$(neptune_emmc) && [ -b "$emmc" ] && break
+		emmc=""
+		sleep 0.5
+	done
+	if [ -z "$emmc" ]; then
+		echo "neptune: no eMMC found" | tee "$NEPTUNE_RUN/emmc.missing"
+		return 0
+	fi
+	echo "$emmc" > "$NEPTUNE_RUN/emmc"
+	# Nothing on the printer's eMMC is writable until neptune-flash asks for it.
+	if [ "$(neptune_cmdline neptune.writeprotect)" != 0 ]; then
+		blockdev --setro "$emmc"
+		for p in $(neptune_parts "$emmc"); do blockdev --setro "$p"; done
+		echo "neptune: $emmc and its partitions set read-only (neptune-flash unlocks per job)"
+	fi
+	# Optional files on the FAT boot partition (p1): neptune/neptune.conf
+	# (site settings, docs/building.md), neptune/authorized_keys (the only
+	# SSH keys: none are built in), neptune/dropbear_ed25519_host_key (made
+	# by S45neptune-ssh on the first boot), neptune/recovery.conf (old name).
+	p1=$(neptune_part "$emmc" 1)
+	mnt=$NEPTUNE_RUN/bootfs
+	if [ -b "$p1" ] && neptune_mount_ro "$p1" "$mnt"; then
+		for f in neptune.conf recovery.conf authorized_keys dropbear_ed25519_host_key; do
+			if [ -f "$mnt/neptune/$f" ]; then
+				cp "$mnt/neptune/$f" "$NEPTUNE_BOOTCFG/$f"
+				echo "neptune: read neptune/$f from $p1"
+			fi
+		done
+		umount "$mnt"
+		echo "$p1" > "$NEPTUNE_RUN/bootpart"
+	fi
+	# p1 stays read-only (blockdev) like the rest.
+}
+
+case "$1" in
+start) start ;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac

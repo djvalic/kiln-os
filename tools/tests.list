@@ -1,0 +1,189 @@
+# The tests in tools/, by printer (CONTRIBUTING.md "Tests", docs/devices.md): tools/test_printer.sh
+# PRINTER runs every line whose printers are "all" or name PRINTER.
+# One line per test: FILE PRINTERS... [-- ARGS]. FILE is in tools/. A
+# listed file that is missing (the public copy has only some of the
+# tests, CONTRIBUTING.md) is reported and skipped. PRINTERS "-": listed,
+# never run by test_printer.sh (the last section: the builder's, or a
+# test that needs a built image, hardware, the network or arguments).
+# tools/check_printers.py checks that every tools/test_* file is listed.
+
+# The layout and the printers' folders
+check_printers.py           all
+check_patch_order.py        all
+test_klipper_mk.py          all
+test_klipper_install.py     all
+test_kiln_device.py         all
+test_make_defconfig.py      all
+test_check_patch_order.py   all
+# The stock-files manifests' tool (docs/stock-files.md)
+test_extract_stock_files.py all
+# The AD5X's image and the recovery OS against upstream's development branch
+test_ad5x_identity.py       ad5x
+# Start-up scripts per printer
+test_printer_gate.py        all
+test_printer_sh.py          all
+test_data_setup.py          all
+# Plugins on the Creator 5 (docs/creator5/plugins.md); the AD5X's part too
+test_plugins_creator5.py    all
+test_unit_cfg.py            all
+# The Neptune 4 Max's own
+# The screen emulator and mirror (kiln_screen), S71neptune-display; runs
+# display_connector itself when its sources are in buildroot/dl
+test_tjc_screen.py          neptune4max
+# The Creator 5's own
+test_kiln_model.sh          creator5
+test_mainboard_reset.sh     creator5
+test_kiln_boards_wake.py    creator5
+test_c5_emmc_inspect.py     creator5
+test_creator5_boot_stage.py creator5
+test_creator5_eddy.py       creator5
+test_creator5_mainboard_guard.py creator5
+test_creator5_restart_check.py creator5
+test_klippy_soak_report.py   all
+test_c5_mainboard_bench.py   creator5
+test_creator5_mclib.py      creator5
+test_creator5_nozzle_floor.py creator5
+test_creator5_motor.py      creator5
+test_creator5_ripple_calibrate.py creator5
+test_creator5_stock_probe.py creator5
+test_creator5_toolchange.py creator5
+test_creator5_print.py      creator5
+test_creator5_print_macros.py creator5
+test_creator5_tool_align.py creator5
+test_creator5_pin_probe.py  creator5
+test_creator5_temp_guard.py creator5
+test_purge_box.py           creator5
+test_creator5_simplefoc.sh  creator5
+
+# Shared tools with both printers' behavior checked
+# The speaker's player (the AD5X's PWM as before, the Creator 5's ALSA) and
+# S35kiln-sound
+test_kiln_sound.py          all
+test_flash_iap.py           all
+# ad5x-flash-n32 against its frozen copy (shared mainboard_isp.py)
+test_flash_n32.py           all
+test_install_lib.py         all
+test_kernel66_dts.sh        all
+# The Creator 5's installer, main board firmware and step glue
+test_c5_install.py          creator5
+test_check_c5_mainboard_image.py creator5
+test_flash_gd32.py          creator5
+test_creator5_stepglue.sh   creator5
+test_creator5_stagec.sh     creator5
+
+# Not run by tools/test_printer.sh ("-"): the builder runs these
+# (tools/autobuild.sh), or they need a built image, hardware, the network
+# or arguments (CONTRIBUTING.md, "Tests"; each script's header). Listed so
+# that tools/check_printers.py knows every test was placed on purpose.
+test_ad5x_emmc_repair.py       -
+test_ad5x_envelope.py          -
+test_ad5x_log.py               -
+test_ad5x_memory_cli.sh        -
+test_ad5x_memtest.sh           -
+test_ad5x_mlock.py             -
+test_ad5x_nozzle.py            -
+test_ad5x_plugins.py           -
+test_ad5x_rescue.py            -
+test_ad5x_resume.py            -
+test_ad5x_setup.py             -
+test_ad5x_soak.py              -
+test_ad5x_soak_cancel.py       -
+test_ad5x_sound.py             -
+test_ad5x_umask.sh             -
+test_ad5x_web.sh               -
+test_ad5x_webui.sh             -
+test_ad5x_weight.py            -
+test_ad5x_zestimate.py         -
+test_bench_spl_flash.sh        -
+test_bench_uboot_chainload.sh  -
+test_bench_uboot_flash.sh      -
+test_boot_eboard.py            -
+test_boot_logo.sh              -
+test_bootloader_install.sh     -
+test_bootloader_notice.sh      -
+test_builder_tools.sh          -
+test_camera_conf.sh            -
+test_config_templates.sh       -
+test_fb_show.sh                -
+test_ff_decrypt.sh             -
+test_flash_tools.py            -
+test_heater_idle.py            -
+test_helixscreen.sh            -
+test_ifs.py                    -
+test_ifs_flash.sh              -
+test_ifs_templates.py          -
+test_image.sh                  -
+test_install.sh                -
+test_kernel_fallback.sh        -
+test_kiln_agent.py             -
+test_kiln_agent.sh             -
+test_kiln_agent_switch.sh      -
+test_kiln_host_native.py       -
+test_kiln_lanes.py             -
+test_kiln_names.py             -
+test_kiln_os.py                -
+test_kiln_rust_arch.py         -
+test_klipper_host.sh           -
+test_klipper_mcu_restart.py    -
+test_klipper_reactor.py        -
+test_klipper_send_late.py      -
+test_log_retention.sh          -
+test_mcu.sh                    -
+test_memory.sh                 -
+test_moonraker.sh              -
+test_moonraker_3mf.py          -
+test_moonraker_dbus.py         -
+test_moonraker_metadata.py     -
+test_moonraker_migrate.sh      -
+test_moonraker_readonly.py     -
+test_network_nm.py             -
+test_network_nm.sh             -
+test_nozzle_guard.py           -
+test_pause_park.py             -
+test_pcb_fan_watch.py          -
+test_pid_alive.sh              -
+test_plugin_api_doc.py         -
+test_plugin_catalog.py         -
+test_plugin_clash.py           -
+test_plugin_devices.py         -
+test_plugin_module_dirs.py     -
+test_plugin_repos.sh           -
+test_plugin_root.sh            -
+test_plugin_root_klipper.py    -
+test_plugin_submodules.py      -
+test_plugin_tooling.py         -
+test_print_blocks.py           -
+test_print_start.py            -
+test_print_temps.py            -
+test_progress.sh               -
+test_pyserial_mips.py          -
+test_quick_actions.py          -
+test_recovery.sh               -
+test_recovery_lang.sh          -
+test_recovery_memrecord.sh     -
+test_recovery_pins.sh          -
+test_release_process.py        -
+test_restore_stock.sh          -
+test_return_stock.sh           -
+test_root_password.sh          -
+test_screen_tile.sh            -
+test_serial_tdd.py             -
+test_service_provider.py       -
+test_stage_publish.py          -
+test_touch_cal.sh              -
+test_update_agent_ifs.sh       -
+test_update_agent_kiln_host.sh -
+test_update_agent_links.sh     -
+test_update_agent_memory.sh    -
+test_update_agent_service.sh   -
+test_update_guard.py           -
+test_watchdog.sh               -
+test_web_trim.py               -
+test_webui_nginx.sh            -
+test_wifi.sh                   -
+test_wizard.sh                 -
+test_zmod_end_print.py         -
+test_zmod_m600.py              -
+test_kiln_setup.py             -
+test_neptune_os_update.sh      -
+test_n4m_refresh.sh            -

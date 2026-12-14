@@ -13,6 +13,16 @@
 # printer.ad5x_setup.control), which works even while a long command
 # (PID_CALIBRATE, BED_MESH_CALIBRATE) holds the lock.
 #
+# Another printer's config has [kiln_setup] (kiln_setup.py, the same
+# module): its steps are the ones its hardware has (KILN_STEPS, picked at
+# connect from the config's objects: a probe, an accelerometer, Kiln's
+# IFS module), with the "Other printers" steps below where the AD5X's own
+# need its macros, IFS or bed weighing board, and the steps plugins add
+# (register_step, plugin API 1.23: "Wizard steps from plugins"). Without
+# a touch screen there, the wizard is a Fluidd/Mainsail prompt
+# (ACTION=wizard) and each step's progress goes to the console too
+# (docs/setup-wizard.md, "Other printers").
+#
 # Copyright (C) 2026  ad5x-open contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
@@ -32,6 +42,26 @@ import time
 STEPS = ("selfcheck", "pid", "mesh", "shaper", "filament", "ifs", "trash",
          "zoffset", "soak", "summary", "finish")
 
+# Another printer's steps ([kiln_setup]), in screen order; each printer has
+# the ones its config's objects allow (_kiln_steps), and a plugin's own
+# (register_step). probe: the probe's own calibration (PROBE_CALIBRATE; a
+# probe plugin replaces it with its own, e.g. kiln-eddy's drive current,
+# height and tap), before anything that homes Z with it.
+# nozzle: the nozzle size ([kiln_nozzle], one extruder), before anything
+# sized from it (the Z offset patch).
+KILN_STEPS = ("selfcheck", "nozzle", "probe", "pid", "mesh", "shaper",
+              "filament", "ifs", "trash", "zoffset", "soak", "summary",
+              "finish")
+
+# Klipper's accelerometer sections: the self-check asks one only when the
+# config has one (another printer may have none)
+ACCEL_CHIPS = ("adxl345", "lis2dw", "lis3dh", "mpu9250", "icm20948",
+               "bmi160")
+
+# Largest single TESTZ (mm) ACTION=adjust sends in the paper test: the
+# nozzle starts some 20-30 mm above the bed on a first calibration
+PAPER_MAX_ADJUST = 5.
+
 # printer.ad5x_setup prompt: what the step asks of the user. clear_bed:
 # state waiting_user, "remove the test print from the bed", confirmed with
 # ACTION=accept (also left after a Z offset step that failed or was aborted
@@ -41,8 +71,23 @@ STEPS = ("selfcheck", "pid", "mesh", "shaper", "filament", "ifs", "trash",
 # pick_slot: state failed, the slot can't be found on this printer (the
 # extruder alone clears the toolhead sensor) or a strand of an unknown slot
 # sits in the tube above it: the user names the slot (filament step
-# HEAD=<n>), or pulls it out by hand (HEAD=0).
-PROMPTS = ("clear_bed", "head_unknown", "pick_slot")
+# HEAD=<n>), or pulls it out by hand (HEAD=0). Another printer's probe
+# step (and a plugin's step, place_nozzle / paper_test): place_nozzle,
+# state waiting_user, "move the nozzle by hand to about place_height above
+# the bed centre", ACTION=accept when done (Z can't home before the probe
+# is calibrated); paper_test, state waiting_user, Klipper's manual probe
+# is open (TESTZ / ACCEPT, or ACTION=adjust DELTA= / ACTION=accept);
+# resume, state waiting_user, a plugin's step saved and restarted Klipper
+# (save_and_restart) and goes on with ACTION=accept (ACTION=abort: not).
+# A plugin's step may also wait with a prompt of its own name (ask),
+# answered with ACTION=answer ANSWER=<key>.
+PROMPTS = ("clear_bed", "head_unknown", "pick_slot", "place_nozzle",
+           "paper_test", "resume")
+# A plugin step's name (register_step) and its answer keys (ask)
+STEP_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+ANSWER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
+# Core steps a plugin can't replace (register_step replaces=True)
+FIXED_STEPS = ("selfcheck", "summary", "finish")
 
 # PRINT_START's status lines (_PRINT_STATUS, M117) -> printer.ad5x_setup
 # action while the Z offset step's PRINT_START runs
@@ -82,6 +127,9 @@ PATCH_SPOTS = ((0., 0.), (-40., 0.), (40., 0.), (0., -40.), (0., 40.))
 class SetupAborted(Exception):
     pass
 
+class StepRestarting(Exception):
+    """save_and_restart: the step ends here, Klipper restarts"""
+
 class HeaterOff:
     """Heater control swapped in on abort: holds the heater off and reports
     it settled, so a temperature wait in progress (M109, M190, the PID test
@@ -99,6 +147,13 @@ class AD5XSetup:
         self.printer = config.get_printer()
         self.reactor = self.printer.get_reactor()
         self.gcode = self.printer.lookup_object('gcode')
+        # [ad5x_setup]: the AD5X's wizard, its steps fixed (STEPS);
+        # [kiln_setup]: another printer's, its steps from its hardware
+        self.kiln = config.get_name() != "ad5x_setup"
+        self.name = "kiln_setup" if self.kiln else "ad5x_setup"
+        self.label = "Setup" if self.kiln else "AD5X setup"
+        self.steps = ("selfcheck", "pid", "summary", "finish") \
+            if self.kiln else STEPS
         # PID step (nozzle with the part fan as when printing)
         self.pid_nozzle = config.getfloat('pid_nozzle_temp', 220., above=0.)
         self.pid_bed = config.getfloat('pid_bed_temp', 60., above=0.)
@@ -115,17 +170,27 @@ class AD5XSetup:
         self.check_bed_temp = config.getfloat('check_bed_temp', 50., above=0.)
         self.nozzle_rise = config.getfloat('check_nozzle_rise', 3., above=0.)
         self.bed_rise = config.getfloat('check_bed_rise', .5, above=0.)
+        # Another printer: its part fan ("fan", M106) unless it says;
+        # its runout switch; no IFS required
         self.fans = [f.strip() for f in config.get(
-            'check_fans', 'fanM106, pcb_fan').split(',') if f.strip()]
-        self.filament_sensor = config.get('filament_sensor', 'toolhead')
-        self.require_ifs = config.getboolean('require_ifs', True)
+            'check_fans', 'fan' if self.kiln else 'fanM106, pcb_fan').split(
+                ',') if f.strip()]
+        self.filament_sensor = config.get(
+            'filament_sensor', 'filament_sensor' if self.kiln else 'toolhead')
+        self.require_ifs = config.getboolean('require_ifs', not self.kiln)
         # Mesh: stock's levelling temperatures (AUTO_FULL_BED_LEVEL)
         self.mesh_bed = config.getfloat('mesh_bed_temp', 60., above=0.)
-        self.mesh_nozzle = config.getfloat('mesh_nozzle_temp', 140., minval=0.)
+        self.mesh_nozzle = config.getfloat(
+            'mesh_nozzle_temp', 0. if self.kiln else 140., minval=0.)
         self.heat_timeout = config.getfloat('heat_timeout', 900., above=0.)
         # Z offset test patch
-        self.patch_center = config.getfloatlist('patch_center', (107.5, 107.5),
-                                                count=2)
+        # (another printer without one: its bed centre, at connect)
+        self.patch_center = config.getfloatlist(
+            'patch_center', None if self.kiln else (107.5, 107.5), count=2)
+        # Where the nozzle parks after a patch (Y; X the patch centre's):
+        # behind the patches (another printer without one: at connect)
+        self.patch_park_y = config.getfloat(
+            'patch_park_y', None if self.kiln else 215.)
         self.patch_size = config.getfloat('patch_size', 30., above=5.)
         self.patch_speed = config.getfloat('patch_speed', 1800., above=0.)
         # Every run starts fresh at this offset, a little high, and is
@@ -153,9 +218,31 @@ class AD5XSetup:
                                            minval=1, maxval=20)
         # Files
         self.tuning_file = config.get(
-            'tuning_file', '/home/klipper/printer_data/config/ad5x-tuning.cfg')
+            'tuning_file', '/home/klipper/printer_data/config/%s' % (
+                'kiln-tuning.cfg' if self.kiln else 'ad5x-tuning.cfg',))
         self.wizard_flag = config.get(
             'wizard_flag', '/home/klipper/printer_data/comms/run-setup-wizard')
+        # Sections SAVE_CONFIG moves to tuning_file: the AD5X's
+        # TUNING_SECTIONS; another printer's the ones its read-only
+        # includes set (Klipper refuses those: "conflicts with included
+        # value"), e.g. a [probe] z_offset in an included probe file
+        self.tuning_sections = TUNING_SECTIONS
+        # Plugin steps (register_step, plugin API 1.23; not on the AD5X):
+        # name -> its entry; the Z checks plugins add (register_z_homeable);
+        # whether the steps were worked out yet (klippy:connect)
+        self.plugin_steps = {}
+        self.z_checks = []
+        self.connected = False
+        # A plugin step that saved and restarted Klipper (save_and_restart):
+        # its name, then the parameters it ran with, kept until it runs on
+        self.resume = None
+        self.answer = None          # ask: the key answered, None not yet
+        self.ask_keys = []          # ask: the keys its buttons send
+        if self.kiln:
+            self.tuning_sections = tuple(
+                t.strip() for t in config.get('tuning_sections', '').split(
+                    ',') if t.strip())
+            self._kiln_options(config)
         # Status
         self.step = ""
         self.state = "idle"
@@ -197,13 +284,24 @@ class AD5XSetup:
                                     self.cmd_SETUP_WIZARD_STEP,
                                     desc=self.cmd_SETUP_WIZARD_STEP_help)
         # SAVE_CONFIG keeps what it can't write itself: Klipper's own goes
-        # on with whatever is left
-        self.save_config = self.gcode.register_command('SAVE_CONFIG', None)
-        self.gcode.register_command('SAVE_CONFIG', self.cmd_SAVE_CONFIG,
-                                    desc=self.cmd_SAVE_CONFIG_help)
+        # on with whatever is left. Another printer: only when it names
+        # sections to move
+        self.save_config = None
+        if not self.kiln or self.tuning_sections:
+            self.save_config = self.gcode.register_command('SAVE_CONFIG',
+                                                           None)
+            self.gcode.register_command(
+                'SAVE_CONFIG', self.cmd_SAVE_CONFIG, desc=(
+                    "Save calibration results; options a read-only include "
+                    "sets go to the tuning file" if self.kiln
+                    else self.cmd_SAVE_CONFIG_help))
         webhooks = self.printer.lookup_object('webhooks')
-        webhooks.register_endpoint("ad5x_setup/control", self._handle_control)
+        webhooks.register_endpoint("%s/control" % (self.name,),
+                                   self._handle_control)
         self.printer.register_event_handler("klippy:ready", self._handle_ready)
+        if self.kiln:
+            self.printer.register_event_handler("klippy:connect",
+                                                self._kiln_connect)
         self.printer.register_event_handler("ad5x_weight:sample",
                                             self._guard_sample)
     # Status object (cached values only)
@@ -242,6 +340,7 @@ class AD5XSetup:
             'filament': filament,
             'zoffset_plan': (dict(self.zoffset_plan)
                              if self.zoffset_plan is not None else None),
+            'steps': list(self.steps),
         }
     def _filament_status(self):
         """printer.ad5x_setup.filament: the slots with filament at the IFS,
@@ -322,6 +421,17 @@ class AD5XSetup:
         sv = self.printer.lookup_object('save_variables', None)
         return sv.allVariables if sv is not None else {}
     def _saved_zoffset(self):
+        if self.kiln:
+            # Another printer: its own saved offset (zoffset_variable, a
+            # number or {'z': ...}), if it names one
+            z = self._variables().get(self.zoffset_variable) \
+                if self.zoffset_variable else None
+            if isinstance(z, dict):
+                z = z.get('z')
+            if isinstance(z, (int, float)) and not isinstance(z, bool) \
+                    and math.isfinite(z):
+                return float(z)
+            return None
         z = self._variables().get('zoffset')
         if (isinstance(z, dict) and isinstance(z.get('z'), (int, float))
                 and math.isfinite(z['z'])):
@@ -329,6 +439,8 @@ class AD5XSetup:
         return None
     def _set(self, message=None, progress=None):
         if message is not None:
+            if self.kiln and message != self.message:
+                self._echo(message)
             self.message = message
             logging.info("ad5x_setup: %s: %s", self.step, message)
         if progress is not None:
@@ -345,7 +457,7 @@ class AD5XSetup:
     def _handle_ready(self):
         # Results of earlier steps survive restarts (variables.cfg), so the
         # summary after finish's SAVE_CONFIG restart still has them.
-        saved = self._variables().get('ad5x_setup')
+        saved = self._variables().get(self.name)
         if not isinstance(saved, dict):
             return
         res = saved.get('results')
@@ -357,15 +469,20 @@ class AD5XSetup:
             self.message = saved.get('message') or "Saved"
             self.progress = 1.
             self.reactor.register_callback(lambda e: self._persist(False))
+        elif self.kiln and isinstance(saved.get('resume'), dict):
+            self._resume_ready(saved['resume'], saved.get('message'))
     def _persist(self, restarting):
         """Save the results (and whether finish is restarting Klipper)."""
         if self.printer.lookup_object('save_variables', None) is None:
             return
         data = {'results': dict(self.results), 'restarting': restarting,
                 'message': self.message}
+        # Only when a plugin step restarts Klipper (never on the AD5X)
+        if self.resume is not None:
+            data['resume'] = dict(self.resume)
         # The value goes through SAVE_VARIABLE's quoting: no quotes in it
         text = repr(data).replace('"', "'")
-        script = 'SAVE_VARIABLE VARIABLE=ad5x_setup VALUE="%s"' % (text,)
+        script = 'SAVE_VARIABLE VARIABLE=%s VALUE="%s"' % (self.name, text)
         try:
             if self.inline:
                 self.gcode.run_script_from_command(script)
@@ -376,7 +493,9 @@ class AD5XSetup:
     # Commands and the API endpoint
     cmd_SETUP_WIZARD_STEP_help = (
         "Setup wizard step: STEP=selfcheck|pid|mesh|shaper|filament|ifs|"
-        "trash|zoffset|soak|summary|finish [ACTION=start|abort|adjust|accept] "
+        "trash|zoffset|soak|summary|finish (another printer: also probe, "
+        "nozzle SIZE=, a plugin's steps) [ACTION=start|abort|adjust|accept"
+        "|answer ANSWER=] "
         "[DELTA=] [WAIT=1] [ESTIMATE=1] [MATERIAL_<n>=] [HEAD=<n>|AUTO]; "
         "ACTION=wizard asks the screen to run the wizard again")
     def cmd_SETUP_WIZARD_STEP(self, gcmd):
@@ -413,10 +532,20 @@ class AD5XSetup:
             params = {}
             for key in ('material', 'extruder', 'bed', 'keep_bed', 'tube',
                         'channel', 'heaters', 'estimate', 'force', 'head',
+                        'part', 'size',
                         'material_1', 'material_2', 'material_3',
                         'material_4'):
                 if web_request.get(key, None) is not None:
                     params[key.upper()] = str(web_request.get(key))
+            if self.kiln:
+                # plugin API 1.23: a plugin step's answer, its parameters
+                answer = web_request.get('answer', None)
+                if answer is not None:
+                    params['ANSWER'] = str(answer)
+                extra = web_request.get('params', None)
+                if isinstance(extra, dict):
+                    for k, v in extra.items():
+                        params.setdefault(str(k).upper(), str(v))
             msg = self._dispatch(step, action, params, delta)
         except self.printer.command_error as e:
             # The reason in front, for programs (Moonraker passes Klipper's
@@ -431,11 +560,30 @@ class AD5XSetup:
         web_request.send({'state': self.state, 'step': self.step,
                           'message': msg})
     def _dispatch(self, step, action, params, delta):
+        if self.kiln and self.prompt == "resume":
+            # A plugin step restarted Klipper: on with it (accept), not
+            # (abort), or another step started instead
+            if action == 'accept':
+                return self._resume_accept()
+            if action == 'abort':
+                return self._resume_drop("%s: %s not resumed" % (
+                    self.label, self.step))
+            if action == 'start':
+                self._resume_drop(None)
+        if (action == 'start' and step == "nozzle" and self.kiln
+                and 'SIZE' not in params and step in self.steps):
+            # The size buttons first; a button starts the step with SIZE=
+            return self._nozzle_choice()
         if action == 'start':
             self._start(step, params, inline=False)
-            return "AD5X setup: %s started" % (step,)
+            return "%s: %s started" % (self.label, step)
         if action == 'abort':
             return self._abort()
+        if action == 'close' and self.kiln:
+            # The wizard prompt's Close: not shown again after each step
+            self.menu = False
+            self._prompt_end()
+            return "%s: closed" % (self.label,)
         if action == 'wizard':
             if self._printing():
                 raise self._refuse("printing", "SETUP_WIZARD_STEP: no setup "
@@ -446,7 +594,19 @@ class AD5XSetup:
             # The reminder after a Z offset step that stopped with a patch
             # on the bed: the print is off
             self.prompt = None
-            return "AD5X setup: bed cleared"
+            return "%s: bed cleared" % (self.label,)
+        if self.kiln and action == 'answer':
+            return self._answer(params.get('ANSWER'))
+        if (self.kiln and action == 'accept' and self.state == "waiting_user"
+                and self.prompt not in (None, "place_nozzle", "paper_test",
+                                        "clear_bed")
+                and self.step in self.plugin_steps):
+            # A plugin's question with an "accept" button
+            return self._answer('accept')
+        if (self.step == "probe" or self.prompt in (
+                "place_nozzle", "paper_test")) and action in (
+                    'adjust', 'accept'):
+            return self._probe_answer(action, delta)
         if action in ('adjust', 'accept'):
             if self.state != "waiting_user" or self.step not in (
                     ("zoffset", "trash") if action == 'accept'
@@ -459,7 +619,7 @@ class AD5XSetup:
                                        if action == 'adjust' else "step"))
             if action == 'accept':
                 self.z_accept = True
-                return "AD5X setup: %s accepted" % (self.step,)
+                return "%s: %s accepted" % (self.label, self.step)
             # (NaN passes both range checks: every comparison is false)
             if (delta is None or not math.isfinite(delta)
                     or abs(delta) > self.max_adjust):
@@ -474,7 +634,7 @@ class AD5XSetup:
                                    "where it started"
                                    % (self.max_total_adjust,))
             self.z_deltas = self.z_deltas + [delta]
-            return "AD5X setup: Z offset %+.3f" % (delta,)
+            return "%s: Z offset %+.3f" % (self.label, delta)
         raise self._refuse("bad_parameter", "SETUP_WIZARD_STEP: unknown "
                            "ACTION '%s'" % (action,))
     def _printing(self):
@@ -483,9 +643,9 @@ class AD5XSetup:
             self.reactor.monotonic()).get('state') in BUSY_STATES
     def _start(self, step, params, inline):
         error = self.printer.command_error
-        if step not in STEPS:
+        if step not in self.steps:
             raise self._refuse("bad_parameter", "SETUP_WIZARD_STEP: STEP "
-                               "must be one of %s" % (", ".join(STEPS),))
+                               "must be one of %s" % (", ".join(self.steps),))
         if getattr(self, 'held_off', None):
             raise self._refuse("restart_needed", "SETUP_WIZARD_STEP: %s was "
                                "left off by an aborted PID test: RESTART "
@@ -526,7 +686,16 @@ class AD5XSetup:
     def _run_step(self, step, params, inline):
         self.inline = inline
         try:
-            getattr(self, "_step_" + step)(params)
+            # A plugin's step (plugin API 1.23); another printer: its own
+            # version of a step where there is one
+            entry = self.plugin_steps.get(step) if self.kiln else None
+            if entry is not None:
+                run = entry['handler']
+            else:
+                run = (self.kiln and getattr(self, "_kstep_" + step,
+                                             None)) \
+                    or getattr(self, "_step_" + step)
+            run(params)
             if self.state in ("running", "waiting_user"):
                 self.state = "done"
                 self.progress = 1.
@@ -535,6 +704,8 @@ class AD5XSetup:
         except SetupAborted:
             self.state = "aborted"
             self._set("Aborted")
+        except StepRestarting:
+            pass
         except self.printer.command_error as e:
             if self.abort_requested and not self.guard_hit:
                 self.state = "aborted"
@@ -566,13 +737,15 @@ class AD5XSetup:
                 self.abort_requested = False
                 self.guard_hit = None
                 self.inline = False
+                if self.kiln:
+                    self._kiln_step_ended(step)
     # Abort
     def _abort(self):
         if self.state not in ("running", "waiting_user"):
             pheaters = self.printer.lookup_object('heaters', None)
             if pheaters is not None:
                 pheaters.turn_off_all_heaters()
-            return "AD5X setup: nothing running (heaters off)"
+            return "%s: nothing running (heaters off)" % (self.label,)
         self.abort_requested = True
         self._set("Aborting: heaters off, stopping after the current move")
         # The soak waits for the bed to reach its target; the heaters are off
@@ -590,7 +763,7 @@ class AD5XSetup:
         ifs = self.printer.lookup_object('ifs', None)
         if ifs is not None:
             ifs.stop_requested = True     # as IFS_STOP: ends a tuning feed
-        return "AD5X setup: aborting %s" % (self.step,)
+        return "%s: aborting %s" % (self.label, self.step)
     def _restore_heaters(self):
         # Back to the normal heater control (target 0). A heater whose
         # control already changed (PID_CALIBRATE restores its own) is left.
@@ -611,7 +784,9 @@ class AD5XSetup:
         """After a failed or aborted step: heaters and part fan off; the Z
         offset step also parks and restores the saved Z offset."""
         script = ["TURN_OFF_HEATERS", "M106 S0"]
-        if step == "zoffset":
+        if self.kiln:
+            script = self._kiln_safe(step) + script
+        elif step == "zoffset":
             script += ["_PARK_END", "M84 X Y E"]
             if self.z_saved is not None:
                 script.append('SAVE_VARIABLE VARIABLE=zoffset VALUE="%r"'
@@ -659,7 +834,13 @@ class AD5XSetup:
     def _home(self, z=False):
         """G28 when not homed; z: else G28 Z, so a Z position lost
         since (motor skipped on a move, a jog into the base) can't carry
-        into the next probe."""
+        into the next probe. Another printer whose Z homes on a probe not
+        calibrated yet: X and Y only."""
+        if self.kiln and not self._z_homeable():
+            self._act("homing")
+            self._set("Homing X and Y (Z: calibrate the probe first)")
+            self._gcode("G28 X Y")
+            return
         if not self._homed():
             self._act("homing")
             self._set("Homing")
@@ -672,6 +853,10 @@ class AD5XSetup:
         """Over the patch centre at Z10: the bed up first at Z_UP_SPEED
         (after homing it is at the bottom switch), then X/Y."""
         cx, cy = self.patch_center
+        if self.kiln and not self._homed():
+            # Z not homed (a probe not calibrated yet): X/Y only
+            self._gcode("G90\nG1 X%.1f Y%.1f F6000" % (cx, cy))
+            return
         self._gcode("G90\nG1 Z10 F%.0f\nG1 X%.1f Y%.1f F6000"
                     % (Z_UP_SPEED, cx, cy))
     def _settings(self, section):
@@ -737,31 +922,39 @@ class AD5XSetup:
         for name, mcu in self.printer.lookup_objects('mcu'):
             add("MCU %s" % (name.split()[-1],), True,
                 mcu.get_status(now).get('mcu_version', 'connected'))
-        # IFS
+        # IFS (another printer: only one that has or needs one)
         self._act("checking")
-        self._set("Checking the IFS")
         ifs = self.printer.lookup_object('ifs', None)
-        if ifs is None and self._ifs_owner():
-            add("IFS", True, "driven by plugin %s" % (self._ifs_owner(),))
-        elif ifs is None:
-            add("IFS", False, "not configured", self.require_ifs)
-        elif not ifs.get_status(now)['connected']:
-            add("IFS", False, ifs.error or "not connected", self.require_ifs)
-        else:
-            try_gcode("IFS", "IFS_STATUS", "answers, version %s" % (
-                ifs.version,), self.require_ifs)
-        self._set("Checking the accelerometer")
-        if self._batch():
-            # No sensor data in file output mode (the query would crash)
-            add("Accelerometer", True, "not checked (file output mode)")
-        else:
-            try_gcode("Accelerometer", "ACCELEROMETER_QUERY", "answers")
+        if not self.kiln or ifs is not None or self.require_ifs \
+                or self._ifs_owner():
+            self._set("Checking the IFS")
+            if ifs is None and self._ifs_owner():
+                add("IFS", True, "driven by plugin %s" % (
+                    self._ifs_owner(),))
+            elif ifs is None:
+                add("IFS", False, "not configured", self.require_ifs)
+            elif not ifs.get_status(now)['connected']:
+                add("IFS", False, ifs.error or "not connected",
+                    self.require_ifs)
+            else:
+                try_gcode("IFS", "IFS_STATUS", "answers, version %s" % (
+                    ifs.version,), self.require_ifs)
+        # Accelerometer (another printer: only one that has one)
+        if not self.kiln or self._accelerometer():
+            self._set("Checking the accelerometer")
+            if self._batch():
+                # No sensor data in file output mode (the query would crash)
+                add("Accelerometer", True, "not checked (file output mode)")
+            else:
+                try_gcode("Accelerometer", "ACCELEROMETER_QUERY", "answers")
         if self.printer.lookup_object('ad5x_weight', None) is not None:
             self._set("Checking the bed strain gauges")
             try_gcode("Bed strain gauges", "WEIGHT_TARE", "tared")
         sensor = self.printer.lookup_object(
             'adc_filament_sensor %s' % (self.filament_sensor,), None)
-        if sensor is None:
+        if self.kiln:
+            self._kiln_sensor_check(add)
+        elif sensor is None:
             add("Toolhead filament sensor", False, "not configured")
         elif sensor.value is None:
             add("Toolhead filament sensor", False, "no reading")
@@ -772,9 +965,11 @@ class AD5XSetup:
         # Fans, one at a time, check_time each
         for fan in self.fans:
             obj_name = fan if ' ' in fan else 'fan_generic %s' % (fan,)
+            if self.kiln and fan == "fan":
+                obj_name = "fan"        # the part fan: M106
             obj = self.printer.lookup_object(obj_name, None)
             label = {"fanM106": "Part fan", "pcb_fan": "Board fan"}.get(
-                fan, fan)
+                fan, "Part fan" if obj_name == "fan" else fan)
             if obj is None:
                 add(label, False, "not configured")
                 continue
@@ -782,21 +977,31 @@ class AD5XSetup:
             self._set("%s should spin now (%.0f s)" % (label,
                                                        self.check_time))
             rpm = None
+            on, off = ("SET_FAN_SPEED FAN=%s SPEED=1" % (fan,),
+                       "SET_FAN_SPEED FAN=%s SPEED=0" % (fan,))
+            if obj_name == "fan":
+                on, off = "M106 S255", "M106 S0"
             try:
-                self._gcode("SET_FAN_SPEED FAN=%s SPEED=1" % (fan,))
+                self._gcode(on)
                 self._pause(self.check_time)
                 rpm = obj.get_status(self.reactor.monotonic()).get('rpm')
             finally:
-                self._gcode_raw("SET_FAN_SPEED FAN=%s SPEED=0" % (fan,))
+                self._gcode_raw(off)
             if rpm is None:
                 add(label, True, "ran %.0f s (no speed sensor)"
                     % (self.check_time,), False)
             else:
                 add(label, rpm > 0, "%.0f rpm" % (rpm,))
-        # Homing
+        # Homing (another printer whose Z homes on a probe not calibrated
+        # yet: X and Y; the probe step comes next)
         self._act("homing")
         self._set("Homing")
-        try_gcode("Homing", "G28", "X, Y and Z home")
+        if self.kiln and not self._z_homeable():
+            try_gcode("Homing", "G28 X Y", "X and Y home")
+            add("Homing Z", False, "not checked: calibrate the probe first "
+                "(probe step)", False)
+        else:
+            try_gcode("Homing", "G28", "X, Y and Z home")
         # Heaters, together: check_time on, then off; rise measured until
         # check_watch after switching off
         ext, bed = self._heater('extruder'), self._heater('heater_bed')
@@ -979,7 +1184,8 @@ class AD5XSetup:
     def _ifs_owner(self):
         """The plugin that drives the IFS instead of Kiln's [ifs] module
         (plugin.json owns_ifs), or ""."""
-        plugins = self.printer.lookup_object('ad5x_plugins', None)
+        plugins = self.printer.lookup_object(
+            'kiln_plugins' if self.kiln else 'ad5x_plugins', None)
         return getattr(plugins, 'ifs_owner', "")
     def _find_head(self, ifs):
         """The toolhead holds filament from a slot Kiln doesn't know:
@@ -1435,7 +1641,8 @@ class AD5XSetup:
             lines.append("G1 X%.2f E%.5f F%.0f" % (
                 x0 if i % 2 == 0 else x1, size * e_mm, f))
         lines += ["G1 E-1 F1800", "G1 Z%.2f F600" % (h + 10.),
-                  "G1 X%.2f Y%.2f F12000" % (self.patch_center[0], 215.)]
+                  "G1 X%.2f Y%.2f F12000" % (self.patch_center[0],
+                                             self.patch_park_y)]
         return lines
     def _estimate_start(self, nozzle):
         """Z offset from the load cells (Z_OFFSET_ESTIMATE, ad5x_zestimate):
@@ -1527,7 +1734,7 @@ class AD5XSetup:
         self._set("Review the results, then Save", 1.)
     def _step_finish(self, params):
         cf = self.printer.lookup_object('configfile')
-        moved = {s: self._autosave(s) for s in TUNING_SECTIONS}
+        moved = {s: self._autosave(s) for s in self.tuning_sections}
         moved = {s: v for s, v in moved.items() if v}
         self._act("saving")
         if moved:
@@ -1569,7 +1776,8 @@ class AD5XSetup:
         instead (probe z_offset stays ad5x.cfg's): the same first layer,
         offset = old z_offset - new z_offset."""
         cf = self.printer.lookup_object('configfile')
-        probe = self._autosave('probe')
+        # The AD5X only: another printer keeps its probe's z_offset
+        probe = {} if self.kiln else self._autosave('probe')
         if 'z_offset' in probe:
             old = float(self._settings('probe').get('z_offset', 0.))
             z = round(old - float(probe.pop('z_offset')), 4)
@@ -1581,7 +1789,7 @@ class AD5XSetup:
                 '_SET_GCODE_OFFSET Z=%.4f' % ({'z': z}, z))
             gcmd.respond_info("Z offset saved: %.3f mm (the print Z offset; "
                               "[probe] z_offset stays %.3f)" % (z, old))
-        moved = {s: self._autosave(s) for s in TUNING_SECTIONS}
+        moved = {s: self._autosave(s) for s in self.tuning_sections}
         moved = {s: v for s, v in moved.items() if v}
         if moved:
             self._write_tuning(moved)
@@ -1623,12 +1831,21 @@ class AD5XSetup:
                 sections[section] = {}
                 order.append(section)
             sections[section].update(opts)
-        out = ["# Calibration results of the AD5X setup wizard",
-               "# (SETUP_WIZARD_STEP STEP=finish). Included after the system",
-               "# defaults (ad5x.cfg)",
-               "# and before unit.cfg/local.cfg, which still win. Rewritten by",
-               "# the next wizard run; delete a section to go back to the",
-               "# defaults.", ""]
+        if self.kiln:
+            out = ["# Calibration results SAVE_CONFIG can't write into",
+                   "# printer.cfg (a read-only included file sets them), from",
+                   "# the setup wizard or SAVE_CONFIG ([kiln_setup]",
+                   "# tuning_sections). Rewritten by the next save; delete a",
+                   "# section to go back to the included file's values.", ""]
+        else:
+            out = ["# Calibration results of the AD5X setup wizard",
+                   "# (SETUP_WIZARD_STEP STEP=finish). Included after the "
+                   "system",
+                   "# defaults (ad5x.cfg)",
+                   "# and before unit.cfg/local.cfg, which still win. "
+                   "Rewritten by",
+                   "# the next wizard run; delete a section to go back to the",
+                   "# defaults.", ""]
         for section in order:
             out.append("[%s]" % (section,))
             out += ["%s: %s" % kv for kv in sorted(sections[section].items())]
@@ -1665,9 +1882,809 @@ class AD5XSetup:
                     found.append("%s [%s] %s" % (name, section,
                                                  m.group(1).lower()))
         return found
+    # Other printers ([kiln_setup]): the steps their hardware has, and their
+    # own versions of the probe, mesh and Z offset steps (_kstep_*). The
+    # self-check, PID, shaper, summary and finish are the AD5X's, with
+    # [kiln_setup]'s defaults; the IFS steps come only with Kiln's IFS
+    # module.
+    STEP_LABELS = {
+        "selfcheck": "Self-check", "nozzle": "Nozzle size",
+        "probe": "Probe calibration",
+        "pid": "PID tune", "mesh": "Bed mesh",
+        "shaper": "Vibration compensation", "filament": "Filament",
+        "ifs": "IFS tuning", "trash": "Purge box check",
+        "zoffset": "Z offset (first layer)", "soak": "Bed soak calibration",
+        "summary": "Summary", "finish": "Save (Klipper restarts)"}
+    def _kiln_options(self, config):
+        # Mesh step: a command of the printer's own (its print start's
+        # mesh hook, so the wizard's mesh has a print's Z reference, and a
+        # probe plugin's way of meshing), else BED_MESH_CALIBRATE
+        self.mesh_gcode = config.get('mesh_gcode', '')
+        # place_height (mm): the nozzle is put this far above the bed by
+        # hand before a probe Z can't home on yet is calibrated
+        # (place_nozzle)
+        self.place_height = config.getfloat('place_height', 20., above=5.)
+        # Read and not used since the Eddy's probe step left Kiln's core
+        # for the kiln-eddy plugin (plugin API 1.23): an older setup.cfg
+        # or printer.cfg that sets them still loads
+        for opt in ('mesh_scan_speed', 'tap_nozzle_temp'):
+            config.get(opt, None)
+        # Z offset step: the print start it runs ({bed}, {nozzle}: the
+        # patch's temperatures), the command that keeps the offset found,
+        # the print end, and the variables.cfg value the status shows as
+        # the saved offset ("" none)
+        self.start_gcode = config.get(
+            'start_gcode', 'PRINT_START BED={bed:g} EXTRUDER={nozzle:g} '
+            'BED_MESH=none')
+        self.zoffset_save_gcode = config.get('zoffset_save_gcode',
+                                             'Z_OFFSET_APPLY_PROBE')
+        self.end_gcode = config.get('end_gcode', 'PRINT_END')
+        self.zoffset_variable = config.get('zoffset_variable', '')
+        # Runtime
+        self.menu = False           # the wizard prompt was asked for
+        self.echoed = ""            # the last message sent to the console
+        self.probe_queue = []       # paper test: TESTZ lines to send
+        self.z_before = None        # Z offset step: the offset to put back
+    def _kiln_connect(self):
+        self.connected = True
+        self.steps = self._kiln_steps()
+        th = self.printer.lookup_object('toolhead', None)
+        if th is None or (self.patch_center is not None
+                          and self.patch_park_y is not None):
+            return
+        # (the kinematics' limits: toolhead.get_status needs the MCU's
+        # clock, not synced yet at connect)
+        st = th.get_kinematics().get_status(self.reactor.monotonic())
+        lo, hi = st['axis_minimum'], st['axis_maximum']
+        if self.patch_center is None:
+            self.patch_center = ((lo.x + hi.x) / 2., (lo.y + hi.y) / 2.)
+        if self.patch_park_y is None:
+            # behind the farthest patch (40 mm behind the centre)
+            self.patch_park_y = min(self.patch_center[1] + 40.
+                                    + self.patch_size, hi.y - 10.)
+    def _has(self, name):
+        return self.printer.lookup_object(name, None) is not None
+    def _kiln_steps(self):
+        """This printer's steps (KILN_STEPS order), from its config's
+        objects: a probe (probe step, then mesh and Z offset), an
+        accelerometer and resonance_tester (shaper), Kiln's IFS module
+        (filament, IFS; the purge box with its macro), the soak module;
+        then the plugins' steps (register_step): one that replaces a core
+        step takes its place (also where the core wouldn't have it), a new
+        one goes after the step it names, else before the summary."""
+        kind = self._has('probe')
+        have = {"selfcheck", "pid", "summary", "finish"}
+        # One nozzle: its size (a printer with more tools sets each one's
+        # in its config; SET_NOZZLE_SIZE refuses there)
+        if self._has('kiln_nozzle') and not self._has('extruder1'):
+            have.add("nozzle")
+        if kind:
+            have.add("probe")
+            if self._has('bed_mesh'):
+                have.add("mesh")
+            if self._has('gcode_macro ' + self.start_gcode.split()[0]):
+                have.add("zoffset")
+        if self._accelerometer() and self._has('resonance_tester'):
+            have.add("shaper")
+        if self._has('ifs'):
+            have |= {"filament", "ifs"}
+            if self._has('gcode_macro _PURGE_BOX_POS'):
+                have.add("trash")
+        if self._has('ad5x_soak'):
+            have.add("soak")
+        added = []
+        for name, entry in self.plugin_steps.items():
+            if not self._step_available(entry):
+                have.discard(name)
+            elif entry['replaces']:
+                have.add(name)
+            else:
+                added.append(name)
+        steps = [s for s in KILN_STEPS if s in have]
+        for name in added:
+            after = self.plugin_steps[name]['after']
+            at = steps.index(after) + 1 if after in steps \
+                else steps.index("summary")
+            steps.insert(at, name)
+        return tuple(steps)
+    def _step_available(self, entry):
+        if entry['available'] is None:
+            return True
+        try:
+            return bool(entry['available']())
+        except Exception:
+            logging.exception("ad5x_setup: step %s availability",
+                              entry['name'])
+            return False
+    def _accelerometer(self):
+        return any(self.printer.lookup_objects(c) for c in ACCEL_CHIPS)
+    def _z_homeable(self):
+        """Z can home: no check a plugin added (register_z_homeable) says
+        it can't (a probe Z homes on that isn't calibrated yet)."""
+        for check in self.z_checks:
+            try:
+                if check() is False:
+                    return False
+            except Exception:
+                logging.exception("ad5x_setup: Z check")
+        return True
+    def _need_z(self):
+        if not self._z_homeable():
+            raise self.printer.command_error(
+                "Z can't home before the probe is calibrated: run the probe "
+                "step and Save first")
+    def _pending(self, section):
+        """Options a calibration set in [section] this session, not saved
+        yet (SAVE_CONFIG writes them)."""
+        cf = self.printer.lookup_object('configfile')
+        items = cf.get_status(self.reactor.monotonic()).get(
+            'save_config_pending_items') or {}
+        return dict(items.get(section) or {})
+    def _centre_xy(self):
+        """Where the nozzle calibrates: [safe_z_home] home_xy_position
+        (where Z homes), else the patch centre."""
+        xy = self._settings('safe_z_home').get('home_xy_position')
+        if isinstance(xy, (list, tuple)) and len(xy) == 2:
+            return float(xy[0]), float(xy[1])
+        return self.patch_center
+    def _manual_probe_active(self):
+        mp = self.printer.lookup_object('manual_probe', None)
+        return mp is not None and bool(
+            mp.get_status(self.reactor.monotonic()).get('is_active'))
+    def _kiln_sensor_check(self, add):
+        sensor = self.printer.lookup_object(
+            'filament_switch_sensor %s' % (self.filament_sensor,), None)
+        if sensor is None:
+            add("Filament sensor", False, "not configured", False)
+            return
+        st = sensor.get_status(self.reactor.monotonic())
+        add("Filament sensor", True, "filament" if st.get(
+            'filament_detected') else "empty", False)
+    def _kiln_safe(self, step):
+        """Another printer's cleanup after a failed or aborted step, before
+        heaters and fan off: a paper test still open is stopped; the Z
+        offset step puts the offset back and ends like a print."""
+        script = []
+        if self._manual_probe_active():
+            script.append("ABORT")
+        if step == "zoffset":
+            # From the print start on: end like a print (heaters, park)
+            started = self.z_before is not None or self.z_patched
+            if self.z_before is not None:
+                gm = self.printer.lookup_object('gcode_move', None)
+                now = gm.get_status()['homing_origin'].z if gm else 0.
+                if abs(now - self.z_before) > 1e-6:
+                    script.append("SET_GCODE_OFFSET Z_ADJUST=%.4f"
+                                  % (self.z_before - now,))
+                self.z_before = None
+            if started:
+                script.append(self.end_gcode)
+        elif step == "probe" and self._homed():
+            script += ["G91", "G1 Z10 F600", "G90"]
+        return script
+    def _echo(self, message):
+        """Another printer has no wizard screen: the step's messages go to
+        the console too, one line per kind (not every heating update)."""
+        key = message.split(':')[0]
+        if key == self.echoed:
+            return
+        self.echoed = key
+        self.gcode.respond_info("%s %s: %s" % (self.label, self.step,
+                                               message), log=False)
+    def _prompt(self, title, text, buttons, footer=()):
+        """A Fluidd/Mainsail prompt (Klipper's action:prompt_*): buttons
+        (label, G-code, style)."""
+        out = ["action:prompt_begin %s" % (title,)]
+        out += ["action:prompt_text %s" % (t,) for t in text if t]
+        out += ["action:prompt_button %s|%s|%s" % b for b in buttons]
+        out += ["action:prompt_footer_button %s|%s|%s" % b for b in footer]
+        out.append("action:prompt_show")
+        for line in out:
+            self.gcode.respond_raw("// " + line.replace('\n', ' '))
+    def _prompt_end(self):
+        self.gcode.respond_raw("// action:prompt_end")
+    def _menu(self):
+        """The wizard on a printer without its screen: each step a button
+        (its result so far beside it), Save last."""
+        text = ["Run the steps in order; each asks before it moves where "
+                "it needs you. Results so far:"]
+        buttons = []
+        for i, step in enumerate(self.steps):
+            res = self.results.get(step)
+            label = "%d. %s" % (i + 1, self._step_label(step))
+            if res:
+                text.append("%s: %s" % (label, res))
+            buttons.append((label, "SETUP_WIZARD_STEP STEP=%s" % (step,),
+                            "primary" if step == "finish" else "secondary"))
+        if self.state in ("running", "waiting_user"):
+            text.append("Now: %s (%s)" % (self.step, self.message))
+        self._prompt("Kiln setup", text, buttons, footer=[
+            ("Abort step", "SETUP_WIZARD_STEP ACTION=abort", "error"),
+            ("Close", "SETUP_WIZARD_STEP ACTION=close", "secondary")])
+    def _ask(self, kind):
+        """The prompt for a step waiting for the user."""
+        w = "SETUP_WIZARD_STEP ACTION="
+        abort = ("Abort", w + "abort", "error")
+        if kind == "place_nozzle":
+            self._prompt("Probe calibration", [
+                "Z can't home before the probe is calibrated. With the "
+                "motors off, turn the Z lead screws by hand until the nozzle "
+                "is about %.0f mm above the bed. Then Continue: X and Y "
+                "home and the nozzle moves to the bed centre." % (
+                    self.place_height,)],
+                [("Continue", w + "accept", "primary")], [abort])
+        elif kind == "paper_test":
+            self._prompt("Paper test", [
+                "Put a sheet of paper under the nozzle. Lower the nozzle "
+                "until the paper drags a little when you move it, then "
+                "Accept (or Fluidd/Mainsail's own manual probe dialog: "
+                "TESTZ, ACCEPT)."],
+                [("%+g mm" % d, w + "adjust DELTA=%g" % d,
+                  "secondary") for d in (-1., -.1, -.025, .025, .1, 1.)]
+                + [("Accept", w + "accept", "primary")], [abort])
+        elif kind == "patch":
+            self._prompt("Z offset", [
+                "Gaps between the lines or lifted edges: Closer. Squashed, "
+                "torn lines: Away. Print another patch to check, Keep when "
+                "the lines touch and are flat."],
+                [("Closer 0.05", w + "adjust DELTA=-0.05", "secondary"),
+                 ("Closer 0.01", w + "adjust DELTA=-0.01", "secondary"),
+                 ("Away 0.01", w + "adjust DELTA=0.01", "secondary"),
+                 ("Away 0.05", w + "adjust DELTA=0.05", "secondary"),
+                 ("Print another", "SETUP_WIZARD_STEP STEP=zoffset",
+                  "secondary"),
+                 ("Keep", w + "accept", "primary")], [abort])
+        elif kind == "clear_bed":
+            self._prompt("Z offset saved", [
+                "Remove the test print from the bed, then Done."],
+                [("Done", w + "accept", "primary")])
+        elif kind == "resume":
+            self._prompt(self._step_label(self.step), [
+                self.message, "Klipper restarted to load what was saved. "
+                "Continue to go on with this step."],
+                [("Continue", w + "accept", "primary")],
+                [("Not now", w + "abort", "secondary")])
+    def _nozzle_choice(self):
+        """The nozzle step's sizes as Fluidd/Mainsail prompt buttons."""
+        nz = self.printer.lookup_object('kiln_nozzle')
+        st = nz.get_status(self.reactor.monotonic())
+        size = st.get('size')
+        buttons = [("%g mm%s" % (s, " (now)" if size is not None
+                                 and abs(s - size) < .001 else ""),
+                    "SETUP_WIZARD_STEP STEP=nozzle SIZE=%g" % (s,),
+                    "primary" if size is not None and abs(s - size) < .001
+                    else "secondary") for s in st.get('sizes', ())]
+        self._prompt("Nozzle size", [
+            "The nozzle fitted now: %s. Pick its size. A new size is saved "
+            "(nozzle.cfg) and Klipper restarts; then run the wizard on from "
+            "the next step. Slice with a profile for the same nozzle." % (
+                "%g mm" % (size,) if size is not None else "unknown")],
+            buttons, footer=[("Back", "SETUP_WIZARD_STEP ACTION=wizard",
+                              "secondary")])
+        return "%s: nozzle sizes shown" % (self.label,)
+    def _kstep_nozzle(self, params):
+        """Another printer: save the nozzle size (SET_NOZZLE_SIZE, which
+        restarts Klipper when it changes). The result is kept first, so
+        the wizard shows it after the restart."""
+        nz = self.printer.lookup_object('kiln_nozzle')
+        try:
+            size = float(params.get('SIZE', ''))
+        except ValueError:
+            size = None
+        sizes = nz.get_status(self.reactor.monotonic()).get('sizes', ())
+        match = [s for s in sizes if size is not None and abs(s - size) < .001]
+        if not match:
+            raise self.printer.command_error(
+                "Nozzle size: SIZE= one of %s (mm)" % (
+                    ", ".join("%g" % s for s in sizes),))
+        size = match[0]
+        running = nz.get_status(self.reactor.monotonic()).get('size')
+        if running is not None and abs(running - size) < .001:
+            self._result("nozzle", "%g mm" % (size,))
+            self._set("Nozzle size %g mm (unchanged)" % (size,), 1.)
+            return
+        self._result("nozzle", "%g mm (Klipper restarted)" % (size,))
+        self._set("Saving nozzle size %g mm; Klipper restarts" % (size,), .5)
+        self.state = "done"
+        self._persist(False)
+        self._gcode("SET_NOZZLE_SIZE SIZE=%g" % (size,))
+    def _kiln_step_ended(self, step):
+        """Another printer: the step's end in the console, and the wizard
+        prompt again when it was open."""
+        if self.state in ("done", "failed", "aborted"):
+            res = self.results.get(step, "") if self.state == "done" else ""
+            detail = res or self.message
+            self.gcode.respond_info("%s %s: %s%s" % (
+                self.label, step, self.state,
+                ": " + detail if detail else ""), log=False)
+        self.echoed = ""
+        self._prompt_end()
+        if self.menu:
+            self._menu()
+    def _wait_answer(self, prompt, message):
+        """state waiting_user with prompt until ACTION=accept; no answer
+        in user_timeout: an error."""
+        self.z_accept = False
+        self.prompt = prompt
+        self.state = "waiting_user"
+        self._act("waiting")
+        self._set(message)
+        self._ask(prompt)
+        end = self.reactor.monotonic() + self.user_timeout
+        try:
+            while not self.z_accept:
+                if self.reactor.monotonic() > end:
+                    raise self.printer.command_error(
+                        "No answer for %.0f min: stopped" % (
+                            self.user_timeout / 60.,))
+                self._pause(.1)
+        finally:
+            self.prompt = None
+            self.state = "running"
+            self._prompt_end()
+    def _probe_answer(self, action, delta):
+        """ACTION=accept / adjust while the probe step waits: the nozzle is
+        placed (place_nozzle), or the paper test's TESTZ / ACCEPT."""
+        if self.state != "waiting_user" or self.prompt not in (
+                "place_nozzle", "paper_test") or (
+                action == 'adjust' and self.prompt != "paper_test"):
+            raise self._refuse("not_waiting", "SETUP_WIZARD_STEP: ACTION=%s "
+                               "works only while the %s is waiting for you"
+                               % (action, "paper test" if action == 'adjust'
+                                  else "step"))
+        if action == 'accept':
+            self.z_accept = True
+            return "%s: probe accepted" % (self.label,)
+        if (delta is None or not math.isfinite(delta)
+                or abs(delta) > PAPER_MAX_ADJUST):
+            raise self._refuse("bad_parameter", "SETUP_WIZARD_STEP: DELTA= "
+                               "must be between -%g and %g" % (
+                                   PAPER_MAX_ADJUST, PAPER_MAX_ADJUST))
+        self.probe_queue = self.probe_queue + ["TESTZ Z=%.3f" % (delta,)]
+        return "%s: nozzle %+.3f mm" % (self.label, delta)
+    def _paper_test(self, command):
+        """Run a command that opens Klipper's manual probe (the paper test:
+        PROBE_CALIBRATE, a probe plugin's own) and wait while it is
+        open: TESTZ / ACCEPT from the console or the manual probe dialog,
+        or ACTION=adjust / accept here. An ACCEPT sent here runs the
+        calibration inside this step (its error fails the step)."""
+        self.probe_queue = []
+        self._gcode(command)
+        if not self._manual_probe_active() and not self._batch():
+            raise self.printer.command_error(
+                "%s didn't start the paper test" % (command.split()[0],))
+        self.z_accept = False
+        self.prompt = "paper_test"
+        self.state = "waiting_user"
+        self._act("waiting")
+        self._set("Paper test: lower the nozzle until the paper drags, then "
+                  "accept", .3)
+        self._ask("paper_test")
+        end = self.reactor.monotonic() + self.user_timeout
+        try:
+            while self._manual_probe_active():
+                while self.probe_queue:
+                    line, self.probe_queue = (self.probe_queue[0],
+                                              self.probe_queue[1:])
+                    self._gcode(line)
+                if self.z_accept:
+                    self.z_accept = False
+                    self.prompt = None
+                    self.state = "running"
+                    self._prompt_end()
+                    self._act("probing")
+                    self._set("Calibrating (the probe moves over the spot, "
+                              "a couple of minutes)", .4)
+                    self._gcode("ACCEPT")
+                    break
+                if self.reactor.monotonic() > end:
+                    self._gcode("ABORT")
+                    raise self.printer.command_error(
+                        "No answer for %.0f min: the paper test was stopped"
+                        % (self.user_timeout / 60.,))
+                self._pause(.1)
+        finally:
+            self.prompt = None
+            if self.state == "waiting_user":
+                self.state = "running"
+            self._prompt_end()
+        # An ACCEPT from the console runs the calibration in that command:
+        # the next command here waits for it (the G-code lock)
+        self._gcode("M400")
+    def _place_nozzle(self):
+        """Before a probe Z homes on is first calibrated: the user puts the
+        nozzle about place_height above the bed by hand (motors off), X and
+        Y home (safe_z_home lifts Z by its z_hop first), the nozzle goes to
+        the centre, and Z is taken as higher than it is (the paper test
+        lowers it; too high is safe, too low could stop short of the
+        bed). Returns that assumed Z."""
+        self._gcode("M84")
+        self._wait_answer("place_nozzle", "Move the nozzle by hand to about "
+                          "%.0f mm above the bed, then continue"
+                          % (self.place_height,))
+        self._act("homing")
+        self._set("Homing X and Y", .1)
+        self._gcode("G28 X Y")
+        x, y = self._centre_xy()
+        z_hop = float(self._settings('safe_z_home').get('z_hop', 0.) or 0.)
+        z = self.place_height + z_hop + 10.
+        self._gcode("G90\nG1 X%.2f Y%.2f F6000\nSET_KINEMATIC_POSITION Z=%.1f"
+                    % (x, y, z))
+        return z
+    def _kstep_probe(self, params):
+        """The probe's Z offset by the paper test (PROBE_CALIBRATE). A
+        probe plugin replaces this step with its own (register_step)."""
+        self._home()
+        x, y = self._centre_xy()
+        self._gcode("G90\nG1 Z10 F600\nG1 X%.2f Y%.2f F6000" % (x, y))
+        self._act("probing")
+        self._set("Probing the bed", .1)
+        self._paper_test("PROBE_CALIBRATE")
+        z = self._pending('probe').get('z_offset')
+        if z is None:
+            raise self.printer.command_error(
+                "The paper test ended without a result (aborted, or accepted "
+                "without lowering the nozzle)")
+        self._gcode("G91\nG1 Z10 F600\nG90")
+        self._result("probe", "probe z_offset %s" % (z,))
+        self.pending_save = True
+        self._set("Probe Z offset ready to save", 1.)
+    def _kstep_shaper(self, params):
+        # SHAPER_CALIBRATE moves Z to its probe point: Z must home
+        self._need_z()
+        self._step_shaper(params)
+    def _kstep_mesh(self, params):
+        """Bed mesh like a print's: home, the bed at mesh_bed_temp (the
+        nozzle at mesh_nozzle_temp when set), then mesh_gcode (the printer's
+        own mesh, e.g. its print start's hook), else BED_MESH_CALIBRATE."""
+        self._need_z()
+        keep_bed = int(params.get('KEEP_BED', 0) or 0)
+        self._home(z=True)
+        self._to_centre()
+        targets = {'heater_bed': self.mesh_bed}
+        if self.mesh_nozzle:
+            targets['extruder'] = self.mesh_nozzle
+        command = self.mesh_gcode or "BED_MESH_CALIBRATE PROFILE=default"
+        try:
+            self._heat_and_wait(targets, (0., .3))
+            self._act("probing")
+            self._set("Probing the bed", .35)
+            self._gcode(command)
+        except Exception:
+            self._gcode_raw("SET_HEATER_TEMPERATURE HEATER=heater_bed "
+                            "TARGET=0")
+            raise
+        finally:
+            self._gcode_raw("SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0")
+        if not keep_bed:
+            self._gcode("SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0")
+        bm = self.printer.lookup_object('bed_mesh').get_status(
+            self.reactor.monotonic())
+        rows = bm.get('probed_matrix') or [[]]
+        points = [z for row in rows for z in row]
+        if points:
+            self._result("mesh", "%dx%d points, range %.3f mm" % (
+                len(rows[0]), len(rows), max(points) - min(points)))
+        else:
+            self._result("mesh", "done")
+        self.pending_save = True
+        self._set("Bed mesh ready to save", 1.)
+    def _kstep_zoffset(self, params):
+        """First-layer test patch, as the AD5X's without its IFS, load cells
+        and macros: start_gcode (the printer's print start, no mesh), a
+        patch at the bed centre with live +/- (SET_GCODE_OFFSET Z_ADJUST),
+        more patches beside it, then zoffset_save_gcode keeps the offset
+        (Klipper's Z_OFFSET_APPLY_PROBE, or the printer's own wrapper) and
+        end_gcode ends like a print."""
+        self._need_z()
+        self.z_deltas = []
+        self.z_accept = self.z_reprint = False
+        self.z_patched = False
+        self.z_before = None
+        self.zoffset_plan = None
+        nozzle, bed = self._plan(params, None, 0)
+        gm = self.printer.lookup_object('gcode_move')
+        self.z_before = gm.get_status()['homing_origin'].z
+        self._act("preparing")
+        self._set("Preparing like a print: home, heat to %.0f/%.0f C, purge"
+                  % (nozzle, bed), .05)
+        self.action_fn = self._start_action
+        try:
+            self._gcode(self.start_gcode.format(bed=bed, nozzle=nozzle))
+        finally:
+            self.action_fn = None
+        self.z_start = self._zoffset()
+        # PRINT_START may set the offset itself (a probe's saved one): what
+        # an abort puts back is the offset before the patches
+        self.z_before = self.z_start
+        index = 0
+        while True:
+            self.state = "waiting_user"
+            self._act("printing_patch", index + 1)
+            self._set("Test patch %d: Closer until the lines touch and "
+                      "flatten; squashed, torn lines: Away" % (index + 1,), .5)
+            self._ask("patch")
+            self.z_patched = True
+            self._guard_start()
+            try:
+                for line in self._patch_gcode(index):
+                    self._apply_z_deltas()
+                    self._gcode(line)
+                if self.guard_on:
+                    self._gcode("M400")
+            finally:
+                self._guard_stop()
+            self._act("waiting")
+            self._set("Check the patch: adjust and print another, or keep",
+                      .9)
+            end = self.reactor.monotonic() + self.user_timeout
+            while not (self.z_accept or self.z_reprint):
+                self._apply_z_deltas()
+                if self.reactor.monotonic() > end:
+                    self._set("No answer for %.0f min: keeping the offset"
+                              % (self.user_timeout / 60.,))
+                    break
+                self._pause(.1)
+            self._apply_z_deltas()
+            if not self.z_reprint:
+                break
+            self.z_reprint = False
+            index += 1
+        self._prompt_end()
+        self.state = "running"
+        self._act("saving")
+        live = self._zoffset()
+        if self.zoffset_save_gcode:
+            self._gcode(self.zoffset_save_gcode)
+        self.z_before = None        # kept: an abort from here on keeps it
+        self._gcode(self.end_gcode)
+        self._result("zoffset", "Z offset %.3f mm" % (live,))
+        if self.zoffset_save_gcode and self._save_waiting():
+            # Z_OFFSET_APPLY_PROBE (the stock probe's z_offset, a probe
+            # plugin's own section) left something for Save
+            self.pending_save = True
+        self._ask("clear_bed")
+        self._clear_bed()
+    # Wizard steps from plugins (plugin API 1.23, docs/plugin-api.md
+    # "Wizard steps from plugins"): register_step and the helpers a step's
+    # handler uses. Not on the AD5X: register_step and register_z_homeable
+    # say False there and nothing changes. The helpers work only inside a
+    # step's handler (it runs as the core steps do, in the background,
+    # taking the G-code lock per command).
+    def register_step(self, name, label, handler, after=None,
+                      replaces=False, available=None):
+        """Add a step (or replace one of Kiln's, replaces=True: its name
+        and place). handler(params): the step, params the command's
+        parameters (upper case names); returning is done, a command error
+        failed (step_failed). after: the step it follows (default: before
+        the summary). available(): False leaves the step out on this
+        printer (asked at Klipper's connect). True when added."""
+        if not self.kiln:
+            return False
+        error = self.printer.config_error
+        name = str(name)
+        if not STEP_NAME_RE.match(name):
+            raise error("register_step: '%s' is not a step name (a-z, 0-9, "
+                        "_, starting with a letter)" % (name,))
+        if not callable(handler) or (available is not None
+                                     and not callable(available)):
+            raise error("register_step %s: handler and available must be "
+                        "callable" % (name,))
+        if replaces and (name not in KILN_STEPS or name in FIXED_STEPS):
+            raise error("register_step %s: replaces=True takes one of "
+                        "Kiln's steps: %s" % (name, ", ".join(
+                            s for s in KILN_STEPS if s not in FIXED_STEPS)))
+        if not replaces and name in KILN_STEPS:
+            raise error("register_step %s: one of Kiln's steps; "
+                        "replaces=True to take its place" % (name,))
+        if name in self.plugin_steps:
+            raise error("register_step %s: another plugin %s it already"
+                        % (name, "replaced" if replaces else "added"))
+        if after is not None and (after == "finish" or not
+                                  STEP_NAME_RE.match(str(after))):
+            raise error("register_step %s: after='%s' is not a step it can "
+                        "follow" % (name, after))
+        self.plugin_steps[name] = {
+            'name': name, 'label': str(label or name), 'handler': handler,
+            'after': None if replaces else after, 'replaces': bool(replaces),
+            'available': available}
+        if self.connected:
+            self.steps = self._kiln_steps()
+        return True
+    def register_z_homeable(self, callback):
+        """callback() False: Z can't home now (a probe Z homes on isn't
+        calibrated): the self-check homes X and Y only, mesh, shaper and Z
+        offset refuse to start. True when added."""
+        if not self.kiln:
+            return False
+        if not callable(callback):
+            raise self.printer.config_error(
+                "register_z_homeable: callback must be callable")
+        self.z_checks.append(callback)
+        return True
+    def _step_label(self, step):
+        entry = self.plugin_steps.get(step)
+        if entry is not None:
+            return entry['label']
+        return self.STEP_LABELS.get(step, step)
+    def run_gcode(self, script):
+        """Run G-code (each line under the G-code lock); stops the step on
+        Abort"""
+        self._gcode(script)
+    def status(self, message=None, progress=None, action=None):
+        """The step's message (console too), progress 0-1 and action key"""
+        if action is not None:
+            self._act(action)
+        self._set(message, progress)
+    def check(self):
+        """Stop here when Abort was asked or Klipper shut down"""
+        self._check()
+    def pause(self, seconds):
+        self._pause(seconds)
+    def home(self, z=False):
+        """G28 when not homed (z: else G28 Z); X and Y only while Z can't
+        home"""
+        self._home(z)
+    def z_homeable(self):
+        return self._z_homeable()
+    def require_z(self):
+        """A command error unless Z can home"""
+        self._need_z()
+    def centre_xy(self):
+        """Where the nozzle calibrates: [safe_z_home] home_xy_position,
+        else the bed centre"""
+        return self._centre_xy()
+    def place_nozzle(self):
+        """The user puts the nozzle place_height above the bed by hand; X
+        and Y home, the nozzle goes to centre_xy, Z is taken as high.
+        Returns that Z."""
+        return self._place_nozzle()
+    def paper_test(self, command):
+        """Run a command that opens Klipper's manual probe and wait for
+        the paper test (prompt paper_test: ACTION=adjust / accept)"""
+        self._paper_test(command)
+    def heat_and_wait(self, targets, progress=(0., 1.)):
+        """Heaters {name: temp} on, wait within 1 C (abortable)"""
+        self._heat_and_wait(dict(targets), tuple(progress))
+    def ask(self, title, text, buttons, prompt=None):
+        """Wait for one of buttons [(label, key[, style])]; returns the
+        key. The status prompt is prompt (default: the step's name); the
+        answer comes with ACTION=answer ANSWER=<key> (endpoint: answer),
+        or ACTION=accept for a key "accept". No answer in user_timeout: a
+        command error."""
+        if isinstance(text, str):
+            text = [text]
+        keys, shown = [], []
+        for b in buttons:
+            key = str(b[1])
+            if not ANSWER_RE.match(key) or key in keys:
+                raise self.printer.command_error(
+                    "ask: '%s' is not an answer key" % (key,))
+            keys.append(key)
+            shown.append((str(b[0]), "SETUP_WIZARD_STEP ACTION=answer "
+                          "ANSWER=%s" % (key,),
+                          str(b[2]) if len(b) > 2 else "secondary"))
+        if not keys:
+            raise self.printer.command_error("ask: no buttons")
+        self.answer = None
+        self.ask_keys = keys
+        self.prompt = str(prompt or self.step)
+        self.state = "waiting_user"
+        self._act("waiting")
+        self._set(title)
+        self._prompt(title, list(text), shown, [
+            ("Abort", "SETUP_WIZARD_STEP ACTION=abort", "error")])
+        end = self.reactor.monotonic() + self.user_timeout
+        try:
+            while self.answer is None:
+                if self.reactor.monotonic() > end:
+                    raise self.printer.command_error(
+                        "No answer for %.0f min: stopped" % (
+                            self.user_timeout / 60.,))
+                self._pause(.1)
+            return self.answer
+        finally:
+            self.ask_keys = []
+            self.prompt = None
+            if self.state == "waiting_user":
+                self.state = "running"
+            self._prompt_end()
+    def _answer(self, key):
+        """ACTION=answer ANSWER=<key> while a plugin step asks"""
+        if self.state != "waiting_user" or not self.ask_keys:
+            raise self._refuse("not_waiting", "SETUP_WIZARD_STEP: "
+                               "ACTION=answer works only while a step asks "
+                               "you something")
+        if key not in self.ask_keys:
+            raise self._refuse("bad_parameter", "SETUP_WIZARD_STEP: ANSWER= "
+                               "one of %s" % (", ".join(self.ask_keys),))
+        self.answer = key
+        return "%s: %s answered %s" % (self.label, self.step, key)
+    def result(self, text):
+        """The step's result (status results.<step>), kept like a core
+        step's"""
+        self._result(self.step, str(text))
+    def needs_save(self):
+        """Something waits for Save (status pending_save)"""
+        self.pending_save = True
+    def pending(self, section):
+        """Options set in [section] this session, not saved yet"""
+        return self._pending(section)
+    def settings(self, section):
+        """[section] as Klipper read it (with the SAVE_CONFIG block)"""
+        return dict(self._settings(section))
+    def step_done(self, message=None):
+        self._set(message, 1.)
+    def step_failed(self, message):
+        raise self.printer.command_error(str(message))
+    def save_and_restart(self, message, params=None):
+        """Save what waits (SAVE_CONFIG; nothing waiting: RESTART), Klipper
+        restarts, and the wizard waits with prompt resume to run this step
+        again with params (and RESUMED=1). Doesn't return."""
+        params = {str(k).upper(): str(v) for k, v in (params or {}).items()}
+        params['RESUMED'] = '1'
+        self.resume = {'step': self.step, 'params': params}
+        self._act("saving")
+        self._set(message, 1.)
+        self.state = "done"
+        self._persist(False)
+        self._gcode("SAVE_CONFIG" if self._save_waiting() else "RESTART")
+        raise StepRestarting()
+    def _save_waiting(self):
+        cf = self.printer.lookup_object('configfile')
+        st = cf.get_status(self.reactor.monotonic())
+        return bool(self.pending_save or st.get('save_config_pending')
+                    or st.get('save_config_pending_items'))
+    def _resume_ready(self, saved, message):
+        """At Klipper's ready: a plugin step saved and restarted Klipper"""
+        step = str(saved.get('step', ''))
+        params = saved.get('params')
+        if not isinstance(params, dict):
+            params = {}
+        if step not in self.steps or step not in self.plugin_steps:
+            # (a core step of that name, the stock probe's when the probe
+            # plugin is off, isn't the step that restarted)
+            self.message = ("Step %s is not here any more (its plugin is "
+                            "off or gone): not resumed" % (step,))
+            self.reactor.register_callback(lambda e: self._persist(False))
+            return
+        self.resume = {'step': step, 'params': {
+            str(k): str(v) for k, v in params.items()}}
+        self.step = step
+        self.state = "waiting_user"
+        self.prompt = "resume"
+        self.progress = 0.
+        self.message = "%s: Klipper restarted; continue the step" % (
+            message or self._step_label(step),)
+        self.reactor.register_callback(lambda e: self._ask("resume"))
+    def _resume_accept(self):
+        step, params = self.resume['step'], dict(self.resume['params'])
+        self.resume = None
+        self.prompt = None
+        self.state = "idle"
+        self._prompt_end()
+        self._start(step, params, inline=False)
+        return "%s: %s resumed" % (self.label, step)
+    def _resume_drop(self, message):
+        self.resume = None
+        self.prompt = None
+        self.state = "aborted" if message else "idle"
+        if message:
+            self.message = message
+        self._prompt_end()
+        self.reactor.register_callback(lambda e: self._persist(False))
+        return message
     def _request_wizard(self):
         """SETUP_WIZARD: leave the flag for the screen (S70helixscreen
-        reads it at its next start) and tell a running screen."""
+        reads it at its next start) and tell a running screen. Another
+        printer (no wizard screen): the steps as a Fluidd/Mainsail
+        prompt."""
+        if self.kiln:
+            self.menu = True
+            self._menu()
+            return ("Setup wizard: the steps are in the prompt (Fluidd, "
+                    "Mainsail), or SETUP_WIZARD_STEP STEP=<%s>"
+                    % ("|".join(self.steps),))
         try:
             with open(self.wizard_flag, "w") as f:
                 f.write("requested by SETUP_WIZARD\n")

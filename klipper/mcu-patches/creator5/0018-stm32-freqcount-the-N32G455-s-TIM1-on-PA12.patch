@@ -1,0 +1,208 @@
+From 4a4f1311553cca3b2eee8b7a69d64df4f79c9deb Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Fri, 11 Dec 2026 22:21:44 -0700
+Subject: [PATCH] stm32: freqcount: the N32G455's TIM1 on PA12
+
+The Creator 5's toolhead board (an N32G455) reads its probe pin's
+sensor, an LC oscillator, the way the level board reads its own: stock's
+firmware counts it with TIM1 in external clock mode 2 on PA12 (TIM1_ETR,
+no remap, a floating input), 500 counts per block, and timestamps each
+block end with another timer (registers read on the board under stock's
+firmware). Build the frequency counter for that chip too: TIM1 counts,
+TIM2 captures on ITR0. TIM2's ITR0 being TIM1's TRGO was tested on the
+same board: TIM2 captured on TRC while TIM1's MMS was "update" and
+stopped when it was set back. TIM2 runs at half the 144MHz system clock
+(stm32f1.c's APB1 prescaler 4).
+
+On by default only for the N32G430; the toolhead's build turns it on.
+---
+ src/stm32/Kconfig     | 14 ++++---
+ src/stm32/freqcount.c | 86 ++++++++++++++++++++++++++++---------------
+ 2 files changed, 65 insertions(+), 35 deletions(-)
+
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index 5fc300a0c..c0fb55b59 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -558,13 +558,15 @@ endchoice
+ 
+ 
+ config STM32_FREQCOUNT
+-    bool "Frequency counter on PA0 (TIM8 external clock)"
+-    depends on MACH_N32G430
+-    default y
++    bool "Frequency counter (N32G430: TIM8 on PA0; N32G455: TIM1 on PA12)"
++    depends on MACH_N32G430 || MACH_N32G455
++    default y if MACH_N32G430
+     help
+-        Count the edges of a signal on PA0 with TIM8 and report its
+-        frequency for probing (trigger_analog), as the Creator 5 level
+-        board's eddy probe needs. Uses TIM8 and TIM2.
++        Count the edges of a signal with a timer's external clock input
++        and report its frequency for probing (trigger_analog), as the
++        Creator 5's eddy sensors need: the level board's (N32G430, TIM8
++        on PA0) and the toolhead's (N32G455, TIM1 on PA12). Uses that
++        timer and TIM2.
+ 
+ config GD32H7_CREATOR5_MAINBOARD
+     bool "Flashforge Creator 5 main board (motor outputs held off)"
+diff --git a/src/stm32/freqcount.c b/src/stm32/freqcount.c
+index 374e26b06..47fe87b7a 100644
+--- a/src/stm32/freqcount.c
++++ b/src/stm32/freqcount.c
+@@ -1,15 +1,18 @@
+-// Frequency counter on TIM8's external clock input (N32G430, PA0)
++// Frequency counter on a timer's external clock input (N32G430: TIM8 on
++// PA0; N32G455: TIM1 on PA12)
+ //
+ // Copyright (C) 2026  Kiln OS contributors
+ //
+ // This file may be distributed under the terms of the GNU GPLv3 license.
+ 
+-// Measures the frequency of a signal on PA0 (an LC oscillator, the
+-// Creator 5 level board's bed probe) by reciprocal counting: TIM8 counts
++// Measures the frequency of a signal (an LC oscillator: the Creator 5
++// level board's bowl sensor on the N32G430's PA0, the toolhead's probe on
++// the N32G455's PA12) by reciprocal counting: the counter timer counts
+ // the signal's edges on its external trigger input (ETR, external clock
+-// mode 2) and ends a block every "n" counts; each block end (TIM8 update,
++// mode 2) and ends a block every "n" counts; each block end (its update,
+ // sent as TRGO) makes TIM2, free running on the system clock, capture
+-// its counter (CC1 on TRC = ITR1 = TIM8). The capture is turned into a
++// its counter (CC1 on TRC: the counter's TRGO on ITR1 for TIM8 on the
++// N32G430, ITR0 for TIM1 on the N32G455). The capture is turned into a
+ // system clock time, so a sample is "n" counts over the exact number of
+ // system clock ticks they took. "n" follows the signal so that a block
+ // lasts about the requested sample period.
+@@ -24,7 +27,12 @@
+ //
+ // Register facts: Nations N32G430 user manual V1.0, chapters 9 and 10
+ // (TIMx_SMCTRL, TIMx_CTRL2, TIMx_CCMOD1, the internal trigger table) and
+-// 5 (TIM8_ETR on PA0 is AF8).
++// 5 (TIM8_ETR on PA0 is AF8). N32G455 (the STM32F1 layout its port in
++// stm32f1.c relies on): TIM1_ETR is PA12 with no remap, read as a
++// floating input, as the Creator 5 toolhead's stock firmware sets it up
++// (its registers read on the board, 2026-12-12); TIM2's ITR0 is TIM1's
++// TRGO, tested on the same board (TIM2 captured on TRC while TIM1's MMS
++// was "update" and stopped when it was set back).
+ 
+ #include <string.h> // memcpy
+ #include "autoconf.h" // CONFIG_CLOCK_FREQ
+@@ -33,23 +41,43 @@
+ #include "board/irq.h" // irq_disable
+ #include "board/misc.h" // timer_read_time
+ #include "command.h" // DECL_COMMAND
+-#include "internal.h" // TIM8
++#include "internal.h" // TIM8, TIM1
+ #include "sched.h" // DECL_TASK
+ #include "sensor_bulk.h" // sensor_bulk_report
+ #include "trigger_analog.h" // trigger_analog_update
+ 
+-#define FC_GPIO GPIO('A', 0)
+-#define FC_GPIO_AF 8
+-#define FC_ITR 1 // TIM2's ITR1 is TIM8's TRGO
+-
+-// TIM2 runs at 2 * PCLK1 (APB1 prescaler 4 at 128MHz): half the
+-// system clock
+-#if CONFIG_CLOCK_FREQ != 128000000
+-  #error "freqcount: TIM2 rate assumed to be half of a 128MHz clock"
++#if CONFIG_MACH_N32G430
++  #define FC_TIM TIM8
++  #define FC_TIM_BASE TIM8_BASE
++  #define FC_GPIO GPIO('A', 0)
++  #define FC_GPIO_MODE GPIO_FUNCTION(8)
++  #define FC_ITR 1 // TIM2's ITR1 is TIM8's TRGO
++  #define FC_PIN_NAME "PA0"
++  // TIM2 runs at 2 * PCLK1 (APB1 prescaler 4 at 128MHz): half the
++  // system clock
++  #if CONFIG_CLOCK_FREQ != 128000000
++    #error "freqcount: TIM2 rate assumed to be half of a 128MHz clock"
++  #endif
++  #define TIM_CR2_MMS_UPD TIM_CR2_MMS_UPDATE
++  #define TIM_CCMR1_CC1S_TRGC TIM_CCMR1_CC1S_TRC
++#elif CONFIG_MACH_N32G45x
++  #define FC_TIM TIM1
++  #define FC_TIM_BASE TIM1_BASE
++  #define FC_GPIO GPIO('A', 12)
++  #define FC_GPIO_MODE GPIO_INPUT
++  #define FC_ITR 0 // TIM2's ITR0 is TIM1's TRGO
++  #define FC_PIN_NAME "PA12"
++  // TIM2 runs at 2 * PCLK1 (stm32f1.c: APB1 prescaler 4 at 144MHz): half
++  // the system clock
++  #if CONFIG_CLOCK_FREQ != 144000000
++    #error "freqcount: TIM2 rate assumed to be half of a 144MHz clock"
++  #endif
++  #define TIM_CR2_MMS_UPD (2U << TIM_CR2_MMS_Pos)
++  #define TIM_CCMR1_CC1S_TRGC (3U << TIM_CCMR1_CC1S_Pos)
+ #endif
+ #define TIM2_TICK 2 // system clock ticks per TIM2 tick
+ 
+-DECL_CONSTANT_STR("RESERVE_PINS_freqcount", "PA0");
++DECL_CONSTANT_STR("RESERVE_PINS_freqcount", FC_PIN_NAME);
+ 
+ // Errors reported in place of a value (and to trigger_analog)
+ enum {
+@@ -89,7 +117,7 @@ fc_stop_hw(void)
+ {
+     if (!is_enabled_pclock(TIM2_BASE))
+         return;
+-    TIM8->CR1 = 0;
++    FC_TIM->CR1 = 0;
+     TIM2->CR1 = 0;
+     TIM2->DIER = 0;
+     NVIC_DisableIRQ(TIM2_IRQn);
+@@ -129,7 +157,7 @@ TIM2_IRQHandler(void)
+         next = next < MIN_N ? MIN_N : (next > MAX_N ? MAX_N : next);
+     }
+     fc->n_next = next;
+-    TIM8->ARR = next - 1;
++    FC_TIM->ARR = next - 1;
+     if (!fc->have_last || sr & TIM_SR_CC1OF) {
+         fc->have_last = 1;
+         sched_wake_task(&freqcount_wake);
+@@ -154,23 +182,23 @@ TIM2_IRQHandler(void)
+ static void
+ fc_start_hw(struct freqcount *fc, uint32_t filter, uint32_t prescale)
+ {
+-    gpio_peripheral(FC_GPIO, GPIO_FUNCTION(FC_GPIO_AF), 0);
+-    enable_pclock(TIM8_BASE);
++    gpio_peripheral(FC_GPIO, FC_GPIO_MODE, 0);
++    enable_pclock(FC_TIM_BASE);
+     enable_pclock(TIM2_BASE);
+ 
+-    // TIM8: count ETR edges, end a block (update, TRGO) every n counts
+-    TIM8->SMCR = (TIM_SMCR_ECE | (prescale << TIM_SMCR_ETPS_Pos)
++    // Counter: count ETR edges, end a block (update, TRGO) every n counts
++    FC_TIM->SMCR = (TIM_SMCR_ECE | (prescale << TIM_SMCR_ETPS_Pos)
+                   | (filter << TIM_SMCR_ETF_Pos));
+-    TIM8->CR2 = TIM_CR2_MMS_UPDATE;
+-    TIM8->PSC = 0;
+-    TIM8->ARR = START_N - 1;
+-    TIM8->EGR = TIM_EGR_UG;
++    FC_TIM->CR2 = TIM_CR2_MMS_UPD;
++    FC_TIM->PSC = 0;
++    FC_TIM->ARR = START_N - 1;
++    FC_TIM->EGR = TIM_EGR_UG;
+ 
+-    // TIM2: free running, capture CC1 on TRC (TIM8's TRGO)
++    // TIM2: free running, capture CC1 on TRC (the counter's TRGO)
+     TIM2->PSC = 0;
+     TIM2->ARR = 0xffff;
+     TIM2->SMCR = FC_ITR << TIM_SMCR_TS_Pos;
+-    TIM2->CCMR1 = TIM_CCMR1_CC1S_TRC;
++    TIM2->CCMR1 = TIM_CCMR1_CC1S_TRGC;
+     TIM2->CCER = TIM_CCER_CC1E;
+     TIM2->EGR = TIM_EGR_UG;
+     TIM2->SR = 0;
+@@ -185,7 +213,7 @@ fc_start_hw(struct freqcount *fc, uint32_t filter, uint32_t prescale)
+ 
+     armcm_enable_irq(TIM2_IRQHandler, TIM2_IRQn, 2);
+     TIM2->CR1 = TIM_CR1_CEN;
+-    TIM8->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
++    FC_TIM->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
+ }
+ 
+ static void
+-- 
+2.43.0
+

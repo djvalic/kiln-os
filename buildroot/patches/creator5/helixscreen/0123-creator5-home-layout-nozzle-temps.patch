@@ -1,0 +1,363 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 8 Dec 2026 18:00:00 -0700
+Subject: [PATCH] home: Creator 5 default home layout with every hotend's temperature
+
+Upstream's default layout gives a printer without a tool changer object
+one Nozzle Temperature tile, the active extruder's. Kiln OS's Creator 5
+config has four extruders and, until Kiln's tool change is written, no
+toolchanger object, so three of the four hotends were not on the home
+screen.
+
+A preset seed (panel_widgets/<preset>/home.json, read by
+PanelWidgetConfig::load_preset_overlay) for creator5 and creator5_pro,
+the same file in both, changes the medium tier (the 800x480 panel):
+
+    printer | nozzle | bed      | fans  | notifications
+    picture | temps  | filament | light | chamber
+    print status                | temperature graph
+
+- Nozzle Temperatures (the four heads, one under the other) in place of
+  Nozzle Temperature, beside the printer picture;
+- the environment slot is three cells wide and fills left to right from
+  upstream's candidate list: on a 5 Pro the filament sensor, the chamber
+  light and the chamber temperature; a Creator 5 has the filament sensor
+  and two empty cells (the light and the chamber temperature are gated
+  on their hardware, which follows kiln-model's extras through the
+  Klipper config);
+- the temperature graph is one cell shorter.
+
+Other tiers, and the tool changer arrangement (+ams_is_tool_changer),
+stay upstream's, with Nozzle Temperatures switched off there.
+
+Checked with the resolver (default_layout_resolver.cpp) on a 12x8 grid
+for a Creator 5, a 5 Pro and a tool changer: no overlap, and the tool
+changer arrangement is upstream's.
+
+Kiln per-printer split: Creator 5 only (creator5/); the AD5X build never
+applies it.
+---
+ .../config/panel_widgets/creator5/home.json   | 154 ++++++++++++++++++
+ .../panel_widgets/creator5_pro/home.json      | 154 ++++++++++++++++++
+ 2 files changed, 308 insertions(+)
+
+diff --git a/assets/config/panel_widgets/creator5/home.json b/assets/config/panel_widgets/creator5/home.json
+new file mode 100644
+index 00000000..1001f350
+--- /dev/null
++++ b/assets/config/panel_widgets/creator5/home.json
+@@ -0,0 +1,154 @@
++{
++  "_comment": "Kiln OS, Creator 5 and 5 Pro: the medium tier of the default home layout (the 800x480 panel) with every hotend's temperature. Nozzle Temperatures (the four heads, one under the other) takes the place of the active nozzle's tile beside the printer picture. The environment slot under bed, fans and notifications is three cells wide, filled left to right: filament sensor, light, chamber temperature on a 5 Pro; a Creator 5 without the light and chamber sensor leaves those cells empty. The temperature graph is one cell shorter. Other tiers and the tool changer arrangement (+ams_is_tool_changer) stay upstream's, without Nozzle Temperatures. The same file serves both presets (panel_widgets/creator5/ and panel_widgets/creator5_pro/).",
++  "anchors": [
++    {
++      "id": "nozzle_temps",
++      "placements": {
++        "medium": {
++          "col": 4,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 4
++        }
++      }
++    },
++    {
++      "slot": "spool_env_rl",
++      "placements": {
++        "medium": {
++          "col": 6,
++          "row": 2,
++          "colspan": 6,
++          "rowspan": 2
++        },
++        "medium+ams_is_tool_changer": {
++          "col": 8,
++          "row": 2,
++          "colspan": 4,
++          "rowspan": 2
++        }
++      },
++      "alternatives": [
++        {
++          "cells": [
++            {
++              "candidates": [
++                {
++                  "id": "tool_switcher",
++                  "requires": [
++                    "ams_is_tool_changer"
++                  ]
++                }
++              ],
++              "at": [
++                0,
++                0,
++                4,
++                2
++              ]
++            }
++          ]
++        },
++        {
++          "cells": [
++            {
++              "candidates": [
++                "ams"
++              ],
++              "at": [
++                0,
++                0,
++                4,
++                2
++              ]
++            }
++          ]
++        },
++        {
++          "cells": [
++            {
++              "candidates": "ENV_FIL",
++              "at": [
++                0,
++                0,
++                2,
++                2
++              ]
++            },
++            {
++              "candidates": "ENV_FIL",
++              "at": [
++                2,
++                0,
++                2,
++                2
++              ]
++            },
++            {
++              "candidates": "ENV_FIL",
++              "at": [
++                4,
++                0,
++                2,
++                2
++              ]
++            }
++          ]
++        }
++      ]
++    },
++    {
++      "id": "temp_graph",
++      "placements": {
++        "micro": {
++          "col": 8,
++          "row": 4,
++          "colspan": 4,
++          "rowspan": 4
++        },
++        "medium": {
++          "col": 8,
++          "row": 4,
++          "colspan": 4,
++          "rowspan": 4
++        },
++        "large": {
++          "col": 12,
++          "row": 6,
++          "colspan": 4,
++          "rowspan": 4
++        },
++        "xlarge": {
++          "col": 12,
++          "row": 6,
++          "colspan": 4,
++          "rowspan": 4
++        },
++        "xxlarge": {
++          "col": 0,
++          "row": 6,
++          "colspan": 16,
++          "rowspan": 6
++        },
++        "medium+ams_is_tool_changer": {
++          "col": 8,
++          "row": 4,
++          "colspan": 4,
++          "rowspan": 4
++        }
++      }
++    }
++  ],
++  "disabled": {
++    "medium": [
++      "tips",
++      "temperature"
++    ],
++    "medium+ams_is_tool_changer": [
++      "tips",
++      "temperature",
++      "bed_temperature",
++      "nozzle_temps"
++    ]
++  }
++}
+diff --git a/assets/config/panel_widgets/creator5_pro/home.json b/assets/config/panel_widgets/creator5_pro/home.json
+new file mode 100644
+index 00000000..1001f350
+--- /dev/null
++++ b/assets/config/panel_widgets/creator5_pro/home.json
+@@ -0,0 +1,154 @@
++{
++  "_comment": "Kiln OS, Creator 5 and 5 Pro: the medium tier of the default home layout (the 800x480 panel) with every hotend's temperature. Nozzle Temperatures (the four heads, one under the other) takes the place of the active nozzle's tile beside the printer picture. The environment slot under bed, fans and notifications is three cells wide, filled left to right: filament sensor, light, chamber temperature on a 5 Pro; a Creator 5 without the light and chamber sensor leaves those cells empty. The temperature graph is one cell shorter. Other tiers and the tool changer arrangement (+ams_is_tool_changer) stay upstream's, without Nozzle Temperatures. The same file serves both presets (panel_widgets/creator5/ and panel_widgets/creator5_pro/).",
++  "anchors": [
++    {
++      "id": "nozzle_temps",
++      "placements": {
++        "medium": {
++          "col": 4,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 4
++        }
++      }
++    },
++    {
++      "slot": "spool_env_rl",
++      "placements": {
++        "medium": {
++          "col": 6,
++          "row": 2,
++          "colspan": 6,
++          "rowspan": 2
++        },
++        "medium+ams_is_tool_changer": {
++          "col": 8,
++          "row": 2,
++          "colspan": 4,
++          "rowspan": 2
++        }
++      },
++      "alternatives": [
++        {
++          "cells": [
++            {
++              "candidates": [
++                {
++                  "id": "tool_switcher",
++                  "requires": [
++                    "ams_is_tool_changer"
++                  ]
++                }
++              ],
++              "at": [
++                0,
++                0,
++                4,
++                2
++              ]
++            }
++          ]
++        },
++        {
++          "cells": [
++            {
++              "candidates": [
++                "ams"
++              ],
++              "at": [
++                0,
++                0,
++                4,
++                2
++              ]
++            }
++          ]
++        },
++        {
++          "cells": [
++            {
++              "candidates": "ENV_FIL",
++              "at": [
++                0,
++                0,
++                2,
++                2
++              ]
++            },
++            {
++              "candidates": "ENV_FIL",
++              "at": [
++                2,
++                0,
++                2,
++                2
++              ]
++            },
++            {
++              "candidates": "ENV_FIL",
++              "at": [
++                4,
++                0,
++                2,
++                2
++              ]
++            }
++          ]
++        }
++      ]
++    },
++    {
++      "id": "temp_graph",
++      "placements": {
++        "micro": {
++          "col": 8,
++          "row": 4,
++          "colspan": 4,
++          "rowspan": 4
++        },
++        "medium": {
++          "col": 8,
++          "row": 4,
++          "colspan": 4,
++          "rowspan": 4
++        },
++        "large": {
++          "col": 12,
++          "row": 6,
++          "colspan": 4,
++          "rowspan": 4
++        },
++        "xlarge": {
++          "col": 12,
++          "row": 6,
++          "colspan": 4,
++          "rowspan": 4
++        },
++        "xxlarge": {
++          "col": 0,
++          "row": 6,
++          "colspan": 16,
++          "rowspan": 6
++        },
++        "medium+ams_is_tool_changer": {
++          "col": 8,
++          "row": 4,
++          "colspan": 4,
++          "rowspan": 4
++        }
++      }
++    }
++  ],
++  "disabled": {
++    "medium": [
++      "tips",
++      "temperature"
++    ],
++    "medium+ams_is_tool_changer": [
++      "tips",
++      "temperature",
++      "bed_temperature",
++      "nozzle_temps"
++    ]
++  }
++}

@@ -1,0 +1,70 @@
+#!/bin/sh
+# Creator 5 image only (board/creator5/post-build.sh installs it): wakes
+# the small boards (heater, toolhead, level) from Flashforge's boot stage
+# with kiln-boards-wake, before Klipper starts (S61klipper). After a
+# power-on they wait there until the host answers their "Ready" banner
+# (docs/creator5/klipper.md, "The small boards' boot stage").
+#
+# Only when Klipper is on, by the same test as S61klipper's
+# (/data/ad5x/klipper.enable, or the image's
+# /usr/lib/kiln/device/klipper-on marker for a device whose boards run
+# Klipper from the factory; the Creator 5's image has none): otherwise
+# nothing talks to the boards and they stay in the boot stage. The waker
+# listens up to 24 s per board (all three at once), sends "A" only after a
+# banner and otherwise only Klipper's identify; boards that already run
+# their application (a restart without a power cycle) are found running,
+# after the full 24 s. Always exits 0: Klipper reports a board it can't
+# reach. Its log: /run/kiln/boards-wake.log.
+#
+# The toolhead's probe: /run/kiln/klipper/probe.cfg (which printer.cfg
+# includes) includes, from what the toolhead board answered identify with
+# at this start (kiln-boards-wake --state):
+#   probe-stock.cfg  the stock firmware's probe commands (its pin is one
+#                    only the stock firmware fakes);
+#   probe-kiln.cfg   Kiln's frequency counter (creator5_pin_probe);
+# and stepper_z's endstop is then the probe. Otherwise, and when it didn't
+# answer, z-no-probe.cfg: no probe, a placeholder Z endstop, Z can't home
+# (docs/creator5/klipper.md, "The probe and the toolhead firmware").
+
+umask 022
+
+LOG=/run/kiln/boards-wake.log
+STATE=/run/kiln/boards
+PROBE=/run/kiln/klipper/probe.cfg
+STOCK_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/probe-stock.cfg
+KILN_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/probe-kiln.cfg
+NO_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/z-no-probe.cfg
+
+case "$1" in
+start | restart)
+	rm -rf "$STATE"
+	rm -f "$PROBE"
+	if [ ! -f /data/ad5x/klipper.enable ] && [ ! -e /usr/lib/kiln/device/klipper-on ]; then
+		exit 0
+	fi
+	mkdir -p /run/kiln
+	echo "kiln-boards-wake: waking the heater, toolhead and level boards"
+	kiln-boards-wake -v --state "$STATE" > "$LOG" 2>&1
+	rc=$?
+	grep -v '^kiln-boards-wake:' "$LOG"
+	[ "$rc" -eq 0 ] || echo "kiln-boards-wake: exit $rc, see $LOG"
+	if grep -qx 'firmware=flashforge' "$STATE/eboard" 2>/dev/null &&
+			[ -f "$STOCK_PROBE" ]; then
+		mkdir -p "${PROBE%/*}"
+		echo "[include $STOCK_PROBE]" > "$PROBE"
+		echo "kiln-boards-wake: toolhead on stock firmware: its probe configured"
+	elif grep -qx 'firmware=kiln' "$STATE/eboard" 2>/dev/null &&
+			[ -f "$KILN_PROBE" ]; then
+		mkdir -p "${PROBE%/*}"
+		echo "[include $KILN_PROBE]" > "$PROBE"
+		echo "kiln-boards-wake: toolhead on Kiln firmware: probe pin configured"
+	elif [ -f "$NO_PROBE" ]; then
+		mkdir -p "${PROBE%/*}"
+		echo "[include $NO_PROBE]" > "$PROBE"
+		echo "kiln-boards-wake: toolhead firmware without a probe (or no answer): no probe, Z can't home"
+	else
+		echo "kiln-boards-wake: no probe and no z-no-probe.cfg: Klipper won't start (stepper_z has no endstop)"
+	fi
+	;;
+esac
+exit 0

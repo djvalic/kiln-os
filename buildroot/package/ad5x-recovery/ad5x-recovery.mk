@@ -48,6 +48,9 @@ define AD5X_RECOVERY_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/bin/ad5x-stock-copy
 	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/slot.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/slot.sh
+	# Stock's IFS step off when its board update is armed (issue #124)
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/stock-ifs.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/stock-ifs.sh
 	# Which printer an update is for (ad5x-swu-apply, docs/devices.md)
 	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/kiln-package.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/kiln-package.sh

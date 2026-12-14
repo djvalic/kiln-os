@@ -1,0 +1,15 @@
+# Kiln OS on the Neptune 4 Max: the owner's Neptune OS inittab (BusyBox init, started by /sbin/neptune-preinit)
+::sysinit:/bin/mkdir -p /dev/pts /dev/shm /run/lock/subsys
+::sysinit:/bin/mount -a
+null::sysinit:/bin/ln -sf /proc/self/fd /dev/fd
+null::sysinit:/bin/ln -sf /proc/self/fd/0 /dev/stdin
+null::sysinit:/bin/ln -sf /proc/self/fd/1 /dev/stdout
+null::sysinit:/bin/ln -sf /proc/self/fd/2 /dev/stderr
+::sysinit:/etc/init.d/rcS
+
+# Login prompt on the kernel console (ttyS2 at 1500000 on the printer).
+::respawn:/usr/lib/neptune/console-getty
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/etc/init.d/rcK
+::shutdown:/bin/umount -a -r

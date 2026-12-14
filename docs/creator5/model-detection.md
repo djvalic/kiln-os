@@ -104,20 +104,25 @@ chamber_fans yes`.
 (`machine_from_name`: `AD5X`, `Creator5`, `Creator5Pro`), or by stock's `/usr/prog/app_startup.sh`,
 which Kiln's root doesn't have. The image's `os-release` is in the read-only root and says
 `Creator5`. On a Pro, `S05kiln-model` binds `/run/kiln/os-release` over `/usr/lib/os-release`
-(`/etc/os-release` is a link to it), so HelixScreen shows the 5 Pro's name and picture. Chosen
-over a HelixScreen patch that reads `/run/kiln/model` because it needs no change to HelixScreen
-(no patch to carry over every HelixScreen update) and works for any other program that reads
-`os-release` the same way; on a Creator 5 nothing is bound at all. The cost: `VERSION_CODENAME`
+(`/etc/os-release` is a link to it). HelixScreen's board identity takes the panel and touch
+defaults from it, but not the printer type, which its first settings name (the Creator 5); a
+small Creator 5 patch (0122, [screen.md](screen.md)) makes a saved Creator 5 type follow the
+board identity, so a Pro shows the 5 Pro's name and picture and gets its preset. Chosen over a
+HelixScreen patch that reads `/run/kiln/model` because the board identity is upstream's and
+works for any other program that reads `os-release` the same way; on a Creator 5 nothing is
+bound at all. The cost: `VERSION_CODENAME`
 then names the model, not the image. Today's readers only compare it with `AD5X` (Moonraker's
 `kiln_os`, `ad5x-touch-units`) or read the image file itself (`tools/make_swu.sh`), so none
 changes behavior. A reader that wants the image's printer takes `KILN_IMAGE_CODENAME` when
-present, or matches the prefix `Creator5`.
+present, or matches the prefix `Creator5`; a shell script sources `lib/printer.sh`, which
+gives `KILN_PRINTER=creator5` for both.
 
 **Klipper**: `klipper/creator5/printer.cfg` has `[include /run/kiln/klipper/*.cfg]`. Klipper
 accepts a pattern that matches nothing, so on a Creator 5 it includes nothing and on a Pro
-`enclosure.cfg`, which includes `creator5-pro.cfg`. The Creator 5's Klipper config is not
-installed by the image yet; when it is, it goes to `/usr/share/kiln/klipper/creator5/` (the
-path `kiln-model` names, `KILN_C5_KLIPPER_DIR` in its tests). The chamber heater has no Klipper
+`enclosure.cfg`, which includes `creator5-pro.cfg`. The Creator 5 image installs its Klipper
+config in `/usr/share/kiln/klipper/creator5/` (`klipper.mk`'s per-device step; the path
+`kiln-model` names, `KILN_C5_KLIPPER_DIR` in its tests), so on a Pro the include is written;
+Kiln's Klipper itself stays off on a Creator 5. The chamber heater has no Klipper
 file yet: it stays off on the stock main board ([klipper.md](klipper.md)).
 
 **Moonraker's `kiln_os`** (to be added): a `model` field in `machine.kiln_os.info`, the contents
@@ -143,12 +148,14 @@ on its own.
 Nothing of this is in the AD5X image. `kiln-model` and `S05kiln-model` are installed only by
 `board/creator5/post-build.sh`, which only `creator5_defconfig` runs
 (`BR2_ROOTFS_POST_BUILD_SCRIPT`; `ad5x_defconfig` names `board/common/post-build.sh` alone). Run on
-an image whose `VERSION_CODENAME` isn't `Creator5*` anyway, `kiln-model detect` writes nothing.
+an image whose `VERSION_CODENAME` isn't `Creator5` or `Creator5Pro` anyway (read by
+`lib/printer.sh`, as the AD5X's start-up scripts read it), `kiln-model detect` writes nothing.
 
 ## Tests
 
 `tools/test_kiln_model.sh` runs `kiln-model` on fixture roots (`KILN_MODEL_ROOT`; a folder for
 `usershare`, `KILN_MODEL_USERSHARE`, so nothing is mounted): every layer, the extras and their
 overrides, the files in `/run/kiln`, the `os-release` copy, the Klipper include, `set`, a
-`model.conf` with shell in it, USB test mode, and the AD5X image. It runs with any POSIX shell,
+`model.conf` with shell in it, USB test mode, the AD5X image, and the image's printer as
+`lib/printer.sh` reads it (no codename, another one, the first line, `Creator5Pro`). It runs with any POSIX shell,
 also with the image's BusyBox.

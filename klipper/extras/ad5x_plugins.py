@@ -187,7 +187,7 @@ import time
 # The plugin API this system offers (docs/plugin-api.md): major.minor.
 # Minor: additions only. Major: something plugins may use changed or went.
 # post-build.sh copies it to /usr/lib/os-release as AD5X_PLUGIN_API.
-PLUGIN_API_VERSION = "1.22"
+PLUGIN_API_VERSION = "1.23"
 
 CONFIG_DIR = "/home/klipper/printer_data/config"
 SHIPPED_DIR = "/usr/share/ad5x/plugins"
@@ -270,7 +270,8 @@ MODULE_DIRS_KEPT = ('extras', 'python', 'moonraker', 'root')
 # reported by tools/check_plugin.py
 PLUGIN_JSON_KEYS = ('name', 'description', 'version', 'author', 'url',
                     'requires_os', 'requires', 'conflicts', 'owns_ifs',
-                    'module_dirs', 'hosts', 'devices', 'hardware', 'parts')
+                    'module_dirs', 'hosts', 'devices', 'hardware', 'parts',
+                    'provides', 'saved_sections')
 # Name prefixes kept for Kiln OS and its official plugins (plugin API 1.6,
 # docs/plugin-api.md "Names"): Klipper modules, Moonraker components,
 # plugin.cfg sections and macros of any other plugin starting with them
@@ -418,6 +419,47 @@ HARDWARE_KEYS = ('requires', 'requires_any', 'uses', 'params')
 PART_KEYS = ('requires', 'requires_any', 'params')
 # The fields 1.22 adds to plugin.json and catalog entries
 DECLARE_KEYS = ('devices', 'hardware', 'parts')
+# Roles a plugin can take over from the printer's own config (plugin API
+# 1.23, plugin.json "provides"; read only with requires_os 1.23 or later):
+# probe, the printer's probe (probe_text, PROBE_NAME)
+PROVIDES_API = (1, 23)
+PROVIDE_ROLES = ('probe',)
+# The probe slot (plugin API 1.23): next to plugins-active.cfg, written
+# with it; on a printer whose device.json names its stock probe file
+# (probe_config) and whose printer.cfg includes this file instead of that
+# one. The AD5X has none.
+PROBE_NAME = "probe-active.cfg"
+PROBE_HEADER = """\
+# The printer's probe (docs/plugin-api.md "Probe plugins"): Kiln's stock
+# probe file, or, when an enabled plugin provides the probe, that plugin
+# (its plugin.cfg, through plugins-active.cfg). Written by Kiln's plugin
+# manager when Klipper starts and when plugins change; don't edit it.
+"""
+# The probe hooks' old names (before plugin API 1.23), kept as aliases: a
+# PRINT_START of the owner's own may call them. The stock probe file has
+# them; with a probe plugin this file does.
+PROBE_ALIASES = (("_PROBE_PRINT_START_BEGIN", "KILN_PROBE_PRINT_START"),
+                 ("_PROBE_HOME_AND_MESH", "KILN_PROBE_HOME_AND_MESH"))
+# Macros a probe plugin defines although they start with KILN_: the hooks
+# the printer's print start calls (docs/plugin-api.md "Probe plugins")
+PROBE_HOOKS = ('kiln_probe_print_start', 'kiln_probe_home_and_mesh')
+# A probe plugin's calibration in printer.cfg's SAVE_CONFIG block (plugin
+# API 1.23, plugin.json "saved_sections", only with "provides"): moved
+# aside when the plugin goes off (Klipper would stop on sections nothing
+# reads), back when it comes on. The copies: SAVED_DIR_NAME next to
+# plugins.cfg, one <plugin>.cfg each, and printer.cfg as it was the first
+# time a section was moved (<name>-<date>.cfg)
+SAVED_SECTIONS_MAX = 8
+SAVED_SECTION_RE = re.compile(r"^[a-z0-9_]+( [a-z0-9_.-]+)?$", re.I)
+SAVED_DIR_NAME = ".kiln-saved"
+# Klipper's marker of the SAVE_CONFIG block (configfile.py AUTOSAVE_HEADER)
+AUTOSAVE_HEADER = """
+#*# <---------------------- SAVE_CONFIG ---------------------->
+#*# DO NOT EDIT THIS BLOCK OR BELOW. The contents are auto-generated.
+#*#
+"""
+# Most printer.cfg may hold for the plugin manager to edit it
+PRINTER_CFG_LIMIT = 4 << 20
 
 # Most a plugin file or plugins.cfg can hold (read_regular)
 READ_LIMIT = 1 << 20
@@ -463,7 +505,7 @@ def read_metadata(plugin_dir, name):
             'url': "", 'requires_os': "", 'requires': [], 'conflicts': [],
             'owns_ifs': False, 'module_dirs': [], 'hosts': None,
             'devices': None, 'hardware': None, 'parts': None,
-            'error': None}
+            'provides': [], 'saved_sections': [], 'error': None}
     path = os.path.join(plugin_dir, 'plugin.json')
     try:
         data = json.loads(read_regular(path))
@@ -503,7 +545,66 @@ def read_metadata(plugin_dir, name):
             meta[key] = val
             if err and not meta['error']:
                 meta['error'] = "plugin.json: %s: %s" % (key, err)
+    # plugin API 1.23: what it takes over from the printer's config (an
+    # older requires_os: not read, as an older Kiln OS doesn't)
+    req = parse_version(meta['requires_os'])
+    if req is not None and req >= PROVIDES_API:
+        meta['provides'], err = parse_provides(data.get('provides'))
+        if err and not meta['error']:
+            meta['error'] = "plugin.json: provides: %s" % (err,)
+        meta['saved_sections'], err = parse_saved_sections(
+            data.get('saved_sections'), meta['provides'],
+            os.path.join(plugin_dir, 'plugin.cfg'))
+        if err and not meta['error']:
+            meta['error'] = "plugin.json: saved_sections: %s" % (err,)
     return meta
+
+def section_key(name):
+    """A config section's name as Klipper compares it (lower case, one
+    space between words)"""
+    return " ".join(name.split()).lower()
+
+def parse_saved_sections(val, provides, cfg_path):
+    """plugin.json "saved_sections" (plugin API 1.23): (names, error).
+    Only with provides; each a section of the plugin's own plugin.cfg (a
+    plugin can't move Kiln's or another plugin's calibration aside)."""
+    if val is None:
+        return [], None
+    if not isinstance(val, list) or not all(isinstance(v, str)
+                                            for v in val) or not val:
+        return [], "a list of section names"
+    if not provides:
+        return [], "only with provides"
+    if len(val) > SAVED_SECTIONS_MAX:
+        return [], "at most %d" % (SAVED_SECTIONS_MAX,)
+    bad = [v for v in val
+           if not SAVED_SECTION_RE.match(" ".join(v.split()))]
+    if bad:
+        return [], "not a section name: %s" % (", ".join(bad),)
+    own = set(section_key(s) for s in _cfg_sections(cfg_path))
+    other = [v for v in val if section_key(v) not in own]
+    if other:
+        return [], "not a section of its plugin.cfg: %s" % (
+            ", ".join(other),)
+    out, seen = [], set()
+    for v in val:
+        if section_key(v) not in seen:
+            seen.add(section_key(v))
+            out.append(" ".join(v.split()))
+    return out, None
+
+def parse_provides(val):
+    """plugin.json "provides" (plugin API 1.23): (roles, error)"""
+    if val is None:
+        return [], None
+    if not isinstance(val, list) or not all(isinstance(v, str)
+                                            for v in val):
+        return [], "a list of names"
+    unknown = [v for v in val if v not in PROVIDE_ROLES]
+    if unknown:
+        return [], "unknown %s (this system knows %s)" % (
+            ", ".join(unknown), ", ".join(PROVIDE_ROLES))
+    return sorted(set(val)), None
 
 def is_legacy(requires_os):
     """A plugin written for the rules before RULES_API (docs/plugin-api.md
@@ -661,7 +762,7 @@ def read_device(device_file=DEVICE_JSON, features_file=DEVICE_FEATURES,
                 'params': {k: dict(v)
                            for k, v in AD5X_FEATURE_PARAMS.items()},
                 'addable': read_features_file(registry_file),
-                'source': 'none'}
+                'probe_config': '', 'source': 'none'}
     try:
         found = json.loads(read_regular(features_file, 1 << 16))
         if not isinstance(found, dict):
@@ -682,7 +783,13 @@ def read_device(device_file=DEVICE_JSON, features_file=DEVICE_FEATURES,
     params = dev.get('feature_params')
     if not isinstance(params, dict):
         params = {}
+    # plugin API 1.23: the stock probe file the probe slot includes
+    probe = dev.get('probe_config')
+    if not isinstance(probe, str) or not probe.startswith('/') \
+            or not probe.endswith('.cfg'):
+        probe = ''
     return {'id': dev['id'], 'ad5x': dev['id'] == AD5X_ID,
+            'probe_config': probe,
             'compatible': list(comp), 'features': feats,
             'params': {k: v for k, v in params.items()
                        if isinstance(v, dict)},
@@ -696,6 +803,23 @@ def devices_match(devices, device):
         return True
     return ANY_DEVICE in devices or any(c in device['compatible']
                                          for c in devices)
+
+def catalog_hidden(entry, device):
+    """Whether this printer leaves a catalog entry out (owner 2026-12-13):
+    on the AD5X, an entry whose "devices" names other printers only (not
+    "flashforge,ad5x", not "*"). An entry without "devices" (an older
+    list, or hardware only) stays, and so does every entry on any other
+    printer, which sorts them instead (sort_plugin)."""
+    return bool(device['ad5x']) and entry.get('devices') is not None \
+        and not devices_match(entry['devices'], device)
+
+def shown_catalog(catalog, device):
+    """The catalog (read_catalog) as this printer offers it: its entries
+    without the ones catalog_hidden leaves out. The plugin list, the
+    status (the screen, Moonraker's update entries), INSTALL_PLUGIN,
+    UPDATE_PLUGIN's pin and the update notices all read this."""
+    return {n: e for n, e in catalog.items()
+            if not catalog_hidden(e, device)}
 
 def _param_holds(op, want, have):
     if op == '==':
@@ -820,7 +944,8 @@ CONFIRM_TEXT = {
 }
 # Printers' names for that text (others: the compatible name itself)
 PRINTER_NAMES = {'flashforge,ad5x': "AD5X",
-                 'flashforge,creator5': "Creator 5"}
+                 'flashforge,creator5': "Creator 5",
+                 'elegoo,neptune4max': "Neptune 4 Max"}
 
 def files_hash(plugin_dir):
     """sha256 over the plugin's files as lib/plugin-root.sh's pr_key
@@ -896,6 +1021,9 @@ def confirm_text(info):
     if info['confirm'] == 'other':
         return CONFIRM_TEXT['other'] % (made_for(info['devices']),)
     return CONFIRM_TEXT['undeclared']
+
+NO_PROBE_SLOT = ("provides the printer's probe, and this printer's config "
+                 "has no probe slot (docs/plugin-api.md \"Probe plugins\")")
 
 def gate_reason(info, device):
     """Why the plugin can't run on this printer now (plan skips it,
@@ -1045,13 +1173,15 @@ def is_official(name, source, catalog):
     entry = catalog.get(name)
     return bool(entry) and entry['url'].startswith(OFFICIAL_URL_PREFIXES)
 
-def reserved_names(plugin_dir):
+def reserved_names(plugin_dir, probe=False):
     """Where a plugin uses a name kept for Kiln OS (RESERVED_PREFIXES), as
     the loader reads it: extras/ modules and packages, Moonraker
     components, plugin.cfg sections ([kiln_x], [ad5x_x name]) and macros
     ([gcode_macro KILN_X], any case, leading _ ignored). A list of
     "extras/kiln_x.py", "moonraker/components/kiln_x.py",
-    "plugin.cfg [kiln_x]"; [] when there is none."""
+    "plugin.cfg [kiln_x]"; [] when there is none. probe: the plugin
+    provides the probe (plugin API 1.23), its hook macros (PROBE_HOOKS)
+    are fine."""
     out = []
     for ext in [os.path.join(plugin_dir, 'extras')] + module_dirs(plugin_dir):
         if os.path.isdir(ext):
@@ -1070,6 +1200,8 @@ def reserved_names(plugin_dir):
         name = words[0].lower()
         if name == 'gcode_macro' and len(words) > 1:
             name = words[1].lower().lstrip('_')
+            if probe and words[1].lower() in PROBE_HOOKS:
+                continue
         if name.startswith(RESERVED_PREFIXES):
             out.append("plugin.cfg [%s]" % (sec,))
     return out
@@ -1112,9 +1244,12 @@ def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
     'confirmed' (the owner confirmed this copy, CONFIRM_NAME in
     user_dir), 'blocked' (gate_reason: plan skips it)."""
     found = {}
-    catalog = read_catalog(catalog_file, catalog_download)
     if device is None:
         device = read_device()
+    # The whole list says which plugins are Kiln's own (is_official); the
+    # entries this printer offers (shown_catalog) give pins and updates
+    catalog = read_catalog(catalog_file, catalog_download)
+    shown = shown_catalog(catalog, device)
     confirmed = read_confirmed(os.path.join(user_dir, CONFIRM_NAME))
     for source, base in (("shipped", shipped_dir), ("user", user_dir)):
         try:
@@ -1131,7 +1266,8 @@ def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
                 info['error'] = cfg_error(os.path.join(d, 'plugin.cfg'))
             official = is_official(name, source, catalog)
             if not info['error'] and not official:
-                info['error'] = reserved_error(reserved_names(d))
+                info['error'] = reserved_error(reserved_names(
+                    d, 'probe' in info['provides']))
             info.update({
                 'dir': d, 'source': source, 'official': official,
                 'compatible': api_compatible(info['requires_os']),
@@ -1148,7 +1284,7 @@ def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
                                                              name)),
                 # plugin API 1.11: installed pinned from the catalog
                 'pinned': source == 'user' and is_pinned(d)})
-            entry = catalog.get(name)
+            entry = shown.get(name)
             # plugin API 1.17: the checked-out commit of a git install
             # ("" otherwise), and whether the catalog moved its pin
             info['commit'] = head_commit(d) if source == 'user' else ''
@@ -1173,6 +1309,10 @@ def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
                 info['confirm_key']
                 and confirmed.get(name) == info['confirm_key'])
             info['blocked'] = gate_reason(info, device)
+            if not info['blocked'] and 'probe' in info['provides'] \
+                    and not device.get('probe_config'):
+                # plugin API 1.23: nowhere for its probe to go
+                info['blocked'] = NO_PROBE_SLOT
             info['parts_on'] = parts_on(info, device)
             found[name] = info
     return found
@@ -1208,7 +1348,8 @@ def plan(names, found, dirs=None, ifs_flag=None):
     plugin that isn't loaded (also when it is skipped itself), a conflict
     with a plugin listed before it, owns_ifs while the IFS doesn't answer
     as Klipper (ifs_flag missing, ifs_klipper) or when a plugin listed
-    before it drives the IFS already (only one can)."""
+    before it drives the IFS already (only one can), a second plugin that
+    provides the probe (plugin API 1.23)."""
     skipped = {}
     on_klipper = None
     for name in names:
@@ -1238,6 +1379,8 @@ def plan(names, found, dirs=None, ifs_flag=None):
                      or name in found[c]['conflicts']]
             owner = [c for c in active[:i]
                      if info['owns_ifs'] and found[c]['owns_ifs']]
+            probe = [c for c in active[:i] if 'probe' in info['provides']
+                     and 'probe' in found[c]['provides']]
             if missing:
                 skipped[name] = "needs plugin %s, which is not loaded" % (
                     ", ".join(missing),)
@@ -1250,6 +1393,11 @@ def plan(names, found, dirs=None, ifs_flag=None):
                 skipped[name] = ("drives the IFS, and so does %s, listed "
                                  "before it in plugins.cfg; only one plugin "
                                  "can" % (owner[0],))
+                break
+            if probe:
+                skipped[name] = ("provides the probe, and so does %s, "
+                                 "listed before it in plugins.cfg; only one "
+                                 "plugin can" % (probe[0],))
                 break
         else:
             return active, skipped
@@ -1289,6 +1437,159 @@ def active_text(lines, skipped, found=None):
                        for fn in info.get('parts_on', ()))
     return "\n".join(out) + "\n"
 
+def probe_path(plugins_file):
+    return os.path.join(os.path.dirname(plugins_file), PROBE_NAME)
+
+def probe_providers(names, found):
+    """The plugins in names that provide the probe (plugin API 1.23)"""
+    return [n for n in names if n in found
+            and 'probe' in found[n].get('provides', ())]
+
+def probe_text(device, enabled, active, skipped, found):
+    """probe-active.cfg (plugin API 1.23), None on a printer without a
+    probe slot: the stock probe file's include, or with a plugin that
+    provides the probe running, the old hook names as aliases; an enabled
+    provider that can't run leaves the slot empty (Klipper's start then
+    stops at [kiln_plugins]: the stock probe in its place could drive the
+    nozzle into the bed)."""
+    stock = device.get('probe_config') if device else ''
+    if not stock:
+        return None
+    out = PROBE_HEADER.splitlines()
+    running = probe_providers(active, found)
+    wanted = probe_providers(enabled, found)
+    if running:
+        out.append("# The probe: plugin %s" % (running[0],))
+        for old, new in PROBE_ALIASES:
+            out += ["", "[gcode_macro %s]" % (old,),
+                    "description: Old name of %s" % (new,),
+                    "gcode:", "    %s {rawparams}" % (new,)]
+    elif wanted:
+        out.append("# The probe: plugin %s, which can't run (%s); Kiln's "
+                   "stock probe is left out" % (
+                       wanted[0], " ".join(skipped.get(
+                           wanted[0], "skipped").split())))
+    else:
+        out.append("[include %s]" % (stock,))
+    return "\n".join(out) + "\n"
+
+# plugin API 1.23: a probe plugin's sections of printer.cfg's SAVE_CONFIG
+# block (plugin.json saved_sections)
+def autosave_lines(lines):
+    """The lines of a SAVE_CONFIG block (each "#*#" or "#*# ...", as
+    Klipper reads them): (lines before the first section, [(section key,
+    its lines without the "#*#" lines after it)]). ValueError on a line
+    Klipper wouldn't read."""
+    pre, chunks = [], []
+    for line in lines:
+        if not line.startswith("#*#") or (len(line) >= 4
+                                          and not line.startswith("#*# ")):
+            raise ValueError("a line in the SAVE_CONFIG block that isn't "
+                             "Klipper's: %r" % (line[:40],))
+        name = line[4:].strip()
+        if name.startswith("[") and name.endswith("]"):
+            chunks.append((section_key(name[1:-1]), [line]))
+        elif chunks:
+            chunks[-1][1].append(line)
+        else:
+            pre.append(line)
+    for _, chunk in chunks:
+        while len(chunk) > 1 and chunk[-1].rstrip() == "#*#":
+            chunk.pop()
+    return pre, chunks
+
+def split_autosave(text):
+    """printer.cfg as (everything up to and with Klipper's SAVE_CONFIG
+    marker, untouched; its block as autosave_lines gives it), or (text,
+    None) without a block. ValueError when Klipper wouldn't read the
+    block either (its checks in configfile.py _find_autosave_data)."""
+    pos = text.find(AUTOSAVE_HEADER)
+    if pos < 0:
+        if "\n#*# " in text:
+            raise ValueError("#*# lines without Klipper's SAVE_CONFIG marker")
+        return text, None
+    head = text[:pos + len(AUTOSAVE_HEADER)]
+    body = text[len(head):]
+    if "\n#*# " in text[:pos] or AUTOSAVE_HEADER.strip() in body:
+        raise ValueError("the SAVE_CONFIG block is damaged")
+    body = body.rstrip("\n")
+    return head, autosave_lines(body.split("\n") if body else [])
+
+def join_autosave(head, block):
+    """split_autosave's parts back as text, the block in Klipper's format
+    (one "#*#" line between sections)"""
+    pre, chunks = block
+    lines = list(pre)
+    if chunks:
+        lines.append("\n#*#\n".join("\n".join(c) for k, c in chunks))
+    return head + ("\n".join(lines) + "\n" if lines else "")
+
+def take_sections(text, keys):
+    """printer.cfg's text without the SAVE_CONFIG sections named in keys
+    (section_key): (new text, [(key, lines)] taken, the key of the section
+    that followed the first one taken or ""). Nothing above the block
+    changes. ValueError as split_autosave."""
+    head, block = split_autosave(text)
+    if block is None:
+        return text, [], ""
+    pre, chunks = block
+    taken = [c for c in chunks if c[0] in keys]
+    if not taken:
+        return text, [], ""
+    kept = [c for c in chunks if c[0] not in keys]
+    after = chunks[chunks.index(taken[0]) + 1:]
+    nxt = next((k for k, c in after if k not in keys), "")
+    return join_autosave(head, (pre, kept)), taken, nxt
+
+def put_sections(text, taken, nxt=""):
+    """printer.cfg's text with the sections taken (take_sections) in its
+    SAVE_CONFIG block again: before the section nxt when it is there, else
+    at its end; a block with Klipper's marker is added at the end of the
+    file when there is none. ValueError as split_autosave."""
+    head, block = split_autosave(text)
+    if block is None:
+        head = text + ("" if not text or text.endswith("\n") else "\n") \
+            + AUTOSAVE_HEADER
+        block = ([], [])
+    pre, chunks = block
+    at = next((i for i, c in enumerate(chunks) if c[0] == nxt),
+              len(chunks)) if nxt else len(chunks)
+    return join_autosave(head, (pre, chunks[:at] + list(taken)
+                                + chunks[at:]))
+
+def saved_text(name, config_file, taken, nxt, when):
+    """A plugin's moved-aside sections file (SAVED_DIR_NAME/<name>.cfg)"""
+    out = ["# Kiln OS: plugin %s's calibration, the SAVE_CONFIG sections"
+           % (name,),
+           "# Klipper saved for it in %s, moved here when the"
+           % (config_file,),
+           "# plugin was turned off (%s). ENABLE_PLUGIN NAME=%s puts them"
+           % (when, name),
+           "# back. docs/plugin-api.md \"Probe plugins\"."]
+    if nxt:
+        out.append("# next: %s" % (nxt,))
+    out.append("\n#*#\n".join("\n".join(c) for k, c in taken))
+    return "\n".join(out) + "\n"
+
+def read_saved(text):
+    """saved_text's file: ([(key, lines)], next)"""
+    nxt = ""
+    lines = []
+    for line in text.split("\n"):
+        if line.startswith("# next: "):
+            nxt = section_key(line[len("# next: "):])
+        elif line.startswith("#*#"):
+            lines.append(line)
+    return autosave_lines(lines)[1], nxt
+
+def read_printer_cfg(path):
+    """printer.cfg's text for an edit; ValueError when too big to be
+    sure of all of it"""
+    text = read_regular(path, PRINTER_CFG_LIMIT + 1)
+    if len(text.encode("utf-8")) > PRINTER_CFG_LIMIT:
+        raise ValueError("bigger than %d bytes" % (PRINTER_CFG_LIMIT,))
+    return text
+
 def effective_lines(text):
     """The lines Klipper acts on (no comments, no blank lines)."""
     return [l.strip() for l in (text or "").splitlines()
@@ -1300,6 +1601,8 @@ def write_active(plugins_file, shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
     """Write plugins-active.cfg from plugins.cfg as it is now. Returns
     (active names, skipped, the file's text before (None when it wasn't
     there), its text now). OSError when it can't be written."""
+    if device is None:
+        device = read_device()
     if found is None:
         found = scan(shipped_dir, user_dir, catalog_file=catalog_file,
                      device=device)
@@ -1312,7 +1615,18 @@ def write_active(plugins_file, shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
         before = None
     text = active_text(lines, skipped, found)
     write_if_changed(path, text)
+    # plugin API 1.23: the probe slot, on a printer that has one
+    probe = probe_text(device, names, active, skipped, found)
+    if probe is not None:
+        write_if_changed(probe_path(plugins_file), probe)
     return active, skipped, before, text
+
+def read_quiet(path):
+    """A file's text, None when it can't be read"""
+    try:
+        return read_regular(path)
+    except (OSError, ValueError):
+        return None
 
 def uses_active(factory_cfg=FACTORY_CFG):
     """Whether the factory config includes plugins-active.cfg. True when
@@ -2883,9 +3197,12 @@ class AD5XPlugins:
             config.get('features_file', FEATURES_FILE))
         self.device = read_device(*self.device_files)
         self.confirm_file = os.path.join(self.user_dir, CONFIRM_NAME)
+        # plugin API 1.23: probe plugins' calibration moved aside
+        self.saved_dir = config.get('saved_dir', os.path.join(
+            os.path.dirname(self.plugins_file), SAVED_DIR_NAME))
         self.root_done = None
         self.root_updates = []
-        self.catalog = read_catalog(self.catalog_file, self.catalog_download)
+        self._read_catalog()
         # The last install/update/remove result survives the Klipper restart
         # that enabling a plugin makes (the screen shows it after)
         self.job_file = os.path.join(self.user_dir, '.last-job.json')
@@ -2930,6 +3247,7 @@ class AD5XPlugins:
         self._start_active()
         self._start_host()
         self._check_ifs_owner(config)
+        self._check_probe(config)
         self._load_extras(config)
         self.printer.register_event_handler("klippy:ready",
                                             self._handle_ready)
@@ -2975,10 +3293,13 @@ class AD5XPlugins:
                               device_files=self.device_files)
         if not self.uses_active:
             return
+        probe = probe_path(self.plugins_file)
+        probe_before = read_quiet(probe)
         try:
             before, text = write_active(
                 self.plugins_file, self.shipped_dir, self.user_dir,
-                self.found, ifs_flag=self.ifs_klipper_flag)[2:]
+                self.found, ifs_flag=self.ifs_klipper_flag,
+                device=self.device)[2:]
         except OSError as e:
             logging.info("ad5x_plugins: can't write %s: %s",
                          active_path(self.plugins_file), e)
@@ -2987,6 +3308,10 @@ class AD5XPlugins:
                 effective_lines(before) != effective_lines(text):
             self._warn("Plugins changed after Klipper read %s; RESTART to "
                        "load them as plugins.cfg says" % (ACTIVE_NAME,))
+        elif probe_before is not None and effective_lines(probe_before) \
+                != effective_lines(read_quiet(probe)):
+            self._warn("The probe changed after Klipper read %s; RESTART "
+                       "to load it as plugins.cfg says" % (PROBE_NAME,))
     def _start_host(self):
         """The host S61klipper started (its record, only with the
         kiln-host switch on): a warning with the reason when that is
@@ -3035,7 +3360,8 @@ class AD5XPlugins:
         try:
             return write_active(self.plugins_file, self.shipped_dir,
                                 self.user_dir, self.found,
-                                ifs_flag=self.ifs_klipper_flag)[0]
+                                ifs_flag=self.ifs_klipper_flag,
+                                device=self.device)[0]
         except OSError as e:
             logging.info("ad5x_plugins: can't write %s: %s",
                          active_path(self.plugins_file), e)
@@ -3067,6 +3393,21 @@ class AD5XPlugins:
             raise config.error(
                 "Plugin %s drives the IFS: its plugin.cfg must set "
                 "[ifs] enable: False" % (owners[0],))
+    def _check_probe(self, config):
+        """plugin API 1.23: a plugin that provides the probe is on but
+        can't run. probe-active.cfg left Kiln's stock probe out (it could
+        drive the nozzle into the bed on a printer fitted with another
+        probe): Klipper stops here, with why."""
+        if not self.device.get('probe_config'):
+            return
+        wanted = probe_providers(self.loaded, self.found)
+        if wanted and not probe_providers(self.active, self.found):
+            raise config.error(
+                "Plugin %s provides the probe but can't run: %s. Kiln's "
+                "stock probe is not loaded in its place. Fix that, or "
+                "DISABLE_PLUGIN NAME=%s to go back to the stock probe"
+                % (wanted[0], self.skipped.get(wanted[0], "skipped"),
+                   wanted[0]))
     def _load_extras(self, config):
         core = os.path.dirname(os.path.abspath(__file__))
         # Libraries the plugins bring (python/), after Klipper's own
@@ -3240,6 +3581,140 @@ class AD5XPlugins:
         names = read_enabled(self.plugins_file)[0]
         self._sync_ifs_mcu(self._write_active())
         return names
+    # plugin API 1.23: a probe plugin's calibration in printer.cfg
+    def _saved_path(self, name):
+        return os.path.join(self.saved_dir, name + ".cfg")
+    def _config_file(self):
+        """printer.cfg as Klipper started with it, None when unknown"""
+        args = getattr(self.printer, 'get_start_args', None)
+        path = (args() if args is not None else {}).get('config_file')
+        return path if isinstance(path, str) and path else None
+    def _save_pending(self):
+        pconfig = self.printer.lookup_object('configfile', None)
+        try:
+            return bool(pconfig.get_status(
+                self.printer.get_reactor().monotonic()).get(
+                    'save_config_pending'))
+        except Exception:
+            return False
+    def _autosave_sync(self, drop=(), add=()):
+        """Klipper's own copy of the SAVE_CONFIG block like printer.cfg
+        now, so a SAVE_CONFIG before the restart (RESTART=0) writes it as
+        it is. Klipper's configfile internals: skipped when not there."""
+        pconfig = self.printer.lookup_object('configfile', None)
+        fc = getattr(getattr(pconfig, 'autosave', None), 'fileconfig', None)
+        if fc is None:
+            return
+        try:
+            for sec in list(fc.sections()):
+                if section_key(sec) in drop:
+                    fc.remove_section(sec)
+            if add:
+                fc.read_string("\n".join(line[4:] for k, c in add
+                                          for line in c) + "\n")
+        except Exception:
+            logging.exception("ad5x_plugins: Klipper's SAVE_CONFIG copy")
+    def _refuse_pending(self, gcmd, name, what):
+        if self._save_pending():
+            raise gcmd.error(
+                "Plugin %s not %s: printer.cfg's SAVE_CONFIG block changes "
+                "for its calibration, and Klipper has SAVE_CONFIG changes not "
+                "written yet. SAVE_CONFIG (or RESTART to drop them) first, "
+                "then try again" % (name, what))
+    def _move_aside(self, gcmd, name, info, what="disabled"):
+        """Before plugin name goes off: its saved_sections out of
+        printer.cfg's SAVE_CONFIG block into SAVED_DIR_NAME/<name>.cfg
+        (Klipper would stop on sections nothing reads). A message for the
+        console, "" when nothing moved; gcmd.error (the plugin stays on)
+        when they are there and can't be moved."""
+        keys = set(section_key(s) for s in
+                   (info or {}).get('saved_sections', ()))
+        path = self._config_file()
+        if not keys or path is None:
+            return ""
+        try:
+            text = read_printer_cfg(path)
+            new, taken, nxt = take_sections(text, keys)
+        except (OSError, ValueError) as e:
+            raise gcmd.error(
+                "Plugin %s not %s: can't read the SAVE_CONFIG block of %s "
+                "(%s) to move its calibration aside" % (name, what, path, e))
+        if not taken:
+            return ""
+        self._refuse_pending(gcmd, name, what)
+        saved = self._saved_path(name)
+        try:
+            os.makedirs(self.saved_dir, exist_ok=True)
+            base = os.path.splitext(os.path.basename(path))[0]
+            first = re.compile(re.escape(base) + r"-\d{8}_\d{6}\.cfg$")
+            if not any(first.match(f) for f in os.listdir(self.saved_dir)):
+                # printer.cfg as it was, the first time
+                write_new(os.path.join(self.saved_dir, "%s-%s.cfg" % (
+                    base, time.strftime("%Y%m%d_%H%M%S"))),
+                    text.encode("utf-8"))
+            write_new(saved, saved_text(
+                name, path, taken, nxt,
+                time.strftime("%Y-%m-%d %H:%M")).encode("utf-8"))
+            write_new(path, new.encode("utf-8"))
+        except OSError as e:
+            raise gcmd.error("Plugin %s not %s: can't move its calibration "
+                             "aside: %s" % (name, what, e))
+        self._autosave_sync(drop=keys)
+        names = ", ".join("[%s]" % (c[0][4:].strip()[1:-1],)
+                          for k, c in taken)
+        logging.info("ad5x_plugins: %s: %s moved from %s to %s", name,
+                     names, path, saved)
+        return ("Plugin %s: its calibration %s moved out of %s's SAVE_CONFIG "
+                "block to %s; ENABLE_PLUGIN NAME=%s puts it back"
+                % (name, names, os.path.basename(path), saved, name))
+    def _put_back_check(self, gcmd, name, info):
+        """ENABLE_PLUGIN, before anything changes: refused while Klipper
+        has SAVE_CONFIG changes waiting and the calibration would go
+        back"""
+        if os.path.isfile(self._saved_path(name)) and \
+                info.get('saved_sections') and self._config_file():
+            self._refuse_pending(gcmd, name, "enabled")
+    def _put_back(self, name, info):
+        """After plugin name went on: its sections moved aside back into
+        printer.cfg's SAVE_CONFIG block, unless printer.cfg has any of
+        them (calibrated again since: printer.cfg's win, the file moved
+        aside stays). A message for the console, "" when nothing to do."""
+        saved = self._saved_path(name)
+        keys = set(section_key(s) for s in info.get('saved_sections', ()))
+        path = self._config_file()
+        if not keys or path is None or not os.path.isfile(saved):
+            return ""
+        try:
+            every, nxt = read_saved(read_regular(saved))
+            taken = [c for c in every if c[0] in keys]
+            text = read_printer_cfg(path)
+            there = split_autosave(text)[1]
+        except (OSError, ValueError) as e:
+            return ("Plugin %s: its calibration in %s didn't go back into "
+                    "%s: %s" % (name, saved, path, e))
+        have = [k for k, c in (there or ([], []))[1] if k in keys]
+        if have:
+            logging.info("ad5x_plugins: %s: %s has %s, %s kept aside",
+                         name, path, have, saved)
+            return ("Plugin %s: %s has its calibration ([%s]), calibrated "
+                    "again since it was moved aside: that one is used; the "
+                    "old one stays in %s" % (name, os.path.basename(path),
+                                            "], [".join(have), saved))
+        if not taken:
+            return ""
+        try:
+            write_new(path, put_sections(text, taken, nxt).encode("utf-8"))
+        except (OSError, ValueError) as e:
+            return ("Plugin %s: its calibration in %s didn't go back into "
+                    "%s: %s" % (name, saved, path, e))
+        if len(taken) == len(every):
+            unlink_quiet(saved)
+        self._autosave_sync(add=taken)
+        logging.info("ad5x_plugins: %s: %s back in %s", name, saved, path)
+        return ("Plugin %s: its calibration %s is back in %s's SAVE_CONFIG "
+                "block" % (name, ", ".join("[%s]" % (c[0][4:].strip()[1:-1],)
+                                           for k, c in taken),
+                           os.path.basename(path)))
     # Commands
     def _check_idle(self, gcmd):
         ps = self.printer.lookup_object('print_stats', None)
@@ -3290,9 +3765,19 @@ class AD5XPlugins:
         else:
             self.gcode.respond_info(msg)
     # Catalog plugins: git in the background
+    def _read_catalog(self):
+        """self.catalog: the catalog as this printer offers it
+        (shown_catalog); self.catalog_all: every entry, for is_official"""
+        self.catalog_all = read_catalog(self.catalog_file,
+                                        self.catalog_download)
+        self.catalog = shown_catalog(self.catalog_all, self.device)
     def _catalog_entry(self, gcmd):
         name = gcmd.get('NAME').strip().lower()
-        self.catalog = read_catalog(self.catalog_file, self.catalog_download)
+        self._read_catalog()
+        hidden = self.catalog_all.get(name)
+        if name not in self.catalog and hidden is not None:
+            raise gcmd.error("Plugin %s is made for %s; the AD5X doesn't "
+                             "offer it" % (name, made_for(hidden['devices'])))
         if name not in self.catalog:
             raise gcmd.error("'%s' is not in the plugin catalog. Offered: %s"
                              % (name, ", ".join(sorted(self.catalog))
@@ -3376,6 +3861,14 @@ class AD5XPlugins:
         if self.job['state'] == 'running':
             raise self.printer.command_error("Busy: %s %s" % (
                 self.job['action'], self.job['name']))
+        # Another printer may have no root update agent yet (S68ad5x-
+        # update-agent runs on the AD5X only): said at once, not after
+        # ROOT_WAIT or as a missing file. The AD5X is unchanged.
+        if not self.device['ad5x'] and not os.path.isdir(self.agent_dir):
+            raise self.printer.command_error(
+                "Plugin %s: its root/%s.sh can't run on this printer: "
+                "Kiln OS has no root update agent here yet (%s missing)"
+                % (name, action, self.agent_dir))
         tar = os.path.join(self.agent_dir, "plugin-%s.tar" % (name,))
         request = os.path.join(self.agent_dir, "plugin-request")
         sha = ""
@@ -3705,9 +4198,8 @@ class AD5XPlugins:
             out = out.strip()
             if rc != 0:
                 raise Exception(out[-300:] or "the plugin list check failed")
-            self.catalog = read_catalog(self.catalog_file,
-                                        self.catalog_download)
             self.found = self._scan()
+            self._read_catalog()
             return out
         self._start_job(gcmd, "catalog", "check", argv, done)
     cmd_UPDATE_PLUGIN_help = ("Update an installed plugin (git pull, or the "
@@ -3774,7 +4266,7 @@ class AD5XPlugins:
         # pinned here when they come from the catalog's repository, so an
         # install made before they were pinned follows the catalog after
         # its next update.
-        self.catalog = read_catalog(self.catalog_file, self.catalog_download)
+        self._read_catalog()
         entry = self.catalog.get(name)
         pin_now = bool(entry and entry['commit'] and not is_pinned(d)
                        and not entry['community'])
@@ -3930,6 +4422,12 @@ class AD5XPlugins:
         root = os.path.isdir(self._root_copy(name))
         if on or root:
             self._check_idle(gcmd)
+        if on:
+            # plugin API 1.23: its calibration out of printer.cfg first
+            # (kept aside: installed again and enabled, it comes back)
+            moved = self._move_aside(gcmd, name, info, "removed")
+            if moved:
+                gcmd.respond_info(moved)
         if root:
             # root/uninstall.sh first (root's copy), then the removal,
             # whatever it answered
@@ -4121,7 +4619,18 @@ class AD5XPlugins:
                     "Plugin %s drives the IFS, which needs the IFS on "
                     "Klipper firmware (/data/ad5x/ifs-klipper.enable, then "
                     "reboot)" % (name,))
+        if 'probe' in info['provides']:
+            # plugin API 1.23: one probe, in the printer's probe slot
+            if not self.device.get('probe_config'):
+                raise gcmd.error("Plugin %s %s" % (name, NO_PROBE_SLOT))
+            others = probe_providers(enabled, self.found)
+            if others:
+                raise gcmd.error(
+                    "Plugin %s can't be on together with %s: both provide "
+                    "the printer's probe and only one can; disable %s "
+                    "first" % (name, others[0], others[0]))
         self._check_idle(gcmd)
+        self._put_back_check(gcmd, name, info)
         self._root_gate(gcmd, name, info)
         self._host_warning(gcmd, name, info)
         if info['root']:
@@ -4136,6 +4645,9 @@ class AD5XPlugins:
                     self.found = self._scan()
                 self._end_job('done', "root/install.sh ok; %s %s enabled "
                               "(%s)" % (name, info['version'], info['source']))
+                back = self._put_back(name, info)
+                if back:
+                    self.gcode.respond_info(back)
                 self._apply(None, enable=[name], restart=restart)
             self._root_request(gcmd, name, 'install', done)
             return
@@ -4150,6 +4662,10 @@ class AD5XPlugins:
         gcmd.respond_info("Plugin %s %s enabled (%s)%s" % (
             name, info['version'], info['source'],
             ", confirmed for this printer" if confirm else ""))
+        # plugin API 1.23: its calibration moved aside back in printer.cfg
+        back = self._put_back(name, info)
+        if back:
+            gcmd.respond_info(back)
         self._apply(gcmd, enable=[name])
     cmd_DISABLE_PLUGIN_help = ("Disable a plugin and restart Klipper: NAME= "
                                "[RESTART=0]")
@@ -4180,6 +4696,10 @@ class AD5XPlugins:
             raise gcmd.error("Plugin %s is needed by %s: disable that first"
                              % (name, ", ".join(users)))
         self._check_idle(gcmd)
+        # plugin API 1.23: its calibration out of printer.cfg first
+        moved = self._move_aside(gcmd, name, self.found.get(name))
+        if moved:
+            gcmd.respond_info(moved)
         if root:
             # root/uninstall.sh first (root's copy), then the plugin is
             # off, whatever it answered
@@ -4219,6 +4739,10 @@ class AD5XPlugins:
                 notes.append("conflicts with " + ", ".join(info['conflicts']))
             if info['owns_ifs']:
                 notes.append("drives the IFS")
+            if info['saved_sections'] and os.path.isfile(
+                    self._saved_path(name)):
+                notes.append("calibration moved aside: ENABLE_PLUGIN puts "
+                             "it back")
             if info['root']:
                 notes.append("root scripts installed" if
                              info['root_installed'] else
@@ -4282,10 +4806,16 @@ class AD5XPlugins:
                                            'owns_ifs', 'root',
                                            'root_installed', 'pinned',
                                            'update', 'commit')},
+                        # plugin API 1.23: what it takes over, its
+                        # calibration and whether that is moved aside
+                        provides=list(i['provides']),
+                        saved_sections=list(i['saved_sections']),
+                        saved_aside=bool(i['saved_sections']) and
+                        os.path.isfile(self._saved_path(n)),
                         # plugin API 1.11: not Kiln OS's own (installed
                         # by hand, or a community catalog entry)
                         community=not is_official(n, i['source'],
-                                                  self.catalog),
+                                                  self.catalog_all),
                         # plugin API 1.22: on this printer
                         **self._printer_keys(i))
                 for n, i in self.found.items()},

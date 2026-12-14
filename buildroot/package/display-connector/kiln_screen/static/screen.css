@@ -1,0 +1,90 @@
+/* Kiln's colours (docs/brand/README.md): Nord ground, surfaces, accent */
+:root {
+  --ground: #2e3440; --card: #3b4252; --card2: #434c5e; --line: #4c566a;
+  --text: #eceff4; --muted: #d8dee9; --accent: #88c0d0; --button: #5e81ac;
+  --ok: #a3be8c; --warn: #ebcb8b; --danger: #bf616a;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; background: #242933; color: var(--text);
+  font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow: hidden;
+}
+#stage { position: absolute; inset: 0; }
+/* The title bar, then 272 x 480: the screen's own coordinates (what the
+   host draws lands where it would on the screen); screen.js scales both */
+#device {
+  position: absolute; left: 0; top: 0; width: 272px; height: 514px;
+  transform-origin: 0 0; border-radius: 6px; overflow: hidden;
+}
+#screen {
+  position: relative; width: 272px; height: 480px;
+  background: var(--ground); overflow: hidden;
+}
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 34px; padding: 0 10px; background: var(--card);
+  border-bottom: 2px solid var(--accent);
+}
+#title { font-weight: 700; font-size: 15px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+#badge { font-size: 10px; color: var(--muted); white-space: nowrap; }
+#content { position: absolute; inset: 0; overflow-y: auto; padding: 8px; }
+.field { display: flex; justify-content: space-between; gap: 8px;
+  padding: 4px 6px; border-bottom: 1px solid var(--card2); }
+.field .label { color: var(--muted); }
+.field .value { text-align: right; overflow-wrap: anywhere;
+  white-space: pre-line; }
+#bar { height: 8px; margin: 8px 6px; background: var(--card2);
+  border-radius: 4px; overflow: hidden; }
+#bar-fill { height: 100%; width: 0; background: var(--accent); }
+#buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  margin-top: 10px; }
+#buttons button, #inputs button, #details button {
+  min-height: 34px; padding: 4px 6px; border: 0; border-radius: 6px;
+  background: var(--button); color: var(--text); font: inherit;
+  overflow-wrap: anywhere;
+}
+#buttons button.selected { box-shadow: inset 0 0 0 2px var(--accent); }
+#buttons button:disabled, #inputs button:disabled {
+  background: var(--card2); color: var(--muted);
+}
+.viewonly #buttons button, .viewonly #inputs button {
+  background: var(--card); color: var(--muted); cursor: default;
+}
+#inputs .input { display: flex; gap: 6px; align-items: center;
+  margin-top: 6px; }
+#inputs .input span { flex: 1; color: var(--muted); }
+#inputs input { width: 64px; padding: 6px; border-radius: 6px; border: 0;
+  background: var(--card2); color: var(--text); font: inherit; }
+#note { color: var(--muted); font-size: 11px; margin: 10px 2px 0; }
+#draw { position: absolute; left: 0; top: 0; width: 272px; height: 480px;
+  pointer-events: none; }
+#draw .hit { pointer-events: auto; cursor: pointer; }
+#draw .hotspot { fill: rgba(136, 192, 208, 0.12); stroke: var(--accent);
+  stroke-dasharray: 4 3; }
+#asleep, #offline { position: absolute; inset: 0; display: flex;
+  align-items: center; justify-content: center; text-align: center;
+  padding: 20px; background: rgba(36, 41, 51, 0.85); font-size: 15px; }
+#asleep[hidden], #offline[hidden], #details[hidden], #bar[hidden] {
+  display: none; }
+#more { position: absolute; right: 6px; bottom: 6px; width: 24px;
+  height: 24px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--card); color: var(--muted); font: italic 700 12px
+  Georgia, serif; cursor: pointer; }
+#details { position: absolute; inset: 0; overflow-y: auto; padding: 8px;
+  background: var(--ground); font-size: 11px; }
+#details .row { display: flex; justify-content: space-between;
+  align-items: center; }
+#details h2 { font-size: 12px; margin: 10px 0 4px; color: var(--accent); }
+#facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px;
+  margin: 8px 0; }
+#facts dt { color: var(--muted); }
+#facts dd { margin: 0; overflow-wrap: anywhere; }
+#comps { width: 100%; border-collapse: collapse; }
+#comps td { border-bottom: 1px solid var(--card2); padding: 2px;
+  vertical-align: top; overflow-wrap: anywhere; }
+#log { margin: 0; padding-left: 0; list-style: none;
+  font-family: ui-monospace, monospace; }
+#log li { overflow-wrap: anywhere; }
+#log .in { color: var(--ok); }

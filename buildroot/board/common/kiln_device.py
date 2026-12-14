@@ -2,7 +2,8 @@
 """A printer's device.toml (profile_version 2): check it, and make what the
 build generates from it (docs/devices.md).
 
-usage: kiln_device.py check DEVICE.toml...
+usage: kiln_device.py check DEVICE.toml...    (several: no shared id,
+                                          codename or "vendor,model")
        kiln_device.py json DEVICE.toml          /etc/kiln/device.json
        kiln_device.py get DEVICE.toml KEY       one value for a shell script
        kiln_device.py page DEVICE.toml          the device's docs page
@@ -35,6 +36,12 @@ An implementation implies its role (the registry's "implements"):
 "filament.lanes" true in device.json, "runtime" makes it at least
 "runtime"; a role set false under its implementation is refused.
 
+[soc] platform names the CPU family the device is built for: its folder
+buildroot/platform/NAME/ (docs/devices.md, "Platforms"; "x2600" for the
+Ingenic X2600). Required for a device in Kiln's tree (board/<id>/), where
+the folder must exist; a profile elsewhere (kiln-port-kit's devices/) may
+leave it out. Added within version 2: a file without it is still version 2.
+
 [klipper] host is the Klipper host the device starts by default:
 "klippy" (Python, the default when it isn't there) or "kiln-host" (Kiln's
 Rust host, docs/kiln-host.md; only with [kiln] kiln_host = true). The
@@ -42,7 +49,26 @@ device's maintainer sets "kiln-host" after their own kiln-host tests; for
 an official device the owner approves it. The owner's switch on the
 printer beats it either way. device.json has it as klipper_host.
 
-KEY for get: id, codename, name, status, board, hw_revision, klipper_host.
+[klipper] probe_config (plugin API 1.23) is the stock probe file's path on
+the printer, for a device whose printer.cfg includes the probe slot
+(probe-active.cfg): Kiln's plugin manager writes that file, with this
+include or, when a plugin provides the probe, without it
+(docs/plugin-api.md "Probe plugins"). device.json has it as probe_config,
+only when set, so the AD5X's device.json stays as it was.
+
+[kiln] root_agent = true: the image runs Kiln's root update agent in its
+device mode (S68ad5x-update-agent; docs/devices.md, "Root agent"): the
+plugins' root scripts, Moonraker's restart for plugins and, with [updates]
+package, Kiln OS updates through the device's own installer
+(/usr/lib/kiln/device/os-update). The AD5X's agent always runs in full and
+doesn't set it. [updates] package names the format of the device's Kiln OS
+update file, published as kiln-os-<version>-<id>-update.<package> (only
+"squashfs" today: a system image for the slot that isn't running); it needs
+root_agent. device.json has it as updates.package, only when set, so the
+AD5X's device.json stays as it was.
+
+KEY for get: id, codename, name, status, board, hw_revision, klipper_host,
+platform, root_agent ("true" or "false"), package ("" when unset).
 Python 3.11 or newer (tomllib), standard library only: the build runs it
 with Buildroot's host Python. Exit codes: 0 fine, 1 invalid, 2 usage or
 a file that can't be read.
@@ -82,7 +108,12 @@ RUNTIME = "runtime"
 # [klipper] host: the Klipper hosts a device may start by default
 HOSTS = ("klippy", "kiln-host")
 STATUSES = ("official", "community", "experimental")
+# [updates] package: the formats a device's Kiln OS update file may have
+# (docs/devices.md, "Root agent"); the AD5X's zip and swu keep their names
+PACKAGES = ("squashfs",)
 ID_RE = re.compile(r"^[a-z][a-z0-9]*$")
+# [soc] platform: buildroot/platform/NAME/ (docs/devices.md, "Platforms")
+PLATFORM_RE = ID_RE
 CODENAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 # device.json's own format version (its readers check it); fields are
 # only added within it (compatible and feature_params in 1.22)
@@ -302,6 +333,7 @@ def load(path):
     if not isinstance(hw, str) or not re.match(r"^[0-9][0-9.]*$", hw):
         errs.append(f"[updates] hw_revision {hw!r}: a revision such as "
                     "\"1.0\" (/etc/hwrevision)")
+    errs += platform_errors(path, data)
     kl = data.get("klipper", {})
     host = kl.get("host", HOSTS[0]) if isinstance(kl, dict) else None
     if host not in HOSTS:
@@ -310,9 +342,66 @@ def load(path):
             data.get("kiln", {}).get("kiln_host") is not True:
         errs.append("[klipper] host \"kiln-host\" needs [kiln] kiln_host "
                     "= true (the image has kiln-host)")
+    probe = kl.get("probe_config") if isinstance(kl, dict) else None
+    if probe is not None and not (
+            isinstance(probe, str) and probe.startswith("/")
+            and probe.endswith(".cfg") and "\n" not in probe):
+        errs.append(f"[klipper] probe_config {probe!r}: the stock probe "
+                    "file's absolute path on the printer (.cfg)")
+    errs += agent_errors(data)
     if errs:
         raise Invalid(f"{path}:\n  " + "\n  ".join(errs))
     return data
+
+
+def platform_errors(path, data):
+    """[soc] platform: a name, and in Kiln's tree (board/<id>/device.toml)
+    required, with its folder buildroot/platform/NAME/"""
+    soc = data.get("soc", {})
+    plat = soc.get("platform") if isinstance(soc, dict) else None
+    in_tree = path.parent.parent.name == "board"
+    if plat is None:
+        return ["[soc] platform missing: the CPU family's folder name in "
+                "buildroot/platform/ (docs/devices.md, \"Platforms\")"] \
+            if in_tree else []
+    if not isinstance(plat, str) or not PLATFORM_RE.match(plat):
+        return [f"[soc] platform {plat!r}: lower case letters and digits "
+                "(buildroot/platform/NAME/)"]
+    folder = path.parent.parent.parent / "platform" / plat
+    if in_tree and not folder.is_dir():
+        return [f"[soc] platform {plat!r}: no folder platform/{plat}/ "
+                "next to board/"]
+    return []
+
+
+def agent_errors(data):
+    """[kiln] root_agent and [updates] package (docs/devices.md, "Root
+    agent")"""
+    errs = []
+    kiln = data.get("kiln", {})
+    agent = kiln.get("root_agent", False) if isinstance(kiln, dict) \
+        else False
+    if not isinstance(agent, bool):
+        errs.append(f"[kiln] root_agent {agent!r}: true or false")
+    if agent is True and data.get("device", {}).get("id") == "ad5x":
+        errs.append("[kiln] root_agent: the AD5X's agent always runs in "
+                    "full; the key is for other printers")
+    upd = data.get("updates", {})
+    pkg = upd.get("package") if isinstance(upd, dict) else None
+    if pkg is not None:
+        if pkg not in PACKAGES:
+            errs.append(f"[updates] package {pkg!r}: one of "
+                        + ", ".join(PACKAGES))
+        elif agent is not True:
+            errs.append("[updates] package needs [kiln] root_agent = true "
+                        "(the agent installs the update)")
+    return errs
+
+
+def root_agent(data):
+    """[kiln] root_agent: the image runs the root agent's device mode"""
+    kiln = data.get("kiln", {})
+    return isinstance(kiln, dict) and kiln.get("root_agent") is True
 
 
 def present(val):
@@ -352,6 +441,28 @@ def compatible(data):
     compatible list), the printer's own "vendor,model" first; plugin.json
     "devices" matches any of them"""
     return data.get("device", {}).get("dt_compatible")
+
+
+def clashes(datas):
+    """Problems between printers: two device.toml files with the same id,
+    codename (either case) or own "vendor,model" (dt_compatible's first).
+    The id names the update package each printer accepts and, for a
+    second device on, its file names (docs/devices.md "Device ids"), so
+    two printers must never share one."""
+    errs, seen = [], {}
+    for path, data in datas:
+        dev = data.get("device", {})
+        dtc = dev.get("dt_compatible") or [None]
+        for what, val in (("id", dev.get("id")),
+                          ("codename", str(dev.get("codename")).lower()),
+                          ("dt_compatible", dtc[0])):
+            if val is None:
+                continue
+            other = seen.setdefault((what, val), path)
+            if other != path:
+                errs.append(f"{path}: [device] {what} {val!r} is "
+                            f"{other}'s already")
+    return errs
 
 
 def feature_params(data):
@@ -404,6 +515,15 @@ def device_json(data):
         "updates": {"board": upd["board"],
                     "hw_revision": upd["hw_revision"]},
     }
+    # Only when set (a device whose agent installs its updates): the
+    # AD5X's device.json stays the same bytes
+    if upd.get("package") is not None:
+        out["updates"]["package"] = upd["package"]
+    # plugin API 1.23, only when set: the stock probe file of the probe
+    # slot (docs/plugin-api.md "Probe plugins")
+    probe = data.get("klipper", {}).get("probe_config")
+    if probe is not None:
+        out["probe_config"] = probe
     return json.dumps(out, indent=2, sort_keys=True) + "\n"
 
 
@@ -412,7 +532,10 @@ def get(data, key):
     vals = {"id": dev["id"], "codename": dev["codename"],
             "name": dev["name"], "status": dev["status"],
             "board": upd["board"], "hw_revision": upd["hw_revision"],
-            "klipper_host": klipper_host(data)}
+            "klipper_host": klipper_host(data),
+            "platform": data.get("soc", {}).get("platform", ""),
+            "root_agent": "true" if root_agent(data) else "false",
+            "package": upd.get("package", "")}
     if key not in vals:
         raise KeyError(key)
     return vals[key]
@@ -432,7 +555,20 @@ def page(data):
         f"kiln_device.py page`; edit that file, not this one.",
         "",
     ]
-    if dev["status"] == "experimental":
+    if dev["status"] == "experimental" and \
+            data.get("updates", {}).get("package"):
+        # Its update file is in each release (the update builder; for the
+        # Neptune 4 Max tools/release.sh --neptune4max), off on a printer
+        # until its owner turns updates on
+        lines += [
+            "**Experimental.** Kiln OS is in bring-up on this printer: no "
+            "install files are published for it; each release carries its "
+            "update file, installed only where the printer's owner turned "
+            "updates on, and nothing here is for a printer you rely on "
+            "(`docs/devices.md`, \"Status\").",
+            "",
+        ]
+    elif dev["status"] == "experimental":
         lines += [
             "**Experimental.** Kiln OS is in bring-up on this printer: no "
             "install or update files are published for it, and nothing here "
@@ -448,6 +584,8 @@ def page(data):
         f"| Maintainers | {', '.join(dev['maintainers'])} |",
         f"| Klipper host by default | `{klipper_host(data)}` "
         "(`docs/kiln-host.md`) |",
+        f"| Platform | `{data.get('soc', {}).get('platform', '')}` "
+        "(`buildroot/platform/`, `docs/devices.md`) |",
         "",
         "## Features",
         "",
@@ -476,8 +614,10 @@ def main(argv):
                 load_registry(argv[1]) if len(argv) > 1 else None))
             return 0
         if cmd == "check":
-            for p in argv[1:]:
-                load(p)
+            datas = [(p, load(p)) for p in argv[1:]]
+            errs = clashes(datas)
+            if errs:
+                raise Invalid("; ".join(errs))
             return 0
         data = load(argv[1])
         if cmd == "json":

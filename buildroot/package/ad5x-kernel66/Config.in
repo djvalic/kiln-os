@@ -1,5 +1,6 @@
 config BR2_PACKAGE_AD5X_KERNEL66
 	bool "ad5x-kernel66"
+	depends on BR2_mipsel # the Ingenic X2600 (platform/x2600)
 	# regulatory.db and its signature are built into the kernel
 	# (build.sh, REGDB_DIR)
 	select BR2_PACKAGE_WIRELESS_REGDB

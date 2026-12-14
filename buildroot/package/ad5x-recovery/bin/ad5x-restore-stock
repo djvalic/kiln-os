@@ -30,6 +30,9 @@
 # --keep-kiln-spl and --flashforge-spl its own, --reboot reboots after it;
 # --no-flag is refused there.
 . ${AD5X_RECOVERY_LIB:-/usr/lib/ad5x-recovery}/recovery.sh
+# stock_ifs_skip, stock_ifs_klipper_on (issue #124)
+[ -f "${AD5X_LIB:-/usr/lib/ad5x}/stock-ifs.sh" ] || rc_die "no ${AD5X_LIB:-/usr/lib/ad5x}/stock-ifs.sh"
+. "${AD5X_LIB:-/usr/lib/ad5x}/stock-ifs.sh"
 dry= noflag= rb= spl=
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -70,9 +73,17 @@ arm_boards() {
 		printf "%06d%06d%06d %s\n", v[1], v[2], v[3], $0 }' | sort | tail -1 | cut -d' ' -f2)
 	rc=1
 	[ -n "$c" ] && [ -f "$c/AD5X.bin" ] && touch "$c/Update" "$c/UpdateM" && rc=0
+	# Its run.sh writes the IFS too: off unless the IFS runs Kiln's Klipper
+	# firmware (lib/stock-ifs.sh)
+	if [ $rc = 0 ]; then
+		msg=$(stock_ifs_skip "$c" "$AD5X_DATA")
+		[ -n "$msg" ] && echo "restore-stock: $msg"
+	fi
 	sync; umount "$m"
 	return $rc
 }
+stock_ifs_klipper_on "$AD5X_DATA" &&
+	echo "restore-stock: note: $STOCK_IFS_KLIPPER_NOTE"
 if [ -z "$dry" ]; then
 	# Stock writes its own eboard firmware: Kiln OS's record of the last
 	# eboard flash no longer holds (ad5x-mcu flashes it again next time)

@@ -1,5 +1,8 @@
 config BR2_PACKAGE_KILN_RUST_BIN
 	bool "kiln-rust-bin (prebuilt Rust programs: kiln-host, kiln-metadata; fallback)"
+	# prebuilt for the X2600's ABI only (MIPS32r5, FP64, NaN2008, glibc)
+	depends on BR2_mipsel && BR2_mips_32r5 && BR2_MIPS_FP32_MODE_64
+	depends on BR2_MIPS_ENABLE_NAN_2008 && BR2_TOOLCHAIN_USES_GLIBC
 	depends on BR2_PACKAGE_LIBJPEG # kiln-metadata links libjpeg.so.9
 	select BR2_PACKAGE_ZLIB
 	help

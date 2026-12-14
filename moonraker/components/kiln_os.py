@@ -15,6 +15,15 @@
 #            release's SHA256SUMS, and hands it to ad5x-update-agent (root,
 #            S68ad5x-update-agent), which stages it for the recovery OS and
 #            reboots. The recovery installs it into slot B and boots it.
+# Another printer (docs/devices.md, "Root agent"): the same entry where
+# device.json names the device's update format (updates.package, from
+# device.toml [updates] package), the image has the device's installer
+# (DEVICE_OS_UPDATE) and the owner turned updates on (OS_UPDATES_ENABLE,
+# read at Moonraker's start): the file is kiln-os-VERSION-ID-update.FORMAT
+# from the same release, checked the same way and handed to the agent's
+# device mode, which runs the installer (the Neptune 4 Max's writes the
+# slot that isn't running and reboots to try it once). Without all three
+# no Kiln OS entry, as before.
 # Klipper and Moonraker: their entries offer the daily packages
 # (pre-releases "klipper-vX.Y.Z-N-gHASH", "moonraker-..."): the newest one
 # newer than what runs and tested on this OS or an older one (os_min in its
@@ -250,6 +259,16 @@ FEATURE_NEEDS = {"ifs": "filament.ifs", "ifs_firmware": "filament.ifs",
 DEVICE_JSON = pathlib.Path("/etc/kiln/device.json")
 DEVICE_FEATURES = pathlib.Path("/run/kiln/device-features.json")
 DEVICE_SCHEMA = 1
+# Kiln OS updates on another printer (docs/devices.md, "Root agent"): the
+# device's installer the agent's device mode runs, the owner's switch
+# (root's folder: no client can make it), the update formats device.json
+# may name, and how long the agent may take to answer (the installer
+# checks the file and writes and reads back a whole slot: a few hundred
+# MiB on eMMC)
+DEVICE_OS_UPDATE = pathlib.Path("/usr/lib/kiln/device/os-update")
+OS_UPDATES_ENABLE = pathlib.Path("/data/ad5x/os-updates.enable")
+DEVICE_PACKAGES = ("squashfs",)
+DEVICE_INSTALL_WAIT = 900
 # The update channel (docs/updates.md, "Test channel"): in Moonraker's
 # database, so it survives Kiln OS updates; only POST /machine/kiln_os/channel
 # writes it (a protected namespace)
@@ -388,9 +407,15 @@ AGENT_REFUSALS: Tuple[Tuple[str, str], ...] = (
     ("the recovery OS is being written", "recovery_updating"),
     ("slot A doesn't hold the recovery OS", "no_recovery"),
     ("this update is for", "wrong_device"),
+    # the device mode (another printer's installer, docs/devices.md)
+    ("an update is waiting for a reboot", "update_pending"),
+    ("Kiln OS updates are off", "not_enabled"),
+    ("this update is not", "bad_update"),
+    ("this printer isn't running from slot A or B", "not_available"),
     ("this printer has 256 MiB", "not_available"),
     ("the IFS firmware is being switched", "ifs_switching"),
     ("the IFS firmware switch is off", "not_enabled"),
+    ("the IFS is set to Kiln's Klipper firmware", "ifs_klipper"),
     ("this image has no Klipper firmware for the IFS", "not_available"),
     ("the printer is busy", "printer_busy"),
     # ad5x-webui
@@ -550,11 +575,35 @@ def device_has(feature: str) -> bool:
     return feats.get(feature) is True
 
 
+def device_updates() -> Optional[Tuple[str, str]]:
+    """Kiln OS updates on a printer that isn't the AD5X (docs/devices.md,
+    "Root agent"): (device id, update format) when device.json names a
+    format (updates.package), the image has the device's installer and
+    the owner's switch is there; None otherwise, and always on the AD5X
+    (its updates are its own)"""
+    if is_ad5x():
+        return None
+    dev = read_json_object(DEVICE_JSON) or {}
+    upd = dev.get("updates")
+    pkg = upd.get("package") if isinstance(upd, dict) else None
+    did = dev.get("id")
+    if pkg not in DEVICE_PACKAGES or not isinstance(did, str) or \
+            not re.fullmatch(r"[a-z][a-z0-9]*", did):
+        return None
+    if not DEVICE_OS_UPDATE.is_file() or not OS_UPDATES_ENABLE.is_file() \
+            or OS_UPDATES_ENABLE.is_symlink():
+        return None
+    return did, pkg
+
+
 def feature_offered(feature: str) -> bool:
     """A FEATURES name is offered on this printer: AD5X_ONLY_FEATURES need
-    their device feature (FEATURE_NEEDS) or, for the rest, the AD5X"""
+    their device feature (FEATURE_NEEDS) or, for the rest, the AD5X;
+    "updates" also another printer's (device_updates)"""
     if feature not in AD5X_ONLY_FEATURES:
         return True
+    if feature == "updates" and not is_ad5x():
+        return device_updates() is not None
     need = FEATURE_NEEDS.get(feature)
     return device_has(need) if need else is_ad5x()
 
@@ -1270,7 +1319,8 @@ class Source:
         """Download NAME into WORK_DIR and check it against SHA256SUMS."""
         WORK_DIR.mkdir(parents=True, exist_ok=True)
         for old in WORK_DIR.iterdir():
-            if old.name.endswith((".zip", ".tar.gz", ".part")):
+            if old.name.endswith((".zip", ".tar.gz", ".part",
+                                  ".squashfs")):
                 old.unlink()
         dest = WORK_DIR / name
         notify(f"Downloading {name} ({max(size, 0) // (1024 * 1024)} MiB)...")
@@ -1360,9 +1410,13 @@ class KilnDeploy(BaseDeploy):
     """The "Kiln OS" entry: Kiln OS releases (tags vX.Y.Z)."""
 
     def __init__(self, config: ConfigHelper, src: Source,
-                 channel: Callable[[], Any]) -> None:
+                 channel: Callable[[], Any],
+                 device: Optional[Tuple[str, str]] = None) -> None:
         super().__init__(config, KILN_OS, KILN_OS)
         self.src = src
+        # Another printer's (device_updates): its id and update format;
+        # None on the AD5X
+        self.device = device
         # async: the update channel ("stable" or "test")
         self.get_channel = channel
         self.channel = DEFAULT_CHANNEL
@@ -1433,7 +1487,7 @@ class KilnDeploy(BaseDeploy):
                 rel = await self.src.api("releases/latest")
             assert isinstance(rel, dict)
             tag = str(rel.get("tag_name", ""))
-            zip_name = f"kiln-os-{tag}-update.zip"
+            zip_name = self.file_name(tag)
             assets = {a.get("name"): a for a in rel.get("assets", [])}
             if zip_name not in assets or "SHA256SUMS" not in assets:
                 raise self.server.error(
@@ -1458,6 +1512,15 @@ class KilnDeploy(BaseDeploy):
             except Exception:
                 logging.exception("kiln_os: plugin list check")
 
+    def file_name(self, tag: str) -> str:
+        """The release's update file for this printer: the AD5X's zip, or
+        kiln-os-TAG-ID-update.FORMAT for another printer (docs/devices.md,
+        "Device ids")"""
+        if self.device is None:
+            return f"kiln-os-{tag}-update.zip"
+        did, pkg = self.device
+        return f"kiln-os-{tag}-{did}-update.{pkg}"
+
     async def update(self) -> bool:
         if not self._has_update():
             self.notify("Kiln OS is up to date")
@@ -1465,6 +1528,18 @@ class KilnDeploy(BaseDeploy):
         _, sha = await self.src.fetch_checked(
             self.zip_url, self.sums_url, self.zip_name, self.zip_size,
             self.notify)
+        if self.device is not None:
+            # The agent's device mode: the device's installer checks it,
+            # writes the other slot, and the agent reboots to try it
+            self.notify("Writing the update into the other system slot...")
+            await self.src.hand_over(self.zip_name, sha, ("rebooting",),
+                                     timeout=DEVICE_INSTALL_WAIT)
+            self.notify(
+                f"Kiln OS {self.remote_version} written. The printer reboots "
+                "now and tries it once; it keeps it when Klipper and "
+                "Moonraker come up, else it starts the previous version "
+                "again (2-5 minutes).", is_complete=True)
+            return True
         # The agent stages it for the recovery OS (ad5x-update), reboots
         self.notify("Staging the update for the recovery OS...")
         await self.src.hand_over(self.zip_name, sha, ("rebooting",))
@@ -2119,12 +2194,25 @@ class KilnOS:
         self.server.register_event_handler(
             "server:gcode_response", self.plugin_updates.on_gcode_response)
         if not is_ad5x():
-            # Kiln OS releases and the daily packages are the AD5X's, and
-            # so is what installs them (its slots): no "Kiln OS" entry,
-            # and Klipper's and Moonraker's stay upstream's plain ones
-            # (nothing to update). Plugins and web interfaces as above.
-            logging.info("kiln_os: no Kiln OS updates on this printer "
-                         f"({read_codename()})")
+            # The daily packages are the AD5X's: Klipper's and Moonraker's
+            # entries stay upstream's plain ones (nothing to update).
+            # Kiln OS itself only where the device's image installs it and
+            # its owner turned it on (device_updates); else no entry.
+            # Plugins and web interfaces as above.
+            dev = device_updates()
+            if dev is None:
+                logging.info("kiln_os: no Kiln OS updates on this printer "
+                             f"({read_codename()})")
+                return
+            src = Source(self.server, server_url, repo, token_file)
+            self.deploy = KilnDeploy(cfg, src, self.get_channel, dev)
+            um.updaters[KILN_OS] = self.deploy
+            self.deploy.after_refresh = self.plugin_updates.check
+            self.updates = True
+            self.apps = []
+            logging.info(f"kiln_os: {dev[0]} updates "
+                         f"(kiln-os-VERSION-{dev[0]}-update.{dev[1]}) from "
+                         f"{server_url}/{repo}")
             return
         src = Source(self.server, server_url, repo, token_file)
         self.deploy = KilnDeploy(cfg, src, self.get_channel)
