@@ -177,6 +177,36 @@ Linux reads these; later U-Boot starts do (below).
    is 6.6; the boot log says "own kernel started directly" (S00 saw no
    chainload marker); `last-ok` ends in `direct ok`.
 
+### 2c. The Creator 5: U-Boot proper from RAM, by a once-file
+
+On the Creator 5 the stock 5.10 has no network and the recovery OS leaves
+it for 6.6 in its first script, so `ad5x-uboot-chainload` can't run there.
+The Creator 5 recovery's `S00ad5x-recovery-kernel` does 2b's start
+itself, once, on the stock kernel before its 6.6 jump: with
+`/data/ad5x/bench/uboot-chainload-once` it deletes that file first, checks
+`chainload_uboot.ko` and `u-boot-kernel-slot.img` in that folder against
+its `SHA256SUMS`, stages them, points the boot flag at slot B and jumps;
+anything refused puts the flag back on slot A and starts 6.6 as usual
+(the reason in `ad5x-bootlog`). `D` is `BOARD=creator5 u-boot/build.sh`'s
+`out-creator5/dist`; `chainload_uboot.ko` is in the Creator 5 build's
+`images/bench/`.
+
+1. On the main OS (or the recovery OS on 6.6):
+
+   ```
+   ssh root@$P 'mkdir -p /data/ad5x/bench'
+   cat $D/u-boot-kernel-slot.img | ssh root@$P 'cat > /data/ad5x/bench/u-boot-kernel-slot.img'
+   cat $BENCH/chainload_uboot.ko | ssh root@$P 'cat > /data/ad5x/bench/chainload_uboot.ko'
+   ssh root@$P 'cd /data/ad5x/bench && sha256sum chainload_uboot.ko u-boot-kernel-slot.img > SHA256SUMS'
+   ```
+
+   and compare those sums with the laptop's.
+2. `ssh root@$P 'touch /data/ad5x/bench/uboot-chainload-once && ad5x-boot-recovery'`
+   (or the recovery OS's restart, flag on slot A). Flashforge's SPL starts
+   slot A's 5.10, its first script starts U-Boot proper, U-Boot starts the
+   main OS.
+3. Check as 2b's step 3. Then "After the test", below.
+
 ### After the test
 
 U-Boot's state now counts this main-OS start as unconfirmed unless the

@@ -25,7 +25,10 @@ chain_krp() {
 	sed -n 's/^\([0-9a-f]*\) T kernel_restart_prepare$/\1/p' "${AD5X_PROC:-/proc}/kallsyms" | grep .
 }
 
+# chain_jump [MODULE]: MODULE (default chainload; the bench build of
+# U-Boot proper: chainload_uboot) staged already
 chain_jump() {
+	cj_mod=${1:-chainload}
 	# Nothing else runs yet; USB is the only bus master doing DMA
 	for x in 13500000.otg 13540000.usb; do
 		[ -e "${AD5X_SYS:-/sys}/bus/platform/drivers/dwc2/$x" ] &&
@@ -34,8 +37,8 @@ chain_jump() {
 	for c in "${AD5X_SYS:-/sys}"/devices/system/cpu/cpu[1-9]*/online; do
 		[ -f "$c" ] && echo 0 > "$c"
 	done
-	echo 1 > "${AD5X_SYS:-/sys}/module/chainload/parameters/go"
+	echo 1 > "${AD5X_SYS:-/sys}/module/$cj_mod/parameters/go"
 	# not reached unless the jump was refused
-	rmmod chainload 2>/dev/null
+	rmmod $cj_mod 2>/dev/null
 	return 1
 }

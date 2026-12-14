@@ -21,6 +21,15 @@
 # and restarts, when slot B holds a system (a squashfs root and a whole
 # uImage): the main OS's try-once brings it back here if that fails too.
 # Otherwise it goes on, on the serial console only.
+# Bench only (tools/bench/README.md, "Creator 5: U-Boot proper from RAM"):
+# with /data/ad5x/bench/uboot-chainload-once, this start (on the stock
+# kernel, userdata mounted) deletes that file first, then starts Kiln's
+# U-Boot proper from RAM in place of 6.6: chainload_uboot.ko and
+# u-boot-kernel-slot.img from that folder, both as its SHA256SUMS says,
+# the boot flag on slot B (U-Boot starts the main OS). Nothing else is
+# written. Anything refused: the flag back on slot A, 6.6 as usual. The
+# Creator 5's stock kernel has no network for the bench script's own
+# checks (tools/bench/ad5x-uboot-chainload), hence here.
 # The Creator 5's recovery build only (ad5x-recovery.mk).
 # Test overrides: AD5X_LIB (/usr/lib/ad5x), AD5X_PROC (/proc), AD5X_SYS
 # (/sys), AD5X_KERNEL (kernel.sh), AD5X_RUN_DATA (the mount point).
@@ -33,6 +42,7 @@ PROC=${AD5X_PROC:-/proc}
 K=$LIB/kernel66
 M=${AD5X_RUN_DATA:-/tmp/rdata}
 d=$M/ad5x/recovery
+B=$M/ad5x/bench
 
 mount_data() {
 	dev=$(part userdata) || return 1
@@ -67,6 +77,39 @@ stay_stock() {
 	exit 0
 }
 
+# bench_uboot: the one-shot U-Boot proper start above. Returns only when
+# it didn't jump, userdata mounted again (else guard cleared).
+bench_uboot() {
+	rm -f $B/uboot-chainload-once
+	sync
+	log "bench: one start of Kiln's U-Boot proper from RAM"
+	if ! grep -q ' chainload_uboot\.ko$' $B/SHA256SUMS 2>/dev/null ||
+	   ! grep -q ' u-boot-kernel-slot\.img$' $B/SHA256SUMS ||
+	   ! (cd $B && sha256sum -c SHA256SUMS >/dev/null 2>&1); then
+		log "bench: chainload_uboot.ko or u-boot-kernel-slot.img missing or not as SHA256SUMS: 6.6 as usual"
+		return 1
+	fi
+	if ! insmod $B/chainload_uboot.ko image=$B/u-boot-kernel-slot.img krp=0x$krp cmdline=kiln-bench-uboot; then
+		log "bench: staging U-Boot proper failed: 6.6 as usual"
+		return 1
+	fi
+	set_flag B
+	if [ "$(read_flag)" != "$(flag_for B)" ]; then
+		rmmod chainload_uboot 2>/dev/null
+		set_flag A
+		log "bench: the boot flag didn't take slot B: 6.6 as usual"
+		return 1
+	fi
+	sync
+	umount $M
+	log "bench: jumping to U-Boot proper (boot flag on slot B)"
+	chain_jump chainload_uboot
+	set_flag A
+	log "bench: jump refused: boot flag back on slot A, 6.6 as usual"
+	mount_data || guard=
+	return 1
+}
+
 case "$1" in
 start)
 	if [ $KERNEL = own ]; then
@@ -92,6 +135,7 @@ start)
 			sync; umount $M
 			stay_stock "the last 6.6 start didn't come back"
 		fi
+		[ -f $B/uboot-chainload-once ] && bench_uboot
 	fi
 	hw=256
 	mem_bank_on "$(cat $PROC/cmdline)" && hw=512
