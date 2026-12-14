@@ -173,7 +173,8 @@ def raw_frames(jpeg):
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir,
                         "buildroot/package/ad5x-system/bin/ad5x-fb-show")
     loader = importlib.machinery.SourceFileLoader("ad5x_fb_show", path)
-    fb_show = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    fb_show = importlib.util.module_from_spec(spec)
     loader.exec_module(fb_show)
     im = Image.open(jpeg).convert("RGB")
     if im.size != (W, H):
@@ -200,7 +201,8 @@ def raw_turned(jpeg, out):
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir,
                         "buildroot/package/ad5x-system/bin/ad5x-fb-show")
     loader = importlib.machinery.SourceFileLoader("ad5x_fb_show", path)
-    fb_show = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    fb_show = importlib.util.module_from_spec(spec)
     loader.exec_module(fb_show)
     im = Image.open(jpeg).convert("RGB")
     if im.size != (W, H):

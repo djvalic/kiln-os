@@ -1,6 +1,7 @@
 {
  "counts": {
-  "own:JM001:klipper/ad5x.cfg": 3,
+  "own:JM001:klipper/ad5x.cfg": 2,
+  "own:JM001:klipper/common/kiln-print.cfg": 1,
   "own:JM001:klipper/creator5/print.cfg": 1,
   "own:JM001:klipper/ifs.cfg": 4,
   "own:JM001:klipper/plugins/bambufy-compat/plugin.cfg": 4,
