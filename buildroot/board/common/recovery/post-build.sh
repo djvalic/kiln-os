@@ -6,7 +6,7 @@
 #   default, bundled only in a private build.
 # - rcS (boot trace), S10udevd, its network-name rule, its v4l rule (no
 #   v4l_id on the H.264 decoder) and its serial-port rule (group dialout,
-#   as the main OS) from the main image's overlay.
+#   as the main OS) from Kiln's main overlay (board/common/rootfs-overlay).
 # - Release marks: /etc/ad5x-release ("Kiln OS recovery <version> (<date>)"),
 #   /etc/ad5x-recovery
 #   (tells it from the main OS), /etc/hwrevision for SWUpdate's hardware check.
@@ -29,7 +29,7 @@ EXT=$BR2_EXTERNAL_AD5X_PATH
 . "$EXT/board/ad5x/bundle-stock.sh"
 bundle_stock "$TARGET"
 
-MAIN=$EXT/board/ad5x/rootfs-overlay
+MAIN=$EXT/board/common/rootfs-overlay
 install -D -m 0755 "$MAIN/etc/init.d/rcS" "$TARGET/etc/init.d/rcS"
 install -D -m 0755 "$MAIN/etc/init.d/S10udevd" "$TARGET/etc/init.d/S10udevd"
 install -D -m 0644 "$MAIN/etc/udev/rules.d/80-net-name-slot.rules" \

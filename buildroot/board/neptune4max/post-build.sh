@@ -1,15 +1,10 @@
 #!/bin/sh
 # Runs after board/common/post-build.sh in the Neptune 4 Max build ($1 =
 # target dir; neptune4max_defconfig names both).
-# - The parts of the AD5X's root overlay every Kiln printer's shared start
-#   scripts need (nginx's site for S61ad5x-web/S63nginx/S64ad5x-camera,
-#   NetworkManager's settings for S40ad5x-network, the udev rules that give
-#   klipper the serial ports, rcS, dropbear, chrony, sudo's defaults are
-#   this board's own), copied from board/ad5x/rootfs-overlay by name, so
-#   the two can't drift. The rest of that overlay is the AD5X's (its logo,
-#   touch screen and macro groups, root's .ssh link) and stays out. This
-#   board's own overlay (board/neptune4max/rootfs-overlay) is applied
-#   before this script and wins: nothing below overwrites its files.
+# - Kiln's overlay (board/common/rootfs-overlay: nginx's site, NetworkManager,
+#   the udev rules, rcS, dropbear, chrony, sudo's defaults) comes before this
+#   board's own in BR2_ROOTFS_OVERLAY, so this board's files (its sudoers,
+#   etc/default) win.
 # - The device profile as /usr/share/kiln/device.toml (as the Creator 5's).
 # - /usr/lib/kiln/device/own-boot-layer: this printer's preinit
 #   (neptune4max-system) mounts /data and runs the hardware watchdog, so
@@ -32,32 +27,7 @@
 #   board/common/post-build.sh.
 set -e
 TARGET=$1
-AD5X=$BR2_EXTERNAL_AD5X_PATH/board/ad5x/rootfs-overlay
-OWN=$BR2_EXTERNAL_AD5X_PATH/board/neptune4max/rootfs-overlay
 
-for f in \
-	etc/NetworkManager/NetworkManager.conf \
-	etc/default/NetworkManager \
-	etc/default/chronyd \
-	etc/chrony.conf \
-	etc/init.d/rcS \
-	etc/init.d/S10udevd \
-	etc/init.d/S50dropbear \
-	etc/network/interfaces \
-	etc/nginx/nginx.conf \
-	etc/nginx/moonraker_proxy.conf \
-	etc/nginx/webcam_proxy.conf \
-	etc/sysctl.d/10-kiln.conf \
-	etc/udev/rules.d/60-persistent-v4l.rules \
-	etc/udev/rules.d/61-kiln-serial.rules \
-	etc/udev/rules.d/62-kiln-smartcard.rules \
-	etc/udev/rules.d/80-net-name-slot.rules \
-	usr/share/ad5x/webui-reset/sw.js; do
-	[ -e "$OWN/$f" ] && continue
-	mode=0644
-	[ -x "$AD5X/$f" ] && mode=0755
-	install -D -m $mode "$AD5X/$f" "$TARGET/$f"
-done
 
 install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/neptune4max/device.toml" \
 	"$TARGET/usr/share/kiln/device.toml"

@@ -18,7 +18,7 @@ Three words are used throughout:
 |---|---|---|
 | Buildroot defconfig | Per printer (generated) | `buildroot/configs/ad5x_defconfig`; `creator5_defconfig` = AD5X's + `buildroot/board/creator5/defconfig.fragment` (`tools/make_defconfig.py`) |
 | Printer choice | Per printer | `BR2_KILN_PRINTER` (`buildroot/Config.in`) |
-| Root overlay, users | Shared (the AD5X's overlay; `board/common/users.table`) | `buildroot/board/ad5x/rootfs-overlay`, `buildroot/board/common/users.table` |
+| Root overlay, users | Shared: Kiln's overlay, the Flashforge X2600 printers', then each printer's own ([layers.md](../layers.md)); `board/common/users.table` | `buildroot/board/common/rootfs-overlay`, `buildroot/board/flashforge-x2600/rootfs-overlay`, `buildroot/board/creator5/rootfs-overlay`, `buildroot/board/common/users.table` |
 | Post-build | Shared + Creator 5 extra | `board/common/post-build.sh` on both, then `board/creator5/post-build.sh` |
 | Post-image | Separate | `board/ad5x/post-image.sh`, `board/creator5/post-image.sh` |
 | External packages | Shared | `buildroot/package/*`; three `.mk` files switch on `BR2_KILN_PRINTER` |

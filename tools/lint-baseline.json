@@ -300,7 +300,7 @@
   "shellcheck:SC2155:tools/test_webui_nginx.sh": 1,
   "shellcheck:SC2164:tools/autobuild.sh": 1,
   "shellcheck:SC2164:tools/autobuild_apps.sh": 1,
-  "shellcheck:SC2166:buildroot/board/ad5x/rootfs-overlay/etc/init.d/S50dropbear": 1,
+  "shellcheck:SC2166:buildroot/board/common/rootfs-overlay/etc/init.d/S50dropbear": 1,
   "shellcheck:SC2178:tools/test_wizard.sh": 1,
   "shellcheck:SC2206:tools/qemu/run_firmwareexe.sh": 3,
   "shellcheck:SC2209:buildroot/package/ad5x-system/bin/ad5x-stock-copy": 1,

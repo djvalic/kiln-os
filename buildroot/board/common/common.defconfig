@@ -78,7 +78,7 @@ BR2_PACKAGE_LIBCURL=y
 # This project
 BR2_PACKAGE_KLIPPER=y
 BR2_PACKAGE_MOONRAKER=y
-# Fluidd on port 80 through nginx (S63nginx, board/ad5x/rootfs-overlay/etc/nginx)
+# Fluidd on port 80 through nginx (S63nginx, board/common/rootfs-overlay/etc/nginx)
 BR2_PACKAGE_FLUIDD=y
 # Mainsail beside it, served instead of Fluidd once the owner picks it
 # (ad5x-webui, docs/web-interface.md)

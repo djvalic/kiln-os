@@ -5,10 +5,6 @@
 #   image as /usr/share/kiln/device.toml, where the kit's board skeleton
 #   puts it: what the printer is and which hardware is optional (the
 #   Creator 5 Pro's extras), for run-time checks and kiln-checks.
-# - HelixScreen's first settings (S70helixscreen copies them on a fresh
-#   install): the overlay has the AD5X's, replaced by the Creator 5's
-#   (helixscreen-settings.json: creator5 preset and picture, the panel
-#   turned 90 degrees, no AD5X touch range).
 # - Model detection (kiln-model/, docs/creator5/model-detection.md):
 #   S05kiln-model finds at every start whether this is the Creator 5 or
 #   the 5 Pro and which extras it has, from files only; probe-features
@@ -50,8 +46,6 @@
 set -e
 install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/device.toml" \
 	"$1/usr/share/kiln/device.toml"
-install -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/helixscreen-settings.json" \
-	"$1/usr/share/ad5x/helixscreen-settings.json"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-model/kiln-model" \
 	"$1/usr/bin/kiln-model"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-model/S05kiln-model" \

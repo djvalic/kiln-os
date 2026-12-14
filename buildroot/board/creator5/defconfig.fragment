@@ -33,7 +33,9 @@ BR2_TARGET_GENERIC_HOSTNAME="creator5"
 # eboard, ttyS7 weighing board.
 BR2_TARGET_GENERIC_GETTY_PORT="ttyS0"
 BR2_TARGET_GENERIC_GETTY_BAUDRATE_115200=y
-BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/rootfs-overlay"
+# Kiln's overlay (every printer), the Flashforge X2600 printers', then the
+# Creator 5's own (docs/layers.md)
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/common/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/flashforge-x2600/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/creator5/rootfs-overlay"
 
 # The common post-build, then the Creator 5's (its device profile into
 # the image)

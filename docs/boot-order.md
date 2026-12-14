@@ -6,7 +6,7 @@ BusyBox shell. Kiln's own scripts are in
 `init.d/` of `buildroot/package/kiln-system/`, `flashforge-x2600/` and `ad5x-system/` (main OS, [layers.md](layers.md)) and
 `init.d/` of `buildroot/package/kiln-recovery/` and `flashforge-x2600-recovery/`, and the printer's `board/PRINTER-recovery/rootfs-overlay` (recovery OS). The rest come
 from Buildroot packages or from the board overlay
-(`buildroot/board/ad5x/rootfs-overlay/etc/init.d/`).
+(`buildroot/board/common/rootfs-overlay/etc/init.d/`).
 
 For the slots and the boot flag, see [boot-slots.md](boot-slots.md). For
 what the files under `/data/ad5x` mean, see [data-layout.md](data-layout.md).

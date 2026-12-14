@@ -8,8 +8,8 @@ build, and the AD5X has no Creator 5 code.
 
 | Layer | Who pulls it in | Where |
 |---|---|---|
-| Kiln | every printer | `buildroot/package/kiln-system/`, `buildroot/board/common/` |
-| Flashforge X2600 | the AD5X, the Creator 5 | `buildroot/package/flashforge-x2600/`, `buildroot/platform/x2600/` (the CPU's Buildroot options), U-Boot's `board/flashforge/common/` (`u-boot/patches/0061`) |
+| Kiln | every printer | `buildroot/package/kiln-system/`, `buildroot/board/common/` (`rootfs-overlay/`: nginx, NetworkManager, chrony, udev, `rcS`, dropbear, sudo) |
+| Flashforge X2600 | the AD5X, the Creator 5 | `buildroot/package/flashforge-x2600/`, `buildroot/board/flashforge-x2600/rootfs-overlay/` (the `/data/ad5x` links), `buildroot/platform/x2600/` (the CPU's Buildroot options), U-Boot's `board/flashforge/common/` (`u-boot/patches/0061`) |
 | A printer | that printer | `buildroot/board/<printer>/`, `buildroot/package/<printer>-system/`, `klipper/<printer>/`, U-Boot's `board/flashforge/<printer>/` |
 
 The recovery OS has the same three layers (section "The recovery OS").
@@ -19,6 +19,8 @@ names its platform (`# platform: x2600`), starts from `# base: common`,
 and turns on its layers' packages: `BR2_PACKAGE_KILN_SYSTEM` comes with
 the common base, `BR2_PACKAGE_FLASHFORGE_X2600` with each Flashforge X2600
 printer's fragment, and each printer's own package with that printer's.
+Its `BR2_ROOTFS_OVERLAY` lists the layers' overlays in order, Kiln's
+first and its own last, so a printer's file replaces a shared one.
 
 ## Names on the printer
 
@@ -94,10 +96,11 @@ not a platform's), and replaces its overlay list and post-build scripts.
   printer's own package. Examples: `S00ad5x-kernel`'s Creator 5 pass on the
   stock kernel, the AD5X steps in `S05ad5x-data`, `S07ad5x-board`'s PC11
   heartbeat, and the printer cases in `tools/ad5x_unit_cfg.py`.
-- `board/ad5x/rootfs-overlay` holds files every printer needs (nginx,
-  NetworkManager, udev, `rcS`). The Creator 5 uses the whole overlay, and
-  the Neptune 4 Max copies parts of it by name. The shared files move to a
-  common overlay.
+- `board/flashforge-x2600/rootfs-overlay` holds the boot logo
+  (`logo.jpg` and its 800x480 frames) and Fluidd's macro groups
+  (`fluidd-macros.json`), because both Flashforge printers get them today.
+  The Creator 5's panel is 480x800 turned: it needs its own frames. The
+  macro groups need splitting into Kiln's and the AD5X's IFS group.
 - The Creator 5's own files, which `board/creator5/post-build.sh` installs
   today, move into a `creator5-system` package.
 - Recovery OS: `lib/recovery.sh` is the X2600's (the SPL table, the `ota`
