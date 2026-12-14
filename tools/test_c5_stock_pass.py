@@ -168,6 +168,8 @@ def run(shell, tmp, case):
         "TEST_W": w, "TEST_CALLS": calls, "AD5X_LIB": os.path.join(w, "lib"),
         "AD5X_KERNEL": case.get("kernel", "5.10.186+"),
         "KILN_OS_RELEASE": rel, "LANG": "C",
+        # lib/chainload.sh's /proc and /sys
+        "AD5X_PROC": os.path.join(w, "proc"), "AD5X_SYS": os.path.join(w, "sys"),
     }
     if "insmod_rc" in case:
         env["TEST_INSMOD_RC"] = str(case["insmod_rc"])
@@ -184,6 +186,8 @@ def run(shell, tmp, case):
     records = {n: open(os.path.join(kdir, n)).read() for n in os.listdir(kdir)}
     with open(os.path.join(w, "sys/module/chainload/parameters/go")) as f:
         go = f.read().strip()
+    with open(os.path.join(w, "sys/devices/system/cpu/cpu1/online")) as f:
+        called.append("cpu1 online " + f.read().strip())
     return p, called, flag, records, go
 
 
@@ -211,10 +215,7 @@ def main():
         check("jump refused: restart into slot A, no stop",
               "reboot -f" in called and not any(c.startswith("sleep")
                                                  for c in called), called)
-        check("CPUs offline before the jump",
-              open(os.path.join(tmp, os.listdir(tmp)[0],
-                                "sys/devices/system/cpu/cpu1/online")).read()
-              .strip() == "0")
+        check("CPUs offline before the jump", "cpu1 online 0" in called, called)
 
         # stale records from a start that never finished
         p, called, flag, rec, go = run(shell, tmp, {"records": {
@@ -262,6 +263,15 @@ def main():
         check("AD5X: no Creator 5 pass (flag untouched, no restart)",
               flag == "ota:kernel2\n" and "reboot -f" not in called
               and not any("fbcon=rotate:3" in c for c in ins), (flag, called))
+        # ... but its own chainload (lib/chainload.sh, as before it)
+        check("AD5X: its own chainload: stock line in Kiln's memory, pending,"
+              " CPUs offline, the jump, chainload.ko out after the refusal",
+              ins and ('cmdline="%s"' % WANT_CMDLINE.replace(
+                  " fbcon=rotate:3", "")) in ins[0]
+              and "krp=0x80012340" in ins[0]
+              and rec.get("pending", "").endswith("slot B 6.6.18-rt23-c5\n")
+              and go == "1" and "rmmod chainload" in called
+              and "cpu1 online 0" in called, (ins, rec, go, called))
 
         # our kernel on the Creator 5: not this pass either
         p, called, flag, rec, go = run(shell, tmp, {

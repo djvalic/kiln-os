@@ -3,7 +3,7 @@
 # the boot slots: they keep the printer's stock 5.10 kernel, every boot
 # starts with it, and this runs first thing on it and starts our kernel
 # from RAM (chainload.ko, kernel-ingenic66/chainload): same command line
-# (but the low RAM window of our kernels, kiln_mem below), same root, plus
+# (but the low RAM window of our kernels, kiln_mem in lib/chainload.sh), same root, plus
 # ad5x.kernel=own panic=10 loglevel=5. The boot flag and
 # the eMMC are not written, only markers on /data/ad5x/kernel (issue #42):
 #   pending     written (and synced) before the jump: "UPTIME slot S RELEASE"
@@ -94,6 +94,8 @@ slot_scripts S00ad5x-kernel "$1" || exit 0
 . $LIB/kernel.sh
 . $LIB/slot.sh
 . $LIB/memory.sh
+# kiln_mem, chain_krp, chain_jump
+. $LIB/chainload.sh
 # optional, as in S99ad5x-booted: only for U-Boot's failed-mem record
 [ -f $LIB/uboot.sh ] && . $LIB/uboot.sh
 K=$LIB/kernel66			# 6.6 and chainload.ko
@@ -109,18 +111,6 @@ mount_data() {
 	# Moonraker (kiln_os, as klipper) reads the records
 	chmod 755 $M/ad5x $d 2>/dev/null
 	return 0
-}
-
-# kiln_mem: the stock kernel's command line (stdin) for our kernels. They
-# get the low 252 MiB, 0x0-0x0fbfffff: stock's mem=236M@0x0 becomes
-# mem=252M@0x0, and rmem= (16 MiB at 0x0ec00000 that stock keeps for its
-# media drivers, which neither of our kernels has) goes. The RISC-V core's
-# 4 MiB at 0x0fc00000 stay reserved in their device trees, which keep their
-# crash log (ramoops) at 0x0fbc0000. Everything else stays as it is, byte
-# for byte; the stock kernel keeps its own command line. Kiln's U-Boot and
-# SPL do the same (u-boot/patches/0031, x2600_args_kiln_low).
-kiln_mem() {
-	sed 's/^/ /; s/$/ /; s/ rmem=[^ ]*//g; s/ mem=236M@0x0 / mem=252M@0x0 /g; s/^ //; s/ $//'
 }
 
 # "; after 2026-11-08 10:15 UTC (last saved clock)": the clock is still at
@@ -208,8 +198,7 @@ c5_chain() {
 		return 1
 	fi
 	rel=$(cat $K/release 2>/dev/null)
-	krp=$(sed -n 's/^\([0-9a-f]*\) T kernel_restart_prepare$/\1/p' /proc/kallsyms)
-	if [ -z "$krp" ]; then
+	if ! krp=$(chain_krp); then
 		echo "ad5x-kernel: no kernel_restart_prepare in kallsyms"
 		return 1
 	fi
@@ -239,16 +228,8 @@ c5_chain() {
 		sync; umount $M
 	fi
 	echo "ad5x-kernel: starting our kernel ($rel)"
-	for x in 13500000.otg 13540000.usb; do
-		[ -e /sys/bus/platform/drivers/dwc2/$x ] &&
-			echo $x > /sys/bus/platform/drivers/dwc2/unbind
-	done
-	for c in /sys/devices/system/cpu/cpu[1-9]*/online; do
-		[ -f "$c" ] && echo 0 > "$c"
-	done
-	echo 1 > /sys/module/chainload/parameters/go
+	chain_jump
 	echo "ad5x-kernel: jump refused"
-	rmmod chainload 2>/dev/null
 	return 1
 }
 
@@ -393,8 +374,7 @@ start)
 		fi
 		rm -f $d/failed
 	fi
-	krp=$(sed -n 's/^\([0-9a-f]*\) T kernel_restart_prepare$/\1/p' /proc/kallsyms)
-	if [ -z "$krp" ]; then
+	if ! krp=$(chain_krp); then
 		echo "ad5x-kernel: no kernel_restart_prepare in kallsyms; stock kernel"
 		umount $M; exit 0
 	fi
@@ -450,18 +430,9 @@ start)
 		rmmod chainload 2>/dev/null; umount $M; exit 0
 	fi
 	umount $M
-	# Nothing else runs yet; USB is the only bus master doing DMA
-	for x in 13500000.otg 13540000.usb; do
-		[ -e /sys/bus/platform/drivers/dwc2/$x ] &&
-			echo $x > /sys/bus/platform/drivers/dwc2/unbind
-	done
-	for c in /sys/devices/system/cpu/cpu[1-9]*/online; do
-		[ -f "$c" ] && echo 0 > "$c"
-	done
-	echo 1 > /sys/module/chainload/parameters/go
-	# not reached unless the jump was refused
+	# returns only when the jump was refused
+	chain_jump
 	echo "ad5x-kernel: jump refused; stock kernel"
-	rmmod chainload 2>/dev/null
 	;;
 esac
 exit 0
