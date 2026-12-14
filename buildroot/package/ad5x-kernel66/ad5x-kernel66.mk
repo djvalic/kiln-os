@@ -17,8 +17,14 @@ AD5X_KERNEL66_OUT = $(@D)/out
 # config fragment and patches/<printer> folder
 ifeq ($(call qstrip,$(BR2_KILN_PRINTER)),creator5)
 AD5X_KERNEL66_BOARD = creator5
+# The image's kernel runs Kiln OS from the eMMC (S00ad5x-kernel, an installed
+# Creator 5, docs/creator5/install.md): Klipper talks to the boards through
+# it, so its device tree has their serial ports (creator5-mcu.dts). The
+# bring-up tree without them stays for the stick's test kernels.
+AD5X_KERNEL66_MCU = 1
 else
 AD5X_KERNEL66_BOARD = ad5x
+AD5X_KERNEL66_MCU = 0
 endif
 
 # The kernel builds in the SDK's own tree (build.sh copies our files in) into
@@ -31,7 +37,7 @@ define AD5X_KERNEL66_BUILD_CMDS
 	cd $(@D) && SDK=$(AD5X_KERNEL66_SDK) OUT=$(AD5X_KERNEL66_OUT) \
 		TOOLBIN=$(HOST_DIR)/bin REPO=$(BR2_EXTERNAL_AD5X_PATH)/.. \
 		REGDB_DIR=$(BUILD_DIR)/wireless-regdb-$(WIRELESS_REGDB_VERSION) \
-		BOARD=$(AD5X_KERNEL66_BOARD) bash ./build.sh
+		BOARD=$(AD5X_KERNEL66_BOARD) MCU=$(AD5X_KERNEL66_MCU) bash ./build.sh
 	$(MAKE) -C $(@D)/chainload KDIR=$(AD5X_KERNEL66_KDIR510) \
 		CROSS_COMPILE=$(HOST_DIR)/bin/mipsel-linux-
 	$(MAKE) -C $(@D)/chainload uboot KDIR=$(AD5X_KERNEL66_KDIR510) \

@@ -19,6 +19,11 @@
 # docs/creator5/start-scripts.md): true on the AD5X; on another printer
 # false, with one line for "start" (none for stop and the rest), so the
 # script ends with "ad5x_only NAME "$1" || exit 0" before it does anything.
+# slot_scripts NAME ACTION: for the boot slot scripts (S00ad5x-kernel,
+# S01ad5x-tryboot, S99ad5x-booted): the AD5X's, and an installed Creator
+# 5's (docs/creator5/install.md: the same slots, flag and chainload). True
+# on both, as ad5x_only elsewhere. Each script still does nothing without a
+# slot (a USB stick start, ad5x.noslot).
 # Shell builtins only: nothing runs, nothing is written.
 # Main image only: the recovery OS is the AD5X's and doesn't install it.
 # KILN_OS_RELEASE overrides /usr/lib/os-release (tools/test_printer_gate.py).
@@ -52,4 +57,8 @@ ad5x_only() {
 	kiln_ad5x && return 0
 	[ "$2" = start ] && echo "$1: the AD5X's only, nothing to do on this printer ($KILN_PRINTER)"
 	return 1
+}
+slot_scripts() {
+	kiln_creator5 && return 0
+	ad5x_only "$@"
 }

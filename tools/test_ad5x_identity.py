@@ -49,8 +49,26 @@ AD5X_ALLOWED = {
     # scripts, and Creator5Pro counted as the creator5 family. The AD5X
     # behaves the same: tools/test_printer_sh.py (printer.sh against its
     # frozen copy, every AD5X-only script the same)
+    # slot_scripts: the boot slot scripts' gate, true on the AD5X as
+    # ad5x_only (tools/test_printer_gate.py)
     "usr/lib/ad5x/printer.sh":
-        "KILN_CODENAME and kiln_creator5 added; the AD5X's answers the same",
+        "KILN_CODENAME, kiln_creator5 and slot_scripts added; the AD5X's"
+        " answers the same",
+    # The boot slot scripts also run on an installed Creator 5
+    # (docs/creator5/install.md): gated with slot_scripts, and S00 has the
+    # Creator 5's own pass on the stock kernel, one line that is false on
+    # the AD5X. tools/test_printer_gate.py: on the AD5X every slot, kernel
+    # and exit status runs, prints and traces as the script without its
+    # gate; tools/test_c5_stock_pass.py: no Creator 5 pass on the AD5X.
+    "etc/init.d/S00ad5x-kernel":
+        "slot_scripts gate; the Creator 5's stock-kernel pass (not on the"
+        " AD5X: test_printer_gate.py, test_c5_stock_pass.py)",
+    "etc/init.d/S01ad5x-tryboot":
+        "slot_scripts gate (an installed Creator 5 too); the AD5X the same"
+        " (test_printer_gate.py)",
+    "etc/init.d/S99ad5x-booted":
+        "slot_scripts gate (an installed Creator 5 too); the AD5X the same"
+        " (test_printer_gate.py)",
     # The root agent on every printer, the AD5X's requests (updates, boot
     # flag, kernel, memory, IFS, the Rust agent) gated with kiln_ad5x.
     # tools/test_agent_printer.py: on the AD5X every request answers, runs,
