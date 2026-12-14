@@ -69,7 +69,7 @@ print status                | temperature graph
 
 Nozzle Temperatures lists the four hotends. The light and chamber cells are gated on their
 objects, so a Creator 5 leaves them empty. A home layout the owner has edited is kept. Once a
-tool changer object is there (`toolchanger.cfg` included), upstream's tool changer arrangement
+tool changer object is there (`creator5_toolchange`, in `creator5.cfg`), upstream's tool changer arrangement
 takes over (tool switcher, no temperature tiles).
 
 The chamber controls already follow the hardware: the chamber sensor, heater and fans are
@@ -79,7 +79,8 @@ chamber control only for an object it found. No change was needed for that.
 ## The tool change
 
 Kiln's tool change is `[creator5_toolchange]` (`klipper/creator5/extras/creator5_toolchange.py`,
-[klipper.md](klipper.md#tool-change)), in `toolchanger.cfg`, which nothing includes yet. It
+[klipper.md](klipper.md#tool-change)), loaded by `creator5.cfg` with tool changes off (it
+offers `TOOL_RECOVER` on the screen); `toolchanger.cfg` adds `T0`-`T3`. It
 publishes `toolchanger` (`status`, `tool_number`, `tool_numbers`, `tool_names`) and
 `tool T0`..`tool T3` (`active`, `mounted`, `detect_state`, `extruder`, `fan`), the fields
 upstream's tool changer backend reads, so HelixScreen shows the tool switcher, a slot per tool
@@ -138,7 +139,7 @@ removed so the seed is copied again):
    "unknown heater" error in the console.
 5. `kiln-model set model Creator5Pro` on a Creator 5 (and back with `auto`), restart
    HelixScreen: the type and picture follow.
-6. With `toolchanger.cfg` included (and the extras installed): the home screen shows the tool
+6. With the extras installed: the home screen shows the tool
    switcher and the filament screen four tools; the mounted tool follows the dock and grip
    switches. A tool tap answers "tool change is off" (`enable: False`); Reset and the offset
    editor are not offered.

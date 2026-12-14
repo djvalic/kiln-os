@@ -31,7 +31,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 |---|---|
 | [`klipper/creator5/creator5.cfg`](../../klipper/creator5/creator5.cfg) | Hardware every Creator 5 has: MCUs, CoreXY X/Y, Z, the motor control setup, the extruder and four hotends, fans, docks, filament sensors, accelerometer. Bed heater present but commented out |
 | [`klipper/creator5/creator5-pro.cfg`](../../klipper/creator5/creator5-pro.cfg) | Creator 5 Pro only: doors, chamber light and fans, chamber thermistor. Chamber heater present but commented out |
-| [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | The tool grip motor, `[creator5_toolchange]` (off) and `T0`-`T3`; not included anywhere ([Tool change](#tool-change)) |
+| [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | `T0`-`T3` and `[creator5_tool_align]`; not included anywhere ([Tool change](#tool-change)). The grip motor and `[creator5_toolchange]` (changes off, recovery on) are in `creator5.cfg` |
 | [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`; `/run/kiln/klipper/*.cfg`, that is `creator5-pro.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)) and the toolhead's probe file (`probe-kiln.cfg` on Kiln's toolhead firmware, `probe-stock.cfg` on stock's, `z-no-probe.cfg` without either); Kiln's core `/usr/share/kiln/klipper/kiln.cfg` (`klipper/common/kiln.cfg`, the plugin manager: `ENABLE_PLUGIN`, `LIST_PLUGINS`, `printer.kiln_plugins`); then `unit.cfg` |
 | [`klipper/creator5/probe-kiln.cfg`](../../klipper/creator5/probe-kiln.cfg) | The probe pin on Kiln's toolhead firmware: `[creator5_pin_probe]`, Z's endstop on it ([below](#the-probe-and-the-toolhead-firmware)) |
 | [`klipper/creator5/probe-stock.cfg`](../../klipper/creator5/probe-stock.cfg) | The toolhead's probe as the stock toolhead firmware offers it (`pin: ^!eboard:PG0`), with `[creator5_stock_probe]` ([below](#the-probe-and-the-toolhead-firmware)) |
@@ -183,8 +183,8 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | Doors, docks (`gcode_button`) | Same pins; doors in the Pro file | Names `dock_t0`-`dock_t3`, `grip_t0`-`grip_t3` (the tool's 0-based index), `door_front`, `door_top`; `creator5_toolchange` reads the docks |
 | `[filament_switch_sensor fd_exN]`, `[filament_motion_sensor fm_exN]` | Same pins, all following `extruder` | Names `filament_tN`, `motion_tN`; `runout_gcode` pauses on the mounted tool's runout or clog ([Print start and end](#print-start-and-end)), untested on the printer |
 | `[lis2dw]`, `[resonance_tester]` | Same chip, bus and axes map | None |
-| `[manual_stepper gear_stepper]`, `[output_pin A4988_REF]` (0.25) | `toolchanger.cfg`, not included; reference starts at 0 | Driven by `creator5_toolchange` with stock's values; the sequence is unchecked |
-| (stock app: the tool change itself) | `[creator5_toolchange]` in `toolchanger.cfg`, off | Ours ([Tool change](#tool-change)) |
+| `[manual_stepper gear_stepper]`, `[output_pin A4988_REF]` (0.25) | `creator5.cfg` (`grip_motor_vref`); reference starts at 0 | Driven by `creator5_toolchange` with stock's values; the sequence is unchecked |
+| (stock app: the tool change itself) | `[creator5_toolchange]` in `creator5.cfg`, changes off | Ours ([Tool change](#tool-change)) |
 | `[hd_home]`, `[e_stop]`, `[pa_adjust]`, `[temp_ctrl]`, `[stepper_resonance_tester]` | Left out | See below |
 | `[gcode_arcs]`, `[exclude_object]`, `[pause_resume]`, `[idle_timeout]` | Same | `PAUSE`/`RESUME` park at the purge spot (`print.cfg`) |
 | (stock app: print files) | `[virtual_sdcard]` in `creator5.cfg` (with it `print_stats`), `/home/klipper/printer_data/gcodes` as the AD5X | None |
@@ -581,8 +581,10 @@ also the real identify against a fake Klipper application) and
 
 ## Tool change
 
-`klipper/creator5/extras/creator5_toolchange.py`, our own module, configured in
-`toolchanger.cfg` (not included anywhere yet). **Off, and a dry run once enabled.** It has
+`klipper/creator5/extras/creator5_toolchange.py`, our own module, loaded by `creator5.cfg` on
+every Creator 5 with the grip motor, for `TOOL_RECOVER` (below). **Tool changes off, and a dry
+run once enabled** (`enable: True`, `dry_run: False` in `printer.cfg`; `toolchanger.cfg`, not
+included anywhere yet, adds `T0`-`T3`). It has
 changed all four tools on a bench, cold (Bench runs, below); not yet with Z homed, a hot tool or
 a print.
 
@@ -626,9 +628,9 @@ in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing
    else `unit.cfg`'s `dock_x_t0`…`dock_y_t3` in `[gcode_macro _KILN_UNIT]` (`unit_macro`),
    which `ad5x-unit-cfg` imports from stock's `extruder.json`. `approach_x` (default 250,
    stock's lane in front of the docks) is at least 10 mm in front of every dock. The docks
-   stay out of a `[creator5_toolchange]` section in `unit.cfg` on purpose: that would load
-   the module (and the screen's tool changer view) on every printer, `toolchanger.cfg` or not.
-6. `[manual_stepper gear_stepper]` and `[output_pin grip_motor_vref]` exist.
+   stay out of a `[creator5_toolchange]` section in `unit.cfg` on purpose: `unit.cfg` is the
+   same file on every printer, and the section belongs to `creator5.cfg`.
+6. `[manual_stepper gear_stepper]` and `[output_pin grip_motor_vref]` exist (`creator5.cfg`).
 7. `[creator5_nozzle_floor]` exists (`creator5.cfg` has it).
 
 Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` and
@@ -1098,9 +1100,14 @@ armed the pin for hours with a 250 ms expiry; it stays, a fix of Klipper's host 
 longer than 100 ms.
 
 **A tool left on the carriage after a restart.** Z can't home with a tool on, and the bed's
-height is unknown. `TOOL_RECOVER` (in `creator5_toolchange`): heaters' targets off and the switches
-agreeing, it lowers the bed (from the Z saved at the last clean stop, at most to 1 mm short of Z
-max; 10 mm blind when none was saved, as `safe_z_home`'s hop), homes X and Y without
+height is unknown. `TOOL_RECOVER` (in `creator5_toolchange`; it runs with tool changes off or a
+dry run, `recover: False` turns it off): heaters' targets off and the switches agreeing, it
+always lowers the bed first, down being the way that moves the plate away from the nozzle: with
+Z unhomed from the Z saved at the last clean stop by `recover_lift` (10 mm), at most to
+`recover_margin` (1 mm) short of Z max but always by `recover_min_lift` (2 mm), past Z max if
+need be (the saved Z may be stale; at the bottom stop open loop only skips, below); 10 mm blind
+when none was saved, as `safe_z_home`'s hop; with Z homed (a print stopped with its tool on)
+10 mm from where it is, to 1 mm short of Z max. It then homes X and Y without
 `safe_z_home`'s own hop, puts the tool back (`UNSELECT_TOOL` needs only X and Y homed), checks the
 carriage is empty, and homes Z on the pin at `safe_z_home`'s spot with its lift. The bed's Z is
 noted once a second while Z is homed (kept when a `RESTART` turns the motors off first), written
@@ -1109,6 +1116,18 @@ when Klipper stops or shuts down (`creator5_last_z.json` next to the printer's c
 with T0 on the carriage at Z 60: after `RESTART`, `G28` refused, and `TOOL_RECOVER` lowered the
 bed 10 mm from the saved 60, docked T0 and homed X, Y and Z; with Klipper killed (nothing saved)
 it lowered 10 mm blind and did the same.
+
+The screen offers it: with a tool on the carriage and Z unhomed, a dialog (Klipper's
+`action:prompt`, which HelixScreen, Mainsail and Fluidd show) a few seconds after Klipper is
+ready, and again when `G28` is about to refuse Z ("Put T<n> back" runs `TOOL_RECOVER`, "Not
+now" closes it). `TOOL_RECOVER_PROMPT` shows it by hand (`QUIET=1`: nothing said when it
+doesn't apply; `CLOSE=1` closes it).
+
+**Running into the bottom.** No StallGuard here: the motors are driven by our own motor
+control, not TMC drivers. Its stall detection (`mode: hybrid`, [stagec.md](stagec.md) section 7)
+reads the load angle from the back-EMF, which is too small to see below about 1 motor rev/s
+(3.3 mm/s of Z: 8 mm lead, 2.4:1), and Z runs open loop. At the bottom stop open loop skips
+(about 0.07 mm a skip at 3 mm/s, below); the recovery's homing on the pin then corrects Z.
 
 
 `position_min` is -2 (stock -10). `position_max` is 262: on the tested unit the bed reaches its
