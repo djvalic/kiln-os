@@ -66,9 +66,11 @@ AD5X_ALLOWED = {
     # kiln_mem and the jump moved out of S00ad5x-kernel into a library the
     # Creator 5's recovery OS shares. test_c5_stock_pass.py's AD5X case
     # passes the same against the S00 from before the move (commit 171e381).
+    # chain_jump also takes the module's name (the Creator 5 recovery's
+    # bench start of U-Boot proper); without one it is chainload as before
     "usr/lib/ad5x/chainload.sh":
         "kiln_mem, chain_krp, chain_jump out of S00ad5x-kernel, unchanged"
-        " (test_c5_stock_pass.py)",
+        " for the AD5X (test_c5_stock_pass.py)",
     "etc/init.d/S01ad5x-tryboot":
         "slot_scripts gate (an installed Creator 5 too); the AD5X the same"
         " (test_printer_gate.py)",

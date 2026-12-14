@@ -11,6 +11,7 @@ which leaves for slot B when slot B holds a system.
 
 usage: python3 tools/test_c5_recovery_kernel.py [--shell SH]
 """
+import hashlib
 import os
 import shutil
 import struct
@@ -100,6 +101,24 @@ def run(shell, case):
                      ("release", "6.6.18-rt23-c5\n")):
             with open(os.path.join(lib, "kernel66", n), "w") as f:
                 f.write(c)
+    bench = case.get("bench")
+    if bench is not None:
+        bd = os.path.join(w, "data/ad5x/bench")
+        os.makedirs(bd)
+        os.makedirs(os.path.join(w, "sys/module/chainload_uboot/parameters"))
+        with open(os.path.join(w, "sys/module/chainload_uboot/parameters/go"), "w") as f:
+            f.write("0\n")
+        sums = []
+        for n in ("chainload_uboot.ko", "u-boot-kernel-slot.img"):
+            with open(os.path.join(bd, n), "w") as f:
+                f.write(n)
+            h = hashlib.sha256(n.encode()).hexdigest()
+            if bench == "badsum" and n.endswith(".img"):
+                h = "0" * 64
+            sums.append("%s  %s\n" % (h, n))
+        with open(os.path.join(bd, "SHA256SUMS"), "w") as f:
+            f.writelines(sums)
+        open(os.path.join(bd, "uboot-chainload-once"), "w").close()
     rec = os.path.join(w, "data/ad5x/recovery")
     for n, c in case.get("records", {}).items():
         with open(os.path.join(rec, n), "w") as f:
@@ -132,6 +151,13 @@ def run(shell, case):
         cpu1 = f.read().strip()
     with open(os.path.join(w, "dev/ota")) as f:
         called.append("flag " + f.read().strip())
+    gu = os.path.join(w, "sys/module/chainload_uboot/parameters/go")
+    if os.path.exists(gu):
+        with open(gu) as f:
+            called.append("go_uboot " + f.read().strip())
+    bd = os.path.join(w, "data/ad5x/bench")
+    if os.path.isdir(bd):
+        called.append("bench " + " ".join(sorted(os.listdir(bd))))
     shutil.rmtree(w)
     return p, called, records, go, cpu1
 
@@ -187,6 +213,33 @@ def main():
     check("staging fails: no marker, no jump, to slot B",
           go == "0" and "kernel-pending" not in rec
           and "reboot -f" in called, (called, rec))
+
+    p, called, rec, go, cpu1 = run(shell, {"bench": "ok"})
+    ins = [c for c in called if c.startswith("insmod")]
+    check("bench once-file: deleted, U-Boot proper staged from the bench"
+          " folder and its jump tried, flag on slot B before it",
+          ins and "chainload_uboot.ko" in ins[0]
+          and "u-boot-kernel-slot.img" in ins[0] and "krp=0x80012340" in ins[0]
+          and "go_uboot 1" in called
+          and not any("uboot-chainload-once" in c for c in called
+                      if c.startswith("bench "))
+          and any("bench: jumping to U-Boot proper" in c for c in called),
+          called)
+    check("bench jump refused: flag back on A, then 6.6 as usual",
+          any("jump refused: boot flag back on slot A" in c for c in called)
+          and len(ins) == 2 and "kernel66/xImage" in ins[1], called)
+
+    p, called, rec, go, cpu1 = run(shell, {"bench": "badsum"})
+    ins = [c for c in called if c.startswith("insmod")]
+    check("bench files not as SHA256SUMS: once-file deleted, nothing of"
+          " U-Boot staged, 6.6 as usual",
+          len(ins) == 1 and "kernel66/xImage" in ins[0] and "go_uboot 0" in called
+          and not any("uboot-chainload-once" in c for c in called
+                      if c.startswith("bench ")), called)
+
+    p, called, rec, go, cpu1 = run(shell, {})
+    check("no once-file: no U-Boot proper", not any(
+        "chainload_uboot" in c for c in called), called)
 
     p, called, rec, go, cpu1 = run(shell, {"kernel66": False})
     check("no 6.6 in the image: nothing staged, to slot B",
