@@ -1,5 +1,7 @@
 #!/bin/sh
-# Recovery image, after the target tree is assembled ($1 = target dir).
+# Kiln's recovery image, every printer's, after the target tree is
+# assembled ($1 = target dir; docs/layers.md). A printer's own post-build
+# may follow (board/creator5-recovery/post-build.sh).
 # - Vendor files as the main image (board/ad5x/bundle-stock.sh): none by
 #   default, bundled only in a private build.
 # - rcS (boot trace), S10udevd, its network-name rule, its v4l rule (no
@@ -79,5 +81,5 @@ rm -f "$TARGET/etc/init.d/S80swupdate" \
 # main OS rewrites slot A only when its recovery OS has another ID, not at
 # every update (BR2_REPRODUCIBLE keeps unchanged binaries byte-identical).
 # content-id.sh: the Creator 5's post-build computes it again.
-. "$EXT/board/ad5x-recovery/content-id.sh"
+. "$EXT/board/common/recovery/content-id.sh"
 recovery_content_id "$TARGET"

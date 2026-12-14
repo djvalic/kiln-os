@@ -28,12 +28,12 @@
 #   openssl genrsa -out ~/.config/ad5x/swupdate-private.pem 2048
 #   openssl rsa -in ~/.config/ad5x/swupdate-private.pem -pubout \
 #       -out ~/.config/ad5x/swupdate-public.pem
-# The recovery image carries the public key (board/ad5x-recovery/post-build.sh
+# The recovery image carries the public key (board/common/recovery/post-build.sh
 # reads AD5X_SWU_PUBKEY or ~/.config/ad5x/swupdate-public.pem).
 #
 # The .swu (cpio, "crc" format): sw-description (libconfig), its RSA
 # PKCS#1.5/SHA-256 signature sw-description.sig, the script ad5x-slot-b.sh
-# (buildroot/package/ad5x-recovery/swupdate), kernel.uimage, rootfs.squashfs.
+# (buildroot/package/kiln-recovery/swupdate, flashforge-x2600-recovery/swupdate), kernel.uimage, rootfs.squashfs.
 # Every artifact has its sha256 in the signed sw-description.
 #
 # The package names the device its root is for (docs/devices.md, "Updates
@@ -50,8 +50,8 @@ ROOTFS=$IMG/rootfs.squashfs
 KERNEL=
 NOKERNEL=1 VERSION= OUT= SIGN= FORMAT=swu
 KEY=${AD5X_SWU_KEY:-$HOME/.config/ad5x/swupdate-private.pem}
-SCRIPT=$REPO/buildroot/package/ad5x-recovery/swupdate/ad5x-slot-b.sh
-GEN=$REPO/buildroot/package/ad5x-recovery/swupdate/mk-sw-description.sh
+SCRIPT=$REPO/buildroot/package/flashforge-x2600-recovery/swupdate/ad5x-slot-b.sh
+GEN=$REPO/buildroot/package/kiln-recovery/swupdate/mk-sw-description.sh
 usage() { sed -n '2,32p' "$0" >&2; exit 2; }
 die() { echo "make_swu: $*" >&2; exit 1; }
 

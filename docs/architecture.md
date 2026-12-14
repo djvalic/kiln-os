@@ -144,9 +144,9 @@ rewrites slot A after an update when the recovery OS changed.
 
 | Piece | Where |
 |---|---|
-| Buildroot configuration | `buildroot/configs/ad5x_recovery_defconfig`, `buildroot/board/ad5x-recovery/` |
-| Scripts and tools | `buildroot/package/ad5x-recovery/` (`init.d/`, `bin/`, `lib/recovery.sh`, `swupdate/`) |
-| Touch UI | `recovery-ui/` (built by `buildroot/package/ad5x-recovery-ui`, LVGL from `ad5x-lvgl`) |
+| Buildroot configuration | `buildroot/configs/ad5x_recovery_defconfig`, `creator5_recovery_defconfig`; `buildroot/board/common/recovery/` (every printer's), `flashforge-x2600-recovery/`, the printer's `ad5x-recovery/`, `creator5-recovery/` |
+| Scripts and tools | `buildroot/package/kiln-recovery/` (every printer's: `init.d/`, `bin/`, `swupdate/`), `flashforge-x2600-recovery/` (`lib/recovery.sh`, the X2600's tools; [layers.md](layers.md)) |
+| Touch UI | `recovery-ui/` (built by `buildroot/package/kiln-recovery-ui`, LVGL from `ad5x-lvgl`) |
 
 Details: [recovery-os.md](recovery-os.md).
 
@@ -176,7 +176,7 @@ an image carries; `klipper/mcu-dicts/` holds the data dictionaries that
 |---|---|
 | `buildroot/` | Buildroot external tree: both defconfigs, board files (overlays, post-build scripts), packages (`ad5x-system`, `ad5x-recovery`, `klipper`, `moonraker`, `fluidd`, `helixscreen`, kernels, recovery UI). [buildroot/README.md](../buildroot/README.md) |
 | `buildroot/package/kiln-system/`, `flashforge-x2600/`, `ad5x-system/` | The main OS's own scripts (`init.d/`, `bin/`, `lib/`, `src/`): every printer's, Flashforge's X2600 printers', the AD5X's ([layers.md](layers.md)) |
-| `buildroot/package/ad5x-recovery/` | The recovery OS's own scripts and SWUpdate files |
+| `buildroot/package/kiln-recovery/`, `flashforge-x2600-recovery/` | The recovery OS's own scripts and SWUpdate files: every printer's, Flashforge's X2600 printers' ([layers.md](layers.md)) |
 | `klipper/` | Kiln's Klipper side: `ad5x.cfg` (factory config), `ifs.cfg`, `setup.cfg`, `macros/`, `extras/` (Python modules), `plugins/` (shipped plugins), `mcu-*` (board firmware) |
 | `moonraker/` | Kiln's Moonraker components and default config |
 | `kernel-ingenic66/` | Kiln's 6.6 kernel and `chainload.ko` |

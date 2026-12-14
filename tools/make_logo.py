@@ -11,7 +11,7 @@ lockup's font, SIL OFL; Arch: ttf-fira-sans) and the tagline in Noto Sans
 framebuffer is 16 bpp (RGB565) and gradients band there.
 Shown at boot by S07ad5x-board until HelixScreen takes the screen.
 --recovery: the recovery OS's logo
-(board/ad5x-recovery/rootfs-overlay/usr/share/ad5x/recovery-logo.jpg):
+(board/common/recovery/rootfs-overlay/usr/share/ad5x/recovery-logo.jpg):
 the same mark and scale, "RECOVERY" in the warning colour in place of
 "KILN OS" (a word, not only a colour) and its own tagline.
 --raw JPEG / --raw-turned JPEG OUT: framebuffer frames (below).

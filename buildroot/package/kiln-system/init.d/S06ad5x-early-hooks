@@ -24,7 +24,8 @@
 #     script that brings the board down then can't do it on every start,
 #     and the printer falls back as it would without it.
 # Output and results in /data/ad5x/kiln-log/plugins-root.log, each line
-# with "early:". Not in the recovery image (ad5x-recovery.mk).
+# with "early:". Not in the recovery image (kiln-recovery.mk,
+# flashforge-x2600-recovery.mk).
 #
 # "S06ad5x-early-hooks early": the run in the foreground (tests;
 # AD5X_PLUGIN_EARLY_TEST=1 takes the file system, slot, kernel release,

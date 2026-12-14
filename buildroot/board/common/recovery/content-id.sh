@@ -1,4 +1,4 @@
-# The recovery OS's content ID (sourced by board/ad5x-recovery/post-build.sh
+# The recovery OS's content ID (sourced by board/common/recovery/post-build.sh
 # and board/creator5-recovery/post-build.sh; docs/recovery-os.md, "Updates").
 # recovery_content_id TARGET [PATH...]: sha256 over every path, mode and
 # content in TARGET (links: their target), except /etc/ad5x-release (the

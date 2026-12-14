@@ -60,7 +60,7 @@ the two defconfigs shows only the fragment:
 Everything else (toolchain, packages, overlay, users, busybox fragment) is the AD5X's.
 `board/creator5/post-image.sh` runs `tools/make_defconfig.py --check creator5`, so a stale
 generated file fails the build. The recovery image (`ad5x_recovery_defconfig`) is the AD5X's only
-and keeps its own patch folder `board/ad5x-recovery/patches/`.
+and keeps its own patch folder `board/common/recovery/patches/`.
 
 ### `BR2_KILN_PRINTER`
 

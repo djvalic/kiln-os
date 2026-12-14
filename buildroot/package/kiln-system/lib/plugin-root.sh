@@ -13,7 +13,7 @@
 #   S69ad5x-plugin-boot   the boot scripts; it uses only the pr_* helpers.
 #   S06ad5x-early-hooks  the early boot scripts; the same.
 # The recovery image gets neither this file nor S06ad5x-early-hooks nor
-# S69 (ad5x-recovery.mk).
+# S69 (kiln-recovery.mk, flashforge-x2600-recovery.mk).
 #
 # How a request comes in: Klipper (klipper/extras/ad5x_plugins.py) packs the
 # plugin's root/ folder into $D/plugin-NAME.tar and then writes

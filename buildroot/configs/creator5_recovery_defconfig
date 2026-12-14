@@ -36,15 +36,15 @@ BR2_PACKAGE_AD5X_KERNEL66=y
 
 BR2_DL_DIR="$(BR2_EXTERNAL_AD5X_PATH)/dl"
 # Buildroot packages at a newer version than Buildroot's (mbedTLS 3.6.7):
-# board/ad5x-recovery/package-override.mk, their hashes in patches/
-BR2_PACKAGE_OVERRIDE_FILE="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x-recovery/package-override.mk"
-BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x-recovery/patches"
+# board/common/recovery/package-override.mk, their hashes in patches/
+BR2_PACKAGE_OVERRIDE_FILE="$(BR2_EXTERNAL_AD5X_PATH)/board/common/recovery/package-override.mk"
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/board/common/recovery/patches"
 
 # System: BusyBox init, eudev, read-only squashfs root, as the main OS
 BR2_TARGET_GENERIC_HOSTNAME="creator5-recovery"
 BR2_TARGET_GENERIC_ISSUE="Kiln OS recovery"
 BR2_INIT_BUSYBOX=y
-BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x-recovery/busybox.fragment"
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/common/recovery/busybox.fragment"
 # eudev: /etc/init.d/S10udevd, no hardware database (vendor names, nothing
 # here reads them)
 BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
@@ -52,12 +52,12 @@ BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
 # BR2_TARGET_GENERIC_REMOUNT_ROOTFS_RW is not set
 BR2_TARGET_GENERIC_GETTY_PORT="ttyS0"
 BR2_TARGET_GENERIC_GETTY_BAUDRATE_115200=y
-# The AD5X's overlay, then the Creator 5's (its turned logo frame)
-BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x-recovery/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/creator5-recovery/rootfs-overlay"
-# The AD5X's post-build (it follows BR2_KILN_PRINTER), then the
-# Creator 5's
-BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x-recovery/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/creator5-recovery/post-build.sh"
-BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x-recovery/post-image.sh"
+# Kiln's recovery overlay, then the Creator 5's (its S00ad5x-recovery-kernel
+# and S07ad5x-board, its turned logo frame); not the AD5X's
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/common/recovery/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/creator5-recovery/rootfs-overlay"
+# Kiln's recovery post-build, then the Creator 5's
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/recovery/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/creator5-recovery/post-build.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/flashforge-x2600-recovery/post-image.sh"
 # Keep it small
 # BR2_PACKAGE_URANDOM_SCRIPTS is not set
 BR2_ENABLE_LOCALE_PURGE=y
@@ -82,13 +82,16 @@ BR2_PACKAGE_DOSFSTOOLS_MKFS_FAT=y
 # SWUpdate: signed .swu (RSA, mbedTLS), raw + shell script handlers,
 # embedded web server (mongoose, port 8080), progress socket
 BR2_PACKAGE_SWUPDATE=y
-BR2_PACKAGE_SWUPDATE_CONFIG="$(BR2_EXTERNAL_AD5X_PATH)/package/ad5x-recovery/swupdate/swupdate.config"
+BR2_PACKAGE_SWUPDATE_CONFIG="$(BR2_EXTERNAL_AD5X_PATH)/package/kiln-recovery/swupdate/swupdate.config"
 BR2_PACKAGE_SWUPDATE_WEBSERVER=y
 BR2_PACKAGE_SWUPDATE_INSTALL_WEBSITE=y
 BR2_PACKAGE_MBEDTLS=y
 BR2_PACKAGE_LIBCONFIG=y
 
-BR2_PACKAGE_AD5X_RECOVERY=y
+# The recovery OS: Kiln's, the X2600 platform's part, and (the overlay
+# above) the AD5X's own files (docs/layers.md)
+BR2_PACKAGE_KILN_RECOVERY=y
+BR2_PACKAGE_FLASHFORGE_X2600_RECOVERY=y
 # No Kiln boot loader: it is the AD5X's (u-boot/)
 # BR2_PACKAGE_AD5X_BOOTLOADER is not set
 
@@ -98,7 +101,7 @@ BR2_PACKAGE_AD5X_RECOVERY=y
 BR2_PACKAGE_LINUX_FIRMWARE=y
 BR2_PACKAGE_LINUX_FIRMWARE_RTL_815X=y
 # Touch UI (recovery-ui/, started by S80ad5x-recovery-ui)
-BR2_PACKAGE_AD5X_RECOVERY_UI=y
+BR2_PACKAGE_KILN_RECOVERY_UI=y
 
 # Image: LZO squashfs (what the stock kernel reads), tarball for qemu tests
 BR2_TARGET_ROOTFS_SQUASHFS=y

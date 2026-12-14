@@ -12,6 +12,8 @@ build, and the AD5X has no Creator 5 code.
 | Flashforge X2600 | the AD5X, the Creator 5 | `buildroot/package/flashforge-x2600/`, `buildroot/platform/x2600/` (the CPU's Buildroot options), U-Boot's `board/flashforge/common/` (`u-boot/patches/0061`) |
 | A printer | that printer | `buildroot/board/<printer>/`, `buildroot/package/<printer>-system/`, `klipper/<printer>/`, U-Boot's `board/flashforge/<printer>/` |
 
+The recovery OS has the same three layers (section "The recovery OS").
+
 A printer's defconfig fragment (`buildroot/board/<printer>/defconfig.fragment`)
 names its platform (`# platform: x2600`), starts from `# base: common`,
 and turns on its layers' packages: `BR2_PACKAGE_KILN_SYSTEM` comes with
@@ -58,6 +60,32 @@ Flashforge boot loaders.
 | Programs | `ad5x-mcu`, `ad5x-mcu-version`, `boot_eboard`, `ad5x-flash-n32`, `ad5x-flash-ifs` and `ad5x-flash-eboard` (links to `ad5x-flash-iap`), `ad5x-restore-stock`, `ad5x-stock-copy`, `ad5x-touch-units` (the TSC2007), `ad5x-fb-progress` |
 | Data | the boards' Klipper firmware and its screens (`/usr/share/ad5x/mcu`, `/usr/share/ad5x/screens`) |
 
+## The recovery OS
+
+The recovery OS should look and work the same on every Kiln printer: the
+same touch screen and status, the same signed `.swu` updates checked
+against the printer they are for, backup to a USB stick, the USB rescue,
+SSH, and the same way for the main OS to tell whether slot A's recovery
+OS is current. How the boot loader gets there, the partitions, the boot
+flag and the kernel are the platform's; a few tools are the printer's.
+
+| Layer | Package | Board files |
+|---|---|---|
+| Kiln | `kiln-recovery`, `kiln-recovery-ui` (`recovery-ui/`) | `board/common/recovery/`: post-build (release marks, SWUpdate key, content ID), `content-id.sh`, BusyBox options, the mbedTLS pin, the overlay (logo, udev rule) |
+| Flashforge X2600 | `flashforge-x2600-recovery` | `board/flashforge-x2600-recovery/post-image.sh` (the 100 MiB slot, the stock kernel of a private build) |
+| A printer | none | `board/<printer>-recovery/`: its defconfig fragment, its overlay, its post-build |
+
+| Layer | Files |
+|---|---|
+| Kiln | `S05ad5x-data`, `S70swupdate`, `S80ad5x-recovery-ui`, `S85ad5x-auto`, `S99ad5x-recovery-ready`; `ad5x-backup`, `ad5x-bootlog`, `ad5x-recovery-auto`, `ad5x-status`, `ad5x-swu-apply`, `ad5x-usb`, `ad5x-usb-rescue`, `ad5x-zip-to-swu`; `swu-postupdate`, `mk-sw-description.sh`, SWUpdate's configs; from the main OS's `kiln-system`: `S05ad5x-watchdog`, `S41ad5x-eth`, `S42ad5x-wifi`, the clock, root's password, `kiln-package.sh`, `network.sh` |
+| Flashforge X2600 | `lib/recovery.sh`, `S01ad5x-recovery`, `S06ad5x-early-pins`; `ad5x-boot-main`, `ad5x-bootloader-install`, `ad5x-restore`, `ad5x-ff-decrypt`; `ad5x-slot-b.sh`; from the main OS's `flashforge-x2600`: `S06ad5x-modules`, the vendor tools, `slot.sh`, `kernel.sh`, `bootloader.sh`, `memory.sh`; `ad5x-stock-copy` (from `ad5x-system`) |
+| AD5X | `S07ad5x-board` (the PC11 heartbeat), `ad5x-return-stock`, `ad5x-restore-stock` |
+| Creator 5 | `S00ad5x-recovery-kernel` (its 6.6 by chainload), its `S07ad5x-board`; no `S06ad5x-modules`; `ad5x-only` in place of the AD5X's three stock and boot loader tools; `chainload.sh`; its SPL table's userdata |
+
+`creator5_recovery_defconfig` starts from `ad5x_recovery_defconfig`
+(`tools/make_defconfig.py` takes another printer's defconfig as a base,
+not a platform's), and replaces its overlay list and post-build scripts.
+
 ## Still to do
 
 - Shared scripts still decide some things by printer (`kiln_ad5x`,
@@ -72,9 +100,20 @@ Flashforge boot loaders.
   common overlay.
 - The Creator 5's own files, which `board/creator5/post-build.sh` installs
   today, move into a `creator5-system` package.
-- `ad5x-recovery` (the recovery OS) is the Flashforge X2600 platform's,
-  with the Creator 5's changes in `ad5x-recovery/creator5/`. Those move to
-  the Creator 5's own folders.
+- Recovery OS: `lib/recovery.sh` is the X2600's (the SPL table, the `ota`
+  boot flag, U-Boot's records), but `kiln-recovery`'s tools use it too
+  (partitions by GPT name, the boot flag in backup and status, USB sticks,
+  SWUpdate's temp folder). It splits into Kiln's helpers and a platform
+  file with the slot and boot flag functions. Then the Neptune 4 Max's
+  own recovery (`neptune4max-recovery`: `neptune-flash`, SSH) can move to
+  `kiln-recovery` with an RK3328 platform file.
+- Recovery OS: `S06ad5x-early-pins` holds J19's pins, which the AD5X has;
+  the Creator 5 has no J19 but gets it. `ad5x-stock-copy` (the AD5X's
+  stock files) is in both printers' recovery OS.
+- Recovery OS: `board/common/recovery/post-build.sh` writes
+  `/etc/hwrevision` `ad5x 1.0` and the Creator 5's post-build replaces
+  it; it comes from the printer instead. It also bundles vendor files
+  with `board/ad5x/bundle-stock.sh`.
 - The Neptune 4 Max port is work in progress. It now gets only
   `kiln-system` (it used to get every file of the old `ad5x-system`), and
   its start-up still has to be checked against that.

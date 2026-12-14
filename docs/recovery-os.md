@@ -81,7 +81,7 @@ writes: here they always run.
 ## Updates (SWUpdate)
 
 SWUpdate 2025.05 (Buildroot package), configured in
-`package/ad5x-recovery/swupdate/swupdate.config`. It runs as a "single copy"
+`package/kiln-recovery/swupdate/swupdate.config`. It runs as a "single copy"
 rescue-system updater that writes the *other* slot (B):
 
 - **Unsigned by default, signing optional.** Every artifact carries a
@@ -99,7 +99,7 @@ rescue-system updater that writes the *other* slot (B):
   every one before, is the AD5X's; [devices.md](devices.md)).
 - **Handlers.** `raw` writes `/dev/disk/by-partlabel/rootfs2` and `kernel2`,
   and `shellscript` runs `ad5x-slot-b.sh` (in the .swu; source in
-  `package/ad5x-recovery/swupdate/`).
+  `package/kiln-recovery/swupdate/`, `package/flashforge-x2600-recovery/swupdate/`).
 - **Order** (SWUpdate's, images not `installed-directly`): the whole .swu is
   first unpacked and each artifact's sha256 is checked. It is unpacked into
   `/data/ad5x/swupdate-tmp` on the data partition (SWUpdate's `TMPDIR`; a
@@ -185,7 +185,7 @@ on (`AD5X_SWU_SIGNED=1`, "Open update mode" below; `docs/update-signing.md`).
   256 signature bytes (`corelib/swupdate_rsa_verify_mbedtls.c`), so a 4096-bit
   signature fails as "Compatible SW not found". `make_swu.sh` checks this.
   **Never commit it.** `make_swu.sh` refuses a key path inside the repo.
-- **Public key in the recovery image** (`board/ad5x-recovery/post-build.sh`,
+- **Public key in the recovery image** (`board/common/recovery/post-build.sh`,
   only with `AD5X_SWU_SIGNED=1`): `AD5X_SWU_PUBKEY` if set, else `~/.config/ad5x/swupdate-public.pem`, else
   derived from the private key (`AD5X_SWU_KEY` or its default path).
   With signing on but none of these, the image is built with no key and
@@ -611,7 +611,7 @@ the network, and the web upload.
 
 LVGL v9 program on the panel (`/dev/fb0`, 800x480, 32 bpp) with the
 TSC2007 touch screen (evdev, found by its name `TSC2007 Touchscreen`).
-Source in `recovery-ui/`, Buildroot package `package/ad5x-recovery-ui`
+Source in `recovery-ui/`, Buildroot package `package/kiln-recovery-ui`
 (LVGL 9.5.0 sources from `package/ad5x-lvgl`, release tarball with
 sha256), on in `ad5x_recovery_defconfig`, started by `S80ad5x-recovery-ui`.
 Dark theme in the brand's Nord colours (`docs/brand`, as the boot logos and
@@ -783,7 +783,7 @@ and `chainload.ko`). For the recovery image to carry its own copy:
    `..._KDIR510`). The package selects `BR2_PACKAGE_WIRELESS_REGDB`
    (`regulatory.db` is built into the kernel). The kernel is then built a
    second time, in `output-recovery`.
-2. `board/ad5x-recovery/post-image.sh` puts it next to the image as
+2. `board/flashforge-x2600-recovery/post-image.sh` puts it next to the image as
    `xImage-6.6` (and in `IMAGES.txt`) whenever the image has it; nothing
    else changes. The image grows by the kernel (about 6 MB, well inside the
    100 MiB slot), and the main image grows by the same, since it carries
@@ -847,7 +847,7 @@ boot flag changes; a corrupted file is refused with the flag unchanged.
 `tools/make_swu.sh` builds unsigned files; `--sign` signs.
 
 Signed mode (optional): set `BR2_PACKAGE_SWUPDATE_CONFIG` to
-`package/ad5x-recovery/swupdate/swupdate-signed.config` and build the recovery
+`package/kiln-recovery/swupdate/swupdate-signed.config` and build the recovery
 image with `AD5X_SWU_SIGNED=1` (public key from `AD5X_SWU_PUBKEY` or
 `~/.config/ad5x/swupdate-public.pem`); then `make_swu.sh --sign`.
 
@@ -875,7 +875,7 @@ has, so both formats install the same way. A zip without `device.txt`
 with a `zip-to-swu: FAILED ...` line, and `.work` is removed however the
 conversion ends; one cut short by a power loss is removed at the next
 start (`ad5x-recovery-auto`) or update staged (`ad5x-update`). Needs
-BusyBox `cpio -o` (`board/ad5x-recovery/busybox.fragment`).
+BusyBox `cpio -o` (`board/common/recovery/busybox.fragment`).
 
 ## Install log (the developer's printer, 2026-10-16)
 

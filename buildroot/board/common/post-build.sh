@@ -154,7 +154,7 @@ rm -rf "$R"
 if [ -n "${AD5X_RECOVERY_IMAGE:-}" ]; then
 	[ "$(head -c 4 "$AD5X_RECOVERY_IMAGE")" = hsqs ] ||
 		{ echo "post-build: $AD5X_RECOVERY_IMAGE is not a squashfs image" >&2; exit 1; }
-	# This printer's recovery OS only (board/ad5x-recovery/post-image.sh
+	# This printer's recovery OS only (board/flashforge-x2600-recovery/post-image.sh
 	# writes rootfs.hwrevision next to it; an image without one is from
 	# before the Creator 5's, so the AD5X's)
 	rboard=ad5x
@@ -166,7 +166,7 @@ if [ -n "${AD5X_RECOVERY_IMAGE:-}" ]; then
 	mkdir -p "$R"
 	cp "$AD5X_RECOVERY_IMAGE" "$R/rootfs.squashfs"
 	sha256sum < "$R/rootfs.squashfs" | cut -d' ' -f1 > "$R/rootfs.sha256"
-	# its content ID (board/ad5x-recovery/post-build.sh): what slot A is compared by
+	# its content ID (board/common/recovery/post-build.sh): what slot A is compared by
 	cp "${AD5X_RECOVERY_IMAGE%/*}/rootfs.id" "$R/rootfs.id" ||
 		{ echo "post-build: no rootfs.id next to $AD5X_RECOVERY_IMAGE" >&2; exit 1; }
 	echo "post-build: recovery OS image included ($(wc -c < "$R/rootfs.squashfs") bytes)"

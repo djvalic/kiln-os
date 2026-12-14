@@ -271,7 +271,7 @@ the default of every new setting).
 | `tools/make_install_stick.sh` | A printer option: the Creator 5's bundle with `runFirmwareExe.sh` in place of `flashforge_init.sh`, refusing any `Creator5*.tgz` on the stick, screens for the portrait panel (`tools/make_install_screens.py`); the AD5X's output as now |
 | `tools/make_swu.sh` | Keeps refusing until phase 2; then the printer written into the update (section 4) |
 | `buildroot/board/creator5/post-image.sh` | Makes the install bundle once the installer exists |
-| `buildroot/board/ad5x-recovery/`, `buildroot/package/ad5x-recovery/` | Phase 2: a Creator 5 recovery image (UI for 480x800 turned, no PC11, 6.6 by chainload instead of stock's modules), `ad5x-slot-b.sh`'s printer check, `ad5x-return-stock`'s Creator 5 steps |
+| `buildroot/board/creator5-recovery/`, `buildroot/package/flashforge-x2600-recovery/` | Phase 2: a Creator 5 recovery image (UI for 480x800 turned, no PC11, 6.6 by chainload instead of stock's modules), `ad5x-slot-b.sh`'s printer check, `ad5x-return-stock`'s Creator 5 steps |
 | `moonraker/components/kiln_os.py`, HelixScreen's Return to Flashforge page | Slot actions and the way back per printer |
 | `buildroot/board/creator5/device.toml` | `[boot]` and `[updates]` follow this page |
 

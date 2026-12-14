@@ -48,10 +48,10 @@ image carries it and keeps slot A current, `.swu` updates through it) is next.
 | File | What |
 |---|---|
 | `board/creator5-recovery/defconfig.fragment` | the differences from `ad5x_recovery_defconfig` (`tools/make_defconfig.py creator5-recovery`) |
-| `board/creator5-recovery/post-build.sh` | `/etc/hwrevision` `creator5 1.0`, os-release's codename, the kernel's source ID, the content ID again |
-| `board/creator5-recovery/rootfs-overlay` | the turned logo frame (`tools/make_logo.py --raw-turned`), the UI's panel file |
-| `package/ad5x-recovery/creator5/` | `S00ad5x-recovery-kernel`, its `S07ad5x-board`, the refusal for the AD5X-only tools; `ad5x-recovery.mk` installs them in the Creator 5's build only, so the AD5X's recovery image stays the same (`tools/test_ad5x_identity.py`) |
-| `board/ad5x-recovery/content-id.sh` | the content ID, shared; the Creator 5's leaves out `xImage` and `chainload.ko` and counts `kernel66/source-id` (every file in `kernel-ingenic66/` and the SDK pin) instead |
+| `board/creator5-recovery/post-build.sh` | `/etc/hwrevision` `creator5 1.0`, os-release's codename; no `S06ad5x-modules`; the refusal (`ad5x-only`) for the AD5X-only tools; `lib/chainload.sh`; the SPL table's shorter userdata; the kernel's source ID, the content ID again |
+| `board/creator5-recovery/rootfs-overlay` | `S00ad5x-recovery-kernel`, its `S07ad5x-board`, the turned logo frame (`tools/make_logo.py --raw-turned`), the UI's panel file |
+| `board/creator5-recovery/ad5x-only` | the refusal installed as `ad5x-return-stock`, `ad5x-restore-stock`, `ad5x-bootloader-install`; only the Creator 5's build has these files, so the AD5X's recovery image stays the same (`tools/test_ad5x_identity.py`) |
+| `board/common/recovery/content-id.sh` | the content ID, shared; the Creator 5's leaves out `xImage` and `chainload.ko` and counts `kernel66/source-id` (every file in `kernel-ingenic66/` and the SDK pin) instead |
 
 Tests: `tools/test_c5_recovery_kernel.py`.
 
@@ -92,7 +92,7 @@ Not tested yet: the 6.6 fall-back to slot B.
 The main image carries the Creator 5's recovery OS: build `creator5_recovery_defconfig`
 first, then the main image with `AD5X_RECOVERY_IMAGE=.../output-creator5-recovery/images/
 rootfs.squashfs`. The recovery build writes `rootfs.hwrevision` next to its image
-(`board/ad5x-recovery/post-image.sh`) and the main build refuses a recovery image made
+(`board/flashforge-x2600-recovery/post-image.sh`) and the main build refuses a recovery image made
 for another printer (`board/common/post-build.sh`). `S99ad5x-update-recovery` runs on an
 installed Creator 5 (gated with `slot_scripts`): slot A gets the carried recovery OS when
 its content ID differs; its kernel comes from slot B's stock 5.10 (Flashforge's SPL), and

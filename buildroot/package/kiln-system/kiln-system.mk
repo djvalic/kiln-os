@@ -30,7 +30,7 @@ define KILN_SYSTEM_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/lib/ad5x/network.sh
 	# NetworkManager's connections from network.conf and
 	# wpa_supplicant.conf, and back (S40ad5x-network, docs/network.md);
-	# main image only, ad5x-recovery.mk doesn't install them
+	# main image only, kiln-recovery.mk, flashforge-x2600-recovery.mk doesn't install them
 	$(INSTALL) -D -m 0644 $(@D)/lib/ad5x_network.py \
 		$(TARGET_DIR)/usr/lib/ad5x/ad5x_network.py
 	$(INSTALL) -D -m 0755 $(@D)/lib/network-event \
@@ -55,7 +55,7 @@ define KILN_SYSTEM_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/lib/watchdog.conf \
 		$(TARGET_DIR)/usr/lib/ad5x/watchdog.conf
 	# The plugins' root scripts (S68ad5x-update-agent, S69ad5x-plugin-boot);
-	# main image only, ad5x-recovery.mk doesn't install it
+	# main image only, kiln-recovery.mk, flashforge-x2600-recovery.mk doesn't install it
 	$(INSTALL) -D -m 0644 $(@D)/lib/plugin-root.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/plugin-root.sh
 	$(INSTALL) -D -m 0644 $(@D)/lib/logs.sh \
@@ -87,7 +87,7 @@ define KILN_SYSTEM_INSTALL_TARGET_CMDS
 endef
 
 # The last known time (ad5x-clock; the printer has no battery-backed
-# clock). Shared with the recovery image (ad5x-recovery.mk).
+# clock). Shared with the recovery image (kiln-recovery.mk, flashforge-x2600-recovery.mk).
 define KILN_SYSTEM_INSTALL_CLOCK
 	$(INSTALL) -D -m 0755 $(KILN_SYSTEM_PKGDIR)/bin/ad5x-clock \
 		$(TARGET_DIR)/usr/bin/ad5x-clock
@@ -95,7 +95,7 @@ endef
 
 # Root's password kept on /data (lib/rootpw.sh, read by S05ad5x-data;
 # ad5x-passwd; passwd runs ad5x-passwd, as BusyBox's can't write the
-# read-only /etc). Shared with the recovery image (ad5x-recovery.mk).
+# read-only /etc). Shared with the recovery image (kiln-recovery.mk, flashforge-x2600-recovery.mk).
 # BusyBox's own passwd link wins over the file installed here: with
 # per-package directories the final target is merged from every package's
 # own, whatever the install order (rc3's test and staged builds). So
@@ -115,7 +115,7 @@ define KILN_SYSTEM_PASSWD_LAST
 	$(INSTALL) -D -m 0755 $(KILN_SYSTEM_PKGDIR)/bin/passwd \
 		$(TARGET_DIR)/usr/bin/passwd
 endef
-ifneq ($(BR2_PACKAGE_KILN_SYSTEM)$(BR2_PACKAGE_AD5X_RECOVERY),)
+ifneq ($(BR2_PACKAGE_KILN_SYSTEM)$(BR2_PACKAGE_KILN_RECOVERY),)
 TARGET_FINALIZE_HOOKS += KILN_SYSTEM_PASSWD_LAST
 endif
 

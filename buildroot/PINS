@@ -7,8 +7,8 @@
 # of the download), e.g. klipper.mk and klipper.hash. tools/bump_upstream.py
 # rewrites both when a package is bumped. Buildroot's own packages at a
 # newer version than Buildroot has (recovery OS: mbedTLS) are set in
-# buildroot/board/ad5x-recovery/package-override.mk, their sha256 in
-# buildroot/board/ad5x-recovery/patches/NAME/VERSION/NAME.hash.
+# buildroot/board/common/recovery/package-override.mk, their sha256 in
+# buildroot/board/common/recovery/patches/NAME/VERSION/NAME.hash.
 #
 # Checked by: tools/autobuild.sh (Buildroot), kernel-ingenic66/build.sh
 # (SDK), kernel-ingenic66/chainload/setup.sh (5.10 tarball);

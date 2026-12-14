@@ -34,7 +34,8 @@
 # mem_mode_fixed; docs/memory.md, "Extended memory"). A 512 MiB board in
 # standard mode (the default) has about 240 MB and LOW_MEM=1, as a 256 MiB
 # board.
-# Main OS only: ad5x-recovery.mk installs its own list of init scripts.
+# Main OS only: the recovery packages (kiln-recovery,
+# flashforge-x2600-recovery) install their own list of init scripts.
 # AD5X_MEMORY_ROOT: a test root for /proc, /sys, /dev and /run
 # (tools/test_memory.sh); AD5X_LIB overrides /usr/lib/ad5x.
 

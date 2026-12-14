@@ -4,7 +4,7 @@ Every start-up script of the main OS and of the recovery OS, in the order
 they run, with what each one reads and writes. The scripts are plain
 BusyBox shell. Kiln's own scripts are in
 `init.d/` of `buildroot/package/kiln-system/`, `flashforge-x2600/` and `ad5x-system/` (main OS, [layers.md](layers.md)) and
-`buildroot/package/ad5x-recovery/init.d/` (recovery OS). The rest come
+`init.d/` of `buildroot/package/kiln-recovery/` and `flashforge-x2600-recovery/`, and the printer's `board/PRINTER-recovery/rootfs-overlay` (recovery OS). The rest come
 from Buildroot packages or from the board overlay
 (`buildroot/board/ad5x/rootfs-overlay/etc/init.d/`).
 
@@ -31,7 +31,7 @@ Words like "slot", "chainload" and "try once" are in the
    then runs `/etc/init.d/rcS`.
 
 `rcS` is Kiln's copy from the board overlay (the recovery OS uses the same
-file, copied by `board/ad5x-recovery/post-build.sh`). It sets `umask 022`,
+file, copied by `board/common/recovery/post-build.sh`). It sets `umask 022`,
 starts a boot trace (`ad5x-bootlog`: `/run/ad5x-boot.log`, plus a copy in
 the `ota` partition at 64 KiB, with a tick every 2 s for 3 minutes), then
 runs every `/etc/init.d/S??*` in glob order with the argument `start`.
@@ -174,7 +174,7 @@ poweroff themselves (`watchdog_stop_on_reboot`).
 
 Built from `ad5x_recovery_defconfig`. It shares `S05ad5x-watchdog`, `S06ad5x-modules`,
 `S41ad5x-eth` and `S42ad5x-wifi` with the main OS (installed from the main
-package's sources by `ad5x-recovery.mk`; there is no `S40ad5x-network`
+package's sources by `kiln-recovery.mk` and `flashforge-x2600-recovery.mk`; there is no `S40ad5x-network`
 and no NetworkManager here, so they always run, [network.md](network.md)), and `rcS`, `S10udevd`, its
 rules in `/etc/udev/rules.d` (network names, v4l, serial ports) and
 `/etc/network/interfaces` from the main overlay. A

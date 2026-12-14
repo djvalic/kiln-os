@@ -378,7 +378,7 @@ chamber_light = "yes"
 [updates]
 # docs/updates.md, docs/recovery-os.md, docs/boot-slots.md
 # The update package's SWUpdate board section and the recovery OS's
-# /etc/hwrevision ("ad5x 1.0", board/ad5x-recovery/post-build.sh): a
+# /etc/hwrevision ("ad5x 1.0", board/common/recovery/post-build.sh): a
 # package for another board is refused (docs/devices.md, "Updates")
 board = "ad5x"
 hw_revision = "1.0"

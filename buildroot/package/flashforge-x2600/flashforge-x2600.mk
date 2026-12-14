@@ -44,7 +44,7 @@ define FLASHFORGE_X2600_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/lib/memory.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/memory.sh
 	# Kiln's U-Boot's state and records in ota (S99ad5x-booted,
-	# ad5x-kernel); main image only, ad5x-recovery.mk doesn't install it
+	# ad5x-kernel); main image only, kiln-recovery.mk, flashforge-x2600-recovery.mk doesn't install it
 	$(INSTALL) -D -m 0644 $(@D)/lib/uboot.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/uboot.sh
 	# Kiln's own boot loader in the first MiB: layout, fingerprint, writes,
@@ -74,7 +74,7 @@ endef
 
 # Vendor files (Flashforge/Ingenic drivers and board tools) come from the
 # printer itself, /data/ad5x/vendor (ad5x-vendor); /usr/bin/cmd_* are our
-# wrappers. Shared with the recovery image (ad5x-recovery.mk).
+# wrappers. Shared with the recovery image (kiln-recovery.mk, flashforge-x2600-recovery.mk).
 define FLASHFORGE_X2600_INSTALL_VENDOR_SUPPORT
 	$(INSTALL) -D -m 0755 $(FLASHFORGE_X2600_PKGDIR)/bin/ad5x-vendor \
 		$(TARGET_DIR)/usr/bin/ad5x-vendor
