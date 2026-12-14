@@ -87,7 +87,7 @@ r 'tail -n 5 /data/printer_data/logs/display-stdout.log'
 # The camera feature found at start (S60neptune-features; QEMU has no
 # camera): answered false before Klipper and Moonraker, and kiln_os has it
 # as found, not pending
-check "camera found at start: false without a camera (device-features.json)" test "$(r cat /run/kiln/device-features.json)" = '{"camera": false}'
+check "features found at start: camera and probe.eddy false without them (device-features.json)" test "$(r cat /run/kiln/device-features.json)" = '{"camera": false, "probe.eddy": false}'
 check "the udev rule for the camera feature is in the image" r 'test -f /etc/udev/rules.d/63-kiln-camera-feature.rules'
 kiln_camera() {	# kiln_os's camera: "False []" when found absent, not pending
 	local i=0 got

@@ -10,8 +10,10 @@ with the Eddy. Nothing has been printed yet, and no install images are published
 - [hardware.md](hardware.md): the board, its MCUs and pins, and where each
   fact comes from
 - [setup-and-print.md](setup-and-print.md): the setup wizard's steps
-  (Eddy calibration, PID, mesh, Z offset) and the print macros
-  (PRINT_START and the rest, KILN_Z_MODE)
+  (probe, PID, mesh, Z offset), the probe slot (Kiln's stock probe or a
+  probe plugin such as kiln-eddy, and the switch from Neptune OS's
+  `eddy.cfg`) and the print macros (PRINT_START and the rest,
+  KILN_Z_MODE)
 - [bring-up.md](bring-up.md): how to build, the flash plan, the real-time
   kernel and what is still to be done and measured
 - [updates.md](updates.md): the root agent's device mode, plugin root
@@ -38,7 +40,7 @@ own any more. Copied, with a line in each file that names its origin:
 | `buildroot/package/neptune4max-mcu-firmware/`, `buildroot/patches/neptune4max/neptune4max-mcu-firmware/` | `package/neptune-mcu-firmware` |
 | `buildroot/package/neptune4max-recovery/`, `buildroot/board/neptune4max-recovery/` | `recovery/`, `common/rootfs/`, `board/neptune-recovery/` |
 | `buildroot/board/neptune4max/test/` (QEMU tests) | `recovery/test/qemu-test.sh`, `tools/qemu-image-test.sh` |
-| `klipper/neptune4max/` (printer.cfg, macros, probe-stock.cfg, eddy.cfg) | the printer stack's default configs (from OpenNept4une's n4max) |
+| `klipper/neptune4max/` (printer.cfg, macros, probe-stock.cfg) | the printer stack's default configs (from OpenNept4une's n4max); its `eddy.cfg` became the kiln-eddy plugin (plugin API 1.23) |
 
 What changed on the way in:
 

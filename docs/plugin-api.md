@@ -8,11 +8,11 @@ with any system update ("Public and internal names" below).
 
 ## Version
 
-Current: **1.22**.
+Current: **1.23**.
 
 - In Klipper: `printer.ad5x_plugins.api_version` (also printed by
   `LIST_PLUGINS`).
-- On the system: `AD5X_PLUGIN_API="1.22"` in `/usr/lib/os-release`
+- On the system: `AD5X_PLUGIN_API="1.23"` in `/usr/lib/os-release`
   (`/etc/os-release`), for scripts.
 - In the code: `PLUGIN_API_VERSION` in `klipper/extras/ad5x_plugins.py`
   (the build copies it to os-release). `tools/test_plugin_api_doc.py`
@@ -75,6 +75,7 @@ they are loaded".
 | 1.20 | 2026-12-08 | v1.3.0 | The printer and its hardware (docs/devices.md): `GET /machine/kiln_os/info`'s `device` object (`id`, `codename`, `name`, `status`, `features`, from `/etc/kiln/device.json`; the feature names are dotted, `filament.ifs`, `probe.bed`, `os.boot_recovery`, docs/devices.md "Feature names"), the update refusal reason `wrong_device` (409: an update package for another printer) (docs/api.md); Kiln's names for four Klipper objects, `printer.kiln_setup`, `printer.kiln_resume`, `printer.kiln_plugins` and `printer.kiln_sound`, the same objects as `ad5x_setup`, `ad5x_resume`, `ad5x_plugins` and `ad5x_sound`, which the AD5X keeps (docs/devices.md, "Kiln names") |
 | 1.21 | 2026-12-10 | v1.3.0 | The Klipper host's state without a change: the macro `KILN_HOST` (macros/ `system.cfg`; Moonraker's remote method `kiln_host` without `enable`, the answer in the console); each print's history entry records the host it started on: Moonraker history's auxiliary field `klipper_host` (provider `kiln_os`, value `kiln-host` or `klippy`) in `/server/history/job` and `/server/history/list` (`docs/api.md`, `docs/kiln-host.md`). The kiln-host switch has three states (on, off, not set: the printer's default, kiln-host on the AD5X); `GET /machine/kiln_os/kiln_host` `default_host` and `is_default`; `/etc/kiln/device.json` `klipper_host` (`docs/devices.md`) |
 | 1.22 | 2026-12-10 | v1.3.0 | Which printers a plugin is for ("Which printers"): `plugin.json` `devices`, `hardware` and `parts` (read with `requires_os` 1.22 or later; catalog entries may carry them too); on a printer other than the AD5X, `ENABLE_PLUGIN FORCE=1` and `INSTALL_PLUGIN FORCE=1` confirm a plugin not made for it, a plugin that needs missing hardware is refused, and root runs boot scripts only for the confirmed copy (a fourth `plugin-request` line, docs/plugin-root-hooks.md); parts load where their needs hold; `printer.ad5x_plugins` (`printer.kiln_plugins` on other printers) `available` and `catalog` add `group`, `missing`, `missing_choices`, `reason`, `pending`, `uses_missing`, `legacy`, `declared` (and `devices`, `confirm`, `confirmed`, `blocked`, `parts` per installed plugin), and `device`; the feature registry `/usr/share/kiln/features.json` and `device.json` `compatible` and `feature_params` (docs/devices.md), also in `GET /machine/kiln_os/info`'s `device` (docs/api.md); "What every printer config provides". Nothing changes on the AD5X |
+| 1.23 | 2026-12-13 | v1.3.0 | Probe plugins and wizard steps from plugins ("Probe plugins", "Wizard steps from plugins"): `plugin.json` `provides` (`["probe"]`, read with `requires_os` 1.23 or later) and `saved_sections` (the plugin's calibration in `printer.cfg`'s SAVE_CONFIG block, moved aside while it is off: `.kiln-saved/`), the probe slot `probe-active.cfg` and `device.json` `probe_config` (docs/devices.md), the probe hooks `KILN_PROBE_PRINT_START` and `KILN_PROBE_HOME_AND_MESH` (the Neptune 4 Max's old `_PROBE_PRINT_START_BEGIN` and `_PROBE_HOME_AND_MESH` stay as aliases), `printer.kiln_plugins` `available.<name>.provides`, `saved_sections`, `saved_aside`; the wizard's `register_step`, `register_z_homeable` and step helpers on `printer.lookup_object('kiln_setup')`, `SETUP_WIZARD_STEP ACTION=answer ANSWER=` (endpoint `answer`, and `params` for a step's own parameters), `printer.kiln_setup` `steps` and the prompts `resume` and a plugin step's own; the feature `probe.eddy` found at start on the Neptune 4 Max. The Eddy's wizard code and `eddy.cfg` left Kiln's core for the kiln-eddy plugin ("Changes"). Nothing changes on the AD5X |
 
 **1.5\*** marks the few items that came with a later 1.5 release:
 `LOG_MODE` and `printer.ad5x_log` (v0.0.53), `printer.ad5x_soak.cancel`
@@ -200,6 +201,13 @@ before it is refused (docs/plugins.md "Plugin list updates").
   `requires_os` below 1.22) stays off until its owner confirms it with
   `ENABLE_PLUGIN NAME=<name> FORCE=1` ("Which printers"). Nothing changes
   on the AD5X; a plugin for the AD5X only needs nothing new.
+- 1.23 (v1.3.0): the Neptune 4 Max's Eddy support left Kiln's core:
+  `klipper/neptune4max/eddy.cfg` is gone, and the setup wizard's Eddy
+  calibration and rapid_scan mesh (with the `[kiln_setup]` options
+  `tap_nozzle_temp` and `mesh_scan_speed`, still read and ignored) moved
+  to the kiln-eddy plugin ("Probe plugins"). The Neptune's probe hooks
+  are `KILN_PROBE_PRINT_START` and `KILN_PROBE_HOME_AND_MESH` now; the
+  old names stay as aliases. Nothing changes on the AD5X.
 
 ## Plugin layout
 
@@ -329,6 +337,8 @@ Plugins on the touch screen). Plugins with submodules need
 | `devices` | no | The printers the plugin is made for: their `compatible` names (`"flashforge,ad5x"`, `/etc/kiln/device.json` `compatible`), or `["*"]` for any printer. Read only with `requires_os` 1.22 or later ("Which printers") | 1.22 |
 | `hardware` | no | What the plugin needs from the printer: a list of the feature names it requires (docs/devices.md "Feature names"), or an object with `requires` (that list), `requires_any` (lists of names of which one will do), `uses` (features it uses when they are there) and `params` (`{"filament.lanes.count": ">=4"}`). A feature a printer finds at start (docs/devices.md "Features found at start": the Neptune 4 Max's `camera`, an add-on there) counts when it was found; the plugin manager reads the answer again at its next plugin command (such as `INSTALL_PLUGIN`), so a camera plugged in later counts from then on. Read only with `requires_os` 1.22 or later | 1.22 |
 | `parts` | no | Config files of the plugin loaded only on printers that have what they need: `{"ifs.cfg": {"requires": ["filament.ifs"]}}`, each with `requires`, `requires_any` and `params` as in `hardware`. Kiln adds `[include <plugin>/<file>]` under the plugin's line in `plugins-active.cfg` for each part whose needs hold, decided at every start; a feature not detected yet leaves its part out until it is. Read only with `requires_os` 1.22 or later | 1.22 |
+| `provides` | no | A part of the printer the plugin provides instead of Kiln's: `["probe"]` (the only one now; "Probe plugins"). At most one enabled plugin provides each; a printer without a probe slot (`device.json` `probe_config`; the AD5X and the Creator 5 now) refuses the plugin. Read only with `requires_os` 1.23 or later; an unknown name is an error | 1.23 |
+| `saved_sections` | no | Only with `provides`: the sections Klipper's `SAVE_CONFIG` writes for the plugin into `printer.cfg`'s SAVE_CONFIG block (its calibration), `["probe_eddy_current btt_eddy", "temperature_probe btt_eddy"]`. Each must be a section of the plugin's own `plugin.cfg` (at most 8, Klipper section names). Turned off, the plugin manager moves them aside; turned on, it puts them back ("Probe plugins", "Calibration saved by SAVE_CONFIG"). Read only with `requires_os` 1.23 or later; anything else is an error | 1.23 |
 
 ### Which printers (1.22)
 
@@ -360,7 +370,16 @@ Once confirmed, `plugins-active.cfg` has it at once (also with
 `INSTALL_PLUGIN` refuses a catalog plugin that is for other printers
 ("Plugin NAME is made for the AD5X", the printers its entry names) or
 needs hardware this printer doesn't have. None of this applies on the
-AD5X: every plugin runs there as before. An AD5X whose `device.json` is
+AD5X: every plugin runs there as before. The AD5X only leaves out
+catalog entries whose `devices` names other printers only (not
+`"flashforge,ad5x"`, not `"*"`; owner 2026-12-13): they are not in
+`printer.ad5x_plugins` `catalog` (so neither the touch screen nor
+Moonraker's update entries list them), `INSTALL_PLUGIN` refuses them
+("Plugin NAME is made for the Neptune 4 Max; the AD5X doesn't offer it"),
+and a copy installed by hand gets no `update` from them. An entry without
+`devices` (an older list, or `hardware` only) is listed there as before.
+Every catalog entry fits at least one printer it names; a feature found
+at start may still be undetected (`tools/test_plugin_catalog.py`). An AD5X whose `device.json` is
 missing or can't be read counts as the AD5X with its own features and
 parameters (as its `device.toml` gives them), so the parts and groups
 come out as with the file.
@@ -435,6 +454,8 @@ name as an error:
 | Moonraker components | `moonraker/components/kiln_*.py`, `ad5x_*.py` and packages; 1.7: any case | 1.6 |
 | Config sections in `plugin.cfg` | `[kiln_...]`, `[ad5x_...]`, also with a name after it (`[ad5x_log]`, `[kiln_x two]`) | 1.6 |
 | Macros in `plugin.cfg` | `[gcode_macro KILN_...]`, `[gcode_macro AD5X_...]`, any case, also with leading `_` (`_AD5X_UNIT`) | 1.6 |
+
+1.23: a plugin with `"provides": ["probe"]` may define the probe hook macros `KILN_PROBE_PRINT_START` and `KILN_PROBE_HOME_AND_MESH` ("Probe plugins"); its other names follow the rule.
 
 Kiln's own plugins may use them: the shipped ones (`klipper/plugins/`)
 and the catalog's plugins from Kiln's own repositories (a catalog `url`
@@ -533,6 +554,135 @@ the `os.` ones) has no config object. One exception on the AD5X today:
 `power.relay` is `true` because Kiln OS supports a relay that a plugin
 adds (early boot hooks and the recovery OS's pins, issue #98). The AD5X
 config has no relay of its own.
+
+### Probe plugins (1.23)
+
+A plugin can be the printer's probe instead of Kiln's stock one: a BTT
+Eddy, a Beacon, a Cartographer. It says so in `plugin.json`:
+
+```json
+"requires_os": "1.23",
+"provides": ["probe"]
+```
+
+The probe slot. A printer whose `device.json` has `probe_config` (the
+Neptune 4 Max: `/usr/share/kiln/klipper/neptune4max/probe-stock.cfg`)
+loads its probe from one generated file,
+`/home/klipper/printer_data/config/probe-active.cfg`, which its
+`printer.cfg` includes where the probe goes:
+
+```
+[include /home/klipper/printer_data/config/probe-active.cfg]
+```
+
+Kiln's plugin manager writes it with `plugins-active.cfg` (when Klipper
+starts and when plugins change; don't edit it):
+
+| Plugins | `probe-active.cfg` |
+|---|---|
+| none provides the probe | `[include <probe_config>]`: Kiln's stock probe |
+| one provides it and runs | the stock probe left out, and the old hook names as aliases (below). The plugin's `plugin.cfg` comes through `plugins-active.cfg` as usual |
+| one is enabled but can't run (missing hardware, a newer `requires_os`, a broken `plugin.json`) | the stock probe left out, and Klipper stops with "Plugin X provides the probe but can't run: ...": `DISABLE_PLUGIN NAME=X` brings the stock probe back. A printer never runs with a probe it wasn't set up for |
+
+Rules:
+
+- One plugin provides the probe. `ENABLE_PLUGIN` refuses a second one,
+  and a second one listed in `plugins.cfg` is skipped with a warning.
+- A printer without a probe slot (the AD5X, the Creator 5 now) refuses a
+  plugin that provides the probe.
+- The plugin brings the whole probe: the Klipper probe section
+  (`[probe]`, `[probe_eddy_current <name>]`, ...), and what goes with it
+  (`[bed_mesh]` options, `[safe_z_home]`, its MCU's options apart from
+  the owner's `serial`). The printer's `[stepper_z]` already homes on
+  `probe:z_virtual_endstop`.
+- It defines the two probe hooks Kiln's `PRINT_START` calls:
+
+| Macro | Called | Parameters |
+|---|---|---|
+| `KILN_PROBE_PRINT_START` | at the start of `PRINT_START`, before heating | none |
+| `KILN_PROBE_HOME_AND_MESH` | after the bed is hot; also the wizard's mesh step (`mesh_gcode`) and the Neptune's `Auto_Full_Bed_Level` | `BED_MESH=adaptive\|full\|none\|<profile>` (default `adaptive`): home as the probe needs, then that mesh |
+
+- The hooks' names before 1.23 (the Neptune 4 Max's
+  `_PROBE_PRINT_START_BEGIN` and `_PROBE_HOME_AND_MESH`, which a
+  `PRINT_START` of the owner's own may call) are aliases: Kiln's stock
+  probe file defines them, and `probe-active.cfg` defines them for a
+  plugin. A plugin doesn't define them.
+- The stock probe's calibration in `kiln-tuning.cfg` (`[probe]`
+  `z_offset`, from the setup wizard) stays there; an owner switching to a
+  plugin whose probe isn't `[probe]` deletes that section first (Klipper
+  stops on an option nothing reads).
+
+Calibration saved by SAVE_CONFIG. Klipper's `SAVE_CONFIG` writes a probe's
+calibration into the SAVE_CONFIG block at the end of `printer.cfg`
+(`#*# [probe_eddy_current btt_eddy]`, ...). Without the plugin nothing
+reads those sections and Klipper doesn't start. A probe plugin lists them
+in `plugin.json` (`requires_os` 1.23 or later, with `provides`):
+
+```json
+"saved_sections": ["probe_eddy_current btt_eddy", "temperature_probe btt_eddy"]
+```
+
+| When | What the plugin manager does |
+|---|---|
+| `DISABLE_PLUGIN` or `REMOVE_PLUGIN` (the plugin on) | Before the restart, takes exactly those sections (their `#*# [name]` line and its `#*#` lines) out of the SAVE_CONFIG block of the `printer.cfg` Klipper started with, and keeps them in `/home/klipper/printer_data/config/.kiln-saved/<plugin>.cfg`; the first time, a copy of `printer.cfg` as it was goes there too (`printer-<date>_<time>.cfg`). Both are written as new files and renamed into place. Nothing above Klipper's `#*# <--- SAVE_CONFIG --->` line changes, nor the block's other sections (meshes, PID). The console says what moved and where |
+| `ENABLE_PLUGIN` | When `.kiln-saved/<plugin>.cfg` is there and the block has none of the sections, puts them back where they were (before the section that followed them, else at the block's end; a block with Klipper's marker is added when `printer.cfg` has none) in Klipper's format, and deletes the kept file. When the block has any of them (calibrated again meanwhile), `printer.cfg`'s are used and the kept file stays; the console says so |
+
+- Refused, the plugin left as it was, when there is something to move and
+  Klipper has `SAVE_CONFIG` changes not written yet
+  (`printer.configfile.save_config_pending`): `SAVE_CONFIG` or `RESTART`
+  first. Refused too when the block is damaged (lines Klipper wouldn't
+  read): `DISABLE_PLUGIN` keeps the plugin on.
+- With `RESTART=0`, Klipper's own copy of the block is changed the same
+  way, so a `SAVE_CONFIG` before the restart doesn't undo it.
+- `printer.kiln_plugins` `available.<name>.saved_sections` and
+  `saved_aside` (its kept file is there); `LIST_PLUGINS` says
+  "calibration moved aside".
+- The AD5X has no probe slot: such a plugin is refused there, and nothing
+  changes.
+
+### Wizard steps from plugins (1.23)
+
+On a printer other than the AD5X, a plugin's Klipper module can add a
+step to the setup wizard or replace one of Kiln's (the probe plugin: the
+`probe` step). The wizard is `printer.lookup_object('kiln_setup')`; on the
+AD5X (`ad5x_setup`) the calls return `False` and change nothing. Register
+in the module's `load_config` or at `klippy:connect` (`[kiln_setup]` may
+load after the plugin):
+
+```python
+def _register(self):
+    setup = self.printer.lookup_object('kiln_setup', None)
+    if setup is not None and setup.register_step(
+            "probe", "Eddy calibration", self._step, replaces=True):
+        setup.register_z_homeable(self._z_homeable)
+        self.setup = setup
+```
+
+| Call | What |
+|---|---|
+| `register_step(name, label, handler, after=None, replaces=False, available=None)` | `name`: `a-z0-9_`, starting with a letter, up to 32. `label`: the menu button. `handler(params)` runs the step in the wizard's thread; `params` are the command's parameters (upper-case names, `STEP` and `ACTION` too); returning is done, a command error is failed. `replaces=True` takes one of Kiln's steps by its name and place (not `selfcheck`, `summary`, `finish`); otherwise the name is new and the step goes after `after` (a step name), else before `summary`. `available()` returning False leaves the step out on this printer (asked at connect). A config error for a bad name, a name a plugin registered already, or one of Kiln's without `replaces`. Returns True when added |
+| `register_z_homeable(callback)` | `callback()` False: Z can't home now (a probe Z homes on isn't calibrated). The self-check then homes X and Y only, and mesh, shaper and Z offset refuse to start |
+
+Helpers for the handler (all on the same object):
+
+| Helper | What |
+|---|---|
+| `run_gcode(script)` | Run G-code; Abort stops the step |
+| `status(message=None, progress=None, action=None)` | The step's message (also on the console), progress 0-1, action key |
+| `check()`, `pause(seconds)` | Stop here on Abort; wait, abortable |
+| `home(z=False)` | `G28` when not homed (`z=True`: `G28 Z` anyway); X and Y only while Z can't home |
+| `z_homeable()`, `require_z()` | Whether Z can home; a command error unless it can |
+| `centre_xy()` | `[safe_z_home] home_xy_position`, else the bed centre |
+| `place_nozzle()` | Z can't home: motors off, the owner puts the nozzle `place_height` (20 mm) over the bed centre by hand (prompt `place_nozzle`), X and Y home, Z is set there. Returns that Z |
+| `paper_test(command)` | Run a command that opens Klipper's manual probe (`PROBE_CALIBRATE`, `PROBE_EDDY_CURRENT_CALIBRATE`), and wait for the paper test (prompt `paper_test`, `ACTION=adjust DELTA=` and `ACTION=accept`) |
+| `heat_and_wait(targets, progress=(0., 1.))` | Heaters `{name: temp}` on, wait within 1 C |
+| `ask(title, text, buttons, prompt=None)` | A question with buttons `[(label, key[, style])]`; returns the key pressed. The answer is `SETUP_WIZARD_STEP ACTION=answer ANSWER=<key>` (the buttons send it; a key `accept` also takes `ACTION=accept`); `printer.kiln_setup.prompt` is `prompt` (default: the step's name). No answer in `user_timeout`: a command error |
+| `result(text)`, `needs_save()` | The step's line in the summary (`results.<step>`); something waits for Save (`pending_save`) |
+| `settings(section)`, `pending(section)` | A section as Klipper read it; its options set this session and not saved yet |
+| `step_done(message=None)`, `step_failed(message)` | End the step here (failed: a command error) |
+| `save_and_restart(message, params=None)` | `SAVE_CONFIG` (nothing waiting: `RESTART`). After the restart the wizard waits with prompt `resume`; Continue (`ACTION=accept`) runs the step again with `params` plus `RESUMED=1`, Not now (`ACTION=abort`) drops it. A step that is gone by then (its plugin off) isn't resumed. Doesn't return |
+
+Everything else on the object is internal.
 
 ### Manual moves: the safe area (1.18)
 
@@ -819,12 +969,12 @@ bounding box; else at the box.
 
 | Command | Parameters | What | Since |
 |---|---|---|---|
-| `SETUP_WIZARD_STEP` | `STEP=selfcheck\|pid\|mesh\|shaper\|ifs\|trash\|zoffset\|soak\|summary\|finish`, `ACTION=start\|abort\|adjust\|accept\|wizard`; 1.4: `STEP=pid HEATERS=extruder\|bed\|both`; 1.9: `STEP=filament` `[MATERIAL_<n>=]` `[HEAD=<n>\|0\|KEEP\|AUTO]`, `STEP=zoffset HEAD=KEEP`, `ACTION=accept` also confirms the prompt `clear_bed` (a Z offset step now needs two accepts: the offset, then the bed cleared) | One wizard step (`docs/setup-wizard.md`); API endpoint `ad5x_setup/control` | 1.0 |
+| `SETUP_WIZARD_STEP` | `STEP=selfcheck\|pid\|mesh\|shaper\|ifs\|trash\|zoffset\|soak\|summary\|finish`, `ACTION=start\|abort\|adjust\|accept\|wizard`; 1.4: `STEP=pid HEATERS=extruder\|bed\|both`; 1.9: `STEP=filament` `[MATERIAL_<n>=]` `[HEAD=<n>\|0\|KEEP\|AUTO]`, `STEP=zoffset HEAD=KEEP`, `ACTION=accept` also confirms the prompt `clear_bed` (a Z offset step now needs two accepts: the offset, then the bed cleared); 1.23 (other printers): a plugin's step names (`printer.kiln_setup.steps`), `ACTION=answer ANSWER=<key>` answers a plugin step's question, a plugin step gets the command's other parameters ("Wizard steps from plugins"); the endpoint `kiln_setup/control` takes `answer` and `params` (an object of the step's parameters) | One wizard step (`docs/setup-wizard.md`); API endpoint `ad5x_setup/control` | 1.0 |
 | `SETUP_WIZARD` | | Run the wizard again on the screen (macros/ `quick_actions.cfg`; `SETUP_WIZARD_STEP ACTION=wizard` does the same) | 1.0 |
-| `ENABLE_PLUGIN`, `DISABLE_PLUGIN` | `NAME=` `[RESTART=0]`; 1.6: `ENABLE_PLUGIN ROOT=1`, needed for a plugin with root scripts (`docs/plugin-root-hooks.md`); 1.22: `ENABLE_PLUGIN FORCE=1`, the owner's confirmation of a plugin not made for this printer ("Which printers") | Switch a plugin | 1.0 |
+| `ENABLE_PLUGIN`, `DISABLE_PLUGIN` | `NAME=` `[RESTART=0]`; 1.6: `ENABLE_PLUGIN ROOT=1`, needed for a plugin with root scripts (`docs/plugin-root-hooks.md`); 1.22: `ENABLE_PLUGIN FORCE=1`, the owner's confirmation of a plugin not made for this printer ("Which printers"); 1.23: `ENABLE_PLUGIN` refuses a second plugin that provides the probe, and one on a printer without a probe slot; `DISABLE_PLUGIN` moves a probe plugin's `saved_sections` out of `printer.cfg`'s SAVE_CONFIG block, `ENABLE_PLUGIN` puts them back; both refuse that while Klipper has unsaved SAVE_CONFIG changes ("Probe plugins") | Switch a plugin | 1.0 |
 | `LIST_PLUGINS` | | The plugins and the API version | 1.0 |
 | `INSTALL_PLUGIN` | `NAME=` (a catalog plugin) `[ENABLE=1]`; 1.6: `[ROOT=1]`; 1.22: `[FORCE=1]` (passed to `ENABLE_PLUGIN`) | Clone it into `/data/ad5x/plugins`; 1.7: with its git submodules ("Submodules") | 1.4 |
-| `UPDATE_PLUGIN`, `REMOVE_PLUGIN` | `NAME=` (a plugin in `/data/ad5x/plugins`) | `git pull` / switch off and delete; 1.7: `UPDATE_PLUGIN` updates its git submodules too; 1.11: a pinned install (from a catalog entry with `commit`) moves to the catalog's commit instead of pulling; 1.17: an install of one of Kiln's own plugins from the catalog's repository gets pinned | 1.4 |
+| `UPDATE_PLUGIN`, `REMOVE_PLUGIN` | `NAME=` (a plugin in `/data/ad5x/plugins`) | `git pull` / switch off and delete; 1.7: `UPDATE_PLUGIN` updates its git submodules too; 1.11: a pinned install (from a catalog entry with `commit`) moves to the catalog's commit instead of pulling; 1.17: an install of one of Kiln's own plugins from the catalog's repository gets pinned; 1.23: `REMOVE_PLUGIN` of an enabled probe plugin moves its `saved_sections` aside first, and the kept copy stays after the removal ("Probe plugins") | 1.4 |
 | `UPDATE_PLUGIN_CATALOG` | | Fetch the newest signed plugin list for this OS line in the background (`job` name `catalog`, action `check`); used while its serial is higher than the one the system has (docs/plugins.md "Plugin list updates") | 1.17 |
 
 ### Buttons (macros/ `system.cfg`)
@@ -884,7 +1034,7 @@ step.
 |---|---|---|
 | `printer.ifs` | `connected`, `version`, `busy`, `channel` (loaded, 0 none), `state`, `selected`, `inserted[4]`, `colors[4]`, `silk[4]`, `stall[4]` (raw per-slot sensor counts as the IFS reports them, for diagnostics), `channel_count`, `active_channel`, `loaded_channels`, `pending_insert_channels`, `activity`, `activity_channel`, `error`, `tool_map` (`"0"`-`"3"` -> slot), `tune` (`speed`, `load_dist` (`"1"`-`"4"`), `unload_dist`, `tube_unload`, `running`, `progress`, `message`; tuned values, null where the `[ifs]` defaults apply); 1.2: `auto_refill`, `refill` (last auto-refill message); 1.4: `refill_match`, `refill_backups` (`"1"`-`"4"` -> the slots that would take over, nearest colour first; `[]` none), `refill_notice` (a print loaded a slot with no backup; "" otherwise); 1.5: `map_mode` (`fixed`/`loaded`), `mode` (`mcu`/`serial`), `operation`, `phase`, `target_channel`, `error_channel`, `tune.flush` (`docs/helixscreen-integration.md`, section 0); 1.9: `find_result` (the last `IFS_FIND_HEAD_SLOT`: `found`, `pick`, `tube`, `none`, `error`; "" none), `head_found` (its slot, 0 none), `tube_blocked` (a strand sits in the tube above the toolhead sensor, after a `tube` result, or a find or an unload (`IFS_UNLOAD`, a swap's first half) that failed or was stopped after the strand had left the sensor (nothing recorded as loaded then): loads, `IFS_UNLOAD`, `IFS_SET_CHANNEL CHANNEL=n`, tuning and pre-feeds are refused until `IFS_FIND_HEAD_SLOT SLOT=n` pulls lane n back or `IFS_SET_CHANNEL CHANNEL=0` says it was pulled out by hand), `loaded_source` (how `channel` is known: `kiln` a load of Kiln's own, also a channel saved before 1.9; `user` named with `IFS_SET_CHANNEL` or `IFS_FIND_HEAD_SLOT SLOT=n`; `adopted` only a guess at startup (no slot saved, filament at the toolhead, the IFS pointing at it); "" nothing loaded; saved, kept across restarts. An `adopted` slot: `IFS_SWAP` to it loads it again, its first unload must clear the toolhead sensor or nothing is recorded as loaded, `IFS_FIND_HEAD_SLOT` finds the slot (that one first), the setup wizard treats it as unknown); 1.19: `refill_pending` (an armed auto-refill: `slot`, the slot that ran out at the IFS, and `backup`, the slot that takes over when the filament end reaches the toolhead; null none) | 1.0 |
 | `printer.ifs_materials` | `available`, `channel_count`, `slots` (`"1"`-`"4"`: `type`, `color`, `temp`; 1.12: `spool_id`, `vendor`, `name`, `filament_id`, `bed_temp`, null when not set), `loaded`, `temperatures` | 1.0 |
-| `printer.ad5x_setup` | `step`, `state`, `message`, `progress`, `results`, `checks`, `pending_save`, `zoffset`; 1.5: `estimate` (the Z offset step uses `Z_OFFSET_ESTIMATE`: setup.cfg `zoffset_estimate`); 1.9: `action` (what the step does now, a short key; "" idle), `action_arg` (its slot or patch number, 0 none), `step_started` (Unix time the step started, 0 none), `prompt` (null, `clear_bed`, `head_unknown`, `pick_slot`), `filament` (`present`, `materials`, `head`, `head_source` (`loaded`, `user`, `found`, `unknown`, `kept`, `tube`, `empty`), `head_filament`; null without Kiln's IFS module), `zoffset_plan` (`slot`, `material`, `nozzle`, `bed`, `guess`, `source`; null before the Z offset step) (`docs/setup-wizard.md`) | 1.0 |
+| `printer.ad5x_setup` | `step`, `state`, `message`, `progress`, `results`, `checks`, `pending_save`, `zoffset`; 1.5: `estimate` (the Z offset step uses `Z_OFFSET_ESTIMATE`: setup.cfg `zoffset_estimate`); 1.9: `action` (what the step does now, a short key; "" idle), `action_arg` (its slot or patch number, 0 none), `step_started` (Unix time the step started, 0 none), `prompt` (null, `clear_bed`, `head_unknown`, `pick_slot`), `filament` (`present`, `materials`, `head`, `head_source` (`loaded`, `user`, `found`, `unknown`, `kept`, `tube`, `empty`), `head_filament`; null without Kiln's IFS module), `zoffset_plan` (`slot`, `material`, `nozzle`, `bed`, `guess`, `source`; null before the Z offset step) (`docs/setup-wizard.md`); 1.23: `steps` (the steps on this printer, in order: Kiln's and plugins'), `prompt` also `place_nozzle`, `paper_test` (other printers' probe step), `resume` (a plugin step saved and restarted Klipper: accept goes on, abort doesn't) and a plugin step's own prompt (its step name unless it names one) | 1.0 |
 | `printer.ad5x_weight` | `connected`, `weight` | 1.0 |
 | `printer.ad5x_weight` | `monitor` (background reading on), `rate` (readings/s, 0 when off), `raw` (last raw count), `baseline` (raw count the force is measured from), `force` (g above the baseline, + = pushed), `peak` (largest \|force\| since the start or `RESET_PEAK`), `samples`, `errors` (readings without a reply), `counts_per_gram` (56) | 1.10 |
 | `printer.ad5x_config` | `notices` (lines of `config-updates.txt`), `backups` (`macros/*.bak-*`) | 1.1 |
@@ -896,7 +1046,7 @@ step.
 | `printer.ad5x_log` | `mode` (`short`/`extended`), `until` (Unix time back to short, null) | 1.5\* |
 | `printer.ad5x_mlock` | `locked` (Klipper's memory is locked in RAM), `flags` (`current,future,onfault`), `limit` (bytes, null: unlimited), `error` (why not, null; `off (...)` with `/data/ad5x/klipper-mlock.disable`) | 1.8 |
 | `printer.ad5x_envelope` | `enabled` (moves sent by hand are limited now), `x_min`, `x_max`, `y_min`, `y_max` (the safe area, mm: `[ad5x_envelope]` intersected with the config range), `z_floor` (mm, toolhead Z: a hand move may not go down below it), `z_floor_source` (`saved_center` the bed centre saved with the default mesh, `bed_mesh` the default mesh's points, `probe` the last `PROBE` since Klipper started, `position_min` nothing known yet), `machine_minimum`, `machine_maximum` (`[x, y, z]`, the config limits); the area fields are null when the module could not start | 1.18 |
-| `printer.ad5x_plugins` | `api_version`, `enabled`, `available` (per plugin: `source`, `description`, `version`, `author`, `url`, `requires_os`, `compatible`; 1.5: `owns_ifs`; 1.6: `root` (it has root scripts), `root_installed` (its `install.sh` ran); 1.11: `community` (not Kiln OS's own: a community catalog plugin, or installed by hand), `pinned` (installed pinned from the catalog); 1.17: `update` (pinned and the catalog names another commit: `UPDATE_PLUGIN` moves it), `commit` (the checked-out commit of a git install, "" otherwise); 1.22, on this printer ("Which printers"): `group` (`fits`, `addable`: needs extra hardware, `other`: made for another printer or not for its hardware), `missing` (the needs that don't hold, as English text: a `requires_any` group reads "a or b"), `missing_choices` (the same needs, each a list of its alternatives, `["a", "b"]` for a `requires_any` group and one item otherwise, for a screen to join in its own language), `reason` (`device`, `hardware` or ""), `pending` (features not detected yet), `uses_missing` (features it uses that this printer lacks), `legacy`, `declared` (it says which printers or hardware), `devices` (the effective `devices`: the catalog entry's for a catalog install, else `plugin.json`'s; `null` when none), `confirm` ("" when it runs without a confirmation, always on the AD5X; `undeclared` or `other`), `confirmed` (its owner confirmed this copy with `FORCE=1`), `blocked` (why it doesn't run on this printer now, ""), `parts` (part file -> whether it loads)), `warnings`; 1.4: `catalog` (per plugin: `title`, `description`, `url`, `requires_os`, `compatible`, `installed`; 1.11: `author`, `commit` ("" when not pinned), `community`; 1.22: `devices`, `hardware`, `parts` (as the entry gives them, `null` when absent), `group`, `missing`, `missing_choices`, `reason`, `pending`, `uses_missing`, `declared` (the entry names devices or hardware), `legacy`), `job` (`name`, `action`, `state` idle/running/done/failed, `message`; 1.6: `action` `root install`/`root update`/`root uninstall` for the root scripts); 1.5: `ifs_owner` (the plugin driving the IFS at this start, "" Kiln's `[ifs]`); 1.13: `host` (the Klipper host of this start, `klippy` or `kiln-host`, docs/kiln-host.md) and `host_reason` ("" normally; with the kiln-host switch on but Python klippy running, why: the plugin and its reason, or why kiln-host stopped); 1.22: `device` (`id`, `ad5x`, `compatible`: the printer the groups are for); 1.17: `catalog_info` (`source`: `image` (the OS's catalog) or `download` (a newer one `UPDATE_PLUGIN_CATALOG` fetched), its `os_line` and `serial`, the `url` it is fetched from) | 1.0 |
+| `printer.ad5x_plugins` | `api_version`, `enabled`, `available` (per plugin: `source`, `description`, `version`, `author`, `url`, `requires_os`, `compatible`; 1.5: `owns_ifs`; 1.6: `root` (it has root scripts), `root_installed` (its `install.sh` ran); 1.11: `community` (not Kiln OS's own: a community catalog plugin, or installed by hand), `pinned` (installed pinned from the catalog); 1.17: `update` (pinned and the catalog names another commit: `UPDATE_PLUGIN` moves it), `commit` (the checked-out commit of a git install, "" otherwise); 1.22, on this printer ("Which printers"): `group` (`fits`, `addable`: needs extra hardware, `other`: made for another printer or not for its hardware), `missing` (the needs that don't hold, as English text: a `requires_any` group reads "a or b"), `missing_choices` (the same needs, each a list of its alternatives, `["a", "b"]` for a `requires_any` group and one item otherwise, for a screen to join in its own language), `reason` (`device`, `hardware` or ""), `pending` (features not detected yet), `uses_missing` (features it uses that this printer lacks), `legacy`, `declared` (it says which printers or hardware), `devices` (the effective `devices`: the catalog entry's for a catalog install, else `plugin.json`'s; `null` when none), `confirm` ("" when it runs without a confirmation, always on the AD5X; `undeclared` or `other`), `confirmed` (its owner confirmed this copy with `FORCE=1`), `blocked` (why it doesn't run on this printer now, ""), `parts` (part file -> whether it loads); 1.23: `provides` (`plugin.json` `provides`, `[]` when none), `saved_sections` (`plugin.json` `saved_sections`, `[]` when none), `saved_aside` (its calibration is moved aside, "Probe plugins")), `warnings`; 1.4: `catalog` (per plugin: `title`, `description`, `url`, `requires_os`, `compatible`, `installed`; 1.11: `author`, `commit` ("" when not pinned), `community`; 1.22: `devices`, `hardware`, `parts` (as the entry gives them, `null` when absent), `group`, `missing`, `missing_choices`, `reason`, `pending`, `uses_missing`, `declared` (the entry names devices or hardware), `legacy`), `job` (`name`, `action`, `state` idle/running/done/failed, `message`; 1.6: `action` `root install`/`root update`/`root uninstall` for the root scripts); 1.5: `ifs_owner` (the plugin driving the IFS at this start, "" Kiln's `[ifs]`); 1.13: `host` (the Klipper host of this start, `klippy` or `kiln-host`, docs/kiln-host.md) and `host_reason` ("" normally; with the kiln-host switch on but Python klippy running, why: the plugin and its reason, or why kiln-host stopped); 1.22: `device` (`id`, `ad5x`, `compatible`: the printer the groups are for); 1.17: `catalog_info` (`source`: `image` (the OS's catalog) or `download` (a newer one `UPDATE_PLUGIN_CATALOG` fetched), its `os_line` and `serial`, the `url` it is fetched from) | 1.0 |
 | `printer['gcode_macro _AD5X_UNIT']` | `z_offset`, `cut_x_offset`, `cut_y_offset`, `x_offset`, `y_offset` (purge box at X 52.5 + `x_offset`, Y 229 + `y_offset`; cut at X `cut_x_offset` - 2.5, Y `cut_y_offset` - 7.5) | 1.0 |
 | `printer['gcode_macro _PURGE_BOX_POS']` | `x`, `y` (the purge box spot, with the saved `TRASH_OFFSET`), `dx`, `dy` (its offset from X 52.5 / Y 229: `TRASH_OFFSET`, else unit.cfg's `x_offset`/`y_offset`); what every Kiln box move uses | 1.5\* |
 | `printer['filament_switch_sensor toolhead']` | Klipper's runout fields (`enabled`, `filament_detected`); also `adc_filament_sensor toolhead`; `SET_FILAMENT_SENSOR SENSOR=toolhead` | 1.0 |

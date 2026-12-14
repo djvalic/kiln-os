@@ -119,7 +119,10 @@
 #      sector 34 last (lib/bootloader.sh's bl_put_spl: a power cut leaves
 #      a whole SPL or none, never a header in front of half an SPL; the
 #      GPT is never written)
-#   7. stock's own board update armed (Update, UpdateM on usershare) and
+#   7. stock's own board update armed (Update, UpdateM on usershare),
+#      without its IFS step (lib/stock-ifs.sh: IFSCommand renamed, issue
+#      #124; kept while the IFS is set to Kiln's Klipper firmware, which
+#      --check notes) and
 #      the install state set so the Kiln OS install stick works again;
 #      with Kiln's SPL staying, boot.img also into usershare's
 #      kiln-stock-backup/ when it isn't there (the way back to
@@ -223,6 +226,9 @@ LIB=${AD5X_LIB:-/usr/lib/ad5x}
 # the first MiB's layout, the SPL's banner and DDR table, the SPL's writes
 # in the safe order (shared with ad5x-bootloader-install)
 . "$LIB/bootloader.sh" || { echo "ad5x-return-stock: no $LIB/bootloader.sh" >&2; exit 1; }
+# stock_ifs_skip, stock_ifs_klipper_on: stock's IFS step off (issue #124)
+[ -f "$LIB/stock-ifs.sh" ] || { echo "ad5x-return-stock: no $LIB/stock-ifs.sh" >&2; exit 1; }
+. "$LIB/stock-ifs.sh"
 FFDEC=${AD5X_FF_DECRYPT:-ad5x-ff-decrypt}
 
 ME=ad5x-return-stock
@@ -1143,6 +1149,8 @@ fi
 # Kiln's record of the IFS slot in the toolhead (step 7)
 kv=$(ifs_forget "$KVARS" check)
 [ -n "$kv" ] && note "Kiln's variables.cfg names the IFS slot in the toolhead ($kv): step 7 drops it (stock loads and unloads with its own record; Kiln OS installed again finds the slot)"
+# Stock's IFS step (step 7, issue #124): off, but on for a Klipper IFS
+stock_ifs_klipper_on "$AD5X_DATA" && note "$STOCK_IFS_KLIPPER_NOTE"
 
 # Kiln's data (step 9, --remove-kiln-data): what it removes, with sizes,
 # at every check (the screen's boxes show the sizes before they are ticked)
@@ -1447,6 +1455,12 @@ arm_boards() {	# stock's own board update at its first start (Update, UpdateM)
 		printf "%06d%06d%06d %s\n", v[1], v[2], v[3], $0 }' | sort | tail -n 1 | cut -d' ' -f2)
 	r=1
 	[ -n "$c" ] && [ -f "$c/AD5X.bin" ] && touch "$c/Update" "$c/UpdateM" && r=0
+	# Its run.sh writes the IFS too: off unless the IFS runs Kiln's Klipper
+	# firmware (lib/stock-ifs.sh)
+	if [ $r = 0 ]; then
+		m=$(stock_ifs_skip "$c" "$AD5X_DATA")
+		[ -n "$m" ] && say "  $m"
+	fi
 	us_rw_end
 	return $r
 }

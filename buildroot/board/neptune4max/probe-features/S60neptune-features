@@ -1,6 +1,6 @@
 #!/bin/sh
 # Neptune 4 Max image only (board/neptune4max/post-build.sh installs it):
-# the device's "runtime" features (device.toml: camera) found at this
+# the device's "runtime" features (device.toml: camera, probe.eddy) found at this
 # start, /run/kiln/device-features.json from
 # /usr/lib/kiln/device/probe-features (docs/devices.md, "Features found at
 # start"). Before Klipper (S61: its plugin manager reads the file) and

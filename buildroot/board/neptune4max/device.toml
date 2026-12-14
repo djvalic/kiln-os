@@ -175,14 +175,19 @@ config_dir = "/data/printer_data/config"
 kiln_config = "klipper/neptune4max/"
 kinematics = "cartesian"
 host = "klippy"
-notes = "430 x 430 x 505 mm. Stock config from OpenNept4une's printer-confs/n4max and Neptune OS's defaults; the BTT Eddy (Duo) is an add-on (eddy.cfg, never on by default)"
+# The probe slot (plugin API 1.23, docs/plugin-api.md "Probe plugins"):
+# the stock probe file probe-active.cfg includes unless a plugin provides
+# the probe
+probe_config = "/usr/share/kiln/klipper/neptune4max/probe-stock.cfg"
+notes = "430 x 430 x 505 mm. Stock config from OpenNept4une's printer-confs/n4max and Neptune OS's defaults; the BTT Eddy (Duo) is an add-on (the kiln-eddy plugin, never on by default)"
 
 [features]
 "filament.runout" = true
 "home.z" = { present = true, kind = "probe" }
 "probe.bed" = true
-# addable: a BTT Eddy (klipper/neptune4max/eddy.cfg)
-"probe.eddy" = false
+# an add-on (the kiln-eddy plugin): a Klipper RP2040 board on USB, found
+# at start (probe-features)
+"probe.eddy" = "runtime"
 "bed.mesh" = true
 "z.multi" = false
 "motion.drivers" = true
@@ -208,7 +213,7 @@ camera = "runtime"
 "filament.runout" = "switch on PA12 (off at start, as stock)"
 "home.z" = "Z homes on the stock inductive probe (^PA11), or on an Eddy when added"
 "probe.bed" = "Elegoo's inductive probe on PA11, x_offset -24.25, y_offset 20.45"
-"probe.eddy" = "a BTT Eddy / Eddy Duo over USB: klipper/neptune4max/eddy.cfg, the owner fills in its serial and calibrates"
+"probe.eddy" = "a BTT Eddy / Eddy Duo over USB, with the kiln-eddy plugin (it provides the probe). Found at start as any Klipper RP2040 board on USB (1d50:614e, product rp2040): Kiln can't tell an Eddy from another such board; its owner sets the serial (kiln-eddy.cfg) and calibrates"
 "bed.mesh" = "Klipper bed_mesh with the stock probe"
 "motion.drivers" = "TMC2209 over UART (X PB9, Y PD2, Z PC5, E PC4)"
 "motion.current_control" = "TMC2209 run current"

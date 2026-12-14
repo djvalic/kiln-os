@@ -76,9 +76,12 @@ br() {
 	# Kiln's own packages (sources in this tree) are installed again every
 	# time: Buildroot would keep the first copy it rsynced, and the files
 	# an earlier copy installed are taken out first, so one it no longer
-	# installs doesn't stay in the image (refresh-packages.sh)
+	# installs doesn't stay in the image (refresh-packages.sh).
+	# display-connector: upstream's source, but Kiln's kiln_screen is
+	# installed with it (2026-12-13: an output built before kiln_screen
+	# existed kept the old install, and the image had no screen mirror)
 	local refresh=()
-	for p in klipper moonraker ad5x-system neptune4max-system neptune4max-recovery; do
+	for p in klipper moonraker ad5x-system neptune4max-system neptune4max-recovery display-connector; do
 		if grep -q "^BR2_PACKAGE_$(echo "$p" | tr a-z- A-Z_)=y" "$out/.config"; then
 			refresh+=("$p")
 		fi

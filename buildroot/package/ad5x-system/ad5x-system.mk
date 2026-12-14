@@ -49,6 +49,9 @@ define AD5X_SYSTEM_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/lib/ad5x/network-event
 	$(INSTALL) -D -m 0644 $(@D)/lib/slot.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/slot.sh
+	# Stock's IFS step off when its board update is armed (issue #124)
+	$(INSTALL) -D -m 0644 $(@D)/lib/stock-ifs.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/stock-ifs.sh
 	$(INSTALL) -D -m 0644 $(@D)/lib/kernel.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/kernel.sh
 	# Which printer (os-release VERSION_CODENAME): the AD5X's own start-up

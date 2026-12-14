@@ -415,6 +415,7 @@ AGENT_REFUSALS: Tuple[Tuple[str, str], ...] = (
     ("this printer has 256 MiB", "not_available"),
     ("the IFS firmware is being switched", "ifs_switching"),
     ("the IFS firmware switch is off", "not_enabled"),
+    ("the IFS is set to Kiln's Klipper firmware", "ifs_klipper"),
     ("this image has no Klipper firmware for the IFS", "not_available"),
     ("the printer is busy", "printer_busy"),
     # ad5x-webui

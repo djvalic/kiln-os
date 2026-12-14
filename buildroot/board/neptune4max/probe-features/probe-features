@@ -14,7 +14,16 @@
 # 0, driver uvcvideo, not a vendor:product in CAMERA_IGNORE; the two must
 # stay the same, tools/test_kiln_device.py checks it). The feature is the
 # hardware: /data/ad5x/camera.conf CAMERA=off doesn't change it.
-#   /run/kiln/device-features.json  {"camera": B}
+#
+# probe.eddy: a BTT Eddy / Eddy Duo is not stock either (the kiln-eddy
+# plugin provides it as the printer's probe). True when a USB device with
+# Klipper's RP2040 ids is there (vendor 1d50, product 614e, product name
+# "rp2040", as Klipper's own USB firmware for the RP2040 reports it). Any
+# other Klipper RP2040 board (a toolhead board, a USB accelerometer)
+# answers the same: the honest answer is "a Klipper RP2040 board", and the
+# plugin's owner still sets its serial. Found at start only (no udev rule
+# for it: plugging an Eddy in counts at the next start).
+#   /run/kiln/device-features.json  {"camera": B, "probe.eddy": B}
 # Nothing else is read or written. KILN_PROBE_ROOT prefixes the paths
 # (tests).
 
@@ -40,8 +49,22 @@ camera() {	# true when a UVC camera's capture node is there
 	echo false
 }
 
+eddy() {	# true when a Klipper RP2040 is on USB
+	for d in "$ROOT"/sys/bus/usb/devices/*; do
+		[ "$(cat "$d/idVendor" 2>/dev/null)" = 1d50 ] || continue
+		[ "$(cat "$d/idProduct" 2>/dev/null)" = 614e ] || continue
+		case "$(cat "$d/product" 2>/dev/null)" in
+		[Rr][Pp]2040) ;;
+		*) continue ;;
+		esac
+		echo true
+		return
+	done
+	echo false
+}
+
 mkdir -p "$RUN"
 # a file of its own per run: udev may run two at once (video0, video1)
 tmp=$RUN/device-features.json.$$
-printf '{"camera": %s}\n' "$(camera)" > "$tmp" &&
+printf '{"camera": %s, "probe.eddy": %s}\n' "$(camera)" "$(eddy)" > "$tmp" &&
 	mv -f "$tmp" "$RUN/device-features.json" || rm -f "$tmp"

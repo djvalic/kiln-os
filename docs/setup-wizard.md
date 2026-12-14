@@ -455,27 +455,39 @@ differs from the AD5X:
   `kiln.cfg`) and one extruder; `probe` with a probe; `mesh` with a probe
   and `[bed_mesh]`; `zoffset` with a probe and the `start_gcode` macro;
   `shaper` with an accelerometer and `[resonance_tester]`; the IFS steps
-  only with Kiln's IFS module. Another step is refused.
+  only with Kiln's IFS module, then the steps plugins add (plugin API
+  1.23, `docs/plugin-api.md` "Wizard steps from plugins"): a plugin step
+  that replaces one of Kiln's takes its place, a new one goes where the
+  plugin says (default: before `summary`). Another step is refused.
 - The `nozzle` step: without `SIZE=` it shows a button per size (the
   one fitted now marked); `SIZE=` (endpoint param `size`) keeps it as the
   step's result and, when it differs, runs `SET_NOZZLE_SIZE`, which saves
   `nozzle.cfg` and restarts Klipper. Same size: done, no restart.
-- A `probe` step calibrates the probe itself: an eddy current probe's
-  drive current, height (paper test) and tap, or `PROBE_CALIBRATE`. Its
-  prompts are `place_nozzle` (move the nozzle by hand, `ACTION=accept`)
-  and `paper_test` (Klipper's manual probe: `ACTION=adjust DELTA=`,
-  `ACTION=accept`, `ACTION=abort`). `PART=current|height|tap` (also an
-  endpoint param, `part`) runs one part.
+- A `probe` step calibrates the probe itself. Kiln's own does
+  `PROBE_CALIBRATE` (any probe Klipper calls `probe`); its prompt is
+  `paper_test` (Klipper's manual probe: `ACTION=adjust DELTA=`,
+  `ACTION=accept`, `ACTION=abort`). A probe plugin replaces the step
+  with its own (the kiln-eddy plugin: the Eddy's drive current, height
+  and tap). A plugin step may ask with its own buttons (`ACTION=answer
+  ANSWER=<key>`, endpoint `answer`), place the nozzle by hand (prompt
+  `place_nozzle`, `ACTION=accept`) and take its own parameters (the
+  command's, or the endpoint's `params` object). One that saves and
+  restarts Klipper (`SAVE_CONFIG`) leaves the prompt `resume` after the
+  restart: `ACTION=accept` goes on with it, `ACTION=abort` doesn't.
 - The self-check leaves out the IFS, the accelerometer and the AD5X's
   toolhead sensor when the printer has none; it checks a runout switch
   (`filament_sensor`, not required) and the part fan by M106. While a
-  probe that Z homes on is not calibrated, it homes X and Y only, and
-  `mesh`, `shaper` and `zoffset` refuse to start.
+  probe plugin says Z can't home (its probe isn't calibrated), it homes X
+  and Y only, and `mesh`, `shaper` and `zoffset` refuse to start.
 - `mesh` runs `mesh_gcode` (the printer's own mesh, as its print start)
-  or `BED_MESH_CALIBRATE PROFILE=default` (an eddy probe: rapid_scan).
+  or `BED_MESH_CALIBRATE PROFILE=default`. The options
+  `mesh_scan_speed` and `tap_nozzle_temp` (the Eddy's, before plugin API
+  1.23) are read and ignored, so an older `printer.cfg` still loads.
 - `zoffset` runs `start_gcode`, the patches, `zoffset_save_gcode` and
   `end_gcode` instead of the AD5X's macros; `zoffset` in the status is
-  `zoffset_variable` from variables.cfg.
+  `zoffset_variable` from variables.cfg. When `zoffset_save_gcode` stages
+  a value for `SAVE_CONFIG` (the kiln-eddy plugin's `Z_OFFSET_APPLY_PROBE
+  METHOD=tap`), the summary shows Save as waiting.
 - `SAVE_CONFIG` is wrapped only when `tuning_sections` names sections (the
   ones a read-only include sets, which Klipper refuses to save); they go
   to `kiln-tuning.cfg`. The AD5X's probe-to-`zoffset` conversion isn't

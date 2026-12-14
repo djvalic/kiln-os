@@ -212,6 +212,7 @@ class Checker:
         self.check_moonraker()
         self.check_names()
         self.check_root()
+        self.check_binaries()
         if self.run_tests and not self.errors:
             self.tests()
         return self
@@ -446,6 +447,70 @@ class Checker:
         self.check_boot_scripts(path, req)
         self.note("runs code as root: enabled only with ENABLE_PLUGIN "
                   "NAME=%s ROOT=1 (docs/plugin-root-hooks.md)" % (self.name,))
+
+    # Compiled files (docs/plugins.md "Programs built from source"): each
+    # needs a SOURCES file in its folder or a folder above it in the plugin,
+    # and the plugin a build script that rebuilds it. What SOURCES says
+    # (the upstream source, its version or commit, the patches, the
+    # compiler) is checked at review; here only that it is there.
+    COMPILED_MAGIC = ((b"\x7fELF", "a program or library (ELF)"),
+                      (b"\x00asm", "WebAssembly"),
+                      (b"\xcf\xfa\xed\xfe", "a Mach-O program"),
+                      (b"\xfe\xed\xfa\xcf", "a Mach-O program"))
+
+    def compiled_files(self):
+        found = []
+        for top, dirs, files in os.walk(self.dir):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for f in files:
+                path = os.path.join(top, f)
+                if os.path.islink(path) or not os.path.isfile(path):
+                    continue
+                try:
+                    with open(path, "rb") as fh:
+                        head = fh.read(4)
+                except OSError:
+                    continue
+                for magic, what in self.COMPILED_MAGIC:
+                    if head.startswith(magic):
+                        found.append((path, what))
+                        break
+        return sorted(found)
+
+    def has_build_script(self):
+        for top in (self.dir, os.path.join(self.dir, "tools")):
+            try:
+                names = os.listdir(top)
+            except OSError:
+                continue
+            for f in names:
+                if (f == "Makefile" or f.startswith("build")) and \
+                        os.path.isfile(os.path.join(top, f)):
+                    return True
+        return False
+
+    def check_binaries(self):
+        found = self.compiled_files()
+        if not found:
+            return
+        for path, what in found:
+            d = os.path.dirname(path)
+            while True:
+                if os.path.isfile(os.path.join(d, "SOURCES")):
+                    break
+                if d == self.dir or not d.startswith(self.dir):
+                    self.error("%s is %s with no SOURCES file next to it or "
+                               "above it: say what it is built from (docs/"
+                               "plugins.md \"Programs built from source\")"
+                               % (self.rel(path), what))
+                    break
+                d = os.path.dirname(d)
+        if not self.has_build_script():
+            self.error("compiled files (%s) but no build script (tools/"
+                       "build*, build* or a Makefile) that makes them again "
+                       "from their source" % (", ".join(
+                           self.rel(p) for p, _ in found[:3])
+                           + (", ..." if len(found) > 3 else ""),))
 
     # Boot scripts a plugin's install.sh copies into plugins-root/init.d
     # (S69ad5x-plugin-boot) or plugins-root/init.d-early

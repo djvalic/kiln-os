@@ -49,6 +49,13 @@ device's maintainer sets "kiln-host" after their own kiln-host tests; for
 an official device the owner approves it. The owner's switch on the
 printer beats it either way. device.json has it as klipper_host.
 
+[klipper] probe_config (plugin API 1.23) is the stock probe file's path on
+the printer, for a device whose printer.cfg includes the probe slot
+(probe-active.cfg): Kiln's plugin manager writes that file, with this
+include or, when a plugin provides the probe, without it
+(docs/plugin-api.md "Probe plugins"). device.json has it as probe_config,
+only when set, so the AD5X's device.json stays as it was.
+
 [kiln] root_agent = true: the image runs Kiln's root update agent in its
 device mode (S68ad5x-update-agent; docs/devices.md, "Root agent"): the
 plugins' root scripts, Moonraker's restart for plugins and, with [updates]
@@ -335,6 +342,12 @@ def load(path):
             data.get("kiln", {}).get("kiln_host") is not True:
         errs.append("[klipper] host \"kiln-host\" needs [kiln] kiln_host "
                     "= true (the image has kiln-host)")
+    probe = kl.get("probe_config") if isinstance(kl, dict) else None
+    if probe is not None and not (
+            isinstance(probe, str) and probe.startswith("/")
+            and probe.endswith(".cfg") and "\n" not in probe):
+        errs.append(f"[klipper] probe_config {probe!r}: the stock probe "
+                    "file's absolute path on the printer (.cfg)")
     errs += agent_errors(data)
     if errs:
         raise Invalid(f"{path}:\n  " + "\n  ".join(errs))
@@ -506,6 +519,11 @@ def device_json(data):
     # AD5X's device.json stays the same bytes
     if upd.get("package") is not None:
         out["updates"]["package"] = upd["package"]
+    # plugin API 1.23, only when set: the stock probe file of the probe
+    # slot (docs/plugin-api.md "Probe plugins")
+    probe = data.get("klipper", {}).get("probe_config")
+    if probe is not None:
+        out["probe_config"] = probe
     return json.dumps(out, indent=2, sort_keys=True) + "\n"
 
 

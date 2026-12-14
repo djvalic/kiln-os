@@ -24,7 +24,7 @@ Generated from `buildroot/board/neptune4max/device.toml` by `buildroot/board/com
 | `home.z` | yes | Z homes on the stock inductive probe (^PA11), or on an Eddy when added |
 | `probe.bed` | yes | Elegoo's inductive probe on PA11, x_offset -24.25, y_offset 20.45 |
 | `probe.load_cell` | no |  |
-| `probe.eddy` | no | a BTT Eddy / Eddy Duo over USB: klipper/neptune4max/eddy.cfg, the owner fills in its serial and calibrates |
+| `probe.eddy` | found at start | a BTT Eddy / Eddy Duo over USB, with the kiln-eddy plugin (it provides the probe). Found at start as any Klipper RP2040 board on USB (1d50:614e, product rp2040): Kiln can't tell an Eddy from another such board; its owner sets the serial (kiln-eddy.cfg) and calibrates |
 | `probe.tare` | no |  |
 | `probe.z_reference` | no |  |
 | `probe.tool_offset` | no |  |

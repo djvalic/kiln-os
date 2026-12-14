@@ -8,7 +8,10 @@ docs/devices.md) has what the repository's own tools expect of it:
     test_printer.sh);
   - its stock-files manifest, where it has one (buildroot/board/<printer>/
     stock-files.txt, docs/stock-files.md): in the format its header gives
-    (lint_stock_files); stock/ (tools/extract-stock-files.sh) git-ignored.
+    (lint_stock_files); stock/ (tools/extract-stock-files.sh) git-ignored;
+  - its probe slot (plugin API 1.23): [klipper] probe_config, when set, is
+    a file in klipper/<printer>/, and a probe feature found at start
+    ("runtime") needs one.
 The device files themselves are kiln_device.py check's
 (buildroot/board/common/kiln_device.py).
 
@@ -18,6 +21,7 @@ usage: python3 tools/check_printers.py [--list]
 import os
 import re
 import sys
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOARD = os.path.join(ROOT, "buildroot", "board")
@@ -107,6 +111,26 @@ def main():
                 bad = lint_stock_files(f.read())
             check("%s: stock-files.txt in its format" % p, not bad,
                   "\n".join(bad))
+    # plugin API 1.23's probe slot (docs/plugin-api.md "Probe plugins"):
+    # [klipper] probe_config is a file of the printer's own config folder
+    # (klipper/<printer>/, installed in /usr/share/kiln/klipper/<printer>/),
+    # and a probe found at start (probe.eddy runtime) has a slot to go in
+    for p in ids:
+        with open(os.path.join(BOARD, p, "device.toml"), "rb") as f:
+            dev = tomllib.load(f)
+        stock = dev.get("klipper", {}).get("probe_config", "")
+        prefix = "/usr/share/kiln/klipper/%s/" % p
+        if stock:
+            check("%s: probe_config is a file of klipper/%s/" % (p, p),
+                  stock.startswith(prefix) and os.path.isfile(os.path.join(
+                      ROOT, "klipper", p, stock[len(prefix):])), stock)
+        probes = [k for k, v in dev.get("features", {}).items()
+                  if k.startswith("probe.") and k != "probe.bed"
+                  and (v == "runtime" or (isinstance(v, dict)
+                                          and v.get("present") == "runtime"))]
+        if probes:
+            check("%s: a probe found at start (%s) has a probe slot "
+                  "(probe_config)" % (p, ", ".join(probes)), bool(stock))
     # case $KILN_PRINTER arms name printers (lib/printer.sh's ids), never a
     # codename: Creator5Pro is the creator5 family there. None is fine: the
     # scripts gate with kiln_ad5x / kiln_creator5 today.

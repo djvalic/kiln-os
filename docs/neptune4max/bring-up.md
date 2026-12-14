@@ -224,16 +224,29 @@ an older image refuses `ROOT=1` at once (no root update agent there).
 
 ## Setup wizard: one more line
 
-The setup wizard (`SETUP_WIZARD`: Eddy calibration, PID, mesh, Z offset)
+The setup wizard (`SETUP_WIZARD`: probe, PID, mesh, Z offset)
 is in `/usr/share/kiln/klipper/neptune4max/setup.cfg`. Kiln's default
 `printer.cfg` includes it; your own adds this line after its probe
-include (`[include eddy.cfg]`), with the same copy-first and
-`FIRMWARE_RESTART` as above:
+include, with the same copy-first and `FIRMWARE_RESTART` as above:
 
     [include /usr/share/kiln/klipper/neptune4max/setup.cfg]
 
 Your own print macros stay. Steps and macros:
 [setup-and-print.md](setup-and-print.md).
+
+## The probe: one generated include
+
+From plugin API 1.23 the probe is Kiln's generated
+`probe-active.cfg`: the stock probe, or the probe a plugin provides (the
+kiln-eddy plugin for the Eddy). A `printer.cfg` from Neptune OS replaces
+its probe include (`[include eddy.cfg]`) with
+
+    [include /home/klipper/printer_data/config/probe-active.cfg]
+
+puts its Eddy's serial, offsets and mesh area in `kiln-eddy.cfg`, and
+enables kiln-eddy; the saved Eddy calibration stays. The exact steps:
+[setup-and-print.md](setup-and-print.md), "From Neptune OS's eddy.cfg to
+the kiln-eddy plugin".
 
 ## Left to do
 

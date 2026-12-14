@@ -108,6 +108,11 @@ printer is. The format is kiln-port-kit's device profile
   board section) and `hw_revision` (`/etc/hwrevision`'s revision);
 - `[klipper] host` is the Klipper host the printer starts by default
   (below, "Klipper host");
+- `[klipper] probe_config` (plugin API 1.23, optional): the stock probe
+  file's absolute path (`.cfg`). A printer that has it has a probe slot:
+  its `printer.cfg` includes the generated `probe-active.cfg`, which is
+  that file or the probe a plugin provides (`docs/plugin-api.md` "Probe
+  plugins"). The Neptune 4 Max has it; the AD5X and the Creator 5 don't;
 - `[soc] platform` names the device's platform, its folder in
   `buildroot/platform/` (below, "Platforms"). Added within version 2:
   required for a device in this tree, a profile elsewhere (kiln-port-kit's
@@ -121,7 +126,8 @@ build makes, from it alone (`board/common/post-build.sh`):
   features, `klipper_host`, update board and revision; from plugin API
   1.22 also `compatible` (from `dt_compatible`) and `feature_params`
   (feature -> the parameters `device.toml` gives it, today only
-  `filament.lanes` `count`). Its `schema` stays 1: fields are only added;
+  `filament.lanes` `count`), and from 1.23 `probe_config` when
+  `device.toml` sets it. Its `schema` stays 1: fields are only added;
 - `/usr/share/kiln/features.json`: the feature registry (below), the
   same on every printer (`kiln_device.py features`);
 - os-release's `VERSION_CODENAME` (HelixScreen and `lib/printer.sh` read
@@ -181,7 +187,7 @@ without `addable` counts as not addable.
 | `home.z` | Z homes on its own (how: kind) | yes | yes | no | 1.22 | |
 | `probe.bed` | a bed probe (any kind) | yes | yes | yes | 1.20 | probe and mesh macros |
 | `probe.load_cell` | a load cell probe | yes | no | no | 1.20 | Z from force, weighing board calibration |
-| `probe.eddy` | an eddy current probe | no | no | yes | 1.20 | probe macros (to come) |
+| `probe.eddy` | an eddy current probe | no | no | yes | 1.20 | the kiln-eddy plugin (1.23; found at start on the Neptune 4 Max) |
 | `probe.tare` | the probe can be zeroed before probing | yes | yes | no | 1.20 | tare before probing |
 | `probe.z_reference` | a fixed Z reference point (vendor) | no | no | no | 1.22 | |
 | `probe.tool_offset` | tool offsets can be measured | no | no | no | 1.22 | |
@@ -273,7 +279,9 @@ no probe.
 
 A feature that is an add-on on one printer and built in on another is
 `"runtime"` on the first: the Neptune 4 Max has no stock camera, so its
-`camera` is `"runtime"` (the AD5X's and the Creator 5's stay `true`).
+`camera` is `"runtime"` (the AD5X's and the Creator 5's stay `true`),
+and so is `probe.eddy` (plugin API 1.23), which the kiln-eddy plugin
+requires.
 Its probe (`board/neptune4max/probe-features`) sets `camera` true when a
 UVC camera's capture node is there, by the same test S64ad5x-camera uses
 to start ustreamer for it (`/sys/class/video4linux/video*` with index 0
@@ -286,6 +294,14 @@ whenever a video node comes or goes. Moonraker's kiln_os reads
 manager at its next plugin command (such as `INSTALL_PLUGIN`), so a
 camera plugged in after the start counts for plugins without a restart; ustreamer itself starts at the next start or with
 `/etc/init.d/S64ad5x-camera restart`.
+
+The same probe sets `probe.eddy` true when a Klipper RP2040 is on USB
+(`/sys/bus/usb/devices/*` with `idVendor` `1d50`, `idProduct` `614e` and
+the product `rp2040`): what a BTT Eddy or Eddy Duo flashed with Klipper
+shows. It is a hint, not proof: any RP2040 board running Klipper
+matches, and an Eddy not flashed yet (or an Eddy over CAN) doesn't. It is
+found at start only (no udev rule), so an Eddy plugged in later counts
+after the next start.
 
 ## Platforms
 

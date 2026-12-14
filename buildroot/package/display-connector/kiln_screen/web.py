@@ -130,6 +130,14 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+    def handle_error(self, request, client_address):
+        # A browser that closes the page mid-answer (Fluidd's tile
+        # reloading, a tab closed) is normal: no traceback in the log
+        if isinstance(sys.exc_info()[1], (BrokenPipeError,
+                                          ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
 
 def serve(model, host="127.0.0.1", port=8092, on_touch=None):
     """Serve MODEL on HOST:PORT in a background thread. ON_TOUCH(kind,

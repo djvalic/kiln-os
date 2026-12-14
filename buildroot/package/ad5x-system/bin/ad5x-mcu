@@ -74,7 +74,8 @@
 # AD5X_RUN (/run/ad5x), AD5X_MCU_FW (/usr/share/ad5x/mcu),
 # AD5X_USERSHARE (a directory holding stock's PROGRAM/ instead of mounting
 # the usershare partition), AD5X_SCREENS (/usr/share/ad5x/screens),
-# AD5X_KERNEL (stock|own), AD5X_BOOTED (/etc/init.d/S99ad5x-booted).
+# AD5X_KERNEL (stock|own), AD5X_BOOTED (/etc/init.d/S99ad5x-booted),
+# AD5X_LIB (/usr/lib/ad5x).
 # IFS_FW_STATUS: set by the update agent's IFS firmware switch
 # (S68ad5x-update-agent): flash-ifs writes its progress there (phase) and,
 # when it fails, why (reason: bad_image, no_stock_firmware, no_bootloader,
@@ -83,6 +84,13 @@
 : "${AD5X_MCU_FW:=/usr/share/ad5x/mcu}" "${AD5X_SCREENS:=/usr/share/ad5x/screens}"
 ST=$AD5X_DATA/ad5x/mcu
 LOG=$ST/log
+# stock_ifs_skip: stock's IFS step when its update is armed (issue #124);
+# only arm_stock needs it, so a missing file doesn't stop the boards' start
+if [ -f "${AD5X_LIB:-/usr/lib/ad5x}/stock-ifs.sh" ]; then
+	. "${AD5X_LIB:-/usr/lib/ad5x}/stock-ifs.sh"
+else
+	stock_ifs_skip() { echo "no stock-ifs.sh: stock's IFS step left as it is (${1##*/})"; }
+fi
 MB=$AD5X_DEV/ttyS2
 EB=$AD5X_DEV/ttyS5
 IFS_PORT=$AD5X_DEV/ttyS4
@@ -290,6 +298,12 @@ arm_stock() {	# stock's own board update at its next start
 	fi
 	touch "$c/Update" "$c/UpdateM"
 	rc=$?
+	# Its run.sh writes the IFS too: off unless the IFS runs Kiln's Klipper
+	# firmware (lib/stock-ifs.sh)
+	if [ $rc = 0 ]; then
+		m=$(stock_ifs_skip "$c" "$AD5X_DATA")
+		[ -n "$m" ] && say "$m"
+	fi
 	us_umount
 	[ $rc = 0 ] || { say "couldn't arm stock's board update"; return 1; }
 	if [ -n "$ok" ]; then

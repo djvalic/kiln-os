@@ -4,7 +4,8 @@
 # back to stock"); this checks that it can and boots the recovery OS.
 #
 # usage: ad5x-restore-stock [--dry-run] [--yes]
-#   --dry-run  checks only: slot, no print running, the saved stock system
+#   --dry-run  checks only: slot, no print running, the IFS not on Kiln's
+#              Klipper firmware (issue #124), the saved stock system
 #              in /data/ad5x/stock, what slot A holds
 #   --yes      don't ask before rebooting
 #
@@ -26,6 +27,9 @@ LIB=${AD5X_LIB:-/usr/lib/ad5x}
 DATA=${AD5X_DATA:-/data}
 RUN=${AD5X_RUN:-/run}
 . $LIB/slot.sh
+# stock_ifs_klipper_on (issue #124)
+[ -f "$LIB/stock-ifs.sh" ] || { echo "ad5x-restore-stock: no $LIB/stock-ifs.sh" >&2; exit 1; }
+. "$LIB/stock-ifs.sh"
 
 die() { echo "ad5x-restore-stock: $*" >&2; exit 1; }
 say() { echo "ad5x-restore-stock: $*"; }
@@ -58,6 +62,9 @@ st=$(wget -q -T 5 -O- 'http://127.0.0.1:7125/printer/objects/query?print_stats=s
 case $st in
 printing|paused) die "a print is $st: cancel it first" ;;
 esac
+# Kiln's own flasher puts Flashforge's IFS firmware back more safely than
+# stock's update (issue #124)
+stock_ifs_klipper_on "$DATA" && die "$STOCK_IFS_KLIPPER_MSG"
 
 S=$DATA/ad5x/stock
 if [ -f $S/rootfs.squashfs ] && [ -f $S/kernel.img ] && [ -f $S/SHA256SUMS ]; then

@@ -374,6 +374,11 @@ In each case the recovery screen opens the Return to Flashforge firmware
 page by itself. **Nothing is changed until you tap Return to Flashforge
 there** (twice, to be sure). Not while a print runs.
 
+If you switched the IFS to Kiln's Klipper firmware (**Settings > Devices >
+IFS firmware**), switch it back to **Stock** first: Kiln's own flasher
+puts Flashforge's IFS firmware back more safely than stock's update, so the
+touch screen and `ad5x-restore-stock` refuse until then (issue #124).
+
 ### 2. The files it needs
 
 The page shows where it found Flashforge's files. It looks, in this order:
@@ -400,7 +405,11 @@ and **Continue** finishes the job from where it stopped.
 
 When it is done, tap **Shut down**, then switch the printer off and on.
 Flashforge's firmware starts and writes its own firmware back into the
-printer's boards (that needs a real power cycle, not a restart). If
+mainboard and the toolhead board (that needs a real power cycle, not a
+restart). The IFS keeps the Flashforge firmware it already runs: Kiln OS
+switches off that part of stock's board update, as writing the IFS again
+only risks it (issue #124). If the IFS still runs Kiln's Klipper firmware,
+stock's update writes its own IFS firmware back too. If
 Flashforge's update file is still on the stick, stock installs it fully at
 that start; take the stick out afterwards.
 
@@ -418,7 +427,11 @@ that start; take the stick out afterwards.
   stay. **...and the uploaded print files too** (usable only with the
   first box) deletes the print files as well. If the return doesn't finish,
   nothing is deleted. Stock's own files and the usershare partition are
-  never touched. Details: `docs/recovery-os.md`, "Kiln's data".
+  never touched, except stock's board update: switched on, without its IFS
+  part unless the IFS runs Kiln's Klipper firmware (`IFSCommand` in
+  stock's control folder renamed to `IFSCommand.kiln-skip`; stock's own IFS
+  update on its Machine Info page and a stock update from a USB stick still
+  work). Details: `docs/recovery-os.md`, "Kiln's data".
 - The recovery OS stays in slot A as a safety net. Stock doesn't use it;
   stock's next firmware update writes over it.
 - With Kiln's own boot loader on the printer: its second stage (U-Boot) is

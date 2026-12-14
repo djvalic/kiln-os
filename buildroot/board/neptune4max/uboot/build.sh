@@ -48,7 +48,9 @@ if [ -n "${N4M_SYSTEM:-}" ] && [ -f "$HOSTSSL/lib/pkgconfig/libssl.pc" ]; then
 	export PKG_CONFIG_PATH=$HOSTSSL/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
 	export HOSTLDFLAGS="-Wl,-rpath,$HOSTSSL/lib64 -Wl,-rpath,$HOSTSSL/lib${HOSTLDFLAGS:+ $HOSTLDFLAGS}"
 fi
-swigv=$(swig -version 2>/dev/null | sed -n 's/^SWIG Version \([0-9]*\)\.\([0-9]*\).*/\1 \2/p')
+# "|| true": without swig the pipeline fails, and set -e would end the
+# script here, before the message below (the builder, 2026-12-13)
+swigv=$(swig -version 2>/dev/null | sed -n 's/^SWIG Version \([0-9]*\)\.\([0-9]*\).*/\1 \2/p' || true)
 if [ -z "$swigv" ]; then
 	echo "uboot: no swig (U-Boot's pylibfdt needs SWIG 4.2 or older)" >&2; exit 1
 fi
