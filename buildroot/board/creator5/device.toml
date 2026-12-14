@@ -177,6 +177,10 @@ notes = "Ingenic's 5.10.186 with out-of-tree modules (MCU helper, 8821cu Wi-Fi, 
 # No screen, touch or network for the recovery OS on it: a recovery start
 # that stays on it goes to slot B instead (S00ad5x-recovery-kernel)
 runs_recovery_os = false
+# Nor for Kiln OS: an installed Creator 5 on it only chainloads Kiln's 6.6,
+# after pointing the boot flag at the other slot (S00ad5x-kernel,
+# docs/creator5/install.md "Try-once before the chainload")
+runs_main_os = false
 
 [boot.kernel]
 # kernel-ingenic66/build.sh BOARD=creator5: ad5x.config + creator5.config
@@ -191,11 +195,11 @@ image_format = "uimage"
 load_addr = "0x80f00000"
 default = true
 # In every line kernel-ingenic66/creator5/chainload-c5.sh passes (bring-up);
-# an installed image adds the AD5X's ad5x.kernel=own (S00ad5x-kernel)
+# an installed image adds ad5x.kernel=own (S00ad5x-kernel)
 cmdline_expect = ["fbcon=rotate:3"]
-# What the recovery OS's chainload of this kernel adds to the command line
-# (S00ad5x-recovery-kernel, kiln_device.py get chainload_cmdline): the
-# console turned as the panel
+# What a chainload of this kernel adds to the command line (the main OS's
+# S00ad5x-kernel, the recovery OS's S00ad5x-recovery-kernel; kiln_device.py
+# get chainload_cmdline): the console turned as the panel
 chainload_cmdline = "fbcon=rotate:3"
 notes = "Bring-up kernel: MCU and RS-485 ports off unless built with MCU=1 (creator5-mcu.dts); no 7.3 mainline kernel for this printer yet"
 

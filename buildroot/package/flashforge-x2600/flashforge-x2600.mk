@@ -39,6 +39,7 @@ define FLASHFORGE_X2600_INSTALL_TARGET_CMDS
 	# 5's recovery OS installs it too)
 	$(INSTALL) -D -m 0644 $(@D)/lib/chainload.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/chainload.sh
+	$(FLASHFORGE_X2600_INSTALL_CHAINLOAD_CONF)
 	# The board's RAM and the memory mode (S00ad5x-kernel, S04ad5x-memory,
 	# ad5x-memory; bootloader.sh's bl_variant): also in the recovery OS
 	$(INSTALL) -D -m 0644 $(@D)/lib/memory.sh \
@@ -70,6 +71,22 @@ define FLASHFORGE_X2600_INSTALL_TARGET_CMDS
 		$(INSTALL) -D -m 0755 $$f $(TARGET_DIR)/etc/init.d/$$(basename $$f) \
 			|| exit 1; \
 	done
+endef
+
+# S00ad5x-kernel's settings from the printer's device.toml (kiln_device.py
+# get): chainload_cmdline ([boot.kernel]) and vendor_kernel_runs_main
+# ([boot.vendor_kernel] runs_main_os)
+FLASHFORGE_X2600_DEPENDENCIES += host-python3
+FLASHFORGE_X2600_GET = $(HOST_DIR)/bin/python3 \
+	$(BR2_EXTERNAL_AD5X_PATH)/board/common/kiln_device.py get \
+	$(BR2_EXTERNAL_AD5X_PATH)/board/$(call qstrip,$(BR2_KILN_PRINTER))/device.toml
+define FLASHFORGE_X2600_INSTALL_CHAINLOAD_CONF
+	c=$$($(FLASHFORGE_X2600_GET) chainload_cmdline) && \
+	r=$$($(FLASHFORGE_X2600_GET) vendor_kernel_runs_main) && \
+	case "$$c" in *\'*) echo "chainload_cmdline: no ' in it" >&2; exit 1 ;; esac && \
+	printf "# %s's (board/%s/device.toml; S00ad5x-kernel)\nCHAINLOAD_CMDLINE='%s'\nSTOCK_RUNS_MAIN=%s\n" \
+		$(call qstrip,$(BR2_KILN_PRINTER)) $(call qstrip,$(BR2_KILN_PRINTER)) "$$c" "$$r" \
+		> $(TARGET_DIR)/usr/lib/ad5x/chainload.conf
 endef
 
 # Vendor files (Flashforge/Ingenic drivers and board tools) come from the

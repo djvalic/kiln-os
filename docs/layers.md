@@ -52,7 +52,7 @@ Flashforge boot loaders.
 |---|---|
 | Start scripts | `S00ad5x-kernel`, `S01ad5x-tryboot`, `S04ad5x-memory`, `S06ad5x-modules`, `S07ad5x-board`, `S99ad5x-booted`, `S99ad5x-install-recovery`, `S99ad5x-update-recovery` |
 | Programs | `ad5x-kernel`, `ad5x-memory`, `ad5x-boot-recovery`, `ad5x-bootloader-notice`, `ad5x-update`, `ad5x-vendor` and `cmd_gpio`, `cmd_fb`, `cmd_jpeg_display`, `ad5x-unit-cfg` (`tools/ad5x_unit_cfg.py`), `ad5x-flash-iap` (`tools/flash_iap.py`) |
-| Libraries (`/usr/lib/ad5x`) | `bootloader.sh`, `chainload.sh`, `kernel.sh`, `memory.sh`, `slot.sh`, `stock-ifs.sh`, `uboot.sh`, `vendor-tool`, `mainboard_isp.py` (`tools/mainboard_isp.py`) |
+| Libraries (`/usr/lib/ad5x`) | `bootloader.sh`, `chainload.sh`, `chainload.conf` (from the printer's `device.toml`: `[boot.kernel] chainload_cmdline`, `[boot.vendor_kernel] runs_main_os`; `S00ad5x-kernel`), `kernel.sh`, `memory.sh`, `slot.sh`, `stock-ifs.sh`, `uboot.sh`, `vendor-tool`, `mainboard_isp.py` (`tools/mainboard_isp.py`) |
 
 ## ad5x-system (the AD5X)
 
@@ -94,8 +94,7 @@ not a platform's), and replaces its overlay list and post-build scripts.
 - Shared scripts still decide some things by printer (`kiln_ad5x`,
   `kiln_creator5`, `ifeq ($(BR2_KILN_PRINTER_CREATOR5),y)`). Each of these
   becomes a setting in the printer's `device.toml`, or a file in the
-  printer's own package. Examples: `S00ad5x-kernel`'s Creator 5 pass on the
-  stock kernel and the printer cases in
+  printer's own package. Example: the printer cases in
   `tools/ad5x_unit_cfg.py`. A printer's own steps in a shared script can be
   hooks it defines, as `S05ad5x-data`'s and `S07ad5x-board`'s are
   (`lib/printer-data.sh`, `lib/board.sh`).
@@ -113,9 +112,6 @@ not a platform's), and replaces its overlay list and post-build scripts.
   file with the slot and boot flag functions. Then the Neptune 4 Max's
   own recovery (`neptune4max-recovery`: `neptune-flash`, SSH) can move to
   `kiln-recovery` with an RK3328 platform file.
-- The main OS's `S00ad5x-kernel` still writes `fbcon=rotate:3` into the
-  Creator 5's chainload line itself; it can take `[boot.kernel]
-  chainload_cmdline` as the recovery OS's `S00ad5x-recovery-kernel` does.
 - Recovery OS: `S06ad5x-early-pins` holds J19's pins, which the AD5X has;
   the Creator 5 has no J19 but gets it. `ad5x-stock-copy` (the AD5X's
   stock files) is in both printers' recovery OS.

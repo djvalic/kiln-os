@@ -78,6 +78,12 @@
 # On our kernel started by Kiln's U-Boot, U-Boot's own record of a failed
 # extended start (failed-mem) is copied into extended-memory-failed
 # (lib/uboot.sh, uboot_mem_mirror).
+# The printer's settings, from its device.toml ($LIB/chainload.conf, made
+# by flashforge-x2600.mk): CHAINLOAD_CMDLINE, words every chainload adds
+# ([boot.kernel] chainload_cmdline: the Creator 5's fbcon=rotate:3), and
+# STOCK_RUNS_MAIN ([boot.vendor_kernel] runs_main_os): false where Kiln OS
+# doesn't run on the vendor kernel at all (the Creator 5: chain_only_pass
+# below). Without the file: nothing added, true.
 # AD5X_LIB overrides /usr/lib/ad5x (tools/test_kernel_fallback.sh).
 
 # Files this creates are readable by klipper and www-data, whoever started
@@ -86,7 +92,7 @@ umask 022
 
 LIB=${AD5X_LIB:-/usr/lib/ad5x}
 # Flashforge's 5.10 and the chainload, start records on the data
-# partition: the AD5X's, and an installed Creator 5's (c5_stock_pass
+# partition: the AD5X's, and an installed Creator 5's (chain_only_pass
 # below). On another printer nothing at all (lib/printer.sh,
 # docs/creator5/start-scripts.md).
 . $LIB/printer.sh
@@ -98,6 +104,10 @@ slot_scripts S00ad5x-kernel "$1" || exit 0
 . $LIB/chainload.sh
 # optional, as in S99ad5x-booted: only for U-Boot's failed-mem record
 [ -f $LIB/uboot.sh ] && . $LIB/uboot.sh
+CHAINLOAD_CMDLINE=
+STOCK_RUNS_MAIN=true
+# shellcheck source=/dev/null
+[ -f $LIB/chainload.conf ] && . $LIB/chainload.conf
 K=$LIB/kernel66			# 6.6 and chainload.ko
 KM=$LIB/kernel-mainline		# 7.3, opt-in
 M=/tmp/kdata
@@ -148,10 +158,11 @@ give_up() {
 	exit 0
 }
 
-# c5_stock_pass: an installed Creator 5 on the stock 5.10 kernel
-# (docs/creator5/install.md, "Try-once before the chainload"). Nothing of
-# Kiln OS runs on 5.10 there: it has no Creator 5 drivers for it, and
-# stock's device tree reaches the boards. So this only chainloads the
+# chain_only_pass: on the stock 5.10 kernel of a printer where Kiln OS
+# doesn't run on it (STOCK_RUNS_MAIN=false: an installed Creator 5,
+# docs/creator5/install.md, "Try-once before the chainload"). Kiln has no
+# Creator 5 drivers for 5.10, and stock's device tree reaches the boards.
+# So this only chainloads the
 # image's 6.6, which has every driver built in. The boot flag goes to the
 # other slot first (written, synced, read back): a start that hangs
 # anywhere after this point (the jump, 6.6's start, Kiln's start-up) comes
@@ -163,7 +174,7 @@ give_up() {
 # at once (its flag is already set), never Kiln OS on 5.10. When the other
 # slot can't start either (no root or no kernel there), this stops here:
 # no restart loop, nothing started, a power cycle tries again.
-c5_stock_pass() {
+chain_only_pass() {
 	other=
 	if [ "$(head -c 4 "$(rootfs_of $OTHER)" 2>/dev/null)" = hsqs ] &&
 	   uimage_ok "$(kernel_of $OTHER)"; then
@@ -171,28 +182,28 @@ c5_stock_pass() {
 		if [ "$(read_flag)" = "$(flag_for $OTHER)" ]; then
 			other=$OTHER
 			echo "ad5x-kernel: boot flag on slot $OTHER until start-up completes"
-			ad5x-bootlog "  creator5: flag on $OTHER, chainload"
+			ad5x-bootlog "  chain only: flag on $OTHER, chainload"
 		else
 			echo "ad5x-kernel: the boot flag reads '$(read_flag)' after writing $(flag_for $OTHER)"
 		fi
 	else
 		echo "ad5x-kernel: slot $OTHER can't start (no root or kernel); boot flag stays on slot $SLOT"
-		ad5x-bootlog "  creator5: slot $OTHER can't start, flag stays on $SLOT"
+		ad5x-bootlog "  chain only: slot $OTHER can't start, flag stays on $SLOT"
 	fi
-	c5_chain
+	chain_only
 	if [ -n "$other" ]; then
 		echo "ad5x-kernel: no chainload; restarting into slot $other"
-		ad5x-bootlog "  creator5: no chainload, restart into $other"
+		ad5x-bootlog "  chain only: no chainload, restart into $other"
 		sync
 		reboot -f
 	fi
 	echo "ad5x-kernel: no chainload and no other slot to start: stopping here (Kiln OS doesn't run on the stock kernel); power cycle to try again"
-	ad5x-bootlog "  creator5: no chainload, no other slot: stopped"
+	ad5x-bootlog "  chain only: no chainload, no other slot: stopped"
 	while :; do sleep 3600; done
 }
 
-# c5_chain: stage the image's 6.6 and jump; returns only when that failed
-c5_chain() {
+# chain_only: stage the image's 6.6 and jump; returns only when that failed
+chain_only() {
 	if [ ! -f $K/xImage ] || [ ! -f $K/chainload.ko ]; then
 		echo "ad5x-kernel: no 6.6 kernel in this image"
 		return 1
@@ -204,8 +215,7 @@ c5_chain() {
 	fi
 	hw=256
 	mem_bank_on "$(cat /proc/cmdline)" && hw=512
-	# As the AD5X's (start below), standard memory, plus the panel's
-	# rotation for the console (480x800 portrait, turned)
+	# As the start below, in standard memory
 	extra=
 	if mount_data; then
 		extra=$(cat $d/cmdline-extra 2>/dev/null)
@@ -217,7 +227,7 @@ c5_chain() {
 		rm -f $d/unfinished $d/extended-memory-pending
 		sync; umount $M
 	fi
-	cmdline="$(kiln_mem < /proc/cmdline) fbcon=rotate:3 ad5x.kernel=own panic=10 loglevel=5${extra:+ $extra}"
+	cmdline="$(kiln_mem < /proc/cmdline)${CHAINLOAD_CMDLINE:+ $CHAINLOAD_CMDLINE} ad5x.kernel=own panic=10 loglevel=5${extra:+ $extra}"
 	cmdline="$(printf '%s\n' "$cmdline" | mem_drop_bank) ad5x.ram=$hw ad5x.memmode=standard"
 	if ! insmod $K/chainload.ko image=$K/xImage krp=0x$krp cmdline="\"$cmdline\""; then
 		echo "ad5x-kernel: staging failed"
@@ -236,7 +246,7 @@ c5_chain() {
 case "$1" in
 start)
 	[ -n "$SLOT" ] || exit 0
-	kiln_creator5 && [ $KERNEL = stock ] && c5_stock_pass
+	[ "$STOCK_RUNS_MAIN" = false ] && [ $KERNEL = stock ] && chain_only_pass
 	uboot=
 	case " $(cat /proc/cmdline) " in *" ad5x.uboot=1 "*) uboot=1 ;; esac
 	if [ -n "$uboot" ] && [ $KERNEL != own ]; then
@@ -406,7 +416,7 @@ start)
 	# brings the full console back. Standard memory: no mem= at 0x30000000,
 	# from either. The memory tokens come last, so they can't be overridden.
 	extra=$(cat $d/cmdline-extra 2>/dev/null)
-	cmdline="$(kiln_mem < /proc/cmdline) ad5x.kernel=own panic=10 loglevel=5${extra:+ $extra}"
+	cmdline="$(kiln_mem < /proc/cmdline)${CHAINLOAD_CMDLINE:+ $CHAINLOAD_CMDLINE} ad5x.kernel=own panic=10 loglevel=5${extra:+ $extra}"
 	[ $mode = standard ] && cmdline=$(printf '%s\n' "$cmdline" | mem_drop_bank)
 	cmdline="$cmdline ad5x.ram=$hw ad5x.memmode=$mode"
 	if ! insmod $K/chainload.ko image=$img krp=0x$krp cmdline="\"$cmdline\""; then

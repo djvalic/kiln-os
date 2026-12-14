@@ -103,7 +103,8 @@ start picks the recovery OS (the Creator 5 has no Ethernet, so no network rescue
 On the AD5X, `S01ad5x-tryboot` points the flag at the other slot after the chainload, in the 6.6
 start, and `S00ad5x-kernel` falls back to running on 5.10 when a chainload never reached
 userspace. On the Creator 5 the flag has to move first: `S00ad5x-kernel` (on 5.10, slot B) points
-the flag at slot A, synced and read back, and only then chainloads. A hang in the chainload, in
+the flag at slot A, synced and read back, and only then chainloads (its `chain_only_pass`, for a
+printer whose `device.toml` says `[boot.vendor_kernel] runs_main_os = false`). A hang in the chainload, in
 6.6's early start or in Kiln's start-up then comes back to stock at the next power cycle; a hang
 after 6.6 has armed the watchdog resets by itself. `S99ad5x-booted` points the flag back at slot B
 once start-up has finished, as now. What this can't cover: the stock kernel failing in slot B

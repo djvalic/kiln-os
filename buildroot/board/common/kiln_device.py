@@ -537,16 +537,23 @@ def get(data, key):
             "platform": data.get("soc", {}).get("platform", ""),
             "root_agent": "true" if root_agent(data) else "false",
             "package": upd.get("package", ""),
-            # what Kiln's kernel's command line adds when it is chainloaded
-            # ([boot.kernel] chainload_cmdline: the Creator 5's console
-            # rotation); empty without one
+            # what Kiln's kernel's command line adds when it is chainloaded,
+            # by the main OS and the recovery OS ([boot.kernel]
+            # chainload_cmdline: the Creator 5's console rotation); empty
+            # without one
             "chainload_cmdline": boot.get("kernel", {}).get(
                 "chainload_cmdline", ""),
             # whether the recovery OS does its job on the vendor kernel
             # ([boot.vendor_kernel] runs_recovery_os; true unless false)
             "vendor_kernel_runs_recovery":
                 "false" if boot.get("vendor_kernel", {}).get(
-                    "runs_recovery_os") is False else "true"}
+                    "runs_recovery_os") is False else "true",
+            # whether the main OS runs on the vendor kernel, or only
+            # chainloads Kiln's ([boot.vendor_kernel] runs_main_os; true
+            # unless false)
+            "vendor_kernel_runs_main":
+                "false" if boot.get("vendor_kernel", {}).get(
+                    "runs_main_os") is False else "true"}
     if key not in vals:
         raise KeyError(key)
     return vals[key]
