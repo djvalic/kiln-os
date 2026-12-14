@@ -197,6 +197,59 @@ static void fb_pan0(const char *dev)
  * HelixScreen does on the main OS. The mode belongs to the console, not
  * to this process: it stays when the UI exits and S80 starts it again.
  * The stock kernel has no such console (no /dev/tty0): nothing to do. */
+/* The printer's panel, when it isn't the AD5X's 800x480 landscape one with
+ * a calibrated tsc2007: RUI_PANEL_FILE, written into the image by its
+ * build (the Creator 5's recovery OS, board/creator5-recovery), lines of
+ *   rotate N        the display turned N degrees (LVGL's count: 0, 90,
+ *                   180, 270); the screens stay 800x480
+ *   touch_name S    the touch screen's evdev name (PATH_TOUCH_NAME's)
+ *   touch A B C D   its range, min x, min y, max x, max y, in its own
+ *                   units: the calibration, in place of the tsc2007's
+ *                   (AD5X_RUI_TOUCH_CAL and _UNITS are then not used)
+ *   touch_swap 1    X and Y swapped
+ * Without the file: the AD5X's panel, as before. */
+#ifndef RUI_PANEL_FILE
+#define RUI_PANEL_FILE "/usr/share/ad5x/recovery-ui-panel"
+#endif
+static struct {
+	int rotate;
+	char touch_name[64];
+	bool have_touch;
+	int touch[4];
+	bool swap;
+} panel;
+
+static void panel_read(void)
+{
+	FILE *f = fopen(RUI_PANEL_FILE, "r");
+	if (!f)
+		return;
+	char line[160];
+	while (fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		int a, b, c, d, n;
+		char end;
+		if (sscanf(line, "rotate %d %c", &n, &end) == 1 &&
+		    (n == 0 || n == 90 || n == 180 || n == 270))
+			panel.rotate = n;
+		else if (!strncmp(line, "touch_name ", 11) && line[11])
+			snprintf(panel.touch_name, sizeof(panel.touch_name), "%s", line + 11);
+		else if (sscanf(line, "touch %d %d %d %d %c", &a, &b, &c, &d, &end) == 4 &&
+			 a != c && b != d) {
+			panel.touch[0] = a, panel.touch[1] = b;
+			panel.touch[2] = c, panel.touch[3] = d;
+			panel.have_touch = true;
+		} else if (sscanf(line, "touch_swap %d %c", &n, &end) == 1)
+			panel.swap = n == 1;
+		else if (line[0] && line[0] != '#')
+			slog("panel: %s: line not understood: %s", RUI_PANEL_FILE, line);
+	}
+	fclose(f);
+	slog("panel: %s: rotate %d, touch %s, range %s", RUI_PANEL_FILE, panel.rotate,
+	     panel.touch_name[0] ? panel.touch_name : "(default)",
+	     panel.have_touch ? "given" : "(default)");
+}
+
 static void console_off(void)
 {
 	static const char *const tty[] = { "/dev/tty0", "/dev/tty1" };
@@ -216,7 +269,7 @@ static void console_off(void)
 /* /dev/input/eventN whose name is PATH_TOUCH_NAME */
 static bool find_touch(char *path, size_t cap)
 {
-	const char *want = rui_get(PATH_TOUCH_NAME);
+	const char *want = panel.touch_name[0] ? panel.touch_name : rui_get(PATH_TOUCH_NAME);
 	DIR *d = opendir("/dev/input");
 	struct dirent *e;
 	bool ok = false;
@@ -249,7 +302,18 @@ static void touch_try(lv_timer_t *t)
 	touch = lv_evdev_create(LV_INDEV_TYPE_POINTER, p);
 	if (!touch)
 		return;
-	slog("touch: %s (%s)", p, rui_get(PATH_TOUCH_NAME));
+	slog("touch: %s (%s)", p, panel.touch_name[0] ? panel.touch_name : rui_get(PATH_TOUCH_NAME));
+	if (panel.have_touch) {
+		lv_evdev_set_calibration(touch, panel.touch[0], panel.touch[1],
+					 panel.touch[2], panel.touch[3]);
+		if (panel.swap)
+			lv_evdev_set_swap_axes(touch, true);
+		slog("touch range: X %d..%d Y %d..%d%s (%s)", panel.touch[0], panel.touch[2],
+		     panel.touch[1], panel.touch[3], panel.swap ? ", swapped" : "", RUI_PANEL_FILE);
+		if (t)
+			lv_timer_delete(t);
+		return;
+	}
 	/* The calibration (touch_cal.h): AD5X_RUI_TOUCH_CAL="minx miny maxx
 	 * maxy" from S80ad5x-recovery-ui (swap min/max to invert), else the
 	 * panel's usual range, both in stock units; converted to raw units
@@ -306,6 +370,7 @@ int main(int argc, char **argv)
 
 	lv_display_t *disp = NULL;
 #if defined(RUI_FBDEV)
+	panel_read();
 	console_off();
 	fb_pan0(rui_get(PATH_FBDEV));
 	disp = lv_linux_fbdev_create();
@@ -313,6 +378,10 @@ int main(int argc, char **argv)
 		fprintf(stderr, "cannot open %s\n", rui_get(PATH_FBDEV));
 		return 1;
 	}
+	if (panel.rotate)
+		lv_display_set_rotation(disp, panel.rotate == 90 ? LV_DISPLAY_ROTATION_90 :
+					      panel.rotate == 180 ? LV_DISPLAY_ROTATION_180 :
+					      LV_DISPLAY_ROTATION_270);
 	ui_init(disp);
 	touch_try(NULL);
 	if (!touch) {

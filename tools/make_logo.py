@@ -14,6 +14,7 @@ Shown at boot by S07ad5x-board until HelixScreen takes the screen.
 (board/ad5x-recovery/rootfs-overlay/usr/share/ad5x/recovery-logo.jpg):
 the same mark and scale, "RECOVERY" in the warning colour in place of
 "KILN OS" (a word, not only a colour) and its own tagline.
+--raw JPEG / --raw-turned JPEG OUT: framebuffer frames (below).
 --rgb565: also write a PNG of what a 16 bpp panel shows (ad5x-fb-show's
 packing). The fonts are needed only to make the JPEGs, not on the printer.
 """
@@ -185,9 +186,38 @@ def raw_frames(jpeg):
         print("wrote", out)
 
 
+def raw_turned(jpeg, out):
+    """make_logo.py --raw-turned JPEG OUT: JPEG turned for the Creator 5's
+    480x800 panel, which sits turned 90 degrees in its landscape screen
+    (fbcon=rotate:3): the 800x480 picture a quarter turn counterclockwise,
+    packed as XRGB8888 (BGRX bytes, stride 1920, 6.6) by ad5x-fb-show's
+    own code and gzipped to OUT. The Creator 5 recovery OS's S07ad5x-board
+    writes it to fb0 (board/creator5-recovery/rootfs-overlay)."""
+    import gzip
+    import importlib.machinery
+    import importlib.util
+    sys.dont_write_bytecode = True
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir,
+                        "buildroot/package/ad5x-system/bin/ad5x-fb-show")
+    loader = importlib.machinery.SourceFileLoader("ad5x_fb_show", path)
+    fb_show = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(fb_show)
+    im = Image.open(jpeg).convert("RGB")
+    if im.size != (W, H):
+        im = im.resize((W, H))
+    im = im.transpose(Image.Transpose.ROTATE_90)
+    data = fb_show.pack(im, 32)
+    assert len(data) == H * W * 4
+    with open(out, "wb") as f:
+        f.write(gzip.compress(data, 9, mtime=0))
+    print("wrote", out)
+
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) == 3 and sys.argv[1] == "--raw":
         raw_frames(sys.argv[2])
+    elif len(sys.argv) == 4 and sys.argv[1] == "--raw-turned":
+        raw_turned(sys.argv[2], sys.argv[3])
     else:
         main()

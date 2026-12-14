@@ -1,0 +1,123 @@
+#!/bin/sh
+# Creator 5 recovery OS, first script: from the stock 5.10 that
+# Flashforge's SPL starts from p1, chainload the image's own 6.6
+# (/usr/lib/ad5x/kernel66, lib/chainload.sh), as the main OS's
+# S00ad5x-kernel does (docs/creator5/recovery-os.md). The stock 5.10 has
+# none of the Creator 5's drivers Kiln uses (screen, touch, Wi-Fi).
+# The command line is the stock one (root=/dev/mmcblk0p2: this slot) in
+# our kernels' memory window (kiln_mem), standard memory, the console
+# turned as the panel (fbcon=rotate:3), and ad5x.kernel=own panic=10
+# loglevel=5. The boot flag is written only to leave for slot B (below).
+# A 6.6 that never comes back: kernel-pending on userdata
+# (/data/ad5x/recovery/kernel-pending), written and synced before the jump
+# and removed by this script on 6.6. Found here on the stock kernel, the
+# last 6.6 start didn't reach userspace: no jump this time, the marker
+# goes (the next start of this slot tries 6.6 again), and a line goes into
+# /data/ad5x/recovery/kernel.log. Without a userdata that mounts, no
+# guard: the jump all the same.
+# Whenever this start stays on the stock 5.10 (that, or no 6.6 to start),
+# the recovery OS can't do its job on the Creator 5 (no screen, touch or
+# network there), so unlike the AD5X's it points the boot flag at slot B
+# and restarts, when slot B holds a system (a squashfs root and a whole
+# uImage): the main OS's try-once brings it back here if that fails too.
+# Otherwise it goes on, on the serial console only.
+# The Creator 5's recovery build only (ad5x-recovery.mk).
+# Test overrides: AD5X_LIB (/usr/lib/ad5x), AD5X_PROC (/proc), AD5X_SYS
+# (/sys), AD5X_KERNEL (kernel.sh), AD5X_RUN_DATA (the mount point).
+LIB=${AD5X_LIB:-/usr/lib/ad5x}
+PROC=${AD5X_PROC:-/proc}
+. $LIB/kernel.sh
+. $LIB/slot.sh
+. $LIB/memory.sh
+. $LIB/chainload.sh
+K=$LIB/kernel66
+M=${AD5X_RUN_DATA:-/tmp/rdata}
+d=$M/ad5x/recovery
+
+mount_data() {
+	dev=$(part userdata) || return 1
+	mkdir -p $M
+	mount -t ext4 -o noatime $dev $M 2>/dev/null || return 1
+	mkdir -p $d || { umount $M; return 1; }
+	return 0
+}
+
+log() {
+	echo "recovery-kernel: $*"
+	ad5x-bootlog "  $*" 2>/dev/null
+}
+
+# stay_stock WHY: no 6.6 this start: to slot B when it holds a system,
+# else on (stock kernel, serial console)
+stay_stock() {
+	log "$1"
+	if [ "$(head -c 4 "$(rootfs_of B)" 2>/dev/null)" = hsqs ] &&
+	   uimage_ok "$(kernel_of B)"; then
+		set_flag B
+		if [ "$(read_flag)" = "$(flag_for B)" ]; then
+			log "no recovery on the stock kernel: boot flag on slot B, restarting"
+			sync
+			reboot -f
+			exit 0
+		fi
+		log "the boot flag reads '$(read_flag)' after writing $(flag_for B): staying"
+	else
+		log "slot B can't start (no root or kernel): staying on the stock kernel (serial console)"
+	fi
+	exit 0
+}
+
+case "$1" in
+start)
+	if [ $KERNEL = own ]; then
+		if mount_data; then
+			rm -f $d/kernel-pending
+			sync; umount $M
+		fi
+		exit 0
+	fi
+	if [ ! -f $K/xImage ] || [ ! -f $K/chainload.ko ]; then
+		stay_stock "no 6.6 kernel in this image"
+	fi
+	rel=$(cat $K/release 2>/dev/null)
+	if ! krp=$(chain_krp); then
+		stay_stock "no kernel_restart_prepare in kallsyms"
+	fi
+	guard=
+	if mount_data; then
+		guard=1
+		if [ -f $d/kernel-pending ]; then
+			echo "$(cat $d/kernel-pending) unfinished: 6.6 didn't reach userspace; no jump this start" >> $d/kernel.log
+			rm -f $d/kernel-pending
+			sync; umount $M
+			stay_stock "the last 6.6 start didn't come back"
+		fi
+	fi
+	hw=256
+	mem_bank_on "$(cat $PROC/cmdline)" && hw=512
+	cmdline="$(kiln_mem < $PROC/cmdline) fbcon=rotate:3 ad5x.kernel=own panic=10 loglevel=5"
+	cmdline="$(printf '%s\n' "$cmdline" | mem_drop_bank) ad5x.ram=$hw ad5x.memmode=standard"
+	if ! insmod $K/chainload.ko image=$K/xImage krp=0x$krp cmdline="\"$cmdline\""; then
+		[ -n "$guard" ] && umount $M
+		stay_stock "staging 6.6 failed"
+	fi
+	if [ -n "$guard" ]; then
+		if ! { echo "$(cut -d' ' -f1 $PROC/uptime)s $rel" > $d/kernel-pending && sync &&
+		       [ -s $d/kernel-pending ]; }; then
+			rm -f $d/kernel-pending
+			umount $M
+			rmmod chainload 2>/dev/null
+			stay_stock "can't write kernel-pending"
+		fi
+		umount $M
+	fi
+	log "chainload 6.6 ($rel)"
+	chain_jump
+	if [ -n "$guard" ] && mount_data; then
+		rm -f $d/kernel-pending
+		sync; umount $M
+	fi
+	stay_stock "jump refused"
+	;;
+esac
+exit 0

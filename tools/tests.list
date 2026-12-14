@@ -19,6 +19,7 @@ test_ad5x_config_merge.py   ad5x
 # Start-up scripts per printer
 test_printer_gate.py        all
 test_c5_stock_pass.py       all
+test_c5_recovery_kernel.py  all
 test_buzzer_device.py       all
 test_agent_printer.py       all
 test_printer_sh.py          all

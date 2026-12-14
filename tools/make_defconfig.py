@@ -143,7 +143,7 @@ def main():
         p.parent.name for p in (BR / "board").glob("*/defconfig.fragment"))
     stale = 0
     for printer in printers:
-        dst = BR / "configs" / f"{printer}_defconfig"
+        dst = BR / "configs" / f"{printer.replace('-', '_')}_defconfig"
         text = generate(printer)
         old = dst.read_text() if dst.exists() else None
         if old == text:
