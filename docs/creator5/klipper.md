@@ -704,8 +704,11 @@ the user): the direction (`dir_pin: eboard:PB15`) is right. The amount: `rotatio
 18.2 (with stock's `gear_ratio: 6.5:1`), measured on T3 at 230 C and 2 mm/s
 (2026-12-10), a mark on the filament against a fixed point, `SET_EXTRUDER_ROTATION_DISTANCE`
 between runs: stock's 19.15 pushed about 75 mm of 80; 17.95 about 83 of 80; 18.3 about 179 of
-180 (mark at 200 mm, read to a millimeter). One extruder motor drives every tool, so the value
-holds for all four. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
+180 (mark at 200 mm, read to a millimeter). On 2026-12-14 the same 18.2 pushed about 96 mm for
+50 (T3 at 245 C, 2 mm/s), after test prints whose layers 2 and up plowed: now 34.94. Likely the
+extruder's TMC2209, not set up over UART, at its power-up 8 microsteps, where stock's firmware
+may have left it at 16 until a power cycle (not confirmed: the driver's registers are unread).
+One extruder motor drives every tool, so the value holds for all four. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
 it back.
 
 **Filament sensors.** Each tool has a filament switch (`filament_t<n>`, filament present) and a
