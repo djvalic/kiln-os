@@ -213,6 +213,12 @@ MOUNT = (
     + BLOCKDEV
     + r"""
 a = sys.argv[1:]
+# a kernel without a loop driver (stock's on a 5 Pro): loop mounts fail
+if os.environ.get("FAKE_NO_LOOP") and any(
+        a[k] == "-o" and "loop" in a[k + 1].split(",")
+        for k in range(len(a) - 1)):
+    sys.stderr.write("mount: can't setup loop device: No such device or address\n")
+    sys.exit(1)
 i = 0
 while i < len(a):
     if a[i] in ("-t", "-o"):
@@ -380,6 +386,9 @@ class Printer:
             )
         os.makedirs(j("proc/1"))
         os.symlink(c.get("proc_root", "/"), j("proc/1/root"))
+        with open(j("proc/devices"), "w") as f:
+            f.write("Block devices:\n%s179 mmc\n"
+                    % ("" if c.get("no_loop") else "  7 loop\n"))
         os.makedirs(j("root/etc"))
         if not c.get("not_stock"):
             os.makedirs(j("root/etc/ota_bin"))
@@ -857,6 +866,35 @@ def cases(r, T, label):
             rc == 3 and "conv=fsync" in out,
             out,
         )
+
+    # ------------------------------------- no loop driver (stock's on a 5 Pro)
+    nl = {"FAKE_NO_LOOP": "1"}
+    p2 = r.printer(no_loop=True)
+    rc, out = r.run(p2, "--check", env=nl)
+    check("no loop driver: check OK, contents checked after step 4",
+          rc == 0 and "CHECK OK" in out
+          and "no loop driver in this kernel" in out, out)
+    rc, out = r.run(p2, "--yes", env=nl)
+    check("no loop driver: install exit 0", rc == 0, out)
+    installed_ok(r, p2, "no loop driver")
+    p2 = r.printer(no_loop=True,
+                   img=kiln_root(osr=b'VERSION_CODENAME="AD5X"\n'))
+    rc, out = r.run(p2, "--yes", env=nl)
+    check("no loop driver, an AD5X image: fails after step 4",
+          rc == 1 and "p4 after writing: VERSION_CODENAME 'AD5X'" in out,
+          out)
+    check("no loop driver, an AD5X image: not root-written, flag on stock",
+          state(p2).get("state") == "kernel2-written"
+          and rd(p2.disk, OTA, 512) == p2.orig["flag"], repr(state(p2)))
+    rc, out = r.run(p2, "--undo", "--yes", env=nl)
+    check("no loop driver, an AD5X image: undo exit 0", rc == 0, out)
+    as_before(r, p2, "no loop driver, AD5X image undone")
+    # a loop driver whose mount fails: refused before any write, as before
+    p2 = r.printer()
+    rc, out = r.run(p2, "--yes", env=nl)
+    check("loop driver but the loop mount fails: refused, nothing written",
+          rc == 3 and "can't mount" in out
+          and region_sha(p2.disk, P3, KB) == p2.orig["p3"], out)
 
     # -------------------------------------------------------------- the install
     pr = r.printer()
