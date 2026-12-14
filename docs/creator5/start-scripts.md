@@ -50,7 +50,7 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S01ad5x-tryboot` | **AD5X-only** | **Writes the boot flag** in `ota` (try once) | A slot backend for the Creator 5's `ota` (same `ota:kernel`/`ota:kernel2` text as the AD5X's: emmc-layout.md), once its SPL's fallback is known |
 | `S02ad5x-logo` | Shared | Frames are 800 pixels a line; on the Creator 5's 480x800 panel the stride check fails and nothing is drawn | Frames for 480x800 (portrait) |
 | `S04ad5x-memory` | Shared | X2600 RAM thresholds: the Creator 5 is an X2600 with 256 MiB too | Nothing |
-| `S05ad5x-data` | Shared, **AD5X steps gated** | Mount of `userdata` at `/data` (in bring-up `kiln-pre-init.sh` has mounted the stick's `data.img` first, and this keeps it), root password, SSH host keys, `moonraker.conf` migration: shared. The AD5X's, gated with `kiln_ad5x`: `unit.cfg` from `Adventurer5M.json`, the "old printer.cfg" conversion, `plugins.cfg` with zMod's counterparts, its first-boot files and `macros/`. `usershare` is mounted `ro,noload` on another printer | Done: the Creator 5's own steps are `S05kiln-data`, see below |
+| `S05ad5x-data` | Shared, **AD5X steps as hooks** | Mount of `userdata` at `/data` (in bring-up `kiln-pre-init.sh` has mounted the stick's `data.img` first, and this keeps it), root password, SSH host keys, `moonraker.conf` migration: shared. The AD5X's, in its `lib/printer-data.sh` (`ad5x-system`, hooks this script calls): `unit.cfg` from `Adventurer5M.json`, the "old printer.cfg" conversion, `plugins.cfg` with zMod's counterparts, its first-boot files and `macros/`. `usershare` is mounted `ro,noload` on another printer | Done: the Creator 5's own steps are `S05kiln-data`, see below |
 | `S05ad5x-watchdog` | Shared | None (Kiln's kernel's watchdog); also in the recovery OS | Nothing |
 | `S06ad5x-early-hooks` | Shared | None; no hooks run without an installed slot | Nothing |
 | `S06ad5x-modules` | AD5X-only, **not gated** | Flashforge's AD5X modules and touch parameters, on 5.10 only | Not gated because the recovery OS installs it (above). It does nothing on Kiln's kernel; a Creator 5 never runs Kiln OS on 5.10 as long as it has no install path (S00) |
@@ -101,8 +101,8 @@ slot and they would act: that is what the gate is for.
 In bring-up `/data` is `kiln-c5/data.img` on the stick, mounted by `kiln-pre-init.sh` before
 `S05ad5x-data` runs, which then keeps it. An installed Creator 5 mounts stock's `userdata`
 (5.7 GiB, stock's `/usr/data` with zMod's files), as on the AD5X, where stock's files are left
-alone. `S05ad5x-data` does the shared steps and gates the AD5X's with `kiln_ad5x`
-(`lib/printer.sh`; without it: the AD5X). The Creator 5's own steps are a script of its own,
+alone. `S05ad5x-data` does the shared steps and calls the printer's hooks
+(`/usr/lib/ad5x/printer-data.sh`, the AD5X's only; without it: no printer steps). The Creator 5's own steps are a script of its own,
 `S05kiln-data` (`buildroot/board/creator5/data-setup/`, installed by
 `board/creator5/post-build.sh` only), which runs right after it. Step by step:
 

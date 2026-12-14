@@ -222,7 +222,7 @@ script-by-script reasons.
 when the toolhead board answered with Kiln's frequency counter at this start, `probe-stock.cfg`
 when it answered with the stock firmware's probe commands, and `z-no-probe.cfg` otherwise.
 
-/data's per-printer steps: the AD5X's in `S05ad5x-data` (gated with `kiln_ad5x`), the Creator 5's
+/data's per-printer steps: the AD5X's in its `lib/printer-data.sh` (`ad5x-system`), hooks `S05ad5x-data` calls, the Creator 5's
 in its own `S05kiln-data` (gated with `kiln_creator5`), after it:
 
 | | AD5X (`ad5x`) | Creator 5 (`creator5`: codename `Creator5` or `Creator5Pro`) |
