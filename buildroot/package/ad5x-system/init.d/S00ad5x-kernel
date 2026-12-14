@@ -85,11 +85,12 @@
 umask 022
 
 LIB=${AD5X_LIB:-/usr/lib/ad5x}
-# The AD5X's only: Flashforge's 5.10 and the chainload, the AD5X's memory
-# map, start records on the data partition. On another printer nothing at
-# all (lib/printer.sh, docs/creator5/start-scripts.md).
+# Flashforge's 5.10 and the chainload, start records on the data
+# partition: the AD5X's, and an installed Creator 5's (c5_stock_pass
+# below). On another printer nothing at all (lib/printer.sh,
+# docs/creator5/start-scripts.md).
 . $LIB/printer.sh
-ad5x_only S00ad5x-kernel "$1" || exit 0
+slot_scripts S00ad5x-kernel "$1" || exit 0
 . $LIB/kernel.sh
 . $LIB/slot.sh
 . $LIB/memory.sh
@@ -157,9 +158,104 @@ give_up() {
 	exit 0
 }
 
+# c5_stock_pass: an installed Creator 5 on the stock 5.10 kernel
+# (docs/creator5/install.md, "Try-once before the chainload"). Nothing of
+# Kiln OS runs on 5.10 there: it has no Creator 5 drivers for it, and
+# stock's device tree reaches the boards. So this only chainloads the
+# image's 6.6, which has every driver built in. The boot flag goes to the
+# other slot first (written, synced, read back): a start that hangs
+# anywhere after this point (the jump, 6.6's start, Kiln's start-up) comes
+# back in the other slot at the next power cycle, and S99ad5x-booted points
+# the flag back here once start-up has finished. So the start records
+# decide nothing here; pending is still written for 6.6 (S00 there turns
+# it into started, S99ad5x-booted into last-ok), and a stale one goes into
+# the history. Whatever stops the chainload: a restart into the other slot
+# at once (its flag is already set), never Kiln OS on 5.10. When the other
+# slot can't start either (no root or no kernel there), this stops here:
+# no restart loop, nothing started, a power cycle tries again.
+c5_stock_pass() {
+	other=
+	if [ "$(head -c 4 "$(rootfs_of $OTHER)" 2>/dev/null)" = hsqs ] &&
+	   uimage_ok "$(kernel_of $OTHER)"; then
+		set_flag $OTHER
+		if [ "$(read_flag)" = "$(flag_for $OTHER)" ]; then
+			other=$OTHER
+			echo "ad5x-kernel: boot flag on slot $OTHER until start-up completes"
+			ad5x-bootlog "  creator5: flag on $OTHER, chainload"
+		else
+			echo "ad5x-kernel: the boot flag reads '$(read_flag)' after writing $(flag_for $OTHER)"
+		fi
+	else
+		echo "ad5x-kernel: slot $OTHER can't start (no root or kernel); boot flag stays on slot $SLOT"
+		ad5x-bootlog "  creator5: slot $OTHER can't start, flag stays on $SLOT"
+	fi
+	c5_chain
+	if [ -n "$other" ]; then
+		echo "ad5x-kernel: no chainload; restarting into slot $other"
+		ad5x-bootlog "  creator5: no chainload, restart into $other"
+		sync
+		reboot -f
+	fi
+	echo "ad5x-kernel: no chainload and no other slot to start: stopping here (Kiln OS doesn't run on the stock kernel); power cycle to try again"
+	ad5x-bootlog "  creator5: no chainload, no other slot: stopped"
+	while :; do sleep 3600; done
+}
+
+# c5_chain: stage the image's 6.6 and jump; returns only when that failed
+c5_chain() {
+	if [ ! -f $K/xImage ] || [ ! -f $K/chainload.ko ]; then
+		echo "ad5x-kernel: no 6.6 kernel in this image"
+		return 1
+	fi
+	rel=$(cat $K/release 2>/dev/null)
+	krp=$(sed -n 's/^\([0-9a-f]*\) T kernel_restart_prepare$/\1/p' /proc/kallsyms)
+	if [ -z "$krp" ]; then
+		echo "ad5x-kernel: no kernel_restart_prepare in kallsyms"
+		return 1
+	fi
+	hw=256
+	mem_bank_on "$(cat /proc/cmdline)" && hw=512
+	# As the AD5X's (start below), standard memory, plus the panel's
+	# rotation for the console (480x800 portrait, turned)
+	extra=
+	if mount_data; then
+		extra=$(cat $d/cmdline-extra 2>/dev/null)
+		for f in pending started; do
+			[ -f $d/$f ] || continue
+			echo "$(cut -d' ' -f1-4 $d/$f) unfinished: found at the next stock pass (try-once: the other slot ran in between)" >> $d/history
+			rm -f $d/$f
+		done
+		rm -f $d/unfinished $d/extended-memory-pending
+		sync; umount $M
+	fi
+	cmdline="$(kiln_mem < /proc/cmdline) fbcon=rotate:3 ad5x.kernel=own panic=10 loglevel=5${extra:+ $extra}"
+	cmdline="$(printf '%s\n' "$cmdline" | mem_drop_bank) ad5x.ram=$hw ad5x.memmode=standard"
+	if ! insmod $K/chainload.ko image=$K/xImage krp=0x$krp cmdline="\"$cmdline\""; then
+		echo "ad5x-kernel: staging failed"
+		return 1
+	fi
+	if mount_data; then
+		echo "$(cut -d' ' -f1 /proc/uptime)s slot $SLOT $rel" > $d/pending
+		sync; umount $M
+	fi
+	echo "ad5x-kernel: starting our kernel ($rel)"
+	for x in 13500000.otg 13540000.usb; do
+		[ -e /sys/bus/platform/drivers/dwc2/$x ] &&
+			echo $x > /sys/bus/platform/drivers/dwc2/unbind
+	done
+	for c in /sys/devices/system/cpu/cpu[1-9]*/online; do
+		[ -f "$c" ] && echo 0 > "$c"
+	done
+	echo 1 > /sys/module/chainload/parameters/go
+	echo "ad5x-kernel: jump refused"
+	rmmod chainload 2>/dev/null
+	return 1
+}
+
 case "$1" in
 start)
 	[ -n "$SLOT" ] || exit 0
+	kiln_creator5 && [ $KERNEL = stock ] && c5_stock_pass
 	uboot=
 	case " $(cat /proc/cmdline) " in *" ad5x.uboot=1 "*) uboot=1 ;; esac
 	if [ -n "$uboot" ] && [ $KERNEL != own ]; then
