@@ -1,12 +1,11 @@
 # Recovery OS on the Creator 5 (slot A)
 
 Goal: the AD5X's layout (`docs/recovery-os.md`) on the Creator 5. Kiln OS runs in
-slot B, the recovery OS in slot A, and stock no longer starts. Today (2026-12-13)
-slot A still holds stock, so a start that fails lands in stock.
+slot B, the recovery OS in slot A, and stock no longer starts. Since 2026-12-13 the
+first unit has it: a start that fails lands in the recovery OS.
 
-Status: **in progress, nothing installed yet.** The image builds
-(`creator5_recovery_defconfig`) and passed its test start (step 2, 2026-12-13); the
-install into slot A (step 3) is next.
+Status: **installed on the first unit (steps 1-3), by hand.** Step 4 (the main
+image carries it and keeps slot A current, `.swu` updates through it) is next.
 
 ## What stays the same
 
@@ -74,3 +73,16 @@ rotate 90, Goodix 0..479 x 0..799); Wi-Fi, SSH, SWUpdate's page and the watchdog
 test, `ad5x-status` showed no slot: `rc_root` takes the last `root=` word, which here is
 the initramfs's `c5.root=`; a start from slot A has none. Not tested yet: an `.swu`
 install (its preinst needs slot A), the start from p1's 5.10, the 6.6 fall-back.
+
+## Install on the first unit (2026-12-13)
+
+From Kiln in slot B, flag on B throughout:
+`ad5x-update --install-recovery --replace-stock /data/kiln-c5/recovery.squashfs SHA256`.
+It saved stock again to `/data/ad5x/stock` (the same files), wrote p2 superblock last,
+read it back and mounted it; p1 and p3 were already the same stock 5.10, so no kernel was
+written. Its stock save rewrites `SHA256SUMS` without `kernel2.img`, which
+`c5-install.sh --undo` uses: the file was copied aside first and put back.
+Then the flag to A and a restart: Flashforge's SPL, p1's 5.10, `S00ad5x-recovery-kernel`'s
+chainload, the recovery OS on 6.6 ready at 7.6 s (`slot=A`), the menu on the screen;
+`ad5x-boot-main` back to Kiln. Back to stock: `c5-install.sh --undo`.
+Not tested yet: the 6.6 fall-back to slot B, an `.swu` install.
