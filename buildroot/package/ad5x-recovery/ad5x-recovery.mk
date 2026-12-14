@@ -72,6 +72,37 @@ define AD5X_RECOVERY_INSTALL_TARGET_CMDS
 		$(INSTALL) -D -m 0755 $(AD5X_RECOVERY_MAIN)/init.d/$$s \
 			$(TARGET_DIR)/etc/init.d/$$s || exit 1; \
 	done
+	$(AD5X_RECOVERY_INSTALL_PRINTER)
 endef
+
+# The Creator 5's recovery OS (creator5_recovery_defconfig,
+# docs/creator5/recovery-os.md): the AD5X's, with
+# - S00ad5x-recovery-kernel: chainload the image's 6.6 from the stock
+#   5.10 (the main OS's lib/chainload.sh)
+# - its own S07ad5x-board (no PC11 heartbeat, the turned logo) and no
+#   S06ad5x-modules (6.6 has every driver built in; the AD5X's stock
+#   drivers and pins are not the Creator 5's)
+# - ad5x-return-stock, ad5x-restore-stock, ad5x-bootloader-install: a
+#   refusal (creator5/ad5x-only): AD5X stock files, boards, boot loader
+# - the SPL's table with the Creator 5's shorter userdata
+# The AD5X's recovery OS stays as it is (tools/test_ad5x_identity.py).
+ifeq ($(BR2_KILN_PRINTER_CREATOR5),y)
+define AD5X_RECOVERY_INSTALL_PRINTER
+	$(INSTALL) -D -m 0755 $(@D)/creator5/S00ad5x-recovery-kernel \
+		$(TARGET_DIR)/etc/init.d/S00ad5x-recovery-kernel
+	$(INSTALL) -D -m 0755 $(@D)/creator5/S07ad5x-board \
+		$(TARGET_DIR)/etc/init.d/S07ad5x-board
+	rm -f $(TARGET_DIR)/etc/init.d/S06ad5x-modules
+	for f in ad5x-return-stock ad5x-restore-stock ad5x-bootloader-install; do \
+		$(INSTALL) -D -m 0755 $(@D)/creator5/ad5x-only \
+			$(TARGET_DIR)/usr/bin/$$f || exit 1; \
+	done
+	$(INSTALL) -D -m 0644 $(AD5X_RECOVERY_MAIN)/lib/chainload.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/chainload.sh
+	grep -q 'userdata:2543616:12238848"$$' $(TARGET_DIR)/usr/lib/ad5x-recovery/recovery.sh
+	sed -i 's/userdata:2543616:12238848"$$/userdata:2543616:11935744"/' \
+		$(TARGET_DIR)/usr/lib/ad5x-recovery/recovery.sh
+endef
+endif
 
 $(eval $(generic-package))

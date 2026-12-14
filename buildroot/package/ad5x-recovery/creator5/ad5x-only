@@ -1,0 +1,7 @@
+#!/bin/sh
+# Creator 5 recovery OS: installed in place of the AD5X's own tools
+# (ad5x-return-stock, ad5x-restore-stock, ad5x-bootloader-install;
+# ad5x-recovery.mk). They write the AD5X's stock files, boards and boot
+# loader, none of which the Creator 5 has (docs/creator5/recovery-os.md).
+echo "${0##*/}: the AD5X's only, not on the Creator 5: nothing done" >&2
+exit 3

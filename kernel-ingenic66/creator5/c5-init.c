@@ -14,6 +14,12 @@
  *      its /etc/c5-init (which starts a process that pets the watchdog).
  *
  * The command line can choose another root on the stick and what runs in it:
+ *   c5.src=PART    the image's file system: an eMMC partition by its
+ *                  /dev name (mmcblk0p7, the userdata partition), ext4,
+ *                  mounted read-write (the system on top mounts it too),
+ *                  in place of the USB stick; kiln-c5/ on it as on the
+ *                  stick (docs/creator5/recovery-os.md: the recovery OS's
+ *                  test start, which writes no slot)
  *   c5.root=FILE   image in kiln-c5/ (default root.squashfs)
  *   c5.stick=DIR   where the stick goes in the new root (default /mnt/stick)
  *   c5.init=PATH   what runs there (default /etc/c5-init)
@@ -21,7 +27,8 @@
  * (kiln-pre-init.sh) prepares it and starts its init.
  *
  * Any failure: print why, wait 10 s, reboot (back to stock). Nothing here
- * writes to the eMMC or the stick.
+ * writes to the eMMC or the stick (c5.src: the partition is mounted
+ * read-write, for the system on top).
  *
  * Built static with the Buildroot toolchain (creator5/mkinitramfs.sh).
  */
@@ -161,8 +168,8 @@ static int loop_attach(const char *file)
 
 int main(void)
 {
-	char dev[32], image[320], stickdir[300];
-	const char *root, *stick, *next;
+	char dev[32], image[320], stickdir[300], srcdev[48];
+	const char *root, *stick, *next, *src;
 	struct stat st;
 	int i, n;
 
@@ -176,12 +183,24 @@ int main(void)
 
 	arm_watchdog();
 
-	for (i = 0; i < STICK_WAIT * 2 && stat("/dev/sda1", &st) < 0; i++)
-		usleep(500000);
+	src = arg("c5.src=", NULL);
 	mkdir(STICK, 0755);
-	if (mount("/dev/sda1", STICK, "vfat", MS_RDONLY, "iocharset=utf8") < 0 &&
-	    mount("/dev/sda", STICK, "vfat", MS_RDONLY, "iocharset=utf8") < 0)
-		fail("mounting the USB stick");
+	if (src) {
+		snprintf(srcdev, sizeof(srcdev), "/dev/%s", src);
+		if (strchr(src, '/') || strncmp(src, "mmcblk0p", 8))
+			fail("c5.src is not an eMMC partition (mmcblk0pN)");
+		for (i = 0; i < STICK_WAIT * 2 && stat(srcdev, &st) < 0; i++)
+			usleep(500000);
+		if (mount(srcdev, STICK, "ext4", MS_NOATIME, NULL) < 0)
+			fail("mounting c5.src");
+		say("c5-init: images from %s (ext4)", srcdev);
+	} else {
+		for (i = 0; i < STICK_WAIT * 2 && stat("/dev/sda1", &st) < 0; i++)
+			usleep(500000);
+		if (mount("/dev/sda1", STICK, "vfat", MS_RDONLY, "iocharset=utf8") < 0 &&
+		    mount("/dev/sda", STICK, "vfat", MS_RDONLY, "iocharset=utf8") < 0)
+			fail("mounting the USB stick");
+	}
 
 	root = arg("c5.root=", "root.squashfs");
 	stick = arg("c5.stick=", "/mnt/stick");
