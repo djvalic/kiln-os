@@ -120,6 +120,7 @@
 # Copyright (C) 2026  Kiln OS contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
+import functools
 import logging
 import math
 
@@ -288,6 +289,9 @@ def motor_pin(chip, pin):
     return int(num), kind
 
 
+# Pure functions of the config's motor data, asked for on every status
+# poll (speed_cap): cached, the bisection costs tens of ms on the X2600
+@functools.lru_cache(maxsize=64)
 def open_loop_top_speed(rs, ls, ke, bus_voltage, current, full_steps,
                         travel_per_rev):
     """Motor travel speed (mm/s) where open loop runs out of the bus
@@ -304,6 +308,7 @@ def open_loop_top_speed(rs, ls, ke, bus_voltage, current, full_steps,
     return w * travel_per_rev / (2. * math.pi)
 
 
+@functools.lru_cache(maxsize=64)
 def hybrid_top_speed(rs, ls, ke, vlimit, current, full_steps,
                      travel_per_rev, share=None, fw_share=None):
     """Motor travel speed (mm/s) up to which stage C's steady state fits
