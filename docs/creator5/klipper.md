@@ -614,6 +614,12 @@ Commands: `SELECT_TOOL T=<n>` (also `T=T1`, `TOOL=1`, `TOOL="tool T1"`), `UNSELE
 `TOOLCHANGE_INFO` (switches and whether a change would be allowed now; read only). `T0`-`T3`
 in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing.
 
+`UNSELECT_TOOL` from the screen or the console then moves the empty carriage out of the way, to
+the front center (`print.cfg`'s `UNSELECT_TOOL` macro: `away_x` 155, `away_y` 30), so the docks
+and the tools can be reached: the bed goes down to `away_z` (30) first if it is higher, never
+up, and the carriage leaves the purge spot along X before it moves in Y. Kiln's own docks (print
+start and end, the alignment tests, the Z paper test) pass `AWAY=0` and stay where they are.
+
 **Gates.** Before anything moves, a change is refused unless all of these hold:
 
 1. `enable: True` (default False).

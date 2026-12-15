@@ -668,7 +668,7 @@ class Creator5NozzleFloor:
             bed_down(self.drops[on[0]] + 10.)
             if not ('x' in homed() and 'y' in homed()):
                 run("G28 X Y")
-            run("UNSELECT_TOOL")
+            run("UNSELECT_TOOL AWAY=0")
             if self.tools_on():
                 raise gcmd.error("%s: the carriage isn't empty after the"
                                  " dock" % (name,))
