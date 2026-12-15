@@ -110,6 +110,8 @@ struct stagec_in {
     float run, hold;     // A, the run and hold currents
     uint8_t stepping;    // steps came within the hold delay
     uint8_t sense_ok;    // the sense's offset known: closed loop and online R allowed
+    float rip;           // el. rad, the ripple correction (motor_set_ripple) added to
+                         // the open loop's current angle (its share in the blend)
 };
 #define STAGEC_EV_STALL     0x01 // a new stall (latched)
 #define STAGEC_EV_SATURATED 0x02 // open loop's current cut by the bus voltage

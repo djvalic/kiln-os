@@ -23,7 +23,8 @@
 #   phase_resistance: 1.7     # ohm
 #   phase_inductance: 0.0026  # henry
 #   torque_constant: 0.1729   # V s/rad (= N m/A, the back-EMF constant)
-#   #bus_voltage: 24          # volt
+#   #bus_voltage: 24          # volt: the host's speed caps and MOTOR_PROBE
+#                             # only; the firmware takes 24 V (stepglue_board)
 #   #lead: 0.000075           # s, where on the step path each period aims
 #   #ripple_1: 0, 0           # ripple correction, open loop: harmonic 1..8
 #   #ripple_8: 0, 0           # of the electrical angle, cos and sin, mrad
@@ -54,8 +55,9 @@
 #
 # Limits are checked here first, for a clear message; the firmware checks
 # them again (docs/creator5/stepglue.md, "Commands"). Run current at most
-# 2.0 A on channels 0 and 1 (X, Y), the board's limits, and 1.2 A on
-# channel 2 (Z): the firmware's overcurrent trip is twice the run current
+# 2.0 A on channels 0 and 1 (X, Y), our own margin well under the AT8236
+# bridges' 4 A continuous (docs/creator5/hardware.md; how hot the board
+# runs them is not measured), and 1.2 A on channel 2 (Z): the firmware's overcurrent trip is twice the run current
 # but at most 2.0 A on Z, and at 1.4 A open-loop Z at 2 mm/s went past it
 # ("Motor overcurrent", 2026-12-12; 1.2 A ran clean at 2-10 mm/s). Hold at
 # most run.
@@ -125,7 +127,7 @@ import logging
 import math
 
 CHANNELS = 3
-# The board's limits (the firmware's stepglue_board), amps of run current
+# Our run current limits (the firmware's stepglue_board), amps
 MAX_RUN_CURRENT = {0: 2.0, 1: 2.0, 2: 1.2}
 MIN_RUN_CURRENT = 0.1
 MAX_HOLD_DELAY = 60.
@@ -224,7 +226,7 @@ CMD_STAGEC_QUERY = "motor_stagec_query oid=%c"
 RESP_STAGEC_STATUS = (
     "motor_stagec_status oid=%c state=%c flags=%c load_mdeg=%i"
     " max_load_mdeg=%i alpha=%hu r_uohm=%u l_nh=%u ke_uvs=%u vdt_mv=%u"
-    " ident_r_uohm=%u ident_l_nh=%u ident_vdt_mv=%u"
+    " ident_r_uohm=%i ident_l_nh=%i ident_vdt_mv=%i"
     " handovers=%hu fallbacks=%hu stalls=%hu vel_mrad=%i"
     " reclosures=%hu")
 RESP_STATUS = ("motor_status oid=%c flags=%c fault=%c position=%i"

@@ -351,12 +351,15 @@ int stagec_create(uint8_t ch, const struct stagec_setup *s)
     return 0;
 }
 
+static void capture_reset(uint8_t ch);
+
 void stagec_destroy(uint8_t ch)
 {
     if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
         return;
     stagec_foc_destroy(ch);
     memset(&sc[ch], 0, sizeof(sc[ch]));
+    capture_reset(ch);
 }
 
 uint32_t stagec_init_step(uint8_t ch)
@@ -388,9 +391,10 @@ void stagec_set_motor(uint8_t ch, float r, float l, float ke, float vdt)
     if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
         return;
     struct sc_chan *c = &sc[ch];
-    c->r = r;
-    c->l = l;
-    c->ke = ke;
+    // the online estimators' and the identification's bounds follow
+    c->r = c->r0 = r;
+    c->l = c->l0 = l;
+    c->ke = c->ke0 = ke;
     c->vdt = vdt;
     c->model_set = 1;
     push_params(ch, c);
@@ -606,6 +610,9 @@ STEPGLUE_RAM static void online_ke(uint8_t ch, struct sc_chan *c, const struct s
         c->ke_cnt++;
         return;
     }
+    // the filtered speed passed the gate; the raw one can still be 0
+    if (fabsf(w_mech) < 1.0f)
+        return;
     float ke = sqrtf(c->ke_d * c->ke_d + c->ke_q * c->ke_q) / fabsf(w_mech);
     c->ke += (ke - c->ke) * c->ts / KE_TAU_S;
     c->ke = clampf(c->ke, 0.7f * c->ke0, 1.3f * c->ke0);
@@ -677,6 +684,14 @@ void stagec_capture_arm(uint8_t ch, uint8_t on, float brake_rps)
     cap.state = STAGEC_CAP_RUNNING;
     cap.decim = cap.events = cap.accel_prev = 0;
     cap.head = cap.count = cap.post = cap.trig = 0;
+}
+
+// A capture frozen before a config_reset would stay frozen: back to the
+// start-up arming when its channel goes
+static void capture_reset(uint8_t ch)
+{
+    if (ch == cap.ch)
+        stagec_capture_arm(0, STAGEC_CAP_ON_FAULT, STAGEC_CAP_BRAKE_RPS);
 }
 
 int stagec_capture_get(uint8_t ch, uint16_t index, uint8_t *state, uint16_t *trig,
@@ -1059,7 +1074,9 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     // The current vector: the blend of both, in a frame sliding from the
     // commanded angle to the tracker's
     float so, co, st, ct, sf, cf;
-    sincos_f(th_cmd, &so, &co);
+    // the open loop's vector: at the commanded angle plus the ripple
+    // correction, calibrated in open loop (docs/creator5/foc-tuning-guide.md)
+    sincos_f(th_cmd + in->rip, &so, &co);
     sincos_f(c->pll_th, &st, &ct);
     const float frame = wrap_2pi(th_cmd + al * wrap_pi(c->pll_th - th_cmd));
     sincos_f(frame, &sf, &cf);
