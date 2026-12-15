@@ -397,7 +397,10 @@ known. So the config is safe for both firmwares this way:
   before every probing move it takes the median over 0.3 s with Z standing still and arms at
   that plus `trigger_delta` (2000 Hz; rest noise about 3 Hz, a light touch +11 kHz). Within one
   session (`G28 Z`'s two touches, `PROBE`'s samples) a rest value more than half
-  `trigger_delta` over the first stops the command (the pin still held), and values more than
+  `trigger_delta` over the one before it stops the command (the pin still held by the last
+  touch; against the one before, not the first, because the rest value drifts slowly as the
+  toolhead warms or cools: -211 Hz over one 40 s measurement started right after a print,
+  more than half the alignment's 400 Hz trigger), and values more than
   10 % off rest stop the move on the board (a stopped oscillator). It refuses every probing
   move unless `toolchanger` reads the carriage empty (`tool_number` -1), on top of
   `probe-common.cfg`'s wrappers. Checked on the unit (2026-12-12): `G28` homed X, Y and Z on
@@ -840,8 +843,8 @@ frequency now, and open or closed against the last armed thresholds).
 **Checks.** Refused before anything moves unless `enable: True`; X, Y and Z homed; the carriage
 holding what is measured (`PROBE`: all four tools docked; `Tn`: Tn on the carriage, the others
 docked); `creator5_nozzle_floor` loaded; the contact open. Before every touch the contact must
-read open (on the rise trigger: a rest value within half `trigger_delta` of the
-measurement's first, either way, else "still reads pressed"), and a touch must travel 0.01 mm before it closes (Klipper's own "triggered prior to
+read open (on the rise trigger: a rest value within half `trigger_delta` of the one before
+it, either way, else "still reads pressed"), and a touch must travel 0.01 mm before it closes (Klipper's own "triggered prior to
 movement" check is off: it needs every attached stepper to move, and a touch moves Z or X/Y). A
 circle off by more than `max_residual` (0.1 mm) after one dropped contact, a radius off
 `rim_radius` by more than `rim_tolerance`, or a nozzle's radius off the pin's of the same session

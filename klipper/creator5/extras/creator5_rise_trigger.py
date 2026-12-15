@@ -17,9 +17,12 @@
 # counts the sensor. Values more than 10 % off rest stop the
 # move on the board (a stopped or detached oscillator; a full push is
 # under 2 %). Within one session (a G28 Z, a PROBE's samples, one bowl
-# measurement) a rest value more than half trigger_delta over the first
-# (either way: off the first) stops the command: the sensor is still being
-# pressed.
+# measurement) a rest value more than half trigger_delta over the one
+# before it (either way: off it) stops the command: the sensor is still
+# being pressed by the last touch. Against the one before, not the first:
+# the rest value drifts slowly (-211 Hz over one sideways cylinder
+# measurement started right after a print, the toolhead cooling), more
+# than half a light trigger over a long session.
 #
 # Config options, in the section of the module that uses it:
 #   freqcount_mcu, freqcount_rate, ...: as creator5_eddy's counter
@@ -118,8 +121,9 @@ class RiseTrigger:
             if held:
                 raise self.printer.command_error(
                     "%s: the %s still reads pressed (%.0f Hz, %+.0f against"
-                    " this session's first rest value)"
+                    " the rest value before the last touch)"
                     % (what, self.name, rest, off))
+            self.session_rest = rest
         to_raw = self.sensor.convert_frequency_to_raw
         sos = self.trig.get_sos_filter()
         sos.set_filter_design(None)
