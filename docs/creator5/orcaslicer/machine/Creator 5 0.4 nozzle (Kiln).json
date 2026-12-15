@@ -1,0 +1,221 @@
+{
+    "type": "machine",
+    "name": "Creator 5 0.4 nozzle (Kiln)",
+    "from": "User",
+    "instantiation": "true",
+    "inherits": "",
+    "version": "2.4.0.0",
+    "printer_settings_id": "Creator 5 0.4 nozzle (Kiln)",
+    "printer_model": "Flashforge Creator 5",
+    "printer_variant": "0.4",
+    "printer_technology": "FFF",
+    "nozzle_diameter": [
+        "0.4",
+        "0.4",
+        "0.4",
+        "0.4"
+    ],
+    "gcode_flavor": "klipper",
+    "printable_area": [
+        "0x0",
+        "250x0",
+        "250x250",
+        "0x250"
+    ],
+    "printable_height": "250",
+    "extruder_clearance_radius": "58",
+    "extruder_clearance_height_to_rod": "26",
+    "extruder_clearance_height_to_lid": "130",
+    "extruder_clearance_dist_to_rod": "40",
+    "default_print_profile": "0.20mm Standard @Kiln Creator 5 0.4",
+    "default_filament_profile": [
+        "Creator 5 PETG (Kiln)"
+    ],
+    "machine_max_speed_x": [
+        "600",
+        "600"
+    ],
+    "machine_max_speed_y": [
+        "600",
+        "600"
+    ],
+    "machine_max_speed_z": [
+        "20",
+        "20"
+    ],
+    "machine_max_speed_e": [
+        "30",
+        "30"
+    ],
+    "machine_max_acceleration_x": [
+        "20000",
+        "20000"
+    ],
+    "machine_max_acceleration_y": [
+        "20000",
+        "20000"
+    ],
+    "machine_max_acceleration_z": [
+        "300",
+        "300"
+    ],
+    "machine_max_acceleration_e": [
+        "5000",
+        "5000"
+    ],
+    "machine_max_acceleration_extruding": [
+        "20000",
+        "20000"
+    ],
+    "machine_max_acceleration_retracting": [
+        "5000",
+        "5000"
+    ],
+    "machine_max_acceleration_travel": [
+        "20000",
+        "20000"
+    ],
+    "machine_max_jerk_x": [
+        "25",
+        "25"
+    ],
+    "machine_max_jerk_y": [
+        "25",
+        "25"
+    ],
+    "machine_max_jerk_z": [
+        "3",
+        "3"
+    ],
+    "machine_max_jerk_e": [
+        "2.5",
+        "2.5"
+    ],
+    "machine_max_junction_deviation": [
+        "0.01",
+        "0.01"
+    ],
+    "min_layer_height": [
+        "0.08",
+        "0.08",
+        "0.08",
+        "0.08"
+    ],
+    "max_layer_height": [
+        "0.28",
+        "0.28",
+        "0.28",
+        "0.28"
+    ],
+    "retraction_length": [
+        "0.8",
+        "0.8",
+        "0.8",
+        "0.8"
+    ],
+    "retraction_speed": [
+        "35",
+        "35",
+        "35",
+        "35"
+    ],
+    "deretraction_speed": [
+        "35",
+        "35",
+        "35",
+        "35"
+    ],
+    "retraction_minimum_travel": [
+        "1",
+        "1",
+        "1",
+        "1"
+    ],
+    "retract_restart_extra": [
+        "0",
+        "0",
+        "0",
+        "0"
+    ],
+    "retract_when_changing_layer": [
+        "1",
+        "1",
+        "1",
+        "1"
+    ],
+    "wipe": [
+        "0",
+        "0",
+        "0",
+        "0"
+    ],
+    "z_hop": [
+        "0.4",
+        "0.4",
+        "0.4",
+        "0.4"
+    ],
+    "z_hop_types": [
+        "Normal Lift",
+        "Normal Lift",
+        "Normal Lift",
+        "Normal Lift"
+    ],
+    "retract_lift_enforce": [
+        "All Surfaces",
+        "All Surfaces",
+        "All Surfaces",
+        "All Surfaces"
+    ],
+    "retract_length_toolchange": [
+        "2",
+        "2",
+        "2",
+        "2"
+    ],
+    "retract_restart_extra_toolchange": [
+        "0",
+        "0",
+        "0",
+        "0"
+    ],
+    "use_firmware_retraction": "0",
+    "use_relative_e_distances": "1",
+    "single_extruder_multi_material": "0",
+    "manual_filament_change": "0",
+    "purge_in_prime_tower": "0",
+    "enable_filament_ramming": "0",
+    "cooling_tube_length": "0",
+    "cooling_tube_retraction": "0",
+    "parking_pos_retraction": "0",
+    "extra_loading_move": "0",
+    "machine_load_filament_time": "0",
+    "machine_unload_filament_time": "0",
+    "machine_tool_change_time": "20",
+    "auxiliary_fan": "0",
+    "support_multi_bed_types": "0",
+    "thumbnails": "48x48/PNG,300x300/PNG",
+    "printer_notes": "Kiln OS (Klipper) on the Flashforge Creator 5 / 5 Pro: four tools, one per print for now (a tool change inside a print stops it). PRINT_START heats, homes, meshes, picks the tool up and primes. Machine G-code: docs/creator5/klipper.md, OrcaSlicer.",
+    "machine_start_gcode": "PRINT_START BED=[bed_temperature_initial_layer_single] TOOL=[initial_tool] EXTRUDER=[nozzle_temperature_initial_layer] T0_TEMP={is_extruder_used[0] ? nozzle_temperature_initial_layer[0] : 0} T1_TEMP={is_extruder_used[1] ? nozzle_temperature_initial_layer[1] : 0} T2_TEMP={is_extruder_used[2] ? nozzle_temperature_initial_layer[2] : 0} T3_TEMP={is_extruder_used[3] ? nozzle_temperature_initial_layer[3] : 0} CHAMBER=[chamber_temperature]\nSET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]",
+    "machine_end_gcode": "PRINT_END",
+    "before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0",
+    "layer_change_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]\nSET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}",
+    "change_filament_gcode": "T[next_extruder]",
+    "machine_pause_gcode": "PAUSE",
+    "time_lapse_gcode": "",
+    "change_extrusion_role_gcode": "",
+    "printing_by_object_gcode": "",
+    "template_custom_gcode": "",
+    "extruder_offset": [
+        "0x0",
+        "0x0",
+        "0x0",
+        "0x0"
+    ],
+    "extruder_colour": [
+        "#FCE94F",
+        "#729FCF",
+        "#EF2929",
+        "#8AE234"
+    ]
+}

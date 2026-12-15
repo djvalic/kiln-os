@@ -1,0 +1,130 @@
+{
+    "type": "filament",
+    "name": "Creator 5 PETG (Kiln)",
+    "from": "User",
+    "instantiation": "true",
+    "inherits": "",
+    "version": "2.4.0.0",
+    "filament_settings_id": [
+        "Creator 5 PETG (Kiln)"
+    ],
+    "filament_id": "PKLNC5PET",
+    "filament_type": [
+        "PETG"
+    ],
+    "filament_vendor": [
+        "Generic"
+    ],
+    "filament_diameter": [
+        "1.75"
+    ],
+    "filament_density": [
+        "1.27"
+    ],
+    "filament_cost": [
+        "20"
+    ],
+    "filament_flow_ratio": [
+        "0.98"
+    ],
+    "filament_max_volumetric_speed": [
+        "10"
+    ],
+    "nozzle_temperature": [
+        "245"
+    ],
+    "nozzle_temperature_initial_layer": [
+        "245"
+    ],
+    "nozzle_temperature_range_low": [
+        "220"
+    ],
+    "nozzle_temperature_range_high": [
+        "260"
+    ],
+    "temperature_vitrification": [
+        "70"
+    ],
+    "enable_pressure_advance": [
+        "0"
+    ],
+    "pressure_advance": [
+        "0.04"
+    ],
+    "fan_min_speed": [
+        "30"
+    ],
+    "fan_max_speed": [
+        "60"
+    ],
+    "close_fan_the_first_x_layers": [
+        "2"
+    ],
+    "fan_cooling_layer_time": [
+        "30"
+    ],
+    "slow_down_for_layer_cooling": [
+        "1"
+    ],
+    "slow_down_layer_time": [
+        "8"
+    ],
+    "slow_down_min_speed": [
+        "20"
+    ],
+    "overhang_fan_speed": [
+        "90"
+    ],
+    "overhang_fan_threshold": [
+        "50%"
+    ],
+    "additional_cooling_fan_speed": [
+        "0"
+    ],
+    "required_nozzle_HRC": [
+        "0"
+    ],
+    "filament_notes": [
+        "PETG on the Creator 5's textured PEI: 245 C and a 75 C bed, as the bench printer printed it (2026-12-14). Raise the bed to 80 if the first layer doesn't hold."
+    ],
+    "compatible_printers": [
+        "Creator 5 0.4 nozzle (Kiln)"
+    ],
+    "compatible_printers_condition": "",
+    "hot_plate_temp": [
+        "75"
+    ],
+    "hot_plate_temp_initial_layer": [
+        "75"
+    ],
+    "textured_plate_temp": [
+        "75"
+    ],
+    "textured_plate_temp_initial_layer": [
+        "75"
+    ],
+    "eng_plate_temp": [
+        "75"
+    ],
+    "eng_plate_temp_initial_layer": [
+        "75"
+    ],
+    "cool_plate_temp": [
+        "75"
+    ],
+    "cool_plate_temp_initial_layer": [
+        "75"
+    ],
+    "textured_cool_plate_temp": [
+        "75"
+    ],
+    "textured_cool_plate_temp_initial_layer": [
+        "75"
+    ],
+    "supertack_plate_temp": [
+        "75"
+    ],
+    "supertack_plate_temp_initial_layer": [
+        "75"
+    ]
+}
