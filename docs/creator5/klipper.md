@@ -1144,6 +1144,92 @@ as it was. While the test runs the floor lets that nozzle down to `z_offset_min`
 its drop and no further; a `TESTZ` past it ends the test with nothing saved. Nothing is heated:
 a cold test with a clean nozzle tip, or heat the bed (and the nozzle on the carriage) first.
 
+**Saved X/Y correction per tool, and the printed alignment test.** On top of the bowl's X/Y
+alignment each tool has a saved correction, `tool_xy_offset_t<n>` (`[x, y]`, mm; 0 when
+missing or past `xy_offset_max`, 3 mm), added at every pick-up as the Z offset is. +X moves
+that tool's printed lines toward +X. `KILN_XY_OFFSET` handles it:
+
+| Command | Does |
+|---|---|
+| `KILN_XY_OFFSET` | Each tool's alignment, correction and the X/Y they give |
+| `KILN_XY_OFFSET [T=<n>] X=<mm> Y=<mm>` | Saves tool n's correction (default: the tool on the carriage; either axis alone keeps the other); for the tool on the carriage the live offset follows (`SET_GCODE_OFFSET X_ADJUST= Y_ADJUST= MOVE=0`) |
+| `KILN_XY_OFFSET [T=<n>] ADJUST_X=<mm> ADJUST_Y=<mm>` | The same, by a step |
+
+The test is a session outside a print that stacks one-layer outlines of the 30 mm test square
+(two loops, 0.2 mm layers, centered at X155 Y130), one layer per call with the tool you name:
+
+1. `KILN_ALIGN_LAYER T=0 NEW=1 [BED=75] [EXTRUDER=245]`: every heater off, a tool on the
+   carriage back in its dock, the bed heated, home, a 5x5 bed mesh of the square's area,
+   then T0 picked up, heated at the purge spot and layer 1 printed (with its own short prime
+   line to the left). The tool waits hot at the purge spot.
+2. `KILN_ALIGN_LAYER T=1`: T0's heater off, T1 picked up and heated, layer 2 on top.
+3. Where layer 2's wall steps off layer 1, `KILN_XY_OFFSET T=1 ADJUST_X= ADJUST_Y=`, then
+   `KILN_ALIGN_LAYER T=1` prints layer 3 with the correction. Repeat until the walls line up,
+   then the same for T2 and T3 (against T0 or any aligned tool).
+4. `KILN_ALIGN_DONE`: heaters and fan off, the tool in its dock.
+
+`SPEED=` sets the outline's speed (mm/s, default 30); `PURGE=` the filament pushed out at the
+purge spot before each layer (mm, default 0: a purged strand trails across the plate on the way
+out, so each layer's prime line on the plate primes instead). The session keeps the idle timeout at
+30 min so the motors stay homed while you look; if it lost its homing or mesh anyway (a
+restart), `KILN_ALIGN_LAYER` says so and `NEW=1` starts over. It refuses during a print, for a
+tool without a measured nozzle height or with an empty filament switch. Each layer also shows
+the tools' Z: a layer that squishes or floats against the one below means that tool's Z offset.
+
+**Printed cylinders measured with the pin: the alternative to the bowl for X/Y.** The bowl
+measures the outside of each nozzle against its rim; the cylinders measure where each tool's
+plastic lands, which is what a print with tool changes needs. On our unit the bowl left T3
+0.33 mm off T0 in X; one correction from the cylinders brought it within the test's scatter.
+The bowl still gives each tool's drop (Z) and a first X/Y, so the tools print close enough
+for the cylinders to find.
+
+`KILN_ALIGN_CYLINDERS [TOOLS=0,3] [BED=75] [EXTRUDER=245] [PURGE=0] [APPLY=0]` (24 min for
+four tools on our unit):
+
+1. As `KILN_ALIGN_LAYER NEW=1`: heaters off, the carriage emptied, home, the bed heated, a
+   mesh over the cylinders' row.
+2. Each tool in `TOOLS` picked up and heated at the purge spot, a 30 mm prime line 20 mm in
+   front of its cylinder, then a cylinder 12 mm across and 2 mm tall (10 layers: two walls
+   and straight fill, along X and Y on alternate layers) at X = 105 + 25 x n, Y = 90 (n the
+   tool number). The fill ends each layer at the edge, not in the middle: rings all the way
+   in piled filament up on the center.
+3. Every hotend off and the tool docked; the bed stays hot (PETG lets go of a cooling plate).
+4. `KILN_ALIGN_MEASURE` for each cylinder, then `KILN_ALIGN_RESULT REF=<first tool>`: each
+   tool's error against the first and the correction that cancels it. `APPLY=1` saves them
+   (`KILN_XY_OFFSET`); without it they are only reported, and
+   `KILN_ALIGN_RESULT REF=0 APPLY=1` saves them later (the measurements stay until a restart).
+
+`KILN_ALIGN_MEASURE T= X= Y= [R=6] [H=2]` (also on its own, the carriage empty, X/Y/Z homed)
+finds one cylinder's center sideways: the plate beside it and its top with the pin (the top
+half a radius off the center when a center is already known), then touches on the wall
+1 mm above the plate. For a touch the X and Y steppers join the probe's trigger, the
+trigger is light (`TRIGGER=400` Hz over rest, either way), the pin goes down armed to 1 mm
+over the plate, 1 mm outside where it expects the wall (further out on the first cylinder),
+and moves in at 2 mm/s (`SIDE_SPEED=`). A first pass through the center (+X, -X, +Y, -Y),
+then `POINTS=6` touches around from the first pass's center; a circle fitted, one contact
+dropped at most. About 47 s and 12 probes and touches per cylinder. Every move toward a
+surface runs armed, so a cylinder that isn't where it is expected, one knocked off, or a blob
+in the way stops the move and the measurement gives up with a message, the bed left hot for
+another try (inside `KILN_ALIGN_CYLINDERS` the hotends go off). The offset of the last center
+from its print spot is saved (`kiln_align_hint`): the next measurement starts near it.
+`METHOD=top` is the older way, edges found by bisection on the height (46 probes, slower).
+
+`KILN_ALIGN_RESULT` refuses when two cylinders' contact circles differ by more than 0.5 mm
+(one moved or misprinted). Tools extrude a little differently: on our unit T3's came out
+0.1-0.36 mm wider and 0.2 mm taller than T0's, which doesn't move the center.
+
+On our unit (2026-12-14, PETG, textured PEI at 75 C):
+
+- The pin reads every center about 3.7 mm off its print spot in Y (and 0.4-0.5 mm in X with
+  the sideways touches): its offset in `probe-kiln.cfg` is off by that much. It cancels
+  between tools.
+- The same cylinder measured twice (a restart between): within 0.015 mm.
+- The same tools printed again: their difference moved by up to 0.15 mm in X and 0.06 mm
+  in Y between prints. That is the floor one run resolves; average two runs before chasing a
+  correction under about 0.1 mm.
+- Saved from these runs: T1 X -0.091 Y +0.106, T3 X -0.327 Y +0.069; T2 within 0.04 mm of T0
+  on the bowl alone.
+
 **The pin as a guard: dropped (2026-12-12).** Kiln had `[creator5_pin_guard]`, which kept the
 probe's endstop armed outside homing and probing so a trigger stopped Z. During ripple calibration
 it tripped twice with the bed at Z 120, nothing near the pin, both times with the Y motor running at
