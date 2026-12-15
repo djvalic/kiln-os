@@ -110,6 +110,14 @@ A change from the screen is refused with the module's message until the owner en
 - Per-tool offsets: Kiln's tool objects publish none and 0124's offset row is read-only. Once
   Kiln's calibration (eddy probe on each tool) exists, publish `gcode_x/y/z_offset` on the tool
   objects (the row reads them) and give the row a setter.
+- Z offset: Kiln saves one per tool (`KILN_Z_OFFSET`, [klipper.md](klipper.md) "Saved Z
+  offset per tool"), the screen doesn't use it yet. Its paper test (firmware-managed) accepts
+  with an absolute `SET_GCODE_OFFSET Z=<jog>`, which on the Creator 5 would drop the tool's
+  drop (the floor then refuses the moves); and with the carriage empty its Z 0.1 is the probe
+  pin, not a nozzle. Kiln's paper test is `KILN_Z_OFFSET_CALIBRATE` (Klipper's manual probe,
+  TESTZ/ACCEPT, saved by Kiln): needed, the Z offset panel sending it in place of
+  `PROBE_CALIBRATE` on the Creator 5 with no `SAVE_CONFIG` after, and the Z adjust during a
+  print saved with `KILN_Z_OFFSET SAVE=1`.
 - Printer database: its Creator 5 detection keys on Reforge's and Z-Mod's objects, not
   `creator5_toolchange`; not needed while 0122 sets the type from `kiln-model`.
 - Per-tool filament: the four runout switches already carry their lanes; the motion sensors

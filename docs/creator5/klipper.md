@@ -1111,6 +1111,35 @@ by default): with T0 on, `G1 Z4` refused before moving and Z 6 allowed; T1 picke
 bed at Z 3 lowered it to Z 5 first. The same drops set each tool's Z offset after a
 tool change ([Tool alignment](#tool-alignment)).
 
+**Saved Z offset per tool.** On top of its drop each tool has a saved Z offset, a small
+correction found on a print or a paper test (+ raises the nozzle off the bed, - brings it
+closer; -0.5 to +1.0 mm, `z_offset_min`/`z_offset_max` in `[creator5_nozzle_floor]`). It is
+the save variable `tool_z_offset_t<n>` (0 when missing or out of range), and every pick-up sets
+the G-code Z offset to drop plus offset, so it holds across prints and restarts
+(`PRINT_START` clears the offset, the pick-up brings it back). `KILN_Z_OFFSET` handles it:
+
+| Command | Does |
+|---|---|
+| `KILN_Z_OFFSET` | Each tool's drop, saved offset and the Z they give |
+| `KILN_Z_OFFSET [T=<n>] SET=<mm>` | Saves tool n's offset (default: the tool on the carriage); for the tool on the carriage the live offset follows (`SET_GCODE_OFFSET Z_ADJUST=`, `MOVE=0`: from the next move) |
+| `KILN_Z_OFFSET [T=<n>] ADJUST=<mm>` | The same, by a step |
+| `KILN_Z_OFFSET SAVE=1` | Saves the tool on the carriage's live Z offset minus its drop: a babystep made during a print (the screen's Z adjust, `SET_GCODE_OFFSET Z_ADJUST=`) kept for the next one |
+| `KILN_Z_OFFSET_CALIBRATE [T=<n>]` | The paper test (below) |
+
+The floor stays the drop: a negative offset doesn't lower it, so a first layer below the
+measured nozzle height is still refused rather than printed into the plate.
+
+**The paper test.** `KILN_Z_OFFSET_CALIBRATE T=<n>` (default: the tool on the carriage) docks
+the tool on the carriage, homes Z with the carriage empty (a fresh zero, at the bed's
+temperature then), clears the bed mesh, picks tool n up and puts its nozzle over the spot where
+the pin homed (X117 Y126: Z 0 is the plate there, no mesh needed), 1 mm above where its drop and
+offset put the plate. Then Klipper's manual probe: paper under the nozzle, `TESTZ Z=-0.1` (and
+smaller steps, `Z=+` to back off) until the paper drags, `ACCEPT`. The nozzle's Z minus the
+drop is saved as the tool's offset and applied; the bed goes 5 mm down. `ABORT` leaves the offset
+as it was. While the test runs the floor lets that nozzle down to `z_offset_min` (0.5 mm) below
+its drop and no further; a `TESTZ` past it ends the test with nothing saved. Nothing is heated:
+a cold test with a clean nozzle tip, or heat the bed (and the nozzle on the carriage) first.
+
 **The pin as a guard: dropped (2026-12-12).** Kiln had `[creator5_pin_guard]`, which kept the
 probe's endstop armed outside homing and probing so a trigger stopped Z. During ripple calibration
 it tripped twice with the bed at Z 120, nothing near the pin, both times with the Y motor running at
