@@ -1123,7 +1123,7 @@ the G-code Z offset to drop plus offset, so it holds across prints and restarts
 | `KILN_Z_OFFSET` | Each tool's drop, saved offset and the Z they give |
 | `KILN_Z_OFFSET [T=<n>] SET=<mm>` | Saves tool n's offset (default: the tool on the carriage); for the tool on the carriage the live offset follows (`SET_GCODE_OFFSET Z_ADJUST=`, `MOVE=0`: from the next move) |
 | `KILN_Z_OFFSET [T=<n>] ADJUST=<mm>` | The same, by a step |
-| `KILN_Z_OFFSET SAVE=1` | Saves the tool on the carriage's live Z offset minus its drop: a babystep made during a print (the screen's Z adjust, `SET_GCODE_OFFSET Z_ADJUST=`) kept for the next one |
+| `KILN_Z_OFFSET SAVE=1` | Saves the tool on the carriage's live Z offset minus its drop: a babystep made during a print (the screen's Z adjust, `SET_GCODE_OFFSET Z_ADJUST=`) kept for the next one, on request only. A Z adjust belongs to its print: `PRINT_END`'s dock drops it, nothing saves it by itself |
 | `KILN_Z_OFFSET_CALIBRATE [T=<n>]` | The paper test (below) |
 
 The floor stays the drop: a negative offset doesn't lower it, so a first layer below the
