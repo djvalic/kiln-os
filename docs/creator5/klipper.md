@@ -60,7 +60,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | `tools/test_creator5_toolchange.py` | Its test (Python 3 only, stand-in printer; nothing moves) |
 | [`klipper/creator5/extras/creator5_nozzle_floor.py`](../../klipper/creator5/extras/creator5_nozzle_floor.py) | The Z floor with a tool on the carriage, `NOZZLE_FLOOR` ([Main board firmware](#main-board-firmware), "The floor with a tool on") |
 | `tools/test_creator5_nozzle_floor.py` | Its test (Python 3 only, stand-in printer) |
-| [`klipper/creator5/print.cfg`](../../klipper/creator5/print.cfg) | Included by `creator5.cfg`: `PRINT_START`, `PRINT_END`, `CANCEL_PRINT`, pause park, `M600`, runout and clog pause, `LOAD_FILAMENT`/`UNLOAD_FILAMENT`; `M104`/`M109`/`SET_HEATER_TEMPERATURE` over `KILN_TOOL_TEMP` ([Print start and end](#print-start-and-end)) |
+| [`klipper/creator5/print.cfg`](../../klipper/creator5/print.cfg) | Included by `creator5.cfg`: `PRINT_START`, `PRINT_END`, `CANCEL_PRINT`, pause park, `M600`, runout and clog pause, `LOAD_FILAMENT`/`UNLOAD_FILAMENT`/`PURGE_FILAMENT` and the filament-inserted dialog; `M104`/`M109`/`SET_HEATER_TEMPERATURE` over `KILN_TOOL_TEMP` ([Print start and end](#print-start-and-end)) |
 | [`klipper/creator5/extras/creator5_print.py`](../../klipper/creator5/extras/creator5_print.py) | Only the tool on the carriage heats: `KILN_TOOL_TEMP`, `KILN_REQUIRE_TOOL`, the docked-heater check, cancellable waits ([Print start and end](#print-start-and-end)) |
 | `tools/test_creator5_print.py`, `tools/test_creator5_print_macros.py` | Their tests: the module on a stand-in printer; the macros rendered and run on a simulated printer that checks the printer's rules on every command |
 | [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's oscillator counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet. Written as a bed probe; the level board turned out to read the alignment bowl ([hardware.md](hardware.md) section 10) ([board-firmware.md](board-firmware.md) section 6) |
@@ -925,8 +925,14 @@ Parameters: `BED` (default 60), `TOOL` 0-3 (default the tool on the carriage, el
 `T0_TEMP`..`T3_TEMP` (0 = unused; kept for the tool's pick-up, never heated docked), `CHAMBER`
 (heated only when the config has `[heater_generic chamber_heater]`; none yet, so a console line),
 `CHAMBER_WAIT=1`, `LEVEL=1|0` (new mesh / the saved `default`), `ADAPTIVE=1|0`, `SOAK=<s>`,
-`BRIM=<mm>`. The macro's variables hold the defaults (`mesh_every_print`, `adaptive_mesh`,
-`soak_per_degree` 3 s/C up to `soak_max` 600 s, `travel_z` 10, `purge` 20 mm).
+`BRIM=<mm>`, `PURGE=<mm>` (0-100). The macro's variables hold the defaults (`mesh_every_print`,
+`adaptive_mesh`, `soak_per_degree` 3 s/C up to `soak_max` 600 s, `travel_z` 10, `purge` 0).
+
+No purge by default: each tool keeps its own filament, so there is no color to flush, and the
+prime line primes the nozzle. `PURGE=<mm>` purges at the purge spot first, for old plastic after a
+long idle. Bench, 2026-12-14 (T3, PETG, 245 C): a purge strand at the spot doesn't reliably
+break off before the move to the prime line, whatever the purge, pumping, cooling or shaking
+tried; the spot has no wiper yet, and purging by default waits for one.
 
 ### `PRINT_START`, step by step
 
@@ -949,9 +955,17 @@ Temperatures for other tools give a warning (see the hook point below).
    the tool's G-code offset.
 8. To the purge spot (`TRASH_OFFSET MOVE=1`), heat the tool there and wait; the bed (and
    chamber with `CHAMBER_WAIT=1`) again.
-9. Purge 20 mm at 2.5 mm/s, retract 1 mm, back out to X 250 (`clear_x`) before any Y move.
-10. The prime line (the AD5X's `_PRIME_LINE` algorithm, inside the 250 x 250 plate, clear of
-    the objects), then `_PRINT_START_END` (the AD5X's).
+9. With `PURGE=<mm>`, purge that much at 2.5 mm/s. Retract 2 mm, the part fan at full for 4 s
+   (`purge_cool`) so what oozed or was purged firms up and breaks off at the spot, fan off,
+   then out to X 250 (`clear_x`) before any Y move and on to the prime line at 200 mm/s
+   (`leave_speed`, `_PRIME_LINE`'s `travel_speed`): a fast move snaps a thin strand instead of
+   pulling it along.
+10. The prime line (the AD5X's `_PRIME_LINE`, inside the 250 x 250 plate, clear of the objects
+    and the brim), then `_PRINT_START_END` (the AD5X's). Unlike the AD5X's, it goes on the side
+    of the objects nearest the purge spot, starting at the end nearest it, so the nozzle coming
+    from the purge doesn't trail filament (PETG strings) across the plate. A side needs room for
+    half the line's length. Without object labels it runs along the plate's edge nearest the
+    purge spot (the back edge, from the right corner).
 
 A cancel during the start (Mainsail/Fluidd/screen) ends the current wait and the next step
 check stops the start. Head travel is 100 mm/s, Z 10 mm/s, within `[printer]`'s caps.
@@ -981,13 +995,22 @@ Each `filament_t<n>` and `motion_t<n>` has `runout_gcode: _KILN_RUNOUT TOOL=<n> 
 tool pauses with an error line (a `motion_*` sensor is reported as a clog); one on a docked tool
 is a console line only. `runout_pause` / `clog_pause` turn each off.
 
-### Load and unload
+### Load, unload and purge
 
-`LOAD_FILAMENT T=0,2 [TEMP=]`, `UNLOAD_FILAMENT T=1 [TEMP=]`. Refused during a print; during a
+`LOAD_FILAMENT T=0,2 [TEMP=]`, `UNLOAD_FILAMENT T=1 [TEMP=]`, `PURGE_FILAMENT T=1 [TEMP=]
+[MM=]`. Refused during a print; during a
 pause only for the paused tool, which stays on. Idle: the tool is picked up (cold, bed down,
 homing as needed), moved to the purge spot, heated, then 60 mm in at 5 mm/s and 20 mm purged,
-or 5 mm pushed and 60 mm out at 10 mm/s; heater off after. The lengths are guesses to measure on
-the printer (`_KILN_FILAMENT` variables).
+or 5 mm pushed and 60 mm out at 10 mm/s, or `MM` (default 20, 1-100) purged and 2 mm back;
+heater off after. The lengths are guesses to measure on the printer (`_KILN_FILAMENT`
+variables). The purge spot has no wiper yet: a purged strand is pulled off by hand.
+
+**Filament inserted.** Each `filament_t<n>` also has `insert_gcode: _KILN_FILAMENT_INSERTED
+TOOL=<n>` (Klipper runs it only when no print is running). It shows a dialog on the screen
+(Klipper's `action:prompt`, as `TOOL_RECOVER`'s): *Load and purge* (`LOAD_FILAMENT`), *Purge
+only* (`PURGE_FILAMENT`, for filament already in the nozzle) or *Not now*. Nothing moves or
+heats until a button is pressed. During a pause only for the paused print's tool; another
+tool's insert is a console line.
 
 ### The hook point for hot changes
 
