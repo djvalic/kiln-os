@@ -460,9 +460,11 @@ into `unit.cfg` as a commented-out section, after a comment saying it is not act
 to turn it on: remove the `#` in front of the section's lines (it applies from the next
 start). A `unit.cfg` written before the bed heater was enabled has the bed PID commented out
 the same way; `creator5.cfg`'s values (this unit's stock ones) apply until the `#` are
-removed. To measure Kiln's own shaper instead, leave it commented and run
-`SHAPER_CALIBRATE` then `SAVE_CONFIG`, which writes `printer.cfg`'s block (Klipper refuses that
-while `unit.cfg` sets the shaper).
+removed. Until then `creator5.cfg`'s own shaper applies (MZV at 55 Hz on X and Y, read off the
+motors on the bench printer: without a shaper the closed loop fell back after most corners at
+20,000 mm/s², with it after none at 20,000 or 30,000). Klipper's `SAVE_CONFIG` refuses a
+shaper that an included file sets, so after `SHAPER_CALIBRATE` the measured values go into
+`unit.cfg` by hand (it is included after `creator5.cfg`, so its values win).
 
 Rules (`S05kiln-data`, `ad5x-unit-cfg --printer creator5`, [start-scripts.md](start-scripts.md)):
 
