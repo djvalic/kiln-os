@@ -77,6 +77,14 @@ The chamber controls already follow the hardware: the chamber sensor, heater and
 Klipper objects only where `kiln-model` included `creator5-pro.cfg`, and HelixScreen shows a
 chamber control only for an object it found. No change was needed for that.
 
+## The screen in Fluidd
+
+Fluidd's "screen" camera is `ad5x-fbstream` (kiln-system, `/screen/`), the touch screen with
+touch, shared with the AD5X. The Creator 5's panel is portrait (480x800) and HelixScreen
+draws the landscape screen into it on its side (`display.rotate` 90); the streamer reads that
+setting, turns each frame upright and turns a click on it back into the panel's pixel before
+the touch. Checked on our unit (2026-12-14): upright, touch lands where clicked.
+
 ## The tool change
 
 Kiln's tool change is `[creator5_toolchange]` (`klipper/creator5/extras/creator5_toolchange.py`,
