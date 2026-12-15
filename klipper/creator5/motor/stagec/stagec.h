@@ -32,6 +32,7 @@ enum stagec_state {
 struct stagec_config {
     float up_rps, down_rps;    // crossover with hysteresis, motor rev/s
     float blend_ms;            // handover blend, each way
+    float down_blend_ms;       // the blend to open loop below the crossover (0: blend_ms)
     float lost_blend_ms;       // the blend back after a loss of tracking
     float fast_lag_deg;        // where open loop can't make the run current at the commanded speed
                                // (a fallback could only end in a stall): no fallback on the load

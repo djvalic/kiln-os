@@ -113,6 +113,7 @@ struct sc_chan {
     float id_sp, iq_sp, frame;
     float id_fw;        // field weakening's d current, filtered (A, <= 0)
     float lag_off;      // the handover's load angle still carried (el. rad, fading)
+    float iq_cl_prev;   // A, the closed loop's q current last period
 
     // online R and dead-time loss: exponentially weighted sums
     float s11, s12, s22, s1y, s2y;
@@ -260,6 +261,10 @@ void stagec_default_config(struct stagec_config *cfg)
     cfg->up_rps = 2.5f;      // 100 mm/s on a 40 mm pulley
     cfg->down_rps = 2.0f;    // 80 mm/s (1.5 fell back braking at 600 mm/s on the printer)
     cfg->blend_ms = 10.0f;
+    // down: 0 uses blend_ms. 3 ms was tried (2026-12-15): it removed the
+    // re-closes in reversals but the handovers then fell back at 20,000
+    // and 30,000 mm/s^2 (up to 74.8 deg), worse than the 10 ms blend
+    cfg->down_blend_ms = 0.0f;
     cfg->lost_blend_ms = 1.0f;
     cfg->reclose_blend_ms = 1.0f; // the rest of the open loop's share goes at once
     // where a fallback could only end in a stall: the load angle left to the
@@ -996,7 +1001,9 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
         }
         break;
     case STAGEC_TO_OPEN:
-        c->alpha -= c->holdoff ? c->ts / (c->cfg.lost_blend_ms * 1e-3f + c->ts) : blend_step;
+        c->alpha -= c->holdoff ? c->ts / (c->cfg.lost_blend_ms * 1e-3f + c->ts)
+                    : c->cfg.down_blend_ms > 0 ? c->ts / (c->cfg.down_blend_ms * 1e-3f + c->ts)
+                    : blend_step;
         if (c->alpha <= 0) {
             c->alpha = 0;
             c->state = STAGEC_OPEN;
@@ -1004,6 +1011,15 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
             c->state = STAGEC_TO_CLOSED;
             c->reclosures++;
             c->reclosing = 1;
+            // bumpless, as at a handover: the velocity loop takes over the
+            // torque the open loop's share makes now (its vector's q share
+            // on the tracker's axis), so its share can go without the
+            // rotor losing it (2026-12-15: re-closed at the end of a
+            // reversal at 150 mm/s, the rotor fell 40 mm/s behind in
+            // 1.4 ms and fell back at 61 deg)
+            float s1, c1;
+            sincos_f(th_cmd - c->pll_th, &s1, &c1);
+            c->vel_int += (1.0f - c->alpha) * (in->cur * s1 - c->iq_cl_prev);
         }
         break;
     }
@@ -1070,6 +1086,7 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
         float iq_ff = c->cfg.accel_ff * c->acc_f / c->pp;
         iq_cl = clampf(c->cfg.vel_kp * ev_w + c->vel_int + iq_ff, lo, hi);
     }
+    c->iq_cl_prev = iq_cl;
 
     // The current vector: the blend of both, in a frame sliding from the
     // commanded angle to the tracker's
