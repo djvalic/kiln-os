@@ -1132,9 +1132,10 @@ measured nozzle height is still refused rather than printed into the plate.
 **The paper test.** `KILN_Z_OFFSET_CALIBRATE T=<n>` (default: the tool on the carriage) docks
 the tool on the carriage, homes Z with the carriage empty (a fresh zero, at the bed's
 temperature then), clears the bed mesh, picks tool n up and puts its nozzle over the spot where
-the pin homed (X117 Y126: Z 0 is the plate there, no mesh needed), 1 mm above where its drop and
-offset put the plate. Then Klipper's manual probe: paper under the nozzle, `TESTZ Z=-0.1` (and
-smaller steps, `Z=+` to back off) until the paper drags, `ACCEPT`. The nozzle's Z minus the
+the pin homed (X117 Y126: Z 0 is the plate there, no mesh needed), at its saved offset (the
+last mm slowly): the paper's feel there checks the setting, and `ACCEPT` without a step keeps
+it. Else Klipper's manual probe: `TESTZ Z=+0.05` (off the plate) or `Z=-0.025` (closer) until
+the paper drags lightly, `ACCEPT`. The nozzle's Z minus the
 drop is saved as the tool's offset and applied; the bed goes 5 mm down. `ABORT` leaves the offset
 as it was. While the test runs the floor lets that nozzle down to `z_offset_min` (0.5 mm) below
 its drop and no further; a `TESTZ` past it ends the test with nothing saved. Nothing is heated:

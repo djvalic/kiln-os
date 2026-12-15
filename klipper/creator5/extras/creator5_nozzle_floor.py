@@ -55,9 +55,10 @@
 # tool on the carriage). Docks any other tool, homes Z with the carriage
 # empty (a fresh zero), clears the bed mesh, picks tool n up, puts its
 # nozzle over the spot where Z homed (the pin's: Z 0 is the bed there, no
-# mesh needed) and lowers it to 1 mm above where its offset says the bed
-# is. Then Klipper's manual probe: TESTZ Z=-0.1 ... until the paper drags,
-# ACCEPT (or ABORT). ACCEPT saves the nozzle's Z minus the drop as the
+# mesh needed) and lowers it to where its saved offset says the bed is
+# (the last mm slowly): the paper's feel there checks the saved setting.
+# Then Klipper's manual probe: TESTZ (Z=+0.05 off the bed, Z=-0.025
+# closer) until the paper drags lightly, ACCEPT (or ABORT). ACCEPT saves the nozzle's Z minus the drop as the
 # tool's offset, applies it and lowers the bed 5 mm. While it runs the
 # floor for that tool lets the nozzle down to z_offset_min below its drop,
 # no further. Nothing is heated.
@@ -529,14 +530,17 @@ class Creator5NozzleFloor:
         run("G1 X%.3f Y%.3f F6000" % spot)
         origin = self.printer.lookup_object('gcode_move').get_status(
             None)['homing_origin'][2]
-        start = drop + self.z_offsets[number] + 1.
-        run("G1 Z%.3f F600" % (start - origin,))
+        start = drop + self.z_offsets[number]
+        run("G1 Z%.3f F600" % (start + 1. - origin,))
+        run("G1 Z%.3f F120" % (start - origin,))
         toolhead.wait_moves()
         gcmd.respond_info(
-            "%s: T%d over X%.1f Y%.1f, 1 mm above its offset (drop %.3f,"
-            " offset %+.3f). Paper under the nozzle: TESTZ Z=-0.1 (Z=+ to"
-            " raise) until it drags, then ACCEPT (ABORT to leave)"
-            % (name, number, spot[0], spot[1], drop, self.z_offsets[number]))
+            "%s: T%d over X%.1f Y%.1f at its saved offset %+.3f mm (Z %.3f,"
+            " drop %.3f). A light drag on the paper here confirms it: ACCEPT"
+            " keeps it. Else TESTZ Z=+0.05 (off the bed) or Z=-0.025"
+            " (closer), then ACCEPT (ABORT to leave)"
+            % (name, number, spot[0], spot[1], self.z_offsets[number],
+               start, drop))
         self.paper = number
         try:
             from . import manual_probe

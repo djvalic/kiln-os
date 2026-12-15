@@ -57,6 +57,7 @@ preset and the type "FlashForge Creator 5". At the first start HelixScreen merge
 | `0127-creator5-presets-kiln-objects` | Both presets name Kiln's objects: part fan `fan`, hotend fan `heater_fan hotend_fan`, no LED strip (discovery finds the Pro's light), runout switches `filament_t0..3`, Cool Down `TURN_OFF_HEATERS` (whatever heaters the config has), no stock macro entries. The Pro's chamber names stay: they are Kiln's, and a missing one falls back to what discovery finds |
 | `0128-creator5-purge-location` | Settings > Printing > Purge Location, on a printer with Kiln's `purge_box` ([klipper.md](klipper.md#purge-location)): the spot, the X and Y offsets, 1 mm steps, Move There (X and Y homed) and Factory, all through `TRASH_OFFSET`; the status parse and the command line in `purge_box.cpp`, with a unit test |
 | `0130-creator5-printer-manager-exact-size-image` | The Printer Manager shows the printer picture through upstream's `ExactSizeImage`, as the home panel does: a copy cut for its box, made once and cached, instead of the full PNG (718 x 800 for the Pro), which with the image cache at 0 was decoded and scaled down on every repaint, so its scroll was slow |
+| `0132-creator5-z-offset-kiln-paper-test` | Calibration > Z offset runs Kiln's per-tool paper test where `creator5_nozzle_floor` is present: a head chooser on the start page (arrows, "Tool 4 (T3)", the mounted head first) with its saved offset read from Kiln, Start sends `KILN_Z_OFFSET_CALIBRATE T=<n>` (no approach move, no probe preparation), the steps `TESTZ`, Accept `ACCEPT` with no `SAVE_CONFIG` (Kiln saves it). The test starts at the saved offset, so the first feel checks it; the readout and the result show the head's offset, not the raw Z; Next beside Done calibrates the next head. Upstream's gcode-offset run would lower the empty carriage's pin and set the offset to the jog |
 | `0131-creator5-fbdev-page-flip` | Against tearing: where the framebuffer has two pages (480 x 2400 virtual on the X2600), the fbdev backend composes each frame in memory and pans to the hidden page once it is complete, instead of LVGL drawing into the page on screen. The page just left is written again one refresh after the pan. The X2600's `FBIO_WAITFORVSYNC` isn't used: it waits for an interrupt that doesn't come in the driver's RDMA mode, so each call times out after 3 s. At exit the display goes back to page 0. `HELIX_FBDEV_PAGEFLIP=0` turns it off |
 
 Home layout (tracks of half a cell, 12 x 8):
@@ -110,14 +111,8 @@ A change from the screen is refused with the module's message until the owner en
 - Per-tool offsets: Kiln's tool objects publish none and 0124's offset row is read-only. Once
   Kiln's calibration (eddy probe on each tool) exists, publish `gcode_x/y/z_offset` on the tool
   objects (the row reads them) and give the row a setter.
-- Z offset: Kiln saves one per tool (`KILN_Z_OFFSET`, [klipper.md](klipper.md) "Saved Z
-  offset per tool"), the screen doesn't use it yet. Its paper test (firmware-managed) accepts
-  with an absolute `SET_GCODE_OFFSET Z=<jog>`, which on the Creator 5 would drop the tool's
-  drop (the floor then refuses the moves); and with the carriage empty its Z 0.1 is the probe
-  pin, not a nozzle. Kiln's paper test is `KILN_Z_OFFSET_CALIBRATE` (Klipper's manual probe,
-  TESTZ/ACCEPT, saved by Kiln): needed, the Z offset panel sending it in place of
-  `PROBE_CALIBRATE` on the Creator 5 with no `SAVE_CONFIG` after, and the Z adjust during a
-  print saved with `KILN_Z_OFFSET SAVE=1`.
+- Z offset: the paper test is 0132; the Z adjust during a print isn't saved to the head yet
+  (`KILN_Z_OFFSET SAVE=1` with the head on the carriage, before `PRINT_END` docks it).
 - Printer database: its Creator 5 detection keys on Reforge's and Z-Mod's objects, not
   `creator5_toolchange`; not needed while 0122 sets the type from `kiln-model`.
 - Per-tool filament: the four runout switches already carry their lanes; the motion sensors
