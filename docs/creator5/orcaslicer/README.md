@@ -21,7 +21,7 @@ Every Flashforge process and filament made for the Creator 5 Pro 0.4 shows up wi
 
 | Folder | Preset | Inherits | Changed |
 |---|---|---|---|
-| `machine/` | `Creator 5 Pro 0.4 nozzle (Kiln)` | `Flashforge Creator 5 Pro 0.4 nozzle` | Kiln's G-code: `PRINT_START` (bed, first tool, each used tool's temperature, chamber), `PRINT_END`, `PAUSE`, layer lines for the screen, `T[next_extruder]`. Machine limits as Kiln's config: 600 mm/s, 20,000 mm/s² (Flashforge's 30,000 would be sent to Klipper with `SET_VELOCITY_LIMIT`). Tool change time 20 s. |
+| `machine/` | `Creator 5 Pro 0.4 nozzle (Kiln)` | `Flashforge Creator 5 Pro 0.4 nozzle` | Kiln's G-code: `PRINT_START` (bed, first tool, each used tool's temperature, chamber), `PRINT_END`, `PAUSE`, layer lines for the screen, `T[next_extruder]`. Machine limits as Kiln's config: 600 mm/s, 30,000 mm/s² (Kiln limits each motor, so diagonals run slower than the slicer estimates). Tool change time 20 s. |
 | `process/` | `0.20mm Standard @Kiln Creator 5 Pro` | `0.20mm Standard @FF C5` | Object labels on: `PRINT_START` meshes only the objects' area and primes beside them (Flashforge's turn them off). Everything else, accelerations included (up to 10,000 mm/s²), is Flashforge's. |
 | `filament/` | `Flashforge HS PETG @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | 245 C and a 75 C bed, as PETG printed on the bench printer (Flashforge's: 235 C, 85 C). |
 

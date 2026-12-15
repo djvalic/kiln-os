@@ -404,16 +404,21 @@ class RippleCalibrate:
                     raise gcmd.error(
                         "SPEEDS: %.0f mm/s is above %s's open-loop cap"
                         " (%.0f mm/s)" % (v, m.stepper_name, cap))
-                if path_speed(m, v) > max_v:
+                # limited_corexy holds each X/Y motor to max_velocity
+                per_motor = (self.kinematics == 'limited_corexy'
+                             and not is_z(m))
+                need = v if per_motor else path_speed(m, v)
+                if need > max_v:
                     raise gcmd.error(
-                        "SPEEDS: %.0f mm/s needs the toolhead at %.0f"
+                        "SPEEDS: %.0f mm/s needs %s at %.0f"
                         " mm/s, above %s %.0f"
-                        % (v, path_speed(m, v), "max_z_velocity"
-                           if is_z(m) else "max_velocity", max_v))
+                        % (v, "the motor" if per_motor else "the toolhead",
+                           need, "max_z_velocity" if is_z(m)
+                           else "max_velocity", max_v))
         return speeds
 
     def _check_ready(self, gcmd, tool_ok):
-        if self.kinematics != 'corexy':
+        if self.kinematics not in ('corexy', 'limited_corexy'):
             raise gcmd.error("The ripple measurement needs CoreXY"
                              " kinematics (%s)" % (self.kinematics,))
         toolhead = self.printer.lookup_object('toolhead')

@@ -263,7 +263,8 @@ class Creator5Mclib:
                                      note_valid=False)
         else:
             # CoreXY: each motor runs at |vx +- vy|, up to sqrt(2) times
-            # the toolhead's speed
+            # the toolhead's speed; limited_corexy holds each motor to
+            # max_velocity itself
             self.speed_factor = math.sqrt(2.) if kin == 'corexy' else 1.
             self.limit_option = 'max_velocity'
         self.config_velocity = max_v
