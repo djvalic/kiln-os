@@ -1,0 +1,56 @@
+{
+    "type": "filament",
+    "name": "Flashforge HS PETG @Kiln Creator 5 Pro",
+    "inherits": "Flashforge HS PETG @FF C5P",
+    "from": "User",
+    "instantiation": "true",
+    "version": "2.4.0.0",
+    "filament_settings_id": [
+        "Flashforge HS PETG @Kiln Creator 5 Pro"
+    ],
+    "compatible_printers": [
+        "Creator 5 Pro 0.4 nozzle (Kiln)"
+    ],
+    "nozzle_temperature": [
+        "245"
+    ],
+    "nozzle_temperature_initial_layer": [
+        "245"
+    ],
+    "hot_plate_temp": [
+        "75"
+    ],
+    "hot_plate_temp_initial_layer": [
+        "75"
+    ],
+    "textured_plate_temp": [
+        "75"
+    ],
+    "textured_plate_temp_initial_layer": [
+        "75"
+    ],
+    "cool_plate_temp": [
+        "75"
+    ],
+    "cool_plate_temp_initial_layer": [
+        "75"
+    ],
+    "eng_plate_temp": [
+        "75"
+    ],
+    "eng_plate_temp_initial_layer": [
+        "75"
+    ],
+    "supertack_plate_temp": [
+        "75"
+    ],
+    "supertack_plate_temp_initial_layer": [
+        "75"
+    ],
+    "textured_cool_plate_temp": [
+        "75"
+    ],
+    "textured_cool_plate_temp_initial_layer": [
+        "75"
+    ]
+}

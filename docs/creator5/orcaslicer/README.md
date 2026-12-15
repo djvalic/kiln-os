@@ -1,26 +1,41 @@
-# OrcaSlicer profiles for the Creator 5 (Kiln)
+# OrcaSlicer profiles for the Creator 5 Pro (Kiln)
 
-Starting points for printing on the Creator 5 and 5 Pro with Kiln OS. Same layout as the
-AD5X's ([kiln-orca](https://github.com/djvalic/kiln-orca)): import the three JSON files
-(or a zip of these folders) with **File > Import > Import Configs...**, then choose the
-printer **Creator 5 0.4 nozzle (Kiln)**. Its process and filament profiles appear with it.
+Flashforge's own Creator 5 Pro presets, which ship with OrcaSlicer, with only what Kiln OS
+needs changed. Each file here inherits its Flashforge preset and lists just the
+differences, so Flashforge's speeds, retraction, cooling and filament settings come
+straight from OrcaSlicer and follow its updates.
 
-| Folder | Profile | What it sets |
-|---|---|---|
-| `machine/` | `Creator 5 0.4 nozzle (Kiln)` | Four tools, each its own 0.4 nozzle (not one nozzle fed four filaments); 250 x 250 x 250; Klipper limits (600 mm/s, 20,000 mm/s²); relative E; retraction 0.8 mm at 35 mm/s, 0.4 mm Z hop; Kiln's G-code: `PRINT_START` (bed, tool, temperatures), `PRINT_END`, layer lines for the screen, `T[next_extruder]` |
-| `process/` | `0.20mm Standard @Kiln Creator 5 0.4` | Walls 60 / 100 mm/s, infill 150, travel 300; 5,000 mm/s² (outer wall and top 3,000); prime tower off; object labels on (Kiln's mesh covers only the print area) |
-| `filament/` | `Creator 5 PETG (Kiln)` | 245 C, bed 75 C on every plate type |
+## Import
 
-Things to know:
+1. In OrcaSlicer, add Flashforge's **Creator 5 Pro** with the 0.4 nozzle (the printer
+   selection, under Flashforge). The Kiln presets build on it; without it OrcaSlicer
+   refuses them ("can not find parent").
+2. **File > Import > Import Configs...**, pick the three JSON files (or a zip of the
+   `machine/`, `process/` and `filament/` folders).
+3. Choose the printer **Creator 5 Pro 0.4 nozzle (Kiln)**.
+
+Every Flashforge process and filament made for the Creator 5 Pro 0.4 shows up with it
+(PLA, PETG, ABS, TPU...), as well as the two Kiln presets below.
+
+## What differs from Flashforge's presets
+
+| Folder | Preset | Inherits | Changed |
+|---|---|---|---|
+| `machine/` | `Creator 5 Pro 0.4 nozzle (Kiln)` | `Flashforge Creator 5 Pro 0.4 nozzle` | Kiln's G-code: `PRINT_START` (bed, first tool, each used tool's temperature, chamber), `PRINT_END`, `PAUSE`, layer lines for the screen, `T[next_extruder]`. Machine limits as Kiln's config: 600 mm/s, 20,000 mm/s² (Flashforge's 30,000 would be sent to Klipper with `SET_VELOCITY_LIMIT`). Tool change time 20 s. |
+| `process/` | `0.20mm Standard @Kiln Creator 5 Pro` | `0.20mm Standard @FF C5` | Object labels on: `PRINT_START` meshes only the objects' area and primes beside them (Flashforge's turn them off). Accelerations at most 5,000 mm/s² (Flashforge's go to 10,000); raise them once prints come out clean. |
+| `filament/` | `Flashforge HS PETG @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | 245 C and a 75 C bed, as PETG printed on the bench printer (Flashforge's: 235 C, 85 C). |
+
+Flashforge's other processes work too, with their labels off (the mesh then covers the
+whole plate) and their accelerations.
+
+## Things to know
 
 - **One tool per print for now.** Hot tool changes inside a print are not written yet
   ([feature-gaps.md](../feature-gaps.md)), so slice each plate with one tool. `PRINT_START`
   picks that tool up cold, heats it at the purge spot, draws a prime line and prints.
-- **Speeds are cautious on purpose**, well under the printer's limits; raise them once a
-  few prints come out clean.
-- **Not print-tested yet**: retraction, cooling and the filament's flow are starting points.
+- **The bed mesh covers 0-250 mm** of the 256 mm plate; the outer 6 mm use the mesh's edge.
 - Each tool's Z offset and X/Y correction are the printer's (`KILN_Z_OFFSET`,
   `KILN_XY_OFFSET`, the printed alignment); nothing here sets offsets.
 
 Checked with kiln-orca's `validate.py` against OrcaSlicer's option lists (main, after 2.5.4,
-2026-12-14): every key known, per-tool values one per tool.
+2026-12-14): every key known.
