@@ -22,17 +22,18 @@ Every Flashforge process and filament made for the Creator 5 Pro 0.4 shows up wi
 | Folder | Preset | Inherits | Changed |
 |---|---|---|---|
 | `machine/` | `Creator 5 Pro 0.4 nozzle (Kiln)` | `Flashforge Creator 5 Pro 0.4 nozzle` | Kiln's G-code: `PRINT_START` (bed, first tool, each used tool's temperature, chamber), `PRINT_END`, `PAUSE`, layer lines for the screen, `T[next_extruder]`. Machine limits as Kiln's config: 600 mm/s, 20,000 mm/s² (Flashforge's 30,000 would be sent to Klipper with `SET_VELOCITY_LIMIT`). Tool change time 20 s. |
-| `process/` | `0.20mm Standard @Kiln Creator 5 Pro` | `0.20mm Standard @FF C5` | Object labels on: `PRINT_START` meshes only the objects' area and primes beside them (Flashforge's turn them off). Accelerations at most 5,000 mm/s² (Flashforge's go to 10,000); raise them once prints come out clean. |
+| `process/` | `0.20mm Standard @Kiln Creator 5 Pro` | `0.20mm Standard @FF C5` | Object labels on: `PRINT_START` meshes only the objects' area and primes beside them (Flashforge's turn them off). Everything else, accelerations included (up to 10,000 mm/s²), is Flashforge's. |
 | `filament/` | `Flashforge HS PETG @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | 245 C and a 75 C bed, as PETG printed on the bench printer (Flashforge's: 235 C, 85 C). |
 
-Flashforge's other processes work too, with their labels off (the mesh then covers the
-whole plate) and their accelerations.
+Flashforge's other processes work too, with their labels off: the mesh then covers the
+whole plate and the prime line runs along its edge.
 
 ## Things to know
 
 - **One tool per print for now.** Hot tool changes inside a print are not written yet
   ([feature-gaps.md](../feature-gaps.md)), so slice each plate with one tool. `PRINT_START`
-  picks that tool up cold, heats it at the purge spot, draws a prime line and prints.
+  picks that tool up cold, heats it over the plate where the prime line starts, draws the
+  line and prints.
 - **The bed mesh covers 0-250 mm** of the 256 mm plate; the outer 6 mm use the mesh's edge.
 - Each tool's Z offset and X/Y correction are the printer's (`KILN_Z_OFFSET`,
   `KILN_XY_OFFSET`, the printed alignment); nothing here sets offsets.

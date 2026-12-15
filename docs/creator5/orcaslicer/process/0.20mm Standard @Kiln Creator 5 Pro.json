@@ -10,12 +10,5 @@
         "Creator 5 Pro 0.4 nozzle (Kiln)"
     ],
     "gcode_label_objects": "1",
-    "exclude_object": "1",
-    "default_acceleration": "5000",
-    "inner_wall_acceleration": "5000",
-    "sparse_infill_acceleration": "5000",
-    "internal_solid_infill_acceleration": "5000",
-    "bridge_acceleration": "5000",
-    "travel_acceleration": "5000",
-    "initial_layer_travel_acceleration": "5000"
+    "exclude_object": "1"
 }
