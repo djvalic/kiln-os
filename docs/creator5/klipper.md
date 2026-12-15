@@ -962,13 +962,16 @@ Temperatures for other tools give a warning (see the hook point below).
    down to `travel_z`.
 7. `SELECT_TOOL T=<tool>` cold (every target 0); check it is on the carriage. The pick-up sets
    the tool's G-code offset.
-8. To the purge spot (`TRASH_OFFSET MOVE=1`), heat the tool there and wait; the bed (and
-   chamber with `CHAMBER_WAIT=1`) again.
-9. With `PURGE=<mm>`, purge that much at 2.5 mm/s. Retract 2 mm, the part fan at full for 4 s
-   (`purge_cool`) so what oozed or was purged firms up and breaks off at the spot, fan off,
-   then out to X 250 (`clear_x`) before any Y move and on to the prime line at 200 mm/s
-   (`leave_speed`, `_PRIME_LINE`'s `travel_speed`): a fast move snaps a thin strand instead of
-   pulling it along.
+8. Over the plate, 3 mm (`_PRIME_LINE`'s `park_z`) above where the prime line will start
+   (`_PRIME_LINE PARK=1`), heat the tool there and wait; the bed (and chamber with
+   `CHAMBER_WAIT=1`) again. What oozes while it heats drops on the plate, and the prime line
+   runs over it. With `PURGE=<mm>`, when the prime line is off, or when the objects leave it no
+   room: at the purge spot (`TRASH_OFFSET MOVE=1`), off the plate, instead.
+9. With `PURGE=<mm>`, purge that much at 2.5 mm/s, then the part fan at full for 4 s
+   (`purge_cool`) so what was purged firms up and breaks off at the spot, fan off. Retract
+   2 mm (the prime line puts it back). From the purge spot, out to X 250 (`clear_x`) before any
+   Y move and on to the prime line at 200 mm/s (`leave_speed`, `_PRIME_LINE`'s
+   `travel_speed`): a fast move snaps a thin strand instead of pulling it along.
 10. The prime line (the AD5X's `_PRIME_LINE`, inside the 250 x 250 plate, clear of the objects
     and the brim), then `_PRINT_START_END` (the AD5X's). Unlike the AD5X's, it goes on the side
     of the objects nearest the purge spot, starting at the end nearest it, so the nozzle coming
