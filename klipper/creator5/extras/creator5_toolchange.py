@@ -50,8 +50,9 @@
 #
 # Every SELECT_TOOL and UNSELECT_TOOL refuses, before anything moves,
 # unless: enable is True; the axes in homed_axes are homed; no hotend has a
-# target set (a nozzle is never heated in its dock; a hot tool with its
-# heater off may go in or come out); the dock and grip switches agree; the
+# target set other than its tool's idle temperature (creator5_print's, in
+# a print; otherwise a nozzle is never heated in its dock; a hot tool with
+# its heater off may go in or come out); the dock and grip switches agree; the
 # tool to pick is in its dock; the dock positions are set; the grip motor
 # and its current reference exist (toolchanger.cfg). dry_run (the default)
 # then logs the planned steps (console and klippy.log, and
@@ -365,13 +366,18 @@ class Creator5Toolchange:
         if missing:
             return "home the printer first (%s not homed)" % (
                 "".join(missing),)
-        for name in self.extruders:
+        prints = self.printer.lookup_object('creator5_print', None)
+        for n, name in enumerate(self.extruders):
             heater = self.printer.lookup_object(name).get_heater()
             st = heater.get_status(now)
-            # A heater left on would heat a nozzle in its dock
-            if st['target'] > 0.:
+            # A heater left on would heat a nozzle in its dock; a tool's
+            # idle temperature or preheat (creator5_print's, a print's) may
+            # stay
+            if st['target'] > 0. and not (
+                    prints is not None and prints.docked_ok(n, st['target'])):
                 return ("%s has a target set (%.0f C): turn the hotends'"
-                        " heaters off before a change" % (name, st['target']))
+                        " heaters off before a change (or to the tool's idle"
+                        " temperature)" % (name, st['target']))
         if self.tool_number() == -2:
             return ("the dock and grip switches disagree (%s)"
                     % (", ".join("T%d %s" % (n, s) for n, s in enumerate(

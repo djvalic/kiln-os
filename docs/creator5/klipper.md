@@ -773,8 +773,8 @@ a step time is wrong, not the move. Open, with the stage C early timer
 ([mainboard-firmware.md](mainboard-firmware.md)).
 
 **Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
-`homed_axes: xyz` tried; hot changes in a print (heater off before the drop, on after the
-pick-up: not written yet, [the hook point](#the-hook-point-for-hot-changes)); the speeds raised toward stock's.
+`homed_axes: xyz` tried; hot changes in a print ([Tool changes in a
+print](#tool-changes-in-a-print), not yet run on the printer); the speeds raised toward stock's.
 
 ## Purge location
 
@@ -951,7 +951,7 @@ Checked before anything heats or moves (each an error that names the fix): the p
 the tool change loaded, enabled and not a dry run; dock and grip switches agree; a tool on the
 carriage with Z unhomed (`TOOL_RECOVER` first); the first tool has a measured nozzle height
 (`creator5_nozzle_floor`); its filament switch reads filament; `LEVEL=0` has a saved mesh.
-Temperatures for other tools give a warning (see the hook point below).
+Temperatures for other tools are kept for their changes ([Tool changes in a print](#tool-changes-in-a-print)).
 
 1. Reset: pause cleared, motion limits, absolute, fan off, mesh cleared, G-code offset 0;
    every hotend off; the per-tool temperatures stored.
@@ -1026,15 +1026,82 @@ only* (`PURGE_FILAMENT`, for filament already in the nozzle) or *Not now*. Nothi
 heats until a button is pressed. During a pause only for the paused print's tool; another
 tool's insert is a console line.
 
-### The hook point for hot changes
+### Tool changes in a print
 
-A change to another tool during a print is not written: `SELECT_TOOL` refuses it while a
-hotend has a target, so a multi-tool file stops at its first `T<n>` for another tool, with that
-error (the file's `T<n>` for the tool already on is a no-op). The place for it is the
-`T0`-`T3` macros in `toolchanger.cfg` (or `SELECT_TOOL`'s target check): store the leaving
-tool's temperature, `KILN_TOOL_TEMP S=0` for it, change, `KILN_TOOL_TEMP T=<new> S=<stored>
-WAIT=1` at the purge spot, purge. `KILN_TOOL_TEMP`'s stored temperatures already hold the
-values from `PRINT_START`.
+`T0`-`T3` (`toolchanger.cfg`) run `_KILN_TOOL_CHANGE T=<n>` (`print.cfg`). With every hotend
+off (a cold test, outside a print) that is `SELECT_TOOL` alone, as before; the tool already on
+does nothing. With a hotend heated, as in a print, every target during the change is 0 or its
+tool's idle temperature, and no docked nozzle is heated above that:
+
+1. The G-code state saved; the part fan's speed noted (after an `M400`, so a file's `M106`
+   just before the `T<n>` counts) and the fan off; the bed down to `travel_z` (10, the pin's frame;
+   never up); the head out along X to the docks' lane (`purge_box`'s `clear_x`).
+2. The leaving tool's hotend down to its idle temperature (below), or off without one; its
+   print temperature stays kept (`KILN_TOOL_TEMP`'s), so a later change back heats it again.
+   Any other hotend above its idle temperature off.
+3. `SELECT_TOOL T=<n>` (dropped, picked up, the new tool's G-code offset set), then
+   `KILN_REQUIRE_TOOL`. Steps 4-6 are `_KILN_TOOL_CHANGE_HEAT`, which reads the new tool's
+   temperature after the pick-up: preheated in its dock (below) to within `hot_margin` (10 C)
+   of its temperature, the rest is heated where it is and the head goes straight back (step
+   7), without the purge spot or the retract.
+4. At the purge spot (`TRASH_OFFSET MOVE=1`), the new tool heated, from its idle temperature
+   or from cold, to its kept temperature
+   (`PRINT_START`'s `T<n>_TEMP`, or the file's `M104 T<n>`), else the leaving tool's, and
+   waited for; a cancel ends the wait.
+5. `retract` mm (2) back and the part fan at full for `purge_cool` s (4), so what oozed while
+   heating breaks off at the spot. No purge by default (`purge` 0, as `PRINT_START`): each
+   tool keeps its own filament, so there is no color to flush, and no prime tower is needed
+   (the test cylinder below printed clean colors without one being needed); `purge` mm at
+   `purge_speed` (150 mm/min) pushes out that much first.
+6. Out along X to `clear_x`.
+7. Back to where the print was in G-code coordinates (the new
+   tool's offset applies): X/Y at the lowered bed, then Z, the retract pushed back. Then the
+   G-code state as it was (absolute or relative, speed) with the new tool's offset, and the
+   part fan's speed.
+
+**Idle temperatures.** Once the first tool is on the carriage, `PRINT_START` holds every
+other tool the file uses at an idle temperature in its dock (`KILN_TOOL_TEMP T=<n> S=<C>
+IDLE=1`), and notes the first tool's for its drop: `IDLE=` (all tools) or `T<n>_IDLE=` in the
+file, else `PRINT_START`'s `idle_temp` (170 C), never closer than `idle_below` (40 C) to the
+tool's print temperature; `IDLE=0` for none (docked tools stay cold, as before). This is the
+one case a docked nozzle heats, and only to its idle temperature: at most
+`[creator5_print] idle_max` (180 C; 0 = no idle temperatures). The docked-heater check leaves
+a docked hotend at its idle temperature on and turns anything above it off; the change's gate
+(`creator5_toolchange`) allows a target that is its tool's idle temperature. `PRINT_END` and
+`CANCEL_PRINT` turn them off with every other heater and forget them (`KILN_TOOL_TEMP
+RESET=1`). On the bench printer without idle temperatures each change took 60-69 s, about 40 s
+of it heating the new tool from cold to 240 C.
+
+**Preheat in the dock.** A tool with an idle temperature (a print's tool) that gets `S` above
+0 while docked (the file's `M104 T<n> S<C>` before its change, OrcaSlicer's preheat) heats to
+it in its dock, whose nozzle holder stops the ooze, so the change finds it hot and skips the
+purge spot. Not picked up within `[creator5_print] preheat_max` s (180; 0 = no preheat), it
+goes back to its idle temperature with a console line; `S0` ends it. A docked tool without
+an idle temperature (outside a print) still heats nothing, and `SET_HEATER_TEMPERATURE`
+(the screen, the web UIs) never preheats a docked tool. Not yet tried on the printer.
+
+**Heat for cleaning.** `KILN_TOOL_TEMP T=<n> S=<C> CLEAN=1` heats a tool that is out of its
+dock (both switches released: in your hand) to clean its nozzle: at most `clean_temp_max`
+(260 C), for at most `clean_max` s (600), then off with a console line; the tool's dock switch
+closing turns it off at once (checked once a second), and `S0` or any other `KILN_TOOL_TEMP`
+for it ends it. A tool in its dock is refused. A tool on the carriage gets a plain target
+(no time limit). `print.cfg`'s `SET_HEATER_TEMPERATURE` wrapper sends `CLEAN=1` for hotends,
+so the screen heats each tool this way: tap the nozzle temperature, pick the tool in the
+temperature graph's tool row, then a preset or a temperature (a material preset also heats
+the bed unless "Material presets heat the bed and chamber" is off). On the bench printer, T0
+in hand held 240 C and went off when it was put back in its dock.
+The variables are `_KILN_TOOL_CHANGE`'s (`purge`, `purge_speed`, `retract`, `purge_cool`,
+`travel_z`, `leave_speed`). Checked against the stand-in printer
+(`tools/test_creator5_print_macros.py`: the order, the targets, nothing docked above its idle,
+the way back, relative G-code, the leaving tool's temperature as the fallback, a cancel, the
+idle temperatures and their limits). On the bench printer (2026-12-15, by hand, cold bed): T0
+to T1 and back, T0 and T1 at 240 C, without idle temperatures: 69 s and 60 s, the head back at
+the same G-code position with the new tool's offset, the part fan back at its speed. Then a
+print with idle temperatures (170 C) and the bed at 85/75 C: a hollow cylinder, PETG in all four
+tools at 240 C, the tool changed every 5 layers, 7 changes over 40 layers. Each change took
+17-19 s for the drop and pick-up and about 45 s in all, the docked tools held at 170 C, no
+motor fallback; the colors lined up and the owner judged the prime tower the file also had
+unnecessary.
 
 ### Testing on the printer
 

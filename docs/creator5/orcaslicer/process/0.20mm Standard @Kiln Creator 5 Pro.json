@@ -10,5 +10,6 @@
         "Creator 5 Pro 0.4 nozzle (Kiln)"
     ],
     "gcode_label_objects": "1",
-    "exclude_object": "1"
+    "exclude_object": "1",
+    "enable_prime_tower": "0"
 }
