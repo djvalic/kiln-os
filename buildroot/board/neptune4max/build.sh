@@ -7,8 +7,9 @@
 #
 #   buildroot/board/neptune4max/build.sh                 all four stages
 #   buildroot/board/neptune4max/build.sh system uboot    only these, in this order
-#     system     the main image (configs/neptune4max_defconfig)
 #     recovery   the recovery initramfs (configs/neptune4max_recovery_defconfig)
+#     system     the main image (configs/neptune4max_defconfig; needs
+#                recovery: the image carries it, post-build.sh)
 #     uboot      U-Boot and the Rockchip boot images (uboot/build.sh; needs system)
 #     image      the eMMC image and the slot image (image/assemble.sh; needs all three)
 #
@@ -41,9 +42,9 @@ export N4M_DL=$BR/dl/neptune4max-boot
 JOBS=${N4M_JOBS:-$(nproc)}
 
 stages=("$@")
-[ ${#stages[@]} -gt 0 ] || stages=(system recovery uboot image)
+[ ${#stages[@]} -gt 0 ] || stages=(recovery system uboot image)
 for s in "${stages[@]}"; do
-	case "$s" in system|recovery|uboot|image) ;; *) sed -n '2,26p' "$0"; exit 1 ;; esac
+	case "$s" in system|recovery|uboot|image) ;; *) sed -n '2,27p' "$0"; exit 1 ;; esac
 done
 pin() { sed -n "s/^$1=//p" "$BR/PINS"; }
 [ -d "$SRC/.git" ] || { echo "no Buildroot in $SRC (buildroot/README.md)" >&2; exit 1; }
@@ -81,7 +82,7 @@ br() {
 	# installed with it (2026-12-13: an output built before kiln_screen
 	# existed kept the old install, and the image had no screen mirror)
 	local refresh=()
-	for p in klipper moonraker ad5x-system neptune4max-system neptune4max-recovery display-connector; do
+	for p in klipper moonraker kiln-system neptune4max-system neptune4max-recovery display-connector; do
 		if grep -q "^BR2_PACKAGE_$(echo "$p" | tr a-z- A-Z_)=y" "$out/.config"; then
 			refresh+=("$p")
 		fi

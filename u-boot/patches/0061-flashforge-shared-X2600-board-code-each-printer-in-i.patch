@@ -1,0 +1,3458 @@
+From ac651252723d24fa1d0c4619b668f501fa4b4731 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 14 Dec 2026 01:57:04 -0700
+Subject: [PATCH 61/61] flashforge: shared X2600 board code, each printer in
+ its own directory
+
+The AD5X's board directory, defconfig and device tree carried the
+Creator 5 as well. Split them along U-Boot's vendor/common convention:
+
+- board/flashforge/common/: what the printers share (board.c, the boot
+  rules, the stop key, the touch-hold window), with board.h's hooks a
+  printer may fill: ff_board_ethaddr (the AD5X's usershare /MAC),
+  ff_board_net_up and ff_board_net_cmd (the Creator 5's "usb start" for
+  a USB Ethernet adapter). Each hook does nothing by default.
+- board/flashforge/ad5x/ and board/flashforge/creator5/: Kconfig,
+  MAINTAINERS, the printer's .c and its .env, which includes the shared
+  include/env/flashforge/x2600.env.
+- TARGET_CREATOR5, configs/creator5_defconfig. Both defconfigs include
+  configs/flashforge-x2600.config; include/configs/ad5x.h becomes
+  flashforge-x2600.h. The Creator 5 no longer builds the AD5X's MAC
+  driver (its MAC has no PHY and was disabled).
+- arch/mips/dts/flashforge-x2600.dtsi: the shared nodes. ad5x.dts adds
+  the MAC, creator5.dts the USB host; creator5.dts no longer includes
+  ad5x.dts.
+
+The AD5X's device tree and default environment are the same, and both
+printers still get the same SPL. Strings and command names (ad5x_boot,
+ad5x.net=, the "ad5x: " messages) stay as they are.
+---
+ arch/mips/dts/Makefile                        |    3 +-
+ arch/mips/dts/ad5x.dts                        |  113 +-
+ arch/mips/dts/creator5.dts                    |   23 +-
+ arch/mips/dts/flashforge-x2600.dtsi           |   90 ++
+ arch/mips/mach-jz47xx/Kconfig                 |    6 +
+ arch/mips/mach-jz47xx/include/mach/x2600.h    |    2 +-
+ board/flashforge/ad5x/Kconfig                 |   15 -
+ board/flashforge/ad5x/MAINTAINERS             |    2 -
+ board/flashforge/ad5x/Makefile                |    2 +-
+ board/flashforge/ad5x/ad5x.c                  | 1201 +---------------
+ board/flashforge/ad5x/ad5x.env                |   25 +-
+ board/flashforge/common/Kconfig               |   18 +
+ board/flashforge/common/MAINTAINERS           |    9 +
+ board/flashforge/common/Makefile              |    3 +
+ board/flashforge/common/board.c               | 1205 +++++++++++++++++
+ board/flashforge/common/board.h               |   34 +
+ board/flashforge/{ad5x => common}/bootlogic.c |    2 +-
+ board/flashforge/{ad5x => common}/bootlogic.h |    4 +-
+ board/flashforge/{ad5x => common}/stopkey.h   |    2 +-
+ board/flashforge/{ad5x => common}/touchhold.h |    0
+ board/flashforge/creator5/Kconfig             |    6 +
+ board/flashforge/creator5/MAINTAINERS         |    6 +
+ board/flashforge/creator5/Makefile            |    3 +
+ board/flashforge/creator5/creator5.c          |   37 +
+ board/flashforge/creator5/creator5.env        |    1 +
+ configs/ad5x_defconfig                        |  107 +-
+ configs/creator5_defconfig                    |   15 +
+ configs/flashforge-x2600.config               |  105 ++
+ .../configs/{ad5x.h => flashforge-x2600.h}    |    8 +-
+ include/env/flashforge/x2600.env              |   25 +
+ 30 files changed, 1618 insertions(+), 1454 deletions(-)
+ create mode 100644 arch/mips/dts/flashforge-x2600.dtsi
+ create mode 100644 board/flashforge/common/Kconfig
+ create mode 100644 board/flashforge/common/MAINTAINERS
+ create mode 100644 board/flashforge/common/Makefile
+ create mode 100644 board/flashforge/common/board.c
+ create mode 100644 board/flashforge/common/board.h
+ rename board/flashforge/{ad5x => common}/bootlogic.c (99%)
+ rename board/flashforge/{ad5x => common}/bootlogic.h (98%)
+ rename board/flashforge/{ad5x => common}/stopkey.h (91%)
+ rename board/flashforge/{ad5x => common}/touchhold.h (100%)
+ create mode 100644 board/flashforge/creator5/Kconfig
+ create mode 100644 board/flashforge/creator5/MAINTAINERS
+ create mode 100644 board/flashforge/creator5/Makefile
+ create mode 100644 board/flashforge/creator5/creator5.c
+ create mode 100644 board/flashforge/creator5/creator5.env
+ create mode 100644 configs/creator5_defconfig
+ create mode 100644 configs/flashforge-x2600.config
+ rename include/configs/{ad5x.h => flashforge-x2600.h} (73%)
+ create mode 100644 include/env/flashforge/x2600.env
+
+diff --git a/arch/mips/dts/Makefile b/arch/mips/dts/Makefile
+index 29315066..a4ff0fd7 100644
+--- a/arch/mips/dts/Makefile
++++ b/arch/mips/dts/Makefile
+@@ -30,7 +30,8 @@ dtb-$(CONFIG_BOARD_SFR_NB4_SER) += sfr,nb4-ser.dtb
+ dtb-$(CONFIG_BOARD_TPLINK_WDR4300) += tplink_wdr4300.dtb
+ dtb-$(CONFIG_BOARD_VOCORE2) += vocore_vocore2.dtb
+ dtb-$(CONFIG_TARGET_JZ4780_CI20) += ci20.dtb
+-dtb-$(CONFIG_TARGET_AD5X) += ad5x.dtb creator5.dtb
++dtb-$(CONFIG_TARGET_AD5X) += ad5x.dtb
++dtb-$(CONFIG_TARGET_CREATOR5) += creator5.dtb
+ dtb-$(CONFIG_SOC_LUTON) += luton_pcb090.dtb luton_pcb091.dtb
+ dtb-$(CONFIG_SOC_OCELOT) += ocelot_pcb120.dtb ocelot_pcb123.dtb
+ dtb-$(CONFIG_SOC_JR2) += jr2_pcb110.dtb jr2_pcb111.dtb serval2_pcb112.dtb
+diff --git a/arch/mips/dts/ad5x.dts b/arch/mips/dts/ad5x.dts
+index 5de461f5..23debb14 100644
+--- a/arch/mips/dts/ad5x.dts
++++ b/arch/mips/dts/ad5x.dts
+@@ -1,111 +1,44 @@
+ // SPDX-License-Identifier: GPL-2.0+
+ /*
+- * Flashforge Adventurer 5X (Ingenic X2600), U-Boot proper.
++ * Flashforge Adventurer 5X (Ingenic X2600), U-Boot proper. What it shares
++ * with Flashforge's other X2600 printers is in flashforge-x2600.dtsi.
+  */
+ 
+-/dts-v1/;
++#include "flashforge-x2600.dtsi"
+ 
+ / {
+-	#address-cells = <1>;
+-	#size-cells = <1>;
+ 	compatible = "flashforge,ad5x", "ingenic,x2600";
+ 	model = "Flashforge Adventurer 5X";
+ 
+ 	aliases {
+ 		ethernet0 = &mac;
+-		mmc0 = &msc0;
+-		serial0 = &uart0;
+ 	};
+ 
+-	chosen {
+-		stdout-path = "serial0:115200n8";
+-	};
+-
+-	/*
+-	 * The touchscreen held at power on starts the recovery OS
+-	 * (board/flashforge/ad5x/touchhold.h): the TSC2007's PENIRQ on
+-	 * PC07, low while pressed. Read only.
+-	 */
++	/* the TSC2007's PENIRQ: low while pressed */
+ 	touch-hold {
+-		kiln,pin = <2 7>;
+ 		kiln,mode = "level";
+ 	};
++};
+ 
+-	memory@0 {
+-		device_type = "memory";
+-		reg = <0x00000000 0x0ec00000>;
+-	};
+-
+-	soc {
+-		compatible = "simple-bus";
+-		#address-cells = <1>;
+-		#size-cells = <1>;
+-		ranges;
+-		bootph-all;
+-
+-		/* UART0, on the DEBUG header (PE9/PE10), 24 MHz EXCLK */
+-		uart0: serial@10030000 {
+-			compatible = "ingenic,x2600-uart", "ingenic,jz4780-uart";
+-			reg = <0x10030000 0x100>;
+-			reg-shift = <2>;
+-			clock-frequency = <24000000>;
+-			bootph-all;
+-		};
+-
+-		/*
+-		 * MSC0, the eMMC. 4-bit: the SPL sets up only PD0-PD5 (the
+-		 * 4-bit group). 50 MHz, as Kiln's kernels run it.
+-		 */
+-		msc0: mmc@13450000 {
+-			compatible = "ingenic,x2600-dwcmshc";
+-			reg = <0x13450000 0x10000>;
+-			ingenic,msc-id = <0>;
+-			bus-width = <4>;
+-			max-frequency = <50000000>;
+-			non-removable;
+-			no-sd;
+-			no-sdio;
+-		};
+-
+-		/*
+-		 * The Ethernet MAC (DesignWare GMAC 3.7), RMII to an ICPlus
+-		 * IP101G at MDIO address 1, which gives the 50 MHz reference.
+-		 */
+-		mac: ethernet@134b0000 {
+-			compatible = "ingenic,x2600-mac";
+-			reg = <0x134b0000 0x2000>;
+-			phy-mode = "rmii";
+-			phy-handle = <&ip101g>;
+-			max-speed = <100>;
+-
+-			mdio {
+-				#address-cells = <1>;
+-				#size-cells = <0>;
+-
+-				ip101g: ethernet-phy@1 {
+-					reg = <1>;
+-				};
++&{/soc} {
++	/*
++	 * The Ethernet MAC (DesignWare GMAC 3.7), RMII to an ICPlus IP101G
++	 * at MDIO address 1, which gives the 50 MHz reference.
++	 */
++	mac: ethernet@134b0000 {
++		compatible = "ingenic,x2600-mac";
++		reg = <0x134b0000 0x2000>;
++		phy-mode = "rmii";
++		phy-handle = <&ip101g>;
++		max-speed = <100>;
++
++		mdio {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			ip101g: ethernet-phy@1 {
++				reg = <1>;
+ 			};
+ 		};
+-
+-		/*
+-		 * The OTG controller on J28, a DesignWare DWC2. Device mode
+-		 * only, for ums after a start over USB (the boot ROM's USB
+-		 * mode has its clock and PHY on then).
+-		 */
+-		otg: usb@13500000 {
+-			compatible = "snps,dwc2";
+-			reg = <0x13500000 0x40000>;
+-			dr_mode = "peripheral";
+-			/*
+-			 * The FIFO RAM is 3576 words (GHWCFG3) for RX, the
+-			 * non-periodic TX FIFO and 8 dedicated TX FIFOs
+-			 * (GHWCFG4): the driver's defaults (1024 + 1024 +
+-			 * 8 x 384) run past it. 1024 + 256 + 8 x 256 = 3328.
+-			 */
+-			g-rx-fifo-size = <1024>;
+-			g-np-tx-fifo-size = <256>;
+-			g-tx-fifo-size = <256 256 256 256 256 256 256 256>;
+-		};
+ 	};
+ };
+diff --git a/arch/mips/dts/creator5.dts b/arch/mips/dts/creator5.dts
+index 52be6fcf..2124767d 100644
+--- a/arch/mips/dts/creator5.dts
++++ b/arch/mips/dts/creator5.dts
+@@ -2,35 +2,26 @@
+ /*
+  * Flashforge Creator 5 and Creator 5 Pro (Ingenic X2600), U-Boot proper.
+  *
+- * As far as the boot goes the AD5X's board: the same X2600, eMMC on MSC0,
+- * UART0 and the same stock SPL and partition layout. No Ethernet: the
+- * MAC has no PHY on this board, so it stays off (no network rescue or
+- * netconsole over it); a USB Ethernet adapter on the outside USB-A port
+- * (the host-only DWC2 behind the internal hub) instead. The OTG
+- * controller's connector is inside the case. The touchscreen is a GT911
+- * (touch-hold: pulses).
++ * What it shares with Flashforge's other X2600 printers is in
++ * flashforge-x2600.dtsi: the X2600, eMMC on MSC0, UART0, the OTG
++ * controller (its connector inside the case). No Ethernet of its own (the
++ * MAC has no PHY on this board): a USB Ethernet adapter on the outside
++ * USB-A port, the host-only DWC2 behind the internal hub. The touchscreen
++ * is a GT911 (touch-hold: pulses).
+  */
+ 
+-#include "ad5x.dts"
++#include "flashforge-x2600.dtsi"
+ 
+ / {
+ 	compatible = "flashforge,creator5", "ingenic,x2600";
+ 	model = "Flashforge Creator 5";
+ 
+-	aliases {
+-		/delete-property/ ethernet0;
+-	};
+-
+ 	/* the GT911's INT on PC07: pulses while a finger is on the screen */
+ 	touch-hold {
+ 		kiln,mode = "pulses";
+ 	};
+ };
+ 
+-&mac {
+-	status = "disabled";
+-};
+-
+ /*
+  * The host-only DWC2 and its PHY: the internal hub (GL850G) with the
+  * outside USB-A port, the camera and the Wi-Fi. U-Boot uses it for a USB
+diff --git a/arch/mips/dts/flashforge-x2600.dtsi b/arch/mips/dts/flashforge-x2600.dtsi
+new file mode 100644
+index 00000000..45b4c63e
+--- /dev/null
++++ b/arch/mips/dts/flashforge-x2600.dtsi
+@@ -0,0 +1,90 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Flashforge's Ingenic X2600 printers (the Adventurer 5X, the Creator 5),
++ * U-Boot proper: what their boards share. Each printer's .dts adds its
++ * own (compatible, model, the touch controller's mode, the network).
++ */
++
++/dts-v1/;
++
++/ {
++	#address-cells = <1>;
++	#size-cells = <1>;
++
++	aliases {
++		mmc0 = &msc0;
++		serial0 = &uart0;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++
++	/*
++	 * The touchscreen held at power on starts the recovery OS
++	 * (board/flashforge/common/touchhold.h): the touch controller's
++	 * interrupt line on PC07, read only. Each printer's .dts gives
++	 * kiln,mode for its controller.
++	 */
++	touch-hold {
++		kiln,pin = <2 7>;
++	};
++
++	memory@0 {
++		device_type = "memory";
++		reg = <0x00000000 0x0ec00000>;
++	};
++
++	soc {
++		compatible = "simple-bus";
++		#address-cells = <1>;
++		#size-cells = <1>;
++		ranges;
++		bootph-all;
++
++		/* UART0, on the DEBUG header (PE9/PE10), 24 MHz EXCLK */
++		uart0: serial@10030000 {
++			compatible = "ingenic,x2600-uart", "ingenic,jz4780-uart";
++			reg = <0x10030000 0x100>;
++			reg-shift = <2>;
++			clock-frequency = <24000000>;
++			bootph-all;
++		};
++
++		/*
++		 * MSC0, the eMMC. 4-bit: the SPL sets up only PD0-PD5 (the
++		 * 4-bit group). 50 MHz, as Kiln's kernels run it.
++		 */
++		msc0: mmc@13450000 {
++			compatible = "ingenic,x2600-dwcmshc";
++			reg = <0x13450000 0x10000>;
++			ingenic,msc-id = <0>;
++			bus-width = <4>;
++			max-frequency = <50000000>;
++			non-removable;
++			no-sd;
++			no-sdio;
++		};
++
++		/*
++		 * The OTG controller (the AD5X's J28; inside the Creator 5's
++		 * case), a DesignWare DWC2. Device mode only, for ums after a
++		 * start over USB (the boot ROM's USB mode has its clock and
++		 * PHY on then).
++		 */
++		otg: usb@13500000 {
++			compatible = "snps,dwc2";
++			reg = <0x13500000 0x40000>;
++			dr_mode = "peripheral";
++			/*
++			 * The FIFO RAM is 3576 words (GHWCFG3) for RX, the
++			 * non-periodic TX FIFO and 8 dedicated TX FIFOs
++			 * (GHWCFG4): the driver's defaults (1024 + 1024 +
++			 * 8 x 384) run past it. 1024 + 256 + 8 x 256 = 3328.
++			 */
++			g-rx-fifo-size = <1024>;
++			g-np-tx-fifo-size = <256>;
++			g-tx-fifo-size = <256 256 256 256 256 256 256 256>;
++		};
++	};
++};
+diff --git a/arch/mips/mach-jz47xx/Kconfig b/arch/mips/mach-jz47xx/Kconfig
+index b98f0c80..54567367 100644
+--- a/arch/mips/mach-jz47xx/Kconfig
++++ b/arch/mips/mach-jz47xx/Kconfig
+@@ -36,9 +36,15 @@ config TARGET_AD5X
+ 	bool "Flashforge Adventurer 5X"
+ 	select SOC_X2600
+ 
++config TARGET_CREATOR5
++	bool "Flashforge Creator 5 and Creator 5 Pro"
++	select SOC_X2600
++
+ endchoice
+ 
+ source "board/imgtec/ci20/Kconfig"
++source "board/flashforge/common/Kconfig"
+ source "board/flashforge/ad5x/Kconfig"
++source "board/flashforge/creator5/Kconfig"
+ 
+ endmenu
+diff --git a/arch/mips/mach-jz47xx/include/mach/x2600.h b/arch/mips/mach-jz47xx/include/mach/x2600.h
+index 7da9178a..36f2eb0a 100644
+--- a/arch/mips/mach-jz47xx/include/mach/x2600.h
++++ b/arch/mips/mach-jz47xx/include/mach/x2600.h
+@@ -62,7 +62,7 @@ int x2600_socid(void);
+ #define AD5X_UBOOT_LBA		(0xa400 / 512)
+ /*
+  * The first MiB's last sector holds a network rescue record when the first
+- * MiB comes from ad5x_emmc_image.py --rescue (board/flashforge/ad5x): U-Boot
++ * MiB comes from ad5x_emmc_image.py --rescue (board/flashforge/common): U-Boot
+  * ends before it.
+  */
+ #define AD5X_RESCUE_LBA		(0x100000 / 512 - 1)
+diff --git a/board/flashforge/ad5x/Kconfig b/board/flashforge/ad5x/Kconfig
+index 2ca64ff8..56597a10 100644
+--- a/board/flashforge/ad5x/Kconfig
++++ b/board/flashforge/ad5x/Kconfig
+@@ -3,19 +3,4 @@ if TARGET_AD5X
+ config SYS_BOARD
+ 	default "ad5x"
+ 
+-config SYS_VENDOR
+-	default "flashforge"
+-
+-config SYS_CONFIG_NAME
+-	default "ad5x"
+-
+-config AD5X_SPL_CHAINLOAD
+-	bool "SPL for chainload tests only (no clocks or DDR set up)"
+-	depends on SPL
+-	help
+-	  Build the SPL to be started from Linux, which has the clocks and
+-	  the DDR running and the SPL in DDR: the clock and DDR setup is left
+-	  out. Such an SPL can't start from the boot ROM; the image tools in
+-	  Kiln's u-boot/ refuse to make a boot ROM image from it.
+-
+ endif
+diff --git a/board/flashforge/ad5x/MAINTAINERS b/board/flashforge/ad5x/MAINTAINERS
+index 44f47c09..93be99ec 100644
+--- a/board/flashforge/ad5x/MAINTAINERS
++++ b/board/flashforge/ad5x/MAINTAINERS
+@@ -2,7 +2,5 @@ FLASHFORGE ADVENTURER 5X
+ M:	Hunter Laux <hunterlaux@gmail.com>
+ S:	Maintained
+ F:	board/flashforge/ad5x/
+-F:	include/configs/ad5x.h
+ F:	configs/ad5x_defconfig
+ F:	arch/mips/dts/ad5x.dts
+-F:	arch/mips/mach-jz47xx/x2600/
+diff --git a/board/flashforge/ad5x/Makefile b/board/flashforge/ad5x/Makefile
+index ade25050..af4d3fb2 100644
+--- a/board/flashforge/ad5x/Makefile
++++ b/board/flashforge/ad5x/Makefile
+@@ -1,3 +1,3 @@
+ # SPDX-License-Identifier: GPL-2.0+
+ 
+-obj-y := ad5x.o bootlogic.o
++obj-y := ad5x.o
+diff --git a/board/flashforge/ad5x/ad5x.c b/board/flashforge/ad5x/ad5x.c
+index 43db9788..e17353b9 100644
+--- a/board/flashforge/ad5x/ad5x.c
++++ b/board/flashforge/ad5x/ad5x.c
+@@ -1,352 +1,30 @@
+ // SPDX-License-Identifier: GPL-2.0+
+ /*
+- * Flashforge Adventurer 5X (Ingenic X2600)
+- *
+- * U-Boot proper: started by Kiln's SPL from eMMC 0xA400, or wrapped as a
+- * uImage from a kernel slot by either SPL. It starts the main OS (slot B)
+- * with the kernel /data/ad5x/kernel/mainline and the failure records ask
+- * for, or the recovery OS (slot A: p1's kernel, Kiln's 6.6 once the main
+- * OS has put it there, and p2), by the rules in bootlogic.c. It reads
+- * /data (ext4) and rootfs2 (SquashFS) and never writes a filesystem; what
+- * it writes is in the "ota" partition: the boot flag (bytes 0-11, only
+- * when it falls back or slot A isn't startable), its state and records
+- * (512-byte sectors at 0x90000 and 0x90200) and its environment (512 KiB
+- * and 544 KiB).
++ * Flashforge Adventurer 5X (Ingenic X2600): its own part of U-Boot proper.
++ * The rest is shared with Flashforge's other X2600 printers
++ * (board/flashforge/common/).
+  */
+ 
+-#include <config.h>
+ #include <blk.h>
+-#include <command.h>
+-#include <console.h>
+ #include <env.h>
+-#include <fs.h>
+-#include <image.h>
+-#include <init.h>
+-#include <malloc.h>
+-#include <mapmem.h>
+-#include <mmc.h>
+ #include <net.h>
+ #include <part.h>
+-#include <asm/cache.h>
+-#include <asm/io.h>
+-#include <dm/ofnode.h>
+-#include <dm/uclass.h>
+-#include <asm/global_data.h>
+-#include <mach/ad5x_start.h>
+-#include <mach/x2600.h>
+-#include <linux/delay.h>
+ #include <linux/string.h>
+-#include <vsprintf.h>
+-#include <version_string.h>
+-#include "bootlogic.h"
+-#include "stopkey.h"
+-#include "touchhold.h"
+-
+-DECLARE_GLOBAL_DATA_PTR;
+-
+-/* U-Boot itself may take this long (the prompt: "ad5x_wdt off") */
+-#define AD5X_UBOOT_WDT_MS	120000
+-/* U-Boot's top of RAM: older kernels' crash log (ramoops) above it */
+-#define AD5X_RAMOOPS		0x0eb00000
+-#define AD5X_STATE_LBA		(AD5X_OTA_LBA + 0x90000 / 512)
+-#define AD5X_RECORDS_LBA	(AD5X_STATE_LBA + 1)
+-/* where kernels are loaded to (bootm moves them to their load address) */
+-#define AD5X_LOAD_MAIN		0x82000000
+-#define AD5X_LOAD_A		0x83000000
+-#define AD5X_KERNEL_MAX		(16 << 20)
+-/* small files: read here (free RAM, as fs_read's LMB check wants) */
+-#define AD5X_SCRATCH		0x84000000
+-
+-int board_early_init_f(void)
+-{
+-	x2600_uart0_plain_baud();
+-	/* loaded by the boot ROM over USB as stage 2: ums, no watchdog */
+-	if (x2600_cpspr_read() == AD5X_USB_STAGE2) {
+-		x2600_wdt_stop();
+-		return 0;
+-	}
+-	/*
+-	 * A hang in U-Boot resets the board. The SPL then sees U-Boot proper
+-	 * up (started from 0xA400: it boots the slot itself next) or a U-Boot
+-	 * from a kernel slot (it boots the other slot): mach/ad5x_start.h.
+-	 */
+-	x2600_wdt_start(AD5X_UBOOT_WDT_MS);
+-	x2600_cpspr_write(ad5x_start_uboot_entry(x2600_cpspr_read()));
+-	return 0;
+-}
+-
+-/*
+- * The MSC pads at 1.8 V before the eMMC is probed (mach/x2600.h). Kiln's
+- * SPL sets them; this covers a U-Boot started after anything that left
+- * them at 3.3 V, where the card answers but 50 MHz transfers fail.
+- */
+-int board_early_init_r(void)
+-{
+-	u32 ds = x2600_msc_pads_1v8();
+-
+-	if (!(ds & X2600_EXCLK_DS_POC))
+-		printf("ad5x: MSC pads at 3.3 V (EXCLK_DS 0x%x): now 1.8 V\n",
+-		       ds);
+-	return 0;
+-}
+-
+-/*
+- * 512 MiB in two banks (an X2600H; an X2600E has only the low 256 MiB,
+- * mach/x2600_ram.h): 256 MiB at 0 (lowmem, the only part KSEG0 reaches)
+- * and 256 MiB at 0x30000000. U-Boot keeps to the 236 MiB at 0 the stock
+- * SPL gives the stock kernel (mem=236M@0x0), which is plenty for it.
+- * Kiln's kernels get 252 MiB (x2600_args_kiln_low): above 236 MiB that
+- * is the 16 MiB the stock firmware keeps for its media drivers (rmem at
+- * 0x0EC00000), whose last 256 KiB hold the kernels' crash log (ramoops,
+- * 0x0FBC0000-0x0FBFFFFF), never touched by U-Boot. Above it the RISC-V
+- * co-processor's 4 MiB (0x0FC00000), which the SPL may have started.
+- */
+-int dram_init(void)
+-{
+-	gd->ram_size = 236 << 20;
+-	return 0;
+-}
+-
+-/*
+- * The last MiB of those 236 held the kernels' crash log (ramoops,
+- * 0x0EB00000-0x0EBFFFFF) until it moved to 0x0FBC0000, and still does for
+- * an older kernel (a rollback, an older recovery OS): U-Boot relocates
+- * itself, its heap and its stack below it, so such a crash log survives
+- * into the next start too.
+- */
+-phys_addr_t board_get_usable_ram_top(phys_size_t total_size)
+-{
+-	return CFG_SYS_SDRAM_BASE + AD5X_RAMOOPS;
+-}
+-
+-/* ---- the eMMC ---- */
+-
+-static struct blk_desc *ad5x_emmc(void)
+-{
+-	struct mmc *mmc = find_mmc_device(0);
+-
+-	if (!mmc || mmc_init(mmc))
+-		return NULL;
+-	return mmc_get_blk_desc(mmc);
+-}
+-
+-static int ad5x_read_sector(ulong lba, void *buf)
+-{
+-	struct blk_desc *desc = ad5x_emmc();
+-
+-	return desc && blk_dread(desc, lba, 1, buf) == 1 ? 0 : -EIO;
+-}
+-
+-static int ad5x_write_sector(ulong lba, const void *buf)
+-{
+-	struct blk_desc *desc = ad5x_emmc();
+-
+-	return desc && blk_dwrite(desc, lba, 1, buf) == 1 ? 0 : -EIO;
+-}
+-
+-/*
+- * The GPT must agree with the stock SPL's table (mach/x2600.h) and name
+- * the partitions as Kiln expects before U-Boot writes "ota" or reads
+- * /data: it addresses them by LBA, as the SPL does.
+- */
+-static int ad5x_layout_ok(void)
+-{
+-	static const struct {
+-		int part;
+-		const char *name;
+-		ulong start;
+-	} want[] = {
+-		{ 1, "kernel", AD5X_KERNEL_A_LBA },
+-		{ 2, "rootfs", AD5X_ROOTFS_A_LBA },
+-		{ 3, "kernel2", AD5X_KERNEL_B_LBA },
+-		{ 4, "rootfs2", AD5X_ROOTFS_B_LBA },
+-		{ 5, "ota", AD5X_OTA_LBA },
+-		{ 7, "userdata", 0 },
+-	};
+-	static int ok = -1;
+-	struct blk_desc *desc;
+-	struct disk_partition info;
+-	int i;
+-
+-	if (ok >= 0)
+-		return ok;
+-	desc = ad5x_emmc();
+-	ok = !!desc;
+-	for (i = 0; ok && i < ARRAY_SIZE(want); i++) {
+-		if (part_get_info(desc, want[i].part, &info) ||
+-		    strcmp((char *)info.name, want[i].name) ||
+-		    (want[i].start && info.start != want[i].start)) {
+-			printf("ad5x: GPT partition %d isn't %s at LBA 0x%lx\n",
+-			       want[i].part, want[i].name, want[i].start);
+-			ok = 0;
+-		}
+-	}
+-	return ok;
+-}
+-
+-/* "a" or "b", as the SPL reads the flag; NULL if it can't be read */
+-static const char *ad5x_read_slot(void)
+-{
+-	char buf[512] __aligned(ARCH_DMA_MINALIGN);
+-
+-	if (ad5x_read_sector(AD5X_OTA_LBA, buf))
+-		return NULL;
+-	return strncmp(buf, AD5X_FLAG_B, strlen(AD5X_FLAG_B)) ? "a" : "b";
+-}
+-
+-/*
+- * As "echo ota:kernel > /dev/mmcblk0p5" writes it: the string and a
+- * newline over the first bytes, the rest of the sector as it was.
+- */
+-static int ad5x_write_slot(char slot)
+-{
+-	char buf[512] __aligned(ARCH_DMA_MINALIGN);
+-	const char *s = slot == 'b' ? AD5X_FLAG_B "\n" : AD5X_FLAG_A "\n";
+-
+-	if (!ad5x_layout_ok() || ad5x_read_sector(AD5X_OTA_LBA, buf))
+-		return -EIO;
+-	memcpy(buf, s, strlen(s));
+-	return ad5x_write_sector(AD5X_OTA_LBA, buf);
+-}
+-
+-/* ---- files, read only ---- */
+-
+-/* @path on partition @part to @addr (at most @max bytes); its size or <0 */
+-static long ad5x_load(int part, const char *path, ulong addr, loff_t max)
+-{
+-	char dev[8];
+-	loff_t size, got;
+-
+-	snprintf(dev, sizeof(dev), "0:%d", part);
+-	if (fs_set_blk_dev("mmc", dev, FS_TYPE_ANY) || fs_size(path, &size) ||
+-	    size > max)
+-		return -ENOENT;
+-	if (fs_set_blk_dev("mmc", dev, FS_TYPE_ANY) ||
+-	    fs_read(path, addr, 0, size, &got) || got != size)
+-		return -EIO;
+-	return size;
+-}
+-
+-static int ad5x_exists(int part, const char *path)
+-{
+-	char dev[8];
+-
+-	snprintf(dev, sizeof(dev), "0:%d", part);
+-	return !fs_set_blk_dev("mmc", dev, FS_TYPE_ANY) && fs_exists(path);
+-}
+-
+-/* a small file into @buf (NUL-terminated, "" without it) */
+-static void ad5x_small(int part, const char *path, char *buf, unsigned int n)
+-{
+-	long len = ad5x_load(part, path, AD5X_SCRATCH, n - 1);
+-
+-	if (len < 0)
+-		len = 0;
+-	memcpy(buf, map_sysmem(AD5X_SCRATCH, len), len);
+-	buf[len] = '\0';
+-}
+-
+-/* first line of a small file, cleaned; "" without it */
+-static void ad5x_line(int part, const char *path, char *dst, unsigned int n)
+-{
+-	char buf[256];
+-
+-	ad5x_small(part, path, buf, sizeof(buf));
+-	ad5x_release_clean(dst, buf, n);
+-}
+-
+-/* ---- slot A ---- */
+-
+-/*
+- * A uImage at @lba that a kernel slot may hold: Linux for MIPS, header and
+- * data CRCs good, not a U-Boot (as a uImage for a kernel slot it is ih_os
+- * Linux, loaded at U-Boot's own address): loaded to @addr.
+- */
+-static int ad5x_check_kernel(ulong lba, ulong addr)
+-{
+-	struct blk_desc *desc = ad5x_emmc();
+-	struct legacy_img_hdr *hdr = map_sysmem(addr, 0);
+-	ulong blocks;
+-
+-	if (!desc || blk_dread(desc, lba, 1, hdr) != 1 ||
+-	    !image_check_magic(hdr) || !image_check_hcrc(hdr) ||
+-	    image_get_os(hdr) != IH_OS_LINUX ||
+-	    image_get_arch(hdr) != IH_ARCH_MIPS ||
+-	    image_get_load(hdr) == CONFIG_TEXT_BASE ||
+-	    image_get_image_size(hdr) > AD5X_KERNEL_SECTORS * 512)
+-		return 0;
+-	blocks = DIV_ROUND_UP(image_get_image_size(hdr), desc->blksz);
+-	if (blk_dread(desc, lba, blocks, hdr) != blocks ||
+-	    !image_check_dcrc(hdr))
+-		return 0;
+-	return 1;
+-}
+-
+-static int ad5x_squashfs_at(ulong lba)
+-{
+-	char buf[512] __aligned(ARCH_DMA_MINALIGN);
+-
+-	return !ad5x_read_sector(lba, buf) && !memcmp(buf, "hsqs", 4);
+-}
+-
+-/*
+- * The name of the kernel slot A holds (its uImage's, set by ad5x_gather).
+- * Only Kiln's 6.6 starts the recovery OS (ad5x_slot_a_kernel_ok): the
+- * main OS writes it there once Kiln's SPL is in the first MiB
+- * (S99ad5x-update-recovery). A p1 with Flashforge's 5.10 makes slot A not
+- * startable: this U-Boot never starts that kernel.
+- */
+-static char ad5x_a_name[IH_NMLEN + 1];
+-
+-/* ---- the environment ---- */
++#include "../common/board.h"
+ 
+ /*
+- * The boot settings live in the built-in environment. A stored environment
+- * from another build is reset to this build's, so that an updated U-Boot
+- * never runs an older build's settings. (The boot state is not in the
+- * environment: bootlogic.h.)
+- */
+-static void ad5x_env_follow_build(void)
+-{
+-	const char *built = env_get("ad5x_build");
+-
+-	if (built && !strcmp(built, version_string))
+-		return;
+-	printf("ad5x: environment from another build: defaults\n");
+-	env_set_default(NULL, 0);
+-	env_set("ad5x_build", version_string);
+-	if (ad5x_layout_ok())
+-		env_save();
+-}
+-
+-/*
+- * The unit's Ethernet address, as stock assigns it: the first line of
+- * /MAC on usershare (p6, the factory data), read only. Not when the
+- * environment already has one; without it the network commands make up
+- * a random, locally administered one.
+- *
+- * Only where the network may be used: a start over USB, the network
+- * rescue, netconsole switched on, and the prompt (someone asked for it
+- * with the stop key). The Ethernet device is probed on its first use
+- * (CONFIG_NET_LAZY_INIT), so a normal start touches neither usershare nor
+- * the MAC and its PHY.
++ * The unit's Ethernet address for its own MAC (the IP101G), as stock
++ * assigns it: the first line of /MAC on usershare (p6, the factory data),
++ * read only.
+  */
+ #define AD5X_USERSHARE		6
+-static void ad5x_ethaddr(void)
++void ff_board_ethaddr(void)
+ {
+ 	struct disk_partition info;
+ 	struct blk_desc *bd;
+ 	char line[32];
+ 	u8 mac[ARP_HLEN];
+ 
+-	if (env_get("ethaddr"))
+-		return;
+-	/*
+-	 * Only for the board's own MAC (the device tree's ethernet0): a USB
+-	 * adapter (the Creator 5) keeps the address in its ROM
+-	 */
+-	if (!ofnode_valid(ofnode_get_aliases_node("ethernet0")))
+-		return;
+ 	bd = ad5x_emmc();
+ 	if (!bd || part_get_info(bd, AD5X_USERSHARE, &info) ||
+ 	    strcmp((const char *)info.name, "usershare"))
+@@ -362,866 +40,3 @@ static void ad5x_ethaddr(void)
+ 	}
+ 	eth_env_set_enetaddr("ethaddr", mac);
+ }
+-
+-/*
+- * USB Ethernet (the Creator 5: no Ethernet of its own, an adapter on the
+- * host port): "usb start" once, before the network is first used. Its
+- * adapters appear as Ethernet devices only after that. Not on a normal
+- * start: only the network rescue, netconsole and the prompt use it.
+- */
+-/* what "usb start" found, for ad5x.net= (ad5x_net_state) */
+-static char ad5x_usb_sum[48];
+-
+-static void ad5x_usb_net(void)
+-{
+-	static int done;
+-	int ret;
+-
+-	if (!IS_ENABLED(CONFIG_USB_HOST_ETHER) || done)
+-		return;
+-	done = 1;
+-	printf("ad5x: USB for a USB Ethernet adapter (usb start)\n");
+-	ret = run_command("usb start", 0);
+-	snprintf(ad5x_usb_sum, sizeof(ad5x_usb_sum), ":usb=%s:hubs=%d:devs=%d",
+-		 ret ? "failed" : "ok", uclass_id_count(UCLASS_USB_HUB),
+-		 uclass_id_count(UCLASS_USB_DEV_GENERIC) +
+-		 uclass_id_count(UCLASS_ETH));
+-	printf("ad5x: usb start %s; %d hubs, %d Ethernet devices\n",
+-	       ret ? "failed" : "done", uclass_id_count(UCLASS_USB_HUB),
+-	       uclass_id_count(UCLASS_ETH));
+-}
+-
+-/*
+- * How far netconsole got, for the kernel's command line (ad5x.net=, by
+- * ad5x_bootargs): off (the file says so), no-eth (no Ethernet device),
+- * no-dhcp, or on; after a "usb start" also :usb=ok|failed:hubs=N:devs=M
+- * (hubs, and other USB devices plus Ethernet devices). Nothing without
+- * /data/ad5x/netconsole.
+- */
+-static void ad5x_net_state(const char *state)
+-{
+-	char v[64];
+-
+-	snprintf(v, sizeof(v), "%s%s", state, ad5x_usb_sum);
+-	env_set("ad5x_net", v);
+-}
+-
+-/* ---- netconsole ---- */
+-
+-/*
+- * U-Boot's console over UDP as well as UART0, for a printer without a
+- * serial cable (u-boot/README.md, "Netconsole"). Off unless switched on
+- * by /data/ad5x/netconsole (bootlogic.h: its first line the PC's IPv4
+- * address, or empty for the LAN's broadcast address), read by ad5x_boot
+- * before its key window: then a DHCP of at most 10 s (without an address
+- * the start goes on as without it) and output to port 6666 of that
+- * address. Output only; with /data/ad5x/netconsole-input as well, keys
+- * (the stop key too) come from that one unicast address, and the prompt
+- * they give resets the board after AD5X_NC_PROMPT_S idle seconds
+- * (bootretry), so a start stopped from the network goes on by itself.
+- *
+- * Nothing of it is kept: the boot command is never changed, and the
+- * console devices, ncip, the netconsole ports and bootretry are this
+- * build's at every start whatever a saveenv kept (overwrite_console(),
+- * ad5x_nc_reset()). The network rescue sends its console to the PC that
+- * serves it, output only.
+- *
+- * On every start: one fs_exists() of /data/ad5x/netconsole.
+- */
+-#define AD5X_NC_PROMPT_S	"300"
+-
+-/* console_init_r(): stdin, stdout and stderr serial, not the saved ones */
+-int overwrite_console(void)
+-{
+-	return 1;
+-}
+-
+-static void ad5x_nc_reset(void)
+-{
+-	static const char *const vars[] = {
+-		"ncip", "ncinport", "ncoutport", "bootretry", "ad5x_nc",
+-		"ad5x_nc_up", "ad5x_net", "ad5x_touch",
+-	};
+-	unsigned int i;
+-
+-	for (i = 0; i < ARRAY_SIZE(vars); i++)
+-		if (env_get(vars[i]))
+-			env_set(vars[i], NULL);
+-}
+-
+-/* @ip is the broadcast address of the network DHCP gave */
+-static int ad5x_nc_subnet_bcast(const char *ip)
+-{
+-	struct in_addr a = string_to_ip(ip);
+-
+-	return net_netmask.s_addr &&
+-	       (a.s_addr & net_netmask.s_addr) ==
+-	       (net_ip.s_addr & net_netmask.s_addr) &&
+-	       (a.s_addr | net_netmask.s_addr) == ~0U;
+-}
+-
+-static void ad5x_netconsole(void)
+-{
+-	static int done;
+-	char line[64];
+-	struct ad5x_nc nc;
+-
+-	if (done)
+-		return;
+-	done = 1;
+-	if (!ad5x_exists(7, "/ad5x/netconsole"))
+-		return;
+-	ad5x_small(7, "/ad5x/netconsole", line, sizeof(line));
+-	ad5x_nc_decide(1, line, ad5x_exists(7, "/ad5x/netconsole-input"), &nc);
+-	if (nc.note[0])
+-		printf("ad5x: netconsole: %s\n", nc.note);
+-	if (nc.mode == AD5X_NC_OFF) {
+-		ad5x_net_state("off");
+-		return;
+-	}
+-	ad5x_usb_net();
+-	if (!uclass_id_count(UCLASS_ETH)) {
+-		printf("ad5x: netconsole: no Ethernet device: serial only\n");
+-		ad5x_net_state("no-eth");
+-		return;
+-	}
+-	ad5x_ethaddr();
+-	env_set("autoload", "no");
+-	env_set("bootpretryperiod", "10000");
+-	if (run_command("dhcp", 0)) {
+-		printf("ad5x: netconsole: no address by DHCP: serial only\n");
+-		ad5x_net_state("no-dhcp");
+-		return;
+-	}
+-	ad5x_net_state("on");
+-	if (nc.mode == AD5X_NC_IN && ad5x_nc_subnet_bcast(nc.ip)) {
+-		printf("ad5x: netconsole: %s is this network's broadcast "
+-		       "address: output only\n", nc.ip);
+-		nc.mode = AD5X_NC_OUT;
+-	}
+-	env_set("ncip", nc.ip[0] ? nc.ip : NULL);	/* none: broadcast */
+-	env_set("stdout", "serial,nc");
+-	env_set("stderr", "serial,nc");
+-	if (nc.mode == AD5X_NC_IN) {
+-		env_set("stdin", "serial,nc");
+-		env_set("bootretry", AD5X_NC_PROMPT_S);
+-	}
+-	printf("ad5x: netconsole on: output to %s, UDP 6666; %s\n",
+-	       nc.ip[0] ? nc.ip : "the LAN's broadcast address",
+-	       nc.mode == AD5X_NC_IN ? "keys from there too (the prompt resets "
+-	       "after " AD5X_NC_PROMPT_S " s idle)" : "keys from the serial "
+-	       "console only");
+-}
+-
+-/* ---- network rescue ---- */
+-
+-/*
+- * A first MiB written by USBCloner after the rest of the eMMC was lost
+- * (ad5x_emmc_image.py --rescue, docs/emmc-repair.md) carries a record in
+- * its last sector (bootlogic.h, "network rescue record"): the PC that
+- * serves the image's rescue/, its HTTP port, rescue.scr's sha256, and
+- * optionally the Ethernet address and a static address.
+- *
+- * U-Boot then fetches rescue.scr over HTTP, checks its sha256 against the
+- * record and runs it. The script fetches every piece of the eMMC, checks
+- * each one's sha256, writes it and checks what reads back; the normal first
+- * MiB comes last and clears the record. Any failure: a reset after 10 s,
+- * and the rescue starts again from the record, AD5X_RESCUE_TRIES times in
+- * all (each start counted in the record before it runs); then U-Boot
+- * starts as without it and the record stays, saying "tries=3", until
+- * "ad5x_rescue clear" or Kiln's boot loader installer replaces it. The
+- * watchdog restarts at AD5X_RESCUE_WDT_S before the network setup and
+- * before each piece, so a hang anywhere is a reset (and a try) too.
+- *
+- * On every start: one sector read (LBA 2047), nothing more without the
+- * magic line.
+- */
+-#define AD5X_RESCUE_WDT_S	"900"
+-/* a USB Ethernet adapter appears only after "usb start" (ad5x_usb_net) */
+-#ifdef CONFIG_USB_HOST_ETHER
+-#define AD5X_KR_USB		"usb start; "
+-#else
+-#define AD5X_KR_USB		""
+-#endif
+-
+-static enum ad5x_rescue_state ad5x_rescue_read(char *sec,
+-					       struct ad5x_rescue_rec *r)
+-{
+-	if (ad5x_read_sector(AD5X_RESCUE_LBA, sec))
+-		return AD5X_RESCUE_NONE;
+-	return ad5x_rescue_parse(sec, r);
+-}
+-
+-static int ad5x_rescue(void)
+-{
+-	char sec[AD5X_REC_SIZE] __aligned(ARCH_DMA_MINALIGN);
+-	char out[AD5X_REC_SIZE] __aligned(ARCH_DMA_MINALIGN);
+-	struct ad5x_rescue_rec r;
+-
+-	switch (ad5x_rescue_read(sec, &r)) {
+-	case AD5X_RESCUE_NONE:
+-		return 0;
+-	case AD5X_RESCUE_BAD:
+-		printf("ad5x: network rescue record in LBA %u: %s: ignored\n",
+-		       AD5X_RESCUE_LBA, r.why);
+-		env_set("ad5x_rescue", "bad");
+-		return 0;
+-	case AD5X_RESCUE_GAVE_UP:
+-		printf("ad5x: network rescue record in LBA %u: given up after "
+-		       "%u tries; a normal start (\"ad5x_rescue clear\" removes "
+-		       "it)\n", AD5X_RESCUE_LBA, r.tries);
+-		env_set("ad5x_rescue", "gave-up");
+-		return 0;
+-	case AD5X_RESCUE_RUN:
+-		break;
+-	}
+-	/* this try counted first: a hang or reset from here on is one */
+-	if (ad5x_rescue_counted(sec, r.tries + 1, out) ||
+-	    ad5x_write_sector(AD5X_RESCUE_LBA, out) ||
+-	    ad5x_read_sector(AD5X_RESCUE_LBA, sec) ||
+-	    memcmp(sec, out, sizeof(out))) {
+-		printf("ad5x: network rescue record: can't count this try in "
+-		       "it: not started; a normal start\n");
+-		return 0;
+-	}
+-	x2600_wdt_stop();
+-	x2600_cpspr_write(0);
+-	env_set_default(NULL, 0);
+-	if (r.mac[0])
+-		env_set("ethaddr", r.mac);
+-	else
+-		ad5x_ethaddr();
+-	if (r.ip[0]) {
+-		env_set("ipaddr", r.ip);
+-		env_set("netmask", r.netmask);
+-		env_set("kr_net", "true");
+-	} else {
+-		env_set("kr_net", "setenv autoload no; dhcp");
+-	}
+-	env_set("kr_srv", r.server);
+-	env_set("httpdstp", r.port);
+-	env_set("kr_sha", r.sha256);
+-	env_set("kr_sa", "0x81000000");		/* the script */
+-	env_set("kr_la", "0x82000000");		/* a piece, up to 32 MiB */
+-	/* its read-back, above AD5X_SCRATCH (0x84000000, small files) */
+-	env_set("kr_rb", "0x86000000");
+-	env_set("kr_fail", "echo ad5x rescue: failed, again in 10 s; sleep 10; "
+-		"reset");
+-	/* the script sets f (path, or - for zeros), sz, blk, cnt, sum */
+-	env_set("kr_get", "if test \"${f}\" = -; then mw.b ${kr_la} 0 ${sz}; "
+-		"else wget ${kr_la} ${kr_srv}:${f}; fi && "
+-		"hash -v sha256 ${kr_la} ${sz} ${sum}");
+-	env_set("kr_piece", "ad5x_wdt " AD5X_RESCUE_WDT_S "; "
+-		"run kr_get || run kr_get || run kr_get || "
+-		"run kr_fail; mmc write ${kr_la} ${blk} ${cnt} && "
+-		"mmc read ${kr_rb} ${blk} ${cnt} && "
+-		"hash -v sha256 ${kr_rb} ${sz} ${sum} || run kr_fail");
+-	/* the console to the PC that serves, output only */
+-	env_set("ncip", r.server);
+-	env_set("kr_start", "ad5x_wdt " AD5X_RESCUE_WDT_S "; mmc dev 0; "
+-		AD5X_KR_USB "run kr_net || run kr_fail; "
+-		"setenv stdout serial,nc; setenv stderr serial,nc; "
+-		"wget ${kr_sa} ${kr_srv}:/rescue/rescue.scr || run kr_fail; "
+-		"hash -v sha256 ${kr_sa} ${filesize} ${kr_sha} || run kr_fail; "
+-		"source ${kr_sa} || run kr_fail");
+-	env_set("bootcmd", "run kr_start");
+-	env_set("bootdelay", "0");
+-	printf("ad5x: network rescue from %s:%s (the first MiB's record), "
+-	       "try %u of %u\n", r.server, r.port, r.tries + 1,
+-	       AD5X_RESCUE_TRIES);
+-	return 1;
+-}
+-
+-int board_late_init(void)
+-{
+-	/*
+-	 * Loaded by the boot ROM over USB after Kiln's SPL set up DDR as stage
+-	 * 1 only (ad5x_usbboot.py run-uboot): offer the eMMC as a USB disk on
+-	 * J28 (the host writes the image, docs: ad5x_emmc_image.py). This
+-	 * build's default environment in RAM only: the start writes nothing
+-	 * to the eMMC, whichever build's environment is there.
+-	 */
+-	if (x2600_cpspr_read() == AD5X_USB_STAGE2) {
+-		x2600_cpspr_write(0);
+-		printf("ad5x: started over USB: the eMMC as a USB disk (ums); "
+-		       "Ctrl-C stops it\n");
+-		env_set_default(NULL, 0);
+-		ad5x_ethaddr();
+-		env_set("bootcmd", "ums 0 mmc 0");
+-		env_set("bootdelay", "0");
+-		return 0;
+-	}
+-	if (ad5x_rescue())
+-		return 0;
+-	ad5x_env_follow_build();
+-	ad5x_nc_reset();
+-	env_set("ad5x_slot", ad5x_read_slot());
+-	return 0;
+-}
+-
+-/* ---- the watchdog over the jump to a kernel ---- */
+-
+-/*
+- * Seconds the watchdog runs into the kernel bootm starts next, 0: stopped
+- * (as both SPLs leave it). ad5x_boot sets it from ad5x_wdt_seconds() for
+- * each start: wdt_os seconds into Kiln's 6.6 or 7.3 when rootfs2 has
+- * /usr/lib/ad5x/watchdog.conf (its kernels take a running watchdog over:
+- * they feed it from the driver's probe until the userspace feeder opens
+- * /dev/watchdog, and stop it on halt and poweroff) and /data has no
+- * ad5x/watchdog.disable. Stopped for the recovery OS and for a bootm
+- * typed at the prompt.
+- *
+- * CPSPR gets what was started (ad5x_start_uboot_kernel(), which the SPL
+- * reads as a fresh start): "devmem 0x10000034 32" in Linux then shows the
+- * way this boot came up, until the kernel's reboot writes its own value.
+- */
+-static unsigned int ad5x_wdt_s;
+-static unsigned int ad5x_ub_what = AD5X_UB_BOOTM, ad5x_ub_tries;
+-
+-void board_preboot_os(void)
+-{
+-	if (ad5x_wdt_s)
+-		x2600_wdt_start(ad5x_wdt_s * 1000);
+-	else
+-		x2600_wdt_stop();
+-	x2600_cpspr_write(ad5x_start_uboot_kernel(ad5x_ub_what, ad5x_ub_tries));
+-}
+-
+-/* ---- the start ---- */
+-
+-static int ad5x_read_records(struct ad5x_inputs *in)
+-{
+-	char buf[AD5X_REC_SIZE] __aligned(ARCH_DMA_MINALIGN);
+-
+-	if (ad5x_read_sector(AD5X_STATE_LBA, buf) ||
+-	    ad5x_state_parse(buf, &in->state))
+-		memset(&in->state, 0, sizeof(in->state));
+-	if (ad5x_read_sector(AD5X_RECORDS_LBA, buf) ||
+-	    ad5x_records_parse(buf, &in->rec))
+-		memset(&in->rec, 0, sizeof(in->rec));
+-	return 0;
+-}
+-
+-/*
+- * The board's RAM (mach/x2600_ram.h), as the SPL decided it from the SoC
+- * ID in the eFuse: read once
+- */
+-static unsigned int ad5x_ram_mib(void)
+-{
+-	static int mib = -1;
+-
+-	if (mib < 0)
+-		mib = x2600_ram_mib(x2600_socid());
+-	return mib;
+-}
+-
+-static void ad5x_gather(struct ad5x_inputs *in)
+-{
+-	const char *slot = ad5x_read_slot();
+-
+-	memset(in, 0, sizeof(*in));
+-	in->flag_b = slot && *slot == 'b';
+-	ad5x_read_records(in);
+-	in->ram_mib = ad5x_ram_mib();
+-
+-	/* /data: p7, ext4 */
+-	in->data_ok = !fs_set_blk_dev("mmc", "0:7", FS_TYPE_EXT);
+-	if (in->data_ok) {
+-		in->mainline_wanted = ad5x_exists(7, "/ad5x/kernel/mainline");
+-		in->after_install =
+-			ad5x_exists(7, "/ad5x/install/recovery.squashfs");
+-		ad5x_line(7, "/ad5x/kernel/failed", in->s00_failed,
+-			  AD5X_REL_LEN);
+-		ad5x_line(7, "/ad5x/kernel/failed-mainline",
+-			  in->s00_failed_mainline, AD5X_REL_LEN);
+-		in->wdt_off = ad5x_exists(7, "/ad5x/watchdog.disable");
+-		/* extended memory mode: the owner's switch, the OS's record */
+-		in->ext_wanted = ad5x_exists(7, "/ad5x/kernel/extended-memory");
+-		in->ext_failed =
+-			ad5x_exists(7, "/ad5x/kernel/extended-memory-failed");
+-	}
+-
+-	/* rootfs2: p4, SquashFS */
+-	in->have_66 = ad5x_exists(4, "/usr/lib/ad5x/kernel66/xImage");
+-	ad5x_line(4, "/usr/lib/ad5x/kernel66/release", in->rel_66,
+-		  AD5X_REL_LEN);
+-	in->have_73 = ad5x_exists(4, "/usr/lib/ad5x/kernel-mainline/xImage");
+-	ad5x_line(4, "/usr/lib/ad5x/kernel-mainline/release", in->rel_73,
+-		  AD5X_REL_LEN);
+-	in->wdt_capable = ad5x_exists(4, "/usr/lib/ad5x/watchdog.conf");
+-
+-	/* slot A: p1's kernel (loaded to AD5X_LOAD_A) and p2's root */
+-	ad5x_a_name[0] = '\0';
+-	if (ad5x_check_kernel(AD5X_KERNEL_A_LBA, AD5X_LOAD_A)) {
+-		strlcpy(ad5x_a_name, image_get_name(map_sysmem(AD5X_LOAD_A, 0)),
+-			sizeof(ad5x_a_name));
+-		in->slot_a_ok = ad5x_slot_a_kernel_ok(ad5x_a_name) &&
+-				ad5x_squashfs_at(AD5X_ROOTFS_A_LBA);
+-	}
+-}
+-
+-static void ad5x_print(const struct ad5x_inputs *in)
+-{
+-	printf("ad5x: flag %s; state: %u tries, last %s %s; records: own "
+-	       "%s, mainline %s\n", in->flag_b ? "b" : "a", in->state.tries,
+-	       ad5x_kernel_name(in->state.kernel), in->state.release,
+-	       in->rec.failed_own[0] ? in->rec.failed_own : "-",
+-	       in->rec.failed_mainline[0] ? in->rec.failed_mainline : "-");
+-	printf("ad5x: /data %s (mainline %s, after install %s, S00 failed "
+-	       "%s/%s); rootfs2 6.6 %s %s, 7.3 %s %s; slot A %s, p1 %s%s\n",
+-	       in->data_ok ? "ok" : "unread", in->mainline_wanted ? "on" : "off",
+-	       in->after_install ? "yes" : "no",
+-	       in->s00_failed[0] ? in->s00_failed : "-",
+-	       in->s00_failed_mainline[0] ? in->s00_failed_mainline : "-",
+-	       in->have_66 ? "yes" : "no", in->rel_66,
+-	       in->have_73 ? "yes" : "no", in->rel_73,
+-	       in->slot_a_ok ? "ok" : "not startable",
+-	       ad5x_a_name[0] ? ad5x_a_name : "no kernel",
+-	       !ad5x_a_name[0] || ad5x_slot_a_kernel_ok(ad5x_a_name) ? "" :
+-	       " (not Kiln's 6.6: never started)");
+-	printf("ad5x: watchdog: wdt_os %lu, rootfs2 %s, /data %s\n",
+-	       env_get_ulong("wdt_os", 10, 0),
+-	       in->wdt_capable ? "feeds it" : "doesn't feed it",
+-	       in->wdt_off ? "switches it off" : "doesn't switch it off");
+-	printf("ad5x: memory: %u MiB; extended memory %s%s; unconfirmed "
+-	       "start %s; failed-mem %s\n", in->ram_mib,
+-	       in->ext_wanted ? "on" : "off",
+-	       in->ext_failed ? " (failed, on /data)" : "",
+-	       !in->state.tries ? "none" :
+-	       in->state.mem_ext ? "extended" : "standard",
+-	       in->rec.failed_mem[0] ? in->rec.failed_mem : "-");
+-}
+-
+-static int ad5x_commit(const struct ad5x_decision *d)
+-{
+-	char buf[AD5X_REC_SIZE] __aligned(ARCH_DMA_MINALIGN);
+-	int ret = 0;
+-
+-	if (!ad5x_layout_ok()) {
+-		printf("ad5x: layout not as expected: nothing written\n");
+-		return -EIO;
+-	}
+-	if (d->rec_changed) {
+-		if (ad5x_records_format(&d->rec, buf))
+-			printf("ad5x: records: a line didn't fit the sector, left out\n");
+-		ret |= ad5x_write_sector(AD5X_RECORDS_LBA, buf);
+-	}
+-	if (d->state_changed) {
+-		if (ad5x_state_format(&d->state, buf))
+-			printf("ad5x: state: a line didn't fit the sector, left out\n");
+-		ret |= ad5x_write_sector(AD5X_STATE_LBA, buf);
+-	}
+-	if (d->write_flag)
+-		ret |= ad5x_write_slot(d->write_flag > 0 ? 'a' : 'b');
+-	if (ret)
+-		printf("ad5x: writing to ota failed\n");
+-	return ret;
+-}
+-
+-/*
+- * @own: Kiln's kernel (ad5x.kernel=own panic=10 loglevel=5); @extra: and
+- * /data/ad5x/kernel/cmdline-extra after it, as S00ad5x-kernel adds it (the
+- * main OS only: the recovery OS starts without the owner's test options);
+- * @mem_ext: extended memory, the second bank kept (ad5x_decide() decided
+- * it for the main OS; the recovery OS: 0, always standard)
+- */
+-static void ad5x_bootargs(const char *root, int own, int extra_ok,
+-			  unsigned int wdt, int mem_ext)
+-{
+-	char extra[256] = "";
+-	char *args;
+-	long len;
+-	unsigned int mib = ad5x_ram_mib();
+-
+-	if (own && extra_ok) {
+-		/* as S00ad5x-kernel adds: cmdline-extra comes last */
+-		ad5x_small(7, "/ad5x/kernel/cmdline-extra", extra,
+-			   sizeof(extra));
+-		for (len = 0; extra[len]; len++)
+-			if (extra[len] == '\n' || extra[len] == '\r' ||
+-			    extra[len] == '\t')
+-				extra[len] = ' ';
+-	}
+-	args = malloc(CONFIG_SYS_CBSIZE);
+-	if (!args)
+-		return;
+-	snprintf(args, CONFIG_SYS_CBSIZE, "%s root=%s%s ad5x.uboot=1",
+-		 env_get("args_spl"), root,
+-		 own ? " ad5x.kernel=own panic=10 loglevel=5" : "");
+-	/* an X2600E's lpj, before cmdline-extra (the owner's) is added */
+-	x2600_args_lpj(args, mib);
+-	/* Kiln's kernel: the low window it gets (mach/x2600_ram.h) */
+-	if (own)
+-		x2600_args_kiln_low(args);
+-	/*
+-	 * what the touch line did in the key window (ad5x_wait_key): mode,
+-	 * held, blocks, the last block's low % and falling edges
+-	 */
+-	if (env_get("ad5x_touch"))
+-		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
+-			 " ad5x.touch=%s", env_get("ad5x_touch"));
+-	if (env_get("ad5x_net"))
+-		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
+-			 " ad5x.net=%s", env_get("ad5x_net"));
+-	/* the watchdog runs into this kernel: for how long (information) */
+-	if (wdt)
+-		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
+-			 " ad5x.wdt=%u", wdt);
+-	snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
+-		 " %s", extra);
+-	/*
+-	 * The second bank only for extended memory on 512 MiB: standard
+-	 * memory and 256 MiB (an X2600E, mach/x2600_ram.h, as the SPL
+-	 * decided) drop it, from args_spl or cmdline-extra alike; then
+-	 * ad5x.ram= and ad5x.memmode= for Linux userspace
+-	 */
+-	if (x2600_args_memory(args, CONFIG_SYS_CBSIZE, mib, mem_ext))
+-		printf("ad5x: %u MiB, extended memory: the second bank for "
+-		       "the kernel\n", mib);
+-	else
+-		printf("ad5x: %u MiB, standard memory: no second bank for the "
+-		       "kernel\n", mib);
+-	env_set("bootargs", args);
+-	free(args);
+-}
+-
+-static void ad5x_bootm(ulong addr)
+-{
+-	char cmd[32];
+-
+-	snprintf(cmd, sizeof(cmd), "bootm 0x%lx", addr);
+-	run_command(cmd, 0);	/* returns only when it failed */
+-}
+-
+-/* the stop key came (stopkey.h): someone is at the console */
+-static int ad5x_key;
+-
+-/*
+- * The prompt with the watchdog off only for someone who asked for it with
+- * the stop key. Otherwise (no eMMC, nothing to start) U-Boot proper gives
+- * up and resets: the SPL then boots the slot itself, or the other slot
+- * when this U-Boot came from one (mach/ad5x_start.h), instead of the
+- * printer waiting at a prompt nobody sees.
+- */
+-static void ad5x_to_prompt(const char *why)
+-{
+-	if (!ad5x_key) {
+-		printf("ad5x: %s, no stop key: U-Boot gives up, the SPL boots "
+-		       "the slot itself\n", why);
+-		mdelay(10);	/* the UART's FIFO */
+-		x2600_cpspr_write(ad5x_start_uboot_gave_up(x2600_cpspr_read()));
+-		x2600_wdt_start(10);
+-		while (1)
+-			;
+-	}
+-	x2600_wdt_stop();
+-	x2600_cpspr_write(0);
+-	printf("ad5x: %s: U-Boot prompt, watchdog off\n", why);
+-	ad5x_usb_net();		/* for dhcp, wget... typed here */
+-	ad5x_ethaddr();
+-}
+-
+-/* ---- the touchscreen held at power on (touchhold.h) ---- */
+-
+-/* GPIO port n's registers; PXPIN (offset 0) the pins' levels */
+-#define X2600_GPIO_PORT(n)	(0xb3601000UL + (n) * 0x1000)
+-
+-/*
+- * The device tree's /touch-hold node: "kiln,pin" = <port pin> (port 2:
+- * C) of the touch controller's interrupt line, "kiln,mode" "level" or
+- * "pulses". No node or a bad one: AD5X_TOUCH_OFF.
+- */
+-static enum ad5x_touch_mode ad5x_touch_dt(void __iomem **reg, u32 *bit)
+-{
+-	ofnode node = ofnode_path("/touch-hold");
+-	const char *mode;
+-	u32 pin[2];
+-
+-	if (!ofnode_valid(node) ||
+-	    ofnode_read_u32_array(node, "kiln,pin", pin, 2) ||
+-	    pin[0] > 4 || pin[1] > 31)
+-		return AD5X_TOUCH_OFF;
+-	mode = ofnode_read_string(node, "kiln,mode");
+-	*reg = (void __iomem *)X2600_GPIO_PORT(pin[0]);
+-	*bit = BIT(pin[1]);
+-	if (mode && !strcmp(mode, "level"))
+-		return AD5X_TOUCH_LEVEL;
+-	if (mode && !strcmp(mode, "pulses"))
+-		return AD5X_TOUCH_PULSES;
+-	return AD5X_TOUCH_OFF;
+-}
+-
+-static const char *ad5x_touch_name(enum ad5x_touch_mode m)
+-{
+-	return m == AD5X_TOUCH_LEVEL ? "level" :
+-	       m == AD5X_TOUCH_PULSES ? "pulses" : "off";
+-}
+-
+-/*
+- * The U-Boot prompt when the stop key comes within ad5x_delay seconds
+- * (1). Over the same seconds the touch line is sampled (touchhold.h):
+- * *touch_held once a block was held; the window still runs to its end,
+- * for the stop key.
+- */
+-static int ad5x_wait_key(int *touch_held)
+-{
+-	ulong s = env_get_ulong("ad5x_delay", 10, 2), ms;
+-	unsigned int st = 0, n, i;
+-	struct ad5x_touch t;
+-	void __iomem *reg = NULL;
+-	u32 bit = 0;
+-
+-	*touch_held = 0;
+-	env_set("ad5x_touch", NULL);
+-	if (!s)
+-		return 0;
+-	ad5x_touch_start(&t, ad5x_touch_dt(&reg, &bit));
+-	printf("ad5x: Ctrl-C or \"%s\" within %lu s for the U-Boot prompt; "
+-	       "touchscreen held: the recovery OS (%s)\n", AD5X_STOP_STRING, s,
+-	       ad5x_touch_name(t.mode));
+-	for (ms = 0; ms < s * 1000; ms += 10) {
+-		/* a bounded number per tick: a noisy line can't stall this */
+-		for (n = 0; n < 64 && tstc(); n++) {
+-			if (ad5x_stop_key(&st, getchar())) {
+-				ad5x_key = 1;
+-				return 1;
+-			}
+-		}
+-		/* 10 ms */
+-		for (i = 0; i < 10000 / AD5X_TOUCH_US; i++) {
+-			if (t.mode != AD5X_TOUCH_OFF)
+-				ad5x_touch_sample(&t, readl(reg) & bit);
+-			udelay(AD5X_TOUCH_US);
+-		}
+-	}
+-	if (t.mode != AD5X_TOUCH_OFF) {
+-		char m[48];
+-
+-		printf("ad5x: touchscreen %s (%u blocks; last: %u%% low, %u "
+-		       "falling edges)\n", t.held ? "held" : "not held",
+-		       t.blocks, t.last_lows / (AD5X_TOUCH_BLOCK / 100),
+-		       t.last_edges);
+-		/* for the kernel's command line (ad5x_bootargs) */
+-		snprintf(m, sizeof(m), "%s,%d,%u,%u,%u", ad5x_touch_name(t.mode),
+-			 t.held, t.blocks, t.last_lows / (AD5X_TOUCH_BLOCK / 100),
+-			 t.last_edges);
+-		env_set("ad5x_touch", m);
+-	}
+-	*touch_held = t.held;
+-	return 0;
+-}
+-
+-static int do_ad5x_boot(struct cmd_tbl *cmdtp, int flag, int argc,
+-			char *const argv[])
+-{
+-	struct ad5x_inputs in;
+-	struct ad5x_decision d;
+-	int dry = argc > 1 && !strcmp(argv[1], "-n");
+-	int touch_held = 0;
+-	unsigned int wdt;
+-	static char touch_args[CONFIG_SYS_CBSIZE + 40];
+-	int round;
+-	long len;
+-
+-	if (!dry)
+-		ad5x_netconsole();
+-	if (!dry && ad5x_wait_key(&touch_held)) {
+-		ad5x_to_prompt("key pressed");
+-		return CMD_RET_SUCCESS;
+-	}
+-	ad5x_gather(&in);
+-	in.touch_held = touch_held;
+-	ad5x_print(&in);
+-
+-	/* a kernel that can't even be loaded is left out, and decided again */
+-	for (round = 0; round < 4; round++) {
+-		ad5x_decide(&in, &d);
+-		wdt = ad5x_wdt_seconds(&in, &d,
+-				       env_get_ulong("wdt_os", 10, 0));
+-		printf("ad5x: %s\n", d.msg);
+-		if (d.target != AD5X_BOOT_PROMPT) {
+-			if (wdt)
+-				printf("ad5x: watchdog runs into the kernel "
+-				       "(%u s until its driver feeds it)\n",
+-				       wdt);
+-			else
+-				printf("ad5x: watchdog stopped for this "
+-				       "kernel\n");
+-		}
+-		if (dry)
+-			return CMD_RET_SUCCESS;
+-		if (d.target == AD5X_BOOT_PROMPT)
+-			break;
+-		ad5x_commit(&d);
+-
+-		if (d.target == AD5X_BOOT_RECOVERY) {
+-			/* p1's Kiln 6.6, loaded and checked by ad5x_gather */
+-			ad5x_bootargs("/dev/mmcblk0p2", 1, 0, 0, 0);
+-			/* for the recovery OS: why it was started */
+-			if (d.touch && env_get("bootargs")) {
+-				snprintf(touch_args, sizeof(touch_args),
+-					 "%s ad5x.rescue=touch",
+-					 env_get("bootargs"));
+-				env_set("bootargs", touch_args);
+-			}
+-			ad5x_ub_what = AD5X_UB_RECOVERY;
+-			ad5x_ub_tries = 0;
+-			ad5x_bootm(AD5X_LOAD_A);
+-			ad5x_ub_what = AD5X_UB_BOOTM;
+-			ad5x_ub_tries = 0;
+-			printf("ad5x: slot A's kernel didn't start\n");
+-			in.slot_a_ok = 0;
+-		} else {
+-			const char *path = d.kernel == AD5X_K_73 ?
+-				"/usr/lib/ad5x/kernel-mainline/xImage" :
+-				"/usr/lib/ad5x/kernel66/xImage";
+-
+-			len = ad5x_load(4, path, AD5X_LOAD_MAIN,
+-					AD5X_KERNEL_MAX);
+-			if (len > 0) {
+-				ad5x_bootargs("/dev/mmcblk0p4", 1, 1, wdt,
+-					      d.mem_ext);
+-				/* held, but slot A not startable: say so */
+-				if (in.touch_held && env_get("bootargs")) {
+-					snprintf(touch_args, sizeof(touch_args),
+-						 "%s ad5x.rescue=touch-no-recovery",
+-						 env_get("bootargs"));
+-					env_set("bootargs", touch_args);
+-				}
+-				ad5x_wdt_s = wdt;
+-				ad5x_ub_what = d.kernel == AD5X_K_73 ?
+-					AD5X_UB_MAIN_73 : AD5X_UB_MAIN_66;
+-				ad5x_ub_tries = d.state.tries;
+-				ad5x_bootm(AD5X_LOAD_MAIN);
+-				ad5x_ub_what = AD5X_UB_BOOTM;
+-				ad5x_ub_tries = 0;
+-				ad5x_wdt_s = 0;
+-			}
+-			printf("ad5x: %s didn't start\n", path);
+-			if (d.kernel == AD5X_K_73)
+-				in.have_73 = 0;
+-			else
+-				in.have_66 = 0;
+-		}
+-		/*
+-		 * the state written counts this attempt: start from it; the
+-		 * kernel never ran, so it says nothing about the memory
+-		 */
+-		in.state = d.state;
+-		in.state.mem_ext = 0;
+-		in.rec = d.rec;
+-		in.flag_b = d.write_flag ? d.write_flag < 0 : in.flag_b;
+-	}
+-	ad5x_to_prompt("nothing could be started");
+-	return CMD_RET_FAILURE;
+-}
+-
+-U_BOOT_CMD(ad5x_boot, 2, 0, do_ad5x_boot,
+-	   "start the main or the recovery OS (u-boot/README.md)",
+-	   "    - as at power on\n"
+-	   "ad5x_boot -n - only show what it would start and why");
+-
+-/* ad5x_flag [a|b]: show the boot flag, or set it for the next start */
+-static int do_ad5x_flag(struct cmd_tbl *cmdtp, int flag, int argc,
+-			char *const argv[])
+-{
+-	const char *slot;
+-
+-	if (argc == 1) {
+-		slot = ad5x_read_slot();
+-		if (!slot)
+-			return CMD_RET_FAILURE;
+-		printf("slot %s\n", slot);
+-		env_set("ad5x_slot", slot);
+-		return CMD_RET_SUCCESS;
+-	}
+-	if (argc != 2 || (strcmp(argv[1], "a") && strcmp(argv[1], "b")))
+-		return CMD_RET_USAGE;
+-	if (ad5x_write_slot(argv[1][0])) {
+-		printf("ad5x_flag: writing the boot flag failed\n");
+-		return CMD_RET_FAILURE;
+-	}
+-	printf("next start: slot %s\n", argv[1]);
+-	return CMD_RET_SUCCESS;
+-}
+-
+-U_BOOT_CMD(ad5x_flag, 2, 0, do_ad5x_flag,
+-	   "show or set the SPL's boot flag",
+-	   "      - show the slot the SPL boots (a: recovery, b: main)\n"
+-	   "ad5x_flag a|b  - set it for the next start");
+-
+-/*
+- * ad5x_wdt SECONDS|off: start the watchdog, so a hang from here on (in
+- * U-Boot, the kernel or early user space) resets the board, or stop it.
+- */
+-static int do_ad5x_wdt(struct cmd_tbl *cmdtp, int flag, int argc,
+-		       char *const argv[])
+-{
+-	unsigned long s;
+-
+-	if (argc != 2)
+-		return CMD_RET_USAGE;
+-	if (!strcmp(argv[1], "off")) {
+-		x2600_wdt_stop();
+-		printf("watchdog off\n");
+-		return CMD_RET_SUCCESS;
+-	}
+-	s = dectoul(argv[1], NULL);
+-	if (!s || s > X2600_WDT_MAX_MS / 1000)
+-		return CMD_RET_USAGE;
+-	x2600_wdt_start(s * 1000);
+-	printf("watchdog: reset in %lu s unless fed\n", s);
+-	return CMD_RET_SUCCESS;
+-}
+-
+-U_BOOT_CMD(ad5x_wdt, 2, 0, do_ad5x_wdt,
+-	   "start or stop the watchdog",
+-	   "SECONDS  - reset the board after SECONDS (1-1431) unless fed\n"
+-	   "ad5x_wdt off      - stop it");
+-
+-/*
+- * ad5x_rescue [clear]: the network rescue record in the first MiB's last
+- * sector (LBA 2047): what it says, or clear it (the sector zeroed, only
+- * when it holds a record).
+- */
+-static int do_ad5x_rescue(struct cmd_tbl *cmdtp, int flag, int argc,
+-			  char *const argv[])
+-{
+-	char sec[AD5X_REC_SIZE] __aligned(ARCH_DMA_MINALIGN);
+-	struct ad5x_rescue_rec r;
+-	enum ad5x_rescue_state st;
+-
+-	if (argc > 2 || (argc == 2 && strcmp(argv[1], "clear")))
+-		return CMD_RET_USAGE;
+-	if (ad5x_read_sector(AD5X_RESCUE_LBA, sec)) {
+-		printf("can't read LBA %u\n", AD5X_RESCUE_LBA);
+-		return CMD_RET_FAILURE;
+-	}
+-	st = ad5x_rescue_parse(sec, &r);
+-	if (st == AD5X_RESCUE_NONE) {
+-		printf("no network rescue record in LBA %u\n", AD5X_RESCUE_LBA);
+-		return CMD_RET_SUCCESS;
+-	}
+-	if (argc == 1) {
+-		if (st == AD5X_RESCUE_BAD)
+-			printf("a record that doesn't check (%s): ignored\n",
+-			       r.why);
+-		else
+-			printf("server %s:%s, %u of %u tries made%s\n",
+-			       r.server, r.port, r.tries, AD5X_RESCUE_TRIES,
+-			       st == AD5X_RESCUE_GAVE_UP ? ": given up" : "");
+-		return CMD_RET_SUCCESS;
+-	}
+-	memset(sec, 0, sizeof(sec));
+-	if (ad5x_write_sector(AD5X_RESCUE_LBA, sec)) {
+-		printf("writing LBA %u failed\n", AD5X_RESCUE_LBA);
+-		return CMD_RET_FAILURE;
+-	}
+-	printf("network rescue record cleared\n");
+-	return CMD_RET_SUCCESS;
+-}
+-
+-U_BOOT_CMD(ad5x_rescue, 2, 0, do_ad5x_rescue,
+-	   "the network rescue record (the first MiB's last sector)",
+-	   "       - show it\n"
+-	   "ad5x_rescue clear - remove it");
+diff --git a/board/flashforge/ad5x/ad5x.env b/board/flashforge/ad5x/ad5x.env
+index 6010b713..efd1f5cf 100644
+--- a/board/flashforge/ad5x/ad5x.env
++++ b/board/flashforge/ad5x/ad5x.env
+@@ -1,24 +1 @@
+-/*
+- * Kiln OS on the Flashforge Adventurer 5X. bootcmd runs ad5x_boot, which
+- * picks the system and the kernel (board/flashforge/ad5x/bootlogic.c,
+- * Kiln's u-boot/README.md "Boot rules"); nothing here holds state.
+- *
+- *   ad5x_delay  seconds to wait for a key (the U-Boot prompt, watchdog off)
+- *   wdt_os      seconds the watchdog runs into Kiln's 6.6 or 7.3 until the
+- *               kernel's driver feeds it (it probes within seconds; then
+- *               the kernel and the userspace feeder keep it fed), with
+- *               ad5x.wdt=SECONDS on the command line; only for a rootfs2
+- *               with /usr/lib/ad5x/watchdog.conf and without
+- *               /data/ad5x/watchdog.disable. 0: always stopped. The
+- *               recovery OS starts with it stopped.
+- *   args_spl    the stock SPL's command line without root= (lpj as the
+- *               2024 stock SPL's, the X2600H's; an X2600E gets its own:
+- *               x2600_args_lpj in mach/x2600_ram.h)
+- */
+-bootcmd=ad5x_boot
+-ad5x_delay=2
+-wdt_os=30
+-loadaddr=0x82000000
+-args_spl=console=ttyS0,115200n8 loglevel=8 mem=236M@0x0
+-	rmem=16M@0xec00000 rtos_size=4M@0xfc00000 mem=256M@0x30000000
+-	init=/linuxrc rootwait rootfstype=squashfs ro lpj=11935744
++#include <env/flashforge/x2600.env>
+diff --git a/board/flashforge/common/Kconfig b/board/flashforge/common/Kconfig
+new file mode 100644
+index 00000000..c6c700f5
+--- /dev/null
++++ b/board/flashforge/common/Kconfig
+@@ -0,0 +1,18 @@
++if TARGET_AD5X || TARGET_CREATOR5
++
++config SYS_VENDOR
++	default "flashforge"
++
++config SYS_CONFIG_NAME
++	default "flashforge-x2600"
++
++config AD5X_SPL_CHAINLOAD
++	bool "SPL for chainload tests only (no clocks or DDR set up)"
++	depends on SPL
++	help
++	  Build the SPL to be started from Linux, which has the clocks and
++	  the DDR running and the SPL in DDR: the clock and DDR setup is left
++	  out. Such an SPL can't start from the boot ROM; the image tools in
++	  Kiln's u-boot/ refuse to make a boot ROM image from it.
++
++endif
+diff --git a/board/flashforge/common/MAINTAINERS b/board/flashforge/common/MAINTAINERS
+new file mode 100644
+index 00000000..a1de93b0
+--- /dev/null
++++ b/board/flashforge/common/MAINTAINERS
+@@ -0,0 +1,9 @@
++FLASHFORGE X2600 PRINTERS (SHARED)
++M:	Hunter Laux <hunterlaux@gmail.com>
++S:	Maintained
++F:	board/flashforge/common/
++F:	include/env/flashforge/
++F:	include/configs/flashforge-x2600.h
++F:	configs/flashforge-x2600.config
++F:	arch/mips/dts/flashforge-x2600.dtsi
++F:	arch/mips/mach-jz47xx/x2600/
+diff --git a/board/flashforge/common/Makefile b/board/flashforge/common/Makefile
+new file mode 100644
+index 00000000..247b5a3d
+--- /dev/null
++++ b/board/flashforge/common/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0+
++
++obj-y := board.o bootlogic.o
+diff --git a/board/flashforge/common/board.c b/board/flashforge/common/board.c
+new file mode 100644
+index 00000000..00ecb9c3
+--- /dev/null
++++ b/board/flashforge/common/board.c
+@@ -0,0 +1,1205 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Flashforge's Ingenic X2600 printers (the Adventurer 5X, the Creator 5):
++ * what their U-Boot proper shares. Each printer's own part is in
++ * board/flashforge/<printer>/ (board.h: the hooks it may fill).
++ *
++ * U-Boot proper: started by Kiln's SPL from eMMC 0xA400, or wrapped as a
++ * uImage from a kernel slot by either SPL. It starts the main OS (slot B)
++ * with the kernel /data/ad5x/kernel/mainline and the failure records ask
++ * for, or the recovery OS (slot A: p1's kernel, Kiln's 6.6 once the main
++ * OS has put it there, and p2), by the rules in bootlogic.c. It reads
++ * /data (ext4) and rootfs2 (SquashFS) and never writes a filesystem; what
++ * it writes is in the "ota" partition: the boot flag (bytes 0-11, only
++ * when it falls back or slot A isn't startable), its state and records
++ * (512-byte sectors at 0x90000 and 0x90200) and its environment (512 KiB
++ * and 544 KiB).
++ */
++
++#include <config.h>
++#include <blk.h>
++#include <command.h>
++#include <console.h>
++#include <env.h>
++#include <fs.h>
++#include <image.h>
++#include <init.h>
++#include <malloc.h>
++#include <mapmem.h>
++#include <mmc.h>
++#include <net.h>
++#include <part.h>
++#include <asm/cache.h>
++#include <asm/io.h>
++#include <dm/ofnode.h>
++#include <dm/uclass.h>
++#include <asm/global_data.h>
++#include <mach/ad5x_start.h>
++#include <mach/x2600.h>
++#include <linux/delay.h>
++#include <linux/string.h>
++#include <vsprintf.h>
++#include <version_string.h>
++#include "board.h"
++#include "bootlogic.h"
++#include "stopkey.h"
++#include "touchhold.h"
++
++DECLARE_GLOBAL_DATA_PTR;
++
++/* U-Boot itself may take this long (the prompt: "ad5x_wdt off") */
++#define AD5X_UBOOT_WDT_MS	120000
++/* U-Boot's top of RAM: older kernels' crash log (ramoops) above it */
++#define AD5X_RAMOOPS		0x0eb00000
++#define AD5X_STATE_LBA		(AD5X_OTA_LBA + 0x90000 / 512)
++#define AD5X_RECORDS_LBA	(AD5X_STATE_LBA + 1)
++/* where kernels are loaded to (bootm moves them to their load address) */
++#define AD5X_LOAD_MAIN		0x82000000
++#define AD5X_LOAD_A		0x83000000
++#define AD5X_KERNEL_MAX		(16 << 20)
++/* small files: read here (free RAM, as fs_read's LMB check wants) */
++#define AD5X_SCRATCH		0x84000000
++
++int board_early_init_f(void)
++{
++	x2600_uart0_plain_baud();
++	/* loaded by the boot ROM over USB as stage 2: ums, no watchdog */
++	if (x2600_cpspr_read() == AD5X_USB_STAGE2) {
++		x2600_wdt_stop();
++		return 0;
++	}
++	/*
++	 * A hang in U-Boot resets the board. The SPL then sees U-Boot proper
++	 * up (started from 0xA400: it boots the slot itself next) or a U-Boot
++	 * from a kernel slot (it boots the other slot): mach/ad5x_start.h.
++	 */
++	x2600_wdt_start(AD5X_UBOOT_WDT_MS);
++	x2600_cpspr_write(ad5x_start_uboot_entry(x2600_cpspr_read()));
++	return 0;
++}
++
++/*
++ * The MSC pads at 1.8 V before the eMMC is probed (mach/x2600.h). Kiln's
++ * SPL sets them; this covers a U-Boot started after anything that left
++ * them at 3.3 V, where the card answers but 50 MHz transfers fail.
++ */
++int board_early_init_r(void)
++{
++	u32 ds = x2600_msc_pads_1v8();
++
++	if (!(ds & X2600_EXCLK_DS_POC))
++		printf("ad5x: MSC pads at 3.3 V (EXCLK_DS 0x%x): now 1.8 V\n",
++		       ds);
++	return 0;
++}
++
++/*
++ * 512 MiB in two banks (an X2600H; an X2600E has only the low 256 MiB,
++ * mach/x2600_ram.h): 256 MiB at 0 (lowmem, the only part KSEG0 reaches)
++ * and 256 MiB at 0x30000000. U-Boot keeps to the 236 MiB at 0 the stock
++ * SPL gives the stock kernel (mem=236M@0x0), which is plenty for it.
++ * Kiln's kernels get 252 MiB (x2600_args_kiln_low): above 236 MiB that
++ * is the 16 MiB the stock firmware keeps for its media drivers (rmem at
++ * 0x0EC00000), whose last 256 KiB hold the kernels' crash log (ramoops,
++ * 0x0FBC0000-0x0FBFFFFF), never touched by U-Boot. Above it the RISC-V
++ * co-processor's 4 MiB (0x0FC00000), which the SPL may have started.
++ */
++int dram_init(void)
++{
++	gd->ram_size = 236 << 20;
++	return 0;
++}
++
++/*
++ * The last MiB of those 236 held the kernels' crash log (ramoops,
++ * 0x0EB00000-0x0EBFFFFF) until it moved to 0x0FBC0000, and still does for
++ * an older kernel (a rollback, an older recovery OS): U-Boot relocates
++ * itself, its heap and its stack below it, so such a crash log survives
++ * into the next start too.
++ */
++phys_addr_t board_get_usable_ram_top(phys_size_t total_size)
++{
++	return CFG_SYS_SDRAM_BASE + AD5X_RAMOOPS;
++}
++
++/* ---- the eMMC ---- */
++
++struct blk_desc *ad5x_emmc(void)
++{
++	struct mmc *mmc = find_mmc_device(0);
++
++	if (!mmc || mmc_init(mmc))
++		return NULL;
++	return mmc_get_blk_desc(mmc);
++}
++
++static int ad5x_read_sector(ulong lba, void *buf)
++{
++	struct blk_desc *desc = ad5x_emmc();
++
++	return desc && blk_dread(desc, lba, 1, buf) == 1 ? 0 : -EIO;
++}
++
++static int ad5x_write_sector(ulong lba, const void *buf)
++{
++	struct blk_desc *desc = ad5x_emmc();
++
++	return desc && blk_dwrite(desc, lba, 1, buf) == 1 ? 0 : -EIO;
++}
++
++/*
++ * The GPT must agree with the stock SPL's table (mach/x2600.h) and name
++ * the partitions as Kiln expects before U-Boot writes "ota" or reads
++ * /data: it addresses them by LBA, as the SPL does.
++ */
++static int ad5x_layout_ok(void)
++{
++	static const struct {
++		int part;
++		const char *name;
++		ulong start;
++	} want[] = {
++		{ 1, "kernel", AD5X_KERNEL_A_LBA },
++		{ 2, "rootfs", AD5X_ROOTFS_A_LBA },
++		{ 3, "kernel2", AD5X_KERNEL_B_LBA },
++		{ 4, "rootfs2", AD5X_ROOTFS_B_LBA },
++		{ 5, "ota", AD5X_OTA_LBA },
++		{ 7, "userdata", 0 },
++	};
++	static int ok = -1;
++	struct blk_desc *desc;
++	struct disk_partition info;
++	int i;
++
++	if (ok >= 0)
++		return ok;
++	desc = ad5x_emmc();
++	ok = !!desc;
++	for (i = 0; ok && i < ARRAY_SIZE(want); i++) {
++		if (part_get_info(desc, want[i].part, &info) ||
++		    strcmp((char *)info.name, want[i].name) ||
++		    (want[i].start && info.start != want[i].start)) {
++			printf("ad5x: GPT partition %d isn't %s at LBA 0x%lx\n",
++			       want[i].part, want[i].name, want[i].start);
++			ok = 0;
++		}
++	}
++	return ok;
++}
++
++/* "a" or "b", as the SPL reads the flag; NULL if it can't be read */
++static const char *ad5x_read_slot(void)
++{
++	char buf[512] __aligned(ARCH_DMA_MINALIGN);
++
++	if (ad5x_read_sector(AD5X_OTA_LBA, buf))
++		return NULL;
++	return strncmp(buf, AD5X_FLAG_B, strlen(AD5X_FLAG_B)) ? "a" : "b";
++}
++
++/*
++ * As "echo ota:kernel > /dev/mmcblk0p5" writes it: the string and a
++ * newline over the first bytes, the rest of the sector as it was.
++ */
++static int ad5x_write_slot(char slot)
++{
++	char buf[512] __aligned(ARCH_DMA_MINALIGN);
++	const char *s = slot == 'b' ? AD5X_FLAG_B "\n" : AD5X_FLAG_A "\n";
++
++	if (!ad5x_layout_ok() || ad5x_read_sector(AD5X_OTA_LBA, buf))
++		return -EIO;
++	memcpy(buf, s, strlen(s));
++	return ad5x_write_sector(AD5X_OTA_LBA, buf);
++}
++
++/* ---- files, read only ---- */
++
++/* @path on partition @part to @addr (at most @max bytes); its size or <0 */
++static long ad5x_load(int part, const char *path, ulong addr, loff_t max)
++{
++	char dev[8];
++	loff_t size, got;
++
++	snprintf(dev, sizeof(dev), "0:%d", part);
++	if (fs_set_blk_dev("mmc", dev, FS_TYPE_ANY) || fs_size(path, &size) ||
++	    size > max)
++		return -ENOENT;
++	if (fs_set_blk_dev("mmc", dev, FS_TYPE_ANY) ||
++	    fs_read(path, addr, 0, size, &got) || got != size)
++		return -EIO;
++	return size;
++}
++
++static int ad5x_exists(int part, const char *path)
++{
++	char dev[8];
++
++	snprintf(dev, sizeof(dev), "0:%d", part);
++	return !fs_set_blk_dev("mmc", dev, FS_TYPE_ANY) && fs_exists(path);
++}
++
++/* a small file into @buf (NUL-terminated, "" without it) */
++void ad5x_small(int part, const char *path, char *buf, unsigned int n)
++{
++	long len = ad5x_load(part, path, AD5X_SCRATCH, n - 1);
++
++	if (len < 0)
++		len = 0;
++	memcpy(buf, map_sysmem(AD5X_SCRATCH, len), len);
++	buf[len] = '\0';
++}
++
++/* first line of a small file, cleaned; "" without it */
++static void ad5x_line(int part, const char *path, char *dst, unsigned int n)
++{
++	char buf[256];
++
++	ad5x_small(part, path, buf, sizeof(buf));
++	ad5x_release_clean(dst, buf, n);
++}
++
++/* ---- slot A ---- */
++
++/*
++ * A uImage at @lba that a kernel slot may hold: Linux for MIPS, header and
++ * data CRCs good, not a U-Boot (as a uImage for a kernel slot it is ih_os
++ * Linux, loaded at U-Boot's own address): loaded to @addr.
++ */
++static int ad5x_check_kernel(ulong lba, ulong addr)
++{
++	struct blk_desc *desc = ad5x_emmc();
++	struct legacy_img_hdr *hdr = map_sysmem(addr, 0);
++	ulong blocks;
++
++	if (!desc || blk_dread(desc, lba, 1, hdr) != 1 ||
++	    !image_check_magic(hdr) || !image_check_hcrc(hdr) ||
++	    image_get_os(hdr) != IH_OS_LINUX ||
++	    image_get_arch(hdr) != IH_ARCH_MIPS ||
++	    image_get_load(hdr) == CONFIG_TEXT_BASE ||
++	    image_get_image_size(hdr) > AD5X_KERNEL_SECTORS * 512)
++		return 0;
++	blocks = DIV_ROUND_UP(image_get_image_size(hdr), desc->blksz);
++	if (blk_dread(desc, lba, blocks, hdr) != blocks ||
++	    !image_check_dcrc(hdr))
++		return 0;
++	return 1;
++}
++
++static int ad5x_squashfs_at(ulong lba)
++{
++	char buf[512] __aligned(ARCH_DMA_MINALIGN);
++
++	return !ad5x_read_sector(lba, buf) && !memcmp(buf, "hsqs", 4);
++}
++
++/*
++ * The name of the kernel slot A holds (its uImage's, set by ad5x_gather).
++ * Only Kiln's 6.6 starts the recovery OS (ad5x_slot_a_kernel_ok): the
++ * main OS writes it there once Kiln's SPL is in the first MiB
++ * (S99ad5x-update-recovery). A p1 with Flashforge's 5.10 makes slot A not
++ * startable: this U-Boot never starts that kernel.
++ */
++static char ad5x_a_name[IH_NMLEN + 1];
++
++/* ---- the environment ---- */
++
++/*
++ * The boot settings live in the built-in environment. A stored environment
++ * from another build is reset to this build's, so that an updated U-Boot
++ * never runs an older build's settings. (The boot state is not in the
++ * environment: bootlogic.h.)
++ */
++static void ad5x_env_follow_build(void)
++{
++	const char *built = env_get("ad5x_build");
++
++	if (built && !strcmp(built, version_string))
++		return;
++	printf("ad5x: environment from another build: defaults\n");
++	env_set_default(NULL, 0);
++	env_set("ad5x_build", version_string);
++	if (ad5x_layout_ok())
++		env_save();
++}
++
++/*
++ * The printer's own Ethernet address (ff_board_ethaddr, board.h), when the
++ * environment has none; without one the network commands make up a
++ * random, locally administered one.
++ *
++ * Only where the network may be used: a start over USB, the network
++ * rescue, netconsole switched on, and the prompt (someone asked for it
++ * with the stop key). The Ethernet device is probed on its first use
++ * (CONFIG_NET_LAZY_INIT), so a normal start touches neither the factory
++ * data nor the network hardware.
++ */
++static void ad5x_ethaddr(void)
++{
++	if (!env_get("ethaddr"))
++		ff_board_ethaddr();
++}
++
++__weak void ff_board_ethaddr(void)
++{
++}
++
++/*
++ * The printer's network hardware that needs bringing up before the
++ * network is first used (ff_board_net_up, board.h: the Creator 5's USB
++ * Ethernet adapter). Not on a normal start: only the network rescue,
++ * netconsole and the prompt use it.
++ */
++/* what it found, for ad5x.net= (ad5x_net_state) */
++static char ad5x_usb_sum[48];
++
++static void ad5x_usb_net(void)
++{
++	static int done;
++
++	if (done)
++		return;
++	done = 1;
++	ff_board_net_up(ad5x_usb_sum, sizeof(ad5x_usb_sum));
++}
++
++__weak void ff_board_net_up(char *sum, size_t len)
++{
++}
++
++__weak const char *ff_board_net_cmd(void)
++{
++	return "";
++}
++
++/*
++ * How far netconsole got, for the kernel's command line (ad5x.net=, by
++ * ad5x_bootargs): off (the file says so), no-eth (no Ethernet device),
++ * no-dhcp, or on; then what ff_board_net_up found (the Creator 5:
++ * :usb=ok|failed:hubs=N:devs=M, hubs, and other USB devices plus Ethernet
++ * devices). Nothing without
++ * /data/ad5x/netconsole.
++ */
++static void ad5x_net_state(const char *state)
++{
++	char v[64];
++
++	snprintf(v, sizeof(v), "%s%s", state, ad5x_usb_sum);
++	env_set("ad5x_net", v);
++}
++
++/* ---- netconsole ---- */
++
++/*
++ * U-Boot's console over UDP as well as UART0, for a printer without a
++ * serial cable (u-boot/README.md, "Netconsole"). Off unless switched on
++ * by /data/ad5x/netconsole (bootlogic.h: its first line the PC's IPv4
++ * address, or empty for the LAN's broadcast address), read by ad5x_boot
++ * before its key window: then a DHCP of at most 10 s (without an address
++ * the start goes on as without it) and output to port 6666 of that
++ * address. Output only; with /data/ad5x/netconsole-input as well, keys
++ * (the stop key too) come from that one unicast address, and the prompt
++ * they give resets the board after AD5X_NC_PROMPT_S idle seconds
++ * (bootretry), so a start stopped from the network goes on by itself.
++ *
++ * Nothing of it is kept: the boot command is never changed, and the
++ * console devices, ncip, the netconsole ports and bootretry are this
++ * build's at every start whatever a saveenv kept (overwrite_console(),
++ * ad5x_nc_reset()). The network rescue sends its console to the PC that
++ * serves it, output only.
++ *
++ * On every start: one fs_exists() of /data/ad5x/netconsole.
++ */
++#define AD5X_NC_PROMPT_S	"300"
++
++/* console_init_r(): stdin, stdout and stderr serial, not the saved ones */
++int overwrite_console(void)
++{
++	return 1;
++}
++
++static void ad5x_nc_reset(void)
++{
++	static const char *const vars[] = {
++		"ncip", "ncinport", "ncoutport", "bootretry", "ad5x_nc",
++		"ad5x_nc_up", "ad5x_net", "ad5x_touch",
++	};
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(vars); i++)
++		if (env_get(vars[i]))
++			env_set(vars[i], NULL);
++}
++
++/* @ip is the broadcast address of the network DHCP gave */
++static int ad5x_nc_subnet_bcast(const char *ip)
++{
++	struct in_addr a = string_to_ip(ip);
++
++	return net_netmask.s_addr &&
++	       (a.s_addr & net_netmask.s_addr) ==
++	       (net_ip.s_addr & net_netmask.s_addr) &&
++	       (a.s_addr | net_netmask.s_addr) == ~0U;
++}
++
++static void ad5x_netconsole(void)
++{
++	static int done;
++	char line[64];
++	struct ad5x_nc nc;
++
++	if (done)
++		return;
++	done = 1;
++	if (!ad5x_exists(7, "/ad5x/netconsole"))
++		return;
++	ad5x_small(7, "/ad5x/netconsole", line, sizeof(line));
++	ad5x_nc_decide(1, line, ad5x_exists(7, "/ad5x/netconsole-input"), &nc);
++	if (nc.note[0])
++		printf("ad5x: netconsole: %s\n", nc.note);
++	if (nc.mode == AD5X_NC_OFF) {
++		ad5x_net_state("off");
++		return;
++	}
++	ad5x_usb_net();
++	if (!uclass_id_count(UCLASS_ETH)) {
++		printf("ad5x: netconsole: no Ethernet device: serial only\n");
++		ad5x_net_state("no-eth");
++		return;
++	}
++	ad5x_ethaddr();
++	env_set("autoload", "no");
++	env_set("bootpretryperiod", "10000");
++	if (run_command("dhcp", 0)) {
++		printf("ad5x: netconsole: no address by DHCP: serial only\n");
++		ad5x_net_state("no-dhcp");
++		return;
++	}
++	ad5x_net_state("on");
++	if (nc.mode == AD5X_NC_IN && ad5x_nc_subnet_bcast(nc.ip)) {
++		printf("ad5x: netconsole: %s is this network's broadcast "
++		       "address: output only\n", nc.ip);
++		nc.mode = AD5X_NC_OUT;
++	}
++	env_set("ncip", nc.ip[0] ? nc.ip : NULL);	/* none: broadcast */
++	env_set("stdout", "serial,nc");
++	env_set("stderr", "serial,nc");
++	if (nc.mode == AD5X_NC_IN) {
++		env_set("stdin", "serial,nc");
++		env_set("bootretry", AD5X_NC_PROMPT_S);
++	}
++	printf("ad5x: netconsole on: output to %s, UDP 6666; %s\n",
++	       nc.ip[0] ? nc.ip : "the LAN's broadcast address",
++	       nc.mode == AD5X_NC_IN ? "keys from there too (the prompt resets "
++	       "after " AD5X_NC_PROMPT_S " s idle)" : "keys from the serial "
++	       "console only");
++}
++
++/* ---- network rescue ---- */
++
++/*
++ * A first MiB written by USBCloner after the rest of the eMMC was lost
++ * (ad5x_emmc_image.py --rescue, docs/emmc-repair.md) carries a record in
++ * its last sector (bootlogic.h, "network rescue record"): the PC that
++ * serves the image's rescue/, its HTTP port, rescue.scr's sha256, and
++ * optionally the Ethernet address and a static address.
++ *
++ * U-Boot then fetches rescue.scr over HTTP, checks its sha256 against the
++ * record and runs it. The script fetches every piece of the eMMC, checks
++ * each one's sha256, writes it and checks what reads back; the normal first
++ * MiB comes last and clears the record. Any failure: a reset after 10 s,
++ * and the rescue starts again from the record, AD5X_RESCUE_TRIES times in
++ * all (each start counted in the record before it runs); then U-Boot
++ * starts as without it and the record stays, saying "tries=3", until
++ * "ad5x_rescue clear" or Kiln's boot loader installer replaces it. The
++ * watchdog restarts at AD5X_RESCUE_WDT_S before the network setup and
++ * before each piece, so a hang anywhere is a reset (and a try) too.
++ *
++ * On every start: one sector read (LBA 2047), nothing more without the
++ * magic line.
++ */
++#define AD5X_RESCUE_WDT_S	"900"
++
++static enum ad5x_rescue_state ad5x_rescue_read(char *sec,
++					       struct ad5x_rescue_rec *r)
++{
++	if (ad5x_read_sector(AD5X_RESCUE_LBA, sec))
++		return AD5X_RESCUE_NONE;
++	return ad5x_rescue_parse(sec, r);
++}
++
++static int ad5x_rescue(void)
++{
++	char sec[AD5X_REC_SIZE] __aligned(ARCH_DMA_MINALIGN);
++	char out[AD5X_REC_SIZE] __aligned(ARCH_DMA_MINALIGN);
++	char kr_start[512];
++	struct ad5x_rescue_rec r;
++
++	switch (ad5x_rescue_read(sec, &r)) {
++	case AD5X_RESCUE_NONE:
++		return 0;
++	case AD5X_RESCUE_BAD:
++		printf("ad5x: network rescue record in LBA %u: %s: ignored\n",
++		       AD5X_RESCUE_LBA, r.why);
++		env_set("ad5x_rescue", "bad");
++		return 0;
++	case AD5X_RESCUE_GAVE_UP:
++		printf("ad5x: network rescue record in LBA %u: given up after "
++		       "%u tries; a normal start (\"ad5x_rescue clear\" removes "
++		       "it)\n", AD5X_RESCUE_LBA, r.tries);
++		env_set("ad5x_rescue", "gave-up");
++		return 0;
++	case AD5X_RESCUE_RUN:
++		break;
++	}
++	/* this try counted first: a hang or reset from here on is one */
++	if (ad5x_rescue_counted(sec, r.tries + 1, out) ||
++	    ad5x_write_sector(AD5X_RESCUE_LBA, out) ||
++	    ad5x_read_sector(AD5X_RESCUE_LBA, sec) ||
++	    memcmp(sec, out, sizeof(out))) {
++		printf("ad5x: network rescue record: can't count this try in "
++		       "it: not started; a normal start\n");
++		return 0;
++	}
++	x2600_wdt_stop();
++	x2600_cpspr_write(0);
++	env_set_default(NULL, 0);
++	if (r.mac[0])
++		env_set("ethaddr", r.mac);
++	else
++		ad5x_ethaddr();
++	if (r.ip[0]) {
++		env_set("ipaddr", r.ip);
++		env_set("netmask", r.netmask);
++		env_set("kr_net", "true");
++	} else {
++		env_set("kr_net", "setenv autoload no; dhcp");
++	}
++	env_set("kr_srv", r.server);
++	env_set("httpdstp", r.port);
++	env_set("kr_sha", r.sha256);
++	env_set("kr_sa", "0x81000000");		/* the script */
++	env_set("kr_la", "0x82000000");		/* a piece, up to 32 MiB */
++	/* its read-back, above AD5X_SCRATCH (0x84000000, small files) */
++	env_set("kr_rb", "0x86000000");
++	env_set("kr_fail", "echo ad5x rescue: failed, again in 10 s; sleep 10; "
++		"reset");
++	/* the script sets f (path, or - for zeros), sz, blk, cnt, sum */
++	env_set("kr_get", "if test \"${f}\" = -; then mw.b ${kr_la} 0 ${sz}; "
++		"else wget ${kr_la} ${kr_srv}:${f}; fi && "
++		"hash -v sha256 ${kr_la} ${sz} ${sum}");
++	env_set("kr_piece", "ad5x_wdt " AD5X_RESCUE_WDT_S "; "
++		"run kr_get || run kr_get || run kr_get || "
++		"run kr_fail; mmc write ${kr_la} ${blk} ${cnt} && "
++		"mmc read ${kr_rb} ${blk} ${cnt} && "
++		"hash -v sha256 ${kr_rb} ${sz} ${sum} || run kr_fail");
++	/* the console to the PC that serves, output only */
++	env_set("ncip", r.server);
++	/* the printer's network bring-up first (ff_board_net_cmd, board.h) */
++	snprintf(kr_start, sizeof(kr_start), "ad5x_wdt " AD5X_RESCUE_WDT_S
++		 "; mmc dev 0; %srun kr_net || run kr_fail; "
++		 "setenv stdout serial,nc; setenv stderr serial,nc; "
++		 "wget ${kr_sa} ${kr_srv}:/rescue/rescue.scr || run kr_fail; "
++		 "hash -v sha256 ${kr_sa} ${filesize} ${kr_sha} || run kr_fail; "
++		 "source ${kr_sa} || run kr_fail", ff_board_net_cmd());
++	env_set("kr_start", kr_start);
++	env_set("bootcmd", "run kr_start");
++	env_set("bootdelay", "0");
++	printf("ad5x: network rescue from %s:%s (the first MiB's record), "
++	       "try %u of %u\n", r.server, r.port, r.tries + 1,
++	       AD5X_RESCUE_TRIES);
++	return 1;
++}
++
++int board_late_init(void)
++{
++	/*
++	 * Loaded by the boot ROM over USB after Kiln's SPL set up DDR as stage
++	 * 1 only (ad5x_usbboot.py run-uboot): offer the eMMC as a USB disk on
++	 * J28 (the host writes the image, docs: ad5x_emmc_image.py). This
++	 * build's default environment in RAM only: the start writes nothing
++	 * to the eMMC, whichever build's environment is there.
++	 */
++	if (x2600_cpspr_read() == AD5X_USB_STAGE2) {
++		x2600_cpspr_write(0);
++		printf("ad5x: started over USB: the eMMC as a USB disk (ums); "
++		       "Ctrl-C stops it\n");
++		env_set_default(NULL, 0);
++		ad5x_ethaddr();
++		env_set("bootcmd", "ums 0 mmc 0");
++		env_set("bootdelay", "0");
++		return 0;
++	}
++	if (ad5x_rescue())
++		return 0;
++	ad5x_env_follow_build();
++	ad5x_nc_reset();
++	env_set("ad5x_slot", ad5x_read_slot());
++	return 0;
++}
++
++/* ---- the watchdog over the jump to a kernel ---- */
++
++/*
++ * Seconds the watchdog runs into the kernel bootm starts next, 0: stopped
++ * (as both SPLs leave it). ad5x_boot sets it from ad5x_wdt_seconds() for
++ * each start: wdt_os seconds into Kiln's 6.6 or 7.3 when rootfs2 has
++ * /usr/lib/ad5x/watchdog.conf (its kernels take a running watchdog over:
++ * they feed it from the driver's probe until the userspace feeder opens
++ * /dev/watchdog, and stop it on halt and poweroff) and /data has no
++ * ad5x/watchdog.disable. Stopped for the recovery OS and for a bootm
++ * typed at the prompt.
++ *
++ * CPSPR gets what was started (ad5x_start_uboot_kernel(), which the SPL
++ * reads as a fresh start): "devmem 0x10000034 32" in Linux then shows the
++ * way this boot came up, until the kernel's reboot writes its own value.
++ */
++static unsigned int ad5x_wdt_s;
++static unsigned int ad5x_ub_what = AD5X_UB_BOOTM, ad5x_ub_tries;
++
++void board_preboot_os(void)
++{
++	if (ad5x_wdt_s)
++		x2600_wdt_start(ad5x_wdt_s * 1000);
++	else
++		x2600_wdt_stop();
++	x2600_cpspr_write(ad5x_start_uboot_kernel(ad5x_ub_what, ad5x_ub_tries));
++}
++
++/* ---- the start ---- */
++
++static int ad5x_read_records(struct ad5x_inputs *in)
++{
++	char buf[AD5X_REC_SIZE] __aligned(ARCH_DMA_MINALIGN);
++
++	if (ad5x_read_sector(AD5X_STATE_LBA, buf) ||
++	    ad5x_state_parse(buf, &in->state))
++		memset(&in->state, 0, sizeof(in->state));
++	if (ad5x_read_sector(AD5X_RECORDS_LBA, buf) ||
++	    ad5x_records_parse(buf, &in->rec))
++		memset(&in->rec, 0, sizeof(in->rec));
++	return 0;
++}
++
++/*
++ * The board's RAM (mach/x2600_ram.h), as the SPL decided it from the SoC
++ * ID in the eFuse: read once
++ */
++static unsigned int ad5x_ram_mib(void)
++{
++	static int mib = -1;
++
++	if (mib < 0)
++		mib = x2600_ram_mib(x2600_socid());
++	return mib;
++}
++
++static void ad5x_gather(struct ad5x_inputs *in)
++{
++	const char *slot = ad5x_read_slot();
++
++	memset(in, 0, sizeof(*in));
++	in->flag_b = slot && *slot == 'b';
++	ad5x_read_records(in);
++	in->ram_mib = ad5x_ram_mib();
++
++	/* /data: p7, ext4 */
++	in->data_ok = !fs_set_blk_dev("mmc", "0:7", FS_TYPE_EXT);
++	if (in->data_ok) {
++		in->mainline_wanted = ad5x_exists(7, "/ad5x/kernel/mainline");
++		in->after_install =
++			ad5x_exists(7, "/ad5x/install/recovery.squashfs");
++		ad5x_line(7, "/ad5x/kernel/failed", in->s00_failed,
++			  AD5X_REL_LEN);
++		ad5x_line(7, "/ad5x/kernel/failed-mainline",
++			  in->s00_failed_mainline, AD5X_REL_LEN);
++		in->wdt_off = ad5x_exists(7, "/ad5x/watchdog.disable");
++		/* extended memory mode: the owner's switch, the OS's record */
++		in->ext_wanted = ad5x_exists(7, "/ad5x/kernel/extended-memory");
++		in->ext_failed =
++			ad5x_exists(7, "/ad5x/kernel/extended-memory-failed");
++	}
++
++	/* rootfs2: p4, SquashFS */
++	in->have_66 = ad5x_exists(4, "/usr/lib/ad5x/kernel66/xImage");
++	ad5x_line(4, "/usr/lib/ad5x/kernel66/release", in->rel_66,
++		  AD5X_REL_LEN);
++	in->have_73 = ad5x_exists(4, "/usr/lib/ad5x/kernel-mainline/xImage");
++	ad5x_line(4, "/usr/lib/ad5x/kernel-mainline/release", in->rel_73,
++		  AD5X_REL_LEN);
++	in->wdt_capable = ad5x_exists(4, "/usr/lib/ad5x/watchdog.conf");
++
++	/* slot A: p1's kernel (loaded to AD5X_LOAD_A) and p2's root */
++	ad5x_a_name[0] = '\0';
++	if (ad5x_check_kernel(AD5X_KERNEL_A_LBA, AD5X_LOAD_A)) {
++		strlcpy(ad5x_a_name, image_get_name(map_sysmem(AD5X_LOAD_A, 0)),
++			sizeof(ad5x_a_name));
++		in->slot_a_ok = ad5x_slot_a_kernel_ok(ad5x_a_name) &&
++				ad5x_squashfs_at(AD5X_ROOTFS_A_LBA);
++	}
++}
++
++static void ad5x_print(const struct ad5x_inputs *in)
++{
++	printf("ad5x: flag %s; state: %u tries, last %s %s; records: own "
++	       "%s, mainline %s\n", in->flag_b ? "b" : "a", in->state.tries,
++	       ad5x_kernel_name(in->state.kernel), in->state.release,
++	       in->rec.failed_own[0] ? in->rec.failed_own : "-",
++	       in->rec.failed_mainline[0] ? in->rec.failed_mainline : "-");
++	printf("ad5x: /data %s (mainline %s, after install %s, S00 failed "
++	       "%s/%s); rootfs2 6.6 %s %s, 7.3 %s %s; slot A %s, p1 %s%s\n",
++	       in->data_ok ? "ok" : "unread", in->mainline_wanted ? "on" : "off",
++	       in->after_install ? "yes" : "no",
++	       in->s00_failed[0] ? in->s00_failed : "-",
++	       in->s00_failed_mainline[0] ? in->s00_failed_mainline : "-",
++	       in->have_66 ? "yes" : "no", in->rel_66,
++	       in->have_73 ? "yes" : "no", in->rel_73,
++	       in->slot_a_ok ? "ok" : "not startable",
++	       ad5x_a_name[0] ? ad5x_a_name : "no kernel",
++	       !ad5x_a_name[0] || ad5x_slot_a_kernel_ok(ad5x_a_name) ? "" :
++	       " (not Kiln's 6.6: never started)");
++	printf("ad5x: watchdog: wdt_os %lu, rootfs2 %s, /data %s\n",
++	       env_get_ulong("wdt_os", 10, 0),
++	       in->wdt_capable ? "feeds it" : "doesn't feed it",
++	       in->wdt_off ? "switches it off" : "doesn't switch it off");
++	printf("ad5x: memory: %u MiB; extended memory %s%s; unconfirmed "
++	       "start %s; failed-mem %s\n", in->ram_mib,
++	       in->ext_wanted ? "on" : "off",
++	       in->ext_failed ? " (failed, on /data)" : "",
++	       !in->state.tries ? "none" :
++	       in->state.mem_ext ? "extended" : "standard",
++	       in->rec.failed_mem[0] ? in->rec.failed_mem : "-");
++}
++
++static int ad5x_commit(const struct ad5x_decision *d)
++{
++	char buf[AD5X_REC_SIZE] __aligned(ARCH_DMA_MINALIGN);
++	int ret = 0;
++
++	if (!ad5x_layout_ok()) {
++		printf("ad5x: layout not as expected: nothing written\n");
++		return -EIO;
++	}
++	if (d->rec_changed) {
++		if (ad5x_records_format(&d->rec, buf))
++			printf("ad5x: records: a line didn't fit the sector, left out\n");
++		ret |= ad5x_write_sector(AD5X_RECORDS_LBA, buf);
++	}
++	if (d->state_changed) {
++		if (ad5x_state_format(&d->state, buf))
++			printf("ad5x: state: a line didn't fit the sector, left out\n");
++		ret |= ad5x_write_sector(AD5X_STATE_LBA, buf);
++	}
++	if (d->write_flag)
++		ret |= ad5x_write_slot(d->write_flag > 0 ? 'a' : 'b');
++	if (ret)
++		printf("ad5x: writing to ota failed\n");
++	return ret;
++}
++
++/*
++ * @own: Kiln's kernel (ad5x.kernel=own panic=10 loglevel=5); @extra: and
++ * /data/ad5x/kernel/cmdline-extra after it, as S00ad5x-kernel adds it (the
++ * main OS only: the recovery OS starts without the owner's test options);
++ * @mem_ext: extended memory, the second bank kept (ad5x_decide() decided
++ * it for the main OS; the recovery OS: 0, always standard)
++ */
++static void ad5x_bootargs(const char *root, int own, int extra_ok,
++			  unsigned int wdt, int mem_ext)
++{
++	char extra[256] = "";
++	char *args;
++	long len;
++	unsigned int mib = ad5x_ram_mib();
++
++	if (own && extra_ok) {
++		/* as S00ad5x-kernel adds: cmdline-extra comes last */
++		ad5x_small(7, "/ad5x/kernel/cmdline-extra", extra,
++			   sizeof(extra));
++		for (len = 0; extra[len]; len++)
++			if (extra[len] == '\n' || extra[len] == '\r' ||
++			    extra[len] == '\t')
++				extra[len] = ' ';
++	}
++	args = malloc(CONFIG_SYS_CBSIZE);
++	if (!args)
++		return;
++	snprintf(args, CONFIG_SYS_CBSIZE, "%s root=%s%s ad5x.uboot=1",
++		 env_get("args_spl"), root,
++		 own ? " ad5x.kernel=own panic=10 loglevel=5" : "");
++	/* an X2600E's lpj, before cmdline-extra (the owner's) is added */
++	x2600_args_lpj(args, mib);
++	/* Kiln's kernel: the low window it gets (mach/x2600_ram.h) */
++	if (own)
++		x2600_args_kiln_low(args);
++	/*
++	 * what the touch line did in the key window (ad5x_wait_key): mode,
++	 * held, blocks, the last block's low % and falling edges
++	 */
++	if (env_get("ad5x_touch"))
++		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
++			 " ad5x.touch=%s", env_get("ad5x_touch"));
++	if (env_get("ad5x_net"))
++		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
++			 " ad5x.net=%s", env_get("ad5x_net"));
++	/* the watchdog runs into this kernel: for how long (information) */
++	if (wdt)
++		snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
++			 " ad5x.wdt=%u", wdt);
++	snprintf(args + strlen(args), CONFIG_SYS_CBSIZE - strlen(args),
++		 " %s", extra);
++	/*
++	 * The second bank only for extended memory on 512 MiB: standard
++	 * memory and 256 MiB (an X2600E, mach/x2600_ram.h, as the SPL
++	 * decided) drop it, from args_spl or cmdline-extra alike; then
++	 * ad5x.ram= and ad5x.memmode= for Linux userspace
++	 */
++	if (x2600_args_memory(args, CONFIG_SYS_CBSIZE, mib, mem_ext))
++		printf("ad5x: %u MiB, extended memory: the second bank for "
++		       "the kernel\n", mib);
++	else
++		printf("ad5x: %u MiB, standard memory: no second bank for the "
++		       "kernel\n", mib);
++	env_set("bootargs", args);
++	free(args);
++}
++
++static void ad5x_bootm(ulong addr)
++{
++	char cmd[32];
++
++	snprintf(cmd, sizeof(cmd), "bootm 0x%lx", addr);
++	run_command(cmd, 0);	/* returns only when it failed */
++}
++
++/* the stop key came (stopkey.h): someone is at the console */
++static int ad5x_key;
++
++/*
++ * The prompt with the watchdog off only for someone who asked for it with
++ * the stop key. Otherwise (no eMMC, nothing to start) U-Boot proper gives
++ * up and resets: the SPL then boots the slot itself, or the other slot
++ * when this U-Boot came from one (mach/ad5x_start.h), instead of the
++ * printer waiting at a prompt nobody sees.
++ */
++static void ad5x_to_prompt(const char *why)
++{
++	if (!ad5x_key) {
++		printf("ad5x: %s, no stop key: U-Boot gives up, the SPL boots "
++		       "the slot itself\n", why);
++		mdelay(10);	/* the UART's FIFO */
++		x2600_cpspr_write(ad5x_start_uboot_gave_up(x2600_cpspr_read()));
++		x2600_wdt_start(10);
++		while (1)
++			;
++	}
++	x2600_wdt_stop();
++	x2600_cpspr_write(0);
++	printf("ad5x: %s: U-Boot prompt, watchdog off\n", why);
++	ad5x_usb_net();		/* for dhcp, wget... typed here */
++	ad5x_ethaddr();
++}
++
++/* ---- the touchscreen held at power on (touchhold.h) ---- */
++
++/* GPIO port n's registers; PXPIN (offset 0) the pins' levels */
++#define X2600_GPIO_PORT(n)	(0xb3601000UL + (n) * 0x1000)
++
++/*
++ * The device tree's /touch-hold node: "kiln,pin" = <port pin> (port 2:
++ * C) of the touch controller's interrupt line, "kiln,mode" "level" or
++ * "pulses". No node or a bad one: AD5X_TOUCH_OFF.
++ */
++static enum ad5x_touch_mode ad5x_touch_dt(void __iomem **reg, u32 *bit)
++{
++	ofnode node = ofnode_path("/touch-hold");
++	const char *mode;
++	u32 pin[2];
++
++	if (!ofnode_valid(node) ||
++	    ofnode_read_u32_array(node, "kiln,pin", pin, 2) ||
++	    pin[0] > 4 || pin[1] > 31)
++		return AD5X_TOUCH_OFF;
++	mode = ofnode_read_string(node, "kiln,mode");
++	*reg = (void __iomem *)X2600_GPIO_PORT(pin[0]);
++	*bit = BIT(pin[1]);
++	if (mode && !strcmp(mode, "level"))
++		return AD5X_TOUCH_LEVEL;
++	if (mode && !strcmp(mode, "pulses"))
++		return AD5X_TOUCH_PULSES;
++	return AD5X_TOUCH_OFF;
++}
++
++static const char *ad5x_touch_name(enum ad5x_touch_mode m)
++{
++	return m == AD5X_TOUCH_LEVEL ? "level" :
++	       m == AD5X_TOUCH_PULSES ? "pulses" : "off";
++}
++
++/*
++ * The U-Boot prompt when the stop key comes within ad5x_delay seconds
++ * (1). Over the same seconds the touch line is sampled (touchhold.h):
++ * *touch_held once a block was held; the window still runs to its end,
++ * for the stop key.
++ */
++static int ad5x_wait_key(int *touch_held)
++{
++	ulong s = env_get_ulong("ad5x_delay", 10, 2), ms;
++	unsigned int st = 0, n, i;
++	struct ad5x_touch t;
++	void __iomem *reg = NULL;
++	u32 bit = 0;
++
++	*touch_held = 0;
++	env_set("ad5x_touch", NULL);
++	if (!s)
++		return 0;
++	ad5x_touch_start(&t, ad5x_touch_dt(&reg, &bit));
++	printf("ad5x: Ctrl-C or \"%s\" within %lu s for the U-Boot prompt; "
++	       "touchscreen held: the recovery OS (%s)\n", AD5X_STOP_STRING, s,
++	       ad5x_touch_name(t.mode));
++	for (ms = 0; ms < s * 1000; ms += 10) {
++		/* a bounded number per tick: a noisy line can't stall this */
++		for (n = 0; n < 64 && tstc(); n++) {
++			if (ad5x_stop_key(&st, getchar())) {
++				ad5x_key = 1;
++				return 1;
++			}
++		}
++		/* 10 ms */
++		for (i = 0; i < 10000 / AD5X_TOUCH_US; i++) {
++			if (t.mode != AD5X_TOUCH_OFF)
++				ad5x_touch_sample(&t, readl(reg) & bit);
++			udelay(AD5X_TOUCH_US);
++		}
++	}
++	if (t.mode != AD5X_TOUCH_OFF) {
++		char m[48];
++
++		printf("ad5x: touchscreen %s (%u blocks; last: %u%% low, %u "
++		       "falling edges)\n", t.held ? "held" : "not held",
++		       t.blocks, t.last_lows / (AD5X_TOUCH_BLOCK / 100),
++		       t.last_edges);
++		/* for the kernel's command line (ad5x_bootargs) */
++		snprintf(m, sizeof(m), "%s,%d,%u,%u,%u", ad5x_touch_name(t.mode),
++			 t.held, t.blocks, t.last_lows / (AD5X_TOUCH_BLOCK / 100),
++			 t.last_edges);
++		env_set("ad5x_touch", m);
++	}
++	*touch_held = t.held;
++	return 0;
++}
++
++static int do_ad5x_boot(struct cmd_tbl *cmdtp, int flag, int argc,
++			char *const argv[])
++{
++	struct ad5x_inputs in;
++	struct ad5x_decision d;
++	int dry = argc > 1 && !strcmp(argv[1], "-n");
++	int touch_held = 0;
++	unsigned int wdt;
++	static char touch_args[CONFIG_SYS_CBSIZE + 40];
++	int round;
++	long len;
++
++	if (!dry)
++		ad5x_netconsole();
++	if (!dry && ad5x_wait_key(&touch_held)) {
++		ad5x_to_prompt("key pressed");
++		return CMD_RET_SUCCESS;
++	}
++	ad5x_gather(&in);
++	in.touch_held = touch_held;
++	ad5x_print(&in);
++
++	/* a kernel that can't even be loaded is left out, and decided again */
++	for (round = 0; round < 4; round++) {
++		ad5x_decide(&in, &d);
++		wdt = ad5x_wdt_seconds(&in, &d,
++				       env_get_ulong("wdt_os", 10, 0));
++		printf("ad5x: %s\n", d.msg);
++		if (d.target != AD5X_BOOT_PROMPT) {
++			if (wdt)
++				printf("ad5x: watchdog runs into the kernel "
++				       "(%u s until its driver feeds it)\n",
++				       wdt);
++			else
++				printf("ad5x: watchdog stopped for this "
++				       "kernel\n");
++		}
++		if (dry)
++			return CMD_RET_SUCCESS;
++		if (d.target == AD5X_BOOT_PROMPT)
++			break;
++		ad5x_commit(&d);
++
++		if (d.target == AD5X_BOOT_RECOVERY) {
++			/* p1's Kiln 6.6, loaded and checked by ad5x_gather */
++			ad5x_bootargs("/dev/mmcblk0p2", 1, 0, 0, 0);
++			/* for the recovery OS: why it was started */
++			if (d.touch && env_get("bootargs")) {
++				snprintf(touch_args, sizeof(touch_args),
++					 "%s ad5x.rescue=touch",
++					 env_get("bootargs"));
++				env_set("bootargs", touch_args);
++			}
++			ad5x_ub_what = AD5X_UB_RECOVERY;
++			ad5x_ub_tries = 0;
++			ad5x_bootm(AD5X_LOAD_A);
++			ad5x_ub_what = AD5X_UB_BOOTM;
++			ad5x_ub_tries = 0;
++			printf("ad5x: slot A's kernel didn't start\n");
++			in.slot_a_ok = 0;
++		} else {
++			const char *path = d.kernel == AD5X_K_73 ?
++				"/usr/lib/ad5x/kernel-mainline/xImage" :
++				"/usr/lib/ad5x/kernel66/xImage";
++
++			len = ad5x_load(4, path, AD5X_LOAD_MAIN,
++					AD5X_KERNEL_MAX);
++			if (len > 0) {
++				ad5x_bootargs("/dev/mmcblk0p4", 1, 1, wdt,
++					      d.mem_ext);
++				/* held, but slot A not startable: say so */
++				if (in.touch_held && env_get("bootargs")) {
++					snprintf(touch_args, sizeof(touch_args),
++						 "%s ad5x.rescue=touch-no-recovery",
++						 env_get("bootargs"));
++					env_set("bootargs", touch_args);
++				}
++				ad5x_wdt_s = wdt;
++				ad5x_ub_what = d.kernel == AD5X_K_73 ?
++					AD5X_UB_MAIN_73 : AD5X_UB_MAIN_66;
++				ad5x_ub_tries = d.state.tries;
++				ad5x_bootm(AD5X_LOAD_MAIN);
++				ad5x_ub_what = AD5X_UB_BOOTM;
++				ad5x_ub_tries = 0;
++				ad5x_wdt_s = 0;
++			}
++			printf("ad5x: %s didn't start\n", path);
++			if (d.kernel == AD5X_K_73)
++				in.have_73 = 0;
++			else
++				in.have_66 = 0;
++		}
++		/*
++		 * the state written counts this attempt: start from it; the
++		 * kernel never ran, so it says nothing about the memory
++		 */
++		in.state = d.state;
++		in.state.mem_ext = 0;
++		in.rec = d.rec;
++		in.flag_b = d.write_flag ? d.write_flag < 0 : in.flag_b;
++	}
++	ad5x_to_prompt("nothing could be started");
++	return CMD_RET_FAILURE;
++}
++
++U_BOOT_CMD(ad5x_boot, 2, 0, do_ad5x_boot,
++	   "start the main or the recovery OS (u-boot/README.md)",
++	   "    - as at power on\n"
++	   "ad5x_boot -n - only show what it would start and why");
++
++/* ad5x_flag [a|b]: show the boot flag, or set it for the next start */
++static int do_ad5x_flag(struct cmd_tbl *cmdtp, int flag, int argc,
++			char *const argv[])
++{
++	const char *slot;
++
++	if (argc == 1) {
++		slot = ad5x_read_slot();
++		if (!slot)
++			return CMD_RET_FAILURE;
++		printf("slot %s\n", slot);
++		env_set("ad5x_slot", slot);
++		return CMD_RET_SUCCESS;
++	}
++	if (argc != 2 || (strcmp(argv[1], "a") && strcmp(argv[1], "b")))
++		return CMD_RET_USAGE;
++	if (ad5x_write_slot(argv[1][0])) {
++		printf("ad5x_flag: writing the boot flag failed\n");
++		return CMD_RET_FAILURE;
++	}
++	printf("next start: slot %s\n", argv[1]);
++	return CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(ad5x_flag, 2, 0, do_ad5x_flag,
++	   "show or set the SPL's boot flag",
++	   "      - show the slot the SPL boots (a: recovery, b: main)\n"
++	   "ad5x_flag a|b  - set it for the next start");
++
++/*
++ * ad5x_wdt SECONDS|off: start the watchdog, so a hang from here on (in
++ * U-Boot, the kernel or early user space) resets the board, or stop it.
++ */
++static int do_ad5x_wdt(struct cmd_tbl *cmdtp, int flag, int argc,
++		       char *const argv[])
++{
++	unsigned long s;
++
++	if (argc != 2)
++		return CMD_RET_USAGE;
++	if (!strcmp(argv[1], "off")) {
++		x2600_wdt_stop();
++		printf("watchdog off\n");
++		return CMD_RET_SUCCESS;
++	}
++	s = dectoul(argv[1], NULL);
++	if (!s || s > X2600_WDT_MAX_MS / 1000)
++		return CMD_RET_USAGE;
++	x2600_wdt_start(s * 1000);
++	printf("watchdog: reset in %lu s unless fed\n", s);
++	return CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(ad5x_wdt, 2, 0, do_ad5x_wdt,
++	   "start or stop the watchdog",
++	   "SECONDS  - reset the board after SECONDS (1-1431) unless fed\n"
++	   "ad5x_wdt off      - stop it");
++
++/*
++ * ad5x_rescue [clear]: the network rescue record in the first MiB's last
++ * sector (LBA 2047): what it says, or clear it (the sector zeroed, only
++ * when it holds a record).
++ */
++static int do_ad5x_rescue(struct cmd_tbl *cmdtp, int flag, int argc,
++			  char *const argv[])
++{
++	char sec[AD5X_REC_SIZE] __aligned(ARCH_DMA_MINALIGN);
++	struct ad5x_rescue_rec r;
++	enum ad5x_rescue_state st;
++
++	if (argc > 2 || (argc == 2 && strcmp(argv[1], "clear")))
++		return CMD_RET_USAGE;
++	if (ad5x_read_sector(AD5X_RESCUE_LBA, sec)) {
++		printf("can't read LBA %u\n", AD5X_RESCUE_LBA);
++		return CMD_RET_FAILURE;
++	}
++	st = ad5x_rescue_parse(sec, &r);
++	if (st == AD5X_RESCUE_NONE) {
++		printf("no network rescue record in LBA %u\n", AD5X_RESCUE_LBA);
++		return CMD_RET_SUCCESS;
++	}
++	if (argc == 1) {
++		if (st == AD5X_RESCUE_BAD)
++			printf("a record that doesn't check (%s): ignored\n",
++			       r.why);
++		else
++			printf("server %s:%s, %u of %u tries made%s\n",
++			       r.server, r.port, r.tries, AD5X_RESCUE_TRIES,
++			       st == AD5X_RESCUE_GAVE_UP ? ": given up" : "");
++		return CMD_RET_SUCCESS;
++	}
++	memset(sec, 0, sizeof(sec));
++	if (ad5x_write_sector(AD5X_RESCUE_LBA, sec)) {
++		printf("writing LBA %u failed\n", AD5X_RESCUE_LBA);
++		return CMD_RET_FAILURE;
++	}
++	printf("network rescue record cleared\n");
++	return CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(ad5x_rescue, 2, 0, do_ad5x_rescue,
++	   "the network rescue record (the first MiB's last sector)",
++	   "       - show it\n"
++	   "ad5x_rescue clear - remove it");
+diff --git a/board/flashforge/common/board.h b/board/flashforge/common/board.h
+new file mode 100644
+index 00000000..9fb09bbf
+--- /dev/null
++++ b/board/flashforge/common/board.h
+@@ -0,0 +1,34 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Flashforge's X2600 printers: what a printer's own board file
++ * (board/flashforge/<printer>/) may fill in for the shared U-Boot proper
++ * (common/board.c). Each hook has a default that does nothing.
++ */
++#ifndef __FLASHFORGE_BOARD_H
++#define __FLASHFORGE_BOARD_H
++
++#include <linux/types.h>
++
++struct blk_desc;
++
++/* the eMMC; NULL without one */
++struct blk_desc *ad5x_emmc(void);
++/* a small file's first N-1 bytes, NUL-terminated ("" when missing) */
++void ad5x_small(int part, const char *path, char *buf, unsigned int n);
++
++/*
++ * Set "ethaddr" for the printer's own Ethernet MAC. Called only when the
++ * environment has none, before the network is first used.
++ */
++void ff_board_ethaddr(void);
++/*
++ * Bring up network hardware that needs it before the network is first
++ * used (a USB Ethernet adapter: "usb start"), at most once a start. @sum
++ * (@len bytes) gets what was found, for the kernel's ad5x.net= (":key=value"
++ * pairs, or "").
++ */
++void ff_board_net_up(char *sum, size_t len);
++/* the same for the network rescue's script: commands ending in "; ", or "" */
++const char *ff_board_net_cmd(void);
++
++#endif
+diff --git a/board/flashforge/ad5x/bootlogic.c b/board/flashforge/common/bootlogic.c
+similarity index 99%
+rename from board/flashforge/ad5x/bootlogic.c
+rename to board/flashforge/common/bootlogic.c
+index 5da28a73..f3cb8cf4 100644
+--- a/board/flashforge/ad5x/bootlogic.c
++++ b/board/flashforge/common/bootlogic.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0+
+ /*
+- * Flashforge Adventurer 5X: which system and kernel U-Boot starts, and the
++ * Flashforge's X2600 printers: which system and kernel U-Boot starts, and the
+  * text records in "ota" it keeps for that (bootlogic.h). No U-Boot headers:
+  * tools/test_bootlogic.py builds this file on the build host.
+  *
+diff --git a/board/flashforge/ad5x/bootlogic.h b/board/flashforge/common/bootlogic.h
+similarity index 98%
+rename from board/flashforge/ad5x/bootlogic.h
+rename to board/flashforge/common/bootlogic.h
+index 7661fa70..9aeca70f 100644
+--- a/board/flashforge/ad5x/bootlogic.h
++++ b/board/flashforge/common/bootlogic.h
+@@ -1,9 +1,9 @@
+ /* SPDX-License-Identifier: GPL-2.0+ */
+ /*
+- * Flashforge Adventurer 5X: which system and kernel U-Boot starts.
++ * Flashforge's X2600 printers: which system and kernel U-Boot starts.
+  *
+  * Plain C without U-Boot headers, so that tools/test_bootlogic.py can build
+- * and test it on the build host. board/flashforge/ad5x/ad5x.c gathers the
++ * and test it on the build host. board/flashforge/common/board.c gathers the
+  * inputs (boot flag, records in "ota", files on /data and in rootfs2, slot
+  * A checks), calls ad5x_decide() and carries out the result.
+  *
+diff --git a/board/flashforge/ad5x/stopkey.h b/board/flashforge/common/stopkey.h
+similarity index 91%
+rename from board/flashforge/ad5x/stopkey.h
+rename to board/flashforge/common/stopkey.h
+index d9f575cb..75cc6a3a 100644
+--- a/board/flashforge/ad5x/stopkey.h
++++ b/board/flashforge/common/stopkey.h
+@@ -1,6 +1,6 @@
+ /* SPDX-License-Identifier: GPL-2.0+ */
+ /*
+- * Flashforge Adventurer 5X: the key that stops U-Boot proper at its prompt
++ * Flashforge's X2600 printers: the key that stops U-Boot proper at its prompt
+  * (watchdog off) within ad5x_delay seconds: Ctrl-C, or "kiln" typed or
+  * pasted. Not any byte: a stray one from a noisy or floating debug header
+  * would park the printer at the prompt for good. Plain C: Kiln's laptop
+diff --git a/board/flashforge/ad5x/touchhold.h b/board/flashforge/common/touchhold.h
+similarity index 100%
+rename from board/flashforge/ad5x/touchhold.h
+rename to board/flashforge/common/touchhold.h
+diff --git a/board/flashforge/creator5/Kconfig b/board/flashforge/creator5/Kconfig
+new file mode 100644
+index 00000000..1f004477
+--- /dev/null
++++ b/board/flashforge/creator5/Kconfig
+@@ -0,0 +1,6 @@
++if TARGET_CREATOR5
++
++config SYS_BOARD
++	default "creator5"
++
++endif
+diff --git a/board/flashforge/creator5/MAINTAINERS b/board/flashforge/creator5/MAINTAINERS
+new file mode 100644
+index 00000000..016bd5fc
+--- /dev/null
++++ b/board/flashforge/creator5/MAINTAINERS
+@@ -0,0 +1,6 @@
++FLASHFORGE CREATOR 5
++M:	Hunter Laux <hunterlaux@gmail.com>
++S:	Maintained
++F:	board/flashforge/creator5/
++F:	configs/creator5_defconfig
++F:	arch/mips/dts/creator5.dts
+diff --git a/board/flashforge/creator5/Makefile b/board/flashforge/creator5/Makefile
+new file mode 100644
+index 00000000..632326dd
+--- /dev/null
++++ b/board/flashforge/creator5/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0+
++
++obj-y := creator5.o
+diff --git a/board/flashforge/creator5/creator5.c b/board/flashforge/creator5/creator5.c
+new file mode 100644
+index 00000000..bf8c4933
+--- /dev/null
++++ b/board/flashforge/creator5/creator5.c
+@@ -0,0 +1,37 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Flashforge Creator 5 and Creator 5 Pro (Ingenic X2600): their own part
++ * of U-Boot proper. The rest is shared with Flashforge's other X2600
++ * printers (board/flashforge/common/).
++ */
++
++#include <command.h>
++#include <dm/uclass.h>
++#include <vsprintf.h>
++#include "../common/board.h"
++
++/*
++ * No Ethernet of its own: a USB Ethernet adapter on the outside USB-A
++ * port, behind the internal hub. Its adapters appear as Ethernet devices
++ * only after "usb start". The adapter keeps its address in its own ROM,
++ * so there is no ff_board_ethaddr.
++ */
++void ff_board_net_up(char *sum, size_t len)
++{
++	int ret;
++
++	printf("ad5x: USB for a USB Ethernet adapter (usb start)\n");
++	ret = run_command("usb start", 0);
++	snprintf(sum, len, ":usb=%s:hubs=%d:devs=%d",
++		 ret ? "failed" : "ok", uclass_id_count(UCLASS_USB_HUB),
++		 uclass_id_count(UCLASS_USB_DEV_GENERIC) +
++		 uclass_id_count(UCLASS_ETH));
++	printf("ad5x: usb start %s; %d hubs, %d Ethernet devices\n",
++	       ret ? "failed" : "done", uclass_id_count(UCLASS_USB_HUB),
++	       uclass_id_count(UCLASS_ETH));
++}
++
++const char *ff_board_net_cmd(void)
++{
++	return "usb start; ";
++}
+diff --git a/board/flashforge/creator5/creator5.env b/board/flashforge/creator5/creator5.env
+new file mode 100644
+index 00000000..efd1f5cf
+--- /dev/null
++++ b/board/flashforge/creator5/creator5.env
+@@ -0,0 +1 @@
++#include <env/flashforge/x2600.env>
+diff --git a/configs/ad5x_defconfig b/configs/ad5x_defconfig
+index 97f98a74..1587dcd3 100644
+--- a/configs/ad5x_defconfig
++++ b/configs/ad5x_defconfig
+@@ -1,105 +1,6 @@
+-CONFIG_MIPS=y
+-CONFIG_SKIP_LOWLEVEL_INIT=y
+-CONFIG_TEXT_BASE=0x80100000
+-CONFIG_SYS_MALLOC_LEN=0x1000000
+-CONFIG_NR_DRAM_BANKS=1
+-CONFIG_DEFAULT_DEVICE_TREE="ad5x"
+-CONFIG_SYS_MONITOR_LEN=524288
+-CONFIG_SYS_LOAD_ADDR=0x81000000
+-CONFIG_ARCH_JZ47XX=y
++#include <configs/flashforge-x2600.config>
++
+ CONFIG_TARGET_AD5X=y
+-CONFIG_SYS_MIPS_TIMER_FREQ=24000000
+-CONFIG_DISPLAY_CPUINFO=y
+-CONFIG_BOARD_EARLY_INIT_F=y
+-CONFIG_BOARD_EARLY_INIT_R=y
+-CONFIG_HUSH_PARSER=y
+-CONFIG_SYS_PROMPT="ad5x# "
+-CONFIG_BOOTDELAY=-2
+-CONFIG_CMD_DM=y
+-CONFIG_CMD_MEMORY=y
+-CONFIG_CMD_TIME=y
+-CONFIG_VERSION_VARIABLE=y
+-CONFIG_ENV_IS_IN_MMC=y
+-CONFIG_ENV_SIZE=0x8000
+-CONFIG_ENV_OFFSET=0xD980000
+-CONFIG_ENV_REDUNDANT=y
+-CONFIG_ENV_OFFSET_REDUND=0xD988000
+-CONFIG_ENV_MMC_DEVICE_INDEX=0
+-CONFIG_ENV_MMC_EMMC_HW_PARTITION=0
+-CONFIG_ENV_SOURCE_FILE="ad5x"
+-CONFIG_BOARD_LATE_INIT=y
+-CONFIG_DM_SERIAL=y
+-CONFIG_SYS_NS16550=y
+-CONFIG_CMD_MMC=y
+-CONFIG_CMD_PART=y
+-CONFIG_MMC=y
+-CONFIG_DM_MMC=y
+-CONFIG_MMC_SDHCI=y
+-CONFIG_MMC_SDHCI_X2600=y
+-# CONFIG_MMC_HW_PARTITIONING is not set
+-CONFIG_EFI_PARTITION=y
+-CONFIG_SYS_BOOTM_LEN=0x1000000
+-CONFIG_LEGACY_IMAGE_FORMAT=y
+-CONFIG_CMD_SQUASHFS=y
+-CONFIG_FS_SQUASHFS=y
+-CONFIG_LZO=y
+-CONFIG_FS_EXT4=y
+-CONFIG_CMD_EXT4=y
+-# CONFIG_EXT4_WRITE is not set
+-CONFIG_CMD_FS_GENERIC=y
+-CONFIG_SYS_CBSIZE=1024
+-CONFIG_SPL=y
+-CONFIG_SPL_TEXT_BASE=0x80001800
+-CONFIG_SPL_MAX_SIZE=0x5800
+-# CONFIG_SPL_DM is not set
+-CONFIG_SPL_SERIAL=y
+-CONFIG_SPL_LIBGENERIC_SUPPORT=y
+-CONFIG_SPL_TINY_MEMSET=y
+-CONFIG_SPL_LIBCOMMON_SUPPORT=y
+-# CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
+-CONFIG_SPL_LDSCRIPT="arch/mips/mach-jz47xx/x2600/u-boot-spl.lds"
+-CONFIG_SPL_HAVE_INIT_STACK=y
+-CONFIG_SPL_STACK=0x80007000
+-# CONFIG_SPL_SEPARATE_BSS is not set
+-# CONFIG_SPL_HAS_BSS_LINKER_SECTION is not set
+-CONFIG_SPL_FOOTPRINT_LIMIT=y
+-CONFIG_SPL_MAX_FOOTPRINT=0x5000
+-# CONFIG_SPL_MMC is not set
+-# CONFIG_SPL_SYS_MALLOC_F is not set
+-# CONFIG_SPL_LEGACY_IMAGE_FORMAT is not set
+-# CONFIG_SPL_RAW_IMAGE_SUPPORT is not set
+-# CONFIG_SPL_PARTITIONS is not set
+-# CONFIG_SPL_EFI_PARTITION is not set
+-# CONFIG_SPL_SPRINTF is not set
+-# CONFIG_SPL_CRC32 is not set
+-# CONFIG_SPL_SHA1 is not set
+-# CONFIG_SPL_LEGACY_HASHING_AND_CRYPTO is not set
+-CONFIG_USB=y
+-CONFIG_DM_USB_GADGET=y
+-CONFIG_USB_GADGET=y
+-CONFIG_USB_GADGET_MANUFACTURER="Kiln OS"
+-CONFIG_USB_GADGET_VENDOR_NUM=0x1d6b
+-CONFIG_USB_GADGET_PRODUCT_NUM=0x0104
+-CONFIG_USB_GADGET_DWC2_OTG=y
+-CONFIG_USB_GADGET_DOWNLOAD=y
+-CONFIG_USB_FUNCTION_MASS_STORAGE=y
+-CONFIG_CMD_USB_MASS_STORAGE=y
++CONFIG_DEFAULT_DEVICE_TREE="ad5x"
++# The Ethernet MAC and its IP101G
+ CONFIG_ETH_DESIGNWARE_INGENIC=y
+-CONFIG_NET_LAZY_INIT=y
+-CONFIG_NET_RANDOM_ETHADDR=y
+-CONFIG_CMD_DHCP=y
+-CONFIG_CMD_PING=y
+-CONFIG_CMD_MII=y
+-CONFIG_CMD_HASH=y
+-CONFIG_SHA256=y
+-CONFIG_HASH_VERIFY=y
+-CONFIG_CMD_WGET=y
+-CONFIG_PROT_TCP_SACK=y
+-CONFIG_NETCONSOLE=y
+-CONFIG_CONSOLE_MUX=y
+-CONFIG_SYS_CONSOLE_OVERWRITE_ROUTINE=y
+-CONFIG_SYS_CONSOLE_ENV_OVERWRITE=y
+-CONFIG_BOOT_RETRY=y
+-CONFIG_BOOT_RETRY_TIME=-1
+-CONFIG_RESET_TO_RETRY=y
+-CONFIG_MMC_SDHCI_ADMA=y
+diff --git a/configs/creator5_defconfig b/configs/creator5_defconfig
+new file mode 100644
+index 00000000..f4bbd577
+--- /dev/null
++++ b/configs/creator5_defconfig
+@@ -0,0 +1,15 @@
++#include <configs/flashforge-x2600.config>
++
++CONFIG_TARGET_CREATOR5=y
++CONFIG_DEFAULT_DEVICE_TREE="creator5"
++# No Ethernet of its own: USB host on the host-only DWC2 (its X2600 PHY)
++# for a USB Ethernet adapter on the outside USB-A port, behind the internal
++# hub: Realtek RTL8152/8153 (r8152), ASIX AX88772 and AX88179
++CONFIG_PHY=y
++CONFIG_PHY_X2600_USB=y
++CONFIG_USB_DWC2=y
++CONFIG_CMD_USB=y
++CONFIG_USB_HOST_ETHER=y
++CONFIG_USB_ETHER_RTL8152=y
++CONFIG_USB_ETHER_ASIX=y
++CONFIG_USB_ETHER_ASIX88179=y
+diff --git a/configs/flashforge-x2600.config b/configs/flashforge-x2600.config
+new file mode 100644
+index 00000000..9a0a7e75
+--- /dev/null
++++ b/configs/flashforge-x2600.config
+@@ -0,0 +1,105 @@
++# Flashforge's Ingenic X2600 printers: what every printer's defconfig
++# (ad5x_defconfig, creator5_defconfig) includes. Each adds its target,
++# its device tree and its own hardware's options.
++
++CONFIG_MIPS=y
++CONFIG_SKIP_LOWLEVEL_INIT=y
++CONFIG_TEXT_BASE=0x80100000
++CONFIG_SYS_MALLOC_LEN=0x1000000
++CONFIG_NR_DRAM_BANKS=1
++CONFIG_SYS_MONITOR_LEN=524288
++CONFIG_SYS_LOAD_ADDR=0x81000000
++CONFIG_ARCH_JZ47XX=y
++CONFIG_SYS_MIPS_TIMER_FREQ=24000000
++CONFIG_DISPLAY_CPUINFO=y
++CONFIG_BOARD_EARLY_INIT_F=y
++CONFIG_BOARD_EARLY_INIT_R=y
++CONFIG_HUSH_PARSER=y
++CONFIG_SYS_PROMPT="ad5x# "
++CONFIG_BOOTDELAY=-2
++CONFIG_CMD_DM=y
++CONFIG_CMD_MEMORY=y
++CONFIG_CMD_TIME=y
++CONFIG_VERSION_VARIABLE=y
++CONFIG_ENV_IS_IN_MMC=y
++CONFIG_ENV_SIZE=0x8000
++CONFIG_ENV_OFFSET=0xD980000
++CONFIG_ENV_REDUNDANT=y
++CONFIG_ENV_OFFSET_REDUND=0xD988000
++CONFIG_ENV_MMC_DEVICE_INDEX=0
++CONFIG_ENV_MMC_EMMC_HW_PARTITION=0
++CONFIG_BOARD_LATE_INIT=y
++CONFIG_DM_SERIAL=y
++CONFIG_SYS_NS16550=y
++CONFIG_CMD_MMC=y
++CONFIG_CMD_PART=y
++CONFIG_MMC=y
++CONFIG_DM_MMC=y
++CONFIG_MMC_SDHCI=y
++CONFIG_MMC_SDHCI_X2600=y
++# CONFIG_MMC_HW_PARTITIONING is not set
++CONFIG_EFI_PARTITION=y
++CONFIG_SYS_BOOTM_LEN=0x1000000
++CONFIG_LEGACY_IMAGE_FORMAT=y
++CONFIG_CMD_SQUASHFS=y
++CONFIG_FS_SQUASHFS=y
++CONFIG_LZO=y
++CONFIG_FS_EXT4=y
++CONFIG_CMD_EXT4=y
++# CONFIG_EXT4_WRITE is not set
++CONFIG_CMD_FS_GENERIC=y
++CONFIG_SYS_CBSIZE=1024
++CONFIG_SPL=y
++CONFIG_SPL_TEXT_BASE=0x80001800
++CONFIG_SPL_MAX_SIZE=0x5800
++# CONFIG_SPL_DM is not set
++CONFIG_SPL_SERIAL=y
++CONFIG_SPL_LIBGENERIC_SUPPORT=y
++CONFIG_SPL_TINY_MEMSET=y
++CONFIG_SPL_LIBCOMMON_SUPPORT=y
++# CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
++CONFIG_SPL_LDSCRIPT="arch/mips/mach-jz47xx/x2600/u-boot-spl.lds"
++CONFIG_SPL_HAVE_INIT_STACK=y
++CONFIG_SPL_STACK=0x80007000
++# CONFIG_SPL_SEPARATE_BSS is not set
++# CONFIG_SPL_HAS_BSS_LINKER_SECTION is not set
++CONFIG_SPL_FOOTPRINT_LIMIT=y
++CONFIG_SPL_MAX_FOOTPRINT=0x5000
++# CONFIG_SPL_MMC is not set
++# CONFIG_SPL_SYS_MALLOC_F is not set
++# CONFIG_SPL_LEGACY_IMAGE_FORMAT is not set
++# CONFIG_SPL_RAW_IMAGE_SUPPORT is not set
++# CONFIG_SPL_PARTITIONS is not set
++# CONFIG_SPL_EFI_PARTITION is not set
++# CONFIG_SPL_SPRINTF is not set
++# CONFIG_SPL_CRC32 is not set
++# CONFIG_SPL_SHA1 is not set
++# CONFIG_SPL_LEGACY_HASHING_AND_CRYPTO is not set
++CONFIG_USB=y
++CONFIG_DM_USB_GADGET=y
++CONFIG_USB_GADGET=y
++CONFIG_USB_GADGET_MANUFACTURER="Kiln OS"
++CONFIG_USB_GADGET_VENDOR_NUM=0x1d6b
++CONFIG_USB_GADGET_PRODUCT_NUM=0x0104
++CONFIG_USB_GADGET_DWC2_OTG=y
++CONFIG_USB_GADGET_DOWNLOAD=y
++CONFIG_USB_FUNCTION_MASS_STORAGE=y
++CONFIG_CMD_USB_MASS_STORAGE=y
++CONFIG_NET_LAZY_INIT=y
++CONFIG_NET_RANDOM_ETHADDR=y
++CONFIG_CMD_DHCP=y
++CONFIG_CMD_PING=y
++CONFIG_CMD_MII=y
++CONFIG_CMD_HASH=y
++CONFIG_SHA256=y
++CONFIG_HASH_VERIFY=y
++CONFIG_CMD_WGET=y
++CONFIG_PROT_TCP_SACK=y
++CONFIG_NETCONSOLE=y
++CONFIG_CONSOLE_MUX=y
++CONFIG_SYS_CONSOLE_OVERWRITE_ROUTINE=y
++CONFIG_SYS_CONSOLE_ENV_OVERWRITE=y
++CONFIG_BOOT_RETRY=y
++CONFIG_BOOT_RETRY_TIME=-1
++CONFIG_RESET_TO_RETRY=y
++CONFIG_MMC_SDHCI_ADMA=y
+diff --git a/include/configs/ad5x.h b/include/configs/flashforge-x2600.h
+similarity index 73%
+rename from include/configs/ad5x.h
+rename to include/configs/flashforge-x2600.h
+index 26967457..8195b716 100644
+--- a/include/configs/ad5x.h
++++ b/include/configs/flashforge-x2600.h
+@@ -1,10 +1,10 @@
+ /* SPDX-License-Identifier: GPL-2.0+ */
+ /*
+- * Flashforge Adventurer 5X (Ingenic X2600)
++ * Flashforge's Ingenic X2600 printers (the Adventurer 5X, the Creator 5)
+  */
+ 
+-#ifndef __CONFIG_AD5X_H__
+-#define __CONFIG_AD5X_H__
++#ifndef __CONFIG_FLASHFORGE_X2600_H__
++#define __CONFIG_FLASHFORGE_X2600_H__
+ 
+ #define CFG_SYS_SDRAM_BASE		0x80000000 /* cached (KSEG0) address */
+ #define CFG_SYS_INIT_SP_OFFSET		0x800000
+@@ -19,4 +19,4 @@
+ #define CONFIG_SYS_NS16550_REG_SIZE	(-4)
+ #endif
+ 
+-#endif /* __CONFIG_AD5X_H__ */
++#endif /* __CONFIG_FLASHFORGE_X2600_H__ */
+diff --git a/include/env/flashforge/x2600.env b/include/env/flashforge/x2600.env
+new file mode 100644
+index 00000000..c5d0f569
+--- /dev/null
++++ b/include/env/flashforge/x2600.env
+@@ -0,0 +1,25 @@
++/*
++ * Kiln OS on Flashforge's X2600 printers (each printer's board/flashforge/
++ * <printer>/<printer>.env includes this). bootcmd runs ad5x_boot, which
++ * picks the system and the kernel (board/flashforge/common/bootlogic.c,
++ * Kiln's u-boot/README.md "Boot rules"); nothing here holds state.
++ *
++ *   ad5x_delay  seconds to wait for a key (the U-Boot prompt, watchdog off)
++ *   wdt_os      seconds the watchdog runs into Kiln's 6.6 or 7.3 until the
++ *               kernel's driver feeds it (it probes within seconds; then
++ *               the kernel and the userspace feeder keep it fed), with
++ *               ad5x.wdt=SECONDS on the command line; only for a rootfs2
++ *               with /usr/lib/ad5x/watchdog.conf and without
++ *               /data/ad5x/watchdog.disable. 0: always stopped. The
++ *               recovery OS starts with it stopped.
++ *   args_spl    the stock SPL's command line without root= (lpj as the
++ *               2024 stock SPL's, the X2600H's; an X2600E gets its own:
++ *               x2600_args_lpj in mach/x2600_ram.h)
++ */
++bootcmd=ad5x_boot
++ad5x_delay=2
++wdt_os=30
++loadaddr=0x82000000
++args_spl=console=ttyS0,115200n8 loglevel=8 mem=236M@0x0
++	rmem=16M@0xec00000 rtos_size=4M@0xfc00000 mem=256M@0x30000000
++	init=/linuxrc rootwait rootfstype=squashfs ro lpj=11935744
+-- 
+2.43.0
+

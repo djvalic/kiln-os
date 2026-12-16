@@ -13,7 +13,14 @@
 # Every boot increments BOOTCOUNT here and writes it back (fatwrite).
 #   - TRY set and not tried yet       -> boot TRY once
 #   - TRY set and already tried       -> clear TRY, boot SLOT again
-#   - BOOTCOUNT > BOOTLIMIT           -> boot the recovery (p2)
+#   - BOOTCOUNT > BOOTLIMIT           -> boot the recovery (p2), and again
+#                                        at every boot until Linux resets it
+#                                        (the recovery's neptune-boot-main)
+#   - BOOTCOUNT = 99                   -> the recovery on request
+#                                        (neptune-boot-recovery), once: the
+#                                        count is saved as 0 before it is
+#                                        loaded, so the next boot is SLOT
+#                                        again whatever the recovery does
 # Settings from neptune/neptune.conf (only these names are imported):
 #   BOARD       DTB name (default n4plus-n4max-v1.1-2.0; n4-n4pro-v1.1, n4-n4pro-v1.0)
 #   KLIPPY_CPU  CPU isolated for klippy (default 3; "none" = no isolation)
@@ -53,11 +60,26 @@ if load ${nb_disk}:1 ${nb_addr} ${nb_state}; then
 fi
 if test "${SLOT}" != "b"; then setenv SLOT a; fi
 test -n "${BOOTCOUNT}" || setenv BOOTCOUNT 0
-# Counted in hex by setexpr; kept at or below 9 so hex = decimal
-if test ${BOOTCOUNT} -le ${BOOTLIMIT}; then setexpr BOOTCOUNT ${BOOTCOUNT} + 1; fi
+# The recovery on request: 99 is a count no failed boot reaches (the limit
+# is at most 8). A boot script from before this (v1.3.0-rc4 and older)
+# reads 99 as "above the limit" and leaves it; the recovery then resets it
+# itself at its start (S01neptune).
+setenv nb_once
+# What the recovery is told (neptune.bootcount=): 99 on request
+setenv nb_count
+if test "${BOOTCOUNT}" = "99"; then
+	setenv nb_once 1
+	setenv nb_count 99
+	setenv BOOTCOUNT 0
+else
+	# Counted in hex by setexpr; kept at or below 9 so hex = decimal
+	if test ${BOOTCOUNT} -le ${BOOTLIMIT}; then setexpr BOOTCOUNT ${BOOTCOUNT} + 1; fi
+	setenv nb_count ${BOOTCOUNT}
+fi
 
 setenv nb_slot ${SLOT}
-if test -n "${TRY}"; then
+# (on request: a TRY is left for the boot after the recovery)
+if test -n "${TRY}" && test -z "${nb_once}"; then
 	if test ${BOOTCOUNT} -le 1; then
 		echo "Neptune: trying slot ${TRY} once (after an update)"
 		setenv nb_slot ${TRY}
@@ -99,8 +121,13 @@ fi
 # boot_slot a|b: returns only when the slot could not be loaded
 setenv boot_slot 'if test "${nb_try}" = "b"; then setenv nb_part 4; else setenv nb_part 3; fi; echo "Neptune: booting slot ${nb_try} (${nb_disk}:${nb_part}, board ${BOARD})"; if part uuid ${nb_disk}:${nb_part} nb_uuid && load ${nb_disk}:${nb_part} ${kernel_addr_r} /boot/Image && run nb_load_slot_fdt; then setenv bootargs "${nb_console} root=PARTUUID=${nb_uuid} rootfstype=squashfs ro rootwait init=/sbin/neptune-preinit panic=10 net.ifnames=0 neptune.slot=${nb_try} ${nb_isol} ${EXTRA_BOOTARGS}"; booti ${kernel_addr_r} - ${nb_fdt}; fi; echo "Neptune: slot ${nb_try} could not be loaded"'
 
-setenv boot_recovery 'echo "Neptune: booting the recovery (${nb_disk}:2)"; if load ${nb_disk}:2 ${kernel_addr_r} Image && load ${nb_disk}:2 ${ramdisk_addr_r} uInitrd && run nb_load_rec_fdt; then setenv bootargs "${nb_console} loglevel=6 panic=10 net.ifnames=0 neptune.recovery=1 neptune.bootcount=${BOOTCOUNT} ${EXTRA_BOOTARGS}"; booti ${kernel_addr_r} ${ramdisk_addr_r} ${nb_fdt}; fi; echo "Neptune: the recovery could not be loaded"'
+setenv boot_recovery 'echo "Neptune: booting the recovery (${nb_disk}:2)"; if load ${nb_disk}:2 ${kernel_addr_r} Image && load ${nb_disk}:2 ${ramdisk_addr_r} uInitrd && run nb_load_rec_fdt; then setenv bootargs "${nb_console} loglevel=6 panic=10 net.ifnames=0 neptune.recovery=1 neptune.bootcount=${nb_count} ${EXTRA_BOOTARGS}"; booti ${kernel_addr_r} ${ramdisk_addr_r} ${nb_fdt}; fi; echo "Neptune: the recovery could not be loaded"'
 
+if test -n "${nb_once}"; then
+	echo "Neptune: the recovery on request, once (the next boot is slot ${SLOT} again)"
+	run boot_recovery
+	echo "Neptune: no recovery to start, slot ${SLOT} instead"
+fi
 if test ${BOOTCOUNT} -gt ${BOOTLIMIT}; then
 	echo "Neptune: ${BOOTCOUNT} boots without confirmation (limit ${BOOTLIMIT}): recovery"
 	run boot_recovery

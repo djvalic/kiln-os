@@ -1,0 +1,193 @@
+#!/usr/bin/python3
+"""Kiln OS, Neptune 4 Max: what this boot found that a new owner must know,
+in plain words (S98printer-health starts it in the background).
+
+docs/neptune4max/install.md "What the printer tells you"
+
+The image is for one printer only: the Neptune 4 Max with the ribbon-cable
+print head (mainboard ZNP-K1 V2.0), with Kiln's Klipper firmware on the
+mainboard MCU. Software can't see the model (the device tree is the
+image's own, every Neptune 4 has the same MCU and eMMC), so this only
+reports the two things it can see:
+
+  wrong-board   a USB toolhead board answers (the V2.2/V2.3 boards of the
+                USB-C Neptune 4 Plus/Max): this image is not for it
+  mcu-firmware  the mainboard MCU runs Elegoo's firmware (its version says
+                so), or doesn't answer at all: the microSD step of the
+                install is missing
+
+Each note goes to the console, the system log and NOTES/<name>.json, which
+Moonraker's kiln_os shows as an announcement in Fluidd and Mainsail. A
+note is taken back when its cause is gone. Nothing is written to the
+printer's boards, and nothing here stops Klipper.
+"""
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+NOTES = "/run/kiln/notices"
+SOCK = "/data/printer_data/comms/klippy.sock"
+OURS = "/usr/share/neptune/firmware/VERSION"
+BY_ID = "/dev/serial/by-id"
+GUIDE = "https://github.com/kilnos-labs/kiln-os/blob/main/docs/neptune4max/install.md"
+WAIT = 300      # for klippy's first answer other than "startup"
+WATCH = 7200    # a note is checked again this long, every AGAIN seconds
+AGAIN = 20
+# The USB toolhead MCU of the V2.2/V2.3 boards: its bootloader, then Klipper
+USB_TOOLHEAD = ("usb-MKS_DRIVER_BOOT", "usb-Klipper_stm32f103xe")
+
+WRONG_BOARD = {
+    "title": "This Kiln OS image is not for this printer",
+    "text": "A toolhead board on USB answers. That is the Neptune 4 Plus or "
+            "Max with the round USB-C cable to the print head. This image is "
+            "only for the Neptune 4 Max with the flat ribbon cable (mainboard "
+            "ZNP-K1 V2.0): its pins and settings are wrong for this printer. "
+            "Don't heat or move anything. Put your backup of the eMMC module "
+            "back (docs/neptune4max/return-to-stock.md).",
+    "url": GUIDE + "#who-this-is-for",
+}
+MCU_STOCK = {
+    "title": "The mainboard still runs Elegoo's firmware",
+    "text": "The mainboard reports firmware %s. Kiln OS needs its own "
+            "(%s) and is not tested with Elegoo's. Do the microSD step of "
+            "the install once: copy elegoo_k1.bin and X_4.bin (folder "
+            "mcu-firmware of the install kit, or of the eMMC module's "
+            "NEPTUNE partition) to a FAT32 microSD card, switch the printer "
+            "off, put the card in the mainboard's microSD slot, switch on, "
+            "wait two minutes, then switch off and on again.",
+    "url": GUIDE + "#5-the-mainboard-firmware-microsd-card",
+}
+MCU_SILENT = {
+    "title": "The mainboard doesn't answer",
+    "text": "Klipper can't reach the mainboard. If Kiln OS was just "
+            "installed on a printer that ran Elegoo's firmware, the microSD "
+            "step is missing: copy elegoo_k1.bin and X_4.bin (folder "
+            "mcu-firmware of the install kit, or of the eMMC module's "
+            "NEPTUNE partition) to a FAT32 microSD card, switch the printer "
+            "off, put the card in the mainboard's microSD slot, switch on, "
+            "wait two minutes, then switch off and on again. If the "
+            "printer worked with Kiln OS before, this is something else: "
+            "see klippy.log.",
+    "url": GUIDE + "#5-the-mainboard-firmware-microsd-card",
+}
+
+
+def elegoo_firmware(version):
+    """An MCU version of Elegoo's own Klipper build: made on Makerbase's
+    "mkspi" machine, or older than Klipper 0.12 (theirs is v0.10/v0.11).
+    Any other Klipper build (Kiln's, OpenNept4une's, the owner's own) is
+    not reported: klippy says itself when it can't work with one."""
+    if "mkspi" in version:
+        return True
+    m = re.match(r"v(\d+)\.(\d+)", version)
+    return bool(m) and (int(m.group(1)), int(m.group(2))) < (0, 12)
+
+
+def decide(by_id, state, message, mcu_version, ours):
+    """{name: note} from what this boot shows. by_id: the names in
+    /dev/serial/by-id; state, message: klippy's; mcu_version: the
+    mainboard's, "" when klippy has none"""
+    notes = {}
+    if any(n.startswith(USB_TOOLHEAD) for n in by_id):
+        notes["wrong-board"] = WRONG_BOARD
+    if mcu_version and elegoo_firmware(mcu_version):
+        notes["mcu-firmware"] = dict(
+            MCU_STOCK,
+            text=MCU_STOCK["text"] % (mcu_version, ours or "Klipper"))
+    elif state == "error" and re.search(
+            r"mcu 'mcu': (Unable to connect|Timeout on connect)",
+            message or ""):
+        notes["mcu-firmware"] = MCU_SILENT
+    return notes
+
+
+def klippy(method, params=None):
+    """A klippy API call's result, or None"""
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(5)
+        s.connect(SOCK)
+        s.sendall(json.dumps({"id": 1, "method": method,
+                              "params": params or {}}).encode() + b"\x03")
+        buf = b""
+        while b"\x03" not in buf:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+        s.close()
+        return json.loads(buf.split(b"\x03")[0]).get("result")
+    except Exception:
+        return None
+
+
+def look():
+    """(by_id, state, message, mcu_version) now"""
+    try:
+        by_id = os.listdir(BY_ID)
+    except OSError:
+        by_id = []
+    info = klippy("info") or {}
+    res = klippy("objects/query", {"objects": {"mcu": ["mcu_version"]}}) or {}
+    ver = (res.get("status") or {}).get("mcu", {}).get("mcu_version") or ""
+    return by_id, info.get("state", ""), info.get("state_message", ""), ver
+
+
+def say(msg):
+    subprocess.call(["logger", "-t", "kiln-board", msg])
+    try:
+        with open("/dev/console", "w") as c:
+            c.write("kiln: " + msg + "\n")
+    except OSError:
+        pass
+
+
+def publish(notes, shown):
+    """NOTES holds exactly these notes; new ones are said once"""
+    os.makedirs(NOTES, exist_ok=True)
+    for name, note in notes.items():
+        path = os.path.join(NOTES, name + ".json")
+        if shown.get(name) != note:
+            with open(path + ".new", "w") as f:
+                json.dump(note, f)
+            os.rename(path + ".new", path)
+            say("%s. %s" % (note["title"], note["text"]))
+    for name in shown:
+        if name not in notes:
+            try:
+                os.unlink(os.path.join(NOTES, name + ".json"))
+            except OSError:
+                pass
+            say("no longer so: %s" % shown[name]["title"])
+    return dict(notes)
+
+
+def main():
+    try:
+        with open(OURS) as f:
+            ours = f.read().strip()
+    except OSError:
+        ours = ""
+    say("Kiln OS for the Elegoo Neptune 4 Max with the ribbon-cable print "
+        "head (mainboard ZNP-K1 V2.0) only")
+    shown = {}
+    start = time.monotonic()
+    while True:
+        by_id, state, message, ver = look()
+        waited = time.monotonic() - start
+        # klippy tries the mainboard for 90 s before it gives up: until it
+        # has, only what doesn't depend on its state
+        settled = state not in ("", "startup") or waited >= WAIT
+        shown = publish(decide(by_id, state if settled else "", message,
+                               ver, ours), shown)
+        if (settled and not shown) or waited > WATCH:
+            return 0
+        time.sleep(AGAIN)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

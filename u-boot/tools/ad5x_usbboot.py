@@ -20,14 +20,14 @@ pyusb; and access to the device (a udev rule for a108:eaef, or root).
 
 The protocol, as the sources below agree:
 
-* The device: VID:PID a108:eaef (the boot ROM; djvalic/kiln-os#68 saw it
+* The device: VID:PID a108:eaef (the boot ROM; kilnos-labs/kiln-os#68 saw it
   on an AD5X after the soft entry), one vendor-class interface, bulk
   endpoints 0x01 OUT and 0x81 IN, 512-byte packets at high speed (Rockbox
   utils/jztool/src/device_info.c, X1600 entry, seen on hardware).
 * Vendor requests on EP0 to the device, recipient device:
     0x00 GET_CPU_INFO   IN  (bmRequestType 0xC0), wLength 5: an ID
                         string; the X2600 answers 'X2600', 5 bytes, no NUL
-                        (seen on an AD5X, djvalic/kiln-os#68), as the X1600
+                        (seen on an AD5X, kilnos-labs/kiln-os#68), as the X1600
                         and Cloner's X2600 configs (cpu_info_length=5)
     0x01 SET_DATA_ADDR  OUT (0x40), no data: wValue = address bits 31:16,
                         wIndex = bits 15:0; the address must be 4-aligned

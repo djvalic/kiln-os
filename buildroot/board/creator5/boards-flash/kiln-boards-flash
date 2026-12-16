@@ -49,7 +49,7 @@
 # Tests (tools/test_flash_iap.py): KILN_FLASH_IAP (the flasher command),
 # KILN_BOARDS_WAKE, KILN_BOARDS_FW (the bundle), KILN_BOARDS_LISTEN
 # (seconds, 24), KILN_PORT_HEATER/TOOLHEAD/LEVEL, KILN_MB_LOCK, KILN_RUN,
-# AD5X_LIB and KILN_OS_RELEASE (lib/printer.sh).
+# AD5X_LIB and KILN_DEVICE_JSON (lib/printer.sh).
 
 umask 022
 ME=kiln-boards-flash

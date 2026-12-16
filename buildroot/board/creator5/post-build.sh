@@ -5,10 +5,6 @@
 #   image as /usr/share/kiln/device.toml, where the kit's board skeleton
 #   puts it: what the printer is and which hardware is optional (the
 #   Creator 5 Pro's extras), for run-time checks and kiln-checks.
-# - HelixScreen's first settings (S70helixscreen copies them on a fresh
-#   install): the overlay has the AD5X's, replaced by the Creator 5's
-#   (helixscreen-settings.json: creator5 preset and picture, the panel
-#   turned 90 degrees, no AD5X touch range).
 # - Model detection (kiln-model/, docs/creator5/model-detection.md):
 #   S05kiln-model finds at every start whether this is the Creator 5 or
 #   the 5 Pro and which extras it has, from files only; probe-features
@@ -25,13 +21,13 @@
 #   mainboard-firmware.md "The flasher"): kiln-flash-gd32, by hand only,
 #   through the GD32's ROM boot loader; the one tool that drives BOOT0
 #   high, under the main board's lock. Its shared part, mainboard_isp.py,
-#   comes with the ad5x-system package (/usr/lib/ad5x).
+#   comes with the flashforge-x2600 package (/usr/lib/ad5x).
 # - The small boards' waker (kiln-boards-wake/, docs/creator5/klipper.md):
 #   S60kiln-boards-wake starts the heater, toolhead and level boards from
 #   Flashforge's boot stage before S61klipper, when Klipper is on.
 # - The small boards' flasher (boards-flash/, docs/creator5/
 #   board-firmware.md section 5): kiln-boards-flash, by hand only, with
-#   ad5x-flash-iap (the ad5x-system package's). Its firmware bundle,
+#   ad5x-flash-iap (the flashforge-x2600 package's). Its firmware bundle,
 #   /usr/share/kiln/mcu/creator5, once klipper/mcu-dicts/FLASHED_CREATOR5
 #   names a build in klipper/mcu-firmware/creator5/ (none yet: the boards'
 #   firmware isn't flashed on a printer so far); checked against its
@@ -46,17 +42,10 @@
 #   klippy/extras. S05ad5x-data copies the first-boot files on every
 #   printer (with the image's moonraker.conf); S05kiln-data adds stock's
 #   calibration. Kiln's Klipper stays off all the same (no klipper.enable).
-# - The speaker (sound/, docs/sound.md): S35kiln-sound lets Klipper's
-#   kiln_sound play on the codec (ALSA=default in /run/ad5x-sound.conf);
-#   /etc/asound.conf makes "default" a 48 kHz mixer (dmix) on card 0, so
-#   Klipper's chimes and HelixScreen's taps (aplay) sound together.
-#   alsa-lib and aplay/amixer come from defconfig.fragment.
 # The Creator 5 build's alone: the AD5X build never runs this script.
 set -e
 install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/device.toml" \
 	"$1/usr/share/kiln/device.toml"
-install -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/helixscreen-settings.json" \
-	"$1/usr/share/ad5x/helixscreen-settings.json"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-model/kiln-model" \
 	"$1/usr/bin/kiln-model"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-model/S05kiln-model" \
@@ -77,10 +66,6 @@ install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-boards-wake/S60k
 	"$1/etc/init.d/S60kiln-boards-wake"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/boards-flash/kiln-boards-flash" \
 	"$1/usr/bin/kiln-boards-flash"
-install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/sound/S35kiln-sound" \
-	"$1/etc/init.d/S35kiln-sound"
-install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/sound/asound.conf" \
-	"$1/etc/asound.conf"
 KL="$BR2_EXTERNAL_AD5X_PATH/../klipper"
 rm -rf "$1/usr/share/kiln/mcu/creator5"
 if [ -f "$KL/mcu-dicts/FLASHED_CREATOR5" ]; then

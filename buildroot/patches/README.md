@@ -67,4 +67,4 @@ Creator 5's boards). U-Boot isn't split yet (below).
   first (board hooks), not a move. The Creator 5 boots its stock boot
   loader until then.
 - The recovery image (`ad5x_recovery_defconfig`) keeps its own
-  `board/ad5x-recovery/patches/`.
+  `board/common/recovery/patches/`.

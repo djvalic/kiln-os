@@ -67,8 +67,17 @@ update file, published as kiln-os-<version>-<id>-update.<package> (only
 root_agent. device.json has it as updates.package, only when set, so the
 AD5X's device.json stays as it was.
 
+[boot] confirm is when a start of Kiln OS counts as working, so the boot
+loader doesn't fall back: "ssh" (the default: SSH is up) or
+"printer-stack" (a floor of checks at every start, and Moonraker and
+Klipper answering at the first start of a new release; docs/boot-slots.md,
+"Boot confirmation"). The build writes it into /etc/kiln/health.conf, not
+device.json, so the AD5X's device.json stays as it was.
+
 KEY for get: id, codename, name, status, board, hw_revision, klipper_host,
-platform, root_agent ("true" or "false"), package ("" when unset).
+platform, root_agent ("true" or "false"), package ("" when unset),
+chainload_cmdline, vendor_kernel_runs_recovery, vendor_kernel_runs_main,
+confirm.
 Python 3.11 or newer (tomllib), standard library only: the build runs it
 with Buildroot's host Python. Exit codes: 0 fine, 1 invalid, 2 usage or
 a file that can't be read.
@@ -107,6 +116,9 @@ RENAMED = {
 RUNTIME = "runtime"
 # [klipper] host: the Klipper hosts a device may start by default
 HOSTS = ("klippy", "kiln-host")
+# [boot] confirm: when a start counts as working (/etc/kiln/health.conf,
+# docs/boot-slots.md "Boot confirmation"); the first is the default
+CONFIRMS = ("ssh", "printer-stack")
 STATUSES = ("official", "community", "experimental")
 # [updates] package: the formats a device's Kiln OS update file may have
 # (docs/devices.md, "Root agent"); the AD5X's zip and swu keep their names
@@ -349,6 +361,11 @@ def load(path):
         errs.append(f"[klipper] probe_config {probe!r}: the stock probe "
                     "file's absolute path on the printer (.cfg)")
     errs += agent_errors(data)
+    boot = data.get("boot", {})
+    conf = boot.get("confirm", CONFIRMS[0]) if isinstance(boot, dict) \
+        else None
+    if conf not in CONFIRMS:
+        errs.append(f"[boot] confirm {conf!r}: one of " + ", ".join(CONFIRMS))
     if errs:
         raise Invalid(f"{path}:\n  " + "\n  ".join(errs))
     return data
@@ -529,13 +546,35 @@ def device_json(data):
 
 def get(data, key):
     dev, upd = data["device"], data["updates"]
+    boot = data.get("boot", {})
     vals = {"id": dev["id"], "codename": dev["codename"],
             "name": dev["name"], "status": dev["status"],
             "board": upd["board"], "hw_revision": upd["hw_revision"],
             "klipper_host": klipper_host(data),
             "platform": data.get("soc", {}).get("platform", ""),
             "root_agent": "true" if root_agent(data) else "false",
-            "package": upd.get("package", "")}
+            "package": upd.get("package", ""),
+            # what Kiln's kernel's command line adds when it is chainloaded,
+            # by the main OS and the recovery OS ([boot.kernel]
+            # chainload_cmdline: the Creator 5's console rotation); empty
+            # without one
+            "chainload_cmdline": boot.get("kernel", {}).get(
+                "chainload_cmdline", ""),
+            # whether the recovery OS does its job on the vendor kernel
+            # ([boot.vendor_kernel] runs_recovery_os; true unless false)
+            "vendor_kernel_runs_recovery":
+                "false" if boot.get("vendor_kernel", {}).get(
+                    "runs_recovery_os") is False else "true",
+            # whether the main OS runs on the vendor kernel, or only
+            # chainloads Kiln's ([boot.vendor_kernel] runs_main_os; true
+            # unless false)
+            "vendor_kernel_runs_main":
+                "false" if boot.get("vendor_kernel", {}).get(
+                    "runs_main_os") is False else "true",
+            # when a start counts as working ([boot] confirm: "ssh" or
+            # "printer-stack"); the build's /etc/kiln/health.conf, not
+            # device.json
+            "confirm": boot.get("confirm", CONFIRMS[0])}
     if key not in vals:
         raise KeyError(key)
     return vals[key]

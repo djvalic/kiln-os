@@ -1,0 +1,217 @@
+#!/bin/sh
+# Klipper host. Runs as user klipper at nice -10 (stock renices its main
+# thread to -10; the host is a slow MIPS SoC). Python klippy; the Rust
+# kiln-host instead when its switch is on and every enabled plugin can run
+# there (docs/kiln-host.md). The switch: on (/data/ad5x/kiln-host.enable),
+# off (kiln-host.enable.off), or neither: the device's default
+# (/etc/kiln/device.json klipper_host; kiln-host on the AD5X, Python
+# klippy elsewhere).
+
+# Files this creates are readable by klipper and www-data, whoever started
+# it (a root SSH session may run with umask 077; issue #31)
+umask 022
+
+PD=/home/klipper/printer_data
+PID=/var/run/klipper.pid
+# kiln-host: the record of the host started (printer.ad5x_plugins host,
+# host_reason), the watcher of kiln-host, kiln-host's stderr
+HOSTREC=/run/ad5x/klipper-host
+WATCH=/var/run/kiln-host-watch.pid
+HOSTERR=/run/ad5x/kiln-host.err
+SOCK=$PD/comms/klippy.sock
+KHOST=/data/ad5x/kiln-host.enable
+# The image's Klipper or a newer daily package (lib/apps.sh)
+. /usr/lib/ad5x/apps.sh
+. /usr/lib/ad5x/logs.sh
+KROOT=$(app_root klipper)
+# kiln_host_wanted: the switch is on, or not set and the device's default
+# is kiln-host (ad5x_plugins.py host_switch decides the same)
+kiln_host_wanted() {
+	[ -e $KHOST ] || [ -L $KHOST ] && return 0
+	[ -e $KHOST.off ] || [ -L $KHOST.off ] && return 1
+	grep -qs '"klipper_host": "kiln-host"' /etc/kiln/device.json
+}
+# start_klippy: Python klippy, as user klipper at nice -10
+start_klippy() {
+	HOME=/home/klipper start-stop-daemon -S -b -m -p $PID -c klipper -N -10 \
+		-x /usr/bin/python3 -- $KROOT/klippy/klippy.py \
+		$PD/config/printer.cfg -l $PD/logs/klippy.log \
+		-a $SOCK
+	# The OOM killer's last choice after the watchdog feeder: a killed
+	# Klipper ends the print (docs/memory.md). start-stop-daemon returns
+	# once the pid file is written and python3 runs.
+	p=$(cat $PID 2>/dev/null) && [ -n "$p" ] &&
+		echo -900 > /proc/$p/oom_score_adj 2>/dev/null
+	# A device that sets klippy's CPU (the Neptune 4 Max: neptune-cpu-tune
+	# writes /run/kiln/klippy-cpu, the CPU kept free of other work): all
+	# of klippy's threads go there. No file on the AD5X and Creator 5.
+	cpu=$(cat /run/kiln/klippy-cpu 2>/dev/null)
+	[ -n "$cpu" ] && [ -n "$p" ] && taskset -a -p -c "$cpu" "$p" >/dev/null 2>&1
+}
+# plugins_cli MODE ARGS...: ad5x_plugins.py of the Klipper that runs, else
+# the image's (a daily package's older copy doesn't know MODE: exit 2)
+plugins_cli() {
+	/usr/bin/python3 $KROOT/klippy/extras/ad5x_plugins.py "$@"
+	rc=$?
+	[ $rc = 2 ] || return $rc
+	/usr/bin/python3 /usr/lib/klipper/klippy/extras/ad5x_plugins.py "$@"
+}
+case "$1" in
+start)
+	# /usr/lib/kiln/device/klipper-on: a device whose boards run Klipper
+	# firmware from the factory (the Neptune 4 Max) needs no switch
+	if [ ! -f /data/ad5x/klipper.enable ] && [ ! -e /usr/lib/kiln/device/klipper-on ]; then
+		echo "klipper: off (create /data/ad5x/klipper.enable to start it;"
+		echo "  only once the boards run mainline Klipper firmware)"
+		exit 0
+	fi
+	[ "$KROOT" = /usr/lib/klipper ] || echo "klipper: $(cat $KROOT/klippy/.version) from $KROOT"
+	# The IFS as a Klipper MCU (ifs.cfg includes /run/ad5x/ifs-mcu/*.cfg).
+	# Only with /data/ad5x/ifs-klipper.enable, and only when its firmware
+	# answers as Klipper; otherwise ifs.py talks to Flashforge's firmware
+	# (a plugin that drives the IFS is then skipped below, with a warning
+	# in Klipper, as if it were off). Checked at each start of this
+	# script, not at Klipper's RESTART: removing the enable file takes a
+	# reboot or a restart of this service.
+	# /run/ad5x/ifs-klipper records that it answered. A plugin that drives
+	# the IFS itself (plugin.json owns_ifs) brings its own pins: then Kiln's
+	# are left out. ad5x_plugins.py sets the link, here and (as Klipper's
+	# user, who owns the directory) whenever plugins change.
+	mkdir -p /run/ad5x/ifs-mcu && chown klipper:klipper /run/ad5x/ifs-mcu \
+		&& chmod 755 /run/ad5x/ifs-mcu
+	rm -f /run/ad5x/ifs-mcu/*.cfg /run/ad5x/ifs-klipper
+	if [ -f /data/ad5x/ifs-klipper.enable ] &&
+			ad5x-mcu-version --port /dev/ttyS4 --baud 115200 --timeout 5 >/dev/null 2>&1; then
+		: > /run/ad5x/ifs-klipper
+		/usr/bin/python3 $KROOT/klippy/extras/ad5x_plugins.py ifs-mcu \
+			$PD/config/plugins.cfg
+	fi
+	# The plugins Klipper loads (docs/plugins.md): plugins-active.cfg,
+	# which ad5x.cfg includes, is plugins.cfg with each enabled plugin
+	# that can't run (incompatible after an update, broken, missing, a
+	# required plugin off, a conflict, one that drives the IFS while
+	# /run/ad5x/ifs-klipper is missing, a second one) left out; prints
+	# those. Klipper writes it too, before each config read (host Klipper
+	# patch 0009); this covers a daily Klipper package without that patch.
+	# The image's copy writes it when that package's is older and doesn't
+	# know "klipper".
+	PA=$PD/config/plugins-active.cfg
+	/usr/bin/python3 $KROOT/klippy/extras/ad5x_plugins.py klipper \
+		$PD/config/plugins.cfg 2>/dev/null ||
+		/usr/bin/python3 /usr/lib/klipper/klippy/extras/ad5x_plugins.py \
+			klipper $PD/config/plugins.cfg ||
+		echo "klipper: plugin list not updated"
+	[ -f $PA ] && chown -h klipper:klipper $PA
+	# Old dated klippy logs: at most 5 and 50 MB (lib/logs.sh)
+	klippy_log_retention $PD/logs
+	# Mainline 7.3: the kernel worker that hands the MCUs' serial bytes to
+	# klippy runs at nice 0 while klippy runs at -10; give it klippy's.
+	# (6.6 uses the shared workqueue and has no such file.)
+	WQ=/sys/devices/virtual/workqueue/ttyS-serial_8250/nice
+	if [ -w $WQ ]; then
+		echo -10 > $WQ 2>/dev/null
+	fi
+	# Klippy locks its memory (klipper/ad5x/extras/ad5x_mlock.py, docs/memory.md):
+	# pages it touches stay in RAM, so page reclaim and the 256 MiB
+	# board's zram swap can't stall it mid-print. The kernel counts a
+	# locked mapping's whole size, not what is used, so a bounded limit
+	# would make klippy's allocations fail once its mappings pass it:
+	# unlimited, for klippy only (raised here as root, kept when
+	# start-stop-daemon drops to user klipper). Klipper starts without it.
+	ulimit -l unlimited 2>/dev/null || echo "klipper: memory lock limit not raised"
+	# kiln-host (docs/kiln-host.md), only with the switch on (the owner's,
+	# or the device's default):
+	# ad5x_plugins.py chooses (kiln-host only when its binary runs and
+	# every enabled plugin can run there), records the choice and why in
+	# $HOSTREC and prints it. kiln-host then runs under a watcher, which
+	# starts Python klippy instead when kiln-host stops (also later: it
+	# ends on a config it can't run, at RESTART too), reports an error or
+	# isn't ready in time.
+	if kiln_host_wanted; then
+		choice=$(plugins_cli host $PD/config/plugins.cfg $KROOT/klippy)
+		case $choice in
+		"kiln-host /"*)
+			set -- $choice
+			start-stop-daemon -S -b -m -p $WATCH -x /bin/sh -- \
+				"$(readlink -f "$0")" watch "$2" "$3"
+			exit 0 ;;
+		esac
+	elif [ -e $HOSTREC ]; then
+		# switched off since the last start
+		rm -f $HOSTREC
+	fi
+	start_klippy
+	;;
+stop)
+	# kiln-host's watcher first: it must not start Python klippy after this
+	if [ -f $WATCH ]; then
+		start-stop-daemon -K -p $WATCH >/dev/null 2>&1
+		rm -f $WATCH
+	fi
+	start-stop-daemon -K -p $PID -s INT
+	# Wait for it to exit (it releases its port/serial lines), then force.
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		start-stop-daemon -K -t -p $PID >/dev/null 2>&1 || break
+		sleep 1
+	done
+	start-stop-daemon -K -p $PID -s KILL >/dev/null 2>&1
+	rm -f $PID
+	[ ! -e $HOSTREC ] || rm -f $HOSTREC
+	;;
+restart)
+	$0 stop; sleep 2; $0 start
+	;;
+watch)
+	# kiln-host's watcher (start runs it as root in the background: watch
+	# BINARY READY_TIMEOUT). kiln-host starts as Python klippy does (user,
+	# nice, memory lock limit, OOM score, socket, log), plus
+	# KILN_KLIPPY_DIR (klippy's own config files, e.g.
+	# extras/display/display.cfg) and --allow-device (the boards' serial
+	# lines). Not ready in READY_TIMEOUT seconds, or an error or shutdown
+	# state before: kiln-host stopped. Once kiln-host has ended, for
+	# whatever reason: why recorded (ad5x_plugins.py host-fallback:
+	# host_reason and a warning in Klipper), Python klippy started. Never
+	# both at once; stop ends this first, so nothing starts after it.
+	if start-stop-daemon -K -t -p $PID >/dev/null 2>&1; then
+		echo "klipper: a Klipper host runs already"
+		rm -f $WATCH
+		exit 1
+	fi
+	# a socket left by the last host: kiln-host takes no path it didn't make
+	rm -f $SOCK
+	: > $HOSTERR
+	KILN_KLIPPY_DIR=$KROOT/klippy HOME=/home/klipper \
+		start-stop-daemon -S -m -p $PID -c klipper -N -10 -x "$2" -- \
+		$PD/config/printer.cfg -l $PD/logs/klippy.log -a $SOCK \
+		--allow-device </dev/null >/dev/null 2>>$HOSTERR &
+	kp=$!
+	echo -900 > /proc/$kp/oom_score_adj 2>/dev/null
+	why=$(plugins_cli host-wait $kp $SOCK "$3")
+	case $? in
+	0)	# ready: from here on only its end matters
+		wait $kp
+		rc=$?
+		why="kiln-host stopped (exit $rc)" ;;
+	1)	wait $kp
+		rc=$?
+		why="kiln-host stopped during startup (exit $rc)" ;;
+	*)	[ -n "$why" ] || why="kiln-host not ready"
+		start-stop-daemon -K -p $PID -s INT >/dev/null 2>&1
+		for i in 1 2 3 4 5 6 7 8 9 10; do
+			kill -0 $kp 2>/dev/null || break
+			[ "$(cut -d' ' -f3 /proc/$kp/stat 2>/dev/null)" = Z ] && break
+			sleep 1
+		done
+		kill -KILL $kp 2>/dev/null
+		wait $kp
+		rc= ;;
+	esac
+	# kiln-host's last line on stderr (exit 3: the config it can't run)
+	[ -z "$rc" ] || why="${why%)}$(tail -n 1 $HOSTERR | sed 's/^./: &/'))"
+	rm -f $PID
+	plugins_cli host-fallback "$why" $PD/config/plugins.cfg $KROOT/klippy
+	start_klippy
+	rm -f $WATCH
+	;;
+esac
+exit 0

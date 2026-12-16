@@ -1,0 +1,86 @@
+#!/bin/sh
+# Boot the Elegoo Neptune 4 Max into its recovery (p2: SSH, neptune-flash)
+# on request, once. Installed twice by board/neptune4max/post-build.sh:
+#   /usr/lib/kiln/device/boot-recovery   the root agent's device mode runs
+#       it for POST /machine/kiln_os/boot_recovery, with --no-reboot
+#       (S68ad5x-update-agent, docs/devices.md "Root agent")
+#   /usr/bin/neptune-boot-recovery       the same for root over SSH
+#
+#   neptune-boot-recovery [--no-reboot]
+#
+# It sets BOOTCOUNT=99 in the boot state (neptune-bootstate recovery) and
+# reboots. U-Boot's boot script starts the recovery for that count and
+# saves the count as 0 first, so the boot after it is Kiln OS again
+# whatever the recovery does (no network, a hang, a power cut): a printer
+# is never left in a recovery nobody can reach. A boot script from before
+# this (v1.3.0-rc4 and older, on p1 until it is written again) starts the
+# recovery too and the recovery resets the count at its start. From the
+# recovery: reboot, or neptune-boot-main. To take a request back before
+# the reboot: neptune-bootstate confirm.
+# Refused (nothing written) when:
+#   - this start isn't confirmed, or an update waits for its reboot (the
+#     next boot is that update's try);
+#   - the recovery is being written (neptune-recovery-update);
+#   - the recovery partition holds no whole recovery for this board;
+#   - a print runs or is paused (the agent also refuses when it can't
+#     tell; root over SSH may start the recovery while Moonraker is down).
+# Exit: 0 set (and rebooting, without --no-reboot), 3 refused (the last
+# line says why, for Moonraker's reason), 1 failed, 2 wrong use.
+# NEPTUNE_BOOTSTATE, NEPTUNE_RECOVERY_UPDATE and KILN_REBOOT replace the
+# programs (tools/test_neptune_recovery.sh).
+set -u
+BOOTSTATE=${NEPTUNE_BOOTSTATE:-neptune-bootstate}
+RECUPDATE=${NEPTUNE_RECOVERY_UPDATE:-neptune-recovery-update}
+REBOOT=${KILN_REBOOT:-reboot}
+ME=boot-recovery
+
+refuse() { echo "$ME: $*"; exit 3; }
+fail() { echo "$ME: $*"; exit 1; }
+
+reboot=1
+case "${1:-}" in
+'') ;;
+--no-reboot) reboot= ;;
+*) echo "usage: neptune-boot-recovery [--no-reboot]" >&2; exit 2 ;;
+esac
+[ $# -le 1 ] || { echo "usage: neptune-boot-recovery [--no-reboot]" >&2; exit 2; }
+
+st=$($BOOTSTATE show 2>/dev/null) || fail "can't read the boot state ($BOOTSTATE show)"
+try=$(printf '%s\n' "$st" | sed -n 's/^TRY=//p')
+count=$(printf '%s\n' "$st" | sed -n 's/^BOOTCOUNT=//p')
+running=$(printf '%s\n' "$st" | sed -n 's/^RUNNING=//p')
+case $running in
+a|b) ;;
+*) refuse "this printer isn't running from slot A or B ($running): no recovery on request" ;;
+esac
+if [ -n "$try" ] && [ "$try" = "$running" ]; then
+	refuse "start-up has not finished yet (slot $running is tried after an update and not confirmed yet), try again in a few minutes"
+elif [ -n "$try" ]; then
+	refuse "an update is waiting for a reboot already (slot $try): reboot the printer first"
+elif [ "$count" = 99 ]; then
+	# asked for already (--no-reboot, then again): nothing more to write
+	:
+elif [ "$count" != 0 ]; then
+	refuse "start-up has not finished yet (this start isn't confirmed yet), try again in a few minutes"
+fi
+if $RECUPDATE busy; then
+	refuse "the recovery OS is being written, try again in a few minutes"
+fi
+$RECUPDATE present > /dev/null 2>&1 ||
+	refuse "the recovery partition holds no whole recovery for this board (neptune-recovery-update status)"
+state=$(wget -q -T 5 -O- 'http://127.0.0.1:7125/printer/objects/query?print_stats=state' \
+	2>/dev/null | sed -n 's/.*"state": *"\([a-z_]*\)".*/\1/p' | head -n 1)
+case $state in
+printing|paused) refuse "a print is running" ;;
+esac
+
+if [ "$count" != 99 ]; then
+	$BOOTSTATE recovery > /dev/null || fail "can't write the boot state ($BOOTSTATE recovery)"
+fi
+echo "$ME: the next boot is the recovery, once; the boot after it is Kiln OS (slot $running) again"
+if [ -n "$reboot" ]; then
+	echo "$ME: rebooting"
+	sync
+	$REBOOT
+fi
+exit 0

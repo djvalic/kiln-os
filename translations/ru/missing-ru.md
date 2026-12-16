@@ -946,8 +946,8 @@ The last block of `helixscreen-ru.yml` (`# Setup wizard: the filament step, ...`
   = `Готово обновление загрузчика. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Обновить загрузчик Kiln. Пока вы не запустите обновление там, ничего не записывается.`
 - `Kiln's own boot loader`
   = `Собственный загрузчик Kiln`
-- `Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln's boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md`
-  = `У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md`
+- `Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln's boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md`
+  = `У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md`
 
 </details>
 
@@ -1558,8 +1558,8 @@ The install and update of Kiln's own boot loader. `J28` is the board's USB conne
   = `Установлено. Перезапустите принтер: загрузчик Kiln запустит этот экран восстановления, где будет виден результат.`
 - `bl_verified`: `Done: Kiln's boot loader is installed and started this recovery. Boot main OS starts Kiln OS through it.`
   = `Готово: загрузчик Kiln установлен и запустил это восстановление. «Запустить ОС» загружает Kiln OS через него.`
-- `bl_unverified`: `Installed, but this start didn't come through Kiln's U-Boot (Kiln's SPL started the system itself). The printer works: Boot main OS starts Kiln OS. Please post this, with what Check shows, in issue #68 (github.com/djvalic/kiln-os).`
-  = `Установлено, но этот запуск прошёл без U-Boot Kiln (систему запустил сам SPL Kiln). Принтер работает: «Запустить ОС» загружает Kiln OS. Пожалуйста, сообщите об этом в теме #68 на GitHub (github.com/djvalic/kiln-os) и приложите то, что показывает «Проверить».`
+- `bl_unverified`: `Installed, but this start didn't come through Kiln's U-Boot (Kiln's SPL started the system itself). The printer works: Boot main OS starts Kiln OS. Please post this, with what Check shows, in issue #68 (github.com/kilnos-labs/kiln-os).`
+  = `Установлено, но этот запуск прошёл без U-Boot Kiln (систему запустил сам SPL Kiln). Принтер работает: «Запустить ОС» загружает Kiln OS. Пожалуйста, сообщите об этом в теме #68 на GitHub (github.com/kilnos-labs/kiln-os) и приложите то, что показывает «Проверить».`
 - `bl_wait_auto`: `Waiting for the start-up actions to finish, then checking…`
   = `Ожидание завершения автоматических действий при запуске, затем проверка…`
 - `bl_up_to_date`: `Kiln's boot loader is installed and up to date: nothing to install.`
@@ -1592,8 +1592,8 @@ The install and update of Kiln's own boot loader. `J28` is the board's USB conne
   = `Обновлено. Перезапустите принтер: загрузчик Kiln запустит этот экран восстановления, где будет виден результат.`
 - `bl_up_verified`: `Done: Kiln's boot loader is updated and started this recovery. Boot main OS starts Kiln OS through it.`
   = `Готово: загрузчик Kiln обновлён и запустил это восстановление. «Запустить ОС» загружает Kiln OS через него.`
-- `bl_up_unverified`: `Updated, but this start didn't come through Kiln's U-Boot (Kiln's SPL started the system itself). The printer works: Boot main OS starts Kiln OS. Please post this, with what Check shows, in issue #68 (github.com/djvalic/kiln-os).`
-  = `Обновлено, но этот запуск прошёл без U-Boot Kiln (систему запустил сам SPL Kiln). Принтер работает: «Запустить ОС» загружает Kiln OS. Пожалуйста, сообщите об этом в теме #68 на GitHub (github.com/djvalic/kiln-os) и приложите то, что показывает «Проверить».`
+- `bl_up_unverified`: `Updated, but this start didn't come through Kiln's U-Boot (Kiln's SPL started the system itself). The printer works: Boot main OS starts Kiln OS. Please post this, with what Check shows, in issue #68 (github.com/kilnos-labs/kiln-os).`
+  = `Обновлено, но этот запуск прошёл без U-Boot Kiln (систему запустил сам SPL Kiln). Принтер работает: «Запустить ОС» загружает Kiln OS. Пожалуйста, сообщите об этом в теме #68 на GitHub (github.com/kilnos-labs/kiln-os) и приложите то, что показывает «Проверить».`
 - `bl_up_go`: `Update`
   = `Обновить`
 - `bl_up_q`: `Update Kiln's boot loader?`

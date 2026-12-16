@@ -1,6 +1,6 @@
 # ad5x-recovery-ui: LVGL v9 touch screen UI of the AD5X recovery OS.
 #
-# Printer (Buildroot does this, package/ad5x-recovery-ui):
+# Printer (Buildroot does this, package/kiln-recovery-ui):
 #   make BACKEND=fbdev CC=<cross-gcc> LVGL_DIR=<lvgl source> [USE_LIBSWUPDATE=1]
 # Laptop:
 #   make                 headless build (renders screens to PNG only)

@@ -12,6 +12,13 @@
 #                                 unit's dump (read only) and check it;
 #   FIRST_MIB_ALSO="FILE ..."     other units' dumps to compare it with
 #   JOBS=8, WORK=DIR, O=DIR       parallelism, work and output directories
+#   BOARD=ad5x|creator5           the printer (default ad5x): U-Boot's
+#                                 BOARD_defconfig. The SPL is the same for
+#                                 both; U-Boot proper gets the printer's
+#                                 board code (board/flashforge/BOARD, with
+#                                 the shared board/flashforge/common) and
+#                                 device tree. O defaults to $WORK/out, or
+#                                 $WORK/out-creator5 for the Creator 5
 #
 # Output ($O/dist):
 #   u-boot.bin             U-Boot proper, linked at 0x80100000
@@ -49,7 +56,12 @@ UURL=https://github.com/u-boot/u-boot/archive/refs/tags/v$UVER.tar.gz
 WORK=${WORK:-$HOME/workspace/u-boot-ad5x-build}
 TOOLBIN=${TOOLBIN:-$REPO/buildroot/output/host/bin}
 JOBS=${JOBS:-$(nproc)}
-O=${O:-$WORK/out}
+BOARD=${BOARD:-ad5x}
+case $BOARD in
+ad5x) O=${O:-$WORK/out} ;;
+creator5) O=${O:-$WORK/out-creator5} ;;
+*) echo "build.sh: ERROR: BOARD=$BOARD: ad5x or creator5" >&2; exit 1 ;;
+esac
 UBOOT_EMMC_MAX=$((0x100000 - 512 - 0xa400))	# eMMC 0xA400 to the first MiB's last sector (the rescue record)
 UBOOT_SLOT_MAX=$((8 << 20))		# a kernel slot
 
@@ -66,7 +78,7 @@ if [ "${1:-}" = --container ]; then
 	extra=()
 	[ "$(basename "$ENG")" = podman ] && extra+=(--userns=keep-id)
 	SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$REPO" log -1 --format=%ct -- u-boot 2>/dev/null || true)}
-	for v in FIRST_MIB_DUMP FIRST_MIB_ALSO JOBS SOURCE_DATE_EPOCH; do
+	for v in FIRST_MIB_DUMP FIRST_MIB_ALSO JOBS SOURCE_DATE_EPOCH BOARD; do
 		[ -n "${!v:-}" ] && extra+=(-e "$v=${!v}")
 	done
 	# VOLOPT=,z on SELinux hosts
@@ -121,7 +133,9 @@ mk() {	# mk OUTDIR [make args...]
 build() {	# build OUTDIR [config line...]
 	local out=$1 l; shift
 	rm -rf "$out"
-	mk "$out" ad5x_defconfig
+	# the printer's defconfig: the shared configs/flashforge-x2600.config
+	# and its own target, device tree and hardware
+	mk "$out" "${BOARD}_defconfig"
 	for l in "$@"; do echo "$l" >> "$out/.config"; done
 	[ $# -eq 0 ] || mk "$out" olddefconfig
 }
@@ -145,7 +159,7 @@ T=$HERE/tools
 cp "$O/spl/u-boot-spl.map" "$O/u-boot.bin" "$D/"
 cp "$O-chainload/spl/u-boot-spl.bin" "$D/spl-chainload.bin"
 {
-	echo "Kiln U-Boot $UVER + $(ls "$HERE"/patches/*.patch | wc -l) patches"
+	echo "Kiln U-Boot $UVER + $(ls "$HERE"/patches/*.patch | wc -l) patches, board $BOARD"
 	echo "compiler: $("${CROSS}gcc" --version | head -1)"
 	echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
 	echo

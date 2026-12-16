@@ -1,0 +1,37 @@
+# Flashforge Creator 5 / 5 Pro recovery/update OS for slot A (kernel p1 +
+# rootfs p2): WORK IN PROGRESS (docs/creator5/recovery-os.md). The AD5X's
+# recovery OS (ad5x_recovery_defconfig) with the Creator 5's printer
+# choice and its own 6.6: p1 keeps the printer's stock 5.10, and
+# S00ad5x-recovery-kernel chainloads the image's 6.6 from it first thing,
+# as the main OS does. Build:
+#   make -C buildroot/src O=$PWD/buildroot/output-creator5-recovery \
+#     BR2_EXTERNAL=$PWD/buildroot creator5_recovery_defconfig all
+# base: ad5x_recovery_defconfig
+
+# Only what differs from ad5x_recovery_defconfig (tools/make_defconfig.py).
+
+BR2_KILN_PRINTER_CREATOR5=y
+
+BR2_TARGET_GENERIC_HOSTNAME="creator5-recovery"
+
+# Kiln's recovery overlay, then the Creator 5's (its S07ad5x-board, its
+# turned logo frame); not the AD5X's
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/common/recovery/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/creator5-recovery/rootfs-overlay"
+# Kiln's recovery post-build, then the Creator 5's
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/recovery/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/creator5-recovery/post-build.sh"
+
+# Our 6.6 kernel in the image (/usr/lib/ad5x/kernel66: xImage,
+# chainload.ko, release), the Creator 5's (kernel-ingenic66 BOARD=creator5,
+# MCU=1, as the main image's): Flashforge's SPL starts p1's stock 5.10,
+# which has none of the Creator 5's drivers Kiln uses, so the recovery OS
+# chainloads this one (S00ad5x-recovery-kernel). Needs the SDK and the 5.10
+# tree, as creator5_defconfig.
+BR2_PACKAGE_AD5X_KERNEL66=y
+# No Kiln boot loader: it is the AD5X's (u-boot/)
+# BR2_PACKAGE_AD5X_BOOTLOADER is not set
+
+# Realtek USB Ethernet adapters (r8152 in the Creator 5's kernel): their
+# firmware patches (rtl_nic/rtl8153*.fw, rtl8156*.fw), which the driver
+# loads when present; without them the adapter runs unpatched
+BR2_PACKAGE_LINUX_FIRMWARE=y
+BR2_PACKAGE_LINUX_FIRMWARE_RTL_815X=y

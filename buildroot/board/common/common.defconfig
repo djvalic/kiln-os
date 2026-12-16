@@ -78,7 +78,7 @@ BR2_PACKAGE_LIBCURL=y
 # This project
 BR2_PACKAGE_KLIPPER=y
 BR2_PACKAGE_MOONRAKER=y
-# Fluidd on port 80 through nginx (S63nginx, board/ad5x/rootfs-overlay/etc/nginx)
+# Fluidd on port 80 through nginx (S63nginx, board/common/rootfs-overlay/etc/nginx)
 BR2_PACKAGE_FLUIDD=y
 # Mainsail beside it, served instead of Fluidd once the owner picks it
 # (ad5x-webui, docs/web-interface.md)
@@ -92,7 +92,7 @@ BR2_PACKAGE_NGINX_HTTP_GUNZIP_MODULE=y
 # BR2_PACKAGE_NGINX_HTTP_UWSGI_MODULE is not set
 # BR2_PACKAGE_NGINX_HTTP_SCGI_MODULE is not set
 # BR2_PACKAGE_NGINX_HTTP_MEMCACHED_MODULE is not set
-BR2_PACKAGE_AD5X_SYSTEM=y
+BR2_PACKAGE_KILN_SYSTEM=y
 # Kiln's Rust programs kiln-host, kiln-metadata and kiln-agent, built from
 # their public source with the pinned Rust nightly (host-kiln-rust,
 # pkg-kiln-cargo.mk). Fallback: BR2_PACKAGE_KILN_RUST_BIN=y in place of

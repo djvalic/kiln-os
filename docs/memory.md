@@ -185,6 +185,15 @@ start is in standard memory by itself and stays so:
   `ad5x-kernel retry` are needed to go back to 7.3 with extended
   memory.
 
+Not blamed: a start that failed the boot confirmation's floor or its
+printer stack check (`docs/boot-slots.md`, "Boot confirmation"). Such a
+start writes `/data/ad5x/kernel/userspace-failed` before it reboots, and
+the next start (or the recovery OS's `rc_uboot_fresh`) matches it to
+`extended-memory-pending` or U-Boot's `failed-mem`: no
+`extended-memory-failed`, a line in `/data/ad5x/health/log`, extended
+memory stays on. A power cycle or a hang during such a start leaves no
+record and is blamed as above.
+
 `ad5x-memory status` (and the touch screen, Kiln's API) then shows
 "Extended memory was turned off: the printer didn't finish starting with
 it." `ad5x-memory extended on` clears the record (both) and tries again

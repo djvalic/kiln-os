@@ -1288,7 +1288,7 @@ def boot_rules(a, disk, plan, cur, stock):
                     "known to fit (lib/bootloader.sh; an X2600E (256 MiB) or "
                     "the 2025 SPL 00437 isn't on it). --unsupported-board "
                     "goes on anyway, at your own risk; please post the "
-                    "fingerprint in djvalic/kiln-os#68. Nothing written" %
+                    "fingerprint in kilnos-labs/kiln-os#68. Nothing written" %
                     (fp[0], fp[1] or "none"))
             else:
                 print(LOUD % ("--unsupported-board: spl %s, ddr %s is not on "

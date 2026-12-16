@@ -14,7 +14,7 @@ The interface plugins may rely on is in `docs/plugin-api.md`.
 | Which plugins are on | `printer_data/config/plugins.cfg` | `ENABLE_PLUGIN` / `DISABLE_PLUGIN`, or you |
 | Moonraker parts of the enabled plugins | `printer_data/config/moonraker-plugins.conf` (generated) | Klipper and `S62moonraker`; don't edit |
 | Root's copies of the plugins' root scripts, and their boot scripts | `/data/ad5x/plugins-root/` (owned by root) | The update agent, when a plugin with root scripts is enabled, updated or disabled (`docs/plugin-root-hooks.md`) |
-| Plugin manager | `klipper/extras/ad5x_plugins.py`, `[ad5x_plugins]` in `ad5x.cfg` (other printers: `[kiln_plugins]` in Kiln's core `kiln.cfg`, `docs/creator5/plugins.md`) | System updates |
+| Plugin manager | `klipper/common/extras/ad5x_plugins.py`, `[ad5x_plugins]` in `ad5x.cfg` (other printers: `[kiln_plugins]` in Kiln's core `kiln.cfg`, `docs/creator5/plugins.md`) | System updates |
 
 `printer_data/config` is `/home/klipper/printer_data/config`, the same as
 `/data/ad5x/printer_data/config`.
@@ -308,7 +308,7 @@ touched; delete it and reboot to get the default again.
 
 | Plugin | Default | What |
 |---|---|---|
-| `zmod-compat` | on | zMod's macro names for slicer G-code and the console: `START_PRINT`, `END_PRINT`, `_GOTO_TRASH`, `_SBROS_TRASH`, sensors, timelapse, Spoolman, pause at layer, ... (`docs/zmod-compat.md`) |
+| `zmod-compat` | on | zMod's macro names for slicer G-code and the console: `START_PRINT`, `END_PRINT`, `_GOTO_TRASH`, `_SBROS_TRASH`, sensors, timelapse, Spoolman, ... (`docs/zmod-compat.md`) |
 | `nopoop` | on | zMod's purge modes: in a print, `use_trash_on_print` 0 (prime tower) or 2 (slicer flush) makes tool changes prime only, without purge rounds (0 from layer 2: on the prime tower, as zMod), and `PRINT_START` skips its purge at the box |
 | `bambufy-compat` | off (on when migrating from a zMod with Bambufy) | Bambufy profiles: `_NOPOOP`, `_M106`; needs `zmod-compat` |
 | `recommend` | off (also after zMod; probe speed moves the Z offset) | zMod's recommended probing, mesh and corner values |
@@ -518,7 +518,7 @@ install whose origin is any other repository is left as it is.
 
 ### Getting a plugin listed
 
-Ask on GitHub (an issue on [kiln-os](https://github.com/djvalic/kiln-os))
+Ask on GitHub (an issue on [kiln-os](https://github.com/kilnos-labs/kiln-os))
 or in #plugin-dev on the Kiln OS Discord. A listed plugin:
 
 - **stays in your own repository.** Kiln OS doesn't host copies. Public

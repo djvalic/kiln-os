@@ -1,12 +1,8 @@
 config BR2_PACKAGE_AD5X_SYSTEM
 	bool "ad5x-system"
-	depends on BR2_INIT_BUSYBOX
-	depends on BR2_PACKAGE_PYTHON3
-	select BR2_PACKAGE_PYTHON_SERIAL
-	# unsquashfs: vendor files from the saved stock root (ad5x-vendor)
-	select BR2_PACKAGE_SQUASHFS
-	select BR2_PACKAGE_SQUASHFS_LZO
+	depends on BR2_PACKAGE_FLASHFORGE_X2600
 	help
-	  AD5X start-up: data partition, the stock kernel's driver modules,
-	  Wi-Fi, the eboard bootloader handshake (tools/boot_eboard.py) and
-	  the Klipper service.
+	  The Flashforge AD5X's own start-up: the eboard and its
+	  bootloader handshake (tools/boot_eboard.py), the IFS, the boards'
+	  Klipper firmware and its flashing, the stock files' copy and
+	  restore (docs/layers.md).

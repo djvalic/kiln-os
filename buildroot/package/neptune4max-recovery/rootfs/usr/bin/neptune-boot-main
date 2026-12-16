@@ -1,0 +1,61 @@
+#!/bin/sh
+# From the recovery back to the main system (Kiln OS in slot A or B).
+# After BOOTLIMIT boots the main system did not confirm, U-Boot starts the
+# recovery at every boot (board/neptune4max/boot.cmd: BOOTCOUNT stays above
+# the limit). This resets the count in neptune/bootstate.txt on the boot
+# partition (the one write: p1 is unlocked for it and locked again) and
+# reboots; the main system then gets BOOTLIMIT boots again.
+#
+#   neptune-boot-main [a|b] [--no-reboot] [--force]
+#     a|b          start that slot from now on (default: the slot the boot
+#                  state names; an update still waiting to be tried is kept)
+#     --no-reboot  only write the boot state
+#     --force      also when the slot holds no system image
+# A recovery started on request (neptune-boot-recovery) needs none of this:
+# its next boot is the main system anyway; this is then only a reboot.
+# Exit: 0 done, 1 failed or refused, 2 wrong use.
+. /usr/lib/neptune/common.sh
+. /usr/lib/neptune/bootstate.sh
+
+slot= reboot=1 force=
+for a; do
+	case "$a" in
+	a|b) slot=$a ;;
+	--no-reboot) reboot= ;;
+	--force) force=1 ;;
+	*) sed -n '2,16p' "$0" >&2; exit 2 ;;
+	esac
+done
+
+neptune_bootstate_read ||
+	{ echo "neptune-boot-main: no boot partition with a boot state (p1)" >&2; exit 1; }
+try=$NB_TRY
+if [ -n "$slot" ] && [ "$slot" != "$NB_SLOT" ]; then
+	try=	# another slot by hand: nothing waits to be tried
+else
+	slot=$NB_SLOT
+fi
+# The slot must hold a system image (squashfs: "hsqs"), p3 or p4
+disk=$(cat "$NEPTUNE_RUN/emmc" 2>/dev/null)
+case "$slot" in a) part=$(neptune_part "$disk" 3) ;; *) part=$(neptune_part "$disk" 4) ;; esac
+if [ "$(head -c 4 "$part" 2>/dev/null)" != hsqs ]; then
+	echo "neptune-boot-main: slot $slot ($part) holds no system image" >&2
+	if [ -z "$force" ]; then
+		echo "neptune-boot-main: nothing changed (the other slot: neptune-boot-main a|b; a new image: neptune-flash write-part; --force to do it anyway)" >&2
+		exit 1
+	fi
+fi
+if [ "$NB_BOOTCOUNT" = 0 ] && [ "$slot" = "$NB_SLOT" ]; then
+	echo "neptune-boot-main: the next boot is slot $slot already (boot count 0)"
+elif neptune_bootstate_write 0 "$slot" "$try"; then
+	echo "neptune-boot-main: boot count reset (was $NB_BOOTCOUNT), the next boot is slot ${try:-$slot}"
+else
+	echo "neptune-boot-main: could not write the boot state on the boot partition" >&2
+	exit 1
+fi
+if [ -n "$reboot" ]; then
+	echo "neptune-boot-main: rebooting"
+	sync
+	reboot
+fi
+exit 0

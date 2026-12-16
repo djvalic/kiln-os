@@ -538,8 +538,8 @@ have it ready before the update, run the new `ad5x-vendor` once on the old
 system, which copies its own bundled files:
 
 ```
-ssh root@<printer> 'sh -s populate' < buildroot/package/ad5x-system/bin/ad5x-vendor
-ssh root@<printer> 'sh -s status' < buildroot/package/ad5x-system/bin/ad5x-vendor
+ssh root@<printer> 'sh -s populate' < buildroot/package/flashforge-x2600/bin/ad5x-vendor
+ssh root@<printer> 'sh -s status' < buildroot/package/flashforge-x2600/bin/ad5x-vendor
 ```
 
 The kernel partitions stay as they are.
@@ -600,7 +600,7 @@ tools/test_install.sh                          # vendor files + installer under 
 `tools/install/ad5x-install.sh` (with `tools/install/install-lib.sh`, the helpers it
 shares with the Creator 5's installer), stick entry `tools/install/flashforge_init.sh`,
 screens `tools/make_install_screens.py`, vendor helper
-`buildroot/package/ad5x-system/bin/ad5x-vendor`.
+`buildroot/package/flashforge-x2600/bin/ad5x-vendor`.
 
 ## To check on the hardware
 

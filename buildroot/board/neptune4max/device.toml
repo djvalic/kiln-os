@@ -113,23 +113,26 @@ fs = "ext4"
 notes = "/data, grown to the end of the eMMC on the first boot (neptune-preinit); printer_data (Kiln links /data/ad5x/printer_data to it), Kiln's /data/ad5x, root's home"
 
 [boot]
-bootloader = "kiln-u-boot"
+bootloader = "u-boot"
 bootloader_version = "U-Boot 2026.04 + Armbian MKS-PI patches + Neptune OS's (board/neptune4max/uboot), Rockchip DDR v1.16 + miniloader v2.50 + BL31 v1.44 (rkbin, pinned)"
-kiln_bootloader = "board/neptune4max/uboot"
-kernel_start = "u-boot"
+kiln_bootloader = "default"
+kernel_start = "own-u-boot"
 slot_select = "boot.scr (board/neptune4max/boot.cmd): SLOT/TRY/BOOTCOUNT in neptune/bootstate.txt on p1, try once after an update, recovery after BOOTLIMIT unconfirmed boots"
 fallback = "an update's slot is tried once; S98printer-health confirms it only when Moonraker and klippy are healthy, else the next boot is the previous slot"
+# S98printer-health and /usr/libexec/kiln/printer-health (docs/boot-slots.md,
+# "Boot confirmation")
+confirm = "printer-stack"
 console = "ttyS2,1500000n8"
 notes = "Network rescue from U-Boot: run neptune_net (TFTP of the recovery). No documented maskrom path: the eMMC module comes off for a USB adapter"
 
 [boot.kernel]
 # Mainline, Linux 7.3 (owner, 2026-12-12); 6.18 LTS the fallback
 # (board/neptune4max/build.sh KERNEL=6.18, linux/kernel-6.18.fragment)
-release = "7.3.4"
+release = "7.3.4-neptune"
 source = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.4.tar.xz"
 config_fragment = "board/neptune4max/linux/neptune.config + tuning.config (check-config.sh after configure)"
 dts = "board/neptune4max/dts/rockchip/n4plus-n4max-v1.1-2.0.dts"
-image_format = "Image"
+image_format = "image"
 default = true
 cmdline_expect = ["init=/sbin/neptune-preinit", "rootfstype=squashfs"]
 notes = "UARTs run without DMA (/delete-property/ dmas, Neptune OS decision 0009). 7.3 is not an LTS kernel"
@@ -138,7 +141,7 @@ notes = "UARTs run without DMA (/delete-property/ dmas, Neptune OS decision 0009
 name = "mainboard"
 klipper_name = "mcu"
 chip = "STM32F402RCT6 (Klipper builds it as STM32F401)"
-klipper_mcu = "stm32f401"
+klipper_mcu = "stm32f401xc"
 connection = "serial"
 bus = "uart"
 path = "/dev/ttyS0"
@@ -168,6 +171,9 @@ resolution = "480x272"
 interface = "serial"
 panel = "TJC4827X243_011 (Nextion compatible), on /dev/ttyS1 at 115200, runs its own UI firmware"
 api = "nextion"
+serial_device = "/dev/ttyS1"
+serial_baud = 115200
+ui_process = "S71neptune-display"
 notes = "Driven by OpenNeptune3D's display_connector (S71neptune-display, settings in printer_data/config/display_connector.cfg) with the screen's stock Elegoo firmware, as on Neptune OS. HelixScreen can't drive it (no framebuffer); a Kiln-styled screen is planned (docs/neptune4max/screen-plan.md)"
 
 [klipper]
@@ -198,7 +204,7 @@ notes = "430 x 430 x 505 mm. Stock config from OpenNept4une's printer-confs/n4ma
 "fan.board" = true
 "sound.buzzer" = true
 "net.ethernet" = true
-"net.wifi" = false
+"net.wifi" = true
 # a USB camera is an add-on here: found at start (probe-features)
 camera = "runtime"
 "display.touch" = true
@@ -223,8 +229,8 @@ camera = "runtime"
 "fan.board" = "heatbreak and mainboard fan on PC7 (pcb_fan_watch)"
 "sound.buzzer" = "beeper on PA2 (PWM)"
 "net.ethernet" = "gmac2phy, the RK3328's own 100 Mbit PHY"
-"net.wifi" = "an AP6212 on the board, off in the device tree (no driver or firmware in the image)"
-"os.boot_recovery" = "the recovery on p2 (SSH, neptune-flash), after BOOTLIMIT failed boots or the network rescue"
+"net.wifi" = "AP6212 module on SDIO (BCM43430A1, SDIO id 02d0:a9a6 read on the printer; brcmfmac, 2.4 GHz). Found and scanning on the owner's printer; joining a network not tested yet. A network is given in neptune.conf on the boot partition (WIFI_SSID, WIFI_PSK, WIFI_COUNTRY) or with nmcli"
+"os.boot_recovery" = "the recovery on p2 (SSH, neptune-flash): on request, once (neptune-boot-recovery, Moonraker's boot_recovery), after BOOTLIMIT failed boots, or the network rescue; back with neptune-boot-main"
 camera = "an add-on USB UVC camera (none stock), at most two (ustreamer, S64ad5x-camera); found at start and when plugged in or out (probe-features)"
 "display.touch" = "TJC 4.3 in 480x272 serial screen on ttyS1 with its own UI firmware (Elegoo's stock); display_connector feeds it Moonraker's data"
 
@@ -233,7 +239,8 @@ board = "neptune4max"
 hw_revision = "1.0"
 ab_slots = true
 main_slot = "a"
-recovery_location = "p2 recovery (initramfs)"
+recovery_location = "partition"
+recovery_files = ["Image", "uInitrd"]
 boot_flag = "neptune/bootstate.txt on p1 (SLOT, TRY, BOOTCOUNT), written by boot.scr and neptune-bootstate"
 rootfs_format = "squashfs (zstd)"
 rootfs_max = "512MiB"

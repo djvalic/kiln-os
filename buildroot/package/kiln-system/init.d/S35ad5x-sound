@@ -1,0 +1,42 @@
+#!/bin/sh
+# The buzzer, on any printer whose buzzer is a PWM channel of the SoC:
+# the one the printer's description names (device.toml feature_params
+# "sound.buzzer" = { pwm_chip, pwm_channel }; lib/device.sh). The AD5X's
+# piezo and the Creator 5's buzzer are both PC12, channel 13 of pwmchip0
+# (our kernel's flashforge-x2600.dtsi muxes it). A printer whose
+# description names no channel (no buzzer, or one on a Klipper MCU pin
+# like the Neptune 4's) gets nothing here. Exports the channel, lets user
+# klipper drive it (Klipper's ad5x_sound runs /usr/bin/ad5x-sound,
+# HelixScreen its own PWM sounds) and writes /run/ad5x-sound.conf, which
+# tells them where it is. Without the channel in the kernel (the stock
+# kernel, whose PWM driver is Flashforge's) there is no conf file either.
+
+# Files this creates are readable by klipper and www-data, whoever started
+# it (a root SSH session may run with umask 077; issue #31)
+umask 022
+
+. ${AD5X_LIB:-/usr/lib/ad5x}/device.sh
+CHIPN=$(kiln_feature_param sound.buzzer pwm_chip)
+CH=$(kiln_feature_param sound.buzzer pwm_channel)
+CHIP=/sys/class/pwm/pwmchip$CHIPN
+CONF=/run/ad5x-sound.conf
+case "$1" in
+start)
+	rm -f $CONF
+	[ -n "$CHIPN" ] && [ -n "$CH" ] || exit 0
+	[ -d $CHIP ] && [ "$(cat $CHIP/npwm 2>/dev/null)" -gt $CH ] 2>/dev/null || exit 0
+	[ -d $CHIP/pwm$CH ] || echo $CH > $CHIP/export 2>/dev/null
+	[ -d $CHIP/pwm$CH ] || { echo "ad5x-sound: can't export pwm$CH"; exit 0; }
+	echo 0 > $CHIP/pwm$CH/enable 2>/dev/null
+	# Not "polarity": this driver applies it to channel 0
+	chown klipper:klipper $CHIP/pwm$CH/period $CHIP/pwm$CH/duty_cycle \
+		$CHIP/pwm$CH/enable
+	mkdir -p /run/ad5x-sound
+	chown klipper:klipper /run/ad5x-sound
+	echo "PWM=pwmchip$CHIPN/pwm$CH" > $CONF
+	;;
+stop)
+	[ -n "$CH" ] && [ -f $CHIP/pwm$CH/enable ] && echo 0 > $CHIP/pwm$CH/enable
+	;;
+esac
+exit 0

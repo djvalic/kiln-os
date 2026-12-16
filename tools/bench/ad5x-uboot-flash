@@ -410,7 +410,7 @@ if [ "$disk_ok" = 1 ]; then
 		g_sz=$(od -An -t u4 -j 596 -N 4 "$T/cur.img" | tr -d ' ')
 		g_first=${g_first:-0} g_lba=${g_lba:-0} g_n=${g_n:-0} g_sz=${g_sz:-0}
 		# the entries at the LBA the header names (2; 32 on a board
-		# restored over USB, djvalic/kiln-os#68); small numbers only
+		# restored over USB, kilnos-labs/kiln-os#68); small numbers only
 		for v in g_first g_lba g_n g_sz; do
 			eval "case \$$v in *[!0-9]*|??????????*) $v=99999999 ;; esac"
 		done

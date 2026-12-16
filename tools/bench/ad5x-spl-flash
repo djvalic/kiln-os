@@ -52,7 +52,7 @@
 # Order, flash and restore alike: the SPL's header sector (34) zeroed,
 # then sectors 35-81, then the length at 0x4-0x7, then sector 34 last. The
 # boot ROM checks only that header (LPSM and the block count), and with
-# none it goes to USB boot mode by itself (djvalic/kiln-os#68): a power
+# none it goes to USB boot mode by itself (kilnos-labs/kiln-os#68): a power
 # cut leaves the old SPL whole, no SPL (USB mode, J28) or the new one
 # whole, never a header in front of a body cut short. README.md says why.
 # Each write is read back (caches dropped, O_DIRECT if BusyBox's dd can),
@@ -314,7 +314,7 @@ if [ "$disk_ok" = 1 ]; then
 		g_sz=$(od -An -t u4 -j 596 -N 4 "$T/cur.img" | tr -d ' ')
 		g_first=${g_first:-0} g_lba=${g_lba:-0} g_n=${g_n:-0} g_sz=${g_sz:-0}
 		# the entries at the LBA the header names (2; 32 on a board
-		# restored over USB, djvalic/kiln-os#68); small numbers only
+		# restored over USB, kilnos-labs/kiln-os#68); small numbers only
 		for v in g_first g_lba g_n g_sz; do
 			eval "case \$$v in *[!0-9]*|??????????*) $v=99999999 ;; esac"
 		done

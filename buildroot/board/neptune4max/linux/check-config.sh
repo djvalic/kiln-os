@@ -37,6 +37,12 @@ NVMEM_ROCKCHIP_EFUSE=y
 # Ethernet (gmac2phy, integrated EPHY)
 DWMAC_ROCKCHIP=y
 ROCKCHIP_PHY=y
+# Wi-Fi (AP6212 on SDIO; linux/wifi.config), its firmware in the image
+CFG80211=y
+BRCMFMAC=y
+BRCMFMAC_SDIO=y
+PWRSEQ_SIMPLE=y
+EXTRA_FIRMWARE="brcm/brcmfmac43430-sdio.bin brcm/brcmfmac43430-sdio.AP6212.txt brcm/brcmfmac43430-sdio.clm_blob regulatory.db regulatory.db.p7s"
 # MCU UART + console (PIO: the UARTs have no dmas in the DTS, 0009)
 SERIAL_8250_DW=y
 SERIAL_8250_CONSOLE=y

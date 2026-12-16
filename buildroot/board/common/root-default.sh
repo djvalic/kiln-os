@@ -5,7 +5,7 @@
 # ROOTPW_DEFAULT_HASH). So a start that fails before S05 leaves root/root,
 # never an empty password. A root hash set some other way is left alone.
 root_default_shadow() {	# TARGET
-	local lib=$BR2_EXTERNAL_AD5X_PATH/package/ad5x-system/lib/rootpw.sh h
+	local lib=$BR2_EXTERNAL_AD5X_PATH/package/kiln-system/lib/rootpw.sh h
 	h=$(sed -n "s/^ROOTPW_DEFAULT_HASH='\(.*\)'$/\1/p" "$lib")
 	case $h in '$6$'*) ;; *) echo "root-default: no ROOTPW_DEFAULT_HASH in $lib" >&2; return 1 ;; esac
 	[ -f "$1/etc/shadow" ] || { echo "root-default: no $1/etc/shadow" >&2; return 1; }

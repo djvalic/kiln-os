@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""Boot confirmation by the printer stack, shared by the printers that
+have it (/usr/libexec/kiln/printer-health; docs/boot-slots.md, "Boot
+confirmation"; the Neptune 4 Max: docs/decisions/0010-health-and-
+supervision.md).
+
+usage: printer-health [try|watch|log]
+
+The printer's settings come from /etc/kiln/health.conf (KEY=value lines,
+written at build time: CONFIRM from its device.toml, the rest from its
+platform package). Without a mode (the Neptune 4 Max's S98printer-health)
+the boot loader's state says which: TRY_DETECT=bootstate reads
+"neptune-bootstate show", and a slot U-Boot tries once (TRY = RUNNING) is
+"try", any other boot "watch". With TRY_DETECT=release (the AD5X)
+S99ad5x-booted gives the mode:
+  try    the first start of a new release, not confirmed yet: confirmed
+         (CONFIRM_CMD) only when, within LIMIT seconds,
+           - the data partition is the real one (DATA_DEGRADED missing),
+           - Moonraker answers /server/info (with MOONRAKER_OPTIONAL=yes
+             not needed while PRINTER_DATA/config/moonraker.conf is
+             missing: S62moonraker doesn't start it then),
+           - klippy answers "info" on its socket (Python klippy or
+             kiln-host; while kiln-host falls back to Python klippy the
+             socket is gone for a while: polled again until the limit),
+             and, if klippy reached "ready" before with the same config
+             files (the record below), it is "ready" again. A
+             Klipper/MCU version mismatch ("protocol error") is accepted:
+             the MCU firmware is updated from the new system. With the
+             boards' update failed or waiting for a power-cycle
+             (MCU_STATE exists) any state but shutdown is accepted. A
+             shutdown never is.
+           Klipper switched off (no /data/ad5x/klipper.enable and no
+           /usr/lib/kiln/device/klipper-on, as S61klipper decides): klippy
+           isn't needed. HEALTH_OFF appearing meanwhile confirms.
+         Otherwise the boot is not confirmed and the printer reboots, so
+         the boot loader falls back. With PRINT_GUARD=yes never while
+         klippy says a print runs or is paused: it waits for its end.
+         With FORCE_REBOOT_AFTER=N a reboot that hasn't happened N seconds
+         later becomes "reboot -f". UPTIME_CAP=N: the check ends N
+         seconds after boot at the latest (the AD5X's watchdog guard
+         stops feeding at 900 s). With REBOOT_ON_ERROR=yes an error of
+         this program itself counts as a failed check. FAIL_CMD, when
+         set, runs with the message before the reboot (the AD5X's
+         "S99ad5x-booted failed": the failure kept on /data, so the next
+         start doesn't blame extended memory for it).
+  watch  already confirmed: notes whether klippy reaches "ready" with the
+         current config (the record), up to LIMIT seconds
+  log    already confirmed on the floor alone (the AD5X's first start
+         after an install from stock): the check runs, its result is only
+         logged, then as watch
+
+HEALTH_REQUIRE_READY (in the SETTINGS files, the last one wins): auto
+(default, as above), yes (always require ready), no (never).
+The record: STATE_DIR/klippy-ready, the sha256 of klippy's own .cfg files
+in PRINTER_DATA/config (those named in HASH_SKIP are written by Kiln OS
+itself, not the owner's config).
+
+The defaults below are the Neptune 4 Max's behaviour from before this
+program was shared; health.conf turns on what another printer needs.
+KILN_HEALTH_CONF overrides /etc/kiln/health.conf (tools/test_printer_health.py).
+"""
+import hashlib
+import json
+import os
+import shlex
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+# FAIL_CMD gets at most this long (it only writes a few lines)
+FAIL_CMD_TIMEOUT = 10
+CONF = os.environ.get("KILN_HEALTH_CONF", "/etc/kiln/health.conf")
+DEFAULTS = {
+    "CONFIRM": "ssh",
+    "CONFIRM_CMD": "neptune-bootstate confirm",
+    "TRY_DETECT": "bootstate",
+    "PRINTER_DATA": "/data/printer_data",
+    "STATE_DIR": "/data/neptune",
+    "BOOTLOG": "/data/neptune/boot.log",
+    "LOG_TAG": "neptune-health",
+    "LIMIT": "180",
+    "UPTIME_CAP": "0",
+    "DATA_DEGRADED": "/run/neptune/data.degraded",
+    "SETTINGS": "/etc/neptune/printer.conf /data/neptune/printer.conf",
+    "HASH_SKIP": "plugins-active.cfg",
+    "HEALTH_OFF": "",
+    "MCU_STATE": "",
+    "MOONRAKER_OPTIONAL": "no",
+    "PRINT_GUARD": "no",
+    "FORCE_REBOOT_AFTER": "0",
+    "REBOOT_ON_ERROR": "no",
+    "FAIL_CMD": "",
+    "MOONRAKER_URL": "http://127.0.0.1:7125",
+    "UPTIME_FILE": "/proc/uptime",
+    "KLIPPER_ENABLE": "/data/ad5x/klipper.enable",
+    "KLIPPER_ON": "/usr/lib/kiln/device/klipper-on",
+    "POLL": "3",
+}
+
+
+def read_conf(path=CONF):
+    """health.conf over the defaults (KEY=value, quotes stripped)"""
+    cfg = dict(DEFAULTS)
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                cfg[k.strip()] = v.strip().strip("\"'")
+    except OSError:
+        pass
+    return cfg
+
+
+C = read_conf()
+PD = C["PRINTER_DATA"]
+SOCK = PD + "/comms/klippy.sock"
+RECORD = C["STATE_DIR"] + "/klippy-ready"
+LIMIT = int(C["LIMIT"])
+POLL = float(C["POLL"])
+
+
+def yes(key):
+    return C[key].lower() in ("yes", "1", "true")
+
+
+def log(msg):
+    subprocess.call(["logger", "-t", C["LOG_TAG"], msg])
+    print(C["LOG_TAG"] + ": " + msg, flush=True)
+
+
+def bootlog(msg):
+    """the boot's own log: a file, or the ad5x-bootlog command"""
+    dest = C["BOOTLOG"]
+    if not dest.startswith("/"):
+        subprocess.call([dest, "  " + msg])
+        return
+    try:
+        with open(dest, "a") as f:
+            f.write(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    + " " + msg + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        pass
+
+
+def setting(name, default):
+    val = default
+    for path in C["SETTINGS"].split():
+        try:
+            with open(path) as f:
+                for line in f:
+                    line = line.strip()
+                    if line.startswith(name + "="):
+                        val = line.split("=", 1)[1].strip().strip("\"'")
+        except OSError:
+            pass
+    return val
+
+
+def bootstate():
+    out = subprocess.run(["neptune-bootstate", "show"], capture_output=True,
+                         text=True, check=False).stdout
+    return dict(ln.split("=", 1) for ln in out.splitlines() if "=" in ln)
+
+
+def uptime():
+    try:
+        with open(C["UPTIME_FILE"]) as f:
+            return float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def config_hash():
+    h = hashlib.sha256()
+    cdir = PD + "/config"
+    skip = set(C["HASH_SKIP"].split())
+    try:
+        names = sorted(n for n in os.listdir(cdir)
+                       if n.endswith(".cfg") and n not in skip)
+    except OSError:
+        return ""
+    for n in names:
+        try:
+            with open(os.path.join(cdir, n), "rb") as f:
+                h.update(n.encode() + b"\0" + f.read() + b"\0")
+        except OSError:
+            pass
+    return h.hexdigest()
+
+
+def moonraker_ok():
+    if yes("MOONRAKER_OPTIONAL") and \
+            not os.path.exists(PD + "/config/moonraker.conf"):
+        return True
+    try:
+        with urllib.request.urlopen(C["MOONRAKER_URL"] + "/server/info",
+                                    timeout=3) as r:
+            return r.status == 200 and "result" in json.load(r)
+    except Exception:  # any failure: not answering
+        return False
+
+
+def klippy_call(method, params):
+    """klippy's API socket: the result of METHOD, or None"""
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(3)
+        s.connect(SOCK)
+        s.sendall(json.dumps({"id": 1, "method": method,
+                              "params": params}).encode() + b"\x03")
+        buf = b""
+        while b"\x03" not in buf:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+        s.close()
+        return json.loads(buf.split(b"\x03")[0])["result"]
+    except Exception:  # any failure: not answering
+        return None
+
+
+def klippy_info():
+    """(state, message) from klippy's API socket, or None."""
+    res = klippy_call("info", {})
+    if not isinstance(res, dict):
+        return None
+    return res.get("state", ""), res.get("state_message", "")
+
+
+def printing():
+    """klippy says a print runs or is paused"""
+    res = klippy_call("objects/query", {"objects": {"print_stats": ["state"]}})
+    try:
+        state = res["status"]["print_stats"]["state"]
+    except (TypeError, KeyError):
+        return False
+    return state in ("printing", "paused")
+
+
+def klipper_wanted():
+    """Klipper starts on this printer (S61klipper's switch)"""
+    return os.path.exists(C["KLIPPER_ENABLE"]) or \
+        os.path.exists(C["KLIPPER_ON"])
+
+
+def health_off():
+    return bool(C["HEALTH_OFF"]) and os.path.exists(C["HEALTH_OFF"])
+
+
+def record_ready():
+    try:
+        os.makedirs(C["STATE_DIR"], exist_ok=True)
+        with open(RECORD + ".new", "w") as f:
+            f.write(config_hash() + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.rename(RECORD + ".new", RECORD)
+    except OSError:
+        pass
+
+
+def was_ready_with_this_config():
+    try:
+        with open(RECORD) as f:
+            return f.read().strip() == config_hash() != ""
+    except OSError:
+        return False
+
+
+def watch_normal():
+    """Normal boot (already confirmed): note whether klippy gets ready."""
+    deadline = time.monotonic() + LIMIT
+    info = None
+    while time.monotonic() < deadline:
+        info = klippy_info()
+        if info and info[0] == "ready":
+            record_ready()
+            log("klippy ready")
+            return 0
+        time.sleep(POLL)
+    log("klippy not ready after %d s (%s)" % (LIMIT, info))
+    return 0
+
+
+def deadline_for():
+    """LIMIT seconds from now, but not past UPTIME_CAP after boot"""
+    left = LIMIT
+    cap = int(C["UPTIME_CAP"])
+    if cap > 0:
+        left = max(0, min(left, cap - uptime()))
+    return time.monotonic() + left, int(left)
+
+
+def verdict(need):
+    """None when the printer stack counts as healthy now, else why not"""
+    mr = moonraker_ok()
+    info = klippy_info()
+    if info and info[0] == "ready":
+        record_ready()
+    if mr and not klipper_wanted():
+        log("Klipper is switched off (no %s): Moonraker alone" %
+            C["KLIPPER_ENABLE"])
+        return None
+    if mr and info:
+        state, msg = info
+        if state == "ready" or (not need and state != "shutdown"):
+            return None
+        if state == "error" and "protocol error" in msg.lower():
+            log("klippy reports an MCU protocol mismatch; accepted "
+                "(update the MCU firmware)")
+            return None
+        if state == "shutdown":
+            # An MCU or host fault, not a config edit: never confirm it
+            return ("klippy shutdown (%s)" % msg.splitlines()[0][:120]
+                    if msg else "klippy shutdown")
+        if C["MCU_STATE"] and os.path.exists(C["MCU_STATE"]):
+            log("klippy %s while the boards' update needs attention (%s); "
+                "accepted" % (state, C["MCU_STATE"]))
+            return None
+    return "moonraker %s, klippy %s" % (
+        "ok" if mr else "not answering", info[0] if info else "not answering")
+
+
+def need_ready():
+    req = setting("HEALTH_REQUIRE_READY", "auto")
+    return req == "yes" or (req == "auto" and was_ready_with_this_config())
+
+
+def check_try(what, need):
+    log("%s: checking (klippy ready %s)"
+        % (what, "required" if need else "not required"))
+    if C["DATA_DEGRADED"] and os.path.exists(C["DATA_DEGRADED"]):
+        return "data partition not mounted"
+    deadline, secs = deadline_for()
+    why = "timeout"
+    while time.monotonic() < deadline:
+        if health_off():
+            log("%s exists: confirmed without the printer stack"
+                % C["HEALTH_OFF"])
+            return None
+        why = verdict(need)
+        if why is None:
+            return None
+        time.sleep(POLL)
+    return why + " after %d s" % secs
+
+
+def reboot(msg):
+    """Not confirmed: reboot, so the boot loader falls back"""
+    bootlog("health: " + msg)
+    log(msg)
+    # FORCE_REBOOT_AFTER counts from here: FAIL_CMD's time is inside it
+    # (the watchdog guard's margin, tools/test_watchdog.sh)
+    t0 = time.monotonic()
+    if C["FAIL_CMD"]:
+        try:
+            subprocess.call(shlex.split(C["FAIL_CMD"]) + [msg],
+                            timeout=FAIL_CMD_TIMEOUT)
+        except Exception as e:  # the record is extra: the reboot comes first
+            log("FAIL_CMD failed (%s: %s)" % (type(e).__name__, e))
+    subprocess.call(["sync"])
+    subprocess.call(["reboot"])
+    after = int(C["FORCE_REBOOT_AFTER"])
+    if after > 0:
+        time.sleep(max(0.0, after - (time.monotonic() - t0)))
+        log("still running %d s after reboot: reboot -f" % after)
+        subprocess.call(["reboot", "-f"])
+    return 1
+
+
+def fail(what, why, need_check=None):
+    """the check failed: reboot, but with PRINT_GUARD never while a print
+    runs or is paused (then wait for its end; healthy by then: None)"""
+    said = False
+    while yes("PRINT_GUARD") and printing():
+        if not said:
+            log("%s NOT confirmed (%s), but a print runs: rebooting after it"
+                % (what, why))
+            said = True
+        time.sleep(POLL)
+        if need_check is not None and verdict(need_check) is None:
+            return None
+    return reboot("%s NOT confirmed: %s; rebooting to the previous system"
+                  % (what, why))
+
+
+def confirm(what):
+    rc = subprocess.call(shlex.split(C["CONFIRM_CMD"]))
+    bootlog("health: %s confirmed" % what)
+    log("%s healthy, confirmed" % what)
+    return rc
+
+
+def try_mode(what):
+    need = need_ready()
+    why = check_try(what, need)
+    if why is not None:
+        rc = fail(what, why, need)
+        if rc is not None:
+            return rc
+    rc = confirm(what)
+    if rc == 0:
+        watch_normal()
+    return rc
+
+
+def main(argv):
+    mode = argv[0] if argv else ""
+    if mode not in ("", "try", "watch", "log"):
+        sys.stderr.write(__doc__.split("\n\n")[1] + "\n")
+        return 2
+    if not mode:
+        if C["TRY_DETECT"] != "bootstate":
+            sys.stderr.write("printer-health: TRY_DETECT=%s needs a mode\n"
+                             % C["TRY_DETECT"])
+            return 2
+        st = bootstate()
+        running, tryslot = st.get("RUNNING", ""), st.get("TRY", "")
+        if not tryslot or tryslot != running:
+            return watch_normal()
+        # The Neptune's own wording (its boot.log, docs/neptune4max)
+        why = check_try("slot %s after an update" % running, need_ready())
+        if why is None:
+            rc = subprocess.call(shlex.split(C["CONFIRM_CMD"]))
+            bootlog("health: slot %s confirmed after the update" % running)
+            log("slot %s healthy, confirmed" % running)
+            if rc == 0:
+                watch_normal()
+            return rc
+        msg = ("slot %s NOT confirmed after the update: %s; rebooting to "
+               "the previous slot" % (running, why))
+        return reboot(msg)
+    if mode == "watch":
+        return watch_normal()
+    what = "this start of a new release"
+    if mode == "log":
+        why = check_try("the first start after the install", need_ready())
+        bootlog("health: printer stack after the install: %s"
+                % ("ok" if why is None else why))
+        log("first start after the install, confirmed on the floor alone; "
+            "printer stack: %s" % ("ok" if why is None else why))
+        return watch_normal()
+    try:
+        return try_mode(what)
+    except Exception as e:  # our own error: a failed check
+        if not yes("REBOOT_ON_ERROR"):
+            raise
+        return reboot("%s NOT confirmed: printer-health failed (%s: %s); "
+                      "rebooting to the previous system"
+                      % (what, type(e).__name__, e))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

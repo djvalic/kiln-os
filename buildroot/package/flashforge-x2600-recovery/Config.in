@@ -1,0 +1,15 @@
+config BR2_PACKAGE_FLASHFORGE_X2600_RECOVERY
+	bool "flashforge-x2600-recovery"
+	depends on BR2_PACKAGE_KILN_RECOVERY
+	# unsquashfs: vendor files from the saved stock root (ad5x-vendor)
+	select BR2_PACKAGE_SQUASHFS
+	select BR2_PACKAGE_SQUASHFS_LZO
+	# ad5x-ff-decrypt: MD5 and DES for a Flashforge update package
+	select BR2_PACKAGE_MBEDTLS
+	help
+	  The recovery OS's part for Flashforge's X2600 printers (slot A):
+	  the partition, slot and boot flag helpers, the slot B install,
+	  the printer's own drivers, the eMMC restore, Kiln's boot loader's
+	  installer and Flashforge's update format. The printer's own
+	  files come from its board/PRINTER-recovery folder.
+	  See docs/recovery-os.md and docs/layers.md.

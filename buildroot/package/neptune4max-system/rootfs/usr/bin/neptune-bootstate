@@ -5,12 +5,17 @@
 #   SLOT=a|b       the slot that boots normally
 #   TRY=a|b        a slot to boot once (after an update); unset otherwise
 #   BOOTCOUNT=N    boots since the last confirmation; U-Boot falls back to
-#                  the recovery after BOOTLIMIT (neptune.conf, default 3)
+#                  the recovery after BOOTLIMIT (neptune.conf, default 3).
+#                  99: the recovery on request, once (neptune-boot-recovery;
+#                  U-Boot saves 0 before it starts the recovery)
 #
 #   neptune-bootstate show          state + the slot running now
 #   neptune-bootstate confirm       booted fine: BOOTCOUNT=0, a tried slot becomes SLOT
 #   neptune-bootstate try a|b       boot that slot once on the next boot
 #   neptune-bootstate set a|b       make that slot the default
+#   neptune-bootstate recovery      boot the recovery once on the next boot
+#                                   (neptune-boot-recovery checks first and
+#                                   reboots; "confirm" takes it back)
 . /usr/lib/neptune/common.sh
 FILE=neptune/bootstate.txt
 boot=$(cat "$NEPTUNE_RUN/bootpart" 2>/dev/null)
@@ -42,6 +47,12 @@ write_state() {
 }
 
 [ -b "$boot" ] || { echo "no boot partition" >&2; exit 1; }
+# One call at a time, from the read to the write: two calls at once shared
+# $mnt and unmounted each other's mount, so one read the defaults (SLOT=a, no
+# TRY) or failed "cannot mount", and a confirm could be lost
+mkdir -p "$NEPTUNE_RUN"
+exec 9>"$NEPTUNE_RUN/bootstate.lock"
+flock 9
 read_state
 case "${1:-show}" in
 show)
@@ -63,5 +74,9 @@ try|set)
 	BOOTCOUNT=0
 	write_state && echo "neptune-bootstate: SLOT=$SLOT TRY=$TRY"
 	;;
-*) sed -n '2,15p' "$0"; exit 1 ;;
+recovery)
+	BOOTCOUNT=99
+	write_state && echo "neptune-bootstate: the recovery at the next boot, once"
+	;;
+*) sed -n '2,20p' "$0"; exit 1 ;;
 esac

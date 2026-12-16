@@ -1,0 +1,31 @@
+# Who reviews what in Kiln OS (GitHub requests a review from the owners
+# of the files a pull request touches). The last matching line wins.
+#
+# main and development are exports of the release tree: pull requests
+# are reviewed here and then ported into it, and only @kilnos-labs/release
+# publishes. A printer's maintainers own that printer's folders and merge
+# on its devices/<printer> branch.
+
+# Everything not named below: shared code, every other printer, releases
+*					@kilnos-labs/release
+
+# Flashforge Creator 5 / Creator 5 Pro
+/buildroot/board/creator5/		@kilnos-labs/creator5
+/buildroot/board/creator5-recovery/	@kilnos-labs/creator5
+/buildroot/configs/creator5_*		@kilnos-labs/creator5
+/buildroot/patches/creator5/		@kilnos-labs/creator5
+/kernel-ingenic66/creator5/		@kilnos-labs/creator5
+/klipper/creator5/			@kilnos-labs/creator5
+/klipper/mcu-patches/creator5/		@kilnos-labs/creator5
+/tools/install/creator5/		@kilnos-labs/creator5
+/docs/creator5/				@kilnos-labs/creator5
+
+# FLSUN T1 / T1 Pro, S1 / S1 Pro (RV1126) and V400
+/buildroot/board/flsun*/		@kilnos-labs/flsun
+/buildroot/configs/flsun*		@kilnos-labs/flsun
+/buildroot/platform/rv1126/		@kilnos-labs/flsun
+/klipper/flsun*/			@kilnos-labs/flsun
+/docs/flsun*/				@kilnos-labs/flsun
+
+# This file and the repository's own settings stay with the release team
+/.github/				@kilnos-labs/release

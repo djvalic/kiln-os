@@ -498,6 +498,61 @@ command_motor_stagec_query_dropped(uint32_t *args)
 DECL_COMMAND_FLAGS(command_motor_stagec_query_dropped, HF_IN_SHUTDOWN,
                    "motor_stagec_query_dropped oid=%c");
 
+// The capture (stagec.h): arm it on this channel (on: STAGEC_CAP_ON_* bits,
+// the braking trigger from above brake_crps / 100 motor rev/s), and read one sample
+// from index (0: oldest), 34 bytes as in struct stagec_cap_sample
+// (little-endian); state STAGEC_CAP_*, trig the trigger's sample index
+void
+command_motor_stagec_capture_arm(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    irq_disable();
+    stagec_capture_arm(m->ch, args[1], args[2] * 0.01f);
+    irq_enable();
+}
+DECL_COMMAND(command_motor_stagec_capture_arm,
+             "motor_stagec_capture_arm oid=%c on=%c brake_crps=%hu");
+
+void
+command_motor_stagec_query_capture(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    uint16_t index = args[1];
+    struct stagec_cap_sample smp[1];
+    uint8_t state = 0;
+    uint16_t trig = 0;
+    int ok = 0;
+    irq_disable();
+    ok = stagec_capture_get(m->ch, index, &state, &trig, &smp[0]) == 0;
+    irq_enable();
+    sendf("motor_stagec_capture oid=%c ok=%c state=%c trig=%hu index=%hu data=%*s"
+          , args[0], ok, state, trig, index, (uint8_t)sizeof(smp), (uint8_t *)smp);
+}
+DECL_COMMAND_FLAGS(command_motor_stagec_query_capture, HF_IN_SHUTDOWN,
+                   "motor_stagec_query_capture oid=%c index=%hu");
+
+// The last handover from open loop since start-up (count 0: none): flags
+// STAGEC_HO_*, the filtered speed the decision used (motor rev/s x 100),
+// the raw commanded speed then and its peak over the last 32-64 periods,
+// the filtered speed (milli-rad/s, el.), the acceleration (rad/s^2, el.),
+// the periods the observer had been confident
+void
+command_motor_stagec_query_handover(uint32_t *args)
+{
+    struct motor *m = motor_oid_lookup(args[0]);
+    struct stagec_handover ho;
+    irq_disable();
+    stagec_get_handover(m->ch, &ho);
+    irq_enable();
+    sendf("motor_stagec_handover oid=%c count=%hu flags=%c crps=%hu"
+          " raw_mrad=%i peak_mrad=%i vel_mrad=%i acc_rad=%i conf=%hu"
+          , args[0], ho.count, ho.flags, (uint16_t)to_int(ho.rps, 100.f)
+          , to_int(ho.vel_raw, 1e3f), to_int(ho.vel_peak, 1e3f)
+          , to_int(ho.vel, 1e3f), to_int(ho.acc, 1.f), ho.conf);
+}
+DECL_COMMAND_FLAGS(command_motor_stagec_query_handover, HF_IN_SHUTDOWN,
+                   "motor_stagec_query_handover oid=%c");
+
 // Angles in milli-degrees (electrical), alpha in 1/1000, R in micro-ohms,
 // L in nH, ke in uV s/rad, vdt in mV, velocity in milli-rad/s (el.).
 // Handovers, fallbacks, stalls and max_load count since the last query.

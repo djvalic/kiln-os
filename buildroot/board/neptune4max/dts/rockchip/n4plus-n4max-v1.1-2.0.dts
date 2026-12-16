@@ -17,9 +17,17 @@
 		vin-supply = <&vcc_sys>;
 	};
 
-	/* AP6212 Wi-Fi (SDIO, disabled below); its 32 kHz sleep clock is the RTC pin below, which the kernel gates at boot unless a consumer holds SCLK_RTC32K */
+	/*
+	 * AP6212 Wi-Fi (BCM43430A1 on SDIO). reset-gpios is the module's
+	 * WL_REG_ON (GPIO1_C2), as in Elegoo's device tree. The module's 32 kHz
+	 * sleep clock: the SoC's clock output on GPIO1_D4 (rtc_32k below),
+	 * which the kernel gates at boot unless a consumer holds SCLK_RTC32K
+	 * (the CRU sets it to 32768 Hz in rk3328.dtsi).
+	 */
 	sdio_pwrseq: sdio_pwrseq0 {
 		compatible = "mmc-pwrseq-simple";
+		clocks = <&cru SCLK_RTC32K>;
+		clock-names = "ext_clock";
 		pinctrl-names = "default";
 		pinctrl-0 = <&wifi_enable_h>;
 		reset-gpios = <&gpio1 RK_PC2 GPIO_ACTIVE_LOW>;
@@ -76,15 +84,26 @@
 	non-removable;
 	pinctrl-names = "default";
 	pinctrl-0 = <&sdmmc1_bus4 &sdmmc1_cmd &sdmmc1_clk>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
 	/*
-	 * The AP6212 (BCM43430A1, SDIO 02d0:a9a6) is populated, but Neptune OS
-	 * builds no Wi-Fi stack. With the host off, sdio_pwrseq still probes and
-	 * holds WL_REG_ON (GPIO1_C2) low, so the module stays powered down.
-	 * Wi-Fi later: give sdio_pwrseq clocks = <&cru SCLK_RTC32K> (the kernel
-	 * gates the unused clock at boot), add a brcm,bcm43430a1-fmac child and
-	 * enable BRCMFMAC + firmware.
+	 * The Wi-Fi half of the AP6212. Interrupts come in-band on the SDIO
+	 * bus (cap-sdio-irq, as in Elegoo's device tree); the module's host
+	 * wake line (GPIO1_C3, wifi_wake_host) is left unused. The board type
+	 * names the NVRAM file linux-firmware ships for this module
+	 * (brcm/brcmfmac43430-sdio.AP6212.txt). The RK805's second 32 kHz
+	 * output is held on too, in case the board feeds the module from the
+	 * PMIC and not from the SoC pin (no schematic of the ZNP-K1).
 	 */
-	status = "disabled";
+	brcmf: wifi@1 {
+		compatible = "brcm,bcm43430a1-fmac", "brcm,bcm4329-fmac";
+		reg = <1>;
+		brcm,board-type = "AP6212";
+		clocks = <&rk805 1>;
+		clock-names = "lpo";
+	};
 };
 
 /*

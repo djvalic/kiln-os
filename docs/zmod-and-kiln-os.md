@@ -152,6 +152,6 @@ choices.
 ## Links
 
 - zMod: <https://github.com/ghzserg/zmod>, wiki <https://wiki.zmod.link/>
-- Kiln OS: <https://github.com/djvalic/kiln-os>, zMod compatibility in
+- Kiln OS: <https://github.com/kilnos-labs/kiln-os>, zMod compatibility in
   [zmod-compat.md](zmod-compat.md), differences from stock in
   [deviations-from-stock.md](deviations-from-stock.md)

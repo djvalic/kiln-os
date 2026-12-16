@@ -87,18 +87,24 @@ list of the Creator 5's vendor modules (touch `gt9xx_touch`, panel `lcd_kx070_u1
 because 6.6 has every driver built in. So when the chainload fails, the Creator 5 can't carry on
 on 5.10 as the AD5X can; it has to go back to the other slot (try-once, below).
 
-**Kiln's own boot loader later, not now.** `u-boot/tools/check_first_mib.py` refuses the 00437
-build by name, Kiln's SPL has no DDR table checked against the Creator 5's, and a first MiB that
-doesn't start can only be repaired from outside: on the AD5X through J28 and the boot ROM's USB
-mode, on the Creator 5 through nothing known yet. The first MiB is not written on a Creator 5
-until a way to write the eMMC from outside has been found and used on that printer.
+**Kiln's own boot loader later, not now.** The Creator 5's stock first MiB is byte for byte the
+one printer 2 (an AD5X with the same X2600E, SoC info `0x18000`, 256 MiB) came with, and printer 2
+has started from Kiln's SPL and U-Boot since 2026-11-17; `u-boot/tools/check_first_mib.py` takes
+it (every DDR table of Kiln's SPL is in the 00437 build with the same values, the clocks too). A
+first MiB that doesn't start can only be repaired from outside: on the AD5X through J28 and the
+boot ROM's USB mode; on the Creator 5 the matching header, J29, is not fitted (a backup that
+needs a header soldered on). So Kiln's SPL and U-Boot run on a Creator 5 first without
+writing anything (the chainload-test SPL from Linux), and the first MiB is written only after
+that and its own decision. The rescue once Kiln's boot loader runs: holding the touchscreen at
+start picks the recovery OS (the Creator 5 has no Ethernet, so no network rescue in U-Boot).
 
 ### Try-once before the chainload
 
 On the AD5X, `S01ad5x-tryboot` points the flag at the other slot after the chainload, in the 6.6
 start, and `S00ad5x-kernel` falls back to running on 5.10 when a chainload never reached
 userspace. On the Creator 5 the flag has to move first: `S00ad5x-kernel` (on 5.10, slot B) points
-the flag at slot A, synced and read back, and only then chainloads. A hang in the chainload, in
+the flag at slot A, synced and read back, and only then chainloads (its `chain_only_pass`, for a
+printer whose `device.toml` says `[boot.vendor_kernel] runs_main_os = false`). A hang in the chainload, in
 6.6's early start or in Kiln's start-up then comes back to stock at the next power cycle; a hang
 after 6.6 has armed the watchdog resets by itself. `S99ad5x-booted` points the flag back at slot B
 once start-up has finished, as now. What this can't cover: the stock kernel failing in slot B
@@ -254,19 +260,19 @@ the default of every new setting).
 
 | File | Change |
 |---|---|
-| `buildroot/package/ad5x-system/lib/slot.sh` | Partition names and flag format: none (the Creator 5's are the AD5X's). `kiln_kernel`: the uImage name `Linux-6.6-ad5x*` becomes the image's own (`Linux-6.6-creator5` on the Creator 5, from the build), default the AD5X's. `boot_loader`: none (the 00437 banner is found as on the AD5X) |
-| `buildroot/package/ad5x-system/lib/printer.sh` | A second gate next to `ad5x_only`: "installed slot scripts" that run on the AD5X and on an installed Creator 5 (`S00`, `S01`, `S99ad5x-booted`), off in the bring-up (no slot) |
+| `buildroot/package/flashforge-x2600/lib/slot.sh` | Partition names and flag format: none (the Creator 5's are the AD5X's). `kiln_kernel`: the uImage name `Linux-6.6-ad5x*` becomes the image's own (`Linux-6.6-creator5` on the Creator 5, from the build), default the AD5X's. `boot_loader`: none (the 00437 banner is found as on the AD5X) |
+| `buildroot/package/kiln-system/lib/printer.sh` | A second gate next to `ad5x_only`: "installed slot scripts" that run on the AD5X and on an installed Creator 5 (`S00`, `S01`, `S99ad5x-booted`), off in the bring-up (no slot) |
 | `init.d/S00ad5x-kernel` | A Creator 5 branch: the Creator 5's 6.6 (`/usr/lib/ad5x/kernel66/xImage` of the Creator 5 build), `kiln_mem` as now (the Creator 5's SPL gives the same `mem=236M@0x0 rmem=16M@0xec00000 rtos_size=4M@0xfc00000`), `fbcon=rotate:3`; the flag to the other slot before `go`; no run on 5.10 after a failed chainload (flag to the other slot and restart instead) |
 | `init.d/S01ad5x-tryboot` | Runs on an installed Creator 5 (its check that the other slot can start works unchanged on stock's p1/p2) |
 | `init.d/S99ad5x-booted` | Runs on an installed Creator 5: flag back, `/run/ad5x-booted`, the first MiB saved to `/data/ad5x/stock/boot.img` (reading only); the eboard record skipped |
 | `init.d/S99ad5x-install-recovery` | Phase 1 on the Creator 5: only the install state `done`, no slot A write. Phase 2: as the AD5X's with the Creator 5's recovery image |
 | `init.d/S68ad5x-update-agent` | The slot requests on the Creator 5: "start stock" (flag to slot A) only, and the install through its device mode's installer (`/usr/lib/kiln/device/os-update`, `docs/devices.md` "Root agent"); the rest as in [start-scripts.md](start-scripts.md) |
-| `init.d/S05ad5x-data` | The AD5X's own steps gated with `kiln_ad5x`; the Creator 5's are the new `S05kiln-data` (`board/creator5/data-setup/`, [start-scripts.md](start-scripts.md)) |
+| `init.d/S05ad5x-data` | The AD5X's own steps as hooks in its `lib/printer-data.sh` (`ad5x-system`); the Creator 5's are the new `S05kiln-data` (`board/creator5/data-setup/`, [start-scripts.md](start-scripts.md)) |
 | `tools/install/creator5/` (new) | `c5-install.sh`: the AD5X installer's structure (checks, stock saved, slot written and read back, flag last, state file, `--check`, `--retry`) with the Creator 5's checks (inspector keys), no vendor-file step, `kernel2.img` saved, the test boot over SSH; `runFirmwareExe.sh`: the USB entry (screens, log on the stick, exit 0 to hold stock on a refusal or failure) |
 | `tools/make_install_stick.sh` | A printer option: the Creator 5's bundle with `runFirmwareExe.sh` in place of `flashforge_init.sh`, refusing any `Creator5*.tgz` on the stick, screens for the portrait panel (`tools/make_install_screens.py`); the AD5X's output as now |
 | `tools/make_swu.sh` | Keeps refusing until phase 2; then the printer written into the update (section 4) |
 | `buildroot/board/creator5/post-image.sh` | Makes the install bundle once the installer exists |
-| `buildroot/board/ad5x-recovery/`, `buildroot/package/ad5x-recovery/` | Phase 2: a Creator 5 recovery image (UI for 480x800 turned, no PC11, 6.6 by chainload instead of stock's modules), `ad5x-slot-b.sh`'s printer check, `ad5x-return-stock`'s Creator 5 steps |
+| `buildroot/board/creator5-recovery/`, `buildroot/package/flashforge-x2600-recovery/` | Phase 2: a Creator 5 recovery image (UI for 480x800 turned, no PC11, 6.6 by chainload instead of stock's modules), `ad5x-slot-b.sh`'s printer check, `ad5x-return-stock`'s Creator 5 steps |
 | `moonraker/components/kiln_os.py`, HelixScreen's Return to Flashforge page | Slot actions and the way back per printer |
 | `buildroot/board/creator5/device.toml` | `[boot]` and `[updates]` follow this page |
 

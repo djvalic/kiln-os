@@ -50,8 +50,11 @@
 #                                       Return to Flashforge firmware
 #                                       (ad5x-boot-recovery --return-stock);
 #                                       nothing is written before a tap there
-# Both are the AD5X's only (AD5X_ONLY_FEATURES): elsewhere /info doesn't
-# list them and they answer 409 not_available. So are kernel_retry (and
+# Both are for a printer with the feature (FEATURE_NEEDS: os.boot_recovery,
+# os.return_stock; boot_recovery also the Neptune 4 Max's, through the
+# agent's device mode and /usr/lib/kiln/device/boot-recovery): elsewhere
+# /info doesn't list them and they answer 409 not_available. The AD5X's
+# only (AD5X_ONLY_FEATURES without a FEATURE_NEEDS) are kernel_retry (and
 # its Moonraker warning), the update channel, the IFS firmware switch and
 # the Kiln OS, Klipper and Moonraker update entries: another printer's
 # image has none of them (GET /machine/kiln_os/kernel still answers).
@@ -70,7 +73,8 @@
 # edit them. Moonraker follows links to folders in a root and keeps .git
 # folders out of reach. Fluidd 1.38 shows a root of its own read-only, so
 # a link it is, not register_directory. Uploading runs nothing: root/
-# scripts still need ENABLE_PLUGIN ... ROOT=1 (klipper/extras/ad5x_plugins.py).
+# scripts still need ENABLE_PLUGIN ... ROOT=1
+# (klipper/common/extras/ad5x_plugins.py).
 # For clients (docs/api.md):
 #   GET  /machine/kiln_os/info          OS version, API version (the plugin
 #                                       API's, from os-release), running
@@ -295,8 +299,21 @@ NOTICE_TEXT = (
     "This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, "
     "the same on every AD5X. You can switch Extended memory on in Settings "
     "> System. It isn't needed; it is off by default.")
-NOTICE_URL = ("https://github.com/djvalic/kiln-os/blob/main/docs/api.md"
+NOTICE_URL = ("https://github.com/kilnos-labs/kiln-os/blob/main/docs/api.md"
               "#get-machinekiln_osmemory")
+# Device notes: what a printer's own boot check found, in plain words
+# (the Neptune 4 Max's /usr/libexec/neptune/board-notes: another mainboard
+# firmware than Kiln's, a toolhead board the image isn't for;
+# docs/neptune4max/install.md "What the printer tells you"). Only on an
+# image with DEVICE_NOTES_MARKER: each DEVICE_NOTES/*.json (root's folder;
+# title, text, url) is a Moonraker announcement in the feed
+# DEVICE_NOTES_FEED, removed when its file goes. Read at the start and
+# every DEVICE_NOTES_POLL seconds; nothing runs without the marker (the AD5X)
+DEVICE_NOTES_MARKER = pathlib.Path("/usr/lib/kiln/device/board-notes")
+DEVICE_NOTES = pathlib.Path("/run/kiln/notices")
+DEVICE_NOTES_FEED = "kiln_device"
+DEVICE_NOTES_POLL = 20.
+DEVICE_NOTES_MAX = 8
 MEMORY_FAILED_TEXT = ("Extended memory was turned off: the printer didn't "
                       "finish starting with it.")
 REMOTE_MEMORY = "kiln_memory_mode"
@@ -406,6 +423,8 @@ AGENT_REFUSALS: Tuple[Tuple[str, str], ...] = (
     ("start-up has not finished", "starting_up"),
     ("the recovery OS is being written", "recovery_updating"),
     ("slot A doesn't hold the recovery OS", "no_recovery"),
+    # another printer's /usr/lib/kiln/device/boot-recovery
+    ("the recovery partition holds no whole recovery", "no_recovery"),
     ("this update is for", "wrong_device"),
     # the device mode (another printer's installer, docs/devices.md)
     ("an update is waiting for a reboot", "update_pending"),
@@ -507,6 +526,33 @@ def read_json_object(path: pathlib.Path) -> Optional[Dict[str, Any]]:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+class NoDeviceFile(Exception):
+    """The newest release has no update file for this printer (not the
+    AD5X): KilnDeploy.refresh says so without the words "Update check failed"
+    """
+
+
+def read_device_notes() -> Dict[str, Tuple[str, str]]:
+    """DEVICE_NOTES' notes, {title: (text, url)}: the first
+    DEVICE_NOTES_MAX files; one that isn't a short title and text (and an
+    https link or none) is skipped"""
+    notes: Dict[str, Tuple[str, str]] = {}
+    try:
+        names = sorted(n for n in os.listdir(DEVICE_NOTES)
+                       if n.endswith(".json"))
+    except OSError:
+        return notes
+    for name in names[:DEVICE_NOTES_MAX]:
+        note = read_json_object(DEVICE_NOTES / name) or {}
+        title, text, url = (note.get(k, "") for k in ("title", "text", "url"))
+        if (isinstance(title, str) and isinstance(text, str)
+                and isinstance(url, str) and 0 < len(title) <= 80
+                and 0 < len(text) <= 1200
+                and (url == "" or url.startswith("https://"))):
+            notes[title] = (text, url)
+    return notes
 
 
 def read_device() -> Dict[str, Any]:
@@ -1489,6 +1535,14 @@ class KilnDeploy(BaseDeploy):
             tag = str(rel.get("tag_name", ""))
             zip_name = self.file_name(tag)
             assets = {a.get("name"): a for a in rel.get("assets", [])}
+            if self.device is not None and zip_name not in assets \
+                    and "SHA256SUMS" in assets:
+                # A release from before this printer had update files (or
+                # one without its file): nothing to offer, not a failed
+                # check (the Neptune 4 Max on the stable channel, 2026-12-14)
+                raise NoDeviceFile(
+                    f"No Kiln OS update for this printer in release {tag} "
+                    f"({self.channel} channel): it has no {zip_name}")
             if zip_name not in assets or "SHA256SUMS" not in assets:
                 raise self.server.error(
                     f"release {tag} has no {zip_name} or SHA256SUMS")
@@ -1499,6 +1553,9 @@ class KilnDeploy(BaseDeploy):
             self.sums_url = assets["SHA256SUMS"]["browser_download_url"]
             self.notes = str(rel.get("body", ""))[:4000]
             self.release_url = str(rel.get("html_url", self.release_url))
+        except NoDeviceFile as e:
+            self.warnings.append(str(e))
+            self.log_info(str(e))
         except Exception as e:
             msg = f"Update check failed: {e}"
             self.warnings.append(msg)
@@ -2131,6 +2188,8 @@ class KilnOS:
         self.server.register_event_handler(
             "announcements:dismissed", self._on_announcement_dismissed)
         self.notice_lock = asyncio.Lock()
+        # The device notes announced so far (None: not read yet)
+        self.device_notes: Optional[Dict[str, Tuple[str, str]]] = None
         self.deploy: Optional[KilnDeploy] = None
         self.plugin_updates: Optional[PluginUpdates] = None
         # The web interfaces' update entries (update_manager's updaters
@@ -2330,7 +2389,11 @@ class KilnOS:
                                     ) -> Dict[str, Any]:
         # The agent refuses while printing or starting up, or without the
         # recovery OS in slot A; otherwise points the boot flag at it and
-        # reboots. The AD5X's only (AD5X_ONLY_FEATURES)
+        # reboots. Where the device has a recovery to boot into
+        # (FEATURE_NEEDS: os.boot_recovery): the AD5X, and another
+        # printer whose image has /usr/lib/kiln/device/boot-recovery,
+        # which the agent's device mode runs (the Neptune 4 Max: its
+        # recovery once, the boot after it is Kiln OS again)
         not_on_this_printer("boot_recovery")
         await ask_agent(self.server, AGENT_BOOT_RECOVERY, "boot-recovery\n",
                         ("rebooting",), timeout=30)
@@ -2351,6 +2414,46 @@ class KilnOS:
         # After the announcements component's own init (a core component,
         # set up before the others): its entries are loaded by then
         await self._sync_memory_notice()
+        if DEVICE_NOTES_MARKER.exists():
+            await self._poll_device_notes()
+
+    # Device notes (DEVICE_NOTES above)
+
+    async def _poll_device_notes(self) -> None:
+        try:
+            await self._sync_device_notes()
+        except Exception:
+            logging.exception("kiln_os: device notes")
+        asyncio.get_running_loop().call_later(
+            DEVICE_NOTES_POLL,
+            lambda: asyncio.ensure_future(self._poll_device_notes()))
+
+    async def _sync_device_notes(self) -> None:
+        ann = self.server.lookup_component("announcements", None)
+        if ann is None:
+            return
+        want = read_device_notes()
+        if want == self.device_notes:
+            return
+        entries = await ann.get_announcements(include_dismissed=True)
+        have = set()
+        for e in entries:
+            if not isinstance(e, dict) \
+                    or e.get("feed") != DEVICE_NOTES_FEED:
+                continue
+            title = e.get("title")
+            if title in want and title not in have \
+                    and e.get("description") == want[title][0]:
+                # There already (dismissed or not): kept as it is
+                have.add(title)
+            else:
+                await self._drop_notice(ann, e, False)
+        for title, (text, url) in want.items():
+            if title not in have:
+                ann.add_internal_announcement(title, text, url, "high",
+                                              DEVICE_NOTES_FEED)
+                logging.info(f"kiln_os: device note announced: {title}")
+        self.device_notes = want
 
     async def notice_seen(self) -> bool:
         if self.db is None:

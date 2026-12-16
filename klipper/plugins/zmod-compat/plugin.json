@@ -1,10 +1,10 @@
 {
   "name": "zmod-compat",
   "description": "zMod's slicer and console macros (START_PRINT, END_PRINT, _GOTO_TRASH, ...) on this system",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "author": "ad5x-open",
   "url": "docs/zmod-compat.md",
-  "requires_os": "1.22",
+  "requires_os": "1.24",
   "devices": ["flashforge,ad5x"],
   "requires": [],
   "conflicts": []

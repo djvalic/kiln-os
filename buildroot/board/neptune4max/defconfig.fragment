@@ -35,7 +35,7 @@ BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/commo
 # No getty from Buildroot: the overlay's inittab runs one on the kernel's
 # console (ttyS2 at 1500000, the front USB-C)
 # BR2_TARGET_GENERIC_GETTY is not set
-BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/rootfs-overlay"
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/common/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/rootfs-overlay"
 BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/post-build.sh"
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/post-image.sh"
 
@@ -62,8 +62,9 @@ BR2_PACKAGE_HOST_E2FSPROGS=y
 
 # Kernel: mainline Linux 7.3 (owner, 2026-12-12; 6.18 LTS the fallback:
 # board/neptune4max/build.sh KERNEL=6.18 appends linux/kernel-6.18.fragment),
-# the board's config and device tree from Neptune OS. Everything built in,
-# no modules; linux/check-config.sh fails the build when an option the
+# the board's config and device tree from Neptune OS, and Wi-Fi
+# (linux/wifi.config: main image only). Everything built in, no modules;
+# linux/check-config.sh fails the build when an option the
 # board needs is missing (the hook is in package/neptune4max-system)
 BR2_LINUX_KERNEL=y
 BR2_LINUX_KERNEL_CUSTOM_VERSION=y
@@ -71,9 +72,17 @@ BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.3.4"
 BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/linux/patches/7.3"
 BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
 BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/linux/neptune.config"
-BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/linux/tuning.config $(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/linux/kernel-7.3.config"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/linux/tuning.config $(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/linux/wifi.config $(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/linux/kernel-7.3.config"
 BR2_LINUX_KERNEL_IMAGE=y
 BR2_LINUX_KERNEL_DTS_SUPPORT=y
 BR2_LINUX_KERNEL_CUSTOM_DTS_DIR="$(BR2_EXTERNAL_AD5X_PATH)/board/neptune4max/dts"
 BR2_LINUX_KERNEL_DTB_OVERLAY_SUPPORT=y
 BR2_LINUX_KERNEL_INSTALL_TARGET=y
+
+# Wi-Fi: the firmware of the board's AP6212 module (BCM43430A1) from
+# linux-firmware (LICENCE.cypress; the NVRAM file is GPL-2.0); the kernel
+# takes it into its image (linux/wifi.config), post-build.sh keeps only
+# this module's files in /lib/firmware. wpa_supplicant, NetworkManager, iw
+# and wireless-regdb are every printer's (board/common/common.defconfig)
+BR2_PACKAGE_LINUX_FIRMWARE=y
+BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XXX=y

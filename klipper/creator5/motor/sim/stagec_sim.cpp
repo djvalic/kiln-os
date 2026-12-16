@@ -240,6 +240,7 @@ struct RunResult {
     int fb_count = 0, fb_why = 0;           // the last fallback's record
     stagec_missed mh = {};                  // the last missed handover's record
     stagec_dropped dr = {};                 // the last dropped re-close's record
+    stagec_fallback fb = {};                // the last fallback's record
     // handover transients: largest change of the error within 20 ms after a
     // handover start, and the largest torque deviation there (the torque's
     // 1 ms mean against what the path needs); torque_ripple: the same
@@ -286,9 +287,9 @@ static void tune_env(stagec_config &c)
         std::string k = kv.substr(0, eq);
         float v = (float)atof(kv.c_str() + eq + 1);
 #define T(name) if (k == #name) c.name = (decltype(c.name))v;
-        T(up_rps) T(down_rps) T(blend_ms) T(lost_blend_ms) T(reclose_blend_ms) T(pll_hz) T(pos_kp) T(vel_kp) T(vel_ki)
+        T(up_rps) T(down_rps) T(blend_ms) T(lost_blend_ms) T(reclose_blend_ms) T(fast_lag_deg) T(lag_acc_deg) T(speed_acc_ms) T(vlim_q_min) T(pll_hz) T(pos_kp) T(vel_kp) T(vel_ki)
         T(flux_tol) T(pll_tol_deg) T(lost_deg) T(lost_ms) T(stall_deg) T(stall_ms) T(stall_min_rps)
-        T(stall_fault) T(online) T(flux_gain) T(ff_advance) T(primed_ms) T(accel_ff) T(fw_share) T(lag_fade_ms)
+        T(stall_fault) T(online) T(flux_gain) T(ff_advance) T(primed_ms) T(accel_ff) T(fw_share) T(iq_vclamp) T(lag_fade_ms)
 #undef T
     }
 }
@@ -316,6 +317,14 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
     for (auto &h : g_hw) h = HwChan();
     stepglue_foc_blocking_calls = 0;
     HybridStepperParams pp;
+    // STAGEC_MOTOR="R,L,ke": another motor (ohm, H, V s/rad), the plant and
+    // what the firmware is told (the printer's X: 1.60,0.0030,0.22)
+    double mR = 1.7, mL = 2.6e-3, mK = 0.1729;
+    if (const char *me = getenv("STAGEC_MOTOR"))
+        sscanf(me, "%lf,%lf,%lf", &mR, &mL, &mK);
+    pp.R = mR;
+    pp.L = mL;
+    pp.Kt = mK;
     pp.R *= o.err.R;
     pp.L *= o.err.L;
     pp.Kt *= o.err.Kt;
@@ -323,6 +332,15 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
     pp.Jm = o.err.Jm;
     pp.Kb = o.err.Kb;
     pp.Cb = o.err.Cb;
+    // STAGEC_J_SCALE=<x>: the load's inertia this many times the model's
+    // (an experiment, not a check)
+    if (const char *js = getenv("STAGEC_J_SCALE"))
+        if (atof(js) > 0)
+            pp.J *= atof(js);
+    // STAGEC_DRAG="Tc,B": the load's Coulomb friction (N m) and viscous drag
+    // (N m s/rad) instead of the model's (an experiment)
+    if (const char *de = getenv("STAGEC_DRAG"))
+        sscanf(de, "%lf,%lf", &pp.Tc, &pp.B);
     HybridStepper plant(pp);
     g_plant = &plant;
     std::mt19937 rng(12345);
@@ -336,7 +354,8 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
 
     g_clock = 1000;
     // the firmware is told the stock values
-    stepglue_config cfg = {SG_MICROSTEPS, 50, 1700, 2600, 172900, o.lead_us};
+    stepglue_config cfg = {SG_MICROSTEPS, 50, (uint32_t)(mR * 1000 + 0.5), (uint32_t)(mL * 1e6 + 0.5),
+                           (uint32_t)(mK * 1e6 + 0.5), o.lead_us};
     if (stepglue_configure(0, &cfg) || stepglue_set_current(0, o.run_ma, o.hold_ma, 500)) {
         res.fault = -1;
         return res;
@@ -347,7 +366,7 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
     for (uint32_t w; (w = stepglue_init_step(0));) g_clock += (uint32_t)(w * (FREQ / 1e6));
     if (o.mode == STEPGLUE_MODE_HYBRID) {
         if (o.cfg_set) stagec_set_config(0, &o.cfg);
-        if (o.known) stagec_set_motor(0, 1.7f, 2.6e-3f, 0.1729f, 0.24f);
+        if (o.known) stagec_set_motor(0, (float)mR, (float)mL, (float)mK, 0.24f);
         if (o.identify) stagec_identify(0, o.ident_apply);
     }
     stepglue_pin_enable(0, 1);
@@ -489,6 +508,7 @@ static RunResult run(const Stream &st, const RunOpts &o_in)
         res.fb_why = fb.why;
         stagec_get_missed(0, &res.mh);
         stagec_get_dropped(0, &res.dr);
+        stagec_get_fallback(0, &res.fb);
     }
     // the fallback record keeps count with the status's counter, and says why
     if (res.fb_count != res.fallbacks || (res.fallbacks && !res.fb_why))
@@ -594,6 +614,8 @@ static void unit_checks()
     printf("\n");
 }
 
+extern "C" float stagec_test_kick;
+
 int main(int argc, char **argv)
 {
     std::string steps_dir, csv_dir;
@@ -607,23 +629,103 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "--b2b"))
             continue;
         // Experiment: the bench's sweep, back to back (no dwell between the
-        // moves), 1.8 A hybrid; STAGEC_TUNE / STAGEC_BELT_KB apply (not a check)
+        // moves), 1.8 A hybrid; STAGEC_TUNE / STAGEC_BELT_KB apply (not a check);
+        // STAGEC_B2B_DWELL=<s>: a stop between the moves instead
+        const char *dw = getenv("STAGEC_B2B_DWELL");
+        const double b2b_dwell = dw ? atof(dw) : 0;
         printf("back-to-back experiment: 6 x 200 mm at 600 mm/s, no dwell, 1.8 A hybrid\n"
                "   accel  | ho  re-closed  dropped  fb  st | closed %%  cut %%  peak A  load max deg | err rms/max um\n");
-        for (double acc : {5000.0, 10000.0, 20000.0, 30000.0}) {
+        // STAGEC_B2B_ACCS="a,b,...": these accelerations instead
+        std::vector<double> accs = {5000.0, 10000.0, 20000.0, 30000.0};
+        if (const char *ae = getenv("STAGEC_B2B_ACCS")) {
+            accs.clear();
+            for (const char *q = ae; *q; ) {
+                accs.push_back(atof(q));
+                const char *cm = strchr(q, ',');
+                if (!cm) break;
+                q = cm + 1;
+            }
+        }
+        // STAGEC_B2B_SPEED=<mm/s>, STAGEC_B2B_DIST=<mm>: the moves' speed and
+        // length (a diagonal drives one motor at 1.41 times the toolhead's)
+        const char *spe = getenv("STAGEC_B2B_SPEED"), *dse = getenv("STAGEC_B2B_DIST");
+        const double b2b_speed = spe ? atof(spe) : 600, b2b_dist = dse ? atof(dse) : 200;
+        // STAGEC_B2B_PRE="dist,speed,accel": a move before the first, joined
+        // to it with no stop (the bench's X move into a diagonal)
+        double pre[3] = {0, 0, 0};
+        if (const char *pe = getenv("STAGEC_B2B_PRE"))
+            sscanf(pe, "%lf,%lf,%lf", &pre[0], &pre[1], &pre[2]);
+        for (double acc : accs) {
             std::vector<Move> mv;
+            if (pre[0] != 0)
+                mv.push_back({pre[0], pre[1], pre[2] > 0 ? pre[2] : acc, 0});
             for (int k = 0; k < 6; k++)
-                mv.push_back({k & 1 ? -200.0 : 200.0, 600, acc, k == 5 ? 0.05 : 0});
+                mv.push_back({k & 1 ? -b2b_dist : b2b_dist, b2b_speed, acc, k == 5 ? 0.05 : b2b_dwell});
             Scenario sb = scen("b2b", "", mv);
             Stream st;
             make_steps(sb, st);
             RunOpts o;
             o.run_ma = 1800;
             o.hold_ma = 900;
+            // STAGEC_B2B_ERR="key=value,...": the plant's errors (PlantErr:
+            // R, L, Kt scales, Vdt, gain_a/b, off_a/b in A, noise);
+            // STAGEC_B2B_LEARN=1: the firmware learns the sense offset
+            if (const char *ee = getenv("STAGEC_B2B_ERR")) {
+                std::string es(ee);
+                size_t q0 = 0;
+                while (q0 < es.size()) {
+                    size_t q1 = es.find(',', q0);
+                    std::string kv = es.substr(q0, q1 == std::string::npos ? std::string::npos : q1 - q0);
+                    q0 = q1 == std::string::npos ? es.size() : q1 + 1;
+                    size_t eq = kv.find('=');
+                    if (eq == std::string::npos) continue;
+                    std::string k = kv.substr(0, eq);
+                    double v = atof(kv.c_str() + eq + 1);
+#define E(name) if (k == #name) o.err.name = v;
+                    E(R) E(L) E(Kt) E(Vdt) E(gain_a) E(gain_b) E(off_a) E(off_b) E(noise)
+#undef E
+                }
+            }
+            if (const char *le = getenv("STAGEC_B2B_LEARN"))
+                o.sense_told = atoi(le) == 0;
+            // STAGEC_B2B_CSV=<path>: the trace of the last acceleration's run
+            if (const char *ce = getenv("STAGEC_B2B_CSV"))
+                if (acc == accs.back()) o.csv = ce;
+            // STAGEC_B2B_CAPON=<bits>: the capture's triggers (STAGEC_CAP_ON_*; default a fault)
+            const char *coe = getenv("STAGEC_B2B_CAPON");
+            stagec_capture_arm(0, coe ? atoi(coe) : STAGEC_CAP_ON_FAULT, STAGEC_CAP_BRAKE_RPS);
+            // STAGEC_B2B_KICK=<A>: the velocity integrator knocked off once at cruise
+            if (const char *kk = getenv("STAGEC_B2B_KICK"))
+                stagec_test_kick = atof(kk);
             RunResult r = run(st, o);
+            // STAGEC_B2B_CAPTURE=<path>: the capture after the last acceleration's run
+            if (const char *cpe = getenv("STAGEC_B2B_CAPTURE"))
+                if (acc == accs.back()) {
+                    FILE *cf = fopen(cpe, "w");
+                    if (cf) {
+                        uint8_t cst = 0;
+                        uint16_t ctr = 0;
+                        stagec_cap_sample smp;
+                        fprintf(cf, "i,load,terr,flux,we,wt,acc,iq_sp,id_sp,iq,id,state,alpha,vd_ff,vq_ff,vd,vq,ke,vel_int\n");
+                        for (uint16_t i = 0; i < STAGEC_CAP_N; i++) {
+                            stagec_capture_get(0, i, &cst, &ctr, &smp);
+                            fprintf(cf, "%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%u,%u,%d,%d,%d,%d,%d,%d\n", i, smp.load, smp.terr,
+                                    smp.flux, smp.we, smp.wt, smp.acc, smp.iq_sp, smp.id_sp, smp.iq, smp.id,
+                                    smp.state, smp.alpha, smp.vd_ff, smp.vq_ff, smp.vd, smp.vq, smp.ke,
+                                    smp.vel_int);
+                        }
+                        fprintf(cf, "# state %u trig %u\n", cst, ctr);
+                        fclose(cf);
+                    }
+                }
             printf("   %5.0f  | %2d  %9d  %7d  %2d  %2d | %8.1f  %5.1f  %6.2f  %12.1f | %6.1f / %6.1f%s\n", acc,
                    r.handovers, r.reclosures, r.dr.count, r.fallbacks, r.stalls, r.closed_pct, r.sat_pct, r.peak_a,
                    r.max_load_deg, r.rms_um, r.max_um, r.fault ? " FAULT" : "");
+            if (r.fault) printf("            fault %d\n", r.fault);
+            if (r.fb.count)
+                printf("            last fallback: why 0x%02x at %.0f mm/s, %.0f mm/s^2, load %.1f deg, flux %.0f %%\n",
+                       r.fb.why, r.fb.vel / 50 * MM_PER_RAD, r.fb.acc / 50 * MM_PER_RAD,
+                       r.fb.load_angle * 180 / M_PI, r.fb.flux_ratio * 100);
         }
         return 0;
     }
@@ -898,8 +1000,17 @@ int main(int argc, char **argv)
                 printf("   %-7s %3.0f mm/s (%4.2f rev/s): stall after %5.2f ms, the rotor %4.2f full steps behind, fault %s\n",
                        kind ? "load" : "blocked", v, rps, ms, r.stall_lag_um * 1e-3 / FULL_STEP_MM,
                        r.fault == STEPGLUE_FAULT_STALL ? "\"stall\"" : (r.fault ? "other" : "none"));
-                CHECK(r.fault == STEPGLUE_FAULT_STALL && r.stall_lag_um * 1e-3 / FULL_STEP_MM < 2,
-                      "%s at %.0f mm/s: a stall fault, the rotor less than 2 full steps behind", kind ? "load" : "blocked", v);
+                // 2.1: above open loop's top speed the stall threshold is
+                // fast_lag_deg (100 deg, not 75): caught about 0.1 ms later.
+                // Faster, a rotor stopped dead runs that far behind within
+                // the threshold (90 el. deg a full step) and stall_ms of the
+                // path: the bound is that and 0.2 steps (at 600 mm/s the
+                // overcurrent trip used to come first, 2026-12-13)
+                const double lim = std::max(2.1, def.fast_lag_deg / 90.0
+                                                     + v * def.stall_ms * 1e-3 / FULL_STEP_MM + 0.2);
+                CHECK(r.fault == STEPGLUE_FAULT_STALL && r.stall_lag_um * 1e-3 / FULL_STEP_MM < lim,
+                      "%s at %.0f mm/s: a stall fault, the rotor less than %.1f full steps behind",
+                      kind ? "load" : "blocked", v, lim);
             } else {
                 if (r.fault)
                     printf("   %-7s %3.0f mm/s (%4.2f rev/s): the glue's overcurrent trip first (fault %d), no stall flag\n",

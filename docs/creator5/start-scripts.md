@@ -1,7 +1,7 @@
 # Kiln OS's start-up scripts on the Creator 5
 
 The Creator 5 image (`creator5_defconfig`) has the same start-up scripts as the AD5X
-(`buildroot/package/ad5x-system/init.d/`). Many of them were written for the AD5X alone: its
+(`init.d/` of `buildroot/package/kiln-system/`, `flashforge-x2600/` and `ad5x-system/`; [../layers.md](../layers.md)). Many of them were written for the AD5X alone: its
 boot slots and boot flag, the chainload from Flashforge's 5.10 kernel, the recovery OS
 installers, the update agent, its boards and pins. This page says, script by script, which ones
 run on the Creator 5, which do nothing there, and what each still needs for an installed
@@ -9,27 +9,35 @@ Creator 5.
 
 ## How a script knows the printer
 
-`lib/printer.sh` (installed as `/usr/lib/ad5x/printer.sh`, main image only) reads os-release's
-`VERSION_CODENAME` once, when a script sources it: `AD5X` or none gives `KILN_PRINTER=ad5x`,
-`Creator5` (and the `Creator5Pro` that `S05kiln-model` binds on a 5 Pro) gives `creator5` (as
-Moonraker's `kiln_os`, `read_codename` and `is_ad5x`). The build writes the codename
-(`board/common/post-build.sh`, from `BR2_KILN_PRINTER`). The helper uses shell builtins only.
-`KILN_CODENAME` keeps the codename itself and `kiln_creator5` is true on the Creator 5 and the
-5 Pro: the Creator 5's own scripts (`kiln-model`, `kiln-mainboard-reset`,
-`S59kiln-mainboard-reset`) read the printer through the same helper as the AD5X's, not with a
-parser of their own.
+Mostly it doesn't need to: each printer's image has only its own packages
+([../layers.md](../layers.md)). `ad5x-system`'s scripts (`S60ad5x-eboard`, `S99ad5x-stock-copy`)
+are only in the AD5X's image; `flashforge-x2600`'s slot scripts (`S00ad5x-kernel`,
+`S01ad5x-tryboot`, `S99ad5x-booted`, `S99ad5x-update-recovery`) run on every Flashforge X2600
+printer and take what differs from the printer's description (`device.toml`: `chainload.conf`,
+`os.own_bootloader`) or from hooks the printer's package installs (`lib/printer-data.sh`,
+`lib/board.sh`).
 
-A script that is the AD5X's alone starts with
+Where a shared script still has to ask, `lib/printer.sh` (installed as
+`/usr/lib/ad5x/printer.sh`, main image only) answers once, when a script sources it:
+`KILN_PRINTER` is the id in the image's description (`/etc/kiln/device.json`: `ad5x`,
+`creator5` for the Creator 5 and the 5 Pro, `neptune4max`; `ad5x` without one, as every image
+before it was the AD5X's). `KILN_CODENAME` keeps os-release's `VERSION_CODENAME` (`Creator5Pro`
+where `S05kiln-model` bound its own os-release on a 5 Pro). The helper uses shell builtins only.
+`kiln_creator5` is true on the Creator 5 and the 5 Pro: the Creator 5's own scripts
+(`kiln-model`, `kiln-mainboard-reset`, `S59kiln-mainboard-reset`) read the printer through the
+same helper as the AD5X's, not with a parser of their own.
+
+A shared script that is the AD5X's alone for now (`S99ad5x-install-recovery`) starts with
 
 ```sh
 . ${AD5X_LIB:-/usr/lib/ad5x}/printer.sh
-ad5x_only S60ad5x-eboard "$1" || exit 0
+ad5x_only S99ad5x-install-recovery "$1" || exit 0
 ```
 
 before anything but `umask` and plain assignments. On the AD5X `ad5x_only` returns at once and
 prints nothing, so the script runs exactly as before. On another printer it prints one line for
-`start` (`S60ad5x-eboard: the AD5X's only, nothing to do on this printer (creator5)`), none for
-`stop`, and the script ends.
+`start` (`S99ad5x-install-recovery: the AD5X's only, nothing to do on this printer (creator5)`),
+none for `stop`, and the script ends.
 
 The recovery OS is the AD5X's and installs four of the main OS's scripts (`S05ad5x-watchdog`,
 `S06ad5x-modules`, `S41ad5x-eth`, `S42ad5x-wifi`). None of them is changed and `printer.sh` is not
@@ -48,14 +56,14 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 |---|---|---|---|
 | `S00ad5x-kernel` | **AD5X-only** | Chainload of Kiln's kernel from Flashforge's 5.10 (`chainload.ko`, the AD5X's memory map, `mem=252M`); start records written on `userdata` (the eMMC), also on Kiln's own kernel | Its own kernel start: Kiln's U-Boot on the Creator 5, or a chainload with the Creator 5's memory map (the same 236M/16M/4M split as the AD5X's, to be checked) |
 | `S01ad5x-tryboot` | **AD5X-only** | **Writes the boot flag** in `ota` (try once) | A slot backend for the Creator 5's `ota` (same `ota:kernel`/`ota:kernel2` text as the AD5X's: emmc-layout.md), once its SPL's fallback is known |
-| `S02ad5x-logo` | Shared | Frames are 800 pixels a line; on the Creator 5's 480x800 panel the stride check fails and nothing is drawn | Frames for 480x800 (portrait) |
+| `S02ad5x-logo` | Shared | The frame for the framebuffer's stride from the printer's overlay: the Creator 5's `logo-32-1920.raw.gz` (its logo turned for the 480x800 panel, `tools/make_logo.py --raw-turned`) | Seen on the panel |
 | `S04ad5x-memory` | Shared | X2600 RAM thresholds: the Creator 5 is an X2600 with 256 MiB too | Nothing |
-| `S05ad5x-data` | Shared, **AD5X steps gated** | Mount of `userdata` at `/data` (in bring-up `kiln-pre-init.sh` has mounted the stick's `data.img` first, and this keeps it), root password, SSH host keys, `moonraker.conf` migration: shared. The AD5X's, gated with `kiln_ad5x`: `unit.cfg` from `Adventurer5M.json`, the "old printer.cfg" conversion, `plugins.cfg` with zMod's counterparts, its first-boot files and `macros/`. `usershare` is mounted `ro,noload` on another printer | Done: the Creator 5's own steps are `S05kiln-data`, see below |
+| `S05ad5x-data` | Shared, **AD5X steps as hooks** | Mount of `userdata` at `/data` (in bring-up `kiln-pre-init.sh` has mounted the stick's `data.img` first, and this keeps it), root password, SSH host keys, `moonraker.conf` migration: shared. The AD5X's, in its `lib/printer-data.sh` (`ad5x-system`, hooks this script calls): `unit.cfg` from `Adventurer5M.json`, the "old printer.cfg" conversion, `plugins.cfg` with zMod's counterparts, its first-boot files and `macros/`. `usershare` is mounted `ro,noload` on another printer | Done: the Creator 5's own steps are `S05kiln-data`, see below |
 | `S05ad5x-watchdog` | Shared | None (Kiln's kernel's watchdog); also in the recovery OS | Nothing |
 | `S06ad5x-early-hooks` | Shared | None; no hooks run without an installed slot | Nothing |
 | `S06ad5x-modules` | AD5X-only, **not gated** | Flashforge's AD5X modules and touch parameters, on 5.10 only | Not gated because the recovery OS installs it (above). It does nothing on Kiln's kernel; a Creator 5 never runs Kiln OS on 5.10 as long as it has no install path (S00) |
-| `S07ad5x-board` | **Partly** | **PC11 heartbeat** (on the Creator 5 PC11 is an active-low GPIO regulator stock leaves off, PC11 high; hardware.md): AD5X only. Stock's `cmd_*` tools on 5.10: AD5X only. Logo and backlight: shared | The logo for 480x800 (`ad5x-fb-show` refuses a stride under 800 pixels, so nothing is drawn now; the backlight still comes on) |
-| `S35ad5x-sound` | **AD5X-only** | Piezo on PC12, PWM channel 13 | Done: the Creator 5's speaker (the codec, amplifier on PE17) is `S35kiln-sound`, below |
+| `S07ad5x-board` | **Partly** | **PC11 heartbeat** (on the Creator 5 PC11 is an active-low GPIO regulator stock leaves off, PC11 high; hardware.md): AD5X only. Stock's `cmd_*` tools on 5.10: AD5X only. Both are hooks in the AD5X's `lib/board.sh` (`ad5x-system`); without it no heartbeat, and nothing on 5.10. Logo and backlight: shared | The logo for 480x800 (`ad5x-fb-show` refuses a stride under 800 pixels, so nothing is drawn now; the backlight still comes on) |
+| `S35ad5x-sound` | Shared | The buzzer on PC12, PWM channel 13: the AD5X's piezo, the Creator 5's main-board buzzer | Nothing ([../sound.md](../sound.md), "The Creator 5") |
 | `S40ad5x-network` | Shared | MAC and saved Wi-Fi from `usershare` (same names on the Creator 5) | Check `usershare`'s `/MAC` and `wifi/` on the Creator 5 |
 | `S41ad5x-eth` | Shared | `eth0` (the Creator 5 has none: nothing happens); also in the recovery OS | Nothing |
 | `S42ad5x-wifi` | Shared | Stock's Wi-Fi from `usershare`; also in the recovery OS | Nothing |
@@ -77,18 +85,19 @@ runs Kiln OS from its own eMMC (not from the bring-up stick) would need.
 | `S99ad5x-stock-copy` | **AD5X-only** | **Writes a copy of the stock files to `usershare`** | Return to stock for the Creator 5 |
 | `S99ad5x-update-recovery` | **AD5X-only** | **Writes slot A** (recovery OS) and `kernel2` | A Creator 5 recovery OS |
 
-Counts: 30 scripts. 8 AD5X-only and gated, 1 AD5X-only with a device mode on the Creator 5
+Counts: 30 scripts. 7 AD5X-only and gated, 1 AD5X-only with a device mode on the Creator 5
 (`S68ad5x-update-agent`), 1 gated in part (`S07ad5x-board`), 1 AD5X-only but not gated
 (`S06ad5x-modules`, for the recovery image), 1 shared with the AD5X's steps gated
-(`S05ad5x-data`), 18 shared. The Creator 5's own scripts (`S05kiln-data` and the rest) are below.
+(`S05ad5x-data`), 19 shared. The Creator 5's own scripts (`S05kiln-data` and the rest) are below.
 
 The dangerous ones on a Creator 5, all gated: the eMMC writers `S01ad5x-tryboot`,
 `S99ad5x-booted` (boot flag, U-Boot state), `S99ad5x-install-recovery`,
 `S99ad5x-update-recovery` (slot A, `kernel2`), `S99ad5x-stock-copy` (`usershare`),
 `S00ad5x-kernel` (records on `userdata`, the chainload) and `S68ad5x-update-agent` (updates, flag;
 its device mode runs none of them);
-the pin and board drivers `S60ad5x-eboard` (flashing, BOOT0/NRST), `S07ad5x-board`'s heartbeat
-(PC11, a regulator on the Creator 5) and `S35ad5x-sound` (PWM 13).
+the pin and board drivers `S60ad5x-eboard` (flashing, BOOT0/NRST) and `S07ad5x-board`'s heartbeat
+(PC11, a regulator on the Creator 5). `S35ad5x-sound` (PWM 13) is not among them: PC12 is the
+buzzer on both printers, so it runs on the Creator 5 too.
 
 Most of these also check the slot first (`lib/slot.sh`): in bring-up the root is a squashfs on
 the stick, so there is no slot and they did nothing even before the gate. On an installed
@@ -100,8 +109,8 @@ slot and they would act: that is what the gate is for.
 In bring-up `/data` is `kiln-c5/data.img` on the stick, mounted by `kiln-pre-init.sh` before
 `S05ad5x-data` runs, which then keeps it. An installed Creator 5 mounts stock's `userdata`
 (5.7 GiB, stock's `/usr/data` with zMod's files), as on the AD5X, where stock's files are left
-alone. `S05ad5x-data` does the shared steps and gates the AD5X's with `kiln_ad5x`
-(`lib/printer.sh`; without it: the AD5X). The Creator 5's own steps are a script of its own,
+alone. `S05ad5x-data` does the shared steps and calls the printer's hooks
+(`/usr/lib/ad5x/printer-data.sh`, the AD5X's only; without it: no printer steps). The Creator 5's own steps are a script of its own,
 `S05kiln-data` (`buildroot/board/creator5/data-setup/`, installed by
 `board/creator5/post-build.sh` only), which runs right after it. Step by step:
 
@@ -125,14 +134,6 @@ A printer neither script knows (another codename) gets the shared steps only, it
 files included (the Neptune 4 Max's `printer.cfg`), no `printer.cfg` test. The Creator 5 Pro's codename (`Creator5Pro`, which `S05kiln-model`
 binds over os-release after this script) counts as the Creator 5.
 
-`S35kiln-sound` (`buildroot/board/creator5/sound/`, installed by `board/creator5/post-build.sh`
-only, gated with `kiln_creator5`) is the Creator 5's `S35ad5x-sound`: with the codec's card
-(`/dev/snd/pcmC0D0p`) and `aplay` it gives the card's nodes to group `klipper` and writes
-`/run/ad5x-sound.conf` with `ALSA=default` (the mixer of `/etc/asound.conf`), which Klipper's
-`kiln_sound` and `/usr/bin/ad5x-sound` read; no card, no file. The amplifier (PE17) is the
-kernel's: on while a sound plays. [../sound.md](../sound.md), "The Creator 5"; tests:
-`tools/test_kiln_sound.py`.
-
 `klipper.mk` (its per-device step, as for every printer but the AD5X) also installs the other
 `klipper/creator5/*.cfg` read-only in `/usr/share/kiln/klipper/creator5/`, where `printer.cfg`
 and `kiln-model`'s enclosure include (`creator5-pro.cfg`) find them. Kiln's Klipper stays off on the Creator 5: it starts only with
@@ -154,11 +155,14 @@ Still open for an installed Creator 5:
 `kernel-ingenic66/creator5/kiln-pre-init.sh` still binds `exit 0` over `S00ad5x-kernel`,
 `S01ad5x-tryboot`, `S07ad5x-board`, `S35ad5x-sound`, `S60ad5x-eboard`, `S99ad5x-booted`,
 `S99ad5x-install-recovery`, `S99ad5x-update-recovery` and `S99ad5x-stock-copy`. On a Creator 5
-image with `lib/printer.sh` the gate covers them, so there they are belt and braces. They stay:
+image they are belt and braces: the AD5X's own are not in it, the rest are gated, follow the
+printer's description or do nothing without a slot. They stay:
 the bring-up also runs older images and the AD5X's image (`VERSION_CODENAME` AD5X), where the
-gate lets everything through. `S68ad5x-update-agent` is stubbed too, except in an image with the
-agent's device mode (`/usr/lib/kiln/device/root-agent` and `kiln_root_agent` in `lib/printer.sh`,
-never the AD5X's image): there it runs plugins' root scripts and Moonraker's restarts.
+gate lets everything through. `S35ad5x-sound` is not stubbed on a Creator 5 image whose copy has
+no printer gate (images from 2026-12-13 on: the buzzer). `S68ad5x-update-agent` is stubbed too,
+except in an image with the agent's device mode (`/usr/lib/kiln/device/root-agent` and
+`kiln_root_agent` in `lib/printer.sh`, never the AD5X's image): there it runs plugins' root
+scripts and Moonraker's restarts.
 
 ## The tests
 

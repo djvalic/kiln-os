@@ -32,14 +32,15 @@ define KLIPPER_BUILD_CMDS
 endef
 
 # The printer's Klipper config is keyed on the device (BR2_KILN_PRINTER,
-# docs/devices.md "Klipper config"). The devices in KLIPPER_AD5X_CONFIG get
-# the AD5X's (klipper/*.cfg: ad5x.cfg and its parts read-only in
-# /usr/share/ad5x/config, the first-boot printer.cfg, unit.cfg, local.cfg,
-# plugins.cfg and macros in /usr/share/ad5x/defaults). Every other device
-# gets its own folder klipper/<device>/ when there is one
-# (KLIPPER_INSTALL_DEVICE_CONFIG: the Creator 5's draft, the Neptune 4
-# Max's). Klipper itself, Kiln's extras, the plugins, sounds and plugin
-# list go into every image.
+# docs/devices.md "Klipper config"), each from its folder klipper/<device>/.
+# The devices in KLIPPER_AD5X_CONFIG get the AD5X's, installed where the
+# AD5X has always had it (klipper/ad5x/: ad5x.cfg and its parts read-only
+# in /usr/share/ad5x/config, the first-boot printer.cfg, unit.cfg,
+# local.cfg, plugins.cfg and macros in /usr/share/ad5x/defaults, its
+# extras). Every other device gets its own folder when there is one
+# (KLIPPER_INSTALL_DEVICE_CONFIG: the Creator 5's, the Neptune 4 Max's).
+# Klipper itself, Kiln's extras (klipper/common/extras), the plugins,
+# sounds and plugin list go into every image.
 KLIPPER_DEVICE = $(or $(call qstrip,$(BR2_KILN_PRINTER)),ad5x)
 KLIPPER_AD5X_CONFIG = ad5x
 KLIPPER_DEVICE_DIR = $(KLIPPER_AD5X)/$(KLIPPER_DEVICE)
@@ -51,7 +52,7 @@ define KLIPPER_INSTALL_KLIPPY
 	echo "$(KLIPPER_DESCRIBE)-ad5x" \
 		> $(TARGET_DIR)/usr/lib/klipper/klippy/.version
 	$(INSTALL) -m 0644 -t $(TARGET_DIR)/usr/lib/klipper/klippy/extras \
-		$(KLIPPER_AD5X)/extras/*.py
+		$(KLIPPER_AD5X)/common/extras/*.py
 	# Moonraker serves these read-only (config_examples, docs roots) and
 	# warns when they are missing. Docs without their images (~2 MB).
 	rm -rf $(TARGET_DIR)/usr/lib/klipper/config $(TARGET_DIR)/usr/lib/klipper/docs
@@ -62,17 +63,28 @@ endef
 
 define KLIPPER_INSTALL_AD5X_CONFIG
 	# Defaults, included read-only by the printer's printer.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/ad5x.cfg \
+	$(INSTALL) -D -m 0644 $(KLIPPER_DEVICE_DIR)/ad5x.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/config/ad5x.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/ifs.cfg \
+	$(INSTALL) -D -m 0644 $(KLIPPER_DEVICE_DIR)/ifs.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/config/ifs.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/generic-flashforge-ifs.cfg \
+	$(INSTALL) -D -m 0644 $(KLIPPER_DEVICE_DIR)/generic-flashforge-ifs.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/config/generic-flashforge-ifs.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/setup.cfg \
+	$(INSTALL) -D -m 0644 $(KLIPPER_DEVICE_DIR)/setup.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/config/setup.cfg
+	# Macros every Kiln printer has (pause at a layer), which ad5x.cfg
+	# includes; other printers: next to kiln.cfg
+	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/common/kiln-macros.cfg \
+		$(TARGET_DIR)/usr/share/ad5x/config/kiln-macros.cfg
+	# Its own Klipper modules (the IFS, the bed's load cells, ...)
+	$(INSTALL) -m 0644 -t $(TARGET_DIR)/usr/lib/klipper/klippy/extras \
+		$(KLIPPER_DEVICE_DIR)/extras/*.py
 endef
 
 define KLIPPER_INSTALL_KILN
+	# Print macros the AD5X and the Creator 5 share (ad5x.cfg and the
+	# Creator 5's print.cfg include it)
+	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/common/kiln-print.cfg \
+		$(TARGET_DIR)/usr/share/ad5x/config/kiln-print.cfg
 	# Shipped plugins (docs/plugins.md), read-only; the printer's
 	# plugins.cfg says which are on
 	rm -rf $(TARGET_DIR)/usr/share/ad5x/plugins
@@ -92,13 +104,13 @@ endef
 
 define KLIPPER_INSTALL_AD5X_DEFAULTS
 	# First-boot templates, copied to printer_data/config once
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/printer.cfg \
+	$(INSTALL) -D -m 0644 $(KLIPPER_DEVICE_DIR)/printer.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/defaults/printer.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/unit.cfg \
+	$(INSTALL) -D -m 0644 $(KLIPPER_DEVICE_DIR)/unit.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/defaults/unit.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/local.cfg \
+	$(INSTALL) -D -m 0644 $(KLIPPER_DEVICE_DIR)/local.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/defaults/local.cfg
-	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/plugins.cfg \
+	$(INSTALL) -D -m 0644 $(KLIPPER_DEVICE_DIR)/plugins.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/defaults/plugins.cfg
 	# Templates of the printer's editable macros (macros/*.cfg in the
 	# config dir, docs/config-layout.md): ad5x-config-templates (S05)
@@ -106,7 +118,7 @@ define KLIPPER_INSTALL_AD5X_DEFAULTS
 	rm -rf $(TARGET_DIR)/usr/share/ad5x/defaults/macros
 	mkdir -p $(TARGET_DIR)/usr/share/ad5x/defaults/macros
 	$(INSTALL) -m 0644 -t $(TARGET_DIR)/usr/share/ad5x/defaults/macros \
-		$(KLIPPER_AD5X)/macros/*.cfg
+		$(KLIPPER_DEVICE_DIR)/macros/*.cfg
 endef
 
 # Kiln's core for a config that isn't the AD5X's (klipper/common/kiln.cfg:
@@ -120,6 +132,8 @@ else
 define KLIPPER_INSTALL_KILN_CORE
 	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/common/kiln.cfg \
 		$(TARGET_DIR)/usr/share/kiln/klipper/kiln.cfg
+	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/common/kiln-macros.cfg \
+		$(TARGET_DIR)/usr/share/kiln/klipper/kiln-macros.cfg
 endef
 endif
 

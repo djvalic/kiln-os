@@ -68,12 +68,13 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 
 ### Layout
 
-The AD5X's config sits at the top of `klipper/` and `klipper.mk` installs every
-`klipper/extras/*.py` into every image. The Creator 5's files live in `klipper/creator5/`
-so that nothing of them reaches the AD5X image. Proposed for later (not done here): move the
-AD5X's files to `klipper/ad5x/`, the printer-independent ones (generic extras, plugins,
-the shared macros) to `klipper/shared/`, and have `klipper.mk` install `shared/` plus the
-folder of `BR2_KILN_PRINTER`. Installed paths (`/usr/share/ad5x/...`) stay as they are.
+Each printer has its own folder: `klipper/ad5x/`, `klipper/creator5/`,
+`klipper/neptune4max/`, with its config and its own modules in `extras/`.
+`klipper/common/extras/` holds the modules every printer gets (plugin manager, setup wizard,
+sound, nozzle, resume, print start, PCB fan). `klipper.mk` installs `common/extras` plus the
+printer's own folder, so nothing of the Creator 5 reaches the AD5X image and nothing
+AD5X-only reaches the Creator 5's. Plugins, sounds and the MCU files stay at the top of
+`klipper/`. Installed paths (`/usr/share/ad5x/...`) stay as they are.
 
 ## The main board limits
 
@@ -159,10 +160,10 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[mcu]`, `[mcu eboard]` (460800 baud), `[mcu eheaterboard]` | Same | None |
 | `[mcu levelboard]` | Commented out, with `[creator5_boot_stage]` | Its reset leaves it waiting in its boot stage; `creator5_boot_stage` wakes it after a firmware restart (below), untested; nothing in the draft needs the board |
 | `[board_pins mc_board]` | Left out | Pins written out instead |
-| `[printer]` corexy, 600 mm/s, 30000 mm/s² | 200 mm/s, 2000 mm/s²; Z 20 mm/s, 300 mm/s² (stock's Z) | The values the bench ran on Kiln's main board firmware; `creator5_motor` refuses a `max_velocity` over the open-loop cap |
+| `[printer]` corexy, 600 mm/s, 30000 mm/s² | 600 mm/s, 20000 mm/s²; Z 20 mm/s, 300 mm/s² (stock's Z) | X and Y in closed loop ran 600 mm/s at 20,000 and 30,000 mm/s² on the bench (X moves); 20,000 until Y and diagonal moves are benched. `creator5_motor` refuses a `max_velocity` over the speed cap (X at 1.8 A: 604 mm/s) |
 | `[stepper_x]` PJ4-6, `[stepper_y]` PJ0-2, endstops PA15 and `!eboard:PA15` | Kiln's firmware's virtual pins `motor0_*`, `motor1_*`; same switches | `homing_speed` 40 (stock 80) |
 | `[stepper_z]` PJ8-10, 8 mm, 2.4:1, `position_min` -10, `position_max` 270 | `motor2_*`, the same screw; -2 to 250 | Homes on the probe pin ([below](#main-board-firmware)) |
-| `[mclib stepper_*]` (Flashforge module) | `[creator5_motor stepper_*]` (ours, for Kiln's firmware): open loop, X/Y 1.2/1.0 A, Z 1.0/1.0 A | `creator5_mclib` (next section) set up stock's firmware; no config uses it now |
+| `[mclib stepper_*]` (Flashforge module) | `[creator5_motor stepper_*]` (ours, for Kiln's firmware): X/Y closed loop (`mode: hybrid`) at 1.8/1.0 A with this printer's bench motor values, Z open loop at 1.0/1.0 A | `creator5_mclib` (next section) set up stock's firmware; no config uses it now |
 | `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[safe_z_home]` at stock's X130 Y130 on the probe pin, in `probe-stock.cfg`; wrappers there refuse Z homing and probing with a tool on the carriage (its nozzle sits below the pin). Without a probe, `z-no-probe.cfg`'s `[homing_override]` refuses Z | No stall homing ([Deliberately not copied](#deliberately-not-copied)) |
 | `[probe] pin: ^!eboard:PG0` + `[ff_eddy eboard]` | `[probe]` in `probe-stock.cfg`, on the stock toolhead firmware only; `ff_eddy` left out | Z's endstop and `PROBE`. PG0 is a pin only the stock toolhead firmware provides ([below](#the-probe-and-the-toolhead-firmware)) |
 | `[bed_mesh]` (`printer.mesh.cfg`), stock's mesh in `SAVE_CONFIG` | `[bed_mesh]` with stock's layout; stock's mesh as the `default` profile | Holds the mesh only: nothing can measure one yet ([below](#stock-calibration)) |
@@ -207,8 +208,8 @@ doesn't use it yet (it runs on the stock firmware), and it refuses the stock fir
 
 ### How the image installs the modules
 
-`klipper.mk` installs `klipper/extras/*.py` into every image, and on the Creator 5's image
-also `klipper/creator5/extras/*.py` into the same `klippy/extras`, with its `.cfg` files
+`klipper.mk` installs `klipper/common/extras/*.py` into every image, and on the Creator 5's
+image also `klipper/creator5/extras/*.py` into the same `klippy/extras`, with its `.cfg` files
 (`KLIPPER_INSTALL_DEVICE_CONFIG`, the per-device step every printer but the AD5X gets,
 docs/devices.md "Klipper config"). The Creator 5's modules are not in the AD5X image.
 `tools/test_klipper_mk.py` and `tools/test_klipper_install.py` check the step for each
@@ -667,8 +668,8 @@ Y, X, Z return order follow the IFS swap. The rest doesn't fit yet: the purge bo
 are AD5X positions and the Creator 5 needs no purge between its four hotends; the swap
 templates keep state other templates and plugins read; temperatures around a change aren't
 handled yet; moving the checks out of `ifs.py` would change the AD5X's module without its
-tests (`test_ifs.py` is not in this tree) and add a file to its image. Once a `klipper/shared/`
-exists (Layout, above), the checks are the first candidate.
+tests (`test_ifs.py` is not in this tree) and add a file to its image. They are the first
+candidate for `klipper/common/extras/` (Layout, above).
 
 **Bench pick-up** (2026-12-10, Creator 5 Pro, Kiln's main board firmware, X/Y open loop, the
 bed about 32 mm below the head, cold): the module's pick-up steps run by hand as G-code. X/Y
@@ -781,7 +782,7 @@ to 10 mm each way:
 The AD5X keeps its own macros (`_PURGE_BOX_POS`, `TRASH_OFFSET`, `_TRASH_CHECK` in
 `ad5x.cfg`), which its IFS swap, quick actions and setup wizard read; the module stays in
 `klipper/creator5/` until the AD5X moves to it with a test on an AD5X (a file in
-`klipper/extras/` would be in the AD5X's image unused, which `test_ad5x_identity.py`
+`klipper/common/extras/` would be in the AD5X's image unused, which `test_ad5x_identity.py`
 refuses).
 
 **Bench (2026-12-10, `purge.cfg`: `toolchange.cfg` with `[save_variables]` and
@@ -1347,4 +1348,4 @@ four tools, docks, doors, chamber, grip motor), all mapped or explained in the t
 and 19 of 24 shared pin options as different (the boards differ).
 
 The tool reads the AD5X's config as "Kiln's"; for a second printer, comparing against
-`klipper/creator5/` would need it to accept another root than `klipper/printer.cfg`.
+`klipper/creator5/` would need it to accept another root than `klipper/ad5x/printer.cfg`.

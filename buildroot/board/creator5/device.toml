@@ -164,6 +164,9 @@ kiln_bootloader = "none"
 kernel_start = "chainload"
 slot_select = "SPL reads the ota partition (p5): 'ota:kernel2' boots kernel2 + root=/dev/mmcblk0p4, 'ota:kernel' kernel + root=/dev/mmcblk0p2 (as the AD5X's)"
 fallback = "None: the stock SPL tries no other slot, counts nothing and checks only the uImage magic (its disassembly from the backup, docs/creator5/install.md). Kiln (planned): try-once before the chainload. Bring-up: /init arms the X2600 watchdog (60 s), a failed start resets into stock"
+# SSH up confirms a start (docs/boot-slots.md, "Boot confirmation"): the
+# printer-stack check waits for a test boot on a Creator 5
+confirm = "ssh"
 console = "ttyS0,115200n8"
 notes = "No recovery path without the eMMC known yet: where USB0 (OTG) reaches a connector, and whether the boot ROM's USB mode is reachable like the AD5X's J28, is open (docs/creator5/hardware.md section 11)"
 
@@ -174,6 +177,13 @@ release = "5.10.186"
 image_format = "uimage"
 cmdline = "console=ttyS0,115200n8 loglevel=8 mem=236M@0x0 rmem=16M@0xec00000 rtos_size=4M@0xfc00000 init=/linuxrc root=/dev/mmcblk0p2 rootwait rootfstype=squashfs ro lpj=11476992"
 notes = "Ingenic's 5.10.186 with out-of-tree modules (MCU helper, 8821cu Wi-Fi, gt9xx touch, lcd_kx070_u1 display)"
+# No screen, touch or network for the recovery OS on it: a recovery start
+# that stays on it goes to slot B instead (S00ad5x-recovery-kernel)
+runs_recovery_os = false
+# Nor for Kiln OS: an installed Creator 5 on it only chainloads Kiln's 6.6,
+# after pointing the boot flag at the other slot (S00ad5x-kernel,
+# docs/creator5/install.md "Try-once before the chainload")
+runs_main_os = false
 
 [boot.kernel]
 # kernel-ingenic66/build.sh BOARD=creator5: ad5x.config + creator5.config
@@ -188,8 +198,12 @@ image_format = "uimage"
 load_addr = "0x80f00000"
 default = true
 # In every line kernel-ingenic66/creator5/chainload-c5.sh passes (bring-up);
-# an installed image adds the AD5X's ad5x.kernel=own (S00ad5x-kernel)
+# an installed image adds ad5x.kernel=own (S00ad5x-kernel)
 cmdline_expect = ["fbcon=rotate:3"]
+# What a chainload of this kernel adds to the command line (the main OS's
+# S00ad5x-kernel, the recovery OS's S00ad5x-recovery-kernel; kiln_device.py
+# get chainload_cmdline): the console turned as the panel
+chainload_cmdline = "fbcon=rotate:3"
 notes = "Bring-up kernel: MCU and RS-485 ports off unless built with MCU=1 (creator5-mcu.dts); no 7.3 mainline kernel for this printer yet"
 
 # The boards: docs/creator5/hardware.md sections 1-2, 7-10;
@@ -355,9 +369,9 @@ camera = true
 # the light is in creator5-pro.cfg, which kiln-model loads with the
 # enclosure: found at run time (probe-features)
 "light.chamber" = "runtime"
-# the codec through ALSA (board/creator5/sound, [kiln_sound]); not tested
-# on a printer yet (docs/sound.md, "Test on the printer")
-"sound.buzzer" = true
+# the main board's buzzer on PC12: PWM chip 0, channel 13, as the AD5X's
+# piezo (S35ad5x-sound, docs/sound.md)
+"sound.buzzer" = { present = true, pwm_chip = 0, pwm_channel = 13 }
 "power.button" = true
 "net.wifi" = true
 "os.own_bootloader" = false
@@ -379,7 +393,7 @@ camera = "USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer)"
 "bed.mesh" = "10x10"
 "motion.accelerometer" = "LIS2DW on the toolhead board (SPI1)"
 "light.chamber" = "optional (Pro), found at run time with the enclosure: main board PB5, Klipper [led chamber_led] (creator5-pro.cfg)"
-"sound.buzzer" = "the X2600 internal codec, amplifier enable PE17, through ALSA: [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md); not tested on a printer yet"
+"sound.buzzer" = "the main board's buzzer on PC12, PWM 13 (as the AD5X's piezo): [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md)"
 "power.button" = "X2600 PB11 (KEY_POWER2)"
 "net.wifi" = "RTL8821CU on USB (rtw88), power PB7"
 mmu = "none"

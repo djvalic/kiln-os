@@ -367,7 +367,7 @@ index 00000000..cac83629
 +    return lv_tr("Kiln OS has its own boot loader for this printer. To install it: Settings > "
 +                 "System > Boot into recovery > Reboot / Power > Install Kiln's boot loader. "
 +                 "Read the boot loader guide first; it explains the risk and the "
-+                 "rescue stick: github.com/djvalic/kiln-os/blob/main/docs/own-boot-loader.md");
++                 "rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md");
 +}
 +
 +void start() {

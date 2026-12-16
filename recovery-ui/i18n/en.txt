@@ -186,7 +186,7 @@ bl_ready	Ready. Nothing is written before you tap Install and confirm twice.
 bl_resume	An install was stopped before it finished (for example by a power cut). Tap Continue to finish it.
 bl_installed	Installed. Restart the printer: Kiln's boot loader then starts this recovery screen, which shows the result.
 bl_verified	Done: Kiln's boot loader is installed and started this recovery. Boot main OS starts Kiln OS through it.
-bl_unverified	Installed, but this start didn't come through Kiln's U-Boot (Kiln's SPL started the system itself). The printer works: Boot main OS starts Kiln OS. Please post this, with what Check shows, in issue #68 (github.com/djvalic/kiln-os).
+bl_unverified	Installed, but this start didn't come through Kiln's U-Boot (Kiln's SPL started the system itself). The printer works: Boot main OS starts Kiln OS. Please post this, with what Check shows, in issue #68 (github.com/kilnos-labs/kiln-os).
 bl_wait_auto	Waiting for the start-up actions to finish, then checking…
 bl_up_to_date	Kiln's boot loader is installed and up to date: nothing to install.
 bl_go	Install
@@ -203,7 +203,7 @@ bl_up_ready	Ready. Nothing is written before you tap Update and confirm twice.
 bl_up_resume	An update was stopped before it finished (for example by a power cut). Tap Continue to finish it.
 bl_up_done	Updated. Restart the printer: Kiln's boot loader then starts this recovery screen, which shows the result.
 bl_up_verified	Done: Kiln's boot loader is updated and started this recovery. Boot main OS starts Kiln OS through it.
-bl_up_unverified	Updated, but this start didn't come through Kiln's U-Boot (Kiln's SPL started the system itself). The printer works: Boot main OS starts Kiln OS. Please post this, with what Check shows, in issue #68 (github.com/djvalic/kiln-os).
+bl_up_unverified	Updated, but this start didn't come through Kiln's U-Boot (Kiln's SPL started the system itself). The printer works: Boot main OS starts Kiln OS. Please post this, with what Check shows, in issue #68 (github.com/kilnos-labs/kiln-os).
 bl_up_go	Update
 bl_up_q	Update Kiln's boot loader?
 bl_up_q_text	Writes this release's Kiln SPL and U-Boot over the older ones in the boot area of the printer's memory; a copy of the older ones is kept first. It takes under a minute.

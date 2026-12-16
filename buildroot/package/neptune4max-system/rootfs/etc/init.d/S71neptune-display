@@ -18,6 +18,8 @@
 # temperature presets into it, as on Neptune OS). DISPLAY=no in
 # /data/neptune/printer.conf turns the service off. Output and tracebacks:
 # printer_data/logs/display-stdout.log; its own log: display_connector.log.
+# Which firmware the screen reported, and whether Kiln was tested with it:
+# printer_data/logs/screen-firmware.txt (kiln_screen/firmware.py).
 #
 # SCREEN_MIRROR=yes (printer.conf, off by default): display_connector runs
 # under kiln_screen.mirror (in $DIR/kiln_screen, Kiln's), which copies what
@@ -91,7 +93,10 @@ supervise)
 	# "-m display" from its directory: the bytecode compiled into the
 	# image is used (a script given by path is compiled at every start).
 	# kiln_screen.mirror runs display.py the same way, with its hooks.
+	# kiln_screen.firmware does the same and writes down which firmware
+	# the screen reports (logs/screen-firmware.txt); the mirror does too.
 	module=display
+	[ -f $DIR/kiln_screen/firmware.py ] && module=kiln_screen.firmware
 	mirror_on && module=kiln_screen.mirror
 	cd $DIR || exit 1
 	supervise display TERM "$PID" \

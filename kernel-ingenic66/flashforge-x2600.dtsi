@@ -227,3 +227,18 @@
 &felix {
 	status = "disabled";
 };
+
+/* The buzzer (the AD5X's piezo, the Creator 5's main-board buzzer): PC12 =
+ * PWM channel 13 on both (x2600-pinctrl.dtsi pwm13_pc). Stock plays its
+ * tones there with its cmd_pwm tool; on the Creator 5 OpenCreator's
+ * hardware notes say the same, and a 2.5 kHz tone sounded on the bench Pro
+ * (2026-12-13). The PWM driver doesn't mux pins itself, so without this the
+ * channel runs but PC12 stays a GPIO. Userspace:
+ * /sys/class/pwm/pwmchip0/pwm13 (S35ad5x-sound, ad5x-sound, HelixScreen).
+ * Never write the channel's "polarity": this driver applies it to
+ * channel 0. */
+&pwm {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm13_pc>;
+	status = "okay";
+};

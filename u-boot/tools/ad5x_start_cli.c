@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
  * Host driver for the start-up hand-offs (mach/ad5x_start.h), U-Boot
- * proper's stop key (board/flashforge/ad5x/stopkey.h) and the X2600
+ * proper's stop key (board/flashforge/ad5x/stopkey.h), the touchscreen
+ * held at power on (touchhold.h) and the X2600
  * variant decision (mach/x2600_ram.h), for test_ad5x_start.py. One command per line on stdin, one answer line each
  * (flushed, so the test can talk to it):
  *
@@ -14,6 +15,14 @@
  *   ubkernel WHAT TRIES         what it leaves as it jumps to a kernel
  *   stopkey HEX                 1-based index of the byte completing the
  *                               stop key in the bytes HEX, 0 if none
+ *   touch MODE N PATTERN        level|pulses|off: PATTERN (0/1 samples)
+ *                               repeated to N samples through
+ *                               ad5x_touch_sample(): "HELD AT BLOCKS
+ *                               LOWS EDGES", AT the 1-based sample it
+ *                               was held at (0: never), LOWS and EDGES
+ *                               the last whole block's
+ *   touchconst                  AD5X_TOUCH_US AD5X_TOUCH_BLOCK
+ *                               AD5X_TOUCH_LEVEL_PCT AD5X_TOUCH_PULSES_MIN
  *   tries                       AD5X_START_TRIES
  *   stage2                      AD5X_USB_STAGE2 (the "KILNUSB2" value)
  *   socid D0 D1                 x2600_socid_decode() of eFuse words
@@ -39,6 +48,7 @@
 #include <string.h>
 #include "ad5x_start.h"
 #include "stopkey.h"
+#include "touchhold.h"
 #include "x2600_ram.h"
 
 static unsigned int num(const char *s)
@@ -74,7 +84,8 @@ static void puthex(const char *s)
 
 int main(void)
 {
-	char line[4096], *a[8];
+	static char line[1 << 20];
+	char *a[8];
 	struct ad5x_plan p;
 	unsigned int st, i;
 	int n;
@@ -123,6 +134,25 @@ int main(void)
 				}
 			}
 			printf("%u\n", done);
+		} else if (!strcmp(a[0], "touch") && n == 4) {
+			struct ad5x_touch t;
+			unsigned long total = strtoul(a[2], NULL, 0), k;
+			unsigned int len = strlen(a[3]);
+			unsigned long at = 0;
+
+			ad5x_touch_start(&t, !strcmp(a[1], "level") ?
+					 AD5X_TOUCH_LEVEL :
+					 !strcmp(a[1], "pulses") ?
+					 AD5X_TOUCH_PULSES : AD5X_TOUCH_OFF);
+			for (k = 0; len && k < total; k++)
+				if (ad5x_touch_sample(&t, a[3][k % len] == '1') &&
+				    !at)
+					at = k + 1;
+			printf("%d %lu %u %u %u\n", t.held, at, t.blocks,
+			       t.last_lows, t.last_edges);
+		} else if (!strcmp(a[0], "touchconst")) {
+			printf("%d %d %d %d\n", AD5X_TOUCH_US, AD5X_TOUCH_BLOCK,
+			       AD5X_TOUCH_LEVEL_PCT, AD5X_TOUCH_PULSES_MIN);
 		} else if (!strcmp(a[0], "tries")) {
 			printf("%d\n", AD5X_START_TRIES);
 		} else if (!strcmp(a[0], "stage2")) {

@@ -51,6 +51,10 @@ if mount -t vfat -o ro,iocharset=cp437 "$boot" "$mnt" 2>/dev/null; then
 	for f in neptune.conf authorized_keys bootstate.txt; do
 		[ -f "$mnt/neptune/$f" ] && cp "$mnt/neptune/$f" "$NEPTUNE_BOOTCFG/$f"
 	done
+	# root only: neptune.conf can hold a Wi-Fi password until
+	# S39neptune-wifi has saved it and taken it out (and keeps it when
+	# that could not be done); every reader of the copy is root
+	[ ! -f "$NEPTUNE_BOOTCFG/neptune.conf" ] || chmod 600 "$NEPTUNE_BOOTCFG/neptune.conf"
 	umount "$mnt"
 else
 	log "boot partition $boot not readable, using defaults"

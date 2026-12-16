@@ -8,14 +8,14 @@ printer (results below); nothing has been printed yet. Every step on the printer
 On a build machine (not the printer), from the repository root, with
 Buildroot checked out in `buildroot/src` (`buildroot/README.md`):
 
-    buildroot/board/neptune4max/build.sh                  # system, recovery, uboot, image
-    buildroot/board/neptune4max/build.sh system           # only the main image
+    buildroot/board/neptune4max/build.sh                  # recovery, system, uboot, image
+    buildroot/board/neptune4max/build.sh system           # only the main image (the recovery built before: the image carries it)
     KERNEL=6.18 buildroot/board/neptune4max/build.sh      # the 6.18 LTS fallback
 
 | Stage | Output |
 |---|---|
-| system | `buildroot/output-neptune4max/images/rootfs.squashfs` (with `/boot/Image` and the device tree), `boot.scr` |
 | recovery | `buildroot/output-neptune4max-recovery/images/neptune-recovery/` (Image, uInitrd, dtb) |
+| system | `buildroot/output-neptune4max/images/rootfs.squashfs` (with `/boot/Image`, the device tree and the recovery in `/usr/share/kiln/recovery`), `boot.scr` |
 | uboot | `buildroot/output-neptune4max-image/out/bootloader/` (idbloader.img, uboot.img, trust.img); downloads U-Boot and the pinned rkbin files (`board/neptune4max/PINS`) |
 | image | `buildroot/output-neptune4max-image/out/`: `neptune4max-emmc.img.zst` (the whole eMMC), `neptune4max-system.squashfs` (one slot), `SHA256SUMS` |
 
@@ -45,9 +45,28 @@ carries virtio and PL011 for them):
   default `display_connector.cfg`), an update-style switch to slot B
   confirmed by `S98printer-health` (the screen config kept),
   `neptune-update --recovery` (refuses a short file and a wrong sha256,
-  writes and verifies p2, boot state unchanged), a try that fails the
-  health check and falls back, and the recovery after BOOTLIMIT
-  unconfirmed boots.
+  writes and verifies p2, boot state unchanged), the recovery the image
+  carries written by `neptune-recovery-update` when p2 holds another one, a
+  try that fails the health check and falls back (no recovery write and no
+  recovery on request from it), the recovery after BOOTLIMIT unconfirmed
+  boots, which stays over a reboot until `neptune-boot-main`, and the
+  recovery on request through Moonraker, once.
+
+The install from Elegoo's firmware ([install.md](install.md)) has its own
+tests, without a printer:
+
+- `tools/test_neptune_emmc.sh`: `board/neptune4max/tools/kiln-emmc` on
+  plain files and, with root, on loop devices the size of a module
+  (7.28 GiB, `--big`: 29.72 GiB too; `--out DIR`: with the real image):
+  backup read twice, write and read-back, restore byte for byte, every
+  refusal.
+- `tools/test_neptune_board_notes.py`: which boot note comes from which
+  start (`/usr/libexec/neptune/board-notes`); `tools/test_kiln_os.py` has
+  Moonraker's side, and `qemu-image-test.sh` the way from a note's file to
+  an announcement, the mainboard firmware on p1 and the GPT after the
+  data partition grew.
+- `tools/test_stage_publish.py`: the release's install files and their
+  switch (`release.conf`).
 
 `board/neptune4max/tools/neptune-flash` is the host side of the
 recovery's `neptune-flash` (back up, restore or rewrite the eMMC over SSH
@@ -76,13 +95,19 @@ first Kiln start needs no eMMC rewrite, only one slot:
    `taskset -p $(cat /var/run/klipper.pid)` (CPU 3).
 5. If anything goes wrong: power off and on during the try (the slot is
    unconfirmed, so U-Boot goes back), or the recovery (p2, after
-   BOOTLIMIT failed starts; SSH with `neptune/authorized_keys`).
+   BOOTLIMIT failed starts; SSH with `neptune/authorized_keys`). From the
+   recovery back to Kiln: `neptune-boot-main` ([updates.md](updates.md),
+   "Into the recovery and back").
 
 ## Updating Kiln on the printer (system, then recovery)
 
 Kiln in one slot, the other slot gets the new system; the previous Kiln
 stays as the fallback. Then Kiln's own recovery replaces whatever is on p2
 (a printer coming from Neptune OS still has Neptune OS's recovery there).
+From the release after v1.3.0-rc4 the new system does that last part
+itself a minute or two after its first confirmed start
+([updates.md](updates.md), "The recovery travels with Kiln OS"); step 5 is
+then only needed for a p2 it reports it can't write.
 On an idle printer, from a laptop (`<printer-ip>`; the files and their
 sha256 from `buildroot/output-neptune4max-image/out/SHA256SUMS`):
 
@@ -207,9 +232,13 @@ which Kiln never rewrites, so without this line every plugin command is
 
 Put it after the printer's own sections and before the last
 `[include user-macros.cfg]` (so your own overrides still win) and above
-the `#*# <---- SAVE_CONFIG ---->` block. It adds only `[kiln_plugins]` and
-the include of `plugins-active.cfg` (no section a Neptune config already
-has, so nothing is defined twice). Then, on an idle printer:
+the `#*# <---- SAVE_CONFIG ---->` block. It adds `[kiln_plugins]`, the
+include of `plugins-active.cfg` and Kiln's pause at a layer
+(`SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER`, `SET_PRINT_STATS_INFO`;
+needs the `[virtual_sdcard]` a Neptune config has). A `printer.cfg` that
+has these three already (it includes `mainsail.cfg`) keeps working:
+Klipper merges the sections and the later file's are used, Kiln's with
+the line placed as said here. Then, on an idle printer:
 
 1. Keep a copy first: `cp printer.cfg printer.cfg.before-kiln-plugins`.
 2. Add the line, then `FIRMWARE_RESTART`.

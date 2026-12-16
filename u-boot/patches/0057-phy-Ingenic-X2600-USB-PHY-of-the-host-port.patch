@@ -1,0 +1,172 @@
+From f5a200934f18149216fe6b614930ea47257ac122 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 13 Dec 2026 22:37:21 -0700
+Subject: [PATCH 57/58] phy: Ingenic X2600 USB PHY of the host port
+
+The X2600's second DWC2 (0x13540000) is host only, with its own USB 2.0
+PHY. Its controls are in the CPM: the controller's clock gate (CLKGR
+bit 5), the PHYs' clock gate (OPCR bit 23), a soft reset (SRBC bit 15),
+the suspend line (OPCR bit 6) and the control registers USB1PCR,
+USB1PCR1 and USB1RDT; the PHY's own registers hold the high-speed eye
+height. A generic PHY (init/exit) for U-Boot's DWC2 host driver, with
+the sequence and values of the X2600 SDK's 6.6 kernel, which drives
+this port on the Flashforge AD5X and Creator 5.
+---
+ drivers/phy/Kconfig         |   8 +++
+ drivers/phy/Makefile        |   1 +
+ drivers/phy/phy-x2600-usb.c | 112 ++++++++++++++++++++++++++++++++++++
+ 3 files changed, 121 insertions(+)
+ create mode 100644 drivers/phy/phy-x2600-usb.c
+
+diff --git a/drivers/phy/Kconfig b/drivers/phy/Kconfig
+index 89d84df9..06e02cc2 100644
+--- a/drivers/phy/Kconfig
++++ b/drivers/phy/Kconfig
+@@ -303,6 +303,14 @@ config PHY_MTK_XSPHY
+ 	  USB3.1 GEN2 controllers on MediaTek chips. The driver supports
+ 	  multiple USB2.0, USB3.1 GEN2 ports.
+ 
++config PHY_X2600_USB
++	bool "Ingenic X2600 USB PHY of the host port"
++	depends on PHY && SOC_X2600
++	help
++	  The USB 2.0 PHY of the Ingenic X2600's host-only DWC2 controller
++	  (port 1): its clock gates, reset and control registers in the
++	  CPM. Used by U-Boot's DWC2 host driver (USB_DWC2).
++
+ config PHY_NPCM_USB
+ 	bool "Nuvoton NPCM USB PHY support"
+ 	depends on PHY
+diff --git a/drivers/phy/Makefile b/drivers/phy/Makefile
+index e46c3628..5346ab31 100644
+--- a/drivers/phy/Makefile
++++ b/drivers/phy/Makefile
+@@ -40,6 +40,7 @@ obj-$(CONFIG_PHY_MTK_TPHY) += phy-mtk-tphy.o
+ obj-$(CONFIG_PHY_MTK_UFS) += phy-mtk-ufs.o
+ obj-$(CONFIG_PHY_MTK_XSPHY) += phy-mtk-xsphy.o
+ obj-$(CONFIG_PHY_NPCM_USB) += phy-npcm-usb.o
++obj-$(CONFIG_PHY_X2600_USB) += phy-x2600-usb.o
+ obj-$(CONFIG_$(PHASE_)PHY_IMX8MQ_USB) += phy-imx8mq-usb.o
+ obj-$(CONFIG_PHY_IMX8M_PCIE) += phy-imx8m-pcie.o
+ obj-$(CONFIG_PHY_XILINX_ZYNQMP) += phy-zynqmp.o
+diff --git a/drivers/phy/phy-x2600-usb.c b/drivers/phy/phy-x2600-usb.c
+new file mode 100644
+index 00000000..c1644a2f
+--- /dev/null
++++ b/drivers/phy/phy-x2600-usb.c
+@@ -0,0 +1,112 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Ingenic X2600 USB 2.0 PHY of the host-only DWC2 (port 1, 0x13540000).
++ *
++ * The PHY's controls sit in the CPM (clock and power manager, the node's
++ * first reg): its clock gates (CLKGR bit 5 the controller, OPCR bit 23 the
++ * PHYs' clock, both set-to-disable), its soft reset (SRBC bit 15), its
++ * suspend line (OPCR bit 6, SPENDN1: 1 = running) and its control registers
++ * (USB1PCR, USB1PCR1, USB1RDT). The PHY's own registers are the second reg.
++ * The sequence and values are the X2600 SDK 6.6 kernel's, which runs this
++ * port on the Flashforge AD5X and Creator 5.
++ */
++
++#include <dm.h>
++#include <generic-phy.h>
++#include <asm/io.h>
++#include <dm/device_compat.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++
++#define CPM_CLKGR		0x20
++#define CPM_OPCR		0x24
++#define CPM_USB1PCR		0x4c
++#define CPM_USB1RDT		0x50
++#define CPM_SRBC		0xc4
++#define CPM_USB1PCR1		0xe8
++
++#define CLKGR_USB		BIT(5)
++#define OPCR_GATE_USBPHY	BIT(23)
++#define OPCR_SPENDN1		BIT(6)
++#define SRBC_USB1_SR		BIT(15)
++#define USBRDT_RESUME_EN	BIT(26)	/* chirp K or SE0 resume */
++
++#define USB1PCR_RESET		0x80100000	/* the PHY's power-on reset */
++#define USB1PCR_RUN		0x80000000
++#define USB1PCR1_RUN		0x30000000
++
++/* PHY register 0x30, bit 4 clear: the highest high-speed eye */
++#define PHY_REG30		0x30
++#define PHY_REG30_EYE_LOW	BIT(4)
++
++struct x2600_usb_phy {
++	void __iomem *cpm;
++	void __iomem *phy;
++};
++
++static int x2600_usb_phy_init(struct phy *phy)
++{
++	struct x2600_usb_phy *p = dev_get_priv(phy->dev);
++
++	clrbits_le32(p->cpm + CPM_CLKGR, CLKGR_USB);
++	clrbits_le32(p->cpm + CPM_OPCR, OPCR_GATE_USBPHY);
++	mdelay(5);
++
++	setbits_le32(p->cpm + CPM_SRBC, SRBC_USB1_SR);
++	udelay(10);
++	clrbits_le32(p->cpm + CPM_SRBC, SRBC_USB1_SR);
++	setbits_le32(p->cpm + CPM_OPCR, OPCR_SPENDN1);
++
++	writel(0, p->cpm + CPM_USB1PCR1);
++	writel(USB1PCR_RESET, p->cpm + CPM_USB1PCR);
++	udelay(800);
++	writel(USB1PCR_RUN, p->cpm + CPM_USB1PCR);
++	writel(USB1PCR1_RUN, p->cpm + CPM_USB1PCR1);
++	udelay(800);
++
++	setbits_le32(p->cpm + CPM_USB1RDT, USBRDT_RESUME_EN);
++	clrbits_le32(p->phy + PHY_REG30, PHY_REG30_EYE_LOW);
++	return 0;
++}
++
++/* the port suspended and its controller's clock off, as at power on */
++static int x2600_usb_phy_exit(struct phy *phy)
++{
++	struct x2600_usb_phy *p = dev_get_priv(phy->dev);
++
++	clrbits_le32(p->cpm + CPM_OPCR, OPCR_SPENDN1);
++	setbits_le32(p->cpm + CPM_CLKGR, CLKGR_USB);
++	return 0;
++}
++
++static const struct phy_ops x2600_usb_phy_ops = {
++	.init = x2600_usb_phy_init,
++	.exit = x2600_usb_phy_exit,
++};
++
++static int x2600_usb_phy_probe(struct udevice *dev)
++{
++	struct x2600_usb_phy *p = dev_get_priv(dev);
++
++	p->cpm = dev_remap_addr_index(dev, 0);
++	p->phy = dev_remap_addr_index(dev, 1);
++	if (!p->cpm || !p->phy) {
++		dev_err(dev, "two reg ranges wanted (CPM, PHY)\n");
++		return -EINVAL;
++	}
++	return 0;
++}
++
++static const struct udevice_id x2600_usb_phy_ids[] = {
++	{ .compatible = "ingenic,x2600-usbphy1" },
++	{ }
++};
++
++U_BOOT_DRIVER(x2600_usb_phy) = {
++	.name		= "x2600-usb-phy",
++	.id		= UCLASS_PHY,
++	.of_match	= x2600_usb_phy_ids,
++	.ops		= &x2600_usb_phy_ops,
++	.probe		= x2600_usb_phy_probe,
++	.priv_auto	= sizeof(struct x2600_usb_phy),
++};
+-- 
+2.43.0
+

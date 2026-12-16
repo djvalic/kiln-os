@@ -8,13 +8,13 @@ with any system update ("Public and internal names" below).
 
 ## Version
 
-Current: **1.23**.
+Current: **1.24**.
 
 - In Klipper: `printer.ad5x_plugins.api_version` (also printed by
   `LIST_PLUGINS`).
-- On the system: `AD5X_PLUGIN_API="1.23"` in `/usr/lib/os-release`
+- On the system: `AD5X_PLUGIN_API="1.24"` in `/usr/lib/os-release`
   (`/etc/os-release`), for scripts.
-- In the code: `PLUGIN_API_VERSION` in `klipper/extras/ad5x_plugins.py`
+- In the code: `PLUGIN_API_VERSION` in `klipper/common/extras/ad5x_plugins.py`
   (the build copies it to os-release). `tools/test_plugin_api_doc.py`
   checks that every command and status field of Kiln's Klipper modules
   is listed on this page or marked internal there.
@@ -76,6 +76,7 @@ they are loaded".
 | 1.21 | 2026-12-10 | v1.3.0 | The Klipper host's state without a change: the macro `KILN_HOST` (macros/ `system.cfg`; Moonraker's remote method `kiln_host` without `enable`, the answer in the console); each print's history entry records the host it started on: Moonraker history's auxiliary field `klipper_host` (provider `kiln_os`, value `kiln-host` or `klippy`) in `/server/history/job` and `/server/history/list` (`docs/api.md`, `docs/kiln-host.md`). The kiln-host switch has three states (on, off, not set: the printer's default, kiln-host on the AD5X); `GET /machine/kiln_os/kiln_host` `default_host` and `is_default`; `/etc/kiln/device.json` `klipper_host` (`docs/devices.md`) |
 | 1.22 | 2026-12-10 | v1.3.0 | Which printers a plugin is for ("Which printers"): `plugin.json` `devices`, `hardware` and `parts` (read with `requires_os` 1.22 or later; catalog entries may carry them too); on a printer other than the AD5X, `ENABLE_PLUGIN FORCE=1` and `INSTALL_PLUGIN FORCE=1` confirm a plugin not made for it, a plugin that needs missing hardware is refused, and root runs boot scripts only for the confirmed copy (a fourth `plugin-request` line, docs/plugin-root-hooks.md); parts load where their needs hold; `printer.ad5x_plugins` (`printer.kiln_plugins` on other printers) `available` and `catalog` add `group`, `missing`, `missing_choices`, `reason`, `pending`, `uses_missing`, `legacy`, `declared` (and `devices`, `confirm`, `confirmed`, `blocked`, `parts` per installed plugin), and `device`; the feature registry `/usr/share/kiln/features.json` and `device.json` `compatible` and `feature_params` (docs/devices.md), also in `GET /machine/kiln_os/info`'s `device` (docs/api.md); "What every printer config provides". Nothing changes on the AD5X |
 | 1.23 | 2026-12-13 | v1.3.0 | Probe plugins and wizard steps from plugins ("Probe plugins", "Wizard steps from plugins"): `plugin.json` `provides` (`["probe"]`, read with `requires_os` 1.23 or later) and `saved_sections` (the plugin's calibration in `printer.cfg`'s SAVE_CONFIG block, moved aside while it is off: `.kiln-saved/`), the probe slot `probe-active.cfg` and `device.json` `probe_config` (docs/devices.md), the probe hooks `KILN_PROBE_PRINT_START` and `KILN_PROBE_HOME_AND_MESH` (the Neptune 4 Max's old `_PROBE_PRINT_START_BEGIN` and `_PROBE_HOME_AND_MESH` stay as aliases), `printer.kiln_plugins` `available.<name>.provides`, `saved_sections`, `saved_aside`; the wizard's `register_step`, `register_z_homeable` and step helpers on `printer.lookup_object('kiln_setup')`, `SETUP_WIZARD_STEP ACTION=answer ANSWER=` (endpoint `answer`, and `params` for a step's own parameters), `printer.kiln_setup` `steps` and the prompts `resume` and a plugin step's own; the feature `probe.eddy` found at start on the Neptune 4 Max. The Eddy's wizard code and `eddy.cfg` left Kiln's core for the kiln-eddy plugin ("Changes"). Nothing changes on the AD5X |
+| 1.24 | 2026-12-14 | v1.3.0 | Pause at a layer on every printer ("What every printer config provides", "Print"): `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER` and the `SET_PRINT_STATS_INFO` that checks them (the variables `pause_next_layer` and `pause_at_layer`, Mainsail's and Fluidd's names) are in Kiln's own config (`klipper/common/kiln-macros.cfg`, which the AD5X's `ad5x.cfg` and every other printer's `kiln.cfg` include) instead of the zmod-compat plugin, the same text. zmod-compat 1.6.0 has them no more and asks for 1.24, so it runs only where Kiln has them; an older zmod-compat on 1.24 still loads (Klipper merges the same sections). On the AD5X they are now there with zmod-compat off too |
 
 **1.5\*** marks the few items that came with a later 1.5 release:
 `LOG_MODE` and `printer.ad5x_log` (v0.0.53), `printer.ad5x_soak.cancel`
@@ -208,6 +209,13 @@ before it is refused (docs/plugins.md "Plugin list updates").
   to the kiln-eddy plugin ("Probe plugins"). The Neptune's probe hooks
   are `KILN_PROBE_PRINT_START` and `KILN_PROBE_HOME_AND_MESH` now; the
   old names stay as aliases. Nothing changes on the AD5X.
+- 1.24 (v1.3.0): pause at a layer left the zmod-compat plugin for
+  Kiln's own config (`kiln-macros.cfg`, every printer), the same three
+  macros. On the AD5X `SET_PRINT_STATS_INFO` is now a macro over
+  Klipper's with zmod-compat off too (it was with it on); a plugin that
+  wraps it with `rename_existing` of its own defines the same section, so
+  Klipper merges the two and the plugin's options replace Kiln's (as
+  with any macro of Kiln's, "Rules for plugins").
 
 ## Plugin layout
 
@@ -508,7 +516,7 @@ screen show them) and `printer.ad5x_plugins.warnings`.
 ### What every printer config provides (1.22)
 
 A plugin can rely on these in every Kiln OS printer's Klipper config.
-The AD5X's config (`klipper/ad5x.cfg` and the files it includes) has all
+The AD5X's config (`klipper/ad5x/ad5x.cfg` and the files it includes) has all
 of them.
 
 | Object | |
@@ -522,14 +530,20 @@ of them.
 | `respond`, `exclude_object`, `display_status` | `RESPOND`, the object commands slicers send, `M117` and `M73` |
 | The plugin manager | `ENABLE_PLUGIN`, `DISABLE_PLUGIN`, `LIST_PLUGINS` and `printer.kiln_plugins` (on the AD5X also `printer.ad5x_plugins`) |
 | `PRINT_START`, `PRINT_END` | Kiln's print start and end macros ("Print") |
+| `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER`, `SET_PRINT_STATS_INFO` | 1.24: pause at a layer, under the names Mainsail and Fluidd use ("Print"); `klipper/common/kiln-macros.cfg` |
 
 How a printer other than the AD5X gets the plugin manager: Kiln's core
 Klipper file `/usr/share/kiln/klipper/kiln.cfg` (`klipper/common/kiln.cfg`,
 in every image but the AD5X's) has `[kiln_plugins]`, `[kiln_nozzle]`
 with the include of the printer's `nozzle.cfg` (written only by
 `SET_NOZZLE_SIZE`; none, nothing changes) and the include of
-`plugins-active.cfg`, and nothing else, so it never defines a section a
-printer config already has. Kiln's own `printer.cfg` for such a printer
+`plugins-active.cfg`, and from 1.24 the include of `kiln-macros.cfg`
+next to it (pause at a layer: three `gcode_macro` sections), and nothing
+else, so it never defines a section of a printer's own hardware. A
+`printer.cfg` that has the same three macros already (`mainsail.cfg`'s)
+is merged with Kiln's by Klipper, the later file's winning; they rename
+`print_stats`'s `SET_PRINT_STATS_INFO`, so the config needs
+`[virtual_sdcard]` (the table above). Kiln's own `printer.cfg` for such a printer
 includes it after the printer's sections (`klipper/neptune4max/printer.cfg`,
 `klipper/creator5/printer.cfg`); an owner who keeps a `printer.cfg` of
 their own (the Neptune 4 Max coming from Neptune OS) adds the one line
@@ -608,9 +622,21 @@ Rules:
   probe file defines them, and `probe-active.cfg` defines them for a
   plugin. A plugin doesn't define them.
 - The stock probe's calibration in `kiln-tuning.cfg` (`[probe]`
-  `z_offset`, from the setup wizard) stays there; an owner switching to a
-  plugin whose probe isn't `[probe]` deletes that section first (Klipper
-  stops on an option nothing reads).
+  `z_offset`, from the setup wizard; `[kiln_setup]` `tuning_sections`
+  names `probe`) follows the probe. Klipper reads that file with any
+  probe and would stop on the section with a probe that isn't `[probe]`
+  (no pin). `ENABLE_PLUGIN` of a probe plugin moves the section to
+  `.kiln-saved/probe-tuning.cfg` and says so in one line;
+  `DISABLE_PLUGIN` or `REMOVE_PLUGIN` puts it back, so the stock probe
+  has its calibrated `z_offset` again. A `[probe]` section saved there
+  while the plugin was the probe (a plugin whose probe is `[probe]`) is
+  kept in `.kiln-saved/probe-tuning.<plugin>.cfg` the same way and never
+  reaches the stock probe. Both commands are refused while Klipper has a
+  `[probe]` option waiting for `SAVE_CONFIG` (`SAVE_CONFIG` or `RESTART`
+  first): saved after the switch it would be the other probe's. A
+  plugin enabled by editing `plugins.cfg` by hand skips this. Note for
+  a plugin whose probe is `[probe]`: its `plugin.cfg` is read after the
+  tuning file, so a `z_offset` it sets there wins over a saved one.
 
 Calibration saved by SAVE_CONFIG. Klipper's `SAVE_CONFIG` writes a probe's
 calibration into the SAVE_CONFIG block at the end of `printer.cfg`
@@ -815,6 +841,9 @@ printer` before calling one.
 | `PRINT_END` | | Retract, lift, park, heaters/fans/motors off | 1.0 |
 | `CANCEL_PRINT` | | Cancel, park, heaters and fans off | 1.0 |
 | `PAUSE`, `RESUME`, `CLEAR_PAUSE` | Klipper's | 1.19: in a print, homed, with `_KILN_PAUSE_PARK` `enable` on (the default), `PAUSE` retracts `retract` mm, lowers the bed `lift` mm (at least Z5; capped at the bottom switch minus the G-code offset and the mesh's highest point, as `PRINT_END`'s park; the bed already there: no move), then goes into the purge box: out of the box column along Y first, X only at Y 220 or less, into the box along Y. A second `PAUSE` while paused moves nothing. After `standby_wait` minutes the nozzle goes to `standby_temp` when that is lower than its target. `RESUME` after a parked pause: back into the box if the head was moved, `M109` to the higher of the target now and the one before the pause or standby when lower or cooler (5 C), the retract back plus `prime` mm, `_NOZZLE_BRUSH` (its passes by material) when `wipe`, out along Y, Y then X over the print at the park height (or higher, after `M600`), then Klipper's `RESUME` lowers Z and restores the G-code state. Not parked (not homed, not in a print, `enable` off): Klipper's moves as before. `CANCEL_PRINT` from a parked pause drops the standby and parks as always | 1.0 |
+| `SET_PAUSE_NEXT_LAYER` | `[ENABLE=1\|0]` `[MACRO=PAUSE]` | Pause when the next layer starts (the next `SET_PRINT_STATS_INFO CURRENT_LAYER=`), once; `MACRO=` the command to run in place of `PAUSE` (`M600`), kept until changed. State: `printer['gcode_macro SET_PRINT_STATS_INFO'].pause_next_layer` (`enable`, `call`). Before 1.24: the zmod-compat plugin's | 1.24 |
+| `SET_PAUSE_AT_LAYER` | `[ENABLE=1\|0]` `[LAYER=<n>]` `[MACRO=PAUSE]` | Pause when layer `LAYER` starts, once; `LAYER=` alone switches it on, `ENABLE=1` alone uses the layer set before. State: `...pause_at_layer` (`enable`, `layer`, `call`). The next layer's pause goes first when both are set. Before 1.24: the zmod-compat plugin's | 1.24 |
+| `SET_PRINT_STATS_INFO` | Klipper's (`TOTAL_LAYER=` `CURRENT_LAYER=`) | Klipper's own (renamed `_SET_PRINT_STATS_INFO_BASE`, internal), then the two pauses above when `CURRENT_LAYER=` is given. A file that never sends it never pauses at a layer (`docs/orcaslicer.md`). Before 1.24: the zmod-compat plugin's | 1.24 |
 | `_PRIME_LINE` | `FORCE=1` | Prime line in front of the print area (`variable_prime_line`); macros/ `prime_line.cfg` | 1.0 |
 | `_PURGE_BOX` | | Into the purge box (no offsets applied) | 1.0 |
 | `_PURGE_WIPE` | | Wipe on the box edge, ending outside; 1.18: at the config's velocity limits and 100 % speed, the caller's put back after; 1.19: the acceleration and corner speed capped by `_KILN_BOX_MOTION` | 1.0 |
@@ -903,7 +932,7 @@ check that a variable is there before using it.
 | `z_lift` | 5 | mm the bed is lifted off the bottom Z switch before homing when it rests on it | 1.13 |
 | `box_z` | 5 | Z at the purge box | 1.13 |
 
-### IFS (`klipper/extras/ifs.py`)
+### IFS (`klipper/ad5x/extras/ifs.py`)
 
 | Command | Parameters | What | Since |
 |---|---|---|---|
@@ -958,7 +987,7 @@ to cut, and `exclude_object` lists objects with outlines, none of them
 current, the print position at least 5 mm outside each outline's
 bounding box; else at the box.
 
-### Power-loss recovery (`klipper/extras/ad5x_resume.py`)
+### Power-loss recovery (`klipper/common/extras/ad5x_resume.py`)
 
 | Command | Parameters | What | Since |
 |---|---|---|---|
@@ -971,7 +1000,7 @@ bounding box; else at the box.
 |---|---|---|---|
 | `SETUP_WIZARD_STEP` | `STEP=selfcheck\|pid\|mesh\|shaper\|ifs\|trash\|zoffset\|soak\|summary\|finish`, `ACTION=start\|abort\|adjust\|accept\|wizard`; 1.4: `STEP=pid HEATERS=extruder\|bed\|both`; 1.9: `STEP=filament` `[MATERIAL_<n>=]` `[HEAD=<n>\|0\|KEEP\|AUTO]`, `STEP=zoffset HEAD=KEEP`, `ACTION=accept` also confirms the prompt `clear_bed` (a Z offset step now needs two accepts: the offset, then the bed cleared); 1.23 (other printers): a plugin's step names (`printer.kiln_setup.steps`), `ACTION=answer ANSWER=<key>` answers a plugin step's question, a plugin step gets the command's other parameters ("Wizard steps from plugins"); the endpoint `kiln_setup/control` takes `answer` and `params` (an object of the step's parameters) | One wizard step (`docs/setup-wizard.md`); API endpoint `ad5x_setup/control` | 1.0 |
 | `SETUP_WIZARD` | | Run the wizard again on the screen (macros/ `quick_actions.cfg`; `SETUP_WIZARD_STEP ACTION=wizard` does the same) | 1.0 |
-| `ENABLE_PLUGIN`, `DISABLE_PLUGIN` | `NAME=` `[RESTART=0]`; 1.6: `ENABLE_PLUGIN ROOT=1`, needed for a plugin with root scripts (`docs/plugin-root-hooks.md`); 1.22: `ENABLE_PLUGIN FORCE=1`, the owner's confirmation of a plugin not made for this printer ("Which printers"); 1.23: `ENABLE_PLUGIN` refuses a second plugin that provides the probe, and one on a printer without a probe slot; `DISABLE_PLUGIN` moves a probe plugin's `saved_sections` out of `printer.cfg`'s SAVE_CONFIG block, `ENABLE_PLUGIN` puts them back; both refuse that while Klipper has unsaved SAVE_CONFIG changes ("Probe plugins") | Switch a plugin | 1.0 |
+| `ENABLE_PLUGIN`, `DISABLE_PLUGIN` | `NAME=` `[RESTART=0]`; 1.6: `ENABLE_PLUGIN ROOT=1`, needed for a plugin with root scripts (`docs/plugin-root-hooks.md`); 1.22: `ENABLE_PLUGIN FORCE=1`, the owner's confirmation of a plugin not made for this printer ("Which printers"); 1.23: `ENABLE_PLUGIN` refuses a second plugin that provides the probe, and one on a printer without a probe slot; `DISABLE_PLUGIN` moves a probe plugin's `saved_sections` out of `printer.cfg`'s SAVE_CONFIG block, `ENABLE_PLUGIN` puts them back; both refuse that while Klipper has unsaved SAVE_CONFIG changes; the stock probe's `[probe]` section in `kiln-tuning.cfg` is kept aside while a probe plugin is on and put back when it goes off ("Probe plugins") | Switch a plugin | 1.0 |
 | `LIST_PLUGINS` | | The plugins and the API version | 1.0 |
 | `INSTALL_PLUGIN` | `NAME=` (a catalog plugin) `[ENABLE=1]`; 1.6: `[ROOT=1]`; 1.22: `[FORCE=1]` (passed to `ENABLE_PLUGIN`) | Clone it into `/data/ad5x/plugins`; 1.7: with its git submodules ("Submodules") | 1.4 |
 | `UPDATE_PLUGIN`, `REMOVE_PLUGIN` | `NAME=` (a plugin in `/data/ad5x/plugins`) | `git pull` / switch off and delete; 1.7: `UPDATE_PLUGIN` updates its git submodules too; 1.11: a pinned install (from a catalog entry with `commit`) moves to the catalog's commit instead of pulling; 1.17: an install of one of Kiln's own plugins from the catalog's repository gets pinned; 1.23: `REMOVE_PLUGIN` of an enabled probe plugin moves its `saved_sections` aside first, and the kept copy stays after the removal ("Probe plugins") | 1.4 |

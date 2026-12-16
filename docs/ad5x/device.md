@@ -16,8 +16,8 @@ Generated from `buildroot/board/ad5x/device.toml` by `buildroot/board/common/kil
 | Feature | | Notes |
 |---|---|---|
 | `filament.lanes` | yes | the IFS's 4 slots, lane1..lane4 in lane_data (kiln_lanes) |
-| `filament.ifs` | yes | 4-slot filament unit on /dev/ttyS4 (klipper/extras/ifs.py, docs/ad5x/ifs-protocol.md) |
-| `filament.runout` | yes | toolhead filament and cutter sensors (ADC, klipper/ad5x.cfg) |
+| `filament.ifs` | yes | 4-slot filament unit on /dev/ttyS4 (klipper/ad5x/extras/ifs.py, docs/ad5x/ifs-protocol.md) |
+| `filament.runout` | yes | toolhead filament and cutter sensors (ADC, klipper/ad5x/ad5x.cfg) |
 | `tool.multi` | no |  |
 | `home.z` | yes | a switch at Z max; Z homes first, then X and Y |
 | `probe.bed` | yes | the bed weighing board: the nozzle touching the bed is read as force (contact) |
@@ -32,7 +32,7 @@ Generated from `buildroot/board/ad5x/device.toml` by `buildroot/board/common/kil
 | `purge.location` | yes | the purge box |
 | `safety.nozzle_force` | yes | from the load cell: the nozzle-guard plugin (docs/nozzle-guard.md) |
 | `bed.plate_detect` | no |  |
-| `motion.drivers` | yes | TMC2209 drivers (Z current, StallGuard; klipper/ad5x.cfg) |
+| `motion.drivers` | yes | TMC2209 drivers (Z current, StallGuard; klipper/ad5x/ad5x.cfg) |
 | `motion.current_control` | yes | TMC2209 run current (Z current setting) |
 | `motion.stall_detect` | yes | TMC2209 StallGuard |
 | `motion.accelerometer` | yes | LIS2DW on the toolhead |

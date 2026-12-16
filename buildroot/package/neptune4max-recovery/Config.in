@@ -11,5 +11,6 @@ config BR2_PACKAGE_NEPTUNE4MAX_RECOVERY
 	  from the owner's Neptune OS (recovery/ and common/): network
 	  with DHCP and an optional static fallback (neptune.conf), SSH
 	  with keys from the boot partition, the serial banner and
-	  neptune-flash (info, backup, restore, write-part). The eMMC
+	  neptune-flash (info, backup, restore, write-part) and
+	  neptune-boot-main (back to the main system). The eMMC
 	  is set read-only at its start.

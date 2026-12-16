@@ -62,7 +62,7 @@
 # Tests (tools/test_mainboard_reset.sh): KILN_SYS (/sys), KILN_RUN
 # (/run/kiln), AD5X_DATA (/data), KILN_UPTIME (/proc/uptime), KILN_MB_GROUP
 # (klipper), KILN_GPIO_TRACE (a file: each pin write appended as "PIN FILE
-# VALUE"), AD5X_LIB and KILN_OS_RELEASE (lib/printer.sh).
+# VALUE"), AD5X_LIB and KILN_DEVICE_JSON (lib/printer.sh).
 
 umask 022
 ME=kiln-mainboard-reset

@@ -14,7 +14,6 @@ macro names and parameters, mapped onto this system's own macros:
 | `_DISABLE_SENSOR`, `_ENABLE_SENSOR` | toolhead runout sensor off / back on |
 | `TIMELAPSE_TAKE_FRAME` | nothing (moonraker-timelapse replaces it) |
 | `SET_ACTIVE_SPOOL`, `CLEAR_ACTIVE_SPOOL` | Spoolman, once set up |
-| `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER` | pause at a layer |
 | `M600` | filament change: pause (every pause parks in the purge box, Kiln OS's pause park), then Z +50 mm at the box (the bed lowers; never raised back toward the nozzle); `RESUME` heats the nozzle back if it cooled, primes and brushes at the box, comes back with the bed still lowered (Y, then X), then raises the bed back over the print. With the park off (`[gcode_macro _KILN_PAUSE_PARK]` `variable_enable: False`) `M600` returns its own way as before and other pauses resume as without the plugin |
 | `LINE_PURGE` | prime line; during a print skipped once `PRINT_START` has drawn its prime line, `LINE_PURGE FORCE=1` draws anyway |
 | `LED_ON`, `LED_OFF`, `LED`, `M300` | chamber light, beep (none) |
@@ -44,3 +43,9 @@ Enabled by default. Full table and settings: `docs/zmod-compat.md`.
 Pair with the `nopoop` plugin for zMod's prime-tower and slicer-purge
 modes. Command names follow zMod (ghzserg/zmod); the macros are written
 for this project.
+
+Not here any more (1.6.0): `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER`
+and the `SET_PRINT_STATS_INFO` that checks them. Pause at a layer is
+Mainsail's and Fluidd's, not zMod's own, and Kiln OS has it on every
+printer now, with this plugin on or off (plugin API 1.24, which this
+plugin asks for).

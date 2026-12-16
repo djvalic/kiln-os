@@ -44,10 +44,10 @@ the TAB, write the Russian after it, and keep `%s` / `%d` / `%u` in the same ord
 
 Either way is fine:
 
-- **Pull request** to [djvalic/kiln-os](https://github.com/djvalic/kiln-os) that changes
+- **Pull request** to [kilnos-labs/kiln-os](https://github.com/kilnos-labs/kiln-os) that changes
   `translations/ru/helixscreen-ru.yml` and/or `recovery-ui/i18n/ru.txt`. You can edit the files on github.com
   with the pencil button, and GitHub opens the pull request for you.
-- **Attach the files** to [issue #23](https://github.com/djvalic/kiln-os/issues/23) (GitHub accepts `.yml` and
+- **Attach the files** to [issue #23](https://github.com/kilnos-labs/kiln-os/issues/23) (GitHub accepts `.yml` and
   `.txt` files in comments), and I add them.
 
 Partial work is welcome too: one screen at a time is fine.

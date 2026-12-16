@@ -1,7 +1,7 @@
 # Neptune 4 Max: setup wizard and print macros (experimental)
 
 Kiln OS gives the Neptune 4 Max the same setup wizard as the AD5X
-(`klipper/extras/ad5x_setup.py`, here as `[kiln_setup]`) and its own print
+(`klipper/common/extras/ad5x_setup.py`, here as `[kiln_setup]`) and its own print
 macros (`klipper/neptune4max/print.cfg`) under the standard names Klipper,
 Fluidd, Mainsail and the slicers use. None of this has run on the printer
 yet: the laptop tests (`tools/test_kiln_setup.py`) are all it has.
@@ -61,7 +61,13 @@ step first.
 ### The probe step on the stock probe
 
 `G28`, then `PROBE_CALIBRATE` with paper test buttons (`ACTION=adjust
-DELTA=`, then `ACTION=accept`). The new `z_offset` is saved at Save.
+DELTA=`, then `ACTION=accept`). The new `z_offset` is saved at Save, and
+Klipper uses it only after that restart: run Save before the Z offset
+step, which refuses to start until then (its patch would print at the old
+height, and keeping its offset would replace the calibrated value). A
+fresh install has `z_offset: 0.0`: until the probe step is done and saved,
+Z 0 is where the probe triggers, a few mm above the bed, and a print
+starts in the air.
 
 ### The probe: Kiln's stock probe or a plugin
 
@@ -101,8 +107,10 @@ probe's `z_offset` can't go there: `probe-stock.cfg` (read-only) sets it,
 and Klipper refuses an option an include sets. The wizard's
 `SAVE_CONFIG` moves the sections named in `tuning_sections` (here
 `probe`) to `/home/klipper/printer_data/config/kiln-tuning.cfg`, which
-`setup.cfg` includes. Switching to a probe plugin later: delete `[probe]`
-from that file first.
+`setup.cfg` includes. Switching to a probe plugin later needs nothing by
+hand: `ENABLE_PLUGIN` keeps that file's `[probe]` section aside in
+`.kiln-saved/probe-tuning.cfg` (Klipper would stop on it), and
+`DISABLE_PLUGIN` or `REMOVE_PLUGIN` puts it back.
 
 With the stock probe the wizard shows `nvm_offset` from `variables.cfg`
 (`zoffset_variable`). The kiln-eddy plugin keeps the first-layer offset
@@ -147,10 +155,10 @@ printer, after `cp printer.cfg printer.cfg.before-probe-slot`:
    mesh_max: <yours>
    ```
 
-3. If `kiln-tuning.cfg` has a `[probe]` section (the wizard's stock probe
-   calibration), delete it.
-4. Install and enable the plugin (`ENABLE_PLUGIN NAME=kiln-eddy`), then
-   `FIRMWARE_RESTART`.
+3. Install and enable the plugin (`ENABLE_PLUGIN NAME=kiln-eddy`), then
+   `FIRMWARE_RESTART`. If `kiln-tuning.cfg` has a `[probe]` section (the
+   wizard's stock probe calibration), Kiln keeps it aside in
+   `.kiln-saved/probe-tuning.cfg` and says so.
 
 What carries over:
 
@@ -166,7 +174,10 @@ What carries over:
 - `eddy.cfg` stays in the folder, unused. Its `SCREWS_LIVE` macros are not
   in the plugin; copy them into `user-macros.cfg` to keep them.
 
-Back to the stock probe: `DISABLE_PLUGIN NAME=kiln-eddy`. Kiln moves the
+Back to the stock probe: `DISABLE_PLUGIN NAME=kiln-eddy`. The stock
+probe's saved `z_offset` goes back into `kiln-tuning.cfg` (when it was
+never calibrated, `z_offset` is 0.0 and prints start in the air: run the
+wizard's probe step and Save). Kiln moves the
 Eddy's calibration (`#*# [probe_eddy_current btt_eddy]` and `#*#
 [temperature_probe btt_eddy]`) out of the SAVE_CONFIG block by itself,
 into `.kiln-saved/kiln-eddy.cfg` in the config folder (Klipper would stop
@@ -208,8 +219,8 @@ End G-code: `PRINT_END`.
 
 | Macro | What |
 |---|---|
-| `PRINT_START` | Takes `BED_TEMP`/`BED`/`BED_TEMPERATURE` and `EXTRUDER_TEMP`/`EXTRUDER`/`HOTEND`/`NOZZLE`/`EXTRUDER_TEMPERATURE`; without them the targets set before (M190/M109), else 60/200. Heats the bed (no wait when its target is 0), optional `BED_HEAT_SOAK_MINUTES=`, then the probe's `KILN_PROBE_HOME_AND_MESH` (the kiln-eddy plugin: home, tap, rapid_scan mesh), park, nozzle heat, purge. The saved Z offset applies as the probe sets it. |
-| `PRINT_END` | Retract, lift, present the print at the front, heaters, fans and motors off. No moves when not homed. |
+| `PRINT_START` | Takes `BED_TEMP`/`BED`/`BED_TEMPERATURE` and `EXTRUDER_TEMP`/`EXTRUDER`/`HOTEND`/`NOZZLE`/`EXTRUDER_TEMPERATURE`; without them the targets set before (M190/M109), else 60/200. Heats the bed (no wait when its target is 0), optional `BED_HEAT_SOAK_MINUTES=`, then the probe's `KILN_PROBE_HOME_AND_MESH` (the stock probe: home, or Z again when already homed, so Z is taken with the bed hot, then the mesh; the kiln-eddy plugin: home, tap, rapid_scan mesh), park, nozzle heat, purge. The saved Z offset applies as the probe sets it. |
+| `PRINT_END` | Retract, lift, present the print at the front, heaters, fans and motors off. No moves when not homed; no retract with a cold nozzle. |
 | `CANCEL_PRINT` | As `PRINT_END`, then Klipper's cancel. |
 | `PAUSE` / `RESUME` | Park at the back left, 30 mm up (`Z=`), nozzle kept at 175 C; resume heats back, primes and returns. A pause before homing doesn't move, and resume then doesn't prime. |
 | `KILN_Z_MODE MODE=mesh\|none` | `mesh` (default): an adaptive mesh of the print area every print. `none`: the saved `default` mesh, no scan (no mesh if none is saved). `BED_MESH=` on `PRINT_START` wins over it. `auto` is the AD5X's only and is refused. |
@@ -222,7 +233,11 @@ To change a macro, put your own `[gcode_macro PRINT_START]` in
 
 ## To test on the printer
 
-Everything above. In particular: the probe slot with the stock probe and
+Everything above. With the stock probe nothing has run on a printer (the
+owner's has the Eddy): homing and the probe step's paper test, the saved
+`z_offset` in `kiln-tuning.cfg` after Save, an 11 x 11 mesh and an
+adaptive one (how long they take), the Z offset patch, a first print. In
+particular: the probe slot with the stock probe and
 with the kiln-eddy plugin (and the switch from Neptune OS's `eddy.cfg`
 above), the plugin's probe step (the hand-placed first calibration, the
 paper test, the tap calibration at 150 C, the resume after each Save),

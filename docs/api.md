@@ -114,10 +114,10 @@ inside Moonraker's `result`; their replies keep that inner `result`
 | `printing` | 409 | A print is running or paused | `kernel_retry`, `boot_recovery`, `ifs_firmware`, `kiln_host`, service actions, reboot and shutdown, Kiln OS and package updates, `ad5x_setup/control` |
 | `print_state_unknown` | 409 | The agent couldn't tell whether a print is running (Klipper or Moonraker didn't say); try again | as `printing`, not `ad5x_setup/control` |
 | `starting_up` | 409 | Start-up hasn't finished (the boot flag still points elsewhere, or `S99ad5x-booted` hasn't marked this boot's start-up finished; on the Neptune 4 Max, `S98printer-health` hasn't confirmed this start); try again in a minute | `kernel_retry`, `boot_recovery`, Kiln OS update, reboot and shutdown (only in the first 10 minutes after boot) |
-| `recovery_updating` | 409 | The recovery OS is being written into slot A; try again in a few minutes | `boot_recovery`, Kiln OS update, reboot and shutdown |
-| `no_recovery` | 409 | Slot A doesn't hold the recovery OS, or not its whole kernel | `boot_recovery`, Kiln OS update |
+| `recovery_updating` | 409 | The recovery OS is being written into slot A (the Neptune 4 Max: onto its recovery partition); try again in a few minutes | `boot_recovery`, Kiln OS update, reboot and shutdown (the AD5X) |
+| `no_recovery` | 409 | Slot A doesn't hold the recovery OS, or not its whole kernel; the Neptune 4 Max's recovery partition holds no whole recovery | `boot_recovery`, Kiln OS update (the AD5X) |
 | `wrong_device` | 409 | The update package is for another printer (`This update is for creator5, this printer is ad5x: not installed`; a package that names none is the AD5X's, [devices.md](devices.md)); API 1.20 | Kiln OS update |
-| `update_pending` | 409 | Another printer's Kiln OS update (the root agent's device mode, [devices.md](devices.md) "Root agent"): an update is already written and waits for a reboot | Kiln OS update |
+| `update_pending` | 409 | Another printer's Kiln OS update (the root agent's device mode, [devices.md](devices.md) "Root agent"): an update is already written and waits for a reboot | Kiln OS update, `boot_recovery` (the Neptune 4 Max) |
 | `bad_update` | 409 | Another printer's Kiln OS update: the file isn't a whole system image this printer can read | Kiln OS update |
 | `refused` | 409 | Another refusal of the agent (the message says why) | `boot_recovery` |
 | `nothing_to_retry` | 409 | Kiln's kernel runs and nothing is recorded as failed | `kernel_retry` |
@@ -176,7 +176,7 @@ manager's `Kiln OS` entry (`version`) there.
 | `setup_wizard` | `printer.ad5x_setup`, `/printer/ad5x_setup/control`, `SETUP_WIZARD_STEP`. The AD5X's only (its Klipper config) |
 | `plugins` | Plugins: `printer.ad5x_plugins`, `ENABLE_PLUGIN` and friends |
 | `kernel_retry` | `GET /machine/kiln_os/kernel`, `POST /machine/kiln_os/kernel_retry`. The AD5X's only (the fallback to its stock kernel) |
-| `boot_recovery` | `POST /machine/kiln_os/boot_recovery`. The AD5X's only (its recovery OS in slot A) |
+| `boot_recovery` | `POST /machine/kiln_os/boot_recovery`. A printer with a recovery to boot into (`os.boot_recovery`): the AD5X (its recovery OS in slot A) and the Neptune 4 Max (its recovery on p2, once) |
 | `return_stock` | `POST /machine/kiln_os/return_stock`. The AD5X's only (Flashforge's AD5X firmware) |
 | `3mf_upload` | Uploads of sliced `.gcode.3mf` are unpacked to G-code; form field `plate` |
 | `print_error` | Upload replies carry `print_error` when a requested print didn't start |
@@ -228,7 +228,7 @@ Klipper has started (`printer.objects.list`).
 
 The first eleven are Moonraker's `kiln_os` component
 (`moonraker/components/kiln_os.py`); the last two come from Klipper
-(`klipper/extras/ad5x_setup.py`, `ad5x_soak.py`) and Moonraker passes them
+(`klipper/common/extras/ad5x_setup.py`, `ad5x_soak.py`) and Moonraker passes them
 on.
 
 ### GET /machine/kiln_os/info
@@ -407,6 +407,16 @@ updates and can restore the printer). Refused while a print may run, during
 start-up, or when slot A doesn't hold the recovery OS. No parameters. Waits
 up to 30 s for the agent. The touch screen's Settings > "Boot into
 recovery" uses it.
+
+On the Elegoo Neptune 4 Max (the root agent's device mode,
+[devices.md](devices.md) "Root agent") it starts the recovery on p2
+**once**: the boot after it is Kiln OS again, whatever happens in the
+recovery ([neptune4max/updates.md](neptune4max/updates.md), "Into the
+recovery and back"). Its refusals: `starting_up` (this start isn't
+confirmed yet), `update_pending` (an update waits for its reboot),
+`recovery_updating` (`The recovery OS is being written, try again in a few
+minutes`), `no_recovery` (`The recovery partition holds no whole recovery
+for this board (...)`) and `printing`.
 
 ```sh
 curl -X POST http://PRINTER/machine/kiln_os/boot_recovery

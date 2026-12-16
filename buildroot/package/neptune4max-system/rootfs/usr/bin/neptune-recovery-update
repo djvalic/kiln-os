@@ -1,0 +1,440 @@
+#!/bin/sh
+# The recovery travels with Kiln OS (docs/neptune4max/updates.md, "The
+# recovery"): each system image carries the recovery it was built with
+# (/usr/share/kiln/recovery: Image, uInitrd, neptune-release, dtb/ and
+# their SHA256SUMS; board/neptune4max/post-build.sh), and this puts it on
+# the recovery partition (p2, FAT) when that holds another one.
+#
+#   neptune-recovery-update status   what the image carries, what p2 holds
+#   neptune-recovery-update check    exit 0: p2 holds the carried recovery,
+#                                    1: another one (or none), 2: can't tell
+#   neptune-recovery-update present  exit 0: p2 holds a whole recovery for
+#                                    this board (any version: a kernel, an
+#                                    initramfs and the device tree)
+#   neptune-recovery-update busy     exit 0 while a write runs
+#   neptune-recovery-update write    write it now (the checks below)
+#   neptune-recovery-update auto     S99neptune-recovery-update's: wait for
+#                                    the checks (up to 15 min), at most 3
+#                                    tries for one recovery, log in
+#                                    /data/neptune/recovery-update.log;
+#                                    off with /data/ad5x/recovery-update.disable
+#
+# The recovery is the last resort, so the write never leaves p2 without a
+# whole one:
+#   - only from a confirmed start (neptune-bootstate: no TRY, BOOTCOUNT 0,
+#     running slot A or B): never from a slot that is tried after an
+#     update, never while an update waits for its reboot; and only while
+#     Moonraker answers and no print runs or is paused;
+#   - the new files are written next to the old ones (KILNNEW.IMG, .RD,
+#     .REL, KILNNEW.DTB/), p2 is unmounted, the caches dropped, and every
+#     new file read back and compared with its sha256;
+#   - then the names change over in one 512-byte write
+#     (/usr/libexec/neptune/fat-swap: the directory entries Image, uInitrd,
+#     neptune-release and dtb take the new content, the KILNNEW names the
+#     old); p2 is read again under its real names, and on any difference
+#     the same write puts the old recovery back;
+#   - only then the old files are deleted.
+# A power cut before that one write leaves the old recovery (and KILNNEW
+# files, removed at the next try), after it the new one. p2 is never
+# formatted here; a p2 the kernel can't mount, or one whose directory is
+# laid out so that the names are not in one sector, is left as it is (the
+# log says so; neptune-update --recovery writes it whole).
+#
+# Exit (write): 0 written or already the same, 1 failed (p2 holds what it
+# held), 2 can't run (no carried recovery, no p2, another write runs),
+# 3 refused (the last line says why). NEPTUNE_LIB, NEPTUNE_BOOTSTATE,
+# NEPTUNE_FAT_SWAP, NEPTUNE_RECOVERY_SRC, NEPTUNE_RECOVERY_PART (an image
+# file instead of p2: its partition checks are skipped), NEPTUNE_RECOVERY_RUN,
+# NEPTUNE_RECOVERY_STATE, NEPTUNE_RECOVERY_WAIT, KILN_DATA, KILN_MOUNT,
+# KILN_UMOUNT and KILN_DROP_CACHES replace the programs and places
+# (tools/test_neptune_recovery.sh).
+set -u
+# Its files are readable by klipper, whoever started it (a root SSH session
+# may run with umask 077)
+umask 022
+# shellcheck source=/dev/null # the boot layer's helpers, on the printer
+. "${NEPTUNE_LIB:-/usr/lib/neptune}/common.sh"
+BOOTSTATE=${NEPTUNE_BOOTSTATE:-neptune-bootstate}
+FATSWAP=${NEPTUNE_FAT_SWAP:-/usr/libexec/neptune/fat-swap}
+SRC=${NEPTUNE_RECOVERY_SRC:-/usr/share/kiln/recovery}
+RUN=${NEPTUNE_RECOVERY_RUN:-$NEPTUNE_RUN}
+STATE=${NEPTUNE_RECOVERY_STATE:-/data/neptune}
+OFF=${KILN_DATA:-/data}/ad5x/recovery-update.disable
+MOUNT=${KILN_MOUNT:-mount}
+UMOUNT=${KILN_UMOUNT:-umount}
+WAIT=${NEPTUNE_RECOVERY_WAIT:-900}
+LOG=$STATE/recovery-update.log
+TRIES=$STATE/recovery-update.tries
+LOCK=$RUN/recovery-update.lock
+MNT=$RUN/recovery-p2
+# The recovery partition (image/assemble.sh)
+REC_PARTUUID=6e657074-756e-4f53-8000-000000000002
+# The names on p2 and the ones the new files have until the change-over
+NAMES="Image uInitrd neptune-release dtb"
+tmp_of() {
+	case $1 in
+	Image) echo KILNNEW.IMG ;;
+	uInitrd) echo KILNNEW.RD ;;
+	neptune-release) echo KILNNEW.REL ;;
+	dtb) echo KILNNEW.DTB ;;
+	dtb/*) echo "KILNNEW.DTB/${1#dtb/}" ;;
+	esac
+}
+
+say() { echo "neptune-recovery-update: $*"; }
+log() {
+	say "$*"
+	mkdir -p "$STATE" 2>/dev/null
+	echo "$(date '+%Y-%m-%dT%H:%M:%S') $*" >> "$LOG" 2>/dev/null
+}
+
+# --- the lock (one run at a time; boot-recovery and os-update ask "busy").
+# Held while p2 is mounted or written, not while "auto" waits for its
+# checks.
+lock_pid() {
+	local p
+	p=$(head -c 16 "$LOCK" 2>/dev/null)
+	case $p in ''|*[!0-9]*) return 1 ;; esac
+	kill -0 "$p" 2>/dev/null && echo "$p"
+}
+lock() {
+	mkdir -p "$RUN"
+	if lock_pid > /dev/null; then return 1; fi
+	echo $$ > "$LOCK"
+}
+unlock() {
+	[ "$(head -c 16 "$LOCK" 2>/dev/null)" = $$ ] && rm -f "$LOCK"
+	return 0
+}
+
+# --- p2
+part=
+find_part() {
+	local disk uuid
+	if [ -n "${NEPTUNE_RECOVERY_PART:-}" ]; then
+		part=$NEPTUNE_RECOVERY_PART
+		[ -e "$part" ]
+		return
+	fi
+	disk=$(cat "$NEPTUNE_RUN/emmc" 2>/dev/null) || return 1
+	part=$(neptune_part "$disk" 2)
+	[ -b "$part" ] || { say "no recovery partition $part"; return 1; }
+	[ "$part" != "$(cat "$NEPTUNE_RUN/rootpart" 2>/dev/null)" ] ||
+		{ say "$part is the running system"; return 1; }
+	uuid=$(blkid -s PARTUUID -o value "$part" 2>/dev/null || true)
+	[ "$uuid" = "$REC_PARTUUID" ] ||
+		{ say "$part: PARTUUID '$uuid', not the recovery's ($REC_PARTUUID)"; return 1; }
+	if grep -q "^$part " /proc/mounts; then
+		say "$part is mounted"; return 1
+	fi
+}
+mount_p2() {	# ro|rw
+	mkdir -p "$MNT"
+	[ "$1" = ro ] || [ -n "${NEPTUNE_RECOVERY_PART:-}" ] || blockdev --setrw "$part"
+	$MOUNT -t vfat -o "$1,iocharset=cp437" "$part" "$MNT" 2>/dev/null
+}
+umount_p2() { $UMOUNT "$MNT"; }
+# What a later read gets is what the eMMC holds, not what memory still has
+drop_caches() {
+	sync
+	echo 3 > "${KILN_DROP_CACHES:-/proc/sys/vm/drop_caches}" 2>/dev/null || true
+}
+
+# --- the carried recovery
+carried() { [ -s "$SRC/SHA256SUMS" ]; }
+carried_id() { sha256sum < "$SRC/SHA256SUMS" | cut -c1-16; }
+version_in() { sed -n 's/^VERSION=//p' "$1" 2>/dev/null | head -n 1; }
+# holds new|old: every file of the carried recovery is on (mounted) p2
+# with its sha256, under its real name (old) or its KILNNEW name (new)
+holds() {
+	local sum name f
+	while read -r sum name; do
+		name=${name#./}
+		[ -n "$name" ] || continue
+		f=$name
+		[ "$1" = new ] && f=$(tmp_of "$name")
+		[ -f "$MNT/$f" ] || return 1
+		[ "$(sha256sum < "$MNT/$f" | cut -d' ' -f1)" = "$sum" ] || return 1
+	done < "$SRC/SHA256SUMS"
+	return 0
+}
+leftovers() {
+	local n
+	for n in $NAMES; do
+		[ -e "$MNT/$(tmp_of "$n")" ] && return 0
+	done
+	return 1
+}
+remove_new() {
+	local n
+	for n in $NAMES; do rm -rf "${MNT:?}/$(tmp_of "$n")"; done
+}
+# magic FILE OFFSET HEX: the 4 bytes there
+magic() {
+	[ "$(dd if="$1" bs=1 skip="$2" count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "$3" ]
+}
+
+# --- the checks before a write
+# confirmed: sets why when not
+confirmed() {
+	local st try count running
+	st=$($BOOTSTATE show 2>/dev/null) || { why="the boot state can't be read"; return 1; }
+	try=$(printf '%s\n' "$st" | sed -n 's/^TRY=//p')
+	count=$(printf '%s\n' "$st" | sed -n 's/^BOOTCOUNT=//p')
+	running=$(printf '%s\n' "$st" | sed -n 's/^RUNNING=//p')
+	case $running in
+	a|b) ;;
+	*) why="this printer isn't running from slot A or B ($running)"; return 1 ;;
+	esac
+	if [ -n "$try" ] && [ "$try" = "$running" ]; then
+		why="start-up has not finished yet (slot $running is tried after an update and not confirmed yet)"
+	elif [ -n "$try" ]; then
+		why="an update is waiting for a reboot (slot $try)"
+	elif [ "$count" != 0 ]; then
+		why="start-up has not finished yet (this start isn't confirmed yet)"
+	else
+		return 0
+	fi
+	return 1
+}
+moonraker() {
+	wget -q -T 5 -O- "http://127.0.0.1:7125/$1" 2>/dev/null
+}
+# idle: Moonraker answers and no print runs or is paused; sets why when not
+idle() {
+	local ks st
+	ks=$(moonraker server/info | sed -n 's/.*"klippy_state": *"\([a-z_]*\)".*/\1/p' | head -n 1)
+	case $ks in
+	'') why="no answer from Moonraker"; return 1 ;;
+	startup) why="Klipper is starting"; return 1 ;;
+	ready) ;;
+	*) return 0 ;;	# Klipper not running: no print can run
+	esac
+	st=$(moonraker 'printer/objects/query?print_stats=state' |
+		sed -n 's/.*"state": *"\([a-z_]*\)".*/\1/p' | head -n 1)
+	case $st in
+	standby|complete|cancelled|error) return 0 ;;
+	printing|paused) why="a print is running" ;;
+	*) why="the print state is unknown" ;;
+	esac
+	return 1
+}
+
+# --- the write (the lock is held, p2 is not mounted): 0 written or the
+# same already, 1 failed
+write_recovery() {
+	local ver need free n pairs rc
+	ver=$(version_in "$SRC/neptune-release")
+	mount_p2 ro || { log "FAILED: the recovery partition ($part) can't be mounted as FAT; left as it is (neptune-update --recovery writes it whole)"; return 1; }
+	if holds old && ! leftovers; then
+		umount_p2
+		say "the recovery partition holds this recovery already (${ver:-?})"
+		return 0
+	fi
+	if holds old; then
+		# a run cut short after the change-over: only the old files are left
+		umount_p2
+		mount_p2 rw && remove_new && sync
+		umount_p2
+		log "OK: recovery ${ver:-?} was in place; the files of the one before removed"
+		return 0
+	fi
+	have=$(version_in "$MNT/neptune-release")
+	umount_p2
+	log "recovery ${have:-(none or unknown)} -> ${ver:-?} ($(carried_id)) on $part"
+
+	# 1. the new files next to the old ones
+	mount_p2 rw || { log "FAILED: $part can't be mounted read-write"; return 1; }
+	remove_new
+	need=$(( $(du -sk "$SRC" | cut -f1) + 1024 ))
+	free=$(df -kP "$MNT" | awk 'NR==2 {print $4}')
+	if [ "${free:-0}" -lt "$need" ]; then
+		umount_p2
+		log "FAILED: no room on $part for the new recovery next to the old one ($need KiB needed, $free free); left as it is"
+		return 1
+	fi
+	# a name p2 doesn't have yet: an empty one, to change places with
+	[ -e "$MNT/dtb" ] || mkdir "$MNT/dtb"
+	for n in Image uInitrd neptune-release; do
+		[ -e "$MNT/$n" ] || : > "$MNT/$n"
+	done
+	rc=0
+	mkdir "$MNT/$(tmp_of dtb)" || rc=1
+	while read -r _ n; do
+		n=${n#./}
+		[ -n "$n" ] || continue
+		cp "$SRC/$n" "$MNT/$(tmp_of "$n")" || rc=1
+	done < "$SRC/SHA256SUMS"
+	sync
+	umount_p2 || rc=1
+	[ $rc = 0 ] || { log "FAILED: writing the new files on $part"; cleanup_new; return 1; }
+
+	# 2. read back from the eMMC
+	drop_caches
+	mount_p2 ro || { log "FAILED: $part can't be mounted after the write"; return 1; }
+	if ! holds new; then
+		umount_p2
+		log "FAILED: the new files on $part don't read back with their sha256; removed, the old recovery stays"
+		cleanup_new
+		return 1
+	fi
+	umount_p2
+
+	# 3. the change-over: one sector write
+	pairs=
+	for n in $NAMES; do pairs="$pairs $n $(tmp_of "$n")"; done
+	# shellcheck disable=SC2086 # the pairs are separate words
+	"$FATSWAP" "$part" $pairs
+	rc=$?
+	if [ $rc != 0 ]; then
+		if [ $rc = 3 ]; then
+			log "FAILED: the names on $part are not in one sector of its directory, so they can't change over in one write; left as it is (neptune-update --recovery writes it whole)"
+		else
+			log "FAILED: the change-over on $part (fat-swap, exit $rc); the old recovery stays"
+		fi
+		cleanup_new
+		return 1
+	fi
+
+	# 4. read it again under its real names; put the old one back otherwise
+	drop_caches
+	if mount_p2 ro && holds old; then
+		umount_p2
+	else
+		umount_p2 2>/dev/null
+		# shellcheck disable=SC2086 # the pairs are separate words
+		if "$FATSWAP" "$part" $pairs; then
+			log "FAILED: $part did not read back as the new recovery after the change-over; the old recovery was put back"
+			cleanup_new
+		else
+			log "FAILED: $part did not read back as the new recovery after the change-over, and the old one could not be put back: check it (neptune-recovery-update status; neptune-update --recovery writes it whole)"
+		fi
+		return 1
+	fi
+
+	# 5. the old files (now under the KILNNEW names)
+	cleanup_new
+	log "OK: recovery ${ver:-?} ($(carried_id)) on $part, read back and compared"
+	return 0
+}
+cleanup_new() {
+	if mount_p2 rw; then
+		remove_new
+		sync
+		umount_p2
+	fi
+}
+
+# guard: the lock taken and p2 found, for what follows; false when it
+# can't run
+guard() {
+	carried || { say "this image carries no recovery ($SRC)"; return 1; }
+	find_part || return 1
+	lock || { say "a recovery write is running (pid $(lock_pid))"; return 1; }
+	# ended from outside (a reboot's TERM): p2 is not left mounted. Before
+	# the change-over the old recovery is whole; the change-over itself
+	# is one write; after it the new one is
+	trap 'umount_p2 2>/dev/null; unlock' EXIT
+	trap 'exit 130' INT TERM HUP
+}
+
+do_check() {
+	mount_p2 ro || return 2
+	if holds old && ! leftovers; then rc=0; else rc=1; fi
+	umount_p2
+	return $rc
+}
+do_present() {
+	local BOARD=
+	neptune_conf "$NEPTUNE_BOOTCFG/neptune.conf"
+	BOARD=${BOARD:-n4plus-n4max-v1.1-2.0}
+	mount_p2 ro || return 1
+	rc=0
+	# an arm64 kernel Image, a U-Boot image (the initramfs), a device tree
+	magic "$MNT/Image" 56 41524d64 || rc=1
+	magic "$MNT/uInitrd" 0 27051956 || rc=1
+	# (BOARD=qemu, the QEMU tests: U-Boot keeps the device tree it has)
+	[ "$BOARD" = qemu ] || magic "$MNT/dtb/$BOARD.dtb" 0 d00dfeed || rc=1
+	umount_p2
+	return $rc
+}
+do_status() {
+	echo "carried: $(version_in "$SRC/neptune-release") ($(carried_id))"
+	if ! mount_p2 ro; then
+		echo "partition: $part can't be mounted as FAT"
+	else
+		if holds old; then echo "partition: the same ($part)"
+		else echo "partition: another one: $(version_in "$MNT/neptune-release") ($part)"
+		fi
+		leftovers && echo "partition: files of a write cut short (removed at the next write)"
+		umount_p2
+	fi
+	[ -f "$OFF" ] && echo "automatic write: off ($OFF)"
+	[ -s "$LOG" ] && echo "last: $(tail -n 1 "$LOG")"
+	return 0
+}
+do_write() {
+	if ! confirmed || ! idle; then
+		say "$why"
+		return 3
+	fi
+	write_recovery
+}
+do_auto() {
+	local id n t
+	do_check
+	case $? in
+	0) say "the recovery partition holds this image's recovery"; return 0 ;;
+	2) log "FAILED: the recovery partition ($part) can't be mounted as FAT; left as it is (neptune-update --recovery writes it whole)"; return 1 ;;
+	esac
+	id=$(carried_id)
+	# shellcheck disable=SC2046 # two words: the id and its count
+	set -- $(cat "$TRIES" 2>/dev/null)
+	n=0
+	[ "${1:-}" = "$id" ] && n=${2:-0}
+	case $n in *[!0-9]*) n=0 ;; esac
+	if [ "$n" -ge 3 ]; then
+		say "gave up on recovery $id after 3 tries, see $LOG"
+		return 1
+	fi
+	# the wait: without the lock (nothing is mounted or written meanwhile)
+	unlock
+	t=0 why=
+	until confirmed && idle; do
+		if [ "$t" -ge "$WAIT" ]; then
+			log "not written at this start ($why); tried again at the next"
+			return 3
+		fi
+		sleep 10
+		t=$((t + 10))
+	done
+	lock || { say "a recovery write is running (pid $(lock_pid))"; return 2; }
+	mkdir -p "$STATE"
+	echo "$id $((n + 1))" > "$TRIES"
+	if write_recovery; then
+		rm -f "$TRIES"
+		return 0
+	fi
+	return 1
+}
+
+case "${1:-}" in
+busy) lock_pid > /dev/null ;;
+status) guard || exit 2; do_status ;;
+check) guard || exit 2; do_check ;;
+present)
+	# any recovery counts: the image need not carry one
+	find_part || exit 1
+	lock || exit 1
+	trap 'umount_p2 2>/dev/null; unlock' EXIT
+	do_present ;;
+write) guard || exit 2; do_write ;;
+auto)
+	if [ -f "$OFF" ]; then
+		say "off ($OFF)"; exit 0
+	fi
+	carried || exit 0
+	guard || exit 2
+	do_auto ;;
+*) sed -n '2,19p' "$0" >&2; exit 2 ;;
+esac

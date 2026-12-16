@@ -74,7 +74,7 @@ speaker) `kiln_sound` and `ad5x_nozzle` (the nozzle size) `kiln_nozzle`. On the 
 sections, and each object is in Klipper twice, under both names
 (`printer.ad5x_plugins` and `printer.kiln_plugins` are one object), for
 good. Another printer's config has `[kiln_setup]` and so on
-(`klipper/extras/kiln_*.py` load the same modules) and only the `kiln_`
+(`klipper/common/extras/kiln_*.py` load the same modules) and only the `kiln_`
 names. A config never has both sections of one pair. Moonraker's kiln_os
 reads the plugin manager under either name; new readers ask for the
 `kiln_` name and fall back to the `ad5x_` one for releases before
@@ -90,8 +90,8 @@ printer is. The format is kiln-port-kit's device profile
   `Creator5`, `Neptune4Max`), `status` (below) and `maintainers`;
   `Creator5Pro` is not a device and has no `device.toml`: it is a codename
   only at run time, which the Creator 5 image's `S05kiln-model` binds over
-  os-release on a printer it found to be a 5 Pro (`lib/printer.sh` counts
-  it as the Creator 5; `docs/creator5/model-detection.md`). One image, one
+  os-release on a printer it found to be a 5 Pro (`lib/printer.sh` takes
+  the printer from `device.json`'s id, `creator5`; `docs/creator5/model-detection.md`). One image, one
   device, `creator5`, serves both;
 - `[features]` has the feature names below, quoted because they are
   dotted (`"filament.ifs" = true`; TOML reads an unquoted `filament.ifs`
@@ -117,6 +117,8 @@ printer is. The format is kiln-port-kit's device profile
   `buildroot/platform/` (below, "Platforms"). Added within version 2:
   required for a device in this tree, a profile elsewhere (kiln-port-kit's
   `devices/`) may leave it out.
+- `[boot] confirm` says when a start of Kiln OS counts as working, so the
+  boot loader doesn't fall back (below, "Boot confirmation").
 
 `buildroot/board/common/kiln_device.py check board/<device>/device.toml`
 checks the Kiln parts (the rest is kiln-port-kit's `kiln-profile`). The
@@ -130,12 +132,17 @@ build makes, from it alone (`board/common/post-build.sh`):
   `device.toml` sets it. Its `schema` stays 1: fields are only added;
 - `/usr/share/kiln/features.json`: the feature registry (below), the
   same on every printer (`kiln_device.py features`);
-- os-release's `VERSION_CODENAME` (HelixScreen and `lib/printer.sh` read
-  it, PR #118);
+- os-release's `VERSION_CODENAME` (HelixScreen reads it, and
+  `lib/printer.sh` keeps it as `KILN_CODENAME`, PR #118); `lib/printer.sh`'s
+  `KILN_PRINTER` is `device.json`'s id;
 - the device id the update packages carry (`tools/make_swu.sh` reads it
   from the root's `device.json`);
 - `docs/<device>/device.md` (`kiln_device.py page`; the test checks it is
   current).
+
+The platform package also writes `/etc/kiln/health.conf` from `[boot]
+confirm` (`kiln_device.py get DEVICE.toml confirm`; below). It is not in
+`device.json`, so the AD5X's `device.json` stays the same bytes.
 
 `tools/test_kiln_device.py` checks all of it.
 
@@ -402,6 +409,29 @@ tests on that printer (prints, its plugins, a Klipper restart and an
 update); for an official device the owner approves it. Today: `kiln-host`
 on the AD5X (owner 2026-12-10, from v1.3.0), `klippy` on the Creator 5.
 
+## Boot confirmation
+
+`[boot] confirm` in `device.toml` says when a start counts as working
+(`docs/boot-slots.md`, "Boot confirmation"):
+
+- `"ssh"` (also when the line isn't there): SSH is up. A start that gets
+  that far keeps its slot;
+- `"printer-stack"`: a floor of quick checks at every start (the data
+  partition, the users, root's login, SSH listening), and on the first
+  start of a new release also Moonraker and Klipper answering
+  (`/usr/libexec/kiln/printer-health`, shared by every printer). A start
+  that fails is not confirmed and the printer reboots, so the boot loader
+  goes back to the system before it.
+
+The check refuses any other value. The platform package writes it with
+its own settings (the confirm command, how a tried start is told, the
+paths, where the boot log goes) into `/etc/kiln/health.conf`:
+`flashforge-x2600.mk` from `lib/health.conf`, `neptune4max-system.mk`
+from its `health.conf`. Today: `printer-stack` on the AD5X and the Neptune
+4 Max, `ssh` on the Creator 5 until a test boot of the printer-stack check
+there. A device moves to `printer-stack` only after a test boot that
+shows a good start confirmed and a broken one falling back.
+
 ## Root agent
 
 Moonraker, Klipper and plugins run as `klipper`; what needs root (a
@@ -423,9 +453,10 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   (`board/common/post-build.sh`) makes `/usr/lib/kiln/device/root-agent`,
   and the agent's gate (`lib/printer.sh` `kiln_root_agent`) runs the
   device mode where it finds it: one loop that answers only
-  `plugin-request`, `restart-moonraker` and `install`, with the AD5X's own
-  checks and helpers. None of the AD5X's slot, kernel, recovery, IFS,
-  screen, memory, web interface or kiln-host requests, and no Rust agent.
+  `plugin-request`, `restart-moonraker`, `install` and `boot-recovery`,
+  with the AD5X's own checks and helpers. None of the AD5X's slot, kernel,
+  recovery, IFS, screen, memory, web interface or kiln-host requests, and
+  no Rust agent.
   Without the marker the agent does nothing on another printer, as before.
   The AD5X doesn't set it (the check refuses it there): its agent always
   runs in full, and its image gets no marker.
@@ -444,6 +475,15 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   (root's folder; Moonraker reads it at its start, the agent before each
   install). Not signed, the same rule as the AD5X's update zip
   (`docs/update-signing.md`).
+
+- `boot-recovery` (Moonraker's `POST /machine/kiln_os/boot_recovery`,
+  offered where the device's feature `os.boot_recovery` is true): the
+  agent refuses while a print may run, then runs the device's
+  `/usr/lib/kiln/device/boot-recovery --no-reboot` (from the device's
+  `post-build.sh`), which checks what the device needs and sets what its
+  boot loader reads (exit 0, then the agent reboots; 3 refused, its last
+  line the reason; anything else failed). An image without the file
+  answers `not_available`. The Neptune 4 Max's starts its recovery once.
 
 Today: the Neptune 4 Max (`docs/neptune4max/updates.md`) and the Creator 5 (plugins only: its
 image has no installer, so an install is refused). The paths keep
@@ -492,7 +532,14 @@ the file itself too (the Neptune's reads the image's `device.json`).
 |---|---|---|
 | official | passes the checklist; the owner releases it | stable and test channel |
 | community | passes the checklist; its maintainer builds its test-channel updates | test channel |
-| experimental | in bring-up: no install files are published, not for a printer you rely on | none, unless the owner decides otherwise for a printer: the Neptune 4 Max's update file is in each release, installed only where its owner turned updates on ([neptune4max/updates.md](neptune4max/updates.md)) |
+| experimental | in bring-up: no install files are published unless the owner decides otherwise (below), not for a printer you rely on | none, unless the owner decides otherwise for a printer: the Neptune 4 Max's update file is in each release, installed only where its owner turned updates on ([neptune4max/updates.md](neptune4max/updates.md)) |
+
+The owner decided on 2026-12-14 to prepare the Neptune 4 Max's install
+files (its eMMC image and install kit, [neptune4max/install.md](neptune4max/install.md)).
+They are still off by default: a release has them only when
+`buildroot/board/neptune4max/release.conf` says `INSTALL_FILES=yes` in the
+tree that is released ([releasing.md](releasing.md), "Neptune 4 Max install
+files"). The device stays experimental either way.
 
 The checklist: kiln-port-kit's `kiln-checks` stages all pass, plus install
 from stock, update A/B and recovery, return to stock, Wi-Fi, camera, a full

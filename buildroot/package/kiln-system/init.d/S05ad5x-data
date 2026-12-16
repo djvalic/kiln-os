@@ -1,0 +1,135 @@
+#!/bin/sh
+# Mount the printer's data partition at /data and lay out printer_data.
+# The partition is found by its GPT name ("userdata", stock's /usr/data;
+# stock files there are left alone). No partition: tmpfs, nothing is kept.
+
+# Files this creates are readable by klipper and www-data, whoever started
+# it (a root SSH session may run with umask 077; issue #31)
+umask 022
+
+# A printer's own steps (docs/layers.md): lib/printer-data.sh, when its
+# printer package installs one (the AD5X's, ad5x-system: stock's
+# Adventurer5M.json, the old printer.cfg conversion, zMod's plugins, the
+# editable macros), defines the hooks below; this script calls each at its
+# place. Without it they do nothing. Every printer gets the rest, its
+# first-boot files too. A printer's own script after this one does the
+# rest of its steps (the Creator 5's S05kiln-data,
+# docs/creator5/start-scripts.md).
+KILN_DATA_USERSHARE_OPTS=ro,noload
+kiln_data_from_stock() { :; }
+kiln_data_before_defaults() { :; }
+kiln_data_after_defaults() { :; }
+[ -f "${AD5X_LIB:-/usr/lib/ad5x}/printer-data.sh" ] && . "${AD5X_LIB:-/usr/lib/ad5x}/printer-data.sh"
+
+# kiln_part: a partition by its GPT name
+. /usr/lib/ad5x/device.sh
+
+case "$1" in
+start)
+	dev=$(kiln_part userdata)
+	if grep -q ' /data ' /proc/mounts; then
+		echo "ad5x-data: /data already mounted (USB test mode)"
+	elif [ -n "$dev" ] && mount -t ext4 -o noatime "/dev/$dev" /data; then
+		echo "ad5x-data: /dev/$dev on /data"
+	else
+		echo "ad5x-data: no userdata partition, using tmpfs (not kept)"
+		mount -t tmpfs -o mode=0755 tmpfs /data
+	fi
+	# No battery clock: the last known time instead of 1970 (ad5x-clock)
+	ad5x-clock restore
+	# Crash log of our kernel (ramoops, ad5x.dts): read it from /sys/fs/pstore
+	if [ -d /sys/fs/pstore ] && ! grep -q ' /sys/fs/pstore ' /proc/mounts; then
+		mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+	fi
+	pd=/data/ad5x/printer_data
+	# a device that keeps it elsewhere links it (the Neptune 4 Max:
+	# /data/printer_data, as Neptune OS); chown -R below needs the folder
+	[ -L $pd ] && pd=$(readlink -f $pd)
+	mkdir -p $pd/config $pd/logs $pd/gcodes $pd/comms /data/ad5x/ssh
+	# Stock's settings partition (usershare, stock /usr/prog), read-only:
+	# in USB test mode the stick script has bound it at /tmp/usershare,
+	# otherwise mount it there for the steps below.
+	us_mounted=
+	if [ ! -d /tmp/usershare/etc ]; then
+		us=$(kiln_part usershare)
+		mkdir -p /tmp/usershare
+		# read-only, and no journal replay unless the printer's own steps
+		# allow it (KILN_DATA_USERSHARE_OPTS)
+		[ -n "$us" ] && mount -t ext4 -o $KILN_DATA_USERSHARE_OPTS "/dev/$us" /tmp/usershare \
+			&& us_mounted=1
+	fi
+	# Root login: the password set with ad5x-passwd (its hash in
+	# /data/ad5x/ssh/root-password), else the same password as stock's
+	# (its /etc/shadow on usershare), so SSH works as before without a
+	# password in the image (lib/rootpw.sh, shared with the recovery OS).
+	# SSH keys: /data/ad5x/ssh/authorized_keys.
+	hash=$(sed -n 's/^root:\([^:]*\):.*/\1/p' /tmp/usershare/etc/shadow 2>/dev/null)
+	if [ -f /usr/lib/ad5x/rootpw.sh ]; then
+		. /usr/lib/ad5x/rootpw.sh
+		rootpw_boot "$hash" && case $ROOTPW_FROM in
+			kiln) echo "ad5x-data: root password set with ad5x-passwd" ;;
+			stock) echo "ad5x-data: root password from stock's settings" ;;
+			default) echo "ad5x-data: no root password set and no stock one: the default, root" ;;
+		esac
+	else
+		# Without the library (it shouldn't happen): stock's hash, as
+		# before it, so the rest of this script still runs
+		echo "ad5x-data: rootpw.sh missing, stock's root password only"
+		# (no stock hash: the image's own /etc/shadow, whose root
+		# password is the default "root" (post-build.sh); the hash
+		# reaches awk through its environment, not its argv)
+		if [ -n "$hash" ] && ! grep -q ' /etc/shadow ' /proc/mounts; then
+			mkdir -p /run/ad5x
+			(umask 077; H=$hash awk -F: -v OFS=: \
+				'$1 == "root" { $2 = ENVIRON["H"] } 1' /etc/shadow > /run/ad5x/shadow)
+			chmod 600 /run/ad5x/shadow
+			mount --bind /run/ad5x/shadow /etc/shadow
+		fi
+	fi
+	# The printer's own steps with stock's settings (the AD5X's unit.cfg)
+	kiln_data_from_stock $pd
+	[ -n "$us_mounted" ] && umount /tmp/usershare
+	# SSH host keys kept on /data (the root is read-only; /etc/dropbear
+	# points at /var/run/dropbear), so they don't change at every boot.
+	mkdir -p /data/ad5x/ssh/hostkeys /run/dropbear
+	grep -q ' /run/dropbear ' /proc/mounts || \
+		mount --bind /data/ad5x/ssh/hostkeys /run/dropbear
+	# The printer's own steps before the first-boot copies (the AD5X's
+	# printer.cfg conversion and plugins.cfg)
+	kiln_data_before_defaults $pd
+	# Other people's and the user's own plugins (git clones, kept up to
+	# date by Moonraker as user klipper; never touched by system updates)
+	if [ ! -d /data/ad5x/plugins ]; then
+		mkdir -p /data/ad5x/plugins
+		chown klipper:klipper /data/ad5x/plugins
+	fi
+	# First-boot copies of the printer's own files, on every printer: only
+	# when missing, never replaced after that. /usr/share/ad5x/defaults:
+	# the image's moonraker.conf, and on the AD5X its printer.cfg, unit.cfg
+	# template, local.cfg, plugins.cfg. Another printer's printer.cfg and
+	# unit.cfg: /usr/share/kiln/defaults/<device> (klipper.mk, from
+	# klipper/<device>/, none for the AD5X; the device id from
+	# /etc/kiln/device.json).
+	dev_id=$(sed -n 's/^[[:space:]]*"id":[[:space:]]*"\([a-z0-9]*\)".*/\1/p' \
+		/etc/kiln/device.json 2>/dev/null | head -n 1)
+	for f in /usr/share/ad5x/defaults/* ${dev_id:+/usr/share/kiln/defaults/$dev_id/*}; do
+		[ -f $f ] || continue
+		[ -e $pd/config/${f##*/} ] || cp $f $pd/config/
+	done
+	# The printer's own steps after them (the AD5X's editable macros)
+	kiln_data_after_defaults $pd
+	# Moonraker (S62) reads its config after this: drop the old screen
+	# webcam section that S65 now replaces, and the shipped provider: none
+	# becomes kiln_agent (no-op once done)
+	[ -f $pd/config/moonraker.conf ] && ad5x-moonraker-migrate $pd/config/moonraker.conf
+	chown -R klipper:klipper $pd
+	chmod 700 /data/ad5x/ssh
+	# Kiln's append-only logs: the last 64 KiB each (lib/logs.sh)
+	. /usr/lib/ad5x/logs.sh
+	kiln_logs_trim
+	;;
+stop)
+	umount /data 2>/dev/null
+	;;
+esac
+exit 0

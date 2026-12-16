@@ -31,9 +31,12 @@
 # Flashforge's images back by itself.
 # When both boards run this version, /data/ad5x/klipper.enable is created
 # once (S61klipper starts Klipper only with it). Before the screen asks for
-# a power-cycle, this start counts as complete (S99ad5x-booted): otherwise
-# the try-once boot flag would still point at the recovery OS and the
-# power-cycle the screen asks for would start the recovery OS instead.
+# a power-cycle, this start counts as complete ("S99ad5x-booted early", its
+# floor alone): otherwise the try-once boot flag would still point at the
+# recovery OS and the power-cycle the screen asks for would start the
+# recovery OS instead. A board update that failed or waits for the
+# power-cycle leaves /run/ad5x/mcu-state ("failed", "power-cycle"):
+# printer-health then accepts a Klipper that can't reach its boards.
 #
 # usage: ad5x-mcu boot                 at start-up (S60ad5x-eboard)
 #        ad5x-mcu status               versions on the boards and wanted, the
@@ -619,6 +622,7 @@ flash_ifs_stock() {	# HEX: Flashforge's firmware back on the IFS; 0 when it answ
 
 boot() {
 	mkdir -p "$ST"
+	rm -f "$AD5X_RUN/mcu-state"
 	if [ -f "$AD5X_DATA/ad5x/mcu.disable" ]; then
 		say "mcu.disable: no board updates"
 		boot_eboard --port "$EB"; return 0
@@ -703,10 +707,18 @@ boot() {
 		fi
 		return 0
 	fi
+	# The boards don't run this image's Klipper firmware: Klipper can't
+	# connect, and printer-health (the first start of a new release)
+	# accepts that while $AD5X_RUN/mcu-state says why
+	mkdir -p "$AD5X_RUN" 2>/dev/null
 	if [ "$failed" = power ]; then
-		"${AD5X_BOOTED:-/etc/init.d/S99ad5x-booted}" start
+		echo power-cycle > "$AD5X_RUN/mcu-state" 2>/dev/null
+		# start-up confirmed now, on S99ad5x-booted's floor alone: the
+		# power-cycle must not count as a failed start
+		"${AD5X_BOOTED:-/etc/init.d/S99ad5x-booted}" early
 		show mcu-powercycle; blog "eboard needs a power-cycle"
 	else
+		echo failed > "$AD5X_RUN/mcu-state" 2>/dev/null
 		show mcu-failed; blog "board update failed (ad5x-mcu status)"
 	fi
 	return 1

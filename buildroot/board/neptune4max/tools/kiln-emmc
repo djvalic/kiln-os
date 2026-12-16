@@ -1,0 +1,352 @@
+#!/bin/sh
+# kiln-emmc: back up, write and restore the Elegoo Neptune 4 Max's eMMC
+# module from a computer, with the module in a USB adapter
+# (docs/neptune4max/install.md, return-to-stock.md). Linux and macOS;
+# Windows users write the image with balenaEtcher (install.md).
+#
+#   kiln-emmc list
+#       the disks this tool would accept, and why not the others
+#   kiln-emmc backup DISK FILE
+#       the WHOLE module into FILE (.img.zst, .img.xz, .img.gz or .img, by
+#       its name). The module is read twice: the file must equal the second
+#       read, or the backup is refused. Writes FILE.sha256 beside it
+#   kiln-emmc write DISK IMAGE
+#       writes IMAGE (.img, .img.xz, .img.zst, .img.gz) to the module, reads
+#       it back from the module and compares
+#   kiln-emmc restore DISK FILE
+#       as write, for a backup made here: FILE is checked against
+#       FILE.sha256 first, and must be exactly as large as the module
+#       (--any-size: a larger module is allowed too)
+#   kiln-emmc verify DISK IMAGE
+#       only the comparison of write
+#   --yes   don't ask before writing (scripts)
+#
+# DISK is the whole disk (Linux /dev/sdX or /dev/mmcblkN, macOS /dev/diskN),
+# never a partition. Refused before anything is written or read: a
+# partition, a disk with a mounted file system, swap or a volume built on it
+# (LVM, RAID, encryption), the disk this computer runs from, a disk larger
+# than 64 GB (the modules are 8 or 32 GB), an image larger than the disk.
+# Needs root for the disk (sudo), dd, and sha256sum or shasum; xz, zstd or
+# gzip for an image of that kind.
+#
+# For tests only: KILN_EMMC_ALLOW_FILE=1 takes a plain file as DISK,
+# KILN_EMMC_TEST_MOUNTINFO=FILE is read in place of /proc/self/mountinfo.
+set -eu
+LC_ALL=C
+export LC_ALL
+ME=kiln-emmc
+MAX_BYTES=68719476736 # 64 GiB
+OS=$(uname -s)
+YES= ANYSIZE=
+TMP=
+
+die() { echo "$ME: $*" >&2; exit 1; }
+note() { echo "$ME: $*" >&2; }
+usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
+cleanup() { [ -z "$TMP" ] || rm -rf "$TMP"; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+sha() {
+	if command -v sha256sum > /dev/null 2>&1; then
+		sha256sum | cut -d' ' -f1
+	else
+		shasum -a 256 | cut -d' ' -f1
+	fi
+}
+have() { command -v "$1" > /dev/null 2>&1 || die "$1 is not installed${2:+ ($2)}"; }
+
+# --- the disk ----------------------------------------------------------------
+# disk_check DISK: sets DEV (the node to read and write), SIZE (bytes), DESC
+# (one line for the person), or sets WHY and returns 1
+disk_check() {
+	DEV= WDEV= SIZE= DESC= WHY=
+	if [ -n "${KILN_EMMC_ALLOW_FILE:-}" ] && [ -f "$1" ]; then
+		DEV=$1
+		SIZE=$(wc -c < "$1" | tr -d ' ')
+		DESC="test file"
+	elif [ "$OS" = Darwin ]; then
+		disk_check_macos "$1" || return 1
+	else
+		disk_check_linux "$1" || return 1
+	fi
+	case "$SIZE" in '' | *[!0-9]*) WHY="its size can't be read" && return 1 ;; esac
+	[ "$SIZE" -gt 0 ] || { WHY="it is empty (no module in the adapter?)" && return 1; }
+	[ "$SIZE" -le "$MAX_BYTES" ] || {
+		WHY="it is $(gb "$SIZE"), larger than 64 GB: not an eMMC module of this printer"
+		return 1
+	}
+}
+
+disk_check_linux() {
+	[ -b "$1" ] || { WHY="not a disk (block device)" && return 1; }
+	name=$(basename "$(readlink -f "$1")")
+	sys=/sys/class/block/$name
+	[ -d "$sys" ] || { WHY="no $sys" && return 1; }
+	[ ! -e "$sys/partition" ] || {
+		WHY="a partition: give the whole disk (/dev/$(basename "$(dirname "$(readlink -f "$sys")")"))"
+		return 1
+	}
+	mi=${KILN_EMMC_TEST_MOUNTINFO:-/proc/self/mountinfo}
+	for p in "$sys" "$sys"/*/; do
+		p=${p%/}
+		[ -f "$p/dev" ] || continue
+		[ "$p" = "$sys" ] || [ -e "$p/partition" ] || continue
+		part=$(basename "$p")
+		mm=$(cat "$p/dev")
+		# by device number, and by name (btrfs mounts have no device number)
+		at=$(awk -v d="$mm" -v n="/dev/$part" '{
+			src = ""
+			for (i = 7; i < NF; i++) if ($i == "-") src = $(i + 2)
+			if ($3 == d || src == n) { print $5; exit }
+		}' "$mi" 2>/dev/null || true)
+		case "$at" in
+		"") ;;
+		/ | /boot | /boot/* | /usr | /home | /var | /etc)
+			WHY="this computer runs from it (/dev/$part is $at)"
+			return 1 ;;
+		*)
+			WHY="/dev/$part is mounted at $at: unmount it first (umount $at)"
+			return 1 ;;
+		esac
+		if grep -q "^/dev/$part " /proc/swaps 2>/dev/null; then
+			WHY="/dev/$part is swap space of this computer"
+			return 1
+		fi
+		for h in "$p"/holders/*; do
+			[ -e "$h" ] || continue
+			WHY="/dev/$part is part of another volume ($(basename "$h"): LVM, RAID or encryption)"
+			return 1
+		done
+	done
+	DEV=/dev/$name
+	SIZE=$(($(cat "$sys/size") * 512))
+	DESC=$(cat "$sys/device/vendor" "$sys/device/model" "$sys/device/name" 2>/dev/null |
+		tr -s ' \n' ' ' | sed 's/ $//')
+	[ "$(cat "$sys/removable" 2>/dev/null)" != 1 ] || DESC="${DESC:+$DESC, }removable"
+}
+
+# di KEY: one value of "diskutil info" (MACINFO)
+di() { printf '%s\n' "$MACINFO" | sed -n "s/^ *$1: *//p" | head -1; }
+disk_check_macos() {
+	case "$1" in
+	/dev/disk[0-9]*s[0-9]*) WHY="a partition: give the whole disk (${1%s[0-9]*})" && return 1 ;;
+	/dev/disk[0-9]*) ;;
+	*) WHY="not a disk (/dev/diskN)" && return 1 ;;
+	esac
+	MACINFO=$(diskutil info "$1" 2>/dev/null) || { WHY="diskutil doesn't know it" && return 1; }
+	id=$(di "Device Identifier")
+	[ "$(di Whole)" = Yes ] || { WHY="not a whole disk" && return 1; }
+	[ "$(di Virtual)" != Yes ] || { WHY="a virtual disk (APFS container or disk image)" && return 1; }
+	[ "$(di "Device Location")" != Internal ] || { WHY="an internal disk of this computer" && return 1; }
+	root=$(diskutil info / 2>/dev/null | sed -n 's/^ *Part of Whole: *//p' | head -1)
+	[ "$root" != "$id" ] || { WHY="this computer runs from it" && return 1; }
+	at=$(mount | sed -n "s#^/dev/${id}s[0-9]* on \(.*\) (.*#\1#p" | head -1)
+	[ -z "$at" ] || {
+		WHY="mounted at $at: unmount it first (diskutil unmountDisk /dev/$id)"
+		return 1
+	}
+	DEV=/dev/r$id
+	WDEV=/dev/$id
+	SIZE=$(di "Disk Size" | sed -n 's/.*(\([0-9]*\) Bytes).*/\1/p')
+	DESC="$(di "Device / Media Name"), $(di Protocol)"
+}
+
+gb() { awk -v b="$1" 'BEGIN { printf "%.2f GB (%.2f GiB)", b / 1e9, b / 1073741824 }'; }
+
+# --- images ------------------------------------------------------------------
+# unpack FILE: its raw bytes on stdout
+unpack() {
+	case "$1" in
+	*.xz) have xz "or write the image with balenaEtcher" && xz -dc -- "$1" ;;
+	*.zst) have zstd && zstd -dc -- "$1" ;;
+	*.gz) gzip -dc -- "$1" ;;
+	*) cat -- "$1" ;;
+	esac
+}
+# pack FILE: stdin into FILE, packed as its name says
+pack() {
+	case "$1" in
+	*.xz) have xz && xz -T0 -3 -c > "$1" ;;
+	*.zst) have zstd && zstd -q -T0 -3 -c > "$1" ;;
+	*.gz) gzip -1 -c > "$1" ;;
+	*) cat > "$1" ;;
+	esac
+}
+# measure FILE: IMG_SIZE and IMG_SHA of its raw bytes, in one pass
+measure() {
+	TMP=$(mktemp -d)
+	mkfifo "$TMP/f"
+	sha < "$TMP/f" > "$TMP/sha" &
+	IMG_SIZE=$({ unpack "$1" || : > "$TMP/failed"; } | tee "$TMP/f" | wc -c | tr -d ' ')
+	wait
+	IMG_SHA=$(cat "$TMP/sha")
+	failed=
+	[ ! -e "$TMP/failed" ] || failed=1
+	rm -rf "$TMP"
+	TMP=
+	[ -z "$failed" ] && [ "${#IMG_SHA}" = 64 ] && [ "$IMG_SIZE" -gt 0 ] ||
+		die "$1 can't be read to its end (damaged or unfinished download?)"
+}
+# read_disk BYTES: the first BYTES of DEV on stdout, past the page cache
+# where the system allows it (Linux: direct I/O; macOS: the raw node)
+read_disk() {
+	blocks=$((($1 + 1048575) / 1048576))
+	if [ "$OS" != Darwin ] && dd if="$DEV" of=/dev/null bs=1048576 count=1 iflag=direct 2>/dev/null; then
+		dd if="$DEV" bs=1048576 count="$blocks" iflag=direct 2>/dev/null | head -c "$1"
+	else
+		dd if="$DEV" bs=1048576 count="$blocks" 2>/dev/null | head -c "$1"
+	fi
+}
+flush() {
+	sync
+	[ "$OS" = Darwin ] || [ ! -b "$DEV" ] || blockdev --flushbufs "$DEV" 2>/dev/null || true
+}
+
+need_disk() {
+	disk_check "$1" || die "$1 refused: $WHY"
+	[ -n "${KILN_EMMC_ALLOW_FILE:-}" ] || [ -r "$DEV" ] || die "$DEV can't be read: run this with sudo"
+	note "$1: $(gb "$SIZE")${DESC:+, $DESC}"
+}
+ask() {
+	[ -z "$YES" ] || return 0
+	printf '%s\nType yes to go on: ' "$1" >&2
+	read -r a || a=
+	[ "$a" = yes ] || die "stopped, nothing written"
+}
+
+# --- commands ----------------------------------------------------------------
+# disks: every whole disk the system has, one per line
+disks() {
+	if [ "$OS" = Darwin ]; then
+		diskutil list | sed -n 's#^\(/dev/disk[0-9]*\) .*#\1#p'
+		return
+	fi
+	for s in /sys/block/*; do
+		case "$(basename "$s")" in loop* | ram* | zram* | dm-* | md* | sr* | nbd*) continue ;; esac
+		echo "/dev/$(basename "$s")"
+	done
+}
+cmd_list() {
+	disks | {
+		n=0
+		while read -r d; do
+			n=$((n + 1))
+			if disk_check "$d"; then
+				echo "$d	usable	$(gb "$SIZE")${DESC:+, $DESC}"
+			else
+				echo "$d	refused	$WHY"
+			fi
+		done
+		[ $n -gt 0 ] || die "no disks found"
+	}
+}
+
+cmd_backup() {
+	need_disk "$1"
+	out=$2
+	[ ! -e "$out" ] || die "$out exists already: move it away or give another name"
+	[ -d "$(dirname "$out")" ] || die "no folder $(dirname "$out")"
+	note "reading the module, first time (into $out)"
+	read_disk "$SIZE" | pack "$out"
+	measure "$out"
+	[ "$IMG_SIZE" = "$SIZE" ] || {
+		rm -f "$out"
+		die "the first read gave $IMG_SIZE of $SIZE bytes: adapter or contact problem, nothing kept"
+	}
+	note "reading the module, second time (compared with the file)"
+	second=$(read_disk "$SIZE" | sha)
+	[ "$second" = "$IMG_SHA" ] || {
+		mv "$out" "$out.bad"
+		die "the two reads differ: the module or the adapter doesn't read reliably. Kept as $out.bad, NOT a backup: reseat the module and try again"
+	}
+	printf '%s  %s  %s\n' "$IMG_SHA" "$SIZE" "$(basename "$out")" > "$out.sha256"
+	note "backup complete: $out ($(wc -c < "$out" | tr -d ' ') bytes on disk), read twice, both the same"
+	note "sha256 of the module's $SIZE bytes: $IMG_SHA (in $out.sha256)"
+	note "keep both files somewhere safe: they are the only way back to this printer's own system"
+}
+
+# put DISK IMAGE WHAT: the write and the comparison
+put() {
+	[ "$IMG_SIZE" -le "$SIZE" ] ||
+		die "the image is $(gb "$IMG_SIZE"), the module only $(gb "$SIZE"): not written"
+	ask "$3 writes over EVERYTHING on $1 ($(gb "$SIZE")${DESC:+, $DESC}).
+A backup of the module made before (kiln-emmc backup) is the only way back."
+	note "writing $IMG_SIZE bytes"
+	if [ "$OS" = Darwin ]; then
+		# the buffered node: it takes the pipe's uneven blocks, the raw one doesn't
+		unpack "$2" | dd of="${WDEV:-$DEV}" bs=1048576 2>/dev/null || die "writing failed"
+	else
+		unpack "$2" | dd of="$DEV" bs=1048576 iflag=fullblock conv=notrunc,fsync 2>/dev/null ||
+			die "writing failed"
+	fi
+	flush
+	compare "$1"
+}
+compare() {
+	note "reading $IMG_SIZE bytes back from the module"
+	back=$(read_disk "$IMG_SIZE" | sha)
+	[ "$back" = "$IMG_SHA" ] ||
+		die "$1 does NOT hold the image (read back $back, image $IMG_SHA): don't use the module like this; reseat it and write again"
+	note "verified: the module holds the image (sha256 $IMG_SHA)"
+}
+
+cmd_write() {
+	[ -f "$2" ] || die "no file $2"
+	need_disk "$1"
+	measure "$2"
+	# A disk image has the boot signature 55 aa at byte 510 (a GPT disk's
+	# first sector too): an update file or a zip given by mistake has not
+	sig=$(unpack "$2" 2>/dev/null | dd bs=512 count=1 2>/dev/null | od -An -tx1 -j510 -N2 | tr -d ' \n')
+	[ "$sig" = 55aa ] ||
+		die "$2 is not a disk image (the install image is kiln-os-VERSION-neptune4max-install.img.xz): not written"
+	put "$1" "$2" "write"
+	note "done. Take the module out of the adapter only after the computer says it is safe (eject)."
+}
+
+cmd_restore() {
+	[ -f "$2" ] || die "no file $2"
+	[ -f "$2.sha256" ] || die "no $2.sha256: not a backup made by kiln-emmc backup (use write for another image)"
+	need_disk "$1"
+	read -r want wsize _ < "$2.sha256" || true
+	measure "$2"
+	[ "$IMG_SHA" = "$want" ] && [ "$IMG_SIZE" = "$wsize" ] ||
+		die "$2 doesn't match $2.sha256: the backup file is damaged, nothing written"
+	if [ "$IMG_SIZE" != "$SIZE" ]; then
+		[ -n "$ANYSIZE" ] && [ "$IMG_SIZE" -lt "$SIZE" ] ||
+			die "the backup is of a $(gb "$IMG_SIZE") module, this one is $(gb "$SIZE"): another module? (--any-size allows a larger one)"
+	fi
+	put "$1" "$2" "restore"
+	note "done: the module is as it was when the backup was made."
+}
+
+cmd_verify() {
+	[ -f "$2" ] || die "no file $2"
+	need_disk "$1"
+	measure "$2"
+	[ "$IMG_SIZE" -le "$SIZE" ] || die "the image is larger than the module"
+	compare "$1"
+}
+
+cmd= a1= a2= n=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--yes) YES=1 ;;
+	--any-size) ANYSIZE=1 ;;
+	-h | --help) usage 0 ;;
+	-*) die "unknown option $1" ;;
+	*)
+		n=$((n + 1))
+		case $n in 1) cmd=$1 ;; 2) a1=$1 ;; 3) a2=$1 ;; *) usage ;; esac ;;
+	esac
+	shift
+done
+case "$cmd" in
+list)
+	[ $n = 1 ] || usage
+	cmd_list ;;
+backup | write | restore | verify)
+	[ $n = 3 ] || usage
+	"cmd_$cmd" "$a1" "$a2" ;;
+*) usage ;;
+esac

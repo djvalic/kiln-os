@@ -1,13 +1,47 @@
 #!/bin/sh
 # Neptune recovery, early start: state dir, write protection of the eMMC,
 # and the optional config files from the FAT boot partition (read-only).
+# Also why this recovery runs ($NEPTUNE_RUN/boot-reason, bootstate.sh): when
+# the main system asked for it (neptune-boot-recovery: neptune.bootcount=99)
+# the next boot must be the main system again, whatever happens here (no
+# network, a hang the watchdog ends, a power cut). U-Boot's boot script
+# saved the count as 0 before it started this recovery; one from before
+# that (v1.3.0-rc4 and older, still on a printer's p1) left 99 in the file,
+# which is reset here, the one write of this script.
 . /usr/lib/neptune/common.sh
+. /usr/lib/neptune/bootstate.sh
+
+boot_reason() {
+	count=$(neptune_cmdline neptune.bootcount) || count=
+	if [ "$(neptune_cmdline neptune.netboot)" = 1 ]; then
+		reason=netboot
+	elif [ "$count" = 99 ]; then
+		reason=request
+		if neptune_bootstate_read && [ "$NB_BOOTCOUNT" = 99 ]; then
+			if neptune_bootstate_write 0 "$NB_SLOT" "$NB_TRY"; then
+				echo "neptune: started on request; boot count reset, the next boot is slot $NB_SLOT"
+			else
+				echo "neptune: WARNING started on request, but the boot count could not be reset: run neptune-boot-main"
+				reason=fallback
+			fi
+		fi
+	else
+		case "$count" in
+		''|0|*[!0-9]*) reason=unknown ;;
+		*) reason=fallback ;;
+		esac
+	fi
+	echo "$reason" > "$NEPTUNE_RUN/boot-reason"
+	echo "${count:-0}" > "$NEPTUNE_RUN/boot-count"
+	echo "neptune: recovery started: $reason"
+}
 
 start() {
 	mkdir -p "$NEPTUNE_RUN" "$NEPTUNE_BOOTCFG"
 	dmesg -n 4 2>/dev/null
 	# Hardware watchdog (common.sh): a hung recovery resets and U-Boot boots
-	# the recovery again (BOOTCOUNT stays above BOOTLIMIT). Longer default
+	# the recovery again (BOOTCOUNT stays above BOOTLIMIT; started on
+	# request, the main system instead: boot_reason). Longer default
 	# than the main system; neptune.watchdog=N/0 on the command line wins.
 	echo "neptune: $(neptune_watchdog_start 120)"
 	c=$(neptune_reset_cause) && echo "$c" > "$NEPTUNE_RUN/reset-cause" && echo "neptune: last reset: $c"
@@ -20,6 +54,7 @@ start() {
 	done
 	if [ -z "$emmc" ]; then
 		echo "neptune: no eMMC found" | tee "$NEPTUNE_RUN/emmc.missing"
+		echo unknown > "$NEPTUNE_RUN/boot-reason"
 		return 0
 	fi
 	echo "$emmc" > "$NEPTUNE_RUN/emmc"
@@ -46,6 +81,7 @@ start() {
 		echo "$p1" > "$NEPTUNE_RUN/bootpart"
 	fi
 	# p1 stays read-only (blockdev) like the rest.
+	boot_reason
 }
 
 case "$1" in

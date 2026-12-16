@@ -1,0 +1,84 @@
+{
+  "categories": [
+    {
+      "id": "ad5x-filament",
+      "name": "Filament"
+    },
+    {
+      "id": "ad5x-tools",
+      "name": "Tools"
+    },
+    {
+      "id": "ad5x-calibration",
+      "name": "Calibration"
+    }
+  ],
+  "colors": {
+    "ad5x-filament": "#43A047",
+    "ad5x-tools": "#00897B",
+    "ad5x-calibration": "#8E24AA"
+  },
+  "groups": {
+    "ad5x-filament": [
+      [
+        "LOAD_FILAMENT",
+        "Load",
+        1
+      ],
+      [
+        "UNLOAD_FILAMENT",
+        "Unload",
+        1
+      ],
+      [
+        "M600",
+        "Change filament (pause)",
+        0
+      ]
+    ],
+    "ad5x-tools": [
+      [
+        "T0",
+        "",
+        1
+      ],
+      [
+        "T1",
+        "",
+        1
+      ],
+      [
+        "T2",
+        "",
+        1
+      ],
+      [
+        "T3",
+        "",
+        1
+      ]
+    ],
+    "ad5x-calibration": [
+      [
+        "BED_MESH_CALIBRATE",
+        "",
+        1
+      ]
+    ]
+  },
+  "hidden": [
+    "START_PRINT",
+    "END_PRINT",
+    "PRINT_START",
+    "PRINT_END",
+    "CANCEL_PRINT",
+    "M106",
+    "M107",
+    "M900",
+    "SET_GCODE_OFFSET",
+    "SET_PRINT_STATS_INFO",
+    "TIMELAPSE_TAKE_FRAME",
+    "SET_ACTIVE_SPOOL",
+    "CLEAR_ACTIVE_SPOOL"
+  ]
+}

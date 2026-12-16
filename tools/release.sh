@@ -4,7 +4,7 @@
 #
 # usage: tools/release.sh VERSION [--public] [--draft] [--pre] [--no-build]
 #                         [--notes FILE] [--dry-run] [--no-push] [--staged DIR]
-#                         [--neptune4max]
+#                         [--neptune4max] [--neptune4max-install]
 #   VERSION     vMAJOR.MINOR.PATCH (e.g. v1.0.0). Any suffix, a release
 #               candidate v1.0.0-rc2..9 too, makes a pre-release on Gitea and
 #               GitHub: only printers on the test update channel are
@@ -30,6 +30,15 @@
 #               image buildroot/board/neptune4max/build.sh made (not built
 #               here: build it first with AD5X_VERSION=VERSION); refused
 #               when it is missing or carries another version
+#   --neptune4max-install  with --neptune4max: also the files a first
+#               install on a Neptune 4 Max needs (the whole eMMC image and
+#               the install kit, below). OFF unless given: an experimental
+#               device publishes no install files until its owner decides
+#               so (docs/devices.md "Status"); the builder passes it when
+#               buildroot/board/neptune4max/release.conf says
+#               INSTALL_FILES=yes (docs/releasing.md). With --public it
+#               is refused until tools/publish_sources.sh publishes the
+#               source of what the eMMC image adds (U-Boot, the recovery)
 #
 # Gitea: ~/.config/ad5x/gitea.env (GITEA_URL, GITEA_REPO, GITEA_TOKEN;
 # mode 600, never in the repository). Remote "origin" must point at it.
@@ -51,6 +60,18 @@
 #                                  update (experimental, off on a printer
 #                                  until its owner opts in;
 #                                  docs/neptune4max/updates.md)
+#   kiln-os-VERSION-neptune4max-install.img.xz
+#                                  with --neptune4max-install: the Neptune 4
+#                                  Max's whole eMMC image (build.sh's
+#                                  neptune4max-emmc.img.zst as .xz, which
+#                                  balenaEtcher, Raspberry Pi Imager and
+#                                  Rufus read), for the eMMC module in a
+#                                  USB adapter (docs/neptune4max/install.md)
+#   kiln-os-VERSION-neptune4max-install-kit.zip
+#                                  with --neptune4max-install: the
+#                                  mainboard's firmware for a microSD card
+#                                  and the kiln-emmc backup and write tool
+#                                  (tools/make_neptune4max_kit.sh)
 #   SHA256SUMS, RELEASE_NOTES.md
 # The main OS carries the recovery OS too: after an update, a printer
 # rewrites its slot A when that recovery OS differs (S99ad5x-update-recovery).
@@ -59,9 +80,9 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
 
 die() { echo "release: $*" >&2; exit 1; }
-usage() { sed -n '2,35p' "$0"; exit "${1:-2}"; }
+usage() { sed -n '2,44p' "$0"; exit "${1:-2}"; }
 
-VERSION= PUBLIC= DRAFT=false PRE=false BUILD=1 NOTES= DRY= PUSH=1 STAGED= TAGGED= N4M=
+VERSION= PUBLIC= DRAFT=false PRE=false BUILD=1 NOTES= DRY= PUSH=1 STAGED= TAGGED= N4M= N4M_INSTALL=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--public) PUBLIC=1 ;;
@@ -73,6 +94,7 @@ while [ $# -gt 0 ]; do
 	--no-push) PUSH= ;;
 	--staged) shift; STAGED=${1:?--staged needs a folder} ;;
 	--neptune4max) N4M=1 ;;
+	--neptune4max-install) N4M_INSTALL=1 ;;
 	-h|--help) usage 0 ;;
 	-*) die "unknown option $1" ;;
 	*) [ -z "$VERSION" ] || die "one VERSION only"; VERSION=$1 ;;
@@ -80,6 +102,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 [ -n "$VERSION" ] || usage
+[ -z "$N4M_INSTALL" ] || [ -n "$N4M" ] || die "--neptune4max-install: only with --neptune4max"
 [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
 	die "VERSION must look like v1.0.0 (got $VERSION)"
 # Release candidates stop at -rc9: Fluidd sorts -rc10 before -rc9; v0.1.0
@@ -235,6 +258,29 @@ if [ -n "$N4M" ]; then
 		tools/check_vendor_free.sh -q "$N4M_SQ" || die "the Neptune 4 Max image contains vendor files"
 	fi
 fi
+# Its install files (--neptune4max-install): the eMMC image of the same
+# image build, which holds the system image checked above in both slots,
+# and the mainboard firmware beside it. All in that build's SHA256SUMS
+N4M_EMMC=$N4M_OUT/neptune4max-emmc.img.zst
+N4M_MCU=$N4M_OUT/mcu-firmware
+if [ -n "$N4M_INSTALL" ]; then
+	command -v xz > /dev/null && command -v zstd > /dev/null || die "--neptune4max-install needs xz and zstd"
+	[ -f "$N4M_EMMC" ] && [ -f "$N4M_MCU/elegoo_k1.bin" ] ||
+		die "--neptune4max-install: no $N4M_EMMC or $N4M_MCU (buildroot/board/neptune4max/build.sh)"
+	n4mfiles='neptune4max-emmc\.img\.zst|mcu-firmware/(elegoo_k1\.bin|X_4\.bin|README\.txt|VERSION)'
+	[ "$(grep -cE "  ($n4mfiles)\$" "$N4M_OUT/SHA256SUMS")" = 5 ] &&
+		( cd "$N4M_OUT" && grep -E "  ($n4mfiles)\$" SHA256SUMS | sha256sum -c --quiet ) ||
+		die "--neptune4max-install: the eMMC image or the mainboard firmware doesn't match $N4M_OUT/SHA256SUMS (build it again)"
+	N4M_RAW=$(sed -n 's/^# raw size of neptune4max-emmc.img: \([0-9]*\) bytes, sha256 \([0-9a-f]\{64\}\)$/\1 \2/p' "$N4M_OUT/SHA256SUMS")
+	[ -n "$N4M_RAW" ] || die "--neptune4max-install: $N4M_OUT/SHA256SUMS doesn't name the raw image's size and sha256"
+	# The eMMC image carries more than the system image: U-Boot, Rockchip's
+	# boot files and the recovery. No public release without their source
+	# code: tools/publish_sources.sh must know the install image first
+	if [ -n "$PUBLIC" ]; then
+		grep -q 'neptune4max-install' tools/publish_sources.sh ||
+			die "--neptune4max-install: tools/publish_sources.sh doesn't publish the source of the eMMC image's U-Boot and recovery yet: not in a public release (docs/releasing.md, \"Neptune 4 Max install files\")"
+	fi
+fi
 
 # --- Artifacts -------------------------------------------------------------
 KOPT=()
@@ -258,6 +304,23 @@ if [ -n "$PUBLIC" ]; then
 		die "the rescue kit contains Flashforge files"
 fi
 [ -z "$N4M" ] || cp "$N4M_SQ" "$DIST/$NAME-neptune4max-update.squashfs"
+if [ -n "$N4M_INSTALL" ]; then
+	# The image as .xz: what balenaEtcher reads (not .zst). The unpacked
+	# bytes are checked against the image build's own sum, before and after
+	echo "release: packing the Neptune 4 Max's eMMC image as .xz"
+	[ "$(zstd -dc "$N4M_EMMC" | sha256sum | cut -d' ' -f1)" = "${N4M_RAW#* }" ] ||
+		die "--neptune4max-install: $N4M_EMMC doesn't unpack to the image its build listed"
+	zstd -dc "$N4M_EMMC" | xz -T0 -6 > "$DIST/$NAME-neptune4max-install.img.xz"
+	[ "$(xz -dc "$DIST/$NAME-neptune4max-install.img.xz" | sha256sum | cut -d' ' -f1)" = "${N4M_RAW#* }" ] ||
+		die "--neptune4max-install: the .xz doesn't unpack to the same image"
+	tools/make_neptune4max_kit.sh -m "$N4M_MCU" -V "$VERSION" \
+		-o "$DIST/$NAME-neptune4max-install-kit.zip" > /dev/null ||
+		die "make_neptune4max_kit.sh failed"
+	if [ -n "$PUBLIC" ]; then
+		tools/check_vendor_free.sh -q "$DIST/$NAME-neptune4max-install-kit.zip" ||
+			die "the Neptune 4 Max install kit contains vendor files"
+	fi
+fi
 
 # --- Notes -----------------------------------------------------------------
 if [ -n "$NOTES" ]; then
@@ -294,6 +357,17 @@ else
 			echo "\`$NAME-neptune4max-update.squashfs\` is its Kiln OS update. Updates are"
 			echo "off on a Neptune until its owner turns them on"
 			echo "(\`/data/ad5x/os-updates.enable\`); see docs/neptune4max/updates.md."
+			echo
+		fi
+		if [ -n "$N4M_INSTALL" ]; then
+			echo "Installing on an Elegoo Neptune 4 Max (experimental; only the Max"
+			echo "whose print head hangs on a ribbon cable, mainboard ZNP-K1 V2.0; no"
+			echo "other Neptune 4 and never an AD5X):"
+			echo "\`$NAME-neptune4max-install.img.xz\` is the image for its eMMC module"
+			echo "(${N4M_RAW% *} bytes unpacked, sha256 \`${N4M_RAW#* }\`), written with the"
+			echo "module in a USB adapter, and \`$NAME-neptune4max-install-kit.zip\` has the"
+			echo "mainboard firmware for a microSD card and the backup tool. Back up the"
+			echo "module first: that backup is the way back. See docs/neptune4max/install.md."
 			echo
 		fi
 		# What's new: the release's CHANGELOG.md section

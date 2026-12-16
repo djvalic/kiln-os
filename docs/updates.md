@@ -140,7 +140,7 @@ is kept in the run's log folder (`update-<version>.zip`). It is never published,
   into recovery > Reboot / Power > Update Kiln's boot loader, with
   Settings > Advanced settings on;
   docs/own-boot-loader.md, "The main OS tells you").
-- Releases are public on GitHub (github.com/djvalic/kiln-os): no token
+- Releases are public on GitHub (github.com/kilnos-labs/kiln-os): no token
   needed. For a private repository, put a read token in
   `/data/ad5x/kiln-os.token`. A failed check shows an error in Fluidd and
   changes nothing.

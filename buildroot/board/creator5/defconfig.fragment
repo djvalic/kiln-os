@@ -1,53 +1,65 @@
 # Kiln OS for the Flashforge Creator 5 and Creator 5 Pro: WORK IN PROGRESS.
 #
-# The AD5X's image (ad5x_defconfig) with the Creator 5's printer choice,
-# patches (patches/shared, then patches/creator5) and 6.6 kernel
-# (kernel-ingenic66 BOARD=creator5). Its own on top: model detection, the
-# main board's reset, the small boards' waker, the Klipper config and
-# modules (board/creator5/post-build.sh, board/creator5/README.md); the
-# root overlay and the shared start scripts are the AD5X's, the AD5X-only
-# ones skipped (lib/printer.sh). No mainline 7.3 kernel (only the AD5X's
-# device tree exists there). Not for installing on a printer: the build
-# makes no update or install files (board/creator5/post-image.sh), the
-# bring-up runs from a USB stick (docs/creator5/bring-up.md).
+# Kiln's packages (kiln-system), Flashforge's X2600 boot platform
+# (flashforge-x2600, as the AD5X), the Creator 5's patches
+# (patches/shared, then patches/creator5) and 6.6 kernel (kernel-ingenic66
+# BOARD=creator5). Its own on top: model detection, the main board's reset,
+# the small boards' waker, the Klipper config and modules
+# (board/creator5/post-build.sh, board/creator5/README.md;
+# docs/layers.md). No mainline 7.3 kernel (only the AD5X's device tree
+# exists there). Installed into slot B by c5-install.sh
+# (docs/creator5/install.md), then updated through the Creator 5's
+# recovery OS in slot A (tools/make_swu.sh, docs/creator5/recovery-os.md).
+# With AD5X_RECOVERY_IMAGE set to the Creator 5's recovery
+# (creator5_recovery_defconfig) the image carries it and keeps slot A
+# current.
 # Build: make -C buildroot/src O=$PWD/buildroot/output-creator5 \
 #   BR2_EXTERNAL=$PWD/buildroot creator5_defconfig all
-# base: ad5x_defconfig
+# platform: x2600
+# base: common
 
-# Only what differs from ad5x_defconfig (tools/make_defconfig.py).
+# Only what is the Creator 5's (tools/make_defconfig.py): the X2600's lines
+# come from platform/x2600/platform.defconfig, every printer's from
+# board/common/common.defconfig.
 
-# BR2_KILN_PRINTER_AD5X is not set
 BR2_KILN_PRINTER_CREATOR5=y
-
 # Patches to the packages (Buildroot's and Kiln's own), patches/<folder>/<package>/:
 # shared (every printer), then the Creator 5's (buildroot/patches/README.md)
 BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared $(BR2_EXTERNAL_AD5X_PATH)/patches/creator5"
 
 BR2_TARGET_GENERIC_HOSTNAME="creator5"
+# Serial login on the debug console, ttyS0 (stock: console=ttyS0,115200n8).
+# The other UARTs belong to boards: ttyS2 mainboard MCU, ttyS4 IFS, ttyS5
+# eboard, ttyS7 weighing board.
+BR2_TARGET_GENERIC_GETTY_PORT="ttyS0"
+BR2_TARGET_GENERIC_GETTY_BAUDRATE_115200=y
+# Kiln's overlay (every printer), the Flashforge X2600 printers', then the
+# Creator 5's own (docs/layers.md)
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/common/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/flashforge-x2600/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/creator5/rootfs-overlay"
 
-# The AD5X's post-build, then the Creator 5's (its device profile into
+# The common post-build, then the Creator 5's (its device profile into
 # the image)
 BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/creator5/post-build.sh"
 
-# The root images only: no USB test stick, stock kernel or update files
-# until an image can be installed on a Creator 5
+# The root images only: no USB test stick or stock kernel (the AD5X's);
+# updates come from tools/make_swu.sh
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/creator5/post-image.sh"
+
+# Touch screen UI on the panel (S70helixscreen, on by default;
+# /data/ad5x/helixscreen.disable keeps it off)
+BR2_PACKAGE_HELIXSCREEN=y
+
+# Flashforge's X2600 boot platform (docs/layers.md)
+BR2_PACKAGE_FLASHFORGE_X2600=y
 
 # ext4 copy of the root (the AD5X's goes on its USB test stick)
 BR2_TARGET_ROOTFS_EXT2=y
+BR2_TARGET_ROOTFS_EXT2_4=y
 BR2_TARGET_ROOTFS_EXT2_LABEL="CREATOR5ROOT"
+BR2_TARGET_ROOTFS_EXT2_SIZE="768M"
 
-# No mainline 7.3 kernel: only the AD5X's device tree exists there
-# BR2_PACKAGE_AD5X_KERNEL_MAINLINE is not set
-
-# The speaker, the X2600's codec (board/creator5/sound, docs/sound.md):
-# alsa-lib, aplay for Kiln's player and HelixScreen's PCM pipe backend,
-# amixer and speaker-test for checks by hand. No alsamixer (ncurses) or
-# alsactl (no saved mixer state: the kernel's level stays).
-BR2_PACKAGE_ALSA_LIB=y
-BR2_PACKAGE_ALSA_UTILS=y
-BR2_PACKAGE_ALSA_UTILS_APLAY=y
-BR2_PACKAGE_ALSA_UTILS_AMIXER=y
-BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y
-# BR2_PACKAGE_ALSA_UTILS_ALSACTL is not set
-# BR2_PACKAGE_ALSA_UTILS_ALSAMIXER is not set
+# Realtek USB Ethernet adapters (r8152 in the Creator 5's kernel): their
+# firmware patches (rtl_nic/rtl8153*.fw, rtl8156*.fw), which the driver
+# loads when present; without them the adapter runs unpatched
+BR2_PACKAGE_LINUX_FIRMWARE=y
+BR2_PACKAGE_LINUX_FIRMWARE_RTL_815X=y

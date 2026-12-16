@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 13 Dec 2026 00:00:00 +0000
+Subject: [PATCH] FOCMotor: anti-windup against the circular voltage limit
+
+With circular_voltage_limit the vector's length is limited after the
+current PIs have run; each PI's integral keeps whatever the circle cut
+off its axis, and winds on while the vector sits on the limit. A caller
+that instead limits each PI to what its feed-forward leaves (limit =
+voltage_limit - |feed-forward|) gets no windup, but a PI with a large
+feed-forward then has almost no range: on a Creator 5 Pro at 849 mm/s
+the q feed-forward was 18.5 V of 21.6, the q PI could move the q
+voltage by 3.1 V, and the q current could not be reversed.
+
+circular_anti_windup (off by default; foc_current only): what the
+circle cuts off an axis comes off that axis' PI integral
+(back-calculation), never past zero, so the PIs can be given the full
+range and the circle does the limiting. PIDController::unwind() does
+the cut.
+
+Upstream: not yet sent
+SPDX-License-Identifier: MIT
+---
+ src/common/base_classes/FOCMotor.cpp | 6 ++++++
+ src/common/base_classes/FOCMotor.h   | 6 ++++++
+ src/common/pid.cpp                   | 8 ++++++++
+ src/common/pid.h                     | 6 ++++++
+ 4 files changed, 26 insertions(+)
+
+diff --git a/src/common/base_classes/FOCMotor.cpp b/src/common/base_classes/FOCMotor.cpp
+index 9236b0e..48e85bb 100644
+--- a/src/common/base_classes/FOCMotor.cpp
++++ b/src/common/base_classes/FOCMotor.cpp
+@@ -669,9 +669,15 @@ void FOCMotor::loopFOC() {
+     if(voltage.d*voltage.d + voltage.q*voltage.q > limit2){
+       // sqrtf, not _sqrt(): its approximation is a few percent off
+       float d_max = voltage_limit*sqrtf(1.0f - circular_q_min*circular_q_min);
++      float d_req = voltage.d, q_req = voltage.q;
+       voltage.d = _constrain(voltage.d, -d_max, d_max);
+       float q_max = sqrtf(limit2 - voltage.d*voltage.d);
+       voltage.q = _constrain(voltage.q, -q_max, q_max);
++      // the current PIs' integrals don't keep what the circle cut
++      if(circular_anti_windup && torque_controller == TorqueControlType::foc_current){
++        PID_current_d.unwind(d_req - voltage.d);
++        PID_current_q.unwind(q_req - voltage.q);
++      }
+     }
+   }
+ 
+diff --git a/src/common/base_classes/FOCMotor.h b/src/common/base_classes/FOCMotor.h
+index d476c4d..6cbc8f7 100644
+--- a/src/common/base_classes/FOCMotor.h
++++ b/src/common/base_classes/FOCMotor.h
+@@ -281,6 +281,12 @@ class FOCMotor
+      * (0..1; the d axis gets at most sqrt(1 - share^2) of it)
+      */
+     float circular_q_min = 0.0f;
++    /**
++     * With circular_voltage_limit and foc_current: what the circle cuts
++     * off an axis is taken off that axis' current PI integral
++     * (back-calculation; the integral never changes sign from it)
++     */
++    bool circular_anti_windup = false;
+     float velocity_limit; //!< Velocity limiting variable - global limit
+ 
+     // motor status vairables
+diff --git a/src/common/pid.cpp b/src/common/pid.cpp
+index 3bf3b49..b764520 100644
+--- a/src/common/pid.cpp
++++ b/src/common/pid.cpp
+@@ -63,6 +63,14 @@ float PIDController::operator() (float error){
+     return output;
+ }
+ 
++void PIDController::unwind(float excess){
++    float integral = integral_prev - excess;
++    // never past zero: the proportional part's share of the cut stays
++    if(integral * integral_prev < 0) integral = 0;
++    integral_prev = integral;
++    output_prev -= excess;
++}
++
+ void PIDController::reset(){
+     integral_prev = 0.0f;
+     output_prev = 0.0f;
+diff --git a/src/common/pid.h b/src/common/pid.h
+index 20e1123..2ffec30 100644
+--- a/src/common/pid.h
++++ b/src/common/pid.h
+@@ -30,6 +30,12 @@ public:
+ 
+     float operator() (float error);
+     void reset();
++    /**
++     * Back-calculation anti-windup: the last output was cut by excess
++     * (requested - applied) further down the line; take it off the
++     * integral, never past zero
++     */
++    void unwind(float excess);
+ 
+     float P; //!< Proportional gain 
+     float I; //!< Integral gain 

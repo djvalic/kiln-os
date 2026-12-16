@@ -1,0 +1,59 @@
+#!/bin/sh
+# Creator 5 recovery OS: the board, in place of the AD5X's S07ad5x-board
+# (ad5x-recovery.mk). No heartbeat: the Creator 5 has no PC11 to blink.
+# On our 6.6 (S00ad5x-recovery-kernel): the recovery logo and the
+# backlight. The panel is 480x800, turned 90 degrees in a landscape screen
+# (fbcon=rotate:3), so the frame is the AD5X's logo turned the same way,
+# rendered ahead: /usr/share/ad5x/recovery-logo-turned-32.raw.gz
+# (tools/make_logo.py --raw-turned: XRGB8888, 480 pixels a line, stride
+# 1920), written to /dev/fb0 with busybox, then the pan to frame 0. Any
+# other framebuffer gets no logo, the backlight still comes on. On the
+# stock 5.10 (6.6 didn't start): nothing, stock's board tools are the
+# AD5X's.
+# Test overrides: AD5X_LIB (/usr/lib/ad5x), AD5X_SYS (/sys), AD5X_DEV
+# (/dev), AD5X_SHARE (/usr/share/ad5x), AD5X_KERNEL (kernel.sh).
+LIB=${AD5X_LIB:-/usr/lib/ad5x}
+SYS=${AD5X_SYS:-/sys}
+DEV=${AD5X_DEV:-/dev}
+SHARE=${AD5X_SHARE:-/usr/share/ad5x}
+KERNEL=stock
+[ -f $LIB/kernel.sh ] && . $LIB/kernel.sh
+
+# turned_logo: the pre-rendered frame into fb0 and the pan; why not on stdout
+turned_logo() {
+	fb=$SYS/class/graphics/fb0
+	raw=$SHARE/recovery-logo-turned-32.raw.gz
+	[ -e $DEV/fb0 ] || { echo "no framebuffer"; return 1; }
+	bpp=$(cat $fb/bits_per_pixel 2>/dev/null)
+	stride=$(cat $fb/stride 2>/dev/null)
+	if [ "$bpp" != 32 ] || [ "$stride" != 1920 ]; then
+		echo "$bpp bpp, stride $stride (only 32 bpp, 480 pixels a line)"
+		return 1
+	fi
+	[ -f $raw ] || { echo "no $raw"; return 1; }
+	zcat $raw > $DEV/fb0 || { echo "writing $raw failed"; return 1; }
+	echo 0,0 > $fb/pan 2>/dev/null
+	return 0
+}
+
+case "$1" in
+start)
+	if [ $KERNEL != own ]; then
+		echo "board: stock kernel: no logo, no backlight (6.6 didn't start)"
+		ad5x-bootlog "  stock kernel: board untouched"
+		exit 0
+	fi
+	echo 0 > $SYS/class/graphics/fbcon/cursor_blink 2>/dev/null
+	if msg=$(turned_logo </dev/null); then
+		ad5x-bootlog "  logo $SHARE/recovery-logo-turned-32.raw.gz"
+	else
+		echo "board: logo not shown: $msg"
+		ad5x-bootlog "  logo not shown: $msg"
+	fi
+	for b in $SYS/class/backlight/*; do
+		[ -e $b/bl_power ] && echo 0 > $b/bl_power 2>/dev/null
+		[ -e $b/brightness ] && cat $b/max_brightness > $b/brightness 2>/dev/null
+	done
+	;;
+esac
+exit 0

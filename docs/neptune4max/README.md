@@ -3,7 +3,14 @@
 Device id `neptune4max`, platform `rk3328` (aarch64, Cortex-A53), status
 **experimental**: images build, and the system runs on one printer (the
 owner's, with a BTT Eddy): it boots, Klipper is ready, it homes and meshes
-with the Eddy. Nothing has been printed yet, and no install images are published; each Kiln OS release carries its update file, which a Neptune installs only after its owner turns updates on ([updates.md](updates.md)). Never give these files to an AD5X or a Creator 5.
+with the Eddy. Nothing has been printed yet. Each Kiln OS release carries its update file, which a Neptune installs only after its owner turns updates on ([updates.md](updates.md)). The files of a first install (the eMMC image and the install kit) are in a release only when the owner switched them on for it (`buildroot/board/neptune4max/release.conf`, off by default); the install from Elegoo's firmware has not been done on a stock printer. Never give these files to an AD5X or a Creator 5.
+
+- [install.md](install.md): **the user guide**: who it is for (only the
+  ribbon-cable Max, ZNP-K1 V2.0), what to buy, the backup, writing the
+  eMMC module, the mainboard firmware from a microSD card, the first
+  start, the wizard, updates and recovery, each step with what was tested
+- [return-to-stock.md](return-to-stock.md): going back to Elegoo's
+  firmware with the backup
 
 - [device.md](device.md): the device profile (generated from
   `buildroot/board/neptune4max/device.toml`)
@@ -14,6 +21,8 @@ with the Eddy. Nothing has been printed yet, and no install images are published
   probe plugin such as kiln-eddy, and the switch from Neptune OS's
   `eddy.cfg`) and the print macros (PRINT_START and the rest,
   KILN_Z_MODE)
+- [wifi.md](wifi.md): joining a Wi-Fi network (a file on the boot
+  partition, or SSH)
 - [bring-up.md](bring-up.md): how to build, the flash plan, the real-time
   kernel and what is still to be done and measured
 - [updates.md](updates.md): the root agent's device mode, plugin root
@@ -36,7 +45,7 @@ own any more. Copied, with a line in each file that names its origin:
 | `buildroot/board/neptune4max/boot.cmd` | `board/neptune/boot.cmd` |
 | `buildroot/board/neptune4max/image/assemble.sh`, `image/bootfs/` | `image/assemble.sh`, `image/bootfs/` |
 | `buildroot/board/neptune4max/rootfs-overlay/etc/{fstab,inittab}` | `board/neptune/rootfs-overlay/` |
-| `buildroot/package/neptune4max-system/` (preinit, watchdog, bootstate, neptune-update (Kiln added `--recovery`), CPU and IRQ placement, S98printer-health, S55klipper-mcu, supervisorctl shim) | `system/rootfs/`, `printer-stack` |
+| `buildroot/package/neptune4max-system/` (preinit, watchdog, bootstate, neptune-update (Kiln added `--recovery`), Kiln's `neptune-recovery-update`, `fat-swap` and `S99neptune-recovery-update`, CPU and IRQ placement, S98printer-health, S55klipper-mcu, supervisorctl shim) | `system/rootfs/`, `printer-stack` |
 | `buildroot/package/neptune4max-mcu-firmware/`, `buildroot/patches/neptune4max/neptune4max-mcu-firmware/` | `package/neptune-mcu-firmware` |
 | `buildroot/package/neptune4max-recovery/`, `buildroot/board/neptune4max-recovery/` | `recovery/`, `common/rootfs/`, `board/neptune-recovery/` |
 | `buildroot/board/neptune4max/test/` (QEMU tests) | `recovery/test/qemu-test.sh`, `tools/qemu-image-test.sh` |
@@ -57,7 +66,8 @@ What changed on the way in:
   other slot.
 - **Network**: Kiln's NetworkManager (`S40ad5x-network`), not Neptune OS's
   udhcpc; `NET_*` in `neptune/neptune.conf` now applies to the recovery
-  only.
+  only. Wi-Fi (the board's AP6212 module, which Neptune OS left off) is
+  in the main image: [wifi.md](wifi.md), [hardware.md](hardware.md#wi-fi).
 - **Services**: Kiln's start scripts (S61klipper, S62moonraker, S63nginx,
   the web UIs, the plugins), and Neptune OS's touch screen service
   (below). No kiln-host (klippy runs), no IFS, none of the AD5X's boot
@@ -82,6 +92,7 @@ runs the same service as Neptune OS for it: OpenNeptune3D's
 | Settings | `printer_data/config/display_connector.cfg`. A printer without one gets the image's default (`/usr/share/neptune/defaults/display_connector.cfg`: `printer_model = N4Max`, `display_type = elegoo`); an existing file (one from Neptune OS) is kept as it is. The service writes the file itself when the screen's temperature presets are saved |
 | Off | `DISPLAY=no` in `/data/neptune/printer.conf` (as on Neptune OS) |
 | Logs | `printer_data/logs/display_connector.log` (errors), `display-stdout.log` (output, tracebacks, restarts) |
+| Screen firmware | `printer_data/logs/screen-firmware.txt`: the model and UI version the screen reported, and whether Kiln was tested with it ("Screen firmware versions" below) |
 | In the browser | `SCREEN_MIRROR=yes` in `/data/neptune/printer.conf`: a view-only copy of the screen as Fluidd's "screen" tile ("Screen in the browser" below); off by default |
 | Service buttons | `neptune-service` and the supervisorctl shim know `display`, so Fluidd's restart button for it works with a Neptune OS `moonraker.conf` |
 
@@ -92,6 +103,34 @@ Creator 5's images don't have the package or the marker (their defconfigs
 are unchanged).
 
 A Kiln-styled screen (own HMI) is planned: [screen-plan.md](screen-plan.md).
+
+### Screen firmware versions
+
+The screen's UI is its own firmware, and display_connector's page tables
+fit certain versions of it. Kiln was tested on one screen only:
+**Elegoo's UI 1.2.12** (`display_type = elegoo`). display_connector's own
+list at Kiln's pinned commit is 1.2.11, 1.2.12, 1.2.13, 1.2.14, 1.2.14.1,
+1.2.16, 1.2.17 and 1.2.18 for Elegoo's UI, and 0.1.5 for OpenNeptune's
+display_firmware (`display_type = openneptune`, not tested with Kiln).
+
+At each start the display service reads the screen's model (its answer to
+`connect`) and its UI version (the About page's `information.lversion`)
+and writes `printer_data/logs/screen-firmware.txt` (Fluidd and Mainsail
+list it with the logs). Nothing is blocked; the file's `state` line says:
+
+| state | Means | Also |
+|---|---|---|
+| `tested` | a version Kiln was tested with | |
+| `untested` | not tested with Kiln, but on display_connector's list: the screen should work | a `WARNING` line starting `Kiln: screen` in `display-stdout.log` |
+| `unsupported` | on neither list: pages can be missing or wrong, buttons can do nothing. When the version belongs to the other `display_type`, the file says which to set | an `ERROR` line in `display_connector.log`; display_connector itself draws "WARNING: Unsupported Display Firmware Version" on the screen |
+| `not read` | the screen gave no UI version (a firmware without that field, or no answer); display_connector then keeps reconnecting and the screen can stay on its start picture | the error in the file and in `display_connector.log` |
+
+The printer is not affected by any of these: Fluidd and Mainsail work
+without the screen. When reporting a screen problem, attach
+`screen-firmware.txt`. The tested list is `TESTED` in
+`buildroot/package/display-connector/kiln_screen/firmware.py`, the only
+place; S71neptune-display runs display_connector through that module
+(`python3 -m kiln_screen.firmware`), which doesn't change it.
 
 ### Screen in the browser
 

@@ -40,8 +40,8 @@ exists and does what is described below.
 | `_M106 FAN_MAX_SPEED=` | | part fan at the percentage x 0.5 | bambufy-compat |
 | `TIMELAPSE_TAKE_FRAME` | 9,469 | nothing; the `timelapse` plugin ([kiln-timelapse](https://github.com/djvalic/kiln-timelapse)) replaces it | zmod-compat |
 | `SET_ACTIVE_SPOOL ID=` / `CLEAR_ACTIVE_SPOOL` | 9 | Spoolman through Moonraker once `variable_spoolman: 1` (otherwise a message; without Moonraker's `[spoolman]` Klipper would stop the print) | zmod-compat |
-| `SET_PRINT_STATS_INFO` | 138 | Klipper's, plus pause at a layer | zmod-compat |
-| `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER` | | pause when the layer starts (`MACRO=` default `PAUSE`); Fluidd/Mainsail use these too | zmod-compat |
+| `SET_PRINT_STATS_INFO` | 138 | Klipper's, plus pause at a layer | Kiln OS itself (every printer; in zmod-compat up to 1.5.2) |
+| `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER` | | pause when the layer starts (`MACRO=` default `PAUSE`); Mainsail's and Fluidd's names, not zMod's own | Kiln OS itself (every printer; in zmod-compat up to 1.5.2) |
 | `M600` | | filament change: `PAUSE`, Z +50 mm (the bed lowers; zMod's park lift, at most to 5 mm under the top of Z; `variable_lift` in `local.cfg`), then `_GOTO_TRASH` into the purge box. `RESUME` goes back like the IFS swap: still lifted, Y first (out of the box), then X, then Z down over the print position, ending in the same G-code state (modes, speed, E) as before; a filament purged by hand at the box no longer gets dragged onto the bed or the print. `T=`/`TRASH=` do nothing on the AD5X, as in zMod. Not homed: pauses only. The plugin's `PAUSE`/`RESUME` call `ad5x.cfg`'s (`_KILN_PAUSE`/`_KILN_RESUME`): since 1.5.0 every pause parks in the purge box (`M600` then lifts to its 50 mm there, only up: a park already lower near the bottom switch stays) and `RESUME` heats, primes and brushes at the box and goes back lifted, Y then X, then Z, at `M600`'s height after an `M600`. A print that stopped inside the box column (past Y 220, a slicer purge at the box) goes back X first at Y 220, then along Y. With the pause park off (`[gcode_macro _KILN_PAUSE_PARK]` `variable_enable: False`) `M600` returns its own way as above and a pause without `M600` resumes with Klipper's single move | zmod-compat |
 | `LINE_PURGE` | | `_PRIME_LINE FORCE=1` (line in front of the labelled objects; the printer's `macros/prime_line.cfg`, a message without it). During a print, skipped with a console line once `PRINT_START` has drawn its prime line; `LINE_PURGE FORCE=1` draws anyway ("KAMP" below) | zmod-compat |
 | `LED_ON`, `LED_OFF`, `LED S=0-100` | | chamber light | zmod-compat |
@@ -97,7 +97,7 @@ colour when a print starts (`AUTO_ASSIGN_COLORS`, on by default); with
 
 | `auto_assign_colors` | `START_PRINT` | Tool map for the print |
 |---|---|---|
-| not set (the default), 1 | `IFS_MAP_MODE MODE=loaded ZMOD=1` before `PRINT_START` | the file's tools to the loaded slots by material and colour (`klipper/extras/ifs.py`); the map mode from before comes back when the print ends, in any state |
+| not set (the default), 1 | `IFS_MAP_MODE MODE=loaded ZMOD=1` before `PRINT_START` | the file's tools to the loaded slots by material and colour (`klipper/ad5x/extras/ifs.py`); the map mode from before comes back when the print ends, in any state |
 | 0 | no `IFS_MAP_MODE`, one console line | as the printer has it: fixed mode keeps T0-T3 -> slots 1-4 and any `IFS_MAP_TOOL` (console or screen) set before the print; loaded mode stays loaded |
 | 2-30 | as 1 | as 1; zMod's checks that stop a silent print on a poor match are not done (a line says so when it is saved) |
 
@@ -291,7 +291,7 @@ Differences from zMod:
 | `[extruder] pressure_advance: 0.035` (0.6 nozzle) | the files set it with `SET_PRESSURE_ADVANCE`; for others put it in `local.cfg` |
 | `[quickswap] insert_base_distance: 8.0` | `[ifs] prime_length` (see above) |
 | `filament_unload_before_cutting` | `[ifs] pre_cut_retract_length` (experimental, mode 2 PLA only; see above) |
-| `[zmod_ifs]` | none needed (`klipper/extras/ifs.py`) |
+| `[zmod_ifs]` | none needed (`klipper/ad5x/extras/ifs.py`) |
 
 Example `local.cfg` lines:
 

@@ -15,7 +15,7 @@ You need `bash` and `python3` (Linux, macOS, or WSL on Windows) and a copy
 of Kiln OS:
 
 ```
-git clone https://github.com/djvalic/kiln-os
+git clone https://github.com/kilnos-labs/kiln-os
 cd kiln-os
 ```
 

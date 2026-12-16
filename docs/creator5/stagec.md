@@ -65,7 +65,9 @@ Every control period (20 kHz, the glue's control interrupt), for a channel in mo
      after 20 ms at rest the observer and the tracker are set to it, and for the next
      `primed_time` of movement the closed loop takes over. It failed on the printer (section 10,
      item 7); the simulation reports it (section P) but no longer checks it.
-   - **Down**: below 1.5 rev/s (60 mm/s) once any priming has run out.
+   - **Down**: below 2.0 rev/s (80 mm/s) once any priming has run out (1.5 until 2026-12-12:
+     braking from 600 mm/s on the printer, Y fell back at 62 mm/s, the tracker's speed off the
+     commanded; 2.0 ran clean).
    - **Blend**: 10 ms each way (1 ms from rest, where open loop makes no torque). The current
      vector is (1 − α) · open loop's (run current at the commanded angle, cut to what the bus
      holds at speed as in stage B) + α · closed loop's (q current on the tracker's angle), in a
@@ -575,3 +577,61 @@ speed or temperature, with no metric worse.
     ripple, would give each printer its own; until then the values are this printer's, from
     the bench. Which speed and which part of the move the fallbacks come at is what the
     fallback record (section 2, item 9) is for.
+13. **The open loop's current cut in a handover at 30,000 mm/s²** (2026-12-12): from rest the
+    handover comes at 100 mm/s and the 10 ms blend ends near 460 mm/s, above the open loop's top
+    speed at 1.8 A, so the open loop's share has its current cut for a few ms (139-143 periods
+    a motor on the printer's sweep, no fallback; none at 20,000). A blend shortened under hard
+    acceleration (at most 1.25-5 rev/s of speed rise, `STAGEC_B2B_DWELL=0.1 stagec_sim --b2b`,
+    moves from rest) removed the cut at 20,000 but at 30,000 fell back and stalled, rigid and
+    on 10 and 30 N·m/rad belts, where the 10 ms blend holds: the closed loop taking over that
+    fast from an open loop at a large load angle is the bigger bump. Left as it is: the spec
+    (no fallbacks, stalls or shutdowns) holds.
+14. **The load angle under hard acceleration and braking** (2026-12-13): the closed loop's load
+    angle grows with the acceleration (about 2.2° per 1,000 mm/s² in the simulation, 62-79° at
+    25,000-30,000 mm/s² on the printer), and a fixed `lost_deg` / `stall_deg` gave up the loop
+    mid-move: the fallback's open loop then stalled. Three changes, each from a bench failure:
+    `fast_lag_deg` (100°: where open loop couldn't make the run current at the commanded speed,
+    the load angle is left to the stall check), no hold-off after a fallback below the
+    handover speed (only the 1 ms blend out, so the next move can hand over), and
+    `lag_acc_deg` (60° per 1,000 motor rev/s² added to `lost_deg` and `stall_deg` while not in
+    open loop) with `speed_acc_ms` (1 ms: the speed check's tolerance plus the commanded
+    acceleration times this). With them: 25,000 mm/s² clean on the printer (Y-only 600 mm/s
+    and diagonals at 600), 30,000 clean for Y-only at 600 and for diagonals at 560 (792 mm/s
+    on the motor). Only `lag_acc_deg` is seen working in the simulation (`STAGEC_BELT_KB=10`
+    or softer, `stagec_sim --b2b`): the speed check's braking fallbacks (why 0x08, 35-72 mm/s
+    at 25,000-37,000 mm/s² on the printer) don't happen there. The blocked-rotor checks
+    (section 7) run at a steady speed and don't change; a rotor blocked during a hard
+    acceleration is caught up to the allowance later (about 45° at 30,000 mm/s²).
+15. **Diagonals at 600 mm/s and 30,000 mm/s²** (2026-12-13): one motor runs at 849 mm/s and
+    brakes at 42,400 mm/s², right at the closed loop's voltage limit at 1.8 A (the speed cap
+    is 855 mm/s on the motor). In the simulation (`STAGEC_J_SCALE=0.8 STAGEC_BELT_KB=30
+    STAGEC_B2B_SPEED=849 STAGEC_B2B_DIST=360 STAGEC_B2B_ACCS=42400 stagec_sim --b2b`) the
+    braking's q current needs more voltage than there is (ωL about 20 Ω), the d and q
+    currents overshoot to 2.7 A and the overcurrent check trips; at 800 mm/s on the motor it
+    holds. On the printer 2 of 6 runs failed, both after a Y-only run at 600 mm/s and both
+    with a handover in the 60 mm/s warm-up (85 mm/s on the motor, below the handover speed):
+    a fallback braking at 246-455 mm/s with a load angle of 140-158°, then a stall; with
+    `stall_shutdown: False` the current then ran past the sense's range ("Motor current
+    sense fault") as the return move started in open loop. 4 runs without the Y-only part
+    were clean, as were all at 560 mm/s. A speed limit per motor (diagonals at about 560 mm/s)
+    keeps the motors out of it; why the warm-up handed over is open.
+16. **The lock after a hard acceleration into the voltage limit** (2026-12-13): a diagonal
+    joined to the move before it, at 600 mm/s and 28,000-30,000 mm/s², shut the printer down
+    ("Motor current sense fault"). The capture (`motor_stagec_query_capture`, now with the
+    d/q feed-forward and applied voltages) showed it: at the end of the acceleration the rotor
+    ran ahead, the speed loop asked for -0.5 A of q current while +0.3 A flowed, and the q
+    current PI, limited to what its 18.5 V feed-forward left of the 21.6 V limit (3.1 V),
+    couldn't bring it down; the d PI wound to its rail on the cross-coupling term's error
+    (ωL times the q current's miss, about 16 V) and the vector stayed pinned. Fixed by giving
+    the current PIs the full range and letting the circle limit the vector, with
+    back-calculation anti-windup of what it cuts (Arduino-FOC 0005, `circular_anti_windup`).
+    The q set point is also kept to what the circle can drive at the rotor's speed
+    (`iq_vclamp`, 1.0; in the simulation and on the printer it doesn't bind). Keeping a share
+    of the limit for q instead (`vlim_q_min`, Arduino-FOC 0003's `circular_q_min`) made it
+    worse on the printer (load angle 134°, then the sense fault) and stays 0. On the printer
+    afterwards: joined diagonals at 30,000 mm/s² with no shutdown and no fallback.
+17. **Diagonals at 600 mm/s and 30,000 mm/s² are past the drive's voltage** (2026-12-13): with
+    the lock gone, the last 5 ms of the diagonal's acceleration (750-849 mm/s on the motor,
+    42,400 mm/s²) leave the q axis no voltage, and the load angle peaks at 107° (no tool) or
+    118-180° (tool 4 on the carriage: one motor slipped an electrical cycle). The options and
+    the measurements: [acceleration-30k.md](acceleration-30k.md).

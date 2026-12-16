@@ -28,7 +28,7 @@ binary_next_line = false
 
 # Python: 4 spaces, Klipper's 80 columns (ruff.toml); also the Python
 # programs among the shell scripts in bin/
-[{*.py,buildroot/package/ad5x-system/bin/ad5x-fb-progress,buildroot/package/ad5x-system/bin/ad5x-fb-show,buildroot/package/ad5x-system/bin/ad5x-sound,buildroot/package/ad5x-system/bin/ad5x-touch-units}]
+[{*.py,buildroot/package/ad5x-system/bin/ad5x-fb-progress,buildroot/package/kiln-system/bin/ad5x-fb-show,buildroot/package/kiln-system/bin/ad5x-sound,buildroot/package/ad5x-system/bin/ad5x-touch-units}]
 indent_style = space
 indent_size = 4
 max_line_length = 80

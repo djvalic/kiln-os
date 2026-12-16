@@ -12,6 +12,8 @@
 #   - this start is confirmed (neptune-bootstate: no TRY, BOOTCOUNT 0):
 #     never while a slot is tried after an update (the other slot is the
 #     one that works) or while an update waits for its reboot;
+#   - the recovery is not being written (neptune-recovery-update busy):
+#     the reboot after this install would cut that write short;
 #   - the file's sha256 is SHA256;
 #   - it is a system image for this printer: its etc/kiln/device.json has
 #     this printer's id (/etc/kiln/device.json), and it has etc/kiln-version,
@@ -23,12 +25,14 @@
 # reboots and U-Boot starts this slot again.
 # Exit: 0 written (the agent reboots), 3 refused (the last line says why,
 # for Moonraker's reason), 1 failed, 2 wrong use.
-# NEPTUNE_BOOTSTATE, NEPTUNE_UPDATE, KILN_DEVICE_JSON, KILN_MOUNT,
-# KILN_UMOUNT and KILN_RUN replace the programs and places
+# NEPTUNE_BOOTSTATE, NEPTUNE_UPDATE, NEPTUNE_RECOVERY_UPDATE,
+# KILN_DEVICE_JSON, KILN_MOUNT, KILN_UMOUNT and KILN_RUN replace the
+# programs and places
 # (tools/test_neptune_os_update.sh).
 set -u
 BOOTSTATE=${NEPTUNE_BOOTSTATE:-neptune-bootstate}
 UPDATE=${NEPTUNE_UPDATE:-neptune-update}
+RECUPDATE=${NEPTUNE_RECOVERY_UPDATE:-neptune-recovery-update}
 DEVJSON=${KILN_DEVICE_JSON:-/etc/kiln/device.json}
 MOUNT=${KILN_MOUNT:-mount}
 UMOUNT=${KILN_UMOUNT:-umount}
@@ -66,6 +70,9 @@ elif [ -n "$try" ]; then
 fi
 [ "$count" = 0 ] ||
 	refuse "start-up has not finished yet (this start isn't confirmed yet), try again in a few minutes"
+if $RECUPDATE busy 2>/dev/null; then
+	refuse "the recovery OS is being written, try again in a few minutes"
+fi
 
 have=$(sha256sum < "$f" | cut -d' ' -f1)
 [ "$have" = "$want" ] || fail "sha256 mismatch: $have, expected $want"

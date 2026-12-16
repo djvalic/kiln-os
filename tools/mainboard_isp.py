@@ -29,7 +29,7 @@ inside flash_n32.py before they moved (tools/test_flash_n32.py runs the
 AD5X's tool side by side with its copy from before: the same pin writes,
 sleeps, serial bytes, output and exit status).
 
-Installed on both images as /usr/lib/ad5x/mainboard_isp.py (ad5x-system);
+Installed on both images as /usr/lib/ad5x/mainboard_isp.py (flashforge-x2600);
 the tools find it next to themselves first (a checkout's tools/).
 """
 

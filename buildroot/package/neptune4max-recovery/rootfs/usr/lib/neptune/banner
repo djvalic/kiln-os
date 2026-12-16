@@ -1,8 +1,11 @@
 #!/bin/sh
 # From the owner's Neptune OS (recovery/rootfs/usr/lib/neptune/banner); Kiln OS name.
-# Prints the recovery banner (version, IP, eMMC) on the console, and keeps
-# /etc/issue (shown above the serial login prompt) in step with it.
+# Prints the recovery banner (version, IP, eMMC, why the recovery runs and
+# the way back to the main system) on the console, and keeps /etc/issue
+# (shown above the serial login prompt) in step with it. "show": the same
+# text at a login (/etc/profile.d/neptune-banner.sh, SSH too).
 . /usr/lib/neptune/common.sh
+. /usr/lib/neptune/bootstate.sh
 neptune_net_conf
 
 text() {
@@ -20,6 +23,16 @@ text() {
 	for a in $addrs; do echo " ssh root@${a%/*}"; done
 	echo " mDNS: $(hostname).local"
 	echo " eMMC: ${emmc:-not found}${size:+ ($size bytes, read-only until neptune-flash writes)}"
+	case "$(neptune_boot_reason)" in
+	request)
+		echo " Started on request (neptune-boot-recovery). The next start is Kiln OS"
+		echo " again: reboot, or neptune-boot-main" ;;
+	fallback)
+		echo " Kiln OS did not finish its start $(cat "$NEPTUNE_RUN/boot-count" 2>/dev/null) times, so every start is this"
+		echo " recovery now. Back to Kiln OS: neptune-boot-main  (other slot: a|b)" ;;
+	*)
+		echo " Back to Kiln OS: neptune-boot-main" ;;
+	esac
 	echo "================================================================"
 }
 

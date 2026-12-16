@@ -16,6 +16,7 @@ define NEPTUNE4MAX_RECOVERY_INSTALL_TARGET_CMDS
 	cp -a $(@D)/common/rootfs/. $(TARGET_DIR)/
 	cp -a $(@D)/rootfs/. $(TARGET_DIR)/
 	chmod 0755 $(TARGET_DIR)/usr/bin/neptune-flash \
+		$(TARGET_DIR)/usr/bin/neptune-boot-main \
 		$(TARGET_DIR)/etc/init.d/S* \
 		$(TARGET_DIR)/usr/share/udhcpc/neptune.script \
 		$(TARGET_DIR)/usr/lib/neptune/network \

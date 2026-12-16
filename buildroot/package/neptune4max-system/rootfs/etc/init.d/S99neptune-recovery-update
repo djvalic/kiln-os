@@ -1,0 +1,21 @@
+#!/bin/sh
+# The recovery travels with Kiln OS: when the recovery partition (p2) holds
+# another recovery than the one this image carries (after a Kiln OS update,
+# or a recovery written by hand), neptune-recovery-update writes this one,
+# in the background: once this start is confirmed (S98printer-health; after
+# an update that is when Moonraker and Klipper came up healthy, and a slot
+# that fails that check reboots before anything is written), Moonraker
+# answers and no print runs. The same recovery already there: nothing is
+# written and nothing waits. docs/neptune4max/updates.md, "The recovery";
+# off with /data/ad5x/recovery-update.disable; log in
+# /data/neptune/recovery-update.log.
+case "$1" in
+start)
+	[ -x /usr/bin/neptune-recovery-update ] || exit 0
+	setsid /usr/bin/neptune-recovery-update auto </dev/null 2>&1 |
+		logger -t neptune-recovery-update &
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

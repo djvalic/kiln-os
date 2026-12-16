@@ -40,7 +40,7 @@ checks and the MCU clock depend on them); only the writing changes. For
 Klipper's `scripts/graphstats.py` over a whole print, use `extended`: in
 `short` it has one point a minute.
 
-Code: `klipper/extras/ad5x_log.py`, `[ad5x_log]` in `ad5x.cfg`.
+Code: `klipper/ad5x/extras/ad5x_log.py`, `[ad5x_log]` in `ad5x.cfg`.
 
 ### Other klippy.log changes
 
@@ -61,7 +61,7 @@ Code: `klipper/extras/ad5x_log.py`, `[ad5x_log]` in `ad5x.cfg`.
 Klipper keeps at most 5 dated files. Before Klipper starts (boot, Klipper
 service restart), `S61klipper` also removes the oldest dated files once
 they and `klippy.log` pass 50 MB together; `klippy.log` and the newest dated
-file always stay (`buildroot/package/ad5x-system/lib/logs.sh`).
+file always stay (`buildroot/package/kiln-system/lib/logs.sh`).
 
 ## The touch screen's and Moonraker's logs
 

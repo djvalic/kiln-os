@@ -98,7 +98,7 @@ BR2_PACKAGE_LIBCURL=y
 # This project
 BR2_PACKAGE_KLIPPER=y
 BR2_PACKAGE_MOONRAKER=y
-# Fluidd on port 80 through nginx (S63nginx, board/ad5x/rootfs-overlay/etc/nginx)
+# Fluidd on port 80 through nginx (S63nginx, board/common/rootfs-overlay/etc/nginx)
 BR2_PACKAGE_FLUIDD=y
 # Mainsail beside it, served instead of Fluidd once the owner picks it
 # (ad5x-webui, docs/web-interface.md)
@@ -112,7 +112,7 @@ BR2_PACKAGE_NGINX_HTTP_GUNZIP_MODULE=y
 # BR2_PACKAGE_NGINX_HTTP_UWSGI_MODULE is not set
 # BR2_PACKAGE_NGINX_HTTP_SCGI_MODULE is not set
 # BR2_PACKAGE_NGINX_HTTP_MEMCACHED_MODULE is not set
-BR2_PACKAGE_AD5X_SYSTEM=y
+BR2_PACKAGE_KILN_SYSTEM=y
 # Kiln's Rust programs kiln-host, kiln-metadata and kiln-agent, built from
 # their public source with the pinned Rust nightly (host-kiln-rust,
 # pkg-kiln-cargo.mk). Fallback: BR2_PACKAGE_KILN_RUST_BIN=y in place of
@@ -147,12 +147,19 @@ BR2_TARGET_GENERIC_HOSTNAME="ad5x"
 # eboard, ttyS7 weighing board.
 BR2_TARGET_GENERIC_GETTY_PORT="ttyS0"
 BR2_TARGET_GENERIC_GETTY_BAUDRATE_115200=y
-BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/rootfs-overlay"
+# Kiln's overlay (every printer), the Flashforge X2600 printers', then the
+# AD5X's own (docs/layers.md)
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/common/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/flashforge-x2600/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/rootfs-overlay"
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5x/post-image.sh"
 
 # Touch screen UI on the panel (S70helixscreen, on by default;
 # /data/ad5x/helixscreen.disable keeps it off)
 BR2_PACKAGE_HELIXSCREEN=y
+
+# Flashforge's X2600 boot platform and the AD5X's own start-up
+# (docs/layers.md)
+BR2_PACKAGE_FLASHFORGE_X2600=y
+BR2_PACKAGE_AD5X_SYSTEM=y
 # The opt-in mainline 7.3 kernel (kernel-mainline/: the AD5X's device tree)
 BR2_PACKAGE_AD5X_KERNEL_MAINLINE=y
 

@@ -380,9 +380,10 @@ supply.
 
 `S01ad5x-tryboot` (first init script) writes `ota:kernel` when the kernel
 command line has `root=/dev/mmcblk0p4`; `S99ad5x-booted` (last) writes
-`ota:kernel2` again if dropbear is running. A system that fails after its
-init has started comes back up on stock at the next power cycle. Both do
-nothing in USB test mode or when booted from slot A.
+`ota:kernel2` again once the start is confirmed (below, "Boot
+confirmation"). A system that fails after its init has started comes back
+up on the other slot at the next boot. Both do nothing in USB test mode or
+when booted from slot A.
 
 The slot is also read from `root=PARTLABEL=rootfs` /
 `root=PARTLABEL=rootfs2` (as a boot loader of our own would pass it; main
@@ -396,6 +397,186 @@ on. The update agent, `ad5x-update` and `ad5x-boot-recovery` also need
 (`start_done` in `lib/slot.sh`): when `S01ad5x-tryboot` left the flag on
 this slot because the other can't start, the flag alone would say
 start-up had finished from the first second.
+
+## Boot confirmation
+
+When a start counts as working is the printer's `[boot] confirm`
+(`device.toml`, `docs/devices.md` "Boot confirmation"), written at build
+time into `/etc/kiln/health.conf`. Before, the AD5X confirmed a
+start as soon as dropbear ran. On 2026-12-16 a broken image could not
+look up any user: dropbear refused every login, nginx, Klipper and
+Moonraker failed, and the start was confirmed all the same, so nothing
+fell back by itself.
+
+`"ssh"` (the Creator 5, and an image without `health.conf`): as before,
+`S99ad5x-booted` confirms when dropbear runs.
+
+`"printer-stack"` (the AD5X) has two layers.
+
+**The floor**, at every start, in `S99ad5x-booted start` (shell only, no
+waiting):
+
+1. `/data` is the data partition (ext4), not `S05ad5x-data`'s tmpfs;
+2. `id -u root` is 0, `id klipper` and `id www-data` succeed (the same
+   user lookup dropbear does);
+3. root's login shell from `/etc/passwd` runs, and `/etc/shadow` has a
+   line for root;
+4. something listens on port 22 (`/proc/net/tcp`, `tcp6`), asked once a
+   second for up to 10 s (dropbear may still be binding).
+
+A floor that fails: not confirmed, logged (console and `ad5x-bootlog`,
+which survives the reset until the next start writes its own), kept on
+/data (below), `sync`, `reboot`. On the chain from the stock
+kernel the flag is still on slot A, so the printer comes up in the
+recovery OS; under Kiln's U-Boot the start counts as unconfirmed and
+U-Boot falls back (7.3 -> 6.6 -> the recovery OS).
+
+**The printer stack**, only at the first start of a new release, in the
+background: a new release is one whose release key isn't
+`/data/ad5x/health/confirmed-release` (written at every confirmed start).
+The key is two lines: `/etc/ad5x-release` and `content ID`, the ID from
+`/etc/kiln-content-id` (`board/common/content_id.py`, the last step of
+`board/common/post-build.sh`: sha256 over every file's path, mode and
+content and every link, without `/etc/ad5x-release`; on every printer,
+Buildroot and Yocto alike), else `/etc/kiln-version`'s `COMMIT`, else
+`-`. So two builds with the same release line (a test build of the same
+version and day) are told apart. A record in the older format (the
+release line alone) never matches: the printer stack is checked once,
+then the record is rewritten. A printer's own post-build script and the
+image's packing run after the ID and aren't in it.
+`S99ad5x-booted` doesn't confirm then; it starts
+`/usr/libexec/kiln/printer-health try` (the Neptune 4 Max's helper, now
+shared) and is done. The helper confirms with `S99ad5x-booted confirm`
+when, within 300 s of its start and no later than 720 s after boot:
+
+- Moonraker answers `/server/info` (not needed while
+  `printer_data/config/moonraker.conf` is missing: `S62moonraker` doesn't
+  start Moonraker then);
+- klippy (Python klippy or kiln-host) answers `info` on
+  `comms/klippy.sock`. "ready" is needed only when klippy was ready before
+  with the same config files (`/data/ad5x/health/klippy-ready`: the
+  sha256 of klippy's `.cfg` files, without `plugins.cfg` and
+  `plugins-active.cfg`, which Kiln OS writes); an MCU protocol error is
+  accepted (the boards get this release's firmware), a shutdown never is.
+  With Klipper switched off (no `/data/ad5x/klipper.enable`) klippy isn't
+  needed. While `ad5x-mcu` reports a board update that failed or waits
+  for a power-cycle (`/run/ad5x/mcu-state`), any klippy state but shutdown
+  is accepted. When kiln-host stops and Python klippy takes over, the
+  socket is gone for a while: the helper keeps asking until its limit.
+
+A check that fails: logged (`ad5x-bootlog`, console, syslog), `sync`,
+`reboot`, and `reboot -f` if that hasn't happened 60 s later; but never
+while klippy says a print runs or is paused (it waits for the print to
+end). An error of the helper itself counts as a failed check.
+`HEALTH_REQUIRE_READY=yes` or `no` in `/data/ad5x/health.conf` always or
+never requires "ready" (default `auto`, as above).
+
+`S99ad5x-booted confirm` confirms the start (the flag, Kiln's kernel's
+start record, U-Boot's state, `/run/ad5x-booted`, the release record) and
+then runs `S99ad5x-install-recovery` and `S99ad5x-update-recovery` again:
+at boot they found the start unconfirmed and left slot A for later. Not
+one that already got past that check this boot (the confirm came before
+it ran; `/run/ad5x/install-recovery.checked`, `update-recovery.checked`).
+The two writers also take turns on slot A (`flock` on
+`/run/ad5x/slot-a.lock`, from the check of slot A to the end of the
+write): a run that finds the lock taken starts again in the background,
+waits for it and checks slot A again, so a recovery OS the first run
+wrote isn't written twice. On 2026-12-16 two `S99ad5x-update-recovery`
+runs 14 s apart (the boot's and the confirm's) overlapped: the first
+wrote and verified slot A, the second still read the old ID and then
+failed on the first's mounted partition.
+
+The floor alone confirms, and the printer stack's result is only logged
+(`printer-health log`):
+
+- while a first install from stock isn't finished
+  (`/data/ad5x/install/recovery.squashfs` there, or the install state
+  `flag-set`): a false failure there would send the printer back to stock
+  and block a new install;
+- with `/data/ad5x/health.off` (the way out of a check that keeps failing
+  for a reason of your own: create it from the recovery OS's SSH, or
+  during the check; the helper confirms when it appears);
+- `S99ad5x-booted early`: `ad5x-mcu` runs it before it asks for the
+  eboard's power-cycle, so the power-cycle doesn't count as a failed
+  start. `S99ad5x-booted start` later only watches.
+
+On a start of a known release the floor confirms at once and the helper
+only records whether klippy gets ready (`printer-health watch`).
+
+The watchdog's start-up limit (`S05ad5x-watchdog`, Kiln's U-Boot only) is
+900 s: the helper's 720 s and its 60 s to `reboot -f` end before the
+feeder stops (900 s less its 120 s timeout). On the chain from the stock
+kernel there is no such guard: the helper reboots by itself.
+
+Known limits:
+
+- a start that fails only in userspace on 7.3 is recorded by U-Boot as
+  `failed-mainline`, as a 7.3 that didn't start (`ad5x-kernel retry`
+  clears it);
+- a start in extended memory (`docs/memory.md`) cut short by a power
+  cycle or a hang is still blamed on the memory: Kiln's U-Boot records
+  `failed-mem` (copied into `/data/ad5x/kernel/extended-memory-failed` at
+  the next start), on the chain `S00ad5x-kernel` finds the start's
+  `extended-memory-pending`. The printer then stays in standard memory,
+  also after a good fallback, until `ad5x-memory extended on`; what needs
+  extended memory (Tailscale, for one) doesn't start. Only a start that
+  failed the floor or the printer stack check, and said so before its
+  reboot, is not blamed ("Failures kept on /data" below). On 2026-12-16
+  the broken image's two floor failures, before this record existed, left
+  `extended-memory-failed` behind (U-Boot's `failed-mem`, copied by the
+  next start's `S00ad5x-kernel`);
+- a `moonraker.conf` or printer config broken by its owner, plus an
+  update, sends the printer to the recovery OS; `health.off` lets it
+  start;
+- the slot A writes (`S99ad5x-install-recovery`, `S99ad5x-update-recovery`)
+  happen later in such a start, after the confirm;
+- plugin root boot scripts (`S69ad5x-plugin-boot`) wait for the confirm
+  for 5 minutes at most;
+- without a working `python3` the helper can't run: under Kiln's U-Boot
+  the watchdog's limit resets the printer; on the chain from the stock
+  kernel it stays unconfirmed until the next power cycle, which starts the
+  recovery OS.
+
+### Failures kept on /data
+
+A floor that fails, and a printer stack check that fails
+(`printer-health` runs `S99ad5x-booted failed MESSAGE`, its `FAIL_CMD`,
+before it reboots; that time counts inside its 60 s to `reboot -f`), are
+kept before the reboot, synced:
+
+- `/data/ad5x/health/log`: time, which check, why, the release, the
+  kernel and the memory mode; the newest 100 lines are kept. The boot
+  trace in `ota` only keeps the last start's lines, so this is where the
+  reason of a start before that one is found;
+- `/data/ad5x/kernel/userspace-failed`: one line per failed start,
+  `UBOOT|PENDING|CHECK|WHY|WHEN`. UBOOT is Kiln's U-Boot's state of that
+  start (`6.6 RELEASE ext|std TRIES`, `-` without Kiln's U-Boot), PENDING
+  the chain's `extended-memory-pending` line (`-` when not extended on
+  the chain). Removed at the next confirmed start, and by the recovery
+  OS's `rc_uboot_fresh` once it has zeroed U-Boot's sectors.
+
+The next start reads it before it blames the memory: U-Boot's
+`failed-mem` ("6.6 RELEASE did not finish starting with extended
+memory") is not copied into `extended-memory-failed` when a line's UBOOT
+is that kernel and release in extended memory (`uboot_mem_mirror`, from
+`S00ad5x-kernel` and `S99ad5x-booted`; the recovery OS's
+`rc_uboot_fresh` too); on the chain `S00ad5x-kernel` only drops
+`extended-memory-pending` when a line's PENDING is the same line, and the
+start counts for the kernel as any unfinished one. Each says so on the
+console, in the boot trace or history, and in the health log. Extended
+memory stays on. `failed-mainline` (a 7.3 start that failed) is not
+cleared this way. A power cycle or a hang writes nothing: blamed as
+before. The recovery OS's `rc_uboot_fresh` also names the main OS's last
+failed check in its "U-Boot's last fallback was" history line. That is
+a change to the recovery OS's `lib/recovery.sh` (shared by the recovery
+image): it needs a test boot of the recovery OS.
+
+### The Neptune 4 Max
+
+The Neptune 4 Max uses the same helper with its own settings
+(`neptune4max-system/health.conf`: U-Boot's tried slot, `neptune-bootstate
+confirm`, `/data/neptune/boot.log`, 180 s), as its Neptune OS helper did
+(`docs/neptune4max/updates.md`).
 
 ## Install log (developer's printer)
 
@@ -533,8 +714,8 @@ unconfirmed: 7.3 after one, 6.6 after two, then the recovery OS; it never
 starts Flashforge's 5.10 for the main OS (`u-boot/README.md`, "Boot
 rules"). It adds `ad5x.uboot=1` to
 the command line. With that, `S99ad5x-booted` confirms the start at the
-point it marks start-up finished (SSH up, the flag read back on this
-slot): it zeroes the state sector, synced, reads it back, and logs which
+point it marks start-up finished (the start confirmed, "Boot
+confirmation" above, and the flag read back on this slot): it zeroes the state sector, synced, reads it back, and logs which
 start it confirmed in its output and the boot trace. U-Boot's records
 (`ota` 0x90200: which kernel failed, how many fallbacks, why the last one;
 U-Boot never writes it past its 512 bytes: a line that doesn't fit is left

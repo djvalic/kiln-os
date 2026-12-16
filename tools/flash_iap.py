@@ -54,8 +54,8 @@ Protocol:
       itself. Stock IFSCommand sends no 'A' (recorded under qemu 2026-11-04),
       and an 'A' after EOT left the IFS with an erased application.
 
-Creator 5 (--printer creator5, or by default on a Creator 5 image: os-release
-VERSION_CODENAME Creator5 or Creator5Pro; docs/creator5/board-firmware.md
+Creator 5 (--printer creator5, or by default on a Creator 5 image: the id
+creator5 in /etc/kiln/device.json; docs/creator5/board-firmware.md
 section 5). The heater board (/dev/ttyS4), the toolhead board (eboard,
 /dev/ttyS5) and the level board (/dev/ttyS7) carry the same boot stage and
 the same IAP protocol, so the frame, CRC, 'C', frame and EOT code above is
@@ -87,6 +87,7 @@ shared. What is the Creator 5's own:
 
 import argparse
 import fcntl
+import json
 import os
 import select
 import struct
@@ -478,28 +479,19 @@ C5_OK, C5_FAILED, C5_NO_BOOT, C5_UNCONFIRMED, C5_BUSY, C5_USAGE = (
     0, 1, 2, 3, 4, 8)
 
 
-def os_release_printer(path=None) -> str:
-    """The printer family as lib/printer.sh's KILN_PRINTER: ad5x (codename
-    AD5X or none), creator5 (Creator5, Creator5Pro) or the codename."""
-    path = path or os.environ.get("KILN_OS_RELEASE", "/usr/lib/os-release")
+def image_printer(path=None) -> str:
+    """The printer as lib/printer.sh's KILN_PRINTER: the id in the image's
+    description (/etc/kiln/device.json: ad5x, creator5 for the Creator 5
+    and the 5 Pro); ad5x without one (every image before it was the
+    AD5X's). KILN_DEVICE_JSON names another file (tests)."""
+    path = path or os.environ.get("KILN_DEVICE_JSON", "/etc/kiln/device.json")
     try:
-        with open(path, newline="") as f:
-            lines = f.read().split("\n")
-    except OSError:
+        with open(path) as f:
+            dev = json.load(f)
+    except (OSError, ValueError):
         return "ad5x"
-    for line in lines:
-        if line.startswith("VERSION_CODENAME="):
-            name = line[len("VERSION_CODENAME="):]
-            if name[:1] in ("\"", "'"):
-                name = name[1:]
-            if name[-1:] in ("\"", "'"):
-                name = name[:-1]
-            if name in ("", "AD5X"):
-                return "ad5x"
-            if name in ("Creator5", "Creator5Pro"):
-                return "creator5"
-            return name
-    return "ad5x"
+    name = dev.get("id") if isinstance(dev, dict) else None
+    return name if isinstance(name, str) and name else "ad5x"
 
 
 def c5_board_name(name: str):
@@ -741,8 +733,8 @@ def c5_main(argv, prog) -> int:
         usage(f"unknown board {args.board!r}")
     if args.listen <= 0 or args.wait <= 0:
         usage("--listen and --wait must be above 0")
-    if os_release_printer() == "ad5x":
-        usage("this is an AD5X (os-release): its boards are flashed without "
+    if image_printer() == "ad5x":
+        usage("this is an AD5X (device.json): its boards are flashed without "
               "--printer")
     if args.check_image:
         return c5_load_image(board, args.check_image)[1]
@@ -780,7 +772,7 @@ def main():
     printer, rest = take_printer(sys.argv[1:])
     if printer is None:
         # By default the image's printer; the AD5X's arguments otherwise
-        if os_release_printer() == "creator5":
+        if image_printer() == "creator5":
             sys.exit(c5_main(sys.argv[1:], prog))
         main_ad5x(sys.argv[1:])
         return

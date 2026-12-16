@@ -1,0 +1,198 @@
+#!/usr/bin/python3
+"""Swap what names in a FAT root directory hold, in one sector write.
+
+    fat-swap [--check] DEVICE NAME OTHER [NAME OTHER ...]
+
+For each pair, NAME gets OTHER's content and OTHER gets NAME's (files or
+folders, both in the root directory, both of the same kind). FAT has no
+rename that replaces several files at once, and a rename that replaces
+one is two or three writes (the new entry, the old entry, the old file's
+clusters) a power cut can separate. Here nothing is moved or freed: the
+directory entries of all the names keep their place and name, and only
+"where the content starts, how long it is, its dates" changes places
+between each pair. All those entries must lie in the same 512-byte sector
+of the directory, which is then written once (and synced): before that
+write every NAME is the old content, after it every NAME is the new one,
+and each OTHER holds the old content, to be deleted, or swapped back with
+the same call. neptune-recovery-update uses it to put a new recovery
+(Image, uInitrd, dtb/, neptune-release) in place on the recovery
+partition.
+
+DEVICE: the partition (or an image file of it), not mounted. FAT12, FAT16
+(the root directory is a fixed area) and FAT32 (it is a cluster chain),
+512-byte sectors. Names are compared without case, long names are read.
+--check: everything but the write.
+
+Exit: 0 swapped (or, with --check, it could be), 1 a name is missing or
+the file system isn't one this reads, 2 wrong use, 3 the entries are not
+all in one sector (nothing written).
+"""
+import os
+import struct
+import sys
+
+SECTOR = 512
+ENTRY = 32
+ATTR_LONG = 0x0F
+ATTR_LABEL = 0x08
+ATTR_DIR = 0x10
+
+
+class FatError(Exception):
+    """A file system or a name this can't work with (exit 1)"""
+
+
+def read_at(fd, offset, size):
+    data = os.pread(fd, size, offset)
+    if len(data) != size:
+        raise FatError("short read at byte %d" % offset)
+    return data
+
+
+def root_sectors(fd):
+    """Byte offsets of the root directory's sectors, in order"""
+    boot = read_at(fd, 0, SECTOR)
+    if boot[510:512] != b"\x55\xaa":
+        raise FatError("no FAT boot sector")
+    bps, spc, reserved, nfats, root_entries = struct.unpack_from(
+        "<HBHBH", boot, 11)
+    fatsz = struct.unpack_from("<H", boot, 22)[0]
+    if bps != SECTOR or spc == 0 or nfats == 0:
+        raise FatError("not a FAT file system with 512-byte sectors")
+    if root_entries:
+        # FAT12/16: a fixed area after the FATs
+        if fatsz == 0:
+            raise FatError("FAT boot sector without a FAT size")
+        start = (reserved + nfats * fatsz) * SECTOR
+        count = (root_entries * ENTRY + SECTOR - 1) // SECTOR
+        return [start + i * SECTOR for i in range(count)]
+    # FAT32: a cluster chain
+    fatsz, = struct.unpack_from("<I", boot, 36)
+    cluster, = struct.unpack_from("<I", boot, 44)
+    if fatsz == 0 or cluster < 2:
+        raise FatError("FAT32 boot sector without a root directory")
+    fat = reserved * SECTOR
+    data = (reserved + nfats * fatsz) * SECTOR
+    out = []
+    seen = set()
+    while 2 <= cluster < 0x0FFFFFF8:
+        if cluster in seen or len(seen) > 4096:
+            raise FatError("the root directory's cluster chain loops")
+        seen.add(cluster)
+        first = data + (cluster - 2) * spc * SECTOR
+        out.extend(first + i * SECTOR for i in range(spc))
+        nxt, = struct.unpack("<I", read_at(fd, fat + 4 * cluster, 4))
+        cluster = nxt & 0x0FFFFFFF
+    return out
+
+
+def short_checksum(name11):
+    total = 0
+    for byte in name11:
+        total = (((total & 1) << 7) + (total >> 1) + byte) & 0xFF
+    return total
+
+
+def short_name(entry):
+    base = entry[0:8].decode("cp437", "replace").rstrip(" ")
+    ext = entry[8:11].decode("cp437", "replace").rstrip(" ")
+    if entry[0] == 0x05:
+        base = "\xe5" + base[1:]
+    return base + "." + ext if ext else base
+
+
+def entries(fd, sectors):
+    """{name in lower case: (sector offset, offset in it, is a folder)} of
+    the root directory; a name there twice is an error"""
+    found = {}
+    parts, want_sum = {}, None
+    for sec in sectors:
+        buf = read_at(fd, sec, SECTOR)
+        for off in range(0, SECTOR, ENTRY):
+            ent = buf[off:off + ENTRY]
+            if ent[0] == 0:
+                return found
+            attr = ent[11]
+            if ent[0] == 0xE5:
+                parts, want_sum = {}, None
+                continue
+            if attr & 0x3F == ATTR_LONG:
+                if ent[0] & 0x40:
+                    parts, want_sum = {}, ent[13]
+                if ent[13] == want_sum:
+                    parts[ent[0] & 0x1F] = ent[1:11] + ent[14:26] + ent[28:32]
+                else:
+                    parts, want_sum = {}, None
+                continue
+            if attr & ATTR_LABEL:
+                parts, want_sum = {}, None
+                continue
+            name = short_name(ent)
+            if parts and want_sum == short_checksum(ent[0:11]) and \
+                    sorted(parts) == list(range(1, len(parts) + 1)):
+                raw = b"".join(parts[i] for i in sorted(parts))
+                name = raw.decode("utf-16-le", "replace").split("\x00")[0]
+            parts, want_sum = {}, None
+            key = name.lower()
+            if key in found:
+                raise FatError("two entries named %s in the root directory"
+                               % name)
+            found[key] = (sec, off, bool(attr & ATTR_DIR))
+    return found
+
+
+def swap(dev, pairs, check_only):
+    fd = os.open(dev, os.O_RDONLY if check_only else os.O_RDWR)
+    try:
+        found = entries(fd, root_sectors(fd))
+        todo = []
+        for name, other in pairs:
+            a, b = found.get(name.lower()), found.get(other.lower())
+            if a is None or b is None:
+                raise FatError("no %s in the root directory"
+                               % (name if a is None else other))
+            if a[2] != b[2]:
+                raise FatError("%s and %s: a file and a folder" % (name, other))
+            todo.append((a, b))
+        used = [e for pair in todo for e in pair]
+        if len({(sec, off) for sec, off, _ in used}) != len(used):
+            raise FatError("a name is given twice")
+        if len({sec for sec, _, _ in used}) != 1:
+            print("fat-swap: the entries are in %d sectors of the root "
+                  "directory, not in one: nothing written"
+                  % len({sec for sec, _, _ in used}), file=sys.stderr)
+            return 3
+        sec = used[0][0]
+        buf = bytearray(read_at(fd, sec, SECTOR))
+        for a, b in todo:
+            # bytes 13-31: the dates, where the content starts and its
+            # size; the name, its case flags and its kind stay
+            x, y = a[1] + 13, b[1] + 13
+            buf[x:x + 19], buf[y:y + 19] = buf[y:y + 19], buf[x:x + 19]
+        if check_only:
+            return 0
+        if os.pwrite(fd, bytes(buf), sec) != SECTOR:
+            raise FatError("short write at byte %d" % sec)
+        os.fsync(fd)
+        return 0
+    finally:
+        os.close(fd)
+
+
+def main(argv):
+    check_only = argv[:1] == ["--check"]
+    if check_only:
+        argv = argv[1:]
+    if len(argv) < 3 or len(argv) % 2 != 1 or argv[0].startswith("-"):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    pairs = list(zip(argv[1::2], argv[2::2]))
+    try:
+        return swap(argv[0], pairs, check_only)
+    except (FatError, OSError) as err:
+        print("fat-swap: %s: %s" % (argv[0], err), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

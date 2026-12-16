@@ -89,6 +89,15 @@ few small reads (below, "What a normal start does more").
 | `patches/0050` | jolting (PR #81): eMMC by ADMA2 in U-Boot proper (`MMC_SDHCI_ADMA`), as Ingenic's driver and Linux: PIO reads returned wrong words while the Ethernet DMA ran (netconsole on: 4 of 20 reads of p1 wrong on printer 2, 0 of 54 by ADMA); physical addresses in the descriptors, none across a 128 MiB boundary (one spare table entry for the split). Partly covered cache lines: 0040 (the PR's own 0040 not taken) |
 | `patches/0051` | SPL: no eFuse "TRIM1" read before the DDR setup (`x2600_efuse_trim1_overrides()` from 0010 removed): it put TRIM1's byte address 0x61 into EFUCTRL's word-address field (read CHIPKEY words 0x21-0x24, set reserved bit 27), and bits 8/9 of that word switched chip ODT (DDRC_CFG bit 2) and auto self-refresh off; neither the stock SPL nor Ingenic's SDK does it, and TRIM1 is Hamming-coded there. Tested boards read 0 (no `SPL: efuse:` line), so no change for them. The eFuse clock gate in `x2600_clk_init()` stays (0029's `x2600_socid()` reads after it) |
 | `patches/0052` | state and records (`ota` 0x90000, 0x90200) written a line at a time (`ad5x_sec_add`, `bootlogic.c`): a line goes in whole or not at all, only shorter than the parsers' 192 bytes, without a newline in it, and with room for the crc32 line and a NUL after it; one that doesn't fit is left out (the console says so), the crc32 line always written, so the sector always parses, only without that key (issue #83). Was: one `snprintf()` and the crc32 line at its returned length, unchecked. Same bytes as before for every record that fits |
+| `patches/0053` | the Creator 5's 6.6 (`Linux-6.6-creator5`) counts as Kiln's 6.6 as `Linux-6.6-ad5x` does: in the SPL's command line for a kernel slot (`x2600_kiln66_name`, `mach/x2600_ram.h`) and for slot A's recovery OS kernel (`ad5x_slot_a_kernel_ok`). One SPL for both printers; which printer a kernel is for stays Kiln OS's check |
+| `patches/0054` | `creator5.dts`: U-Boot proper for the Creator 5 and 5 Pro, the AD5X's tree with its own compatible and model and the MAC off (no Ethernet on that board). `build.sh BOARD=creator5` picks it; the SPL has no device tree and is byte for byte the AD5X build's |
+| `patches/0055` | the touchscreen held at power on starts the recovery OS, this start only (`touchhold.h`): PC07 read every 100 us through the key window, no GPIO setup, nothing sent to the controller; the device tree's `/touch-hold` says how: `level` (AD5X, TSC2007 PENIRQ: low in 80 % of a ~1 s block) or `pulses` (Creator 5, GT911 INT: 50 falling edges in a block; its low time stays high after a release). `ad5x.rescue=touch` on the recovery OS's command line; slot A not startable: the main OS with `ad5x.rescue=touch-no-recovery`. Every kernel gets `ad5x.touch=MODE,HELD,BLOCKS,LOW%,EDGES` (the last block), to look into a rescue without a serial console |
+| `patches/0056` | `usb: dwc2`: the host driver refuses a controller with `dr_mode = "peripheral"` (bind hook), as the gadget driver refuses host-only ones: both match `snps,dwc2`, so with a host and an OTG controller the first driver linked could take both |
+| `patches/0057` | `phy-x2600-usb.c`: the X2600's host-port USB PHY (`ingenic,x2600-usbphy1`): clock gates (CLKGR bit 5, OPCR bit 23), soft reset (SRBC bit 15), SPENDN1 and the USB1PCR/USB1PCR1/USB1RDT sequence of the SDK's 6.6 kernel |
+| `patches/0058` | Creator 5: the host-only DWC2 (0x13540000) and its PHY in `creator5.dts`; `usb start` once before the network is used (netconsole, the network rescue's script, the prompt; never on a normal start) so a USB Ethernet adapter on the outside USB-A port serves; stock's `/MAC` only for a board with an `ethernet0` alias (an adapter keeps its own). Options in `u-boot/creator5.config` (`build.sh BOARD=creator5`, U-Boot proper only: the SPL stays the AD5X's byte for byte; `creator5_defconfig` since 0061) |
+| `patches/0059` | `usb: dwc2`: the X2600 host port (`ingenic,x2600-dwc2-hsotg`): 16-bit UTMI+ (PHYIF16); the FIFOs sized only once the forced host mode has taken effect (GINTSTS.CurMod, up to 110 ms, as Linux's `dwc2_force_mode()`), then as Linux does (RX, non-periodic TX and periodic TX, 1024 words each). Before, the writes went to the device-mode registers and parts were dropped: the non-periodic TX FIFO kept its 0xe40-word reset depth past the FIFO RAM, and the bus died about 2 s after the internal hub was configured (root port disconnected for good). Also HFIR for 125 us microframes after a root port reset, and the channel DMA address by `virt_to_phys`. Other DWC2 users unchanged |
+| `patches/0060` | Creator 5: the host controller takes the X2600 match and is forced into host mode (`hnp-srp-disable`); netconsole puts `ad5x.net=off\|no-eth\|no-dhcp\|on` (after `usb start` also `:usb=ok\|failed:hubs=N:devs=M`) on the kernel's command line and skips DHCP without an Ethernet device. Bench (2026-12-14): 6 USB devices, an RTL8153 adapter bound, DHCP and ping from the prompt. Open question: the first DHCP after power-on, netconsole's, got no answer within its 10 s (`Rx: failed to receive: -5`, a bulk read with nothing in it); every DHCP after that, back to back with `usb reset` too, was answered. Suspected: a freshly linked port not forwarding yet (switch side), not proven |
+| `patches/0061` | the board code split by printer, U-Boot's vendor/common way: `board/flashforge/common/` what Flashforge's X2600 printers share (the start, the boot rules, the stop key, the touch hold, netconsole, the rescue), with hooks in `board.h` a printer may fill (`ff_board_ethaddr`: the AD5X's usershare `/MAC`; `ff_board_net_up`, `ff_board_net_cmd`: the Creator 5's `usb start`); `board/flashforge/ad5x/` and `board/flashforge/creator5/` each printer's own. `TARGET_CREATOR5` and `creator5_defconfig`; both defconfigs include `configs/flashforge-x2600.config`, both `.env` files `include/env/flashforge/x2600.env`, both device trees `flashforge-x2600.dtsi` (`creator5.dts` no longer includes `ad5x.dts`). `u-boot/creator5.config` is gone: `build.sh` builds `BOARD_defconfig`. The AD5X's device tree and environment are the same, the SPL is the same for both printers; the Creator 5 drops the AD5X's MAC driver (its MAC has no PHY) |
 | `USB-BOOT.md` | starting the SPL from the boot ROM over J28 (phase 4): wiring, soft entry and K4, the cold-start test; the eMMC as a USB disk (`run-uboot`) |
 | `build.sh` | fetch v2026.10 (sha256-pinned), patch, build, check; `--container` for the laptop |
 | `Containerfile` | the builder's pinned Debian base + Debian's `gcc-mipsel-linux-gnu` |
@@ -98,7 +107,8 @@ few small reads (below, "What a normal start does more").
 | `../tools/ad5x_netconsole.py` | PC: U-Boot's netconsole, any OS with Python 3 (UDP 6666; Ctrl-C sends the stop key) |
 | `tools/bootlogic_cli.c` | host driver for the boot rules (tests) |
 | `tools/spl_uimage_cli.c` | host driver for the SPL's uImage loader, cut out of `spl.c` (`test_spl_uimage.py`) |
-| `tools/ad5x_start_cli.c` | host driver for the start-up tries, the stop key and the chip variant decision (`test_ad5x_start.py`) |
+| `tools/ad5x_start_cli.c` | host driver for the start-up tries, the stop key, the touch hold and the chip variant decision (`test_ad5x_start.py`, `test_touchhold.py`) |
+| `tools/test_touchhold.py` | the touch hold and its boot rule on the laptop, with the GT911 patterns measured on the Creator 5 (`USRC=` a patched tree) |
 | `tools/ad5x_usbboot.py` | laptop: the X2600 boot ROM's USB protocol, `info`, `run-spl` and `run-uboot` (pyusb; `--dry-run` without) |
 | `../tools/bench/ad5x-usbboot-mode` | printer (bench only, copied over SSH): the soft entry into USB boot, with checks |
 | `../tools/bench/ad5x-uboot-chainload` | recovery OS on 5.10 (bench only): U-Boot proper started from RAM with `chainload_uboot.ko`, nothing written (`tools/bench/README.md`, step 2) |
@@ -115,6 +125,7 @@ own (0013-0016 would need them for an upstream submission).
 ```
 u-boot/build.sh --container          # laptop: podman (or docker), u-boot/Containerfile
 u-boot/build.sh                      # builder: Buildroot's toolchain ($TOOLBIN), or Debian's
+BOARD=creator5 u-boot/build.sh       # the Creator 5: same SPL, its own U-Boot proper (out-creator5)
 FIRST_MIB_DUMP=unit.img FIRST_MIB_ALSO=other.img u-boot/build.sh --container
 ```
 
@@ -216,8 +227,14 @@ passes only when:
   `remap[]`) as the candidate's, and builds every value of the
   candidate's `KILNCLK` record (CPCCR 0x55700000, 0x557B5410,
   0x9A0B5410; APLL 0x03004901, MPLL 0x04B04901, EPLL 0x01905101) with
-  `lui`/`addiu` immediates. A unit with another board build (the Nov 2025
-  00437 one) is refused until its own dump has been looked at.
+  `lui`/`addiu` immediates. The Nov 2025 00437 build carries one table
+  per chip (`X2600H-DDR3L`, `X2600E-DDR3`, `X2600N-DDR3`, `X2600M-DDR2`,
+  picked by the eFuse): there every table Kiln's SPL carries (0x80 and
+  0x84) must be in the stock SPL with the same values, since the chip
+  decides which one runs (the installer checks the chip on the printer).
+  Printer 2 (an X2600E with that build) has started from Kiln's SPL since
+  2026-11-17, and the Creator 5's stock first MiB is the same as printer
+  2's, byte for byte.
 
 ### Writing it: the write plan
 
@@ -304,7 +321,7 @@ at 0x7A00) and sectors 83-87, rewritten with the bytes they already hold.
 ## Chip variants
 
 One SPL and U-Boot proper for both chips the AD5X has been seen with
-(djvalic/kiln-os#68, #74). The SPL reads the SoC info from the eFuse
+(kilnos-labs/kiln-os#68, #74). The SPL reads the SoC info from the eFuse
 after its clock setup (`x2600_socid()`, as Ingenic's `check_socid()`:
 words 0x1a-0x1b, 20 bits and the same 20 again as check bits, the eFuse
 powered down after), and `x2600_ram_mib()` in `mach/x2600_ram.h` decides;
@@ -392,11 +409,10 @@ header, so the two can't disagree.
   screen) until Kiln's SPL has run from the eMMC on one. A board it can't
   tell is an X2600H or an X2600E (from MemTotal and the `mem=` bank) is
   refused even with the override. jolting's X2600E test ran over USB (J28)
-  with nothing written, and its stock SPL (the 00437 build) isn't one
-  `check_first_mib.py` accepts yet. The checker matches Kiln's DDR tables
-  to the stock SPL's by DDR ID (0x84, 0x80), not by name, as jolting's
-  #74 change does, but still refuses the 00437 build by its banner and its
-  per-chip tables.
+  with nothing written. The checker matches Kiln's DDR tables to the
+  stock SPL's by DDR ID (0x84, 0x80), not by name, as jolting's #74
+  change does, and takes the 00437 build when every table of Kiln's SPL
+  is in it with the same values (above).
 
 ## Memory mode (0032)
 
@@ -463,6 +479,12 @@ would be followed by one more extended try (bounded: never the recovery
 OS, `test_no_copy_on_data_is_bounded`).
 The recovery OS's `rc_uboot_fresh` zeroes the records, `failed-mem` with
 them: copying it first keeps the account.
+Not copied (by either) when the main OS recorded that start as failed in
+userspace before its reboot (`/data/ad5x/kernel/userspace-failed`, U-Boot's
+state of it matching `failed-mem`'s kernel and release, `mem ext`): the
+memory isn't blamed for a failed boot confirmation (`docs/boot-slots.md`,
+"Failures kept on /data"). U-Boot itself is unchanged: the start after it
+is standard as before, and without the copy the bound above applies.
 
 ## SPL memory (finding B)
 
@@ -866,7 +888,7 @@ rounds its rate down to 45 Hz and allows 1456 s, which then lasts 1431 s).
 | the jump into Kiln's 6.6 or 7.3 until its driver probes | **30 s** (`wdt_os`), `ad5x.wdt=30` on the command line | U-Boot (`board_preboot_os`) |
 | from the driver's probe until userspace opens `/dev/watchdog` | the driver's (6.6: 15 s, 7.3: 5 s), fed by the kernel every half of it, for at most 300 s (`CONFIG_WATCHDOG_OPEN_TIMEOUT`) | kernel |
 | userspace | 120 s, fed every 10 s (`/usr/lib/ad5x/watchdog.conf`) | `S05ad5x-watchdog` (BusyBox `watchdog`) |
-| the main OS's start-up, started by U-Boot | not finished (`/run/ad5x-booted`) 900 s after boot (`START_LIMIT`), no print running: the feeder is stopped (SIGKILL), reset 120 s later | `S05ad5x-watchdog` (its guard) |
+| the main OS's start-up, started by U-Boot | not finished (`/run/ad5x-booted`) 900 s after boot (`START_LIMIT`), no print running: the feeder is stopped (SIGKILL), reset 120 s later. A new release's first start is confirmed by `printer-health` or rebooted by it within 720 s of boot (`reboot -f` 60 s after that), before this limit (`docs/boot-slots.md`, "Boot confirmation") | `S05ad5x-watchdog` (its guard) |
 | halt, poweroff (and reboot) | stopped | rcK (`S05ad5x-watchdog stop`: magic close), and the drivers' `watchdog_stop_on_reboot` |
 | the recovery OS, a `bootm` typed at the prompt | stopped before the jump | U-Boot |
 
@@ -922,8 +944,10 @@ most are done (branches v1-step4 and v1-step5):
 
 - **S99ad5x-booted**, when `ad5x.uboot=1`: confirm the start by clearing
   the state. **Done** (`lib/uboot.sh`, `uboot_booted` in S99, branch
-  v1-step4): at the point S99 marks start-up finished (SSH up, the flag
-  read back on this slot) it zeroes sector 0x480 (`conv=fsync,notrunc`),
+  v1-step4): at the point S99 marks start-up finished (the start
+  confirmed, `docs/boot-slots.md` "Boot confirmation": on a new release's
+  first start that is `S99ad5x-booted confirm` from `printer-health`;
+  the flag read back on this slot) it zeroes sector 0x480 (`conv=fsync,notrunc`),
   reads it back (O_DIRECT when BusyBox's dd has it) and says in its output
   and the boot trace which start it confirmed (`kernel`, `release`,
   `tries`) or that it couldn't. Zeros are what `ad5x_state_parse()` reads
@@ -1126,9 +1150,9 @@ against a fake device and the bench helper with stubs
   the USB path's MSC0CDR reset and phase 3, the debug lines, the
   400 kHz 1-bit step (alexshev86's MMC8GB, #68).
 - Behaviour on the Nov 2025 board build (00437): its SPL and GPT differ;
-  `check_first_mib.py` refuses it until its stock SPL's DDR table and
-  clock immediates match Kiln's (or Kiln's SPL is made for its values);
   build its first MiB with `FIRST_MIB_DUMP` from that unit's own dump.
+  Printer 2 (X2600E) runs Kiln's SPL and U-Boot from it; an X2600H with
+  this build has not been tried.
 - USB boot (phase 4, `USB-BOOT.md`, "Only hardware can tell"): the ROM
   taking spl-usb.bin at 0x80001000 and starting 0x80001800, FLUSH_CACHE
   before PROG_START1, the SPL's clocks/DDR/eMMC from the ROM's USB state,

@@ -27,7 +27,7 @@ The 64-int termios2 buffer is already in 3.5, nothing to take there.
 
 Upstream: https://github.com/pyserial/pyserial/commit/5ce1773fdce16a0b184363695a7d7d9483c4da0c
 Upstream: https://github.com/pyserial/pyserial/commit/5fb3bc6b52376289990f47fb4f293a0332363d31
-Kiln OS issue: https://github.com/djvalic/kiln-os/issues/59
+Kiln OS issue: https://github.com/kilnos-labs/kiln-os/issues/59
 ---
  serial/serialposix.py | 16 ++++++++++++----
  1 file changed, 12 insertions(+), 4 deletions(-)

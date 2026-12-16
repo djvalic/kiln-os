@@ -28,6 +28,7 @@ import os
 import runpy
 import sys
 
+from kiln_screen import firmware
 from kiln_screen import model as m
 from kiln_screen import web
 
@@ -80,6 +81,8 @@ def main():
               file=sys.stderr, flush=True)
     from src import tjc
     install(scr, tjc.TJCProtocol)
+    # the screen's firmware written down, as without the mirror
+    firmware.install_default()
     # As "python3 -m display": display.py's module code is the service
     runpy.run_module("display", run_name="__main__", alter_sys=True)
     return 0

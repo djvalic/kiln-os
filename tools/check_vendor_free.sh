@@ -18,7 +18,10 @@
 #     ELF binaries named cmd_gpio / cmd_fb / cmd_jpeg_display (our /usr/bin
 #     wrappers are links/scripts and pass), kernel images (kernel.uimage,
 #     xImage*, uImage*, or any file starting with the uImage magic; but
-#     Kiln's own kernels and Kiln's own U-Boot, usr/share/ad5x/bootloader)
+#     Kiln's own kernels and Kiln's own U-Boot, usr/share/ad5x/bootloader).
+#     A U-Boot ramdisk uImage (type 3, whole by its CRCs, one newc cpio
+#     inside, raw/gzip/xz/zstd: the Neptune 4 Max recovery's uInitrd) is
+#     no kernel: its cpio is unpacked and its files checked like the rest
 #   - any file of 64 bytes or more whose sha256 equals a file of the stock
 #     firmware (when a reference tree is there); for non-ELF files that
 #     stock itself took unchanged from open-source upstreams (UPSTREAM below:
@@ -57,6 +60,7 @@ UPSTREAM = ("usr/prog/Python-", "usr/prog/klipper/", "usr/prog/moonraker/",
             # Buildroot's own skeleton and package files (stock is Buildroot 2020.02)
             "etc/services", "etc/protocols", "etc/profile", "etc/nsswitch.conf",
             "etc/wpa_supplicant.conf", "etc/inittab", "etc/fstab", "etc/issue",
+            "etc/network/interfaces",  # skeleton's lo-only file (BR2_SYSTEM_DHCP="")
             "etc/init.d/rcS", "etc/init.d/rcK", "etc/init.d/S01", "etc/init.d/S02",
             "etc/init.d/S20urandom", "etc/init.d/S40network", "etc/init.d/S50dropbear",
             "etc/init.d/S30dbus", "etc/init.d/S41dhcpcd", "etc/mdev.conf",
@@ -122,6 +126,97 @@ def is_elf(path):
 
 def is_uimage(path):
     return head(path, 4) == bytes.fromhex("27051956")
+
+
+def newc_end(data):
+    """End offset of the newc cpio archive at the start of data (after its
+    TRAILER!!! entry), or None if it isn't one whole archive."""
+    off = 0
+    while True:
+        h = data[off:off + 110]
+        if len(h) < 110 or h[:6] not in (b"070701", b"070702"):
+            return None
+        try:
+            fsize, nsize = int(h[54:62], 16), int(h[94:102], 16)
+        except ValueError:
+            return None
+        name = data[off + 110:off + 110 + nsize - 1]
+        off = (off + 110 + nsize + 3) & ~3
+        off = (off + fsize + 3) & ~3
+        if off > len(data):
+            return None
+        if name == b"TRAILER!!!":
+            return off
+
+
+def newc_extract(data, out):
+    """Directories and regular files of a whole newc archive (newc_end)
+    into out: what scan_tree checks; device nodes and links are skipped,
+    so it needs no root (cpio -idm stops at dev/console without)."""
+    off = 0
+    while True:
+        h = data[off:off + 110]
+        mode, fsize, nsize = int(h[14:22], 16), int(h[54:62], 16), int(h[94:102], 16)
+        name = data[off + 110:off + 110 + nsize - 1].decode("utf-8", "replace")
+        off = (off + 110 + nsize + 3) & ~3
+        body = data[off:off + fsize]
+        off = (off + fsize + 3) & ~3
+        if name == "TRAILER!!!":
+            return
+        rel = os.path.normpath(name.lstrip("/"))
+        if rel in (".", "") or rel.startswith(".."):
+            continue
+        dst = os.path.join(out, rel)
+        if stat.S_ISDIR(mode):
+            os.makedirs(dst, exist_ok=True)
+        elif stat.S_ISREG(mode):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(body)
+
+
+def uimage_ramdisk(path):
+    """A U-Boot ramdisk uImage (ih_type 3: an initramfs, as Kiln's own
+    Neptune 4 Max recovery's uInitrd, board/neptune4max-recovery/
+    post-image.sh) that is whole and holds exactly one newc cpio archive
+    (raw or gzip/xz/zstd, as the kernel unpacks it): return the cpio's
+    bytes, else None. Its files are then checked like any others, so it is
+    not a hiding place; kernels and multi-file images are never this."""
+    import binascii, gzip, lzma
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    if len(data) < 64 or data[:4] != bytes.fromhex("27051956"):
+        return None
+    hdr = bytearray(data[:64])
+    hcrc, size, dcrc = (int.from_bytes(hdr[i:i + 4], "big") for i in (4, 12, 24))
+    hdr[4:8] = b"\0\0\0\0"
+    if (hdr[30] != 3 or hdr[31] != 0 or binascii.crc32(bytes(hdr)) != hcrc
+            or len(data) != 64 + size or binascii.crc32(data[64:]) != dcrc):
+        return None
+    body = data[64:]
+    try:
+        if body[:4] == bytes.fromhex("28b52ffd"):
+            if not shutil.which("zstd"):
+                print("check_vendor_free: no zstd for %s" % path, file=sys.stderr)
+                sys.exit(2)
+            r = subprocess.run(["zstd", "-dcq"], input=body, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL)
+            if r.returncode != 0:
+                return None
+            body = r.stdout
+        elif body[:2] == b"\x1f\x8b":
+            body = gzip.decompress(body)
+        elif body[:6] == b"\xfd7zXZ\0":
+            body = lzma.decompress(body)
+    except (OSError, EOFError, lzma.LZMAError):
+        return None
+    end = newc_end(body)
+    if end is None or body[end:].strip(b"\0"):
+        return None
+    return body
 
 
 def is_elf_rel(path):
@@ -248,9 +343,12 @@ def scan_tree(root, label):
                 flag(where, "stock board tool binary")
             if fn.startswith(("xImage", "uImage")) and not rel.startswith(OWN_KERNEL_DIR):
                 flag(where, "kernel image name")
+            ramdisk = None
             if is_uimage(p) and not rel.startswith(OWN_KERNEL_DIR) and not (
                     rel.startswith(OWN_BOOTLOADER_DIR) and head(p, 44)[32:44] == b"Kiln U-Boot "):
-                flag(where, "kernel image (uImage header)")
+                ramdisk = uimage_ramdisk(p)
+                if ramdisk is None:
+                    flag(where, "kernel image (uImage header)")
             if stock_hashes and st.st_size >= MIN_HASH_SIZE:
                 s = sha256(p)
                 if s in stock_hashes:
@@ -260,7 +358,12 @@ def scan_tree(root, label):
                         upstream_same[0] += 1
                     else:
                         flag(where, "identical to stock file %s" % sp)
-            if fn.endswith(ARCHIVE_NAMES) or head(p, 4) in (b"hsqs", b"PK\x03\x04") \
+            if ramdisk is not None:
+                sub = tempfile.mkdtemp(dir=tmp)
+                newc_extract(ramdisk, sub)
+                say("unpacked %s (U-Boot ramdisk)" % where)
+                count += scan_tree(sub, where)
+            elif fn.endswith(ARCHIVE_NAMES) or head(p, 4) in (b"hsqs", b"PK\x03\x04") \
                     or head(p, 6) in (b"070701", b"070702"):
                 sub = unpack(p, where)
                 if sub:

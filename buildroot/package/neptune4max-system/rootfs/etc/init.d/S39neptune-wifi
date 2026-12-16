@@ -1,0 +1,152 @@
+#!/bin/sh
+# Kiln OS, Neptune 4 Max: Wi-Fi from the boot partition, as single-board
+# computer images take it (docs/neptune4max/wifi.md). Keys in
+# neptune/neptune.conf on the FAT boot partition (the preinit's copy in
+# /run/neptune/boot is what is read):
+#   WIFI_SSID=     the network to join
+#   WIFI_PSK=      its password; empty or left out for an open network
+#   WIFI_COUNTRY=  the country the printer is in (two letters, such as DE):
+#                  the radio's rules, set at every start (iw reg set)
+# The network is saved in /data/ad5x/wpa_supplicant.conf
+# (ad5x_network.py add), from which S40ad5x-network makes NetworkManager's
+# connection right after this script, at this start and every later one.
+# Once it is saved, the password is taken out of neptune.conf: the
+# WIFI_PSK line loses its value and the WIFI_SSID line becomes a comment,
+# so later starts change nothing (and a network forgotten later doesn't
+# come back). The new text is written over the old bytes in place, not as
+# a new file, so the password isn't left in a freed part of the FAT
+# partition. Nothing is done without the keys; Ethernet is never touched;
+# the password is never printed or logged.
+# What it did: printer_data/logs/wifi-setup.log (Fluidd shows it), written
+# only at a start that had one of the keys.
+#
+# Test overrides (tools/test_neptune_wifi.sh): NEPTUNE_COMMON (common.sh),
+# NEPTUNE_WIFI_RUN (/run/neptune), NEPTUNE_WIFI_DATA (/data/ad5x), AD5X_LIB
+# (/usr/lib/ad5x).
+# shellcheck source=/dev/null
+. "${NEPTUNE_COMMON:-/usr/lib/neptune/common.sh}"
+RUN=${NEPTUNE_WIFI_RUN:-$NEPTUNE_RUN}
+DATA=${NEPTUNE_WIFI_DATA:-/data/ad5x}
+PY=${AD5X_LIB:-/usr/lib/ad5x}/ad5x_network.py
+CONF=$DATA/wpa_supplicant.conf
+LOG=$DATA/printer_data/logs/wifi-setup.log
+COPY=$RUN/boot/neptune.conf
+MNT=$RUN/bootfs-wifi
+# klipper and www-data read the log (wpa_supplicant.conf is 0600 by
+# ad5x_network.py, the scrubbed copy has no password)
+umask 022
+
+say() {
+	echo "neptune-wifi: $*"
+	echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null
+}
+
+# scrubbed FILE: its text without the password, on stdout. Only lines
+# neptune_conf reads as the keys (the name at the start of the line);
+# every other line, and CR line ends, as they are.
+scrubbed() {
+	awk '{
+		cr = ""
+		if (sub(/\r$/, "")) cr = "\r"
+		if ($0 ~ /^WIFI_PSK=/) {
+			print "WIFI_PSK=" cr
+		} else if ($0 ~ /^WIFI_SSID=/) {
+			print "# saved on the printer by Kiln OS, the password taken out of this file:" cr
+			print "#" $0 cr
+		} else {
+			print $0 cr
+		}
+	}' "$1"
+}
+
+# scrub FILE: the scrubbed text over FILE's own bytes (no new file, no
+# truncation), with newlines to at least the old length
+scrub() {
+	new=$RUN/neptune.conf.scrubbed
+	scrubbed "$1" > "$new" || return 1
+	old_n=$(wc -c < "$1")
+	new_n=$(wc -c < "$new")
+	if [ "$new_n" -lt "$old_n" ]; then
+		awk -v n=$((old_n - new_n)) 'BEGIN { while (n-- > 0) printf "\n" }' >> "$new"
+	fi
+	dd if="$new" of="$1" conv=notrunc 2>/dev/null
+	rc=$?
+	rm -f "$new"
+	return $rc
+}
+
+# The password out of neptune.conf on the boot partition, then out of the
+# preinit's copy in RAM
+scrub_boot() {
+	boot=$(cat "$RUN/bootpart" 2>/dev/null)
+	[ -n "$boot" ] || return 1
+	mkdir -p "$MNT"
+	mount -t vfat -o rw,iocharset=cp437,flush "$boot" "$MNT" 2>/dev/null || return 1
+	rc=1
+	if [ -f "$MNT/neptune/neptune.conf" ]; then
+		scrub "$MNT/neptune/neptune.conf"
+		rc=$?
+	fi
+	sync
+	umount "$MNT" 2>/dev/null
+	rmdir "$MNT" 2>/dev/null
+	[ $rc = 0 ] && scrub "$COPY"
+	return $rc
+}
+
+country() {
+	[ -n "$WIFI_COUNTRY" ] || return 0
+	cc=$(printf '%s' "$WIFI_COUNTRY" | tr '[:lower:]' '[:upper:]')
+	case "$cc" in
+	[A-Z][A-Z])
+		if iw reg set "$cc" 2>/dev/null; then
+			say "country $cc set for the radio (WIFI_COUNTRY)"
+		else
+			say "country $cc not set: iw reg set failed"
+		fi
+		;;
+	*) say "WIFI_COUNTRY is not a two-letter country code, left out" ;;
+	esac
+}
+
+start() {
+	WIFI_SSID='' WIFI_PSK='' WIFI_COUNTRY=''
+	neptune_conf "$COPY"
+	[ -n "$WIFI_SSID$WIFI_PSK$WIFI_COUNTRY" ] || return 0
+	mkdir -p "${LOG%/*}" 2>/dev/null
+	: > "$LOG" 2>/dev/null
+	country
+	if [ -z "$WIFI_SSID" ]; then
+		[ -z "$WIFI_PSK" ] ||
+			say "WIFI_PSK without WIFI_SSID in neptune.conf: no network saved, the file is left as it is"
+		return 0
+	fi
+	mkdir -p "$DATA"
+	out=$(KILN_WIFI_SSID=$WIFI_SSID KILN_WIFI_PSK=$WIFI_PSK python3 -I "$PY" add --conf "$CONF" 2>&1)
+	rc=$?
+	WIFI_PSK=''
+	[ -z "$out" ] || printf '%s\n' "$out" | while IFS= read -r l; do
+		say "${l#ad5x-network: }"
+	done
+	if [ $rc != 0 ]; then
+		say "the network from neptune.conf was not saved: the file is left as it is"
+		return 0
+	fi
+	if [ -f "$RUN/data.degraded" ]; then
+		say "the data partition is not mounted (/data is in RAM): neptune.conf is left as it is, for the next start"
+		return 0
+	fi
+	[ ! -f "$DATA/wifi.disable" ] ||
+		say "Wi-Fi is off ($DATA/wifi.disable): the network is saved, not joined"
+	if scrub_boot; then
+		say "the password is out of neptune/neptune.conf on the boot partition (WIFI_SSID is a comment there now)"
+	else
+		say "the password could NOT be taken out of neptune/neptune.conf on the boot partition: delete the WIFI_PSK line by hand"
+	fi
+}
+
+case "$1" in
+start) start ;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac

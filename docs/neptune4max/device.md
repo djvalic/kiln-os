@@ -56,10 +56,10 @@ Generated from `buildroot/board/neptune4max/device.toml` by `buildroot/board/com
 | `power.button` | no |  |
 | `print.power_loss_resume` | no |  |
 | `net.ethernet` | yes | gmac2phy, the RK3328's own 100 Mbit PHY |
-| `net.wifi` | no | an AP6212 on the board, off in the device tree (no driver or firmware in the image) |
+| `net.wifi` | yes | AP6212 module on SDIO (BCM43430A1, SDIO id 02d0:a9a6 read on the printer; brcmfmac, 2.4 GHz). Found and scanning on the owner's printer; joining a network not tested yet. A network is given in neptune.conf on the boot partition (WIFI_SSID, WIFI_PSK, WIFI_COUNTRY) or with nmcli |
 | `camera` | found at start | an add-on USB UVC camera (none stock), at most two (ustreamer, S64ad5x-camera); found at start and when plugged in or out (probe-features) |
 | `os.return_stock` | no |  |
-| `os.boot_recovery` | yes | the recovery on p2 (SSH, neptune-flash), after BOOTLIMIT failed boots or the network rescue |
+| `os.boot_recovery` | yes | the recovery on p2 (SSH, neptune-flash): on request, once (neptune-boot-recovery, Moonraker's boot_recovery), after BOOTLIMIT failed boots, or the network rescue; back with neptune-boot-main |
 | `os.extended_memory` | no |  |
 | `os.own_bootloader` | no |  |
 | `display.touch` | yes | TJC 4.3 in 480x272 serial screen on ttyS1 with its own UI firmware (Elegoo's stock); display_connector feeds it Moonraker's data |

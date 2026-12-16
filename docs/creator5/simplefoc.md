@@ -296,7 +296,8 @@ within one step (none for `GenericCurrentSense`).
 |---|---|---|---|---|
 | `Arduino-FOC/0001` | Arduino-FOC | `_atan2()`: add `FLT_MIN` to the denominator, as its comment says (NaN at 0/0 kills the observer for good) | **written** | Offer: dev has the same bug |
 | `Arduino-FOC/0002` | Arduino-FOC | Motors keep the voltage applied during the last PWM period (`Ualpha_applied`, `pwm_update_delay`; the stepper drivers report their limited output) | **written**, 5.3-5.5 | Offer, with drivers 0002 |
-| `Arduino-FOC/0003` | Arduino-FOC | `circular_voltage_limit`: limit the dq vector's length, d first | **written**, 5.6 | Offer |
+| `Arduino-FOC/0003` | Arduino-FOC | `circular_voltage_limit`: limit the dq vector's length, d first; `circular_q_min`, a share kept for q (off: 0) | **written**, 5.6 | Offer |
+| `Arduino-FOC/0005` | Arduino-FOC | `circular_anti_windup`: what the circle cuts off an axis comes off that axis' current PI integral (back-calculation, never past zero; `PIDController::unwind()`), so the PIs can have the full range | **written**, stage C ([stagec.md](stagec.md), section 10, item 16); applies after 0003 | Offer |
 | `Arduino-FOC/0004` | Arduino-FOC | Non-blocking `initStep()`/`initFOCStep()`; `init()`/`initFOC()` become them with waits; the three motor classes' copies of `init()` merged into `FOCMotor::initDriverStep()` | **written**, 5.7; applies after 0002 (context only) | Offer |
 | `Arduino-FOC-drivers/0001` | Arduino-FOC-drivers | MXLEMMING: flux linkage from KV for two-phase motors | **written**, 5.5 item 2 | Offer |
 | `Arduino-FOC-drivers/0002` | Arduino-FOC-drivers | MXLEMMING: integrate the applied voltage, optional dead-time compensation; David Molony's attribution note unchanged | **written**, 5.3-5.5; needs Arduino-FOC 0002 | Offer, with Arduino-FOC 0002 |

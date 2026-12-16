@@ -22,10 +22,10 @@ screen"). This page is about what comes after that.
 - TJC files are **not interchangeable with Nextion's**: a TJC screen needs a
   `.tft` built by **TJC's own USART HMI editor** (Windows) for its exact
   model string (`TJC4827X243_011`); a Nextion Editor file is refused.
-- Stock firmware: Elegoo's `UI_1.2.14_240705.tft` is the version
-  display_connector's Elegoo mapping is written for (older ones such as
-  1.2.11 miss pages). The owner's screen version is not read yet (the
-  screen's About page shows it).
+- Stock firmware: display_connector's Elegoo mapping lists UI 1.2.11 to
+  1.2.18 as supported at Kiln's pinned commit. The owner's screen reports
+  **1.2.12**, the only version Kiln was tested with; the service writes
+  down what each screen reports (README.md, "Screen firmware versions").
 
 ## Ways to load a `.tft`
 

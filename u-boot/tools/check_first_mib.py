@@ -36,12 +36,14 @@ and the candidate's SPL range is a well-formed boot ROM image:
     problem). And the stock SPL builds every value of the candidate's
     "KILNCLK" record (PLLs and CPCCR) as an immediate (lui, or lui +
     addiu/ori). Another board build is refused until its own dump has
-    been looked at and Kiln's SPL made for it; the Nov 2025 00437 one
-    explicitly: a unit whose stock SPL's
-    banner names build 00437, or which carries the per-chip DDR tables
-    of that build ("X2600H-DDR3L", "X2600E-DDR3", ...: one SPL for X2600H
-    and X2600E boards, picking a table by the eFuse), is refused whatever
-    its tables hold.
+    been looked at and Kiln's SPL made for it. A stock SPL with per-chip
+    DDR tables (the Nov 2025 00437 build: "X2600H-DDR3L", "X2600E-DDR3",
+    ...: one SPL for several chips, a table picked by the eFuse) must
+    hold every table Kiln's SPL carries, each with the same values: the
+    chip decides which one runs, and the checker doesn't know the chip
+    (ad5x-bootloader-install checks it on the printer). Printer 2, an
+    X2600E with this build, has started from Kiln's SPL since 2026-11-17;
+    the Creator 5's stock first MiB is the same, byte for byte.
 With --uboot (u-boot-emmc.img; the candidate is first-mib-uboot.img), it
 may also differ in U-Boot proper's whole sectors from 0xA400, which must
 hold exactly that image (the rest of its last sector the unit's bytes),
@@ -78,10 +80,7 @@ DDR_AUTOSR_EN = 96          # u32 ddrc_autosr_en, from the table's start
 CLK_TAG = b"KILNCLK\0"
 CLK_FIELDS = ("CPCCR (safe dividers)", "CPCCR (dividers)", "CPCCR (sources)",
               "APLL", "MPLL", "EPLL")
-# the stock SPL builds Kiln's SPL is not for (yet): by the banner's build
-# number, and by the per-chip DDR tables the 00437 build carries
-SPL_BANNER = b"U-Boot SPL 2013.07-"
-REFUSED_BUILDS = {b"00437": "the Nov 2025 00437 build"}
+# the per-chip DDR tables the 00437 build carries (per_chip)
 PER_CHIP_DDR = (b"X2600M-DDR2\0", b"X2600E-DDR3\0", b"X2600H-DDR3L\0",
                 b"X2600N-DDR3\0")
 
@@ -120,26 +119,12 @@ def mips_immediates(code):
     return out
 
 
-def stock_build(unit):
-    """Problems with the unit's stock SPL build itself: a build Kiln's SPL
-    isn't made for, by its banner or its per-chip DDR tables (00437).
-    The whole SPL range is searched, whatever its block count says."""
+def per_chip(unit):
+    """The per-chip DDR table names in the unit's stock SPL (the 00437
+    build). The whole SPL range is searched, whatever its block count
+    says."""
     rng = unit[SPL[0]:SPL[1]]
-    errs = []
-    i = rng.find(SPL_BANNER)
-    if i >= 0:
-        build = rng[i + len(SPL_BANNER):i + len(SPL_BANNER) + 5]
-        if build in REFUSED_BUILDS:
-            errs.append("the unit's stock SPL is %s (banner 'U-Boot SPL "
-                        "2013.07-%s'): Kiln's SPL is not made for it; "
-                        "refused" % (REFUSED_BUILDS[build], build.decode()))
-    found = [n[:-1].decode() for n in PER_CHIP_DDR if n in rng]
-    if found:
-        errs.append("the unit's stock SPL carries per-chip DDR tables (%s), "
-                    "as the 00437 build does (X2600H and X2600E boards): "
-                    "Kiln's SPL is not made for it; refused" %
-                    ", ".join(found))
-    return errs
+    return [n[:-1].decode() for n in PER_CHIP_DDR if n in rng]
 
 
 def ddr_tables(code):
@@ -169,7 +154,7 @@ def board_values(cand, unit, loaded_end, info=None):
     the unit's stock SPL (Kiln's SPL is made for that board build). @info
     (a dict) gets "ddr", the tables matched ("0x84 W634GU6QG-11"), and
     "notes"."""
-    errs = stock_build(unit)
+    errs = []
     _, ucount, _ = img.decode(unit, img.SPL_EMMC_OFF)
     stock = unit[CODE:min(img.SPL_EMMC_OFF + ucount * img.BLOCK, SPL[1])]
     ours = cand[CODE:loaded_end]
@@ -188,6 +173,19 @@ def board_values(cand, unit, loaded_end, info=None):
                     (", ".join("0x%02x" % i for i in sorted(ou)),
                      ", ".join("%s 0x%02x" % (st[i][0], i) for i in sorted(st))
                      or "none"))
+    chips = per_chip(unit)
+    if chips:
+        # one SPL for several chips: each table Kiln's SPL may pick must
+        # be the stock one, as the chip (not known here) decides
+        missing = sorted(set(ou) - set(st))
+        if missing:
+            errs.append("the unit's stock SPL picks a DDR table per chip "
+                        "(%s) but has none with ID %s, which Kiln's SPL "
+                        "carries" % (", ".join(chips), ", ".join(
+                            "0x%02x" % i for i in missing)))
+        info["notes"].append("per-chip DDR tables in the stock SPL (%s): "
+                             "every table of Kiln's SPL compared" %
+                             ", ".join(chips))
     autosr = DDR_AUTOSR_EN - DDR_NAME_LEN   # in the compared bytes
     for i in common:
         (sn, a), (on, b) = st[i], ou[i]

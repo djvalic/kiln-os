@@ -4,7 +4,8 @@
 # own post-build.sh, if any, runs after it: docs/devices.md).
 # - The device: /etc/kiln/device.json and os-release's VERSION_CODENAME from
 #   board/<BR2_KILN_PRINTER>/device.toml (kiln_device.py).
-# - Vendor files (board/ad5x/bundle-stock.sh, the AD5X's): none by default (the printer's own
+# - Vendor files on the Flashforge X2600 printers (board/flashforge-x2600/
+#   bundle-stock.sh): none by default (the printer's own
 #   copies in /data/ad5x/vendor are used); a private build
 #   (BR2_AD5X_BUNDLE_VENDOR=y or AD5X_VENDOR_FREE=0) copies the stock driver
 #   modules and board tools from the local firmware download.
@@ -35,9 +36,13 @@ done
 rmdir "$TARGET/etc/cron/crontabs" "$TARGET/etc/cron" 2>/dev/null || true
 REPO=$(cd "$BR2_EXTERNAL_AD5X_PATH/.." && pwd)
 
-# Vendor files: none, or bundled in a private build (shared with the recovery image)
-. "$BR2_EXTERNAL_AD5X_PATH/board/ad5x/bundle-stock.sh"
-bundle_stock "$TARGET"
+# Vendor files on the Flashforge X2600 printers (flashforge-x2600 in the
+# image): none, or bundled in a private build (shared with the recovery
+# image)
+if grep -qx 'BR2_PACKAGE_FLASHFORGE_X2600=y' "${BR2_CONFIG:?}"; then
+	. "$BR2_EXTERNAL_AD5X_PATH/board/flashforge-x2600/bundle-stock.sh"
+	bundle_stock "$TARGET"
+fi
 
 rm -f "$TARGET/etc/init.d/S50nginx" "$TARGET/etc/logrotate.d/nginx"
 rm -rf "$TARGET/usr/html"
@@ -140,7 +145,10 @@ if [ -z "$KVER" ]; then
 		KVER="v0.0.0+dev.g$(echo "$KCOMMIT" | cut -c1-7)"
 	fi
 fi
-KDATE=$(date -u +%Y-%m-%d)
+# The commit's date, not the build's: two builds of one commit make the same
+# image (KILN_DATE_EPOCH: a build system that has no .git here passes it)
+KEPOCH=${KILN_DATE_EPOCH:-$(git -C "$REPO" log -1 --format=%ct 2>/dev/null || date +%s)}
+KDATE=$(date -u -d "@$KEPOCH" +%Y-%m-%d)
 printf 'VERSION=%s\nCOMMIT=%s\nDATE=%s\n' "$KVER" "$KCOMMIT" "$KDATE" \
 	> "$TARGET/etc/kiln-version"
 
@@ -154,10 +162,19 @@ rm -rf "$R"
 if [ -n "${AD5X_RECOVERY_IMAGE:-}" ]; then
 	[ "$(head -c 4 "$AD5X_RECOVERY_IMAGE")" = hsqs ] ||
 		{ echo "post-build: $AD5X_RECOVERY_IMAGE is not a squashfs image" >&2; exit 1; }
+	# This printer's recovery OS only (board/flashforge-x2600-recovery/post-image.sh
+	# writes rootfs.hwrevision next to it; an image without one is from
+	# before the Creator 5's, so the AD5X's)
+	rboard=ad5x
+	[ -f "${AD5X_RECOVERY_IMAGE%/*}/rootfs.hwrevision" ] &&
+		read -r rboard _ < "${AD5X_RECOVERY_IMAGE%/*}/rootfs.hwrevision"
+	rprinter=$(sed -n 's/^BR2_KILN_PRINTER="\(.*\)"$/\1/p' "${BR2_CONFIG:?}")
+	[ "$rboard" = "${rprinter:-ad5x}" ] ||
+		{ echo "post-build: $AD5X_RECOVERY_IMAGE is the $rboard's recovery OS, this image is for the ${rprinter:-ad5x}" >&2; exit 1; }
 	mkdir -p "$R"
 	cp "$AD5X_RECOVERY_IMAGE" "$R/rootfs.squashfs"
 	sha256sum < "$R/rootfs.squashfs" | cut -d' ' -f1 > "$R/rootfs.sha256"
-	# its content ID (board/ad5x-recovery/post-build.sh): what slot A is compared by
+	# its content ID (board/common/recovery/post-build.sh): what slot A is compared by
 	cp "${AD5X_RECOVERY_IMAGE%/*}/rootfs.id" "$R/rootfs.id" ||
 		{ echo "post-build: no rootfs.id next to $AD5X_RECOVERY_IMAGE" >&2; exit 1; }
 	echo "post-build: recovery OS image included ($(wc -c < "$R/rootfs.squashfs") bytes)"
@@ -215,8 +232,16 @@ fi
 
 # Same Python version on the host (host-python3) as on the target.
 # unchecked-hash: the .pyc stays valid whatever the file times are.
+# -s/-p: the code's file name is the path on the printer (/usr/lib/...),
+# not the build folder's (tracebacks; the .pyc then don't change with the
+# build folder), as display-connector.mk does
 for d in usr/lib/klipper usr/lib/moonraker; do
 	[ -d "$TARGET/$d" ] || continue
 	"$HOST_DIR/bin/python3" -m compileall -q -j 0 \
-		--invalidation-mode unchecked-hash "$TARGET/$d" >/dev/null
+		--invalidation-mode unchecked-hash -s "$TARGET" -p / "$TARGET/$d" >/dev/null
 done
+
+# The content ID, last (board/common/content_id.py): with /etc/ad5x-release
+# the key the boot confirmation tells releases apart by (S99ad5x-booted),
+# also two builds with the same release line
+"$HOST_DIR/bin/python3" "$BR2_EXTERNAL_AD5X_PATH/board/common/content_id.py" "$TARGET"

@@ -28,12 +28,12 @@
 #   openssl genrsa -out ~/.config/ad5x/swupdate-private.pem 2048
 #   openssl rsa -in ~/.config/ad5x/swupdate-private.pem -pubout \
 #       -out ~/.config/ad5x/swupdate-public.pem
-# The recovery image carries the public key (board/ad5x-recovery/post-build.sh
+# The recovery image carries the public key (board/common/recovery/post-build.sh
 # reads AD5X_SWU_PUBKEY or ~/.config/ad5x/swupdate-public.pem).
 #
 # The .swu (cpio, "crc" format): sw-description (libconfig), its RSA
 # PKCS#1.5/SHA-256 signature sw-description.sig, the script ad5x-slot-b.sh
-# (buildroot/package/ad5x-recovery/swupdate), kernel.uimage, rootfs.squashfs.
+# (buildroot/package/kiln-recovery/swupdate, flashforge-x2600-recovery/swupdate), kernel.uimage, rootfs.squashfs.
 # Every artifact has its sha256 in the signed sw-description.
 #
 # The package names the device its root is for (docs/devices.md, "Updates
@@ -41,8 +41,8 @@
 # from board/<device>/device.toml), else its os-release codename (roots
 # before device.json: the AD5X's). The .swu's sw-description puts
 # everything under a section named for the board and says kiln_device;
-# the .zip carries device.txt. Only AD5X roots are made into updates so
-# far: another printer's image is experimental (no updates).
+# the .zip carries device.txt. Updates are made for the printers with a
+# Kiln recovery OS: the AD5X and the Creator 5 (docs/creator5/recovery-os.md).
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 IMG=$REPO/buildroot/output/images
@@ -50,8 +50,8 @@ ROOTFS=$IMG/rootfs.squashfs
 KERNEL=
 NOKERNEL=1 VERSION= OUT= SIGN= FORMAT=swu
 KEY=${AD5X_SWU_KEY:-$HOME/.config/ad5x/swupdate-private.pem}
-SCRIPT=$REPO/buildroot/package/ad5x-recovery/swupdate/ad5x-slot-b.sh
-GEN=$REPO/buildroot/package/ad5x-recovery/swupdate/mk-sw-description.sh
+SCRIPT=$REPO/buildroot/package/flashforge-x2600-recovery/swupdate/ad5x-slot-b.sh
+GEN=$REPO/buildroot/package/kiln-recovery/swupdate/mk-sw-description.sh
 usage() { sed -n '2,32p' "$0" >&2; exit 2; }
 die() { echo "make_swu: $*" >&2; exit 1; }
 
@@ -101,11 +101,12 @@ if [ -x "$US" ] || command -v "$US" >/dev/null; then
 	! grep -qx 'squashfs-root/etc/ad5x-recovery' <<<"$LIST" ||
 		die "$ROOTFS is the recovery OS, not the main OS"
 	# The printer it was built for (board/common/post-build.sh:
-	# /etc/kiln/device.json from BR2_KILN_PRINTER's device.toml). The
-	# recovery OS is the AD5X's: another printer's root (creator5_defconfig,
-	# work in progress) must never become an update an AD5X takes. A root
-	# without device.json (older builds) is told by its codename; without
-	# that too it is an AD5X's.
+	# /etc/kiln/device.json from BR2_KILN_PRINTER's device.toml). Updates
+	# are made for printers with a Kiln recovery OS in slot A: the AD5X and
+	# the Creator 5 (docs/creator5/recovery-os.md). The update carries the
+	# device and revision; each recovery takes only its own printer's
+	# (kiln_package_check). A root without device.json (older builds) is
+	# told by its codename; without that too it is an AD5X's.
 	DEVICE=$("$US" -cat "$ROOTFS" etc/kiln/device.json 2>/dev/null |
 		sed -n 's/^  "id": "\([a-z0-9]*\)",\{0,1\}$/\1/p' | head -1 || :)
 	HWREV=$("$US" -cat "$ROOTFS" etc/kiln/device.json 2>/dev/null |
@@ -118,8 +119,10 @@ if [ -x "$US" ] || command -v "$US" >/dev/null; then
 		*) DEVICE=$CODENAME ;;
 		esac
 	fi
-	[ "$DEVICE" = ad5x ] ||
-		die "$ROOTFS is a $DEVICE root (${CODENAME:-no codename}), not an AD5X's: no update is made for it"
+	case $DEVICE in
+	ad5x | creator5) ;;
+	*) die "$ROOTFS is a $DEVICE root (${CODENAME:-no codename}): no update is made for it (no Kiln recovery OS)" ;;
+	esac
 fi
 DEVICE=${DEVICE:-ad5x} HWREV=${HWREV:-1.0}
 if [ -z "$NOKERNEL" ]; then

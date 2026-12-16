@@ -1,0 +1,434 @@
+#!/bin/sh
+# Start-up finished (see S01ad5x-tryboot): boot this slot again next time,
+# once this start is known to work. Also marks a start of our own kernel as
+# successful (S00ad5x-kernel): "started" becomes last-ok; pending and the
+# count of unfinished starts go, and extended-memory-pending (this start
+# was in extended memory and it finished: docs/memory.md, "Extended
+# memory").
+# Then makes /run/ad5x-booted, this boot's "start-up finished" marker
+# (lib/slot.sh, start_done): the update agent, ad5x-update and
+# ad5x-boot-recovery go ahead only with it and the flag on this slot.
+# Before that, on the first run of this boot, updates still staged for the
+# recovery OS are marked stale (stale_updates below).
+# On slot B, saves the first MiB of the eMMC once (save_boot below).
+# Started by Kiln's U-Boot (ad5x.uboot=1 on the command line): confirms the
+# start to it, at the same point (uboot_booted below), and notes the first
+# such start in the boot loader's install record when there is one
+# (lib/bootloader.sh, bl_note_main_start; the recovery screen shows it).
+#
+# When a start counts as working: /etc/kiln/health.conf's CONFIRM, from
+# the printer's device.toml ([boot] confirm; docs/boot-slots.md, "Boot
+# confirmation"):
+#   ssh            dropbear runs (the Creator 5; also without the file)
+#   printer-stack  the floor (below) on every start; on the first start
+#                  of a new release also the printer stack: confirmed in
+#                  the background by /usr/libexec/kiln/printer-health,
+#                  which runs "S99ad5x-booted confirm" once Moonraker and
+#                  Klipper answer (the AD5X)
+# The floor, shell only, without waiting: /data is the data partition
+# (ext4, not S05ad5x-data's tmpfs), users root, klipper and www-data are
+# found (the lookup dropbear uses), root's login shell runs, /etc/shadow
+# has root, and something listens on port 22 (asked once a second for up
+# to 10 s: dropbear may still be binding). A floor that fails: not
+# confirmed, logged, rebooted (U-Boot or the flag on slot A falls back).
+# A failure (the floor, or printer-health's check through "failed") is
+# kept on /data: a line in /data/ad5x/health/log (its last 100 lines) and
+# in /data/ad5x/kernel/userspace-failed, which tells the next start that
+# this one failed in userspace, so a start in extended memory isn't
+# blamed on the memory (S00ad5x-kernel, lib/uboot.sh uboot_mem_mirror,
+# the recovery OS's rc_uboot_fresh); removed at the next confirmed start.
+# A new release: this image's release key isn't /data/ad5x/health/
+# confirmed-release (written at each confirmed start). The key is
+# /etc/ad5x-release and a line "content ID": /etc/kiln-content-id (the
+# build's content ID, board/common/post-build.sh), else kiln-version's
+# COMMIT, else "-". Two builds with the same release line are told apart;
+# a record from before (the release line alone) is "not known": checked
+# once. Floor only, the printer stack
+# just logged: /data/ad5x/health.off exists, or a first install from stock
+# isn't finished (S99ad5x-install-recovery), where a false failure would
+# send the printer back to stock.
+#
+#   start    at boot (above)
+#   early    ad5x-mcu, before it asks for the eboard's power-cycle: the
+#            floor alone confirms (the power-cycle must not count as a
+#            failed start); with "ssh" as start
+#   confirm  printer-health, after its check: confirms, then runs the
+#            S99 slot A writers again (they gave up while this start
+#            wasn't confirmed); not one that already got past that check
+#            this boot (/run/ad5x/*-recovery.checked)
+#   failed WHY  printer-health, before it reboots: the failure kept (above)
+# AD5X_LIB overrides /usr/lib/ad5x (tools/test_kernel_fallback.sh),
+# KILN_HEALTH_CONF /etc/kiln/health.conf, KILN_HEALTH_HELPER
+# /usr/libexec/kiln/printer-health, KILN_SSH_WAIT the 10 s for port 22,
+# KILN_CONTENT_ID /etc/kiln-content-id, KILN_VERSION_FILE /etc/kiln-version.
+
+# Files this creates are readable by klipper and www-data, whoever started
+# it (a root SSH session may run with umask 077; issue #31)
+umask 022
+
+# The boot flag, Kiln's U-Boot's state, the first MiB saved: the same on
+# every Flashforge X2600 printer (flag and boot loader).
+. ${AD5X_LIB:-/usr/lib/ad5x}/slot.sh
+# lib/uboot.sh: optional, so that a missing file can't stop this script
+# (the boot flag goes back to this slot here)
+UB=${AD5X_LIB:-/usr/lib/ad5x}/uboot.sh
+[ -f "$UB" ] && . "$UB"
+D=/data/ad5x/kernel
+# Boot confirmation (header): CONFIRM, from the build's health.conf
+HC=${KILN_HEALTH_CONF:-/etc/kiln/health.conf}
+HELPER=${KILN_HEALTH_HELPER:-/usr/libexec/kiln/printer-health}
+HD=/data/ad5x/health
+SSH_WAIT=${KILN_SSH_WAIT:-10}
+CID=${KILN_CONTENT_ID:-/etc/kiln-content-id}
+KVF=${KILN_VERSION_FILE:-/etc/kiln-version}
+CONFIRM=ssh
+[ -r "$HC" ] && CONFIRM=$(sed -n 's/^CONFIRM=//p' "$HC" | tr -d "\"'" | tail -n 1)
+
+# The first MiB of the eMMC (the boot ROM's block, the GPT, the SPL and its
+# data), as it is now, before a boot loader of our own is ever written
+# there: /data/ad5x/stock/boot.img, boot.img.sha256 and boot.img.info
+# (which SPL), once. Only Flashforge's: INGE at 0, a GPT at 0x200, LPSM at
+# 0x4400 and the banner of its U-Boot SPL 2013.07 in the SPL (both known
+# builds); another one (Kiln's own SPL) is not saved, only logged. Read
+# only; "ad5x-restore boot" in the recovery OS can write it back. Saved
+# means boot.img is exactly 1 MiB and its sha256 file checks; anything
+# else (a power cut while saving) is saved again. Temporary names, synced,
+# boot.img renamed last. Anything odd: nothing saved, start-up goes on.
+save_boot() {
+	S=/data/ad5x/stock
+	[ "$(wc -c 2>/dev/null < $S/boot.img | tr -d ' ')" = 1048576 ] &&
+		( cd $S && sha256sum -c boot.img.sha256 >/dev/null 2>&1 ) && return 0
+	r=$(part rootfs2) || return 0
+	disk=${r%p[0-9]*}
+	[ -e "$disk" ] || return 0
+	mkdir -p $S || return 0
+	n=$S/.boot.img.new
+	rm -f $n $n.sha256 $n.info
+	head -c 1048576 "$disk" > $n 2>/dev/null
+	sync
+	got=$(wc -c 2>/dev/null < $n | tr -d ' ')
+	if [ "$got" != 1048576 ]; then
+		echo "booted: read ${got:-0} of 1048576 bytes of $disk; first MiB not saved"
+		rm -f $n; return 0
+	fi
+	if [ "$(head -c 520 $n | tail -c 8)" != "EFI PART" ]; then
+		echo "booted: the first MiB of $disk has no GPT; not saved"
+		rm -f $n; return 0
+	fi
+	# the SPL: 0x4400 up to U-Boot proper at 0xA400
+	spl=$(tail -c +17409 $n | head -c 24576 | tr -c ' -~' '\n' |
+		grep '^U-Boot SPL 2013\.07' | head -n 1)
+	if [ "$(head -c 4 $n)" != INGE ] ||
+	   [ "$(tail -c +17409 $n | head -c 4)" != LPSM ] || [ -z "$spl" ]; then
+		echo "booted: the first MiB of $disk is not Flashforge's boot loader (INGE at 0, LPSM at 0x4400, U-Boot SPL 2013.07); not saved"
+		rm -f $n; return 0
+	fi
+	sum=$(sha256sum < $n | cut -d' ' -f1)
+	echo "$sum  boot.img" > $n.sha256
+	echo "Flashforge's boot loader: $spl" > $n.info
+	sync
+	if [ "$(cut -d' ' -f1 $n.sha256)" != "$sum" ] ||
+	   [ "$(sha256sum < $n | cut -d' ' -f1)" != "$sum" ]; then
+		echo "booted: the copy of the first MiB of $disk didn't check; not saved"
+		rm -f $n $n.sha256 $n.info; return 0
+	fi
+	mv -f $n.info $S/boot.img.info && mv -f $n.sha256 $S/boot.img.sha256 &&
+		sync || return 0
+	# boot.img last: it being there, 1 MiB and checking means all are complete
+	mv -f $n $S/boot.img && sync || return 0
+	echo "booted: first MiB of $disk saved to $S/boot.img ($spl)"
+}
+
+# Updates staged for the recovery OS in /data/ad5x/update (*.zip, *.swu)
+# that are still there when the main OS starts were staged before this
+# boot (docs/updates.md, "Staged updates"): nothing of this boot can have
+# staged one yet, as ad5x-update and the update agent wait for start-up to
+# finish (start_done). One is left there when a reset came between
+# staging and the reboot (the flag still on this slot), or when the
+# recovery OS was left without installing it. The recovery OS installs
+# whatever it finds at its next start, which may come much later and for
+# another reason (an interrupted start, Boot into recovery): so each gets
+# ".stale" added to its name, which ad5x-recovery-auto and the recovery's
+# Install screen don't take. The next update removes it (ad5x-update).
+# Half-copied ones (.incoming, *.part) are removed.
+stale_updates() {
+	U=/data/ad5x/update
+	[ -d $U ] || return 0
+	rm -f $U/.incoming $U/*.part
+	for f in $U/*.zip $U/*.swu; do
+		[ -f "$f" ] || continue
+		mv -f "$f" "$f.stale" &&
+			echo "booted: ${f##*/} was staged before this boot; renamed ${f##*/}.stale, not installed"
+	done
+	sync
+}
+
+# Kiln's U-Boot counts each start of the main OS in its state sector (ota
+# 0x90000, lib/uboot.sh) before it starts it, and takes the next kernel
+# down (7.3 -> 6.6 -> stock -> recovery OS) when starts stay unconfirmed
+# (u-boot/README.md, "Boot rules"). A start that got here is confirmed:
+# the state is zeroed (what U-Boot reads as "no unconfirmed start"), synced
+# and read back. Its records (ota 0x90200: which kernel failed, why it fell
+# back) are logged and kept: they are why this start may be on another
+# kernel than the one chosen, and they keep U-Boot off a kernel that
+# failed; "ad5x-kernel retry" clears them. Their failed-mem (a start in
+# extended memory U-Boot found unconfirmed) is copied into
+# /data/ad5x/kernel/extended-memory-failed when S00ad5x-kernel hasn't yet
+# (uboot_mem_mirror). Only with ad5x.uboot=1: a start through Flashforge's
+# or Kiln's SPL alone never reads or writes them.
+uboot_booted() {
+	st=$(uboot_text $UBOOT_STATE "$UBOOT_STATE_MAGIC")
+	rec=$(uboot_text $UBOOT_RECORDS "$UBOOT_RECORDS_MAGIC")
+	if [ -n "$st" ]; then
+		w="Kiln's U-Boot started kernel $(uboot_val "$st" kernel) ($(uboot_val "$st" release)), start $(uboot_val "$st" tries)"
+	else
+		w="Kiln's U-Boot started this boot (its state sector held no start)"
+	fi
+	if r=$(uboot_clear $UBOOT_STATE); then
+		echo "booted: $w: confirmed, U-Boot's state $r"
+		ad5x-bootlog "  uboot: start confirmed, state $r"
+	else
+		echo "booted: $w; U-Boot's state NOT cleared: $r. U-Boot counts this start as unconfirmed and falls back after too many (u-boot/README.md)"
+		ad5x-bootlog "  uboot: state NOT cleared: $r"
+	fi
+	if [ -n "$rec" ]; then
+		echo "booted: U-Boot's records (kept until ad5x-kernel retry): $(uboot_records_line "$rec")"
+		ad5x-bootlog "  uboot records: $(uboot_records_line "$rec")"
+		command -v uboot_mem_mirror >/dev/null 2>&1 && [ -d $D ] &&
+			uboot_mem_mirror $D "$( (. ${AD5X_LIB:-/usr/lib/ad5x}/memory.sh && mem_when) 2>/dev/null)" |
+				sed 's/^/booted: /'
+	fi
+}
+
+# floor: the checks every start must pass (header); 1 with why set.
+# No waiting: everything here has run long before S99.
+floor() {
+	why=
+	if ! grep -q '^[^ ]* /data ext4 ' /proc/mounts; then
+		why="/data is not the data partition (S05ad5x-data's tmpfs, or nothing)"
+	elif [ "$(id -u root 2>/dev/null)" != 0 ]; then
+		why="user root is not found"
+	elif ! id klipper >/dev/null 2>&1; then
+		why="user klipper is not found"
+	elif ! id www-data >/dev/null 2>&1; then
+		why="user www-data is not found"
+	else
+		rsh=$(sed -n 's/^root:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*://p' /etc/passwd 2>/dev/null | head -n 1)
+		if [ -z "$rsh" ] || [ ! -x "$rsh" ] || ! "$rsh" -c : </dev/null >/dev/null 2>&1; then
+			why="root's login shell (${rsh:-none in /etc/passwd}) can't run"
+		elif ! grep -q '^root:' /etc/shadow 2>/dev/null; then
+			why="/etc/shadow has no line for root"
+		elif ! ssh_wait; then
+			why="nothing listens on port 22 (dropbear) after ${SSH_WAIT} s"
+		fi
+	fi
+	[ -z "$why" ]
+}
+
+# ssh_listening: a socket in LISTEN state (0A) on local port 22 (0016),
+# IPv4 or IPv6
+ssh_listening() {
+	cat /proc/net/tcp /proc/net/tcp6 2>/dev/null |
+		awk '$2 ~ /:0016$/ && $4 == "0A" { f = 1 } END { exit !f }'
+}
+
+# ssh_wait: ssh_listening, asked once a second for up to SSH_WAIT seconds
+ssh_wait() {
+	sw=0
+	until ssh_listening; do
+		[ "$sw" -ge "$SSH_WAIT" ] && return 1
+		sleep 1
+		sw=$((sw + 1))
+	done
+	[ "$sw" = 0 ] || echo "booted: port 22 listening after ${sw} s"
+}
+
+# fail_record KIND WHY: this start failed in userspace (KIND floor or
+# printer-stack): a line in $HD/log, the newest 100 kept, and in
+# $D/userspace-failed, "UBOOT|PENDING|KIND|WHY|WHEN": UBOOT is Kiln's
+# U-Boot's state of this start ("6.6 RELEASE ext|std TRIES", "-" without
+# it), PENDING the chain's extended-memory-pending line ("-" without);
+# the next start matches U-Boot's failed-mem or its pending against them
+# (header). Synced before the reboot.
+fail_record() {
+	fr_why=$(printf %s "$2" | tr '|\n' '/ ')
+	fr_when=$( (. ${AD5X_LIB:-/usr/lib/ad5x}/memory.sh && mem_when) 2>/dev/null)
+	fr_when=${fr_when:-date unknown}
+	fr_mm=$(sed -n 's/.*ad5x\.memmode=\([a-z]*\).*/\1/p' /proc/cmdline 2>/dev/null)
+	fr_ub=-
+	if [ -f "$UB" ] && uboot_started && fr_st=$(uboot_text $UBOOT_STATE "$UBOOT_STATE_MAGIC"); then
+		fr_ub="$(uboot_short "$(uboot_val "$fr_st" kernel)") $(uboot_val "$fr_st" release) $(uboot_val "$fr_st" mem) $(uboot_val "$fr_st" tries)"
+	fi
+	fr_p=$(head -n 1 $D/extended-memory-pending 2>/dev/null)
+	mkdir -p $D $HD
+	echo "$fr_ub|${fr_p:--}|$1|$fr_why|$fr_when" >> $D/userspace-failed
+	health_log "$1 check failed: $fr_why ($(cat /etc/ad5x-release 2>/dev/null), $(release_key | sed -n 2p), kernel $(uname -r)${fr_mm:+, $fr_mm memory})" "$fr_when"
+	sync
+}
+
+# health_log LINE [WHEN]: LINE appended to $HD/log with the time, the
+# newest 100 lines kept
+health_log() {
+	mkdir -p $HD
+	{ tail -n 99 $HD/log 2>/dev/null; echo "${2:-$( (. ${AD5X_LIB:-/usr/lib/ad5x}/memory.sh && mem_when) 2>/dev/null)}: $1"; } > $HD/.log.new &&
+		mv -f $HD/.log.new $HD/log
+}
+
+# confirm_start: the flag back on this slot, our kernel's start marked
+# good, U-Boot's start confirmed and this boot's marker made (the flag
+# read back first). The release confirmed is recorded (a new one is
+# checked by the printer stack at its first start). 0 with the marker.
+confirm_start() {
+	set_flag $SLOT
+	echo "booted: start-up complete, boot flag on slot $SLOT"
+	# our kernel started from the stock one (S00ad5x-kernel): done
+	if [ -f $D/started ] || [ -f $D/pending ] || [ -f $D/unfinished ] ||
+	   [ -f $D/extended-memory-pending ]; then
+		[ -f $D/started ] && echo "$(cat $D/started) ok" > $D/last-ok
+		rm -f $D/started $D/pending $D/unfinished $D/extended-memory-pending; sync
+	fi
+	# This boot's start-up has finished: only with the flag read back
+	if [ "$(read_flag)" = "$(flag_for $SLOT)" ]; then
+		[ -f "$UB" ] && uboot_started && uboot_booted
+		BL=${AD5X_LIB:-/usr/lib/ad5x}/bootloader.sh
+		[ -f "$UB" ] && [ -f "$BL" ] && uboot_started &&
+			( . "$BL" && bl_note_main_start ) 2>/dev/null
+		: > "$BOOTED_MARK"
+		# a failed start before this one is done with (fail_record)
+		rm -f $D/userspace-failed
+		if ! known_release; then
+			mkdir -p $HD && release_key > $HD/.confirmed-release.new &&
+				mv -f $HD/.confirmed-release.new $HD/confirmed-release && sync
+		fi
+		return 0
+	fi
+	echo "booted: the boot flag reads '$(read_flag)', not $(flag_for $SLOT); start-up not marked finished"
+	return 1
+}
+
+# release_key: this image's release (header): its release line, then
+# "content ID"
+release_key() {
+	rk=$(head -n 1 "$CID" 2>/dev/null)
+	[ -n "$rk" ] || rk=$(sed -n 's/^COMMIT=//p' "$KVF" 2>/dev/null | head -n 1)
+	head -n 1 /etc/ad5x-release 2>/dev/null
+	echo "content ${rk:--}"
+}
+
+# known_release: confirmed-release holds this image's key
+known_release() {
+	[ -f $HD/confirmed-release ] &&
+		[ "$(release_key)" = "$(cat $HD/confirmed-release 2>/dev/null)" ]
+}
+
+# health_mode: what this start's printer stack is for: "try" (a new
+# release: it confirms), "install" (a first install from stock not
+# finished: floor only, logged), "off" (health.off: floor only),
+# "watch" (a known release: floor only, readiness recorded)
+health_mode() {
+	I=/data/ad5x/install
+	if [ -f $I/recovery.squashfs ] ||
+	   [ "$(sed -n 's/^state=//p' $I/state 2>/dev/null)" = flag-set ]; then
+		echo install
+	elif [ -e /data/ad5x/health.off ]; then
+		echo off
+	elif ! known_release; then
+		echo try
+	else
+		echo watch
+	fi
+}
+
+# helper MODE: printer-health in the background, its own session, its
+# lines on the console
+helper() {
+	o=/dev/console
+	[ -w $o ] || o=/dev/null
+	setsid "$HELPER" "$1" </dev/null >>$o 2>&1 &
+}
+
+# not_confirmed WHY: the floor failed: say so, reboot (U-Boot counts the
+# start as unconfirmed; on the chain the flag on slot A falls back)
+not_confirmed() {
+	echo "booted: $1: start-up NOT confirmed, boot flag left on slot $OTHER; rebooting"
+	ad5x-bootlog "  booted: not confirmed ($1), rebooting"
+	fail_record floor "$1"
+	sync
+	reboot
+}
+
+case "$1" in
+start)
+	[ -n "$SLOT" ] || exit 0
+	# Only on this boot's first run: ad5x-mcu runs "early" first when the
+	# eboard needs a power-cycle, and after that an update may be staged
+	[ -f "$BOOTED_MARK" ] || stale_updates
+	if [ "$CONFIRM" != printer-stack ]; then
+		if pidof dropbear >/dev/null; then
+			confirm_start
+		else
+			echo "booted: dropbear not running, boot flag left on slot $OTHER"
+		fi
+	elif start_done; then
+		# confirmed early (ad5x-mcu): the printer stack only watched
+		echo "booted: start-up already confirmed (early)"
+		[ -x "$HELPER" ] && helper watch
+	elif ! floor; then
+		not_confirmed "$why"
+		exit 0
+	else
+		mode=$(health_mode)
+		if [ "$mode" = try ] && [ -x "$HELPER" ]; then
+			echo "booted: first start of $(cat /etc/ad5x-release 2>/dev/null) ($(release_key | sed -n 2p)): confirmed once Moonraker and Klipper answer (printer-health, in the background)"
+			ad5x-bootlog "  booted: new release, printer stack check"
+			helper try
+		else
+			[ "$mode" = try ] && mode=watch &&
+				echo "booted: no $HELPER: the floor alone confirms"
+			[ "$mode" = install ] &&
+				echo "booted: first install from stock not finished: the floor alone confirms"
+			[ "$mode" = off ] &&
+				echo "booted: /data/ad5x/health.off: the floor alone confirms"
+			confirm_start
+			[ -x "$HELPER" ] && helper "$([ "$mode" = install ] && echo log || echo watch)"
+		fi
+	fi
+	[ "$SLOT" = B ] && save_boot
+	;;
+early)
+	[ -n "$SLOT" ] || exit 0
+	[ -f "$BOOTED_MARK" ] || stale_updates
+	if [ "$CONFIRM" != printer-stack ]; then
+		if pidof dropbear >/dev/null; then
+			confirm_start
+		else
+			echo "booted: dropbear not running, boot flag left on slot $OTHER"
+		fi
+	elif floor; then
+		echo "booted: confirmed early (the eboard needs a power-cycle): the floor alone"
+		confirm_start
+	else
+		echo "booted: not confirmed early: $why (start-up checks again)"
+	fi
+	;;
+failed)
+	# printer-health's check failed; it reboots after this
+	[ -n "$SLOT" ] || exit 0
+	fail_record printer-stack "${2:-printer-health: no reason given}"
+	;;
+confirm)
+	[ -n "$SLOT" ] || exit 0
+	confirm_start || exit 1
+	# The slot A writers gave up while this start wasn't confirmed; one
+	# that got past that check this boot (confirmed before it ran) is
+	# running or done already: not again (they also take turns on slot A)
+	for s in S99ad5x-install-recovery S99ad5x-update-recovery; do
+		if [ -f "/run/ad5x/${s#S99ad5x-}.checked" ]; then
+			echo "booted: $s already ran with start-up complete: not started again"
+			continue
+		fi
+		[ -f "${0%/*}/$s" ] && sh "${0%/*}/$s" start
+	done
+	;;
+esac
+exit 0

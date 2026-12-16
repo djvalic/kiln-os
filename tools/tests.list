@@ -19,10 +19,17 @@ test_check_patch_order.py   all
 test_extract_stock_files.py all
 # The AD5X's image and the recovery OS against upstream's development branch
 test_ad5x_identity.py       ad5x
+test_ad5x_config_merge.py   ad5x
 # Start-up scripts per printer
 test_printer_gate.py        all
+test_c5_stock_pass.py       all
+test_c5_recovery_kernel.py  all
+test_buzzer_device.py       all
 test_printer_sh.py          all
 test_data_setup.py          all
+# Boot confirmation by the printer stack (printer-health: the AD5X, the
+# Neptune 4 Max)
+test_printer_health.py      all
 # Plugins on the Creator 5 (docs/creator5/plugins.md); the AD5X's part too
 test_plugins_creator5.py    all
 test_unit_cfg.py            all
@@ -30,6 +37,13 @@ test_unit_cfg.py            all
 # The screen emulator and mirror (kiln_screen), S71neptune-display; runs
 # display_connector itself when its sources are in buildroot/dl
 test_tjc_screen.py          neptune4max
+# Wi-Fi from neptune.conf on the boot partition (S39neptune-wifi)
+test_neptune_wifi.sh        neptune4max
+# Its install from Elegoo's firmware (docs/neptune4max/install.md): the
+# computer-side eMMC tool (plain files; module-sized loop devices too with
+# root), and the boot notes (another mainboard firmware, a wrong board)
+test_neptune_emmc.sh        neptune4max
+test_neptune_board_notes.py neptune4max
 # The Creator 5's own
 test_kiln_model.sh          creator5
 test_mainboard_reset.sh     creator5
@@ -48,6 +62,7 @@ test_creator5_ripple_calibrate.py creator5
 test_creator5_stock_probe.py creator5
 test_creator5_toolchange.py creator5
 test_creator5_print.py      creator5
+test_kiln_print_start.py    all
 test_creator5_print_macros.py creator5
 test_creator5_tool_align.py creator5
 test_creator5_pin_probe.py  creator5
@@ -59,6 +74,7 @@ test_creator5_simplefoc.sh  creator5
 # The speaker's player (the AD5X's PWM as before, the Creator 5's ALSA) and
 # S35kiln-sound
 test_kiln_sound.py          all
+test_kiln_system_alone.py   all
 test_flash_iap.py           all
 # ad5x-flash-n32 against its frozen copy (shared mainboard_isp.py)
 test_flash_n32.py           all
@@ -139,6 +155,7 @@ test_moonraker_readonly.py     -
 test_network_nm.py             -
 test_network_nm.sh             -
 test_nozzle_guard.py           -
+test_pause_layer.py            -
 test_pause_park.py             -
 test_pcb_fan_watch.py          -
 test_pid_alive.sh              -
@@ -166,6 +183,7 @@ test_release_process.py        -
 test_restore_stock.sh          -
 test_return_stock.sh           -
 test_root_password.sh          -
+test_stock_ifs.sh              -
 test_screen_tile.sh            -
 test_serial_tdd.py             -
 test_service_provider.py       -
@@ -186,4 +204,9 @@ test_zmod_end_print.py         -
 test_zmod_m600.py              -
 test_kiln_setup.py             -
 test_neptune_os_update.sh      -
+# The Neptune 4 Max's recovery (FAT images: needs mkfs.vfat and mtools) and
+# its boot script in U-Boot's QEMU build (needs the built U-Boot): the
+# builder's steps neptune-recovery and neptune4max-bootscript
+test_neptune_recovery.sh       -
+test_neptune_bootscript.sh     -
 test_n4m_refresh.sh            -

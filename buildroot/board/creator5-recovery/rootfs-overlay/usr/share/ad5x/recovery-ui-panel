@@ -1,0 +1,7 @@
+# The Creator 5's panel for ad5x-recovery-ui (recovery-ui/src/main.c,
+# panel_read): 480x800, turned 90 degrees in a landscape screen (LVGL's
+# count, as HelixScreen's display.rotate), Goodix touch reporting
+# 0-479 x 0-799 in the panel's own frame (board/creator5/device.toml)
+rotate 90
+touch_name Goodix Capacitive TouchScreen
+touch 0 0 479 799

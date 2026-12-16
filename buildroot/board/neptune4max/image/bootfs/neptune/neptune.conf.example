@@ -16,6 +16,20 @@
 #MAC_ADDRESS=                  # default: U-Boot's, derived from the CPU ID
 #NTP_SERVERS=pool.ntp.org      # space separated
 
+# --- Wi-Fi of the main system (2.4 GHz). Read at every start; a comment
+# after a value on the same line would be taken as part of the value.
+# Put a name or password that starts or ends with a space in "double quotes".
+# Once the printer has saved the network (on its data partition), it takes
+# the password out of this file: the WIFI_PSK line is left empty and the
+# WIFI_SSID line becomes a comment. To change the network later, write both
+# lines again. What happened: wifi-setup.log in Fluidd's or Mainsail's logs.
+#WIFI_SSID=My network
+#WIFI_PSK=the password
+# no WIFI_PSK line (or an empty one) = an open network
+#WIFI_COUNTRY=DE
+# the country the printer is in, two letters: the radio's rules (channels
+# 12 and 13, power). Stays in this file, set at every start.
+
 # --- boot [U-Boot] ---
 #BOARD=n4plus-n4max-v1.1-2.0   # the device tree (the only one in this image)
 #KLIPPY_CPU=3                  # CPU isolated for Klipper; "none" = no isolation

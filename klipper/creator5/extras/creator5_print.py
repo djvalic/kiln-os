@@ -52,14 +52,15 @@
 #   #extruders: extruder, extruder1, extruder2, extruder3
 #   #docked_delay: 3.0
 #
-# The cancel wrapper and the wait loops follow ad5x_soak.py (Kiln's own
-# AD5X module, klipper/extras/); kept separate so the AD5X's module and
-# image stay as they are. Our own code.
+# The cancel wrapper and the heating wait are kiln_print_start.py's
+# (klipper/common/extras/), shared with the AD5X's ad5x_soak. Our own code.
 #
 # Copyright (C) 2026  Kiln OS contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
+
+from .kiln_print_start import CancelWatch, wait_heater
 
 TOOLS = 4
 
@@ -78,7 +79,7 @@ class Creator5Print:
         self.docked_delay = config.getfloat('docked_delay', 3., minval=1.,
                                             maxval=30.)
         self.buttons = None
-        self.cancel = False
+        self.cancel_watch = CancelWatch(self.printer, "creator5_print")
         self.tool_temps = [0.] * TOOLS
         self.off_since = [None] * TOOLS
         self.last_off = ''
@@ -113,7 +114,7 @@ class Creator5Print:
             if self.printer.lookup_object(name, None) is None:
                 raise self.printer.config_error(
                     "creator5_print: no [%s]" % (name,))
-        self._hook_cancel()
+        self.cancel_watch.hook()
 
     def _handle_ready(self):
         self.timer = self.reactor.register_timer(self._check_docked,
@@ -153,27 +154,13 @@ class Creator5Print:
     def _heater(self, n):
         return self.printer.lookup_object(self.extruders[n]).get_heater()
 
-    # Cancel during the print start (as ad5x_soak's)
-    def _hook_cancel(self):
-        webhooks = self.printer.lookup_object('webhooks', None)
-        endpoints = getattr(webhooks, '_endpoints', None)
-        orig = (endpoints or {}).get("pause_resume/cancel")
-        if orig is None:
-            logging.info("creator5_print: no pause_resume/cancel endpoint;"
-                         " a cancel waits for the print start to end")
-            return
-
-        def cancel(web_request):
-            self.cancel = True
-            try:
-                orig(web_request)
-            finally:
-                self.cancel = False
-        endpoints["pause_resume/cancel"] = cancel
+    # Cancel during the print start (kiln_print_start.py)
+    @property
+    def cancel(self):
+        return self.cancel_watch.active
 
     def _check_cancel(self, gcmd):
-        if self.cancel:
-            raise gcmd.error("Print start cancelled")
+        self.cancel_watch.check(gcmd.error)
 
     def _batch(self):
         # Klipper's batch mode (no printer): waits return at once, as
@@ -278,24 +265,14 @@ class Creator5Print:
         heater off"""
         if self._batch():
             return
-        toolhead = self.printer.lookup_object('toolhead')
-        eventtime = self.reactor.monotonic()
-        while not self.printer.is_shutdown():
+
+        def check():
             self._check_cancel(gcmd)
             if tool is not None and not self.on_carriage(tool):
                 heater.set_temp(0.)
                 raise gcmd.error("T%d left the carriage while heating: its"
                                  " heater is off" % (tool,))
-            temp, target = heater.get_temp(eventtime)
-            if minimum is not None or maximum is not None:
-                if ((minimum is None or temp >= minimum)
-                        and (maximum is None or temp <= maximum)):
-                    return
-            elif target <= 0. or not heater.check_busy(eventtime):
-                return
-            toolhead.get_last_move_time()
-            eventtime = self.reactor.pause(eventtime + 1.)
-        raise gcmd.error("Shutdown while heating")
+        wait_heater(self.printer, heater, check, gcmd.error, minimum, maximum)
 
     cmd_KILN_REQUIRE_TOOL_help = ("Stop unless tool T= is on the carriage"
                                    " and the others docked (T=-1: all"

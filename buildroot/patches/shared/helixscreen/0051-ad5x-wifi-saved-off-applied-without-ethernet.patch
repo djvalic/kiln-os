@@ -31,7 +31,7 @@ index e35240ae..a32ac2bf 100644
 +
 +    // Kiln OS (AD5X): the printer's own touch screen is a way back to a radio
 +    // switched off, so the stored-radio-state reassert applies a stored "off"
-+    // without a non-WiFi network path too (djvalic/kiln-os#44). True on
++    // without a non-WiFi network path too (kilnos-labs/kiln-os#44). True on
 +    // HELIX_KILN builds; tests set it via WiFiManagerTestAccess.
 +    static bool local_screen_fallback_;
  };
@@ -62,7 +62,7 @@ index 35cd5318..7553ac87 100644
          // same as "no known wired fallback" and do not disable the radio.
 +        // Kiln OS: on the AD5X the printer's own touch screen is that way back
 +        // (local_screen_fallback_), so a stored "off" is reasserted there
-+        // without a wired path too (djvalic/kiln-os#44).
++        // without a wired path too (kilnos-labs/kiln-os#44).
          async_lifetime_.defer("WiFiManager::apply_stored_country",
                                [this]() { apply_stored_country(); });
          async_lifetime_.defer("WiFiManager::reassert_stored_radio_state", [this]() {
@@ -112,7 +112,7 @@ index a75b2817..096009a9 100644
      WiFiManagerTestAccess::reset_sys_root();
  }
  
-+// Kiln OS (djvalic/kiln-os#44): the AD5X always has its touch screen, where
++// Kiln OS (kilnos-labs/kiln-os#44): the AD5X always has its touch screen, where
 +// the user can switch WiFi back on, so a stored "off" is applied at startup
 +// without a wired path too. The local-screen fallback is on in HELIX_KILN
 +// builds; here it is switched on by hand.

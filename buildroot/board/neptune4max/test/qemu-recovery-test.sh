@@ -19,6 +19,12 @@
 #      (serial log only)
 #   4./5. persistent host key: made and saved to neptune/ on p1, same key
 #      on the next boot
+#   6. started on request (neptune.bootcount=99) by a boot script that left
+#      BOOTCOUNT=99 in neptune/bootstate.txt: the count is reset at the
+#      start (the one write), the banner says so at a login
+#   7. started after failed boots (neptune.bootcount=4): the count stays;
+#      neptune-boot-main refuses a slot without a system image, --force
+#      resets the count
 # Boots 1-3 run with neptune.hostkey=ram (nothing written by the recovery
 # itself); the disk image is compared on the host after each poweroff.
 set -euo pipefail
@@ -257,6 +263,50 @@ echo "host key boot 4: $fp4  boot 5: $fp5"
 check "same host key on the next boot" test -n "$fp4" -a "$fp4" = "$fp5"
 check "boot 5 used the saved key" grep -q "host key from neptune/dropbear_ed25519_host_key" serial5.log
 poweroff
+
+# ------------------------------------------------------------------ boot 6
+say "boot 6: started on request (BOOTCOUNT=99 left by an older boot script)"
+# bootstate DISK TEXT: neptune/bootstate.txt on the disk's p1
+bootstate() { printf '%b' "$2" > bootstate.txt; mcopy -o -i "$1@@16M" bootstate.txt ::/neptune/bootstate.txt; }
+state_of() { mtype -i "$1@@16M" ::/neptune/bootstate.txt 2>/dev/null | sort | tr '\n' ' '; }
+cp disk1.img emmc6.img
+bootstate emmc6.img 'BOOTCOUNT=99\nSLOT=b\n'
+boot emmc6.img user serial6.log "neptune.hostkey=ram neptune.recovery=1 neptune.bootcount=99"
+check "ssh (boot 6)" wait_ssh
+check "S01neptune reset the boot count" grep -q "started on request; boot count reset, the next boot is slot b" serial6.log
+check "why it runs: request" test "$("${SSH[@]}" 'cat /run/neptune/boot-reason')" = request
+check "eMMC read-only again after the reset" \
+	test "$("${SSH[@]}" 'blockdev --getro /dev/vda /dev/vda1 /dev/vda2' | tr -d '\n')" = 111
+check "banner at a login: started on request, the next start is Kiln OS" \
+	bash -c "${SSH[*]} 'sh -l -c true' 2>/dev/null | grep -q 'Started on request'"
+check "a command over SSH prints no banner (neptune-flash's streams)" \
+	test "$("${SSH[@]}" 'echo plain')" = plain
+check "neptune-boot-main: nothing left to reset" \
+	bash -c "${SSH[*]} 'neptune-boot-main --force --no-reboot' 2>/dev/null | grep -q 'the next boot is slot b already'"
+poweroff
+check "boot state on p1: BOOTCOUNT=0, the slot kept (host check)" test "$(state_of emmc6.img)" = "BOOTCOUNT=0 SLOT=b "
+check "p2 untouched (host compare)" \
+	cmp -s <(dd if=emmc6.img bs=512 skip=163840 status=none) <(dd if=disk1.img bs=512 skip=163840 status=none)
+
+# ------------------------------------------------------------------ boot 7
+say "boot 7: started after failed boots; neptune-boot-main"
+cp disk1.img emmc7.img
+bootstate emmc7.img 'BOOTCOUNT=4\nSLOT=b\n'
+boot emmc7.img user serial7.log "neptune.hostkey=ram neptune.recovery=1 neptune.bootcount=4"
+check "ssh (boot 7)" wait_ssh
+check "why it runs: fallback" test "$("${SSH[@]}" 'cat /run/neptune/boot-reason')" = fallback
+check "banner: every start is the recovery, the way back" \
+	bash -c "${SSH[*]} /usr/lib/neptune/banner show 2>/dev/null | grep -q 'Back to Kiln OS: neptune-boot-main'"
+check "the count is left alone at the start" grep -q "recovery started: fallback" serial7.log
+# this test disk has no slots (p3, p4)
+check "neptune-boot-main refuses a slot without a system image" \
+	bash -c "! ${SSH[*]} 'neptune-boot-main --no-reboot' 2>/dev/null"
+check "neptune-boot-main --force resets the count" \
+	bash -c "${SSH[*]} 'neptune-boot-main --force --no-reboot' 2>/dev/null | grep -q 'boot count reset (was 4), the next boot is slot b'"
+check "eMMC read-only again after neptune-boot-main" \
+	test "$("${SSH[@]}" 'blockdev --getro /dev/vda /dev/vda1 /dev/vda2' | tr -d '\n')" = 111
+poweroff
+check "boot state on p1: BOOTCOUNT=0 (host check)" test "$(state_of emmc7.img)" = "BOOTCOUNT=0 SLOT=b "
 
 say "result: $PASS passed, $FAIL failed (logs in $WORK)"
 [ "$FAIL" = 0 ]

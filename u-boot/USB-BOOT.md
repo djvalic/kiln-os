@@ -37,7 +37,7 @@ the touch screen and Fluidd.
 
 ## Into the boot ROM's USB mode
 
-**Soft entry** (found by alexshev86, djvalic/kiln-os#68; no opening of
+**Soft entry** (found by alexshev86, kilnos-labs/kiln-os#68; no opening of
 the printer besides J28). On the running printer, as root:
 
 ```

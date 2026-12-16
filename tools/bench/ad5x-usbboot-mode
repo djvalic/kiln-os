@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # ad5x-usbboot-mode: reboot this AD5X into the X2600 boot ROM's USB boot
-# mode (the soft entry, found by alexshev86, djvalic/kiln-os#68): write
+# mode (the soft entry, found by alexshev86, kilnos-labs/kiln-os#68): write
 # "SWB" << 8 | 2 = 0x42575302 to CPM_SLPC (0x100000cc), as Ingenic's
 # softburn command does (SDK u-boot common/cmd_softburn.c), and reboot.
 # The boot ROM then waits on J28 (USB OTG) as a108:eaef instead of booting
