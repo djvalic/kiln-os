@@ -963,6 +963,7 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
                 c->fb.load_angle = delta;
                 c->fb.flux_ratio = c->flux_ratio;
                 cap_ev |= 0x20;
+                ev |= STAGEC_EV_FALLBACK;
                 // each loss in a row waits twice as long: a model too far
                 // off for the observer then stays in open loop, not
                 // switching back and forth. Below the handover speed only
@@ -1216,6 +1217,17 @@ void stagec_get_dropped(uint8_t ch, struct stagec_dropped *dr)
     if (ch >= STEPGLUE_MAX_CHANNELS || !sc[ch].created)
         return;
     *dr = sc[ch].dr;
+}
+
+STEPGLUE_RAM void stagec_diag(uint8_t ch, float out[6])
+{
+    const struct sc_chan *c = &sc[ch];
+    out[0] = c->load_angle * (180.0f / 3.14159265f);
+    out[1] = c->pll_w;
+    out[2] = c->alpha;
+    out[3] = c->id_sp;
+    out[4] = c->iq_sp;
+    out[5] = c->flux_ratio;
 }
 
 void stagec_get_status(uint8_t ch, struct stagec_status *st)

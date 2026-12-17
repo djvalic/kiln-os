@@ -1,15 +1,23 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# SimpleFOC for the Creator 5 main board (feasibility)
+# SimpleFOC on the Creator 5 main board
 
-A feasibility prototype for the motor control layers 2 and 3 of
-[mainboard-firmware.md](mainboard-firmware.md) (section 4.3): SimpleFOC as a pinned, unmodified
-dependency, built without the Arduino core on a small shim of ours, driving a simulated
-two-phase hybrid stepper on the host. **State: host only.** Nothing here has run on a GD32H7.
+SimpleFOC is the motor control layers 2 and 3 of
+[mainboard-firmware.md](mainboard-firmware.md) (section 4.3): a pinned dependency with Kiln's
+MIT patches, built without the Arduino core on a small shim of ours. It started as a
+feasibility prototype on a simulated two-phase hybrid stepper (sections 3-8); it now drives the
+printer's X, Y and Z motors in the main board's Klipper firmware, under the step glue
+([stepglue.md](stepglue.md)) and stage C ([stagec.md](stagec.md)).
 
-Run it: `tools/test_creator5_simplefoc.sh [csv dir]` (fetches SimpleFOC into
-`firmware/builds/simplefoc/`, applies our patches, builds, runs; `SIMPLEFOC_SRC=` picks
-another checkout). With the arm-none-eabi toolchain it also builds the M7 loop (section 7), and
-with Python's `unicorn` and `pyelftools` (`KILN_PYTHON=` picks the interpreter) counts its
+Get it: `tools/fetch_simplefoc.sh` clones SimpleFOC at the pinned commits into
+`firmware/builds/simplefoc/` and applies our patches (`SIMPLEFOC_SRC=` picks another
+directory). `tools/build_mcu.sh --printer creator5 --stage-b` runs it before building the
+firmware. The simulations build by hand with
+`make -C klipper/creator5/motor/sim SIMPLEFOC=$PWD/firmware/builds/simplefoc` (`stepglue_sim` and
+`stagec_sim` are the step glue's and stage C's).
+
+Test it: `tools/test_creator5_simplefoc.sh [csv dir]` builds and runs the simulation with
+thresholds. With the arm-none-eabi toolchain it also builds the M7 loop (section 7), and with
+Python's `unicorn` and `pyelftools` (`KILN_PYTHON=` picks the interpreter) counts its
 instructions. `python3 klipper/creator5/motor/sim/plot.py <csv dir>` draws the plots.
 
 ## 1. Pinned versions
@@ -34,7 +42,8 @@ problems below (section 6); re-pin to the release that carries them.
 | `klipper/creator5/motor/sim/` | Motor model, scenarios, plot script, Makefile | GPLv3 (ours) |
 | `klipper/creator5/motor/m7/` | Cortex-M7 build of the loop, a stand-in backend, link script, emulated instruction count (section 7) | GPLv3 (ours) |
 | `tools/arm_toolchain.sh` | Finds the arm-none-eabi toolchain (shared with `tools/build_mcu.sh`) | GPLv3 (ours) |
-| `tools/test_creator5_simplefoc.sh` | Fetch, patch, build, run; then the step glue's test | GPLv3 (ours) |
+| `tools/fetch_simplefoc.sh` | Fetch at the pins, apply the patches | GPLv3 (ours) |
+| `tools/test_creator5_simplefoc.sh` | Build and run the simulation; then the step glue's test | GPLv3 (ours) |
 | `klipper/creator5/motor/stepglue/`, `tools/test_creator5_stepglue.sh` | The step glue: Klipper's steps to SimpleFOC ([stepglue.md](stepglue.md), section 9 here) | GPLv3 (ours) |
 
 Why `klipper/mcu-deps/`: SimpleFOC is a dependency of the MCU firmware, not a Buildroot package,
@@ -368,6 +377,8 @@ first thing to measure on the chip (DWT cycle counter) in stage B, with interrup
 wait states (if the code is not in ITCM) and the ADC reads added.
 
 ## 8. Recommendation
+
+Written at the feasibility stage; the plan below is the one that was followed.
 
 - **Go with SimpleFOC for layers 2-3**: it builds without Arduino on a 300-line shim, its
   two-phase `StepperMotor` + `foc_current` path works on a 50-pole-pair stepper model (1 kHz

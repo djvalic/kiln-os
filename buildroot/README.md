@@ -29,8 +29,8 @@ the kernels it carries:
 - **Ingenic's 6.6 SDK kernel** for `ad5x-kernel66` (`kernel-ingenic66/`):
   a checkout at `~/workspace/ingenic-sdk-6.6` (or set
   `BR2_PACKAGE_AD5X_KERNEL66_SDK`), as `kernel-ingenic66/README.md`
-  describes. Releases are built from commit
-  `a98c2e1f22e4263ddd4153a4eca4db4dcfd2777b`.
+  describes. Releases are built from the commit `buildroot/PINS` names
+  (`INGENIC_SDK_COMMIT`, in `kilnos-labs/ingenic-sdk-6.6`).
 - **A prepared linux-5.10.186 tree** for `chainload.ko`, made with this
   tree's toolchain by `kernel-ingenic66/chainload/setup.sh` (into
   `~/workspace/chainload-build`, or set `BR2_PACKAGE_AD5X_KERNEL66_KDIR510`).
