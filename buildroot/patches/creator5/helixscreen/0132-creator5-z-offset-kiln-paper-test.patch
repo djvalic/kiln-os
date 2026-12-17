@@ -1,0 +1,617 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 14 Dec 2026 19:00:00 -0700
+Subject: [PATCH] z-offset: Kiln's Creator 5 runs its per-tool paper test
+
+On Kiln OS's Creator 5 a tool's Z offset is its measured nozzle height
+below the probe pin plus a saved correction, applied at every pick-up.
+The panel's gcode offset run (the database's firmware_managed) lowered
+the empty carriage's probe pin to Z0.1 and accepted with an absolute
+SET_GCODE_OFFSET Z=<jog>, which drops the nozzle height (Kiln's floor
+then refuses the moves).
+
+Where Kiln's creator5_nozzle_floor object is present, the panel starts
+KILN_Z_OFFSET_CALIBRATE T=<n> instead (the mounted tool, T0 with none):
+it docks, homes Z with the carriage empty, picks the tool up and puts
+its nozzle over the bed, then runs Klipper's manual probe. The panel
+follows it as it follows PROBE_CALIBRATE: TESTZ steps, ABORT, and
+ACCEPT, which saves the tool's correction in Kiln; no SAVE_CONFIG
+follows. No approach move (G28 refuses with a tool on the carriage) and
+no probe preparation.
+
+The start page gets a head chooser there (Print head, arrows either
+side, "Tool 4 (T3)"): it starts at the mounted tool, the first with
+none, and the arrows step through the heads, wrapping. Start calibrates
+the head it shows. Below it, the head's saved offset, read from Kiln's
+creator5_nozzle_floor status (drops, z_offsets) when the page opens.
+Kiln starts the test at that saved offset, so the first feel of the
+paper checks it, and Accept without a step keeps it. The readout shows
+the offset (Z minus the head's drop) rather than the raw Z, and the
+result page the offset saved for the head. A Next button beside Done
+calibrates the next head straight away. Done keeps its own hidden
+flag in a calibration run, as upstream's run test checks it, inside
+the row that holds both buttons.
+
+Tests: the detection keys on creator5_nozzle_floor alone; the command
+names the tool, T0 for none; the drops and offsets parse from the
+status query, and a missing object or list reads as none.
+---
+ include/ui_panel_calibration_zoffset.h        |  36 ++++
+ include/z_offset_calibration_approach.h       |  38 ++++
+ src/printer/z_offset_calibration_approach.cpp |  53 ++++++
+ .../ui_panel_calibration_zoffset.cpp          | 175 +++++++++++++++++-
+ .../test_z_offset_calibration_approach.cpp    |  43 +++++
+ ui_xml/calibration_zoffset_panel.xml          |  37 +++-
+ 6 files changed, 372 insertions(+), 10 deletions(-)
+
+diff --git a/include/ui_panel_calibration_zoffset.h b/include/ui_panel_calibration_zoffset.h
+index 5cf8fd2497..507456ad1c 100644
+--- a/include/ui_panel_calibration_zoffset.h
++++ b/include/ui_panel_calibration_zoffset.h
+@@ -17,6 +17,7 @@
+ #include "save_config_restart.h"
+ #include "src/ui/calibration/z_offset_tape.h"
+ #include "subject_managed_panel.h"
++#include "z_offset_calibration_approach.h"
+ #include "z_offset_utils.h"
+ 
+ #include <functional>
+@@ -241,6 +242,26 @@ class ZOffsetCalibrationPanel : public OverlayBase {
+     /// rediscovery mid-session cannot switch its jogs, Accept or Abort to another
+     /// strategy's commands; resolve_run_strategy() while no run is latched.
+     helix::ZOffsetCalibrationStrategy run_strategy() const;
++
++    /// Whether this run is Kiln's per-tool paper test
++    /// (zoffset_cal::kiln_tool_paper_test()): latched with the strategy, live
++    /// while no run is latched.
++    bool kiln_paper() const;
++
++    /// Kiln's paper test: the head chooser on the start page. Shown (the
++    /// zoffset_kiln_tools subject, the tool count) where kiln_paper() and
++    /// the printer has more than one tool. @p reset starts again at the
++    /// mounted tool (the first with none).
++    void refresh_kiln_tool(bool reset);
++    /// The chooser's arrows: the next (+1) or previous (-1) head, wrapping.
++    void handle_kiln_tool_step(int direction);
++    /// The result page's Next button: the next head, calibrated at once.
++    void handle_kiln_next_tool();
++    /// Read each head's drop and saved offset from Kiln (one query), then
++    /// refresh the chooser's saved-offset line.
++    void query_kiln_heights();
++    /// The printer tool the chooser shows (the mounted one before it is set)
++    int kiln_tool_number() const;
+     /// Fix the strategy for the run starting now. Released when the panel
+     /// reaches IDLE, COMPLETE or ERROR.
+     void latch_run_strategy();
+@@ -291,6 +312,20 @@ class ZOffsetCalibrationPanel : public OverlayBase {
+     helix::Subject cal_state_subject_{};
+     /// Warm bed toggle: 0=off, 1=on
+     helix::Subject warm_bed_subject_{};
++    /// Kiln's head chooser: the tool count where it shows, 0 hides it
++    helix::Subject kiln_tools_subject_{};
++    helix::Subject kiln_tool_text_subject_{};
++    char kiln_tool_text_buf_[48] = {};
++    helix::Subject kiln_next_text_subject_{};
++    char kiln_next_text_buf_[64] = {};
++    /// The chosen head (a ToolState index), -1 before the chooser is set
++    int kiln_tool_index_ = -1;
++    helix::Subject kiln_saved_text_subject_{};
++    char kiln_saved_text_buf_[64] = {};
++    /// Kiln's per-tool drop and saved offset, as last read
++    std::optional<helix::zoffset_cal::KilnToolHeights> kiln_heights_;
++    /// The printer tool the running test calibrates, -1 with none
++    int kiln_run_tool_ = -1;
+     helix::Subject saved_text_subject_{};
+     helix::Subject z_text_subject_{};
+     helix::Subject final_text_subject_{};
+@@ -366,6 +401,7 @@ class ZOffsetCalibrationPanel : public OverlayBase {
+     float current_z_ = 0.0f;
+     float final_offset_ = 0.0f;
+     std::optional<helix::ZOffsetCalibrationStrategy> latched_strategy_;
++    bool latched_kiln_paper_ = false; ///< kiln_paper() as latched with the strategy
+     float cumulative_z_delta_ = 0.0f; ///< Tracks total Z adjustment in gcode_offset mode
+     /// The live offset a manual calibration's reset cleared
+     /// (zoffset::calibration_reset_gcode()), put back if the run is aborted.
+diff --git a/include/z_offset_calibration_approach.h b/include/z_offset_calibration_approach.h
+index b563f09ee7..6e2a343852 100644
+--- a/include/z_offset_calibration_approach.h
++++ b/include/z_offset_calibration_approach.h
+@@ -21,6 +21,9 @@
+ #include <optional>
+ #include <string>
+ #include <string_view>
++#include <vector>
++
++#include "hv/json.hpp"
+ 
+ namespace helix {
+ class ToolState;
+@@ -63,6 +66,41 @@ CalibrationCommand calibration_command(ZOffsetCalibrationStrategy strategy,
+                                        sensors::ProbeSensorType probe_type,
+                                        std::string_view chip = {});
+ 
++/**
++ * @brief Whether the printer runs its own per-tool paper test (Kiln OS on the
++ *        Flashforge Creator 5)
++ *
++ * Kiln's Creator 5 sets each tool's Z offset at pick-up from the tool's
++ * measured nozzle height below the probe pin plus a saved correction. A
++ * gcode offset run (FIRMWARE_MANAGED) would lower the empty carriage's pin
++ * to Z0.1 and then set the whole offset to the jog, dropping the nozzle
++ * height. KILN_Z_OFFSET_CALIBRATE T=<n> instead docks, homes Z, picks the
++ * tool up and puts its nozzle over the bed, then runs Klipper's manual probe
++ * (TESTZ / ACCEPT / ABORT); ACCEPT saves the tool's correction itself, so
++ * nothing follows it (no SAVE_CONFIG). Detected by Kiln's
++ * creator5_nozzle_floor object, which registers the command.
++ */
++bool kiln_tool_paper_test(const PrinterDiscovery& hw);
++
++/// The command that starts it for printer tool @p tool (the mounted tool, or
++/// 0 with none mounted, -1).
++std::string kiln_tool_paper_test_gcode(int tool);
++
++/// Each tool's nozzle height below the probe pin (drop) and its saved Z
++/// offset on top, by printer tool number, from Kiln's creator5_nozzle_floor
++/// status. The test starts at drop + offset and saves Z - drop.
++struct KilnToolHeights {
++    std::vector<double> drops;
++    std::vector<double> offsets;
++    /// Tool @p tool's drop and saved offset, or nullopt where either is missing
++    [[nodiscard]] std::optional<std::pair<double, double>> of(int tool) const;
++};
++
++/// The heights from a printer.objects.query response for
++/// {"creator5_nozzle_floor": ["drops", "z_offsets"]}, or nullopt where the
++/// object or either list is missing.
++std::optional<KilnToolHeights> kiln_tool_heights(const nlohmann::json& response);
++
+ /// Whether a calibration may start with the tool on the carriage.
+ enum class ToolGate {
+     Proceed,
+diff --git a/src/printer/z_offset_calibration_approach.cpp b/src/printer/z_offset_calibration_approach.cpp
+index 2eeed60768..dcceb50538 100644
+--- a/src/printer/z_offset_calibration_approach.cpp
++++ b/src/printer/z_offset_calibration_approach.cpp
+@@ -3,6 +3,7 @@
+ #include "z_offset_calibration_approach.h"
+ 
+ #include "motion_presets.h"
++#include "printer_discovery.h"
+ #include "tool_state.h"
+ 
+ #include <spdlog/fmt/fmt.h>
+@@ -49,6 +50,58 @@ ZOffsetCalibrationStrategy run_strategy(ZOffsetCalibrationStrategy strategy,
+     return strategy;
+ }
+ 
++bool kiln_tool_paper_test(const PrinterDiscovery& hw) {
++    const auto& objects = hw.printer_objects();
++    return std::find(objects.begin(), objects.end(), "creator5_nozzle_floor") != objects.end();
++}
++
++std::string kiln_tool_paper_test_gcode(int tool) {
++    return fmt::format("KILN_Z_OFFSET_CALIBRATE T={}", tool < 0 ? 0 : tool);
++}
++
++std::optional<std::pair<double, double>> KilnToolHeights::of(int tool) const {
++    if (tool < 0 || static_cast<size_t>(tool) >= drops.size() ||
++        static_cast<size_t>(tool) >= offsets.size()) {
++        return std::nullopt;
++    }
++    return std::make_pair(drops[static_cast<size_t>(tool)], offsets[static_cast<size_t>(tool)]);
++}
++
++std::optional<KilnToolHeights> kiln_tool_heights(const nlohmann::json& response) {
++    const auto result = response.find("result");
++    if (result == response.end() || !result->is_object()) {
++        return std::nullopt;
++    }
++    const auto status = result->find("status");
++    if (status == result->end() || !status->is_object()) {
++        return std::nullopt;
++    }
++    const auto floor = status->find("creator5_nozzle_floor");
++    if (floor == status->end() || !floor->is_object()) {
++        return std::nullopt;
++    }
++    const auto numbers = [&floor](const char* key) -> std::optional<std::vector<double>> {
++        const auto it = floor->find(key);
++        if (it == floor->end() || !it->is_array()) {
++            return std::nullopt;
++        }
++        std::vector<double> out;
++        for (const auto& v : *it) {
++            if (!v.is_number()) {
++                return std::nullopt;
++            }
++            out.push_back(v.get<double>());
++        }
++        return out;
++    };
++    auto drops = numbers("drops");
++    auto offsets = numbers("z_offsets");
++    if (!drops || !offsets) {
++        return std::nullopt;
++    }
++    return KilnToolHeights{std::move(*drops), std::move(*offsets)};
++}
++
+ CalibrationCommand calibration_command(ZOffsetCalibrationStrategy strategy,
+                                        sensors::ProbeSensorType probe_type, std::string_view chip) {
+     switch (strategy) {
+diff --git a/src/ui/calibration/ui_panel_calibration_zoffset.cpp b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
+index bf42e55bff..70c44257ba 100644
+--- a/src/ui/calibration/ui_panel_calibration_zoffset.cpp
++++ b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
+@@ -92,6 +92,13 @@ void ZOffsetCalibrationPanel::init_subjects() {
+     UI_MANAGED_SUBJECT_INT(cal_state_subject_, 0, "zoffset_cal_state", subjects_);
+     // Warm bed toggle (default off)
+     UI_MANAGED_SUBJECT_INT(warm_bed_subject_, 0, "zoffset_warm_bed", subjects_);
++    UI_MANAGED_SUBJECT_INT(kiln_tools_subject_, 0, "zoffset_kiln_tools", subjects_);
++    UI_MANAGED_SUBJECT_STRING(kiln_tool_text_subject_, kiln_tool_text_buf_, "",
++                              "zoffset_kiln_tool_text", subjects_);
++    UI_MANAGED_SUBJECT_STRING(kiln_next_text_subject_, kiln_next_text_buf_, "",
++                              "zoffset_kiln_next_text", subjects_);
++    UI_MANAGED_SUBJECT_STRING(kiln_saved_text_subject_, kiln_saved_text_buf_, "",
++                              "zoffset_kiln_saved_text", subjects_);
+     UI_MANAGED_SUBJECT_STRING(saved_text_subject_, saved_text_buf_, "", "zoffset_saved_text",
+                               subjects_);
+     UI_MANAGED_SUBJECT_STRING(z_text_subject_, z_text_buf_, "0.000", "zoffset_z_text", subjects_);
+@@ -165,6 +172,12 @@ void ZOffsetCalibrationPanel::init_subjects() {
+              [](lv_event_t*) { get_global_zoffset_cal_panel().handle_skip_clicked(); }},
+             {"on_zoffset_warm_bed_toggled",
+              [](lv_event_t*) { get_global_zoffset_cal_panel().handle_warm_bed_toggled(); }},
++            {"on_zoffset_kiln_tool_prev",
++             [](lv_event_t*) { get_global_zoffset_cal_panel().handle_kiln_tool_step(-1); }},
++            {"on_zoffset_kiln_tool_next",
++             [](lv_event_t*) { get_global_zoffset_cal_panel().handle_kiln_tool_step(1); }},
++            {"on_zoffset_kiln_next_tool",
++             [](lv_event_t*) { get_global_zoffset_cal_panel().handle_kiln_next_tool(); }},
+         });
+ 
+         s_callbacks_registered = true;
+@@ -198,6 +211,8 @@ void ZOffsetCalibrationPanel::setup_widgets() {
+ 
+     if (!run_in_progress()) {
+         reset_result_texts();
++        refresh_kiln_tool(true);
++        query_kiln_heights();
+     }
+ 
+     // A rebuild mid-run keeps the run, its timeout and its readouts: the probe is
+@@ -869,6 +884,12 @@ ZOffsetCalibrationStrategy ZOffsetCalibrationPanel::run_strategy() const {
+ 
+ void ZOffsetCalibrationPanel::latch_run_strategy() {
+     latched_strategy_ = resolve_run_strategy();
++    latched_kiln_paper_ = zoffset_cal::kiln_tool_paper_test(get_printer_state().get_discovery());
++}
++
++bool ZOffsetCalibrationPanel::kiln_paper() const {
++    return latched_strategy_ ? latched_kiln_paper_
++                             : zoffset_cal::kiln_tool_paper_test(get_printer_state().get_discovery());
+ }
+ 
+ ZOffsetCalibrationStrategy ZOffsetCalibrationPanel::resolve_run_strategy() const {
+@@ -888,6 +909,43 @@ void ZOffsetCalibrationPanel::begin_probe_sequence() {
+     // Check homing state (shared across all strategies)
+     const bool all_homed = helix::toolhead_is_homed(ps);
+ 
++    if (kiln_paper()) {
++        // Kiln's Creator 5: its own command homes, picks the tool up and places
++        // it, then starts Klipper's manual probe; the manual_probe observer
++        // moves on to ADJUSTING. No approach (G28 refuses with a tool on the
++        // carriage) and no probe preparation.
++        cumulative_z_delta_ = 0.0f;
++        estimate_source_ = ztape::EstimateSource::None;
++        // The head the chooser shows, else the mounted one (T0 with none).
++        const auto& tools = ToolState::instance();
++        const int index = kiln_tool_index_ >= 0 ? kiln_tool_index_ : tools.active_tool_index();
++        kiln_run_tool_ = std::max(0, tools.offset_tool_for(index));
++        const std::string gcode = zoffset_cal::kiln_tool_paper_test_gcode(kiln_run_tool_);
++        spdlog::info("[ZOffsetCal] Starting Kiln's paper test: {}", gcode);
++
++        auto tok = lifetime_.token();
++        api_->execute_gcode(
++            gcode, [gcode]() { spdlog::info("[ZOffsetCal] {} sent, waiting for manual_probe", gcode); },
++            [this, tok](const MoonrakerError& err) {
++                // No bg-thread tok.expired() — tok.defer()/NOTIFY_* gate on the main thread (L081).
++                if (err.type == MoonrakerErrorType::TIMEOUT ||
++                    err.type == MoonrakerErrorType::CONNECTION_LOST) {
++                    spdlog::warn("[ZOffsetCal] Calibration response lost to the transport (may "
++                                 "still be running)");
++                    NOTIFY_WARNING(lv_tr("Calibration may still be running — printer connection "
++                                         "was interrupted"));
++                } else {
++                    spdlog::error("[ZOffsetCal] Failed to start calibration: {}", err.message);
++                    tok.defer("ZOffsetCalibrationPanel::on_calibration_result(kiln_fail)",
++                              [this, err]() {
++                                  on_calibration_result(false, err.localized_message());
++                              });
++                }
++            },
++            IAdvancedAPI::kProbingTimeoutMs);
++        return;
++    }
++
+     if (strategy == ZOffsetCalibrationStrategy::FIRMWARE_MANAGED) {
+         // Manual Z calibrate: home, move over the plate centre, lower to Z0.1
+         cumulative_z_delta_ = 0.0f;
+@@ -1024,7 +1082,7 @@ void ZOffsetCalibrationPanel::adjust_z(float delta) {
+ 
+     const auto strategy = run_strategy();
+ 
+-    if (strategy == ZOffsetCalibrationStrategy::FIRMWARE_MANAGED) {
++    if (strategy == ZOffsetCalibrationStrategy::FIRMWARE_MANAGED && !kiln_paper()) {
+         // Direct G1 move using relative positioning
+         char cmd[128];
+         snprintf(cmd, sizeof(cmd), "G91\nG1 Z%.3f F300\nG90", delta);
+@@ -1084,7 +1142,8 @@ void ZOffsetCalibrationPanel::send_accept() {
+ 
+     // FIRMWARE_MANAGED ignores the Z-offset save setting on purpose: the
+     // firmware persists the offset itself, so there is no save to withhold.
+-    if (strategy == ZOffsetCalibrationStrategy::FIRMWARE_MANAGED) {
++    // Kiln's paper test is a manual probe whose ACCEPT saves (below).
++    if (strategy == ZOffsetCalibrationStrategy::FIRMWARE_MANAGED && !kiln_paper()) {
+         // Apply cumulative delta as gcode Z offset
+         set_state(State::SAVING);
+         restore_offset_on_abort_mm_.reset();
+@@ -1119,12 +1178,15 @@ void ZOffsetCalibrationPanel::send_accept() {
+                     on_calibration_result(false, lv_tr("Failed to set Z-offset"));
+                 });
+             });
+-    } else if (run_done_ || !helix::zoffset::save_enabled()) {
++    } else if (kiln_paper() || run_done_ || !helix::zoffset::save_enabled()) {
+         // Saving is off for this printer, or a guided run saves everything at its
+         // end: ACCEPT stages the result for Klipper's next SAVE_CONFIG and nothing
+         // here sends one. The complete state says so.
++        // Kiln's paper test saves the tool's offset in its own ACCEPT.
+         spdlog::info("[ZOffsetCal] Sending ACCEPT without saving ({})",
+-                     run_done_ ? "guided run" : "Z-offset saving is off");
++                     kiln_paper() ? "Kiln saves the tool's offset"
++                     : run_done_  ? "guided run"
++                                  : "Z-offset saving is off");
+         if (run_done_) {
+             // A run's Continue appears only once ACCEPT has answered.
+             set_state(State::SAVING);
+@@ -1189,7 +1251,7 @@ void ZOffsetCalibrationPanel::send_abort() {
+ 
+     const auto strategy = run_strategy();
+ 
+-    if (strategy == ZOffsetCalibrationStrategy::FIRMWARE_MANAGED) {
++    if (strategy == ZOffsetCalibrationStrategy::FIRMWARE_MANAGED && !kiln_paper()) {
+         // Retract nozzle without applying any offset, and put back the live
+         // offset the start's reset cleared.
+         std::string gcode = "G90\nG1 Z5 F1000";
+@@ -1450,6 +1512,90 @@ void ZOffsetCalibrationPanel::handle_retry_clicked() {
+     }
+ }
+ 
++void ZOffsetCalibrationPanel::refresh_kiln_tool(bool reset) {
++    if (!subjects_initialized_) {
++        return;
++    }
++    const auto& tools = ToolState::instance();
++    const int count = tools.tool_count();
++    if (!zoffset_cal::kiln_tool_paper_test(get_printer_state().get_discovery()) || count < 2 ||
++        static_cast<int>(tools.tools().size()) < count) {
++        kiln_tool_index_ = -1;
++        lv_subject_set_int(&kiln_tools_subject_, 0);
++        return;
++    }
++    if (reset || kiln_tool_index_ < 0 || kiln_tool_index_ >= count) {
++        const int active = tools.active_tool_index();
++        kiln_tool_index_ = active >= 0 && active < count ? active : 0;
++    }
++    const auto label = [&tools](int index) {
++        const auto& info = tools.tools()[static_cast<size_t>(index)];
++        return info.display_label.empty() ? info.name
++                                          : fmt::format("{} ({})", info.display_label, info.name);
++    };
++    set_readout(kiln_tool_text_subject_, label(kiln_tool_index_).c_str());
++    const std::string next = fmt::format(fmt::runtime(lv_tr("Next: {}")),
++                                         label((kiln_tool_index_ + 1) % count));
++    set_readout(kiln_next_text_subject_, next.c_str());
++    const auto heights = kiln_heights_ ? kiln_heights_->of(kiln_tool_number()) : std::nullopt;
++    const std::string saved =
++        heights ? fmt::format(fmt::runtime(lv_tr("Saved offset: {:+.3f} mm")), heights->second)
++                : std::string(lv_tr("Saved offset: reading…"));
++    set_readout(kiln_saved_text_subject_, saved.c_str());
++    lv_subject_set_int(&kiln_tools_subject_, count);
++}
++
++int ZOffsetCalibrationPanel::kiln_tool_number() const {
++    const auto& tools = ToolState::instance();
++    return tools.offset_tool_for(kiln_tool_index_ >= 0 ? kiln_tool_index_
++                                                       : tools.active_tool_index());
++}
++
++void ZOffsetCalibrationPanel::query_kiln_heights() {
++    if (!api_ || !zoffset_cal::kiln_tool_paper_test(get_printer_state().get_discovery())) {
++        return;
++    }
++    auto tok = lifetime_.token();
++    api_->get_client().send_jsonrpc(
++        "printer.objects.query",
++        nlohmann::json{
++            {"objects", {{"creator5_nozzle_floor", nlohmann::json::array({"drops", "z_offsets"})}}}},
++        [this, tok](const nlohmann::json& response) {
++            // BG THREAD: parse only; tok.defer() gates on the main thread (L081).
++            auto heights = zoffset_cal::kiln_tool_heights(response);
++            tok.defer("ZOffsetCalibrationPanel::kiln_heights", [this, heights]() {
++                kiln_heights_ = heights;
++                refresh_kiln_tool(false);
++            });
++        },
++        [](const MoonrakerError& err) {
++            spdlog::warn("[ZOffsetCal] Could not read Kiln's tool offsets: {}", err.message);
++        },
++        0, true);
++}
++
++void ZOffsetCalibrationPanel::handle_kiln_next_tool() {
++    const int count = ToolState::instance().tool_count();
++    if (count < 2 || kiln_tool_index_ < 0 || state_ != State::COMPLETE || run_done_) {
++        return;
++    }
++    kiln_tool_index_ = (kiln_tool_index_ + 1) % count;
++    spdlog::info("[ZOffsetCal] Next head: index {}, calibrating", kiln_tool_index_);
++    refresh_kiln_tool(false);
++    set_state(State::IDLE);
++    start_calibration();
++}
++
++void ZOffsetCalibrationPanel::handle_kiln_tool_step(int direction) {
++    const int count = ToolState::instance().tool_count();
++    if (count < 2 || kiln_tool_index_ < 0 || state_ != State::IDLE) {
++        return;
++    }
++    kiln_tool_index_ = ((kiln_tool_index_ + direction) % count + count) % count;
++    spdlog::info("[ZOffsetCal] Kiln paper test head: index {}", kiln_tool_index_);
++    refresh_kiln_tool(false);
++}
++
+ void ZOffsetCalibrationPanel::handle_warm_bed_toggled() {
+     int current = lv_subject_get_int(&warm_bed_subject_);
+     int toggled = current ? 0 : 1;
+@@ -1491,7 +1637,15 @@ void ZOffsetCalibrationPanel::before_disconnect() {
+ void ZOffsetCalibrationPanel::update_z_position(float z_position) {
+     current_z_ = z_position;
+     char buf[32];
+-    snprintf(buf, sizeof(buf), "%.3f", z_position);
++    // Kiln's paper test shows the tool's offset (Z minus its drop): the
++    // number it saves, and at the start the saved one being checked.
++    const auto heights =
++        kiln_paper() && kiln_heights_ ? kiln_heights_->of(kiln_run_tool_) : std::nullopt;
++    if (heights) {
++        snprintf(buf, sizeof(buf), "%+.3f", z_position - heights->first);
++    } else {
++        snprintf(buf, sizeof(buf), "%.3f", z_position);
++    }
+     set_readout(z_text_subject_, buf);
+     if (state_ == State::ADJUSTING) {
+         refresh_guide();
+@@ -1508,9 +1662,16 @@ void ZOffsetCalibrationPanel::on_calibration_result(bool success, const std::str
+     }
+     if (success) {
+         // Update final offset display
++        const auto heights =
++            kiln_paper() && kiln_heights_ ? kiln_heights_->of(kiln_run_tool_) : std::nullopt;
+         const std::string accepted =
+-            fmt::format(lv_tr("Accepted Z Position: {:.3f}"), final_offset_);
++            heights ? fmt::format(fmt::runtime(lv_tr("Saved offset for T{}: {:+.3f} mm")),
++                                  kiln_run_tool_, final_offset_ - heights->first)
++                    : fmt::format(lv_tr("Accepted Z Position: {:.3f}"), final_offset_);
+         set_readout(final_text_subject_, accepted.c_str());
++        if (heights) {
++            query_kiln_heights(); // the chooser's saved line follows the new value
++        }
+         set_state(State::COMPLETE);
+     } else {
+         set_readout(error_text_subject_, message.c_str());
+diff --git a/tests/unit/test_z_offset_calibration_approach.cpp b/tests/unit/test_z_offset_calibration_approach.cpp
+index 39d54ed762..201d33a438 100644
+--- a/tests/unit/test_z_offset_calibration_approach.cpp
++++ b/tests/unit/test_z_offset_calibration_approach.cpp
+@@ -248,3 +248,46 @@ TEST_CASE("Z-offset tool gate: a probe on the reference tool's head refuses othe
+     CHECK(reference_tool_gate(S::PROBE_CALIBRATE, 0, -1, true) == ToolGate::Refuse);
+     CHECK(reference_tool_gate(S::FIRMWARE_MANAGED, 0, 1, true) == ToolGate::Proceed);
+ }
++
++// --- Kiln's per-tool paper test (Creator 5) ---------------------------------
++
++TEST_CASE("Z-offset Kiln paper test: found by creator5_nozzle_floor alone",
++          "[zoffset_cal][kiln]") {
++    helix::PrinterDiscovery hw;
++    hw.set_printer_objects({"toolhead", "probe", "creator5_toolchange"});
++    CHECK_FALSE(kiln_tool_paper_test(hw));
++    hw.set_printer_objects({"toolhead", "probe", "creator5_nozzle_floor"});
++    CHECK(kiln_tool_paper_test(hw));
++    hw.set_printer_objects({});
++    CHECK_FALSE(kiln_tool_paper_test(hw));
++}
++
++TEST_CASE("Z-offset Kiln paper test: the mounted tool, T0 with none",
++          "[zoffset_cal][kiln]") {
++    CHECK(kiln_tool_paper_test_gcode(3) == "KILN_Z_OFFSET_CALIBRATE T=3");
++    CHECK(kiln_tool_paper_test_gcode(0) == "KILN_Z_OFFSET_CALIBRATE T=0");
++    CHECK(kiln_tool_paper_test_gcode(-1) == "KILN_Z_OFFSET_CALIBRATE T=0");
++}
++
++TEST_CASE("Z-offset Kiln paper test: drops and saved offsets from the status query",
++          "[zoffset_cal][kiln]") {
++    const json ok = json::parse(R"({"result": {"eventtime": 1.0, "status": {
++        "creator5_nozzle_floor": {"drops": [2.945, 3.1138, 3.145, 2.995],
++                                  "z_offsets": [0.0, 0.0, 0.0, 0.0748]}}}})");
++    const auto h = kiln_tool_heights(ok);
++    REQUIRE(h.has_value());
++    REQUIRE(h->of(3).has_value());
++    CHECK(h->of(3)->first == Catch::Approx(2.995));
++    CHECK(h->of(3)->second == Catch::Approx(0.0748));
++    CHECK_FALSE(h->of(4).has_value());
++    CHECK_FALSE(h->of(-1).has_value());
++    // The object missing (not Kiln's Creator 5), a list missing or not numbers
++    CHECK_FALSE(kiln_tool_heights(json::parse(R"({"result": {"status": {}}})")).has_value());
++    CHECK_FALSE(kiln_tool_heights(json::parse(
++                    R"({"result": {"status": {"creator5_nozzle_floor": {"drops": [3.0]}}}})"))
++                    .has_value());
++    CHECK_FALSE(kiln_tool_heights(json::parse(R"({"result": {"status": {"creator5_nozzle_floor":
++        {"drops": ["x"], "z_offsets": [0.0]}}}})"))
++                    .has_value());
++    CHECK_FALSE(kiln_tool_heights(json::parse(R"({"error": {"message": "no"}})")).has_value());
++}
+diff --git a/ui_xml/calibration_zoffset_panel.xml b/ui_xml/calibration_zoffset_panel.xml
+index 489d03f2cb..888f577040 100644
+--- a/ui_xml/calibration_zoffset_panel.xml
++++ b/ui_xml/calibration_zoffset_panel.xml
+@@ -132,6 +132,27 @@
+             </ui_switch>
+           </lv_obj>
+         </lv_obj>
++        <!-- Kiln's Creator 5: the head to calibrate (zoffset_kiln_tools is 0 elsewhere) -->
++        <lv_obj name="zo_kiln_tool_row"
++                width="100%" height="content" style_pad_all="0" flex_flow="row"
++                style_flex_main_place="center" style_flex_cross_place="center"
++                style_pad_gap="#space_md" scrollable="false">
++          <bind_flag_if_eq subject="zoffset_kiln_tools" flag="hidden" ref_value="0"/>
++          <text_body text="Print head"/>
++          <ui_button name="btn_kiln_tool_prev" height="#button_height_sm" icon="arrow_left" variant="secondary">
++            <event_cb trigger="clicked" callback="on_zoffset_kiln_tool_prev"/>
++          </ui_button>
++          <lv_label name="zo_kiln_tool_label"
++                    bind_text="zoffset_kiln_tool_text" style_text_font="#font_heading" style_text_color="#text"/>
++          <ui_button name="btn_kiln_tool_next" height="#button_height_sm" icon="arrow_right" variant="secondary">
++            <event_cb trigger="clicked" callback="on_zoffset_kiln_tool_next"/>
++          </ui_button>
++        </lv_obj>
++        <text_small name="zo_kiln_saved"
++                    width="100%" bind_text="zoffset_kiln_saved_text" style_text_align="center"
++                    style_text_color="#text_muted">
++          <bind_flag_if_eq subject="zoffset_kiln_tools" flag="hidden" ref_value="0"/>
++        </text_small>
+         <!-- Start Button -->
+         <ui_button name="btn_start" width="60%" text="Start Calibration">
+           <event_cb trigger="clicked" callback="on_zoffset_start_clicked"/>
+@@ -388,10 +409,20 @@
+                     text="It is saved with the other results at the end of the calibration.">
+           <bind_flag_if_eq subject="zoffset_cal_run_mode" flag="hidden" ref_value="0"/>
+         </text_small>
+-        <ui_button name="btn_done" width="40%" text="Done">
++        <lv_obj name="zo_done_row"
++                width="100%" height="content" style_pad_all="0" flex_flow="row" style_flex_main_place="center"
++                style_pad_gap="#space_md" scrollable="false">
+           <bind_flag_if_eq subject="zoffset_cal_run_mode" flag="hidden" ref_value="1"/>
+-          <event_cb trigger="clicked" callback="on_zoffset_done_clicked"/>
+-        </ui_button>
++          <ui_button name="btn_done" width="40%" text="Done">
++            <bind_flag_if_eq subject="zoffset_cal_run_mode" flag="hidden" ref_value="1"/>
++            <event_cb trigger="clicked" callback="on_zoffset_done_clicked"/>
++          </ui_button>
++          <!-- Kiln's Creator 5: calibrate the next head straight away -->
++          <ui_button name="btn_kiln_next_tool" width="40%" bind_text="zoffset_kiln_next_text">
++            <bind_flag_if_eq subject="zoffset_kiln_tools" flag="hidden" ref_value="0"/>
++            <event_cb trigger="clicked" callback="on_zoffset_kiln_next_tool"/>
++          </ui_button>
++        </lv_obj>
+         <ui_button name="btn_continue" width="40%" style_min_height="#touch_target_min" text="Continue">
+           <bind_flag_if_eq subject="zoffset_cal_run_mode" flag="hidden" ref_value="0"/>
+           <event_cb trigger="clicked" callback="on_zoffset_continue_clicked"/>

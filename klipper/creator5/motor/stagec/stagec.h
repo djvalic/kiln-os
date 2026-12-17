@@ -32,6 +32,7 @@ enum stagec_state {
 struct stagec_config {
     float up_rps, down_rps;    // crossover with hysteresis, motor rev/s
     float blend_ms;            // handover blend, each way
+    float down_blend_ms;       // the blend to open loop below the crossover (0: blend_ms)
     float lost_blend_ms;       // the blend back after a loss of tracking
     float fast_lag_deg;        // where open loop can't make the run current at the commanded speed
                                // (a fallback could only end in a stall): no fallback on the load
@@ -110,6 +111,8 @@ struct stagec_in {
     float run, hold;     // A, the run and hold currents
     uint8_t stepping;    // steps came within the hold delay
     uint8_t sense_ok;    // the sense's offset known: closed loop and online R allowed
+    float rip;           // el. rad, the ripple correction (motor_set_ripple) added to
+                         // the open loop's current angle (its share in the blend)
 };
 #define STAGEC_EV_STALL     0x01 // a new stall (latched)
 #define STAGEC_EV_SATURATED 0x02 // open loop's current cut by the bus voltage

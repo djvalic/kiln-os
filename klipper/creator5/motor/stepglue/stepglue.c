@@ -89,6 +89,8 @@ struct channel {
     int32_t pos;
     int8_t dir;
     uint8_t have_step;
+    uint8_t step_recent;    // the last step within STEP_STALE_US (the step
+                            // rate check: the clock wraps after 7.16 s)
     volatile uint8_t enable_pin;
     volatile uint32_t last_step_clock;
 
@@ -136,6 +138,8 @@ static uint32_t period_ticks;
 // The time constants above in clock ticks (set by stepglue_configure(),
 // so the interrupts don't divide)
 static uint32_t rest_gap_ticks, start_half_ticks, vel_span_ticks, min_step_gap_ticks, rest_age_ticks, step_late_ticks;
+#define STEP_STALE_US 1000000
+static uint32_t step_stale_ticks;
 int (*stepglue_test_path)(uint8_t ch, uint32_t t, int32_t *base, float *off);
 
 // The highest winding voltage, V (stepglue_board.vlimit_mv)
@@ -199,9 +203,11 @@ uint8_t stepglue_fault(void)
     return fault;
 }
 
+// supervisor ticks a waiting motor has seen no control interrupt
+static uint8_t silent;
+
 STEPGLUE_RAM uint8_t stepglue_check(uint32_t now)
 {
-    static uint8_t silent;
     if (fault)
         return fault;
     if (control_running) {
@@ -238,7 +244,7 @@ void stepglue_reset(void)
             stepglue_foc_destroy(ch);
         }
     memset(chans, 0, sizeof(chans));
-    fault = stopped = control_running = overrun_why = 0;
+    fault = stopped = control_running = overrun_why = silent = 0;
     last_sample_clock = loop_ticks_max = 0;
 }
 
@@ -288,6 +294,7 @@ int stepglue_configure(uint8_t ch, const struct stepglue_config *cfg)
     rest_age_ticks = us_to_ticks(REST_AGE_US);
     vel_span_ticks = us_to_ticks(VEL_SPAN_US);
     min_step_gap_ticks = us_to_ticks(MIN_STEP_GAP_US);
+    step_stale_ticks = us_to_ticks(STEP_STALE_US);
     step_late_ticks = us_to_ticks(STEP_LATE_US);
     c->configured = 1;
     return STEPGLUE_OK;
@@ -515,7 +522,8 @@ STEPGLUE_RAM void stepglue_pin_step(uint8_t ch, uint32_t clock)
     // On the scheduled times: a step that ran late behind the control
     // interrupt and the next one, run right after it, are still a step
     // interval apart
-    if (c->have_step && clock - c->last_step_clock < min_step_gap_ticks) {
+    if (c->have_step && c->step_recent
+        && clock - c->last_step_clock < min_step_gap_ticks) {
         // Klipper's step/unstep pair: the host isn't stepping on both edges
         raise_fault(STEPGLUE_FAULT_STEP_RATE);
         return;
@@ -534,6 +542,7 @@ STEPGLUE_RAM void stepglue_pin_step(uint8_t ch, uint32_t clock)
     c->head = h + 1;
     c->last_step_clock = clock;
     c->have_step = 1;
+    c->step_recent = 1;
 }
 
 STEPGLUE_RAM void stepglue_pin_dir(uint8_t ch, uint8_t value)
@@ -868,6 +877,10 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
         ia -= c->ofs[0];
         ib -= c->ofs[1];
     }
+    // A step older than STEP_STALE_US: the step rate check leaves it be
+    // (signed: a step's scheduled time can be after this sample's)
+    if (c->step_recent && (int32_t)(sample_clock - c->last_step_clock) > (int32_t)step_stale_ticks)
+        c->step_recent = 0;
     // Supervisor: the phase currents against the trip level
     float aa = ia < 0 ? -ia : ia, ab = ib < 0 ? -ib : ib;
     float peak = aa > ab ? aa : ab;
@@ -928,8 +941,19 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
 #if STEPGLUE_STAGEC
     if (c->stagec) {
         // Stage C hook: the hybrid does the rest of the period
+        // the ripple correction as in open loop below (stage C weighs it
+        // by the open loop's share)
+        float rip = 0;
+        if (c->rip_on) {
+            int32_t rb = (base - (int32_t)c->microsteps) % c->steps_per_rev;
+            if (rb < 0)
+                rb += c->steps_per_rev;
+            float th = ((float)rb + off) * c->rad_per_step * c->pole_pairs;
+            rip = ripple_angle(c, th, vel * c->rad_per_step * c->pole_pairs
+                                      * (0.5f / 3.14159265f));
+        }
         struct stagec_in si = {
-            .ia = ia, .ib = ib, .base = base, .off = off, .vel = vel,
+            .ia = ia, .ib = ib, .base = base, .off = off, .vel = vel, .rip = rip,
             .cur = c->cur_a, .run = c->run_a, .hold = c->hold_a,
             .stepping = stepping,
             // the offset learned (one time constant) or set
@@ -1018,7 +1042,7 @@ STEPGLUE_RAM void stepglue_control(uint32_t sample_clock)
     if (control_running) {
         int32_t d = (int32_t)(sample_clock - last_sample_clock);
         if (d > (int32_t)(period_ticks + period_ticks / 2) || d < (int32_t)(period_ticks / 2)) {
-            overrun(d > 0 ? STEPGLUE_OVERRUN_GAP : STEPGLUE_OVERRUN_EARLY);
+            overrun(d > (int32_t)period_ticks ? STEPGLUE_OVERRUN_GAP : STEPGLUE_OVERRUN_EARLY);
             return;
         }
     }

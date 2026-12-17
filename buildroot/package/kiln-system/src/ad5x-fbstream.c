@@ -15,6 +15,13 @@
 // the linear touch_range scale (LVGL evdev), then the affine calibration
 // (a..f, rotation 0). Re-read when settings.json changes.
 //
+// A screen drawn rotated (settings.json display.rotate: the Creator 5's
+// panel is portrait, 480x800, and HelixScreen draws the landscape screen
+// into it with rotate 90) is turned back upright in the stream, and a
+// click on the upright picture is turned back into the framebuffer's
+// pixel before the touch mapping above (which works in the
+// framebuffer's own orientation).
+//
 // The touch panel can't tell these touches from a finger, so each one is
 // first recorded in MARKER (default /run/ad5x/remote-touch, root's): one
 // line "STATE TIME", STATE "down" (a browser finger is on the screen) or
@@ -107,17 +114,50 @@ static uint8_t channel(uint32_t px, const struct fb_bitfield *f)
 struct frame {
 	const uint8_t *base;
 	unsigned w, h, bpp;	// bpp in bytes: 2 or 4
+	int rot;		// display.rotate: 0, 90, 180 or 270
 	size_t pitch;
 	struct fb_bitfield red, green, blue;
 };
+
+// The settings' display.rotate (read with the touch calibration)
+static int screen_rot;
+
+// A pixel u,v of the upright picture -> the framebuffer's x,y (w x h).
+// rotate 90 (the Creator 5, checked 2026-12-14: HelixScreen's screen
+// lies on its side in the framebuffer, its top to the left): the picture
+// is the framebuffer turned clockwise. 180 and 270 by the same rule.
+static void upright_to_fb(int rot, unsigned w, unsigned h, unsigned u,
+			  unsigned v, unsigned *x, unsigned *y)
+{
+	switch (rot) {
+	case 90:
+		*x = v;
+		*y = h - 1 - u;
+		break;
+	case 180:
+		*x = w - 1 - u;
+		*y = h - 1 - v;
+		break;
+	case 270:
+		*x = w - 1 - v;
+		*y = u;
+		break;
+	default:
+		*x = u;
+		*y = v;
+	}
+}
 
 // JPEG of a frame into a malloc'd buffer
 static int encode(const struct frame *f, unsigned char **out, size_t *out_len)
 {
 	struct jpeg_compress_struct c;
 	struct jpeg_error_mgr err;
-	unsigned x, y;
-	uint8_t *row = malloc(f->w * 3);
+	unsigned u, v;
+	// The picture upright: 90 and 270 swap the sides
+	int turn = f->rot == 90 || f->rot == 270;
+	unsigned ow = turn ? f->h : f->w, oh = turn ? f->w : f->h;
+	uint8_t *row = malloc(ow * 3);
 
 	if (!row)
 		return -1;
@@ -133,21 +173,23 @@ static int encode(const struct frame *f, unsigned char **out, size_t *out_len)
 	unsigned long jlen = 0;
 #endif
 	jpeg_mem_dest(&c, out, &jlen);
-	c.image_width = f->w;
-	c.image_height = f->h;
+	c.image_width = ow;
+	c.image_height = oh;
 	c.input_components = 3;
 	c.in_color_space = JCS_RGB;
 	jpeg_set_defaults(&c);
 	jpeg_set_quality(&c, quality, TRUE);
 	jpeg_start_compress(&c, TRUE);
-	for (y = 0; y < f->h; y++) {
-		const uint8_t *src = f->base + (size_t)y * f->pitch;
-		for (x = 0; x < f->w; x++) {
+	for (v = 0; v < oh; v++) {
+		for (u = 0; u < ow; u++) {
+			unsigned x, y;
+			upright_to_fb(f->rot, f->w, f->h, u, v, &x, &y);
+			const uint8_t *src = f->base + (size_t)y * f->pitch;
 			uint32_t px = f->bpp == 4 ? ((const uint32_t *)src)[x]
 						  : ((const uint16_t *)src)[x];
-			row[x * 3] = channel(px, &f->red);
-			row[x * 3 + 1] = channel(px, &f->green);
-			row[x * 3 + 2] = channel(px, &f->blue);
+			row[u * 3] = channel(px, &f->red);
+			row[u * 3 + 1] = channel(px, &f->green);
+			row[u * 3 + 2] = channel(px, &f->blue);
 		}
 		JSAMPROW r = row;
 		jpeg_write_scanlines(&c, &r, 1);
@@ -160,7 +202,7 @@ static int encode(const struct frame *f, unsigned char **out, size_t *out_len)
 }
 
 // The visible part of /dev/fb0 (double-buffered: yoffset)
-static int fb_grab(unsigned char **out, size_t *out_len)
+static int fb_grab(unsigned char **out, size_t *out_len, int rot)
 {
 	struct fb_var_screeninfo var;
 	struct frame f;
@@ -177,6 +219,7 @@ static int fb_grab(unsigned char **out, size_t *out_len)
 	f.w = var.xres;
 	f.h = var.yres;
 	f.pitch = fix.line_length;
+	f.rot = rot;
 	f.red = var.red;
 	f.green = var.green;
 	f.blue = var.blue;
@@ -187,7 +230,7 @@ static int fb_grab(unsigned char **out, size_t *out_len)
 // HelixScreen draws through DRM, and /dev/fb0 (the kernel's fbdev
 // emulation) then keeps showing the boot splash. Reading another
 // client's buffer needs root (GETFB2 returns no handle otherwise).
-static int drm_grab(unsigned char **out, size_t *out_len)
+static int drm_grab(unsigned char **out, size_t *out_len, int rot)
 {
 	uint32_t crtcs[8];
 	struct drm_mode_card_res res = { 0 };
@@ -250,6 +293,7 @@ static int drm_grab(unsigned char **out, size_t *out_len)
 	if (crtc.x + f.w > fb.width || crtc.y + f.h > fb.height)
 		crtc.x = crtc.y = 0;
 	f.pitch = fb.pitches[0];
+	f.rot = rot;
 	map.handle = fb.handles[0];
 	if (ioctl(drm_fd, DRM_IOCTL_MODE_MAP_DUMB, &map) < 0)
 		goto out;
@@ -294,11 +338,14 @@ static void drm_open(void)
 }
 
 // JPEG of the visible screen into a malloc'd buffer
+static int settings_rot(void);
+
 static int grab_jpeg(unsigned char **out, size_t *out_len)
 {
-	if (drm_grab(out, out_len) == 0)
+	int rot = settings_rot();
+	if (drm_grab(out, out_len, rot) == 0)
 		return 0;
-	return fb_grab(out, out_len);
+	return fb_grab(out, out_len, rot);
 }
 
 // --- Touch ---------------------------------------------------------------
@@ -371,9 +418,25 @@ static void load_calibration(void)
 		const char *re = rp ? strchr(rp, '}') : NULL;
 		const char *sw = rp ? strstr(rp, "\"swap_axes\": true") : NULL;
 		range_swap = range_valid && sw && (!re || sw < re);
+		double rot;
+		screen_rot = 0;
+		if (json_num(js, "display", "rotate", &rot) == 0
+		    && (rot == 90 || rot == 180 || rot == 270))
+			screen_rot = (int)rot;
 	}
 	free(js);
 	fclose(f);
+}
+
+// display.rotate now (settings.json re-read when it changed)
+static int settings_rot(void)
+{
+	int rot;
+	pthread_mutex_lock(&touch_lock);
+	load_calibration();
+	rot = screen_rot;
+	pthread_mutex_unlock(&touch_lock);
+	return rot;
 }
 
 static int find_touch(void)
@@ -501,6 +564,21 @@ static int touch(const char *state, double x, double y)
 		return -1;
 	}
 	load_calibration();
+	// A click on the upright picture -> the framebuffer's pixel
+	if (screen_rot && screen_w && screen_h) {
+		unsigned u = x < 0 ? 0 : (unsigned)(x + 0.5);
+		unsigned v = y < 0 ? 0 : (unsigned)(y + 0.5);
+		unsigned ow = screen_rot == 180 ? screen_w : screen_h;
+		unsigned oh = screen_rot == 180 ? screen_h : screen_w;
+		unsigned fx, fy;
+		if (u >= ow)
+			u = ow - 1;
+		if (v >= oh)
+			v = oh - 1;
+		upright_to_fb(screen_rot, screen_w, screen_h, u, v, &fx, &fy);
+		x = fx;
+		y = fy;
+	}
 	to_raw(x, y, &rx, &ry);
 	emit(EV_ABS, ABS_X, rx);
 	emit(EV_ABS, ABS_Y, ry);

@@ -1,0 +1,15 @@
+{
+    "type": "process",
+    "name": "0.20mm Standard @Kiln Creator 5 Pro",
+    "inherits": "0.20mm Standard @FF C5",
+    "from": "User",
+    "instantiation": "true",
+    "version": "2.4.0.0",
+    "print_settings_id": "0.20mm Standard @Kiln Creator 5 Pro",
+    "compatible_printers": [
+        "Creator 5 Pro 0.4 nozzle (Kiln)"
+    ],
+    "gcode_label_objects": "1",
+    "exclude_object": "1",
+    "enable_prime_tower": "0"
+}

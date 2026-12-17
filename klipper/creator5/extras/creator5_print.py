@@ -1,5 +1,6 @@
 # Creator 5: the print's heater rules and waits (docs/creator5/klipper.md,
-# "Print start and end"). DRAFT: tested offline only.
+# "Print start and end"). DRAFT: idle temperatures and cleaning heat run on
+# the bench printer; the dock preheat is tested offline only.
 #
 # A Creator 5 has four hotends and one carriage. A hotend may heat only
 # while its tool is on the carriage (its grip switch pressed, its dock
@@ -20,7 +21,29 @@
 #       with an error. No T or HEATER: the tool on the carriage; S above 0
 #       with the carriage empty is refused.
 #   KILN_TOOL_TEMP T=<n> S=<C> STORE=1   keeps S as tool n's temperature
-#       only (PRINT_START's per-tool temperatures); RESET=1 forgets them.
+#       only (PRINT_START's per-tool temperatures); RESET=1 forgets them
+#       and the idle temperatures.
+#   KILN_TOOL_TEMP T=<n> S=<C> IDLE=1   tool n's idle temperature, for a
+#       print's tool changes: its hotend held at S in its dock (or on the
+#       carriage) so a change heats it from there, not from cold. S at most
+#       idle_max (180 C); S=0 drops it and turns the hotend off.
+#   Preheat: a tool with an idle temperature (in a print) that is docked
+#       and gets S above 0 without IDLE (the file's M104 T<n> S<temp>,
+#       OrcaSlicer's preheat before a change) heats to S in its dock, whose
+#       nozzle holder stops the ooze, so the change finds it hot. Not
+#       picked up within preheat_max s (180), it goes back to its idle
+#       temperature, with a console line. A docked tool without an idle
+#       temperature (outside a print) still heats nothing.
+#   KILN_TOOL_TEMP T=<n> S=<C> CLEAN=1   heats tool n for cleaning its
+#       nozzle: only with the tool out of its dock (both its switches
+#       released: in your hand) or on the carriage, S at most clean_temp_max
+#       (260 C), for at most clean_max s (600), then off with a console
+#       line. The tool going back in its dock turns it off at once. S=0 or
+#       any other KILN_TOOL_TEMP for that tool ends it. A tool on the
+#       carriage: a plain target as without CLEAN (no time limit). The
+#       screen's and web UIs' SET_HEATER_TEMPERATURE use this (print.cfg),
+#       so each tool's temperature on the screen heats it out of its dock.
+#   These are the only exceptions to the docked rule below.
 #   KILN_REQUIRE_TOOL T=<n>   stops with an error unless tool n is on the
 #       carriage and the other three in their docks (T=-1: the carriage
 #       empty, all four docked). Rendered macros see the switches as they
@@ -41,8 +64,11 @@
 #
 # Docked heater check: once a second, a hotend with a target whose tool has
 # read off the carriage for docked_delay seconds in a row (3 s) gets its
-# target set to 0, with a console line. A tool change runs with every
-# target at 0 (creator5_toolchange refuses otherwise), so this only acts
+# target set to 0, with a console line, unless the target is the tool's
+# idle temperature (IDLE=1 above, at most idle_max) or its preheat within
+# preheat_max (after which it goes back to the idle temperature). A tool
+# change runs with every other target at 0, the idle temperature or a
+# preheat (creator5_toolchange refuses otherwise), so this only acts
 # when something set a target without this module (PID_CALIBRATE by hand
 # on a docked tool, say) or a tool left the carriage hot.
 #
@@ -51,6 +77,10 @@
 #   #grip_buttons: grip_t0, grip_t1, grip_t2, grip_t3
 #   #extruders: extruder, extruder1, extruder2, extruder3
 #   #docked_delay: 3.0
+#   #idle_max: 180
+#   #preheat_max: 180
+#   #clean_temp_max: 260
+#   #clean_max: 600
 #
 # The cancel wrapper and the heating wait are kiln_print_start.py's
 # (klipper/common/extras/), shared with the AD5X's ad5x_soak. Our own code.
@@ -78,9 +108,25 @@ class Creator5Print:
             config, 'extruders', "extruder, extruder1, extruder2, extruder3")
         self.docked_delay = config.getfloat('docked_delay', 3., minval=1.,
                                             maxval=30.)
+        # The highest idle temperature a docked hotend may be held at
+        # (0: no idle temperatures)
+        self.idle_max = config.getfloat('idle_max', 180., minval=0.,
+                                        maxval=230.)
+        # s a docked tool may wait at its print temperature (a preheat)
+        # before it goes back to its idle temperature (0: no preheat)
+        self.preheat_max = config.getfloat('preheat_max', 180., minval=0.,
+                                           maxval=900.)
+        # Cleaning heat (CLEAN=1): the highest target, and s before it's off
+        self.clean_temp_max = config.getfloat('clean_temp_max', 260.,
+                                              minval=0., maxval=300.)
+        self.clean_max = config.getfloat('clean_max', 600., minval=0.,
+                                         maxval=3600.)
         self.buttons = None
         self.cancel_watch = CancelWatch(self.printer, "creator5_print")
         self.tool_temps = [0.] * TOOLS
+        self.idle_temps = [0.] * TOOLS
+        self.preheat_since = [None] * TOOLS
+        self.clean_since = [None] * TOOLS
         self.off_since = [None] * TOOLS
         self.last_off = ''
         self.timer = None
@@ -151,6 +197,23 @@ class Creator5Print:
             return on[0]
         return -2
 
+    def idle_ok(self, n, target):
+        """Target `target` is tool n's idle temperature, which its hotend
+        may hold in its dock"""
+        idle = self.idle_temps[n]
+        return 0. < idle <= self.idle_max and 0. < target <= idle + 0.01
+
+    def preheat_ok(self, n, target):
+        """Target `target` is tool n's preheat in its dock, still within
+        preheat_max"""
+        return (self.preheat_since[n] is not None and self.idle_temps[n] > 0.
+                and 0. < target <= self.tool_temps[n] + 0.01)
+
+    def docked_ok(self, n, target):
+        """Tool n's hotend may hold `target` in its dock: its idle
+        temperature or its preheat"""
+        return self.idle_ok(n, target) or self.preheat_ok(n, target)
+
     def _heater(self, n):
         return self.printer.lookup_object(self.extruders[n]).get_heater()
 
@@ -177,7 +240,38 @@ class Creator5Print:
             except Exception:  # noqa: S112 - a tool without a heater here
                 continue
             target = heater.get_temp(eventtime)[1]
-            if target <= 0. or self.on_carriage(n):
+            if self.clean_since[n] is not None:
+                why = None
+                if target <= 0.:
+                    self.clean_since[n] = None
+                elif self.buttons is not None and self._pressed(n):
+                    why = "back in its dock"
+                elif eventtime - self.clean_since[n] >= self.clean_max - 0.01:
+                    why = "%.0f s of cleaning heat" % (self.clean_max,)
+                if why is not None:
+                    heater.set_temp(0.)
+                    self.clean_since[n] = None
+                    self.last_off = "T%d off: %s" % (n, why)
+                    logging.info("creator5_print: %s", self.last_off)
+                    self.gcode.respond_info(self.last_off)
+                self.off_since[n] = None
+                continue
+            if self.on_carriage(n):
+                self.preheat_since[n] = None
+            elif self.preheat_ok(n, target) and not self.idle_ok(n, target):
+                if (eventtime - self.preheat_since[n]
+                        >= self.preheat_max - 0.01):
+                    idle = self.idle_temps[n]
+                    heater.set_temp(idle)
+                    self.preheat_since[n] = None
+                    self.last_off = ("T%d back to its idle %.0f C: preheated"
+                                     " in its dock for %.0f s without a"
+                                     " pick-up" % (n, idle, self.preheat_max))
+                    logging.info("creator5_print: %s", self.last_off)
+                    self.gcode.respond_info(self.last_off)
+                self.off_since[n] = None
+                continue
+            if target <= 0. or self.on_carriage(n) or self.idle_ok(n, target):
                 self.off_since[n] = None
                 continue
             if self.off_since[n] is None:
@@ -221,16 +315,36 @@ class Creator5Print:
     def cmd_KILN_TOOL_TEMP(self, gcmd):
         if gcmd.get_int('RESET', 0):
             self.tool_temps = [0.] * TOOLS
+            self.idle_temps = [0.] * TOOLS
+            self.preheat_since = [None] * TOOLS
             return
         temp = gcmd.get_float('S', 0., minval=0.)
         wait = gcmd.get_int('WAIT', 0)
         n = self._tool_of(gcmd)
+        for k in (range(TOOLS) if n is None else [n]):
+            self.clean_since[k] = None
+        if (gcmd.get_int('CLEAN', 0) and temp > 0.
+                and (n is None or not self.on_carriage(n))):
+            self._clean(gcmd, n, temp)
+            return
         if gcmd.get_int('STORE', 0):
             if n is None:
                 raise gcmd.error("KILN_TOOL_TEMP STORE=1: T= missing")
             self.tool_temps[n] = temp
             return
         pheaters = self.printer.lookup_object('heaters')
+        if gcmd.get_int('IDLE', 0):
+            if n is None:
+                raise gcmd.error("KILN_TOOL_TEMP IDLE=1: T= missing")
+            if temp > self.idle_max:
+                raise gcmd.error(
+                    "KILN_TOOL_TEMP: T%d's idle %.0f C is above idle_max"
+                    " (%.0f C, [creator5_print]): a docked nozzle is held at"
+                    " most there" % (n, temp, self.idle_max))
+            self.idle_temps[n] = temp
+            self.preheat_since[n] = None
+            pheaters.set_temperature(self._heater(n), temp, False)
+            return
         if temp <= 0.:
             # Off is always allowed; no tool named and none on the
             # carriage: every hotend off (M104 S0 means "nozzle off")
@@ -239,12 +353,25 @@ class Creator5Print:
             for name in names:
                 heater = self.printer.lookup_object(name).get_heater()
                 pheaters.set_temperature(heater, 0., False)
+                self.preheat_since[self.extruders.index(name)] = None
             return
         if n is None:
             raise gcmd.error("KILN_TOOL_TEMP: no tool on the carriage, nothing"
                              " heated (a docked nozzle is never heated):"
                              " pick a tool up first")
         heater = self._heater(n)
+        if (not self.on_carriage(n) and not gcmd.get_int('STRICT', 0)
+                and self.idle_temps[n] > 0. and self.preheat_max > 0.
+                and self._pressed(n) and not self._pressed(TOOLS + n)):
+            # A print's tool in its dock: preheated there (the holder stops
+            # the ooze), back to idle after preheat_max without a pick-up
+            self.tool_temps[n] = temp
+            self.preheat_since[n] = self.reactor.monotonic()
+            self.off_since[n] = None
+            pheaters.set_temperature(heater, temp, False)
+            gcmd.respond_info(
+                "T%d preheating to %.0f C in its dock" % (n, temp))
+            return
         if not self.on_carriage(n):
             self.tool_temps[n] = temp
             msg = ("T%d is not on the carriage: its %.0f C kept for its"
@@ -258,6 +385,26 @@ class Creator5Print:
         pheaters.set_temperature(heater, temp, False)
         if wait:
             self._wait(gcmd, heater, tool=n)
+
+    def _clean(self, gcmd, n, temp):
+        if n is None:
+            raise gcmd.error("KILN_TOOL_TEMP CLEAN=1: T= missing")
+        if temp > self.clean_temp_max:
+            raise gcmd.error("KILN_TOOL_TEMP: %.0f C is above clean_temp_max"
+                             " (%.0f C, [creator5_print])"
+                             % (temp, self.clean_temp_max))
+        if self.buttons is None or self._pressed(n):
+            raise gcmd.error("T%d is in its dock: take it out (or pick it"
+                             " up) to heat it for cleaning (a docked nozzle"
+                             " is never heated)" % (n,))
+        self.preheat_since[n] = None
+        self.off_since[n] = None
+        self.clean_since[n] = self.reactor.monotonic()
+        self.printer.lookup_object('heaters').set_temperature(
+            self._heater(n), temp, False)
+        gcmd.respond_info("T%d heating to %.0f C for cleaning: off after"
+                          " %.0f s or when it goes back in its dock"
+                          % (n, temp, self.clean_max))
 
     def _wait(self, gcmd, heater, tool=None, minimum=None, maximum=None):
         """As M109 (no minimum/maximum) or TEMPERATURE_WAIT; a cancel ends
@@ -344,6 +491,10 @@ class Creator5Print:
     def get_status(self, eventtime):
         return {'mounted': self.mounted(), 'cancel': self.cancel,
                 'tool_temps': list(self.tool_temps),
+                'idle_temps': list(self.idle_temps),
+                'idle_max': self.idle_max,
+                'preheating': [s is not None for s in self.preheat_since],
+                'cleaning': [s is not None for s in self.clean_since],
                 'last_off': self.last_off}
 
 

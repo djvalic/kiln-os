@@ -287,7 +287,7 @@ static void tune_env(stagec_config &c)
         std::string k = kv.substr(0, eq);
         float v = (float)atof(kv.c_str() + eq + 1);
 #define T(name) if (k == #name) c.name = (decltype(c.name))v;
-        T(up_rps) T(down_rps) T(blend_ms) T(lost_blend_ms) T(reclose_blend_ms) T(fast_lag_deg) T(lag_acc_deg) T(speed_acc_ms) T(vlim_q_min) T(pll_hz) T(pos_kp) T(vel_kp) T(vel_ki)
+        T(up_rps) T(down_rps) T(blend_ms) T(down_blend_ms) T(lost_blend_ms) T(reclose_blend_ms) T(fast_lag_deg) T(lag_acc_deg) T(speed_acc_ms) T(vlim_q_min) T(pll_hz) T(pos_kp) T(vel_kp) T(vel_ki)
         T(flux_tol) T(pll_tol_deg) T(lost_deg) T(lost_ms) T(stall_deg) T(stall_ms) T(stall_min_rps)
         T(stall_fault) T(online) T(flux_gain) T(ff_advance) T(primed_ms) T(accel_ff) T(fw_share) T(iq_vclamp) T(lag_fade_ms)
 #undef T
