@@ -17,7 +17,7 @@ same mode. Strings in en and ru.
 
 diff --git a/include/ui_settings_ad5x_log.h b/include/ui_settings_ad5x_log.h
 new file mode 100644
-index 00000000..53b053b9
+index 0000000000..53b053b98f
 --- /dev/null
 +++ b/include/ui_settings_ad5x_log.h
 @@ -0,0 +1,103 @@
@@ -125,7 +125,7 @@ index 00000000..53b053b9
 +
 +} // namespace helix::ad5x_log
 diff --git a/include/ui_settings_system.h b/include/ui_settings_system.h
-index 4e0da394..9c5b5429 100644
+index 4e0da39488..9c5b542990 100644
 --- a/include/ui_settings_system.h
 +++ b/include/ui_settings_system.h
 @@ -49,6 +49,8 @@ class SystemSettingsOverlay : public OverlayBase {
@@ -138,10 +138,10 @@ index 4e0da394..9c5b5429 100644
  
      /// The Performance row's action: open the Performance overlay.
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 37602447..2b3d5fe0 100644
+index 1f91bc8e10..71e3a6a478 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1576,6 +1576,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1867,6 +1867,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  
@@ -158,7 +158,7 @@ index 37602447..2b3d5fe0 100644
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
 diff --git a/src/application/discovery_steps.cpp b/src/application/discovery_steps.cpp
-index c4fd78a2..0f2d3070 100644
+index 6f5c202298..8ae8aa2db8 100644
 --- a/src/application/discovery_steps.cpp
 +++ b/src/application/discovery_steps.cpp
 @@ -10,6 +10,7 @@
@@ -169,7 +169,7 @@ index c4fd78a2..0f2d3070 100644
  #include "ui_wizard.h"
  
  #include "app_globals.h"
-@@ -172,6 +173,12 @@ void remote_screen_webcam_step(DiscoveryContext&) {
+@@ -175,6 +176,12 @@ void remote_screen_webcam_step(DiscoveryContext&) {
      RemoteScreenService::instance().apply_settings();
  }
  
@@ -182,7 +182,7 @@ index c4fd78a2..0f2d3070 100644
  constexpr DiscoveryStep kTailSteps[] = {
      {"update_checker_connected", false, update_checker_connected_step, nullptr},
      {"about_print_hours", false, about_print_hours_step, nullptr},
-@@ -188,6 +195,7 @@ constexpr DiscoveryStep kTailSteps[] = {
+@@ -191,6 +198,7 @@ constexpr DiscoveryStep kTailSteps[] = {
      {"filament_temperatures", false, filament_temperatures_step, nullptr},
      {"remote_screen_webcam", false, remote_screen_webcam_step, nullptr},
      {"manual_probe_autoopen", false, manual_probe_autoopen_step, nullptr},
@@ -192,14 +192,15 @@ index c4fd78a2..0f2d3070 100644
  } // namespace
 diff --git a/src/ui/settings/ui_settings_ad5x_log.cpp b/src/ui/settings/ui_settings_ad5x_log.cpp
 new file mode 100644
-index 00000000..0a6d62ca
+index 0000000000..5599344339
 --- /dev/null
 +++ b/src/ui/settings/ui_settings_ad5x_log.cpp
-@@ -0,0 +1,266 @@
+@@ -0,0 +1,267 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_settings_ad5x_log.h"
 +
++#include "printer_network_state.h"
 +#include "ui_error_reporting.h"
 +#include "core/update_queue.h"
 +
@@ -463,7 +464,7 @@ index 00000000..0a6d62ca
 +
 +} // namespace helix::ad5x_log
 diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
-index 740eee6b..b0c418c2 100644
+index 740eee6bdf..b0c418c280 100644
 --- a/src/ui/settings/ui_settings_system.cpp
 +++ b/src/ui/settings/ui_settings_system.cpp
 @@ -8,6 +8,7 @@
@@ -497,10 +498,10 @@ index 740eee6b..b0c418c2 100644
          {"on_firmware_update_clicked",
           [](lv_event_t*) {
 diff --git a/tests/unit/test_discovery_steps.cpp b/tests/unit/test_discovery_steps.cpp
-index 5f96f37f..630c199c 100644
+index 084079e9d2..8846c54941 100644
 --- a/tests/unit/test_discovery_steps.cpp
 +++ b/tests/unit/test_discovery_steps.cpp
-@@ -156,6 +156,7 @@ TEST_CASE("the tail discovery steps run in this order", "[discovery_steps]") {
+@@ -165,6 +165,7 @@ TEST_CASE("the tail discovery steps run in this order", "[discovery_steps]") {
          "filament_temperatures",
          "remote_screen_webcam",
          "manual_probe_autoopen",
@@ -509,10 +510,10 @@ index 5f96f37f..630c199c 100644
      CHECK(tail == expected);
  }
 diff --git a/translations/en.yml b/translations/en.yml
-index aa825247..11e2d036 100644
+index beba8158fc..bd08af849b 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6869,6 +6869,7 @@ translations:
+@@ -7248,6 +7248,7 @@ translations:
    'Exact': 'Exact'
    'Exact colour': 'Exact colour'
    'Exact: the same colour code. Similar: close shades. Any colour: the same material is enough.': 'Exact: the same colour code. Similar: close shades. Any colour: the same material is enough.'
@@ -520,7 +521,7 @@ index aa825247..11e2d036 100644
    'Factory': 'Factory'
    'FAIL': 'FAIL'
    'Faster, reliable filament swaps': 'Faster, reliable filament swaps'
-@@ -6903,6 +6904,7 @@ translations:
+@@ -7282,6 +7283,7 @@ translations:
    'Loading {}': 'Loading {}'
    'Local time for this screen': 'Local time for this screen'
    'local.cfg sets the nozzle size; edit it there': 'local.cfg sets the nozzle size; edit it there'
@@ -528,7 +529,7 @@ index aa825247..11e2d036 100644
    'material not set': 'material not set'
    'Measure the shape of the bed': 'Measure the shape of the bed'
    'Measures how long the bed keeps moving at that temperature. Takes 20-35 minutes; the bed must be empty and below 40 °C.': 'Measures how long the bed keeps moving at that temperature. Takes 20-35 minutes; the bed must be empty and below 40 °C.'
-@@ -6970,6 +6972,8 @@ translations:
+@@ -7349,6 +7351,8 @@ translations:
    'Selecting {}': 'Selecting {}'
    'Self-check': 'Self-check'
    'Self-check, PID, bed mesh, vibration, IFS, Z offset': 'Self-check, PID, bed mesh, vibration, IFS, Z offset'
@@ -538,10 +539,10 @@ index aa825247..11e2d036 100644
    'Similar colour': 'Similar colour'
    'Since the bed was hot, one round a minute:': 'Since the bed was hot, one round a minute:'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index c82ffadf..4dcd5988 100644
+index 7c19aa8dfe..46c10500b2 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -1005,7 +1005,7 @@ translations:
+@@ -1002,7 +1002,7 @@ translations:
    Changes apply immediately. Adjust during print for tuning.: Изменения применяются немедленно. Корректируйте во время печати.
    Changes are temporary and reset on printer reboot: Изменения временные и сбрасываются при перезагрузке принтера
    Changes printer.cfg and restarts Klipper first: Сначала изменяет printer.cfg и перезапускает Klipper
@@ -550,7 +551,7 @@ index c82ffadf..4dcd5988 100644
    Check AFC configuration: 'Проверьте конфигурацию AFC'
    Check Again: Проверить снова
    Check Klipper console for details: Подробности смотрите в консоли Klipper
-@@ -1546,6 +1546,7 @@ translations:
+@@ -1554,6 +1554,7 @@ translations:
    'Exact': 'Точный'
    'Exact colour': 'Точный цвет'
    'Exact: the same colour code. Similar: close shades. Any colour: the same material is enough.': 'Точный: тот же код цвета. Похожий: близкие оттенки. Любой цвет: достаточно того же материала.'
@@ -558,7 +559,7 @@ index c82ffadf..4dcd5988 100644
    'Factory': 'Сброс'
    'FAIL': 'СБОЙ'
    'Faster, reliable filament swaps': 'Быстрая и надёжная смена филамента'
-@@ -2631,6 +2632,7 @@ translations:
+@@ -2683,6 +2684,7 @@ translations:
    'Loading {}': 'Загрузка: {}'
    'Local time for this screen': 'Местное время для этого экрана'
    'local.cfg sets the nozzle size; edit it there': 'Размер сопла задаётся в local.cfg; измените его там'
@@ -566,7 +567,7 @@ index c82ffadf..4dcd5988 100644
    'material not set': 'материал не указан'
    'Measure the shape of the bed': 'Измерение формы стола'
    'Measures how long the bed keeps moving at that temperature. Takes 20-35 minutes; the bed must be empty and below 40 °C.': 'Измеряет, как долго стол смещается при этой температуре. Занимает 20-35 минут; стол должен быть пустым и холоднее 40 °C.'
-@@ -4622,6 +4624,8 @@ translations:
+@@ -4744,6 +4746,8 @@ translations:
    'Selecting {}': 'Выбор: {}'
    'Self-check': 'Самопроверка'
    'Self-check, PID, bed mesh, vibration, IFS, Z offset': 'Самопроверка, PID, сетка стола, вибрации, IFS, смещение по Z'
@@ -576,7 +577,7 @@ index c82ffadf..4dcd5988 100644
    'Similar colour': 'Похожий цвет'
    'Since the bed was hot, one round a minute:': 'С момента нагрева стола, один замер в минуту:'
 diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
-index 955f4a05..17b0e863 100644
+index 955f4a0595..17b0e86362 100644
 --- a/ui_xml/settings_system_overlay.xml
 +++ b/ui_xml/settings_system_overlay.xml
 @@ -64,7 +64,19 @@

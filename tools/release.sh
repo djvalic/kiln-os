@@ -43,36 +43,51 @@
 # Gitea: ~/.config/ad5x/gitea.env (GITEA_URL, GITEA_REPO, GITEA_TOKEN;
 # mode 600, never in the repository). Remote "origin" must point at it.
 #
-# Artifacts (dist/VERSION/):
-#   kiln-os-VERSION-install.zip    first install from stock (USB stick or SSH):
-#                                  installer, recovery OS and main OS
+# Artifacts (dist/VERSION/), named kiln-os-VERSION-MAKER-MODEL-...: the
+# maker and model are the printer's device.toml [release] asset_prefix
+# (docs/releasing.md, "File names"), flashforge-ad5x (AD5X) and
+# elegoo-neptune4max (Neptune 4 Max):
+#   kiln-os-VERSION-flashforge-ad5x-install.zip
+#                                  first install from stock (USB stick or
+#                                  SSH): installer, recovery OS and main OS
 #                                  (tools/make_install_stick.sh)
-#   kiln-os-VERSION-update.zip     main OS update (Fluidd, ad5x-update, or a
+#   kiln-os-VERSION-flashforge-ad5x-update.zip
+#                                  main OS update (Fluidd, ad5x-update, or a
 #                                  stick in the recovery OS)
-#   kiln-os-VERSION-update.swu     the same as .swu (recovery web page)
-#   kiln-os-VERSION-rescue.zip     a PC's tools to check, back up and repair
+#   kiln-os-VERSION-flashforge-ad5x-update.swu
+#                                  the same as .swu (recovery web page)
+#   kiln-os-VERSION-flashforge-ad5x-rescue.zip
+#                                  a PC's tools to check, back up and repair
 #                                  the eMMC when nothing starts, with the
 #                                  files that start Kiln's U-Boot over USB
 #                                  (tools/make_rescue_kit.sh)
-#   kiln-os-VERSION-neptune4max-update.squashfs
+#   kiln-os-VERSION-elegoo-neptune4max-update.squashfs
 #                                  with --neptune4max: the Neptune 4 Max's
 #                                  system image for one slot, its Kiln OS
 #                                  update (experimental, off on a printer
 #                                  until its owner opts in;
 #                                  docs/neptune4max/updates.md)
-#   kiln-os-VERSION-neptune4max-install.img.xz
+#   kiln-os-VERSION-elegoo-neptune4max-install.img.xz
 #                                  with --neptune4max-install: the Neptune 4
 #                                  Max's whole eMMC image (build.sh's
 #                                  neptune4max-emmc.img.zst as .xz, which
 #                                  balenaEtcher, Raspberry Pi Imager and
 #                                  Rufus read), for the eMMC module in a
 #                                  USB adapter (docs/neptune4max/install.md)
-#   kiln-os-VERSION-neptune4max-install-kit.zip
+#   kiln-os-VERSION-elegoo-neptune4max-install-kit.zip
 #                                  with --neptune4max-install: the
 #                                  mainboard's firmware for a microSD card
 #                                  and the kiln-emmc backup and write tool
 #                                  (tools/make_neptune4max_kit.sh)
-#   SHA256SUMS, RELEASE_NOTES.md
+#   kiln-os-VERSION-update.zip, kiln-os-VERSION-update.swu,
+#   kiln-os-VERSION-neptune4max-update.squashfs
+#                                  with OLD_NAMES=yes (below): the update
+#                                  files again under the names printers on
+#                                  v1.3.0-rc5 and older look for, the same
+#                                  bytes (install and rescue files only
+#                                  under the new names: nothing automatic
+#                                  looks for them)
+#   SHA256SUMS (every name), RELEASE_NOTES.md
 # The main OS carries the recovery OS too: after an update, a printer
 # rewrites its slot A when that recovery OS differs (S99ad5x-update-recovery).
 set -euo pipefail
@@ -81,6 +96,15 @@ cd "$REPO"
 
 die() { echo "release: $*" >&2; exit 1; }
 usage() { sed -n '2,44p' "$0"; exit "${1:-2}"; }
+
+# Keep the old file names (docs/releasing.md, "File names"): yes publishes
+# the update files under their old names too (kiln-os-VERSION-update.zip
+# and .swu, kiln-os-VERSION-neptune4max-update.squashfs), so printers on
+# v1.3.0-rc5 and older, which look only for those, still find their
+# updates. The owner's decision (2026-12-16): yes until the owner says to
+# stop; set it to no here then. KILN_RELEASE_OLD_NAMES is for the tests.
+OLD_NAMES=${KILN_RELEASE_OLD_NAMES:-yes}
+case $OLD_NAMES in yes|no) ;; *) die "OLD_NAMES: yes or no (got $OLD_NAMES)" ;; esac
 
 VERSION= PUBLIC= DRAFT=false PRE=false BUILD=1 NOTES= DRY= PUSH=1 STAGED= TAGGED= N4M= N4M_INSTALL=
 while [ $# -gt 0 ]; do
@@ -184,6 +208,17 @@ build() {	# OUTDIR DEFCONFIG
 }
 DIST=$REPO/dist/$VERSION
 NAME=kiln-os-$VERSION
+# The printers' file names: kiln-os-VERSION-MAKER-MODEL (device.toml
+# [release] asset_prefix)
+prefix() {
+	local p
+	p=$(python3 buildroot/board/common/kiln_device.py get "buildroot/board/$1/device.toml" asset_prefix) &&
+		[ -n "$p" ] || die "no [release] asset_prefix in buildroot/board/$1/device.toml"
+	echo "$p"
+}
+AD=$NAME-$(prefix ad5x)
+N4=
+[ -z "$N4M" ] || N4=$NAME-$(prefix neptune4max)
 rm -rf "$DIST"
 mkdir -p "$DIST"
 if [ -n "$STAGED" ]; then
@@ -286,38 +321,45 @@ fi
 KOPT=()
 [ -n "$PUBLIC" ] && KOPT=(-K)	# no stock kernel in public update files
 tools/make_swu.sh -r "$MAIN" "${KOPT[@]}" -V "$VERSION" --both \
-	-o "$DIST/$NAME-update.swu" >/dev/null
-[ -f "$DIST/$NAME-update.zip" ] || die "make_swu.sh wrote no zip"
+	-o "$DIST/$AD-update.swu" >/dev/null
+[ -f "$DIST/$AD-update.zip" ] || die "make_swu.sh wrote no zip"
 SOPT=(--private)
 [ -n "$PUBLIC" ] && SOPT=()	# public: every file checked vendor-free
-tools/make_install_stick.sh -r "$REC" -m "$DIST/$NAME-update.zip" -V "$VERSION" \
-	"${SOPT[@]}" -o "$DIST/install" --zip "$DIST/$NAME-install.zip" \
+tools/make_install_stick.sh -r "$REC" -m "$DIST/$AD-update.zip" -V "$VERSION" \
+	"${SOPT[@]}" -o "$DIST/install" --zip "$DIST/$AD-install.zip" \
 	> "$DIST/install-stick.log" 2>&1 || die "make_install_stick.sh failed, see $DIST/install-stick.log"
 rm -rf "$DIST/install"
 # The rescue kit: the PC tools and the files that start Kiln's U-Boot over
 # USB, from the recovery OS's boot loader build (docs/ad5x/emmc-repair.md)
 tools/make_rescue_kit.sh -b "$BLDIST" \
-	-V "$VERSION" -o "$DIST/$NAME-rescue.zip" >/dev/null ||
+	-V "$VERSION" -o "$DIST/$AD-rescue.zip" >/dev/null ||
 	die "make_rescue_kit.sh failed"
 if [ -n "$PUBLIC" ]; then
-	tools/check_vendor_free.sh -q "$DIST/$NAME-rescue.zip" ||
+	tools/check_vendor_free.sh -q "$DIST/$AD-rescue.zip" ||
 		die "the rescue kit contains Flashforge files"
 fi
-[ -z "$N4M" ] || cp "$N4M_SQ" "$DIST/$NAME-neptune4max-update.squashfs"
+[ -z "$N4M" ] || cp "$N4M_SQ" "$DIST/$N4-update.squashfs"
+# The update files under their old names too (OLD_NAMES, above): the same
+# bytes, for printers that look only for the old name
+if [ "$OLD_NAMES" = yes ]; then
+	cp "$DIST/$AD-update.zip" "$DIST/$NAME-update.zip"
+	cp "$DIST/$AD-update.swu" "$DIST/$NAME-update.swu"
+	[ -z "$N4M" ] || cp "$DIST/$N4-update.squashfs" "$DIST/$NAME-neptune4max-update.squashfs"
+fi
 if [ -n "$N4M_INSTALL" ]; then
 	# The image as .xz: what balenaEtcher reads (not .zst). The unpacked
 	# bytes are checked against the image build's own sum, before and after
 	echo "release: packing the Neptune 4 Max's eMMC image as .xz"
 	[ "$(zstd -dc "$N4M_EMMC" | sha256sum | cut -d' ' -f1)" = "${N4M_RAW#* }" ] ||
 		die "--neptune4max-install: $N4M_EMMC doesn't unpack to the image its build listed"
-	zstd -dc "$N4M_EMMC" | xz -T0 -6 > "$DIST/$NAME-neptune4max-install.img.xz"
-	[ "$(xz -dc "$DIST/$NAME-neptune4max-install.img.xz" | sha256sum | cut -d' ' -f1)" = "${N4M_RAW#* }" ] ||
+	zstd -dc "$N4M_EMMC" | xz -T0 -6 > "$DIST/$N4-install.img.xz"
+	[ "$(xz -dc "$DIST/$N4-install.img.xz" | sha256sum | cut -d' ' -f1)" = "${N4M_RAW#* }" ] ||
 		die "--neptune4max-install: the .xz doesn't unpack to the same image"
 	tools/make_neptune4max_kit.sh -m "$N4M_MCU" -V "$VERSION" \
-		-o "$DIST/$NAME-neptune4max-install-kit.zip" > /dev/null ||
+		-o "$DIST/$N4-install-kit.zip" > /dev/null ||
 		die "make_neptune4max_kit.sh failed"
 	if [ -n "$PUBLIC" ]; then
-		tools/check_vendor_free.sh -q "$DIST/$NAME-neptune4max-install-kit.zip" ||
+		tools/check_vendor_free.sh -q "$DIST/$N4-install-kit.zip" ||
 			die "the Neptune 4 Max install kit contains vendor files"
 	fi
 fi
@@ -337,24 +379,30 @@ else
 			echo "stock firmware. Do not publish these artifacts."
 		fi
 		echo
-		echo "New install (from the stock firmware): \`$NAME-install.zip\`,"
+		echo "New install (from the stock firmware): \`$AD-install.zip\`,"
 		echo "see docs/install.md."
 		echo "Your stock/zMod settings and configs are not carried over (back them up),"
 		echo "Kiln OS updates the boards' firmware itself at its first start."
 		echo
 		echo "Updating a printer already on Kiln OS: Fluidd → Software Updates →"
-		echo "Kiln OS → Update, or copy \`$NAME-update.zip\` to it and run"
+		echo "Kiln OS → Update, or copy \`$AD-update.zip\` to it and run"
 		echo "\`ad5x-update --reboot FILE\`, or put it on a USB stick with an empty"
 		echo "\`ad5x-autoupdate\` file and start the recovery OS (docs/updates.md,"
 		echo "\"From a USB stick\")."
 		echo
-		echo "A printer that doesn't start at all: \`$NAME-rescue.zip\` has the"
+		echo "A printer that doesn't start at all: \`$AD-rescue.zip\` has the"
 		echo "PC tools to check, back up and repair its eMMC over USB, or with"
 		echo "USBCloner and the network (docs/ad5x/emmc-repair.md)."
 		echo
+		if [ "$OLD_NAMES" = yes ]; then
+			echo "The update files are here under their old names too (\`$NAME-update.zip\`"
+			echo "and others without the printer's name): the same files, for printers on"
+			echo "v1.3.0-rc5 and older."
+			echo
+		fi
 		if [ -n "$N4M" ]; then
 			echo "Elegoo Neptune 4 Max (experimental, not for the AD5X):"
-			echo "\`$NAME-neptune4max-update.squashfs\` is its Kiln OS update. Updates are"
+			echo "\`$N4-update.squashfs\` is its Kiln OS update. Updates are"
 			echo "off on a Neptune until its owner turns them on"
 			echo "(\`/data/ad5x/os-updates.enable\`); see docs/neptune4max/updates.md."
 			echo
@@ -363,9 +411,9 @@ else
 			echo "Installing on an Elegoo Neptune 4 Max (experimental; only the Max"
 			echo "whose print head hangs on a ribbon cable, mainboard ZNP-K1 V2.0; no"
 			echo "other Neptune 4 and never an AD5X):"
-			echo "\`$NAME-neptune4max-install.img.xz\` is the image for its eMMC module"
+			echo "\`$N4-install.img.xz\` is the image for its eMMC module"
 			echo "(${N4M_RAW% *} bytes unpacked, sha256 \`${N4M_RAW#* }\`), written with the"
-			echo "module in a USB adapter, and \`$NAME-neptune4max-install-kit.zip\` has the"
+			echo "module in a USB adapter, and \`$N4-install-kit.zip\` has the"
 			echo "mainboard firmware for a microSD card and the backup tool. Back up the"
 			echo "module first: that backup is the way back. See docs/neptune4max/install.md."
 			echo

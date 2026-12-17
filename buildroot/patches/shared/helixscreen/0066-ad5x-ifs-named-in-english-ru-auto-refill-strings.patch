@@ -1,8 +1,9 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 15:15:00 -0500
-Subject: [PATCH] ams: the AD5X's English texts name its unit IFS; Russian
- Auto-Refill reads Автозамена
+Subject: [PATCH] =?UTF-8?q?ams:=20the=20AD5X's=20English=20texts=20name=20?=
+ =?UTF-8?q?its=20unit=20IFS;=20Russian=20Auto-Refill=20reads=20=D0=90?=
+ =?UTF-8?q?=D0=B2=D1=82=D0=BE=D0=B7=D0=B0=D0=BC=D0=B5=D0=BD=D0=B0?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -47,15 +48,12 @@ Upstream: not applicable (AD5X OS specific)
 Kiln per-printer split: 0066-ad5x-ifs-named-in-english-ru-auto-refill.patch's strings, in the shared string catalog (the code is in ad5x/0066-ad5x-ifs-named-in-english-ru-auto-refill.patch).
 
 ---
- translations/en.yml |  6 ++++++
- translations/ru.yml | 14 ++++++++++----
- 2 files changed, 16 insertions(+), 4 deletions(-)
 
 diff --git a/translations/en.yml b/translations/en.yml
-index d7f075b554..a5241ccf2c 100644
+index cb85138025..9c3ac2f8b4 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6807,6 +6807,12 @@ translations:
+@@ -7186,6 +7186,12 @@ translations:
    NOT AVAILABLE HERE: "NOT AVAILABLE HERE"
    The plugin didn't say why.: "The plugin didn't say why."
    # Kiln OS (AD5X) strings from the Kiln HelixScreen patches
@@ -69,10 +67,10 @@ index d7f075b554..a5241ccf2c 100644
    'Cancel sent. The printer stops its start sequence at the next safe point.': 'Cancel sent. The printer stops its start sequence at the next safe point.'
    # Moonraker's warnings on the screen (patch 0059)
 diff --git a/translations/ru.yml b/translations/ru.yml
-index f1259d0142..508bdeaeac 100644
+index ca3c9b3fe8..4dbc2c0e4d 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2199,7 +2199,7 @@ translations:
+@@ -2219,7 +2219,7 @@ translations:
    Filament ran out at the toolhead: 'Филамент закончился у печатающей головки'
    Filament ran out on head T{1}: Закончился филамент в головке T{1}
    Filament ran out or jammed: Филамент закончился или застрял
@@ -81,8 +79,8 @@ index f1259d0142..508bdeaeac 100644
    Filament ran out. The CFS knows which spools match, but those slots are empty. Load one of them, then resume.: Филамент закончился. CFS знает, какие катушки подходят, но эти слоты пусты. Загрузите одну из них, затем продолжите печать.
    Filament reload failed: Не удалось повторно подать филамент
    Filament runout: Окончание филамента
-@@ -3079,7 +3079,7 @@ translations:
-   Load Filament: Загрузить филамент
+@@ -3151,7 +3151,7 @@ translations:
+   Load T{}: 'Загрузить T{}'
    Load a filament first before trying to unload: Сначала загрузите филамент, прежде чем пытаться его выгрузить
    Load a matching spool, or load any slot by hand and resume.: Загрузите подходящую катушку или вручную загрузите любой слот и продолжите.
 -  Load a new spool in this slot, or turn on Auto-Refill to switch to a matching one: Установите новую катушку в этот слот или включите автопополнение для переключения на подходящую
@@ -90,7 +88,7 @@ index f1259d0142..508bdeaeac 100644
    Load and unload filament at the tool by hand: 'Загружайте и выгружайте филамент вручную на инструменте'
    'Load canceled: nozzle target dropped': 'Загрузка отменена: цель сопла снижена'
    'Load canceled: the active tool changed': 'Загрузка отменена: активный инструмент сменился'
-@@ -4316,7 +4316,7 @@ translations:
+@@ -4430,7 +4430,7 @@ translations:
    'RFCOMM connect failed: ': 'Не удалось подключиться по RFCOMM: '
    RFID reader malfunction (left): Неисправность RFID-считывателя (левый)
    RFID reader malfunction (right): Неисправность RFID-считывателя (правый)
@@ -99,7 +97,7 @@ index f1259d0142..508bdeaeac 100644
    RFID, nozzle and link care: 'RFID, уход за соплом и связью'
    RH: RH
    RSS: RSS
-@@ -6113,7 +6113,7 @@ translations:
+@@ -6345,7 +6345,7 @@ translations:
    Toggle: Переключить
    Toggle (fire-and-forget): Переключение (без отслеживания)
    Toggle AFC LED strip: 'Переключить LED-ленту AFC'
@@ -108,7 +106,7 @@ index f1259d0142..508bdeaeac 100644
    Toggle Quiet Mode: 'Переключить тихий режим'
    Toggle external spool bypass: Переключить байпас внешней катушки
    Toggle this tool's toolhead LED: "Переключить LED печатающей головки этого инструмента"
-@@ -7163,6 +7163,12 @@ translations:
+@@ -7418,6 +7418,12 @@ translations:
    'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Экран, звук, соединение и настройки принтера: «Запустить мастер настройки», «Размер сопла», «Автозамена филамента», «Плагины». Повторить тур: «Помощь и о программе».'
    'Printer warning': 'Предупреждение принтера'
    'Cancel sent. The printer stops its start sequence at the next safe point.': 'Отмена отправлена. Принтер остановит стартовую последовательность в ближайшей безопасной точке.'

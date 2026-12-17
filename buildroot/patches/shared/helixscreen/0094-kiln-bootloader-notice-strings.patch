@@ -59,15 +59,12 @@ Upstream: not applicable (Kiln OS specific)
 Kiln per-printer split: 0094-kiln-bootloader-notice.patch's strings, in the shared string catalog (the code is in ad5x/0094-kiln-bootloader-notice.patch).
 
 ---
- translations/en.yml | 5 +++++
- translations/ru.yml | 5 +++++
- 2 files changed, 10 insertions(+)
 
 diff --git a/translations/en.yml b/translations/en.yml
-index cfb8077072..9f06f815dd 100644
+index 22f1f0c840..76dde88cb7 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7200,3 +7200,8 @@ translations:
+@@ -7579,3 +7579,8 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Run the setup wizard?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.'
@@ -77,10 +74,10 @@ index cfb8077072..9f06f815dd 100644
 +  'Kiln''s own boot loader': 'Kiln''s own boot loader'
 +  'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 56128a2325..851baf3304 100644
+index 51dd92ecb3..529bbeebfb 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2180,6 +2180,11 @@ translations:
+@@ -2200,6 +2200,11 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Запустить мастер настройки?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла изменить филамент, смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'

@@ -175,7 +175,7 @@ every AD5X an update with nothing changed. The Creator 5 boots its stock boot lo
 | Config | `ad5x.config` | `ad5x.config`, then `creator5.config` (33 lines: dts name, `-c5`, Goodix touch, bring-up initramfs, sound) |
 | Device tree | `ad5x.dts`, `ad5x-display.dtsi` | `creator5.dts`, `creator5-display.dtsi`; `creator5-mcu.dts` with `MCU=1` |
 | Patches | `patches/shared` (19) | the same 19; there is no `patches/creator5` folder |
-| Release tag | `6.6.18-rt23-ad5x` | `6.6.18-rt23-c5` |
+| Release tag | `6.6.164-rt86-ad5x` | `6.6.164-rt86-c5` |
 | Extra | `chainload/` | `creator5/` (bring-up: `c5-init.c`, `kiln-pre-init.sh`, `chainload-c5.sh`, MCU probes) |
 
 So the 6.6 kernel is **per printer**: the source, patches and base config are shared; the device

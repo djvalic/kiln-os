@@ -128,8 +128,8 @@ only eMMC.
   (`boot.img`) and Flashforge's system, which is what going back needs if
   the printer's own copies are ever lost. A full eMMC backup
   (`docs/ad5x/emmc-backup.md`) is better still.
-- The rescue stick: each release has `kiln-os-VERSION-rescue.zip`, a
-  computer's tools to check, back up and repair the eMMC when nothing
+- The rescue stick: each release has
+  `kiln-os-VERSION-flashforge-ad5x-rescue.zip`, a computer's tools to check, back up and repair the eMMC when nothing
   starts, with the files that start Kiln's U-Boot over USB
   ([emmc-repair.md](ad5x/emmc-repair.md)). Download it and keep it with the
   stick above.

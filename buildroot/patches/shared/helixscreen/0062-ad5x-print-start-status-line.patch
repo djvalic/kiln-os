@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Wed, 11 Nov 2026 23:55:00 -0500
-Subject: [PATCH] print status: the printer's status line under the print
- start steps
+Subject: [PATCH] print status: the printer's status line under the print start
+ steps
 
 While a print starts, the step list is drawn over the job card and
 covers its M117 row, so Kiln's PRINT_START messages ("Heat soak 1:53",
@@ -11,9 +11,8 @@ never reached the screen: during a two-minute bed heat soak the screen
 showed a step that had ended and the printer looked stuck. The list and
 its compact form now show the M117 line (display_message) while it is
 set.
+
 ---
- ui_xml/components/print_status_job_checklist.xml | 11 +++++++++++
- 1 file changed, 11 insertions(+)
 
 diff --git a/ui_xml/components/print_status_job_checklist.xml b/ui_xml/components/print_status_job_checklist.xml
 index bf0d396a33..0404ecc418 100644

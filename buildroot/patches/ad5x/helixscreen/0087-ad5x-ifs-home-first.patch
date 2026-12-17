@@ -1,4 +1,4 @@
-From e275e2ccbce97965a8a2bf9cf299b6f161fa9620 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Fri, 20 Nov 2026 12:00:00 -0500
 Subject: [PATCH] ad5x: IFS load, unload, eject and tune home an idle printer
@@ -36,19 +36,14 @@ zMod's own macros (INSERT_PRUTOK_IFS, _IFS_REMOVE_CURRENT_PRUTOK,
 A_CHANGE_FILAMENT) and the module's T<n> are unchanged.
 
 Upstream: not applicable (AD5X OS specific)
+
 ---
- include/ams_backend_ad5x_ifs.h          |  9 +++-
- src/printer/ams_backend_ad5x_ifs.cpp    | 59 +++++++++++++++++++----
- tests/unit/test_ams_ad5x_ifs_module.cpp | 64 ++++++++++++++++++-------
- tests/unit/test_ams_ad5x_kiln_ifs.cpp   | 49 ++++++++++++++++++-
- tests/unit/test_unload_lane_choice.cpp  |  4 +-
- 5 files changed, 155 insertions(+), 30 deletions(-)
 
 diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
-index 1532fdba29..f286ffd33a 100644
+index e2e37c755a..8192aacb6a 100644
 --- a/include/ams_backend_ad5x_ifs.h
 +++ b/include/ams_backend_ad5x_ifs.h
-@@ -1219,6 +1219,10 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -1225,6 +1225,10 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      /// Cutting filament". Caller holds mutex_.
      [[nodiscard]] std::string kiln_step_detail_locked() const;
  
@@ -59,7 +54,7 @@ index 1532fdba29..f286ffd33a 100644
      /// Z-Mod's change macro keeps the target tool in
      /// `gcode_macro END_CHANGE_FILAMENT`.last_data.channel from the start of a
      /// filament change to its end, and 99 otherwise. Its runout auto-swap and
-@@ -1453,8 +1457,9 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -1458,8 +1462,9 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      // rule and locking as finalize_op_after_macro().
      void fail_op_after_macro(bool is_unload, const MoonrakerError& err);
      // Home if needed, then send a load macro that finalizes or fails the op on
@@ -72,10 +67,10 @@ index 1532fdba29..f286ffd33a 100644
      int find_first_tool_for_port(int port_1based) const;
  
 diff --git a/src/printer/ams_backend_ad5x_ifs.cpp b/src/printer/ams_backend_ad5x_ifs.cpp
-index 403bfcc19f..b5b8e8f85f 100644
+index d2f00570ef..e31f57388a 100644
 --- a/src/printer/ams_backend_ad5x_ifs.cpp
 +++ b/src/printer/ams_backend_ad5x_ifs.cpp
-@@ -275,6 +275,13 @@ bool AmsBackendAd5xIfs::owns_filament_sensor(const std::string& bare_name,
+@@ -278,6 +278,13 @@ bool AmsBackendAd5xIfs::owns_filament_sensor(const std::string& bare_name,
  }
  
  namespace {
@@ -89,7 +84,7 @@ index 403bfcc19f..b5b8e8f85f 100644
  /// Z-Mod's change macro; its last_data.channel is the change in flight.
  constexpr const char* kZmodChangeMacro = "gcode_macro END_CHANGE_FILAMENT";
  /// last_data.channel when no change is running.
-@@ -2211,12 +2218,17 @@ AmsError AmsBackendAd5xIfs::do_load_filament(int slot_index) {
+@@ -2259,12 +2266,17 @@ AmsError AmsBackendAd5xIfs::do_load_filament(int slot_index) {
          // unload whichever lane is seated, feed to the toolhead sensor, then
          // the colour-distance-scaled purge. Same ack-finalize contract as the
          // zmod macro below: the ack fires only after the purge fully ran.
@@ -110,7 +105,7 @@ index 403bfcc19f..b5b8e8f85f 100644
      auto token = lifetime_.token();
      return ensure_homed_then(
          std::move(gcode), [this]() { finalize_op_after_macro(/*is_unload=*/false); },
-@@ -2224,7 +2236,7 @@ AmsError AmsBackendAd5xIfs::dispatch_load_macro(std::string gcode) {
+@@ -2272,7 +2284,7 @@ AmsError AmsBackendAd5xIfs::dispatch_load_macro(std::string gcode) {
              token.defer("Ad5xIfsBackend::load_macro_failed",
                          [this, err]() { fail_op_after_macro(/*is_unload=*/false, err); });
          },
@@ -119,7 +114,7 @@ index 403bfcc19f..b5b8e8f85f 100644
          // The firmware's own `!!` error is the user-facing report; this
          // callback only moves the op to ERROR.
          /*caller_surfaces_errors=*/false);
-@@ -2466,12 +2478,15 @@ AmsError AmsBackendAd5xIfs::do_unload_filament(int slot_index) {
+@@ -2514,12 +2526,15 @@ AmsError AmsBackendAd5xIfs::do_unload_filament(int slot_index) {
      } else if (module_live) {
          // Standalone module: IFS_UNLOAD takes the nozzle contents back into the
          // lane and leaves it threaded (70 mm), resolving the heat from the
@@ -136,7 +131,7 @@ index 403bfcc19f..b5b8e8f85f 100644
          result = execute_gcode(std::move(cmd), on_complete, on_error);
      } else {
          // _IFS_REMOVE_CURRENT_PRUTOK unloads the lane in FFMInfo.channel and
-@@ -2730,8 +2745,11 @@ AmsError AmsBackendAd5xIfs::eject_lane(int slot_index) {
+@@ -2778,8 +2793,11 @@ AmsError AmsBackendAd5xIfs::eject_lane(int slot_index) {
          // is the loaded one. One command, one ack.
          spdlog::info("{} Eject lane {} (port {}) -> IFS_EJECT", backend_log_tag(), slot_index,
                       port);
@@ -149,7 +144,7 @@ index 403bfcc19f..b5b8e8f85f 100644
      } else {
          spdlog::info("{} Cold eject lane {} (port {}, material '{}') -> IFS_F24 / IFS_F11 LEN={} "
                       "SPEED={} / IFS_F39",
-@@ -5532,6 +5550,11 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5655,6 +5673,11 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
              kiln_step_.operation = *operation;
          }
          if (phase) {
@@ -161,7 +156,7 @@ index 403bfcc19f..b5b8e8f85f 100644
              kiln_step_.phase = *phase;
          }
          if (target_channel) {
-@@ -5541,6 +5564,13 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5664,6 +5687,13 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
              kiln_step_.activity_channel = *activity_channel;
          }
          action_changed = apply_kiln_step_locked();
@@ -175,7 +170,7 @@ index 403bfcc19f..b5b8e8f85f 100644
      }
  
      // Kiln OS's auto-refill: the endless-spool capabilities read it, so a
-@@ -5684,7 +5714,8 @@ AmsBackendAd5xIfs::KilnStepView AmsBackendAd5xIfs::kiln_step_view(const std::str
+@@ -5807,7 +5837,8 @@ AmsBackendAd5xIfs::KilnStepView AmsBackendAd5xIfs::kiln_step_view(const std::str
          v.op = op;
          v.phase_index = index;
      };
@@ -185,7 +180,7 @@ index 403bfcc19f..b5b8e8f85f 100644
          set(AmsAction::HEATING, operation == "load" ? load_op : StepOperationType::UNLOAD, 0);
      } else if (phase == "cutting") {
          set(AmsAction::CUTTING, StepOperationType::UNLOAD, 1);
-@@ -5781,6 +5812,8 @@ std::string AmsBackendAd5xIfs::kiln_step_detail_locked() const {
+@@ -5904,6 +5935,8 @@ std::string AmsBackendAd5xIfs::kiln_step_detail_locked() const {
          step = lv_tr("Retracting filament");
      } else if (s.phase == "homing") {
          step = lv_tr("Homing the IFS");
@@ -194,7 +189,7 @@ index 403bfcc19f..b5b8e8f85f 100644
      } else if (s.phase == "selecting") {
          step = lv_tr("Selecting the slot");
      } else if (s.phase == "feeding") {
-@@ -6884,6 +6917,11 @@ bool AmsBackendAd5xIfs::apply_phase_action_locked() {
+@@ -7016,6 +7049,11 @@ bool AmsBackendAd5xIfs::apply_phase_action_locked() {
          set_operation_detail_locked("");
          break;
      }
@@ -206,7 +201,7 @@ index 403bfcc19f..b5b8e8f85f 100644
  
      bool changed = false;
      if (system_info_.action != synth) {
-@@ -6923,6 +6961,10 @@ void AmsBackendAd5xIfs::refresh_translated_texts() {
+@@ -7055,6 +7093,10 @@ void AmsBackendAd5xIfs::refresh_translated_texts() {
      }
  }
  
@@ -217,7 +212,7 @@ index 403bfcc19f..b5b8e8f85f 100644
  void AmsBackendAd5xIfs::detect_load_unload_completion(bool head_detected) {
      // Phase-tracker-driven operations (load/unload WE started) advance phases
      // via on_head_transition_locked rather than completing here — the head
-@@ -7501,7 +7543,8 @@ AmsError AmsBackendAd5xIfs::do_execute_device_action(const std::string& action_i
+@@ -7631,7 +7673,8 @@ AmsError AmsBackendAd5xIfs::do_execute_device_action(const std::string& action_i
                                     : fmt::format("IFS_MAP_MODE MODE={}", name));
      }
      if (action_id == "kiln_tune") {
@@ -228,7 +223,7 @@ index 403bfcc19f..b5b8e8f85f 100644
      if (action_id.rfind(kKilnPrefeedPrefix, 0) == 0) {
          const auto channel =
 diff --git a/tests/unit/test_ams_ad5x_ifs_module.cpp b/tests/unit/test_ams_ad5x_ifs_module.cpp
-index 27db7839be..162251a534 100644
+index 9a907d9800..a16e6c7189 100644
 --- a/tests/unit/test_ams_ad5x_ifs_module.cpp
 +++ b/tests/unit/test_ams_ad5x_ifs_module.cpp
 @@ -608,7 +608,7 @@ TEST_CASE("AD5X IFS module's own lane record outranks the remembered seated lane
@@ -397,10 +392,10 @@ index 27db7839be..162251a534 100644
      }
      SECTION("tool change uses the slicer spelling") {
 diff --git a/tests/unit/test_ams_ad5x_kiln_ifs.cpp b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
-index 3e92cf1dde..1f888c4929 100644
+index 6956630371..8ae72c1026 100644
 --- a/tests/unit/test_ams_ad5x_kiln_ifs.cpp
 +++ b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
-@@ -100,6 +100,19 @@ TEST_CASE("AD5X IFS maps Kiln's operation and phase onto steps", "[ams][ad5x_ifs
+@@ -101,6 +101,19 @@ TEST_CASE("AD5X IFS maps Kiln's operation and phase onto steps", "[ams][ad5x_ifs
          CHECK(v.action == AmsAction::PURGING);
          CHECK(v.op == StepOperationType::LOAD_FRESH);
      }
@@ -420,7 +415,7 @@ index 3e92cf1dde..1f888c4929 100644
      SECTION("a lane-only move has no toolhead steps") {
          for (const char* op : {"prefeed", "feed", "retract", "select", "tune"}) {
              auto v = V::kiln_step_view(op, "feeding", "loading");
-@@ -224,6 +237,40 @@ TEST_CASE("AD5X IFS leaves our own load's steps to the phase tracker",
+@@ -225,6 +238,40 @@ TEST_CASE("AD5X IFS leaves our own load's steps to the phase tracker",
      CHECK_FALSE(backend.running_step_operation().has_value());
  }
  
@@ -461,7 +456,7 @@ index 3e92cf1dde..1f888c4929 100644
  namespace {
  
  /// LVGL plus the global PrinterState the runout detector reads.
-@@ -544,7 +591,7 @@ TEST_CASE("AD5X IFS lists Kiln's device operations", "[ams][ad5x_ifs][kiln_ifs][
+@@ -545,7 +592,7 @@ TEST_CASE("AD5X IFS lists Kiln's device operations", "[ams][ad5x_ifs][kiln_ifs][
          REQUIRE(backend.execute_device_action("kiln_tune").success());
          REQUIRE(backend.execute_device_action("kiln_prefeed_3").success());
          CHECK(backend.sent == std::vector<std::string>{"IFS_AUTO_REFILL MATCH=exact",
@@ -471,7 +466,7 @@ index 3e92cf1dde..1f888c4929 100644
          CHECK_FALSE(backend.execute_device_action("kiln_prefeed_1").success());
          CHECK_FALSE(
 diff --git a/tests/unit/test_unload_lane_choice.cpp b/tests/unit/test_unload_lane_choice.cpp
-index 19531e7ce6..05be562eb7 100644
+index 1aadff0459..9091d384b5 100644
 --- a/tests/unit/test_unload_lane_choice.cpp
 +++ b/tests/unit/test_unload_lane_choice.cpp
 @@ -159,7 +159,7 @@ TEST_CASE_METHOD(UnloadLaneSidebarFixture,

@@ -35,7 +35,7 @@ Upstream: not applicable (Kiln OS specific)
 
 diff --git a/include/ui_kiln_wizard_offer.h b/include/ui_kiln_wizard_offer.h
 new file mode 100644
-index 00000000..fbb97b6d
+index 0000000000..fbb97b6d85
 --- /dev/null
 +++ b/include/ui_kiln_wizard_offer.h
 @@ -0,0 +1,85 @@
@@ -125,10 +125,10 @@ index 00000000..fbb97b6d
 +
 +} // namespace helix::kiln_wizard_offer
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index 5d1bbdac..81ffb72b 100644
+index d7c3be3cce..8ff0fbfe89 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
-@@ -224,6 +224,7 @@
+@@ -231,6 +231,7 @@
  #include "action_prompt_modal.h"
  #include "app_globals.h"
  #include "core/update_queue.h"
@@ -136,7 +136,7 @@ index 5d1bbdac..81ffb72b 100644
  #include "detection_manager.h"
  #include "filament_sensor_manager.h"
  #include "gcode_file_modifier.h"
-@@ -992,6 +993,10 @@ int Application::run(int argc, char** argv) {
+@@ -1030,6 +1031,10 @@ int Application::run(int argc, char** argv) {
              // default layout reflects currently-connected hardware.
              get_global_home_panel().finalize_setup();
          }
@@ -149,13 +149,14 @@ index 5d1bbdac..81ffb72b 100644
          // per-printer cache of the Moonraker plugin folder, synced on connect)
 diff --git a/src/ui/ui_kiln_wizard_offer.cpp b/src/ui/ui_kiln_wizard_offer.cpp
 new file mode 100644
-index 00000000..d6cbbd84
+index 0000000000..5d69521d13
 --- /dev/null
 +++ b/src/ui/ui_kiln_wizard_offer.cpp
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,158 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_kiln_wizard_offer.h"
++#include "printer_print_state.h"
 +#include "ui_widget_ref.h"
 +
 +#include "ui_modal.h"
@@ -311,10 +312,10 @@ index 00000000..d6cbbd84
 +
 +} // namespace helix::kiln_wizard_offer
 diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-index 875f2303..720dfed9 100644
+index c7eeb39b6d..e1184e040c 100644
 --- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
 +++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-@@ -9,6 +9,7 @@
+@@ -11,6 +11,7 @@
  #include "ui_emergency_stop.h"
  #include "ui_error_reporting.h"
  #include "ui_event_safety.h"
@@ -322,7 +323,7 @@ index 875f2303..720dfed9 100644
  #include "ui_modal.h"
  #include "ui_settings_language_time.h"
  #include "core/update_queue.h"
-@@ -1522,6 +1523,8 @@ void watch_wizard_requests() {
+@@ -1524,6 +1525,8 @@ void watch_wizard_requests() {
                  if (const char* flag = std::getenv("HELIX_WIZARD_FLAG_FILE")) {
                      helix::fs::remove(flag);
                  }
@@ -333,7 +334,7 @@ index 875f2303..720dfed9 100644
                  }
 diff --git a/tests/unit/test_kiln_wizard_offer.cpp b/tests/unit/test_kiln_wizard_offer.cpp
 new file mode 100644
-index 00000000..51aba1d4
+index 0000000000..51aba1d4fa
 --- /dev/null
 +++ b/tests/unit/test_kiln_wizard_offer.cpp
 @@ -0,0 +1,288 @@

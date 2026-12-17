@@ -23,17 +23,14 @@ Settings > Filament Auto-Refill (0010) is unchanged; both send the same
 commands. Without auto_refill (older driver) nothing changes.
 
 Upstream: not applicable (AD5X OS specific)
+
 ---
- include/ams_backend_ad5x_ifs.h        |  59 +++++++-
- src/printer/ams_backend_ad5x_ifs.cpp  | 206 ++++++++++++++++++++++++--
- tests/unit/test_ams_ad5x_kiln_ifs.cpp | 135 +++++++++++++++++
- 3 files changed, 386 insertions(+), 14 deletions(-)
 
 diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
-index dad1346ead..300989d308 100644
+index 74451fce65..e7525adce6 100644
 --- a/include/ams_backend_ad5x_ifs.h
 +++ b/include/ams_backend_ad5x_ifs.h
-@@ -650,16 +650,30 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -653,16 +653,30 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
       * latch that has already been seen to drop out from under us mid-session -
       * an editable toggle would silently stop working with no way to tell.
       *
@@ -68,7 +65,7 @@ index dad1346ead..300989d308 100644
      /**
       * @brief The AD5X switchover rule, not the generic material-compatibility one.
       *
-@@ -681,6 +695,10 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -684,6 +698,10 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      /// non-recursive, so this must not lock).
      [[nodiscard]] std::vector<helix::RecoveryAction> build_recovery_actions() const override;
  
@@ -79,7 +76,7 @@ index dad1346ead..300989d308 100644
    public:
      // Backend-driven step model for the right-side vertical operation tracker.
      // The AD5X synthesizes 3 firmware phases (HEATING→CUTTING→UNLOADING /
-@@ -1315,6 +1333,24 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -1321,6 +1339,24 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      /// interrupted by us declaring a runout on top of it. Caller holds mutex_.
      [[nodiscard]] std::chrono::seconds runout_confirm_delay_locked() const;
  
@@ -104,7 +101,7 @@ index dad1346ead..300989d308 100644
      /// Apply the `variable_*` payload of a `gcode_macro _ifs_vars` get_status()
      /// dict. Returns true when something we publish changed. Caller must hold
      /// mutex_.
-@@ -1925,6 +1961,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -1961,6 +1997,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      /// only its idle report clears it, and the action timeout leaves it to the
      /// driver. Guarded by mutex_.
      bool kiln_owns_action_ = false;
@@ -127,10 +124,10 @@ index dad1346ead..300989d308 100644
      /// apply_zmod_change_macro, so only that source clears it. Guarded by mutex_.
      bool zmod_change_owns_action_ = false;
 diff --git a/src/printer/ams_backend_ad5x_ifs.cpp b/src/printer/ams_backend_ad5x_ifs.cpp
-index 4086269d88..2575b25f74 100644
+index 364f7de25d..d1662fa380 100644
 --- a/src/printer/ams_backend_ad5x_ifs.cpp
 +++ b/src/printer/ams_backend_ad5x_ifs.cpp
-@@ -5321,6 +5321,10 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5444,6 +5444,10 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
      std::optional<std::string> phase;
      std::optional<int> target_channel;
      std::optional<int> activity_channel;
@@ -141,7 +138,7 @@ index 4086269d88..2575b25f74 100644
  
      if (const auto* it = json_util::find_object(status, "ifs")) {
          auto obj = ad5x::parse_ifs_module_object(*it);
-@@ -5369,6 +5373,35 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5492,6 +5496,35 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
              activity_channel = m->get<int>();
              saw_module_content = true;
          }
@@ -177,7 +174,7 @@ index 4086269d88..2575b25f74 100644
      }
      if (auto* it = helix::json_util::find_object(status, "ifs_materials")) {
          if (ad5x::read_ifs_materials_object(*it, result)) {
-@@ -5466,6 +5499,34 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5589,6 +5622,34 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
          }
          action_changed = apply_kiln_step_locked();
      }
@@ -212,7 +209,7 @@ index 4086269d88..2575b25f74 100644
      if (action_changed) {
          emit_event(EVENT_STATE_CHANGED);
      }
-@@ -5703,6 +5764,9 @@ bool AmsBackendAd5xIfs::apply_kiln_step_locked() {
+@@ -5826,6 +5887,9 @@ bool AmsBackendAd5xIfs::apply_kiln_step_locked() {
          if (runout_active_ && !operation.empty()) {
              clear_runout_locked("the IFS driver is changing the filament");
          }
@@ -222,7 +219,7 @@ index 4086269d88..2575b25f74 100644
          // Our own ops keep the phase tracker's steps. An op that set an
          // action without the tracker (do_change_tool's T<n>) is the driver's
          // to describe.
-@@ -6826,6 +6890,8 @@ void AmsBackendAd5xIfs::note_head_switch_reading_locked(bool detected) {
+@@ -6956,6 +7020,8 @@ void AmsBackendAd5xIfs::note_head_switch_reading_locked(bool detected) {
  
      if (detected) {
          head_empty_since_.reset();
@@ -231,7 +228,7 @@ index 4086269d88..2575b25f74 100644
          if (runout_active_) {
              clear_runout_locked("filament detected at the toolhead again");
          }
-@@ -6863,12 +6929,73 @@ std::chrono::seconds AmsBackendAd5xIfs::runout_confirm_delay_locked() const {
+@@ -6993,12 +7059,73 @@ std::chrono::seconds AmsBackendAd5xIfs::runout_confirm_delay_locked() const {
      // talking over the recovery the printer is already performing. Stock zMod
      // is always-on (no toggle), so the !has_ifs_vars_ path always qualifies;
      // plugins qualify only when variable_backup reads true.
@@ -305,7 +302,7 @@ index 4086269d88..2575b25f74 100644
  bool AmsBackendAd5xIfs::evaluate_runout_locked() {
      const bool paused = print_is_paused();
  
-@@ -6921,16 +7048,7 @@ bool AmsBackendAd5xIfs::evaluate_runout_locked() {
+@@ -7051,16 +7178,7 @@ bool AmsBackendAd5xIfs::evaluate_runout_locked() {
      // Which lane ran out. The firmware routinely drops its active pointer on a
      // runout (#995 "Extruder: None"), so fall through every seated authority we
      // have rather than reporting -1.
@@ -323,7 +320,7 @@ index 4086269d88..2575b25f74 100644
  
      runout_active_ = true;
      // The cross-backend flag. AmsState gates its runout indicator on
-@@ -6975,6 +7093,14 @@ bool AmsBackendAd5xIfs::backup_eligible_locked(int slot, int candidate) const {
+@@ -7105,6 +7223,14 @@ bool AmsBackendAd5xIfs::backup_eligible_locked(int slot, int candidate) const {
      if (!valid_slot(slot) || !valid_slot(candidate) || slot == candidate) {
          return false;
      }
@@ -338,7 +335,7 @@ index 4086269d88..2575b25f74 100644
      const auto src = static_cast<size_t>(slot);
      if (materials_[src].empty() || colors_[src].empty()) {
          return false; // Nothing to match against; claim nothing.
-@@ -6992,6 +7118,11 @@ bool AmsBackendAd5xIfs::backup_eligible_locked(int slot, int candidate) const {
+@@ -7122,6 +7248,11 @@ bool AmsBackendAd5xIfs::backup_eligible_locked(int slot, int candidate) const {
  }
  
  int AmsBackendAd5xIfs::find_backup_slot_locked(int runout_slot) const {
@@ -350,7 +347,7 @@ index 4086269d88..2575b25f74 100644
      for (int i = 0; i < port_count(); ++i) {
          if (backup_eligible_locked(runout_slot, i)) {
              return i;
-@@ -7016,6 +7147,23 @@ helix::printer::EndlessSpoolCapabilities AmsBackendAd5xIfs::get_endless_spool_ca
+@@ -7146,6 +7277,23 @@ helix::printer::EndlessSpoolCapabilities AmsBackendAd5xIfs::get_endless_spool_ca
      using namespace helix::printer;
  
      EndlessSpoolCapabilities caps;
@@ -374,7 +371,7 @@ index 4086269d88..2575b25f74 100644
      if (!has_ifs_vars_) {
          // Stock zMod's "Infinite Spool Mode" — `ANALOG_PRUTOK`
          // (zmod_ifs.py:cmd_ANALOG_PRUTOK), wired to head_switch_sensor's
-@@ -7054,6 +7202,26 @@ helix::printer::EndlessSpoolCapabilities AmsBackendAd5xIfs::get_endless_spool_ca
+@@ -7184,6 +7332,26 @@ helix::printer::EndlessSpoolCapabilities AmsBackendAd5xIfs::get_endless_spool_ca
      return caps;
  }
  
@@ -401,7 +398,7 @@ index 4086269d88..2575b25f74 100644
  std::string AmsBackendAd5xIfs::build_runout_detail_locked() const {
      std::string detail =
          lv_tr("Filament ran out - nothing at the toolhead and the print is paused.");
-@@ -7087,6 +7255,24 @@ std::string AmsBackendAd5xIfs::build_runout_detail_locked() const {
+@@ -7217,6 +7385,24 @@ std::string AmsBackendAd5xIfs::build_runout_detail_locked() const {
          }
      };
  
@@ -427,10 +424,10 @@ index 4086269d88..2575b25f74 100644
          // Stock zMod "Infinite Spool Mode" (ANALOG_PRUTOK) — always on, no toggle.
          append_switchover_rule(lv_tr("Infinite Spool Mode"));
 diff --git a/tests/unit/test_ams_ad5x_kiln_ifs.cpp b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
-index 177bdcabea..06dc81fc51 100644
+index 88d086aaac..e59263c92e 100644
 --- a/tests/unit/test_ams_ad5x_kiln_ifs.cpp
 +++ b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
-@@ -292,3 +292,138 @@ TEST_CASE_METHOD(KilnRunoutFixture, "AD5X IFS drops a raised runout when Kiln st
+@@ -293,3 +293,138 @@ TEST_CASE_METHOD(KilnRunoutFixture, "AD5X IFS drops a raised runout when Kiln st
      CHECK_FALSE(Ad5xIfsTestAccess::runout_active(backend));
      CHECK(Ad5xIfsTestAccess::action(backend) == AmsAction::HEATING);
  }

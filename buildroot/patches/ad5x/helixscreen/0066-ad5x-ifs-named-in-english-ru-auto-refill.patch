@@ -1,8 +1,9 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 15:15:00 -0500
-Subject: [PATCH] ams: the AD5X's English texts name its unit IFS; Russian
- Auto-Refill reads Автозамена
+Subject: [PATCH] =?UTF-8?q?ams:=20the=20AD5X's=20English=20texts=20name=20?=
+ =?UTF-8?q?its=20unit=20IFS;=20Russian=20Auto-Refill=20reads=20=D0=90?=
+ =?UTF-8?q?=D0=B2=D1=82=D0=BE=D0=B7=D0=B0=D0=BC=D0=B5=D0=BD=D0=B0?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -42,7 +43,7 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ams_error.h b/include/ams_error.h
-index a258433a..5d3a95cd 100644
+index a258433a9f..5d3a95cd14 100644
 --- a/include/ams_error.h
 +++ b/include/ams_error.h
 @@ -366,6 +366,17 @@ class AmsErrorHelper {
@@ -64,10 +65,10 @@ index a258433a..5d3a95cd 100644
       * @brief Create a "print in progress" refusal for toolhead-motion ops.
       *
 diff --git a/include/print_start_checks.h b/include/print_start_checks.h
-index 46634fad..48720088 100644
+index 9e8d3d49d3..e4d2cf0594 100644
 --- a/include/print_start_checks.h
 +++ b/include/print_start_checks.h
-@@ -125,6 +125,9 @@ struct PrintStartContext {
+@@ -152,6 +152,9 @@ struct PrintStartContext {
      bool has_active_backend = false;      ///< AmsState::get_backend() != nullptr
      bool any_auto_unload_backend = false; ///< any backend->auto_unloads_after_print()
      bool any_bypass_active = false;       ///< AmsState::any_bypass_active()
@@ -78,10 +79,10 @@ index 46634fad..48720088 100644
      /// (AmsState::collect_firmware_routing().chosen_at_print).
      bool lanes_picked_at_print = false;
 diff --git a/src/printer/ams_subscription_backend.cpp b/src/printer/ams_subscription_backend.cpp
-index 7741ca2e..57bdac70 100644
+index 367570d01b..298334e736 100644
 --- a/src/printer/ams_subscription_backend.cpp
 +++ b/src/printer/ams_subscription_backend.cpp
-@@ -21,6 +21,15 @@
+@@ -22,6 +22,15 @@
  
  namespace helix {
  
@@ -97,7 +98,7 @@ index 7741ca2e..57bdac70 100644
  AmsSubscriptionBackend::AmsSubscriptionBackend(IMoonrakerAPI* api, helix::IMoonrakerClient* client)
      : api_(api), client_(client) {
      // Common defaults -- derived constructors set type-specific fields
-@@ -915,7 +924,7 @@ AmsError AmsSubscriptionBackend::claim_filament_op(FilamentOp op, bool check_sta
+@@ -937,7 +946,7 @@ AmsError AmsSubscriptionBackend::claim_filament_op(FilamentOp op, bool check_sta
          return e;
      }
      if (filament_op_in_flight_) {
@@ -106,7 +107,7 @@ index 7741ca2e..57bdac70 100644
      }
      filament_op_in_flight_ = true;
      filament_op_claimed_action_ = pending;
-@@ -1046,12 +1055,12 @@ AmsError AmsSubscriptionBackend::state_preconditions_unlocked() const {
+@@ -1068,12 +1077,12 @@ AmsError AmsSubscriptionBackend::state_preconditions_unlocked() const {
                                               " backend not started");
      }
      if (system_info_.is_busy()) {
@@ -121,7 +122,7 @@ index 7741ca2e..57bdac70 100644
      }
      return unit_link_refusal(*this);
  }
-@@ -1212,7 +1221,7 @@ AmsError AmsSubscriptionBackend::device_action_refusal(const std::string& action
+@@ -1234,7 +1243,7 @@ AmsError AmsSubscriptionBackend::device_action_refusal(const std::string& action
      }
      if (it->moves_machine) {
          if (tracked_run_active_.load()) {
@@ -131,7 +132,7 @@ index 7741ca2e..57bdac70 100644
          return it->allowed_while_paused ? refuse_if_printing() : refuse_motion_if_printing();
      }
 diff --git a/src/printer/hardware_validator.cpp b/src/printer/hardware_validator.cpp
-index 801e8f4d..b31d316d 100644
+index 78d750532e..c46cee6163 100644
 --- a/src/printer/hardware_validator.cpp
 +++ b/src/printer/hardware_validator.cpp
 @@ -3,6 +3,7 @@
@@ -142,7 +143,7 @@ index 801e8f4d..b31d316d 100644
  #include "config.h"
  #include "hardware_inventory.h"
  #include "hardware_role_registry.h"
-@@ -132,8 +133,13 @@ HardwareValidationResult HardwareValidator::validate(Config* config,
+@@ -146,8 +147,13 @@ HardwareValidationResult HardwareValidator::validate(Config* config,
      for (const auto& item : result.items) {
          const HardwareType type = hardware_type_for(item.kind);
          if (item.missing()) {
@@ -159,10 +160,10 @@ index 801e8f4d..b31d316d 100644
              result.expected_missing.push_back(std::move(issue));
          } else if (item.present && item.state == inv::State::New) {
 diff --git a/src/printer/print_start_checks.cpp b/src/printer/print_start_checks.cpp
-index 306dcc54..3f409d8d 100644
+index 769ecb8d15..e8b54b8b48 100644
 --- a/src/printer/print_start_checks.cpp
 +++ b/src/printer/print_start_checks.cpp
-@@ -212,11 +212,16 @@ CheckResult gate_bypass_engaged_lane_print(const PrintStartContext& ctx) {
+@@ -219,11 +219,16 @@ CheckResult gate_bypass_engaged_lane_print(const PrintStartContext& ctx) {
      if (!ctx.any_bypass_active || !ctx.ams_available || print_lane_requirement(ctx) <= 1) {
          return pass_result();
      }
@@ -182,7 +183,7 @@ index 306dcc54..3f409d8d 100644
          lv_tr("Start Anyway"));
  }
  
-@@ -237,14 +242,24 @@ CheckResult gate_unaccounted_toolhead_filament(const PrintStartContext& ctx) {
+@@ -244,14 +249,24 @@ CheckResult gate_unaccounted_toolhead_filament(const PrintStartContext& ctx) {
          // printer would do itself, and it is aimed at a hot toolhead. Where no
          // such path exists, a manual pull IS the answer, so that wording stays.
          const bool clearable = i < ctx.toolhead_clearable.size() && ctx.toolhead_clearable[i];
@@ -216,10 +217,10 @@ index 306dcc54..3f409d8d 100644
      return pass_result();
  }
 diff --git a/src/ui/print/ui_print_start_controller.cpp b/src/ui/print/ui_print_start_controller.cpp
-index 37148f56..65cf3a94 100644
+index 35cd1ec5c3..2fd8961d4f 100644
 --- a/src/ui/print/ui_print_start_controller.cpp
 +++ b/src/ui/print/ui_print_start_controller.cpp
-@@ -1040,6 +1040,8 @@ helix::PrintStartContext PrintStartController::gather_print_start_context() cons
+@@ -1054,6 +1054,8 @@ helix::PrintStartContext PrintStartController::gather_print_start_context() cons
      ctx.external_spool = ams.get_external_spool_info();
      ctx.filament_diameter_mm = printer_state_.get_discovery().filament_diameter_mm();
      ctx.has_active_backend = ams.get_backend() != nullptr;
@@ -229,7 +230,7 @@ index 37148f56..65cf3a94 100644
      if (auto* backend = ams.get_backend()) {
          // One presenting no filament system feeds the external spool alone,
 diff --git a/src/ui/settings/ui_settings_telemetry_data.cpp b/src/ui/settings/ui_settings_telemetry_data.cpp
-index 2c04bd5f..812fce19 100644
+index 56b004b3bd..c433925714 100644
 --- a/src/ui/settings/ui_settings_telemetry_data.cpp
 +++ b/src/ui/settings/ui_settings_telemetry_data.cpp
 @@ -13,6 +13,8 @@
@@ -241,7 +242,7 @@ index 2c04bd5f..812fce19 100644
  #include "i18n_plural.h"
  #include "json_utils.h"
  #include "lvgl.h"
-@@ -548,7 +550,11 @@ std::vector<TelemetryEventLine> describe_telemetry_event(const nlohmann::json& e
+@@ -558,7 +560,11 @@ std::vector<TelemetryEventLine> describe_telemetry_event(const nlohmann::json& e
          add_field_str("slicer", lv_tr("Slicer"));
          add_field_num("tool_count_used", lv_tr("Tools Used"), "");
          if (auto ams_active = read_field<bool>(event, "ams_active")) {
@@ -256,10 +257,10 @@ index 2c04bd5f..812fce19 100644
      } else if (type_str == "error_encountered") {
 diff --git a/tests/unit/test_kiln_ifs_wording.cpp b/tests/unit/test_kiln_ifs_wording.cpp
 new file mode 100644
-index 00000000..d5e5ccc4
+index 0000000000..e09619d7f4
 --- /dev/null
 +++ b/tests/unit/test_kiln_ifs_wording.cpp
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,210 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +//
 +// Kiln OS: the AD5X's filament unit is the IFS. English is the identity
@@ -278,6 +279,7 @@ index 00000000..d5e5ccc4
 +#include "hardware_validator.h"
 +#include "moonraker_client_mock.h"
 +#include "print_start_checks.h"
++#include "printer_discovery.h"
 +#include "test_helpers/ad5x_ifs_test_access.h"
 +
 +#include <algorithm>

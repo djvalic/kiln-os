@@ -42,15 +42,6 @@ zh) were dropped: those languages keep upstream's texts. The image
 installs only the en and ru packs, which are unchanged.
 
 ---
- include/ui_settings_ad5x_plugins.h        |  26 ++++
- src/api/moonraker_discovery_sequence.cpp  |   5 +
- src/ui/ui_settings_ad5x_plugins.cpp       | 224 +++++++++++++++++++++++++++++-
- tests/unit/test_settings_ad5x_plugins.cpp |  98 ++++++++++++-
- translations/en.yml                       |  12 ++
- translations/ru.yml                       |  12 ++
- ui_xml/components/ad5x_plugin_row.xml     |   3 +
- ui_xml/settings_ad5x_plugins_overlay.xml  |  21 +++
- 8 files changed, 397 insertions(+), 4 deletions(-)
 
 diff --git a/include/ui_settings_ad5x_plugins.h b/include/ui_settings_ad5x_plugins.h
 index 6274da667f..b998b4a884 100644
@@ -118,7 +109,7 @@ index 6274da667f..b998b4a884 100644
      char warnings_buf_[512] = "";
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index e63361e166..e7605e4e00 100644
+index 7c45ef18b2..735bd358a7 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -5,6 +5,7 @@
@@ -129,7 +120,7 @@ index e63361e166..e7605e4e00 100644
  #include "ui_settings_kiln_memory.h"
  #include "ui_settings_kiln_webui.h"
  #include "accel_sensor_manager.h"
-@@ -743,6 +744,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -1018,6 +1019,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
          // notice) from kiln_os, on every run like the warnings
          helix::ui::queue_update("kiln_memory::fetch",
                                  []() { helix::kiln_memory::model().fetch(); });
@@ -141,10 +132,15 @@ index e63361e166..e7605e4e00 100644
          // on every run
          helix::ui::queue_update("kiln_webui::fetch", []() { helix::kiln_webui::model().fetch(); });
 diff --git a/src/ui/ui_settings_ad5x_plugins.cpp b/src/ui/ui_settings_ad5x_plugins.cpp
-index b8c9575947..addffd1e84 100644
+index 29fd183693..03fd6aeb7c 100644
 --- a/src/ui/ui_settings_ad5x_plugins.cpp
 +++ b/src/ui/ui_settings_ad5x_plugins.cpp
-@@ -6,6 +6,8 @@
+@@ -3,10 +3,13 @@
+ #include "ui_settings_ad5x_plugins.h"
+ 
+ #include "printer_network_state.h"
++#include "printer_print_state.h"
+ #include "ui_callback_helpers.h"
  #include "ui_emergency_stop.h"
  #include "ui_error_reporting.h"
  #include "ui_modal.h"
@@ -153,7 +149,7 @@ index b8c9575947..addffd1e84 100644
  #include "core/update_queue.h"
  #include "ui_utils.h"
  
-@@ -26,6 +28,7 @@
+@@ -27,6 +30,7 @@
  #include <spdlog/spdlog.h>
  
  #include <algorithm>
@@ -161,7 +157,7 @@ index b8c9575947..addffd1e84 100644
  #include <cctype>
  #include <cstring>
  
-@@ -124,6 +127,7 @@ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status) {
+@@ -125,6 +129,7 @@ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status) {
              }
          }
          p.enabled = std::find(enabled.begin(), enabled.end(), p.name) != enabled.end();
@@ -169,7 +165,7 @@ index b8c9575947..addffd1e84 100644
          out.push_back(std::move(p));
      }
      std::sort(
-@@ -197,6 +201,197 @@ std::string ad5x_author_line(const std::string& author) {
+@@ -198,6 +203,197 @@ std::string ad5x_author_line(const std::string& author) {
      return fmt::format(lv_tr("By {}"), author);
  }
  
@@ -367,7 +363,7 @@ index b8c9575947..addffd1e84 100644
  Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
      Ad5xToggleConfirm c;
      c.title = fmt::format(on ? lv_tr("Turn on {}?") : lv_tr("Turn off {}?"), p.title);
-@@ -289,6 +484,11 @@ void Ad5xPluginsOverlay::init_subjects() {
+@@ -290,6 +486,11 @@ void Ad5xPluginsOverlay::init_subjects() {
          UI_MANAGED_SUBJECT_INT(installed_none_subject_, 0, "ad5x_plugins_installed_none",
                                 subjects_);
          UI_MANAGED_SUBJECT_INT(catalog_none_subject_, 0, "ad5x_plugins_catalog_none", subjects_);
@@ -379,7 +375,7 @@ index b8c9575947..addffd1e84 100644
      });
  }
  
-@@ -308,6 +508,8 @@ void Ad5xPluginsOverlay::register_callbacks() {
+@@ -309,6 +510,8 @@ void Ad5xPluginsOverlay::register_callbacks() {
           [](lv_event_t* e) { get_ad5x_plugins_overlay().handle_update(event_plugin(e)); }},
          {"on_ad5x_plugin_remove",
           [](lv_event_t* e) { get_ad5x_plugins_overlay().handle_remove(event_plugin(e)); }},
@@ -388,7 +384,7 @@ index b8c9575947..addffd1e84 100644
          {"on_ad5x_plugins_tab",
           [](lv_event_t* e) {
               get_ad5x_plugins_overlay().handle_tab(event_plugin(e) == "1"
-@@ -445,10 +647,15 @@ void Ad5xPluginsOverlay::refresh() {
+@@ -446,10 +649,15 @@ void Ad5xPluginsOverlay::refresh() {
          line = lv_tr("Waiting for Klipper...");
          kind = Ad5xJobLine::Working;
      } else if (job && (job_running || job_state == "done" || job_state == "failed")) {
@@ -406,7 +402,7 @@ index b8c9575947..addffd1e84 100644
                  line = fmt::format(lv_tr("Installing {}..."), title);
              } else if (action == "update") {
                  line = fmt::format(lv_tr("Updating {}..."), title);
-@@ -474,6 +681,10 @@ void Ad5xPluginsOverlay::refresh() {
+@@ -475,6 +683,10 @@ void Ad5xPluginsOverlay::refresh() {
              warnings += json_util::as_string(w);
          }
      }
@@ -417,7 +413,7 @@ index b8c9575947..addffd1e84 100644
      lv_subject_set_string(&warnings_subject_, warnings.c_str());
      lv_subject_set_int(&has_warnings_subject_, warnings.empty() ? 0 : 1);
  
-@@ -525,7 +736,7 @@ void Ad5xPluginsOverlay::set_tab(Ad5xPluginTab tab) {
+@@ -526,7 +738,7 @@ void Ad5xPluginsOverlay::set_tab(Ad5xPluginTab tab) {
  
  void Ad5xPluginsOverlay::render_rows(bool force) {
      json lists = json::object();
@@ -426,7 +422,7 @@ index b8c9575947..addffd1e84 100644
          if (const json* v = json_util::find_member(status_, key)) {
              lists[key] = *v;
          }
-@@ -578,6 +789,7 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+@@ -579,6 +791,7 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
                  "blocked",     blocked ? "1" : "0",
                  "note",        p.compatible ? "" : lv_tr("Needs a newer Kiln OS"),
                  "manage",      p.builtin ? "" : "1",
@@ -434,7 +430,7 @@ index b8c9575947..addffd1e84 100644
                  "byline",       byline.c_str(),
                  "root",         root ? "1" : "",
                  "byline_shown", !byline.empty() || root ? "1" : "",
-@@ -712,6 +924,12 @@ void Ad5xPluginsOverlay::handle_update(const std::string& name) {
+@@ -713,6 +926,12 @@ void Ad5xPluginsOverlay::handle_update(const std::string& name) {
          ModalSeverity::Info, lv_tr("Update"), [this, gcode]() { send(gcode, false); }, opts);
  }
  
@@ -568,10 +564,10 @@ index 8ee6a4ca39..c145d3e0f2 100644
 +    CHECK(message == "Есть проверенное обновление для Timelapse. Обновить: Настройки > Плагины.");
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 5be574ae16..85555acc23 100644
+index 1b09330132..22ea12a845 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7234,6 +7234,18 @@ translations:
+@@ -7618,6 +7618,18 @@ translations:
    'This plugin needs root access, so it can change system files. Install it only if you trust the author.': 'This plugin needs root access, so it can change system files. Install it only if you trust the author.'
    'No community plugins installed': 'No community plugins installed'
    'No community plugins in the catalog': 'No community plugins in the catalog'
@@ -591,10 +587,10 @@ index 5be574ae16..85555acc23 100644
    'Reset root password': 'Reset root password'
    'Hold 5 seconds: SSH login root / root': 'Hold 5 seconds: SSH login root / root'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 995bbc98c1..6fa9cf75ad 100644
+index eb6b7b43d2..c2dca5c315 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2214,6 +2214,18 @@ translations:
+@@ -2235,6 +2235,18 @@ translations:
    'This plugin needs root access, so it can change system files. Install it only if you trust the author.': 'Этому плагину нужен доступ root, поэтому он может менять системные файлы. Устанавливайте его, только если доверяете автору.'
    'No community plugins installed': 'Нет установленных плагинов сообщества'
    'No community plugins in the catalog': 'В каталоге нет плагинов сообщества'

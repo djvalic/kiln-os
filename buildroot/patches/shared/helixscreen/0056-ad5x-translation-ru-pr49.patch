@@ -19,12 +19,11 @@ changes:
 - Hyphens and en dashes used as a dash between words are the em dash
   with spaces. Ranges, the "- или +" buttons, the "+ - _" character
   list and "PLA - Чёрный" keep theirs.
+
 ---
- translations/ru.yml | 92 ++++++++++++++++++++++-----------------------
- 1 file changed, 46 insertions(+), 46 deletions(-)
 
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 45fd19e31c..adc86c5287 100644
+index 570014fe81..c28d5ea601 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -5,8 +5,8 @@ translations:
@@ -38,7 +37,7 @@ index 45fd19e31c..adc86c5287 100644
    ' · {} loosened about {}': " · {} ослаблен примерно на {}"
    ' · {} tightened about {}': " · {} натянут примерно на {}"
    '"%s" failed to load': Не удалось загрузить «%s»
-@@ -188,11 +188,11 @@ translations:
+@@ -147,11 +147,11 @@ translations:
    1, 2, 3: '1, 2, 3'
    1. Each nozzle is heated, wiped and parked at the front for you to brush clean: 1. Каждое сопло нагревается, протирается и паркуется спереди, чтобы вы его почистили щёткой
    1. Install the helper macros. They add HELIX_MATERIAL_OFFSET and a [save_variables] store for the offsets.: "1. Установите вспомогательные макросы. Они добавляют HELIX_MATERIAL_OFFSET и хранилище [save_variables] для смещений."
@@ -52,7 +51,7 @@ index 45fd19e31c..adc86c5287 100644
    12-hour: 12-часовой
    120 seconds: 120 секунд
    15 seconds: 15 секунд
-@@ -208,7 +208,7 @@ translations:
+@@ -167,7 +167,7 @@ translations:
    2. Results show how much to turn each screw: 2. Результаты покажут, насколько повернуть каждый винт
    2. Take the PEI sheet off the bed when asked: 2. Снимите лист PEI со стола, когда появится запрос
    20 minutes: 20 минут
@@ -61,25 +60,25 @@ index 45fd19e31c..adc86c5287 100644
    24-hour: 24-часовой
    24H: '24 Ч'
    270°: 270°
-@@ -249,7 +249,7 @@ translations:
-   A board could not keep up with its timing and shut down.: 'Плата не успевала по времени и отключилась.'
+@@ -210,7 +210,7 @@ translations:
    A board stopped answering while the printer was running.: 'Плата перестала отвечать во время работы принтера.'
    A buzzer or speaker for alerts and sounds. Set what plays in the sound settings.: 'Зуммер или динамик для оповещений и звуков. Что воспроизводится, настраивается в настройках звука.'
+   A calibration is waiting to continue. Open it from Calibration.: "Калибровка ждёт продолжения. Откройте её в разделе «Калибровка»."
 -  A camera Moonraker streams. Add the camera widget to the home screen to watch it, and see it during a print.: 'Камера, которую транслирует Moonraker. Добавьте виджет камеры на главный экран, чтобы смотреть ее, в том числе во время печати.'
 +  A camera Moonraker streams. Add the camera widget to the home screen to watch it, and see it during a print.: 'Камера, которую транслирует Moonraker. Добавьте виджет камеры на главный экран, чтобы смотреть её, в том числе во время печати.'
+   A clean taper. Save these values.: 'Чистый конус. Сохраните эти значения.'
    A cold pull is already running.: "Холодная протяжка уже выполняется."
    A command is malformed or names a device that does not exist.: 'Команда составлена неверно или указывает несуществующее устройство.'
-   A command is missing a value, or a value is out of its allowed range.: 'В команде не хватает значения, или значение вне допустимого диапазона.'
-@@ -310,7 +310,7 @@ translations:
-   A print holds the printer.: "Принтер занят печатью."
+@@ -275,7 +275,7 @@ translations:
+   A print holds the printer. Continue once it ends.: "Принтер занят печатью. Продолжите, когда она закончится."
    A print is already running: 'Печать уже идёт'
    A print is already running.: Печать уже идёт.
 -  A print is in progress - restart still pending: 'Идёт печать - перезапуск ещё отложен'
 +  A print is in progress - restart still pending: 'Идёт печать — перезапуск ещё отложен'
+   A print is on the bed. {} may move the toolhead into it. Run it?: 'На столе находится печать. {} может переместить печатающую головку в неё. Выполнить?'
    A print is running on this gate. HelixScreen cleared its own copy; clear it again once the print finishes.: На этом шлюзе идёт печать. HelixScreen очистил свою копию; после окончания печати очистите его снова.
    A print is running. Apply the result after it ends.: Идёт печать. Примените результат после её завершения.
-   A print started: 'Началась печать'
-@@ -436,7 +436,7 @@ translations:
+@@ -408,7 +408,7 @@ translations:
    Added to Spoolman: Добавлено в Spoolman
    'Added to Spoolman as #{}': 'Добавлено в Spoolman как #{}'
    Added to queue (position {}): Добавлено в очередь (позиция {})
@@ -88,7 +87,7 @@ index 45fd19e31c..adc86c5287 100644
    Adding printer: Добавление принтера
    Adding the timelapse plugin to Moonraker...: 'Добавление плагина таймлапса в Moonraker...'
    Adding to queue...: Добавление в очередь...
-@@ -626,7 +626,7 @@ translations:
+@@ -602,7 +602,7 @@ translations:
    Average draw while printing, in watts: "Средняя мощность при печати, в ваттах"
    Axis Rows: 'Ряды по осям'
    Axis limits unknown: Границы оси неизвестны
@@ -97,7 +96,7 @@ index 45fd19e31c..adc86c5287 100644
    BEACON: BEACON
    BELT A: 'РЕМЕНЬ A'
    BELT A · {}: 'РЕМЕНЬ A · {}'
-@@ -885,13 +885,13 @@ translations:
+@@ -880,13 +880,13 @@ translations:
    Calibration and system configuration: 'Калибровка и настройка системы'
    Calibration canceled.: Калибровка отменена.
    Calibration complete: Калибровка завершена
@@ -113,7 +112,7 @@ index 45fd19e31c..adc86c5287 100644
    'Calibration failed: {}': 'Ошибка калибровки: {}'
    Calibration finished: Калибровка завершена
    Calibration finished, not saved yet: Калибровка завершена, ещё не сохранена
-@@ -1185,7 +1185,7 @@ translations:
+@@ -1188,7 +1188,7 @@ translations:
    Clear {}?: 'Очистить {}?'
    Cleared: Очищено
    Cleared from settings — system unpair failed, may need OS Bluetooth: Удалено из настроек; не удалось отменить сопряжение в системе, возможно нужен Bluetooth ОС
@@ -122,7 +121,7 @@ index 45fd19e31c..adc86c5287 100644
    Clock Face: 'Циферблат'
    Clog: Засор
    Clog Auto: 'Засор: авто'
-@@ -1258,7 +1258,7 @@ translations:
+@@ -1257,7 +1257,7 @@ translations:
    Configuration added successfully.: Конфигурация успешно добавлена.
    Configuration already present.: Конфигурация уже присутствует.
    Configuration not available: 'Конфигурация недоступна'
@@ -131,7 +130,7 @@ index 45fd19e31c..adc86c5287 100644
    Configure: Настроить
    Configure Fan Widget: Настроить виджет вентилятора
    Configure G10/G11 firmware retraction: Настроить аппаратный ретракт G10/G11
-@@ -1294,22 +1294,22 @@ translations:
+@@ -1293,22 +1293,22 @@ translations:
    Connect one (ADXL345 or similar) to measure: Подключите датчик (ADXL345 или аналог) для измерения
    Connect to servers on your network and the internet.: 'Подключается к серверам в вашей сети и в интернете.'
    'Connect to your printer via SSH and run:': 'Подключитесь к принтеру по SSH и выполните:'
@@ -171,7 +170,7 @@ index 45fd19e31c..adc86c5287 100644
    Connection to printer lost — operation may still be running: 'Связь с принтером потеряна — операция может ещё выполняться'
    Connection to printer lost.: Соединение с принтером потеряно.
    Connects: Подключения
-@@ -1368,7 +1368,7 @@ translations:
+@@ -1371,7 +1371,7 @@ translations:
    Copy: "Копировать"
    Copy Command: Копировать команду
    Copy Layout From Printer?: "Скопировать раскладку с принтера?"
@@ -180,7 +179,7 @@ index 45fd19e31c..adc86c5287 100644
    Copy it into this filament's slicer profile. The printer keeps nothing.: 'Перепишите его в профиль слайсера для этого филамента. Принтер ничего не сохраняет.'
    Copy layout from printer: "Копировать раскладку с принтера"
    Copy the pin name from the board's sample configuration, then restart Klipper.: Скопируйте имя пина из примера конфигурации платы, затем перезапустите Klipper.
-@@ -1384,7 +1384,7 @@ translations:
+@@ -1387,7 +1387,7 @@ translations:
    Could not add to queue: Не удалось добавить в очередь
    Could not analyze PRINT_START macro. Some print options may be unavailable.: Не удалось проанализировать макрос PRINT_START. Некоторые параметры печати могут быть недоступны.
    Could not answer the connection request: 'Не удалось ответить на запрос подключения'
@@ -189,7 +188,7 @@ index 45fd19e31c..adc86c5287 100644
    Cut: "Вырезать"
    'During Print: ': 'Во время печати: '
    ? "During a print, see a chip for each heater, fan, and light, a checklist of the start sequence, and progress with controls in one strip."
-@@ -1425,7 +1425,7 @@ translations:
+@@ -1431,7 +1431,7 @@ translations:
    Used when a material has no entry: "Используется, если у материала нет записи"
    "User Guide": "Руководство пользователя"
    "Your filament system": "Ваша система филамента"
@@ -198,7 +197,7 @@ index 45fd19e31c..adc86c5287 100644
    Could not apply the new IPv4 settings.: 'Не удалось применить новые настройки IPv4.'
    Could not change printer.cfg: Не удалось изменить printer.cfg
    ? "Could not check webcam status.\nCheck printer connection."
-@@ -2193,7 +2193,7 @@ translations:
+@@ -2213,7 +2213,7 @@ translations:
    Filament price per kg: "Цена филамента за кг"
    Filament prices and electricity: "Цены филамента и электричество"
    Filament ran out: Филамент закончился
@@ -207,7 +206,7 @@ index 45fd19e31c..adc86c5287 100644
    ? Filament ran out and the CFS found no matching spool to switch to. Load a spool of the same material and color, then resume.
    : 'Филамент закончился, и CFS не нашла подходящей катушки для замены. Загрузите катушку того же материала и цвета и продолжите печать.'
    Filament ran out at the toolhead: 'Филамент закончился у печатающей головки'
-@@ -2534,7 +2534,7 @@ translations:
+@@ -2576,7 +2576,7 @@ translations:
    Home all axes to use the map: Выполните парковку всех осей, чтобы использовать карту
    Home all axes, then try again.: 'Выполните парковку всех осей и попробуйте снова.'
    Home and park: "Домой и парковка"
@@ -216,7 +215,7 @@ index 45fd19e31c..adc86c5287 100644
    Home before probing: 'Парковка перед измерением'
    Home failed: Парковка не удалась
    Home layout copied from the printer's screen: "Макет главного экрана скопирован с экрана принтера"
-@@ -2775,7 +2775,7 @@ translations:
+@@ -2826,7 +2826,7 @@ translations:
    Install the plugin it belongs to, or rename or remove the section, then restart Klipper.: Установите плагин, к которому она относится, или переименуйте или удалите секцию, затем перезапустите Klipper.
    Install the plugin, or remove the duplicate or unknown section, then restart Klipper.: Установите плагин или удалите повторяющуюся или неизвестную секцию, затем перезапустите Klipper.
    ? "Install the timelapse plugin via SSH,\nthen tap \"Check Again\"."
@@ -225,7 +224,7 @@ index 45fd19e31c..adc86c5287 100644
    Install timelapse plugin: Установить плагин таймлапса
    Install {} on this printer?: 'Установить {} на этот принтер?'
    Installation Failed: Ошибка установки
-@@ -2920,7 +2920,7 @@ translations:
+@@ -2978,7 +2978,7 @@ translations:
    Klipper or Moonraker may restart while it updates.: 'Во время обновления Klipper или Moonraker могут перезапуститься.'
    Klipper ready: Klipper готов
    Klipper reserves 'default' for new calibrations. Choose another name.: "Klipper резервирует 'default' для новых калибровок. Выберите другое имя."
@@ -234,7 +233,7 @@ index 45fd19e31c..adc86c5287 100644
    Klipper restarts before calibrating.: 'Klipper перезапустится перед калибровкой.'
    Klipper restarts, about 20 s: Klipper перезапускается, около 20 с
    Klipper shut down: Klipper остановлен
-@@ -3214,7 +3214,7 @@ translations:
+@@ -3292,7 +3292,7 @@ translations:
    Macro {1} has a syntax error: Синтаксическая ошибка в макросе {1}
    Macro {} is not on this printer, so the preset did not run: Макрос {} отсутствует на этом принтере, поэтому пресет не был запущен
    Macros: Макросы
@@ -243,26 +242,26 @@ index 45fd19e31c..adc86c5287 100644
    Macros installed. Restart Klipper after the print to activate them.: 'Макросы установлены. Перезапустите Klipper после печати, чтобы активировать их.'
    Macros updated. Restart Klipper after the print to activate them.: 'Макросы обновлены. Перезапустите Klipper после печати, чтобы активировать их.'
    'Macros, G-code console, calibration tools (PID, input shaper, z-offset), firmware updates, and developer utilities.': 'Макросы, консоль G-code, инструменты калибровки (PID, компенсация вибраций, смещение по Z), обновления прошивки и утилиты для разработчиков.'
-@@ -3298,7 +3298,7 @@ translations:
+@@ -3377,7 +3377,7 @@ translations:
    Measure the tension with the Belt Tension tool, or as your manual shows.: "Измерьте натяжение инструментом «Натяжение ремня» или по руководству."
    Measure this zone first: "Сначала измерьте эту зону"
    ? Measure up from the plate. Sharp corners with no bulge and no gap mark the right K. Each row is a height range and the K the printer reported while it printed.
 -  : Отсчитывайте высоту от стола. Острые углы без наплывов и пропусков означают верный K. Каждая строка - диапазон высот и K, который принтер сообщал во время его печати.
 +  : Отсчитывайте высоту от стола. Острые углы без наплывов и пропусков означают верный K. Каждая строка — диапазон высот и K, который принтер сообщал во время его печати.
+   Measure your own: 'Измерить свой'
    Measured (shaper off): Измерено (шейпер выключен)
    Measured by the HelixPrint plugin: 'Измерено плагином HelixPrint'
-   Measured filament diameter: Измеренный диаметр филамента
-@@ -3342,7 +3342,7 @@ translations:
-   ? Moonraker is connected to Spoolman, which tracks your spools and how much filament is left. Browse them on the Spoolman screen.
+@@ -3428,7 +3428,7 @@ translations:
    : 'Moonraker подключен к Spoolman, который учитывает ваши катушки и остаток филамента. Просматривайте их на экране Spoolman.'
    Moonraker is not responding at {}. It runs on this printer, so check that the Klipper and Moonraker services started.: Moonraker не отвечает по адресу {}. Он работает на этом принтере, поэтому проверьте, запущены ли службы Klipper и Moonraker.
+   Moonraker isn't running on {}. Restart it on that machine, or turn the printer off and on again.: 'Moonraker не запущен на {}. Перезапустите его на том компьютере или выключите и снова включите принтер.'
 -  Moonraker keeps a queue of prints to run one after another. View it in the job queue.: 'Moonraker ведет очередь печатей, которые выполняются одна за другой. Смотрите ее в очереди заданий.'
 +  Moonraker keeps a queue of prints to run one after another. View it in the job queue.: 'Moonraker ведёт очередь печатей, которые выполняются одна за другой. Смотрите её в очереди заданий.'
    Moonraker refused the login: 'Moonraker отклонил вход'
    Moonraker restarted but Spoolman not connected. Check server.: Moonraker перезапущен, но Spoolman не подключен. Проверьте сервер.
-   ? "Moonraker restarting...\nWaiting for reconnection..."
-@@ -3596,7 +3596,7 @@ translations:
- 
+   Moonraker restarted. Reconnecting...: 'Moonraker перезапущен. Переподключение...'
+@@ -3696,7 +3696,7 @@ translations:
+   No value has room to change for this tip. Save these values, or tune {} by hand.: 'Для этого кончика больше нечего менять. Сохраните значения или настройте {} вручную.'
    No vendors found: Производители не найдены
    No verified bypass command for this CFS firmware: 'Нет проверенной команды обхода для этой прошивки CFS'
 -  No video player installed - showing the timelapse library: 'Видеоплеер не установлен – показана библиотека таймлапсов'
@@ -270,7 +269,7 @@ index 45fd19e31c..adc86c5287 100644
    ? "No webcam detected.\nA webcam is required for timelapse."
    : "Веб-камера не обнаружена.\nДля таймлапса необходима веб-камера."
    No widgets found: Виджеты не найдены
-@@ -3956,7 +3956,7 @@ translations:
+@@ -4071,7 +4071,7 @@ translations:
    Please enter a valid port (1-65535).: Введите корректный порт (1-65535).
    Please enter an IP address or hostname.: Введите IP-адрес или имя хоста.
    Please fill in the highlighted fields: Пожалуйста, заполните выделенные поля
@@ -279,16 +278,16 @@ index 45fd19e31c..adc86c5287 100644
    Please wait while the printer homes and probes.: Пожалуйста, подождите, пока принтер паркуется и зондирует.
    Please wait while the printer probes each screw position.: Пожалуйста, подождите, пока принтер возьмет пробу на позиции каждого винта.
    Pluck: 'Щипок'
-@@ -3973,7 +3973,7 @@ translations:
+@@ -4088,7 +4088,7 @@ translations:
    Plugin installed successfully. Moonraker is restarting...: Плагин успешно установлен. Moonraker перезапускается...
    ? "Plugin not responding after restart.\nIt may need more time to load."
    : "Плагин не отвечает после перезапуска.\nВозможно, ему нужно больше времени для загрузки."
 -  Plugin removed. A config file needs attention - check the HelixScreen log for details.: Плагин удалён. Конфигурационный файл требует внимания - подробности смотрите в журнале HelixScreen.
 +  Plugin removed. A config file needs attention - check the HelixScreen log for details.: Плагин удалён. Конфигурационный файл требует внимания — подробности смотрите в журнале HelixScreen.
    Plugin uninstalled successfully.: Плагин успешно удалён.
+   'Plugin: %s': 'Плагин: %s'
    Plugins: Плагины
-   Point camera at QR code on spool: Наведите камеру на QR-код на катушке
-@@ -4175,7 +4175,7 @@ translations:
+@@ -4285,7 +4285,7 @@ translations:
    Printer events need the HelixPrint plugin on this screen: 'Для событий принтера на этом экране нужен плагин HelixPrint'
    Printer hardware detected: Обнаружено оборудование принтера
    Printer image set to auto-detect: Изображение принтера — автоопределение
@@ -297,43 +296,43 @@ index 45fd19e31c..adc86c5287 100644
    Printer is busy with a print: Принтер занят печатью
    Printer is busy — try again in a moment: Принтер занят — повторите попытку чуть позже
    Printer is not paired — pair it first: Принтер не сопряжён — сначала выполните сопряжение
-@@ -4611,7 +4611,7 @@ translations:
+@@ -4732,7 +4732,7 @@ translations:
    Rotate: Вращать
    Rotating tips for using your printer: Сменяющиеся советы по печати
    Rotation: Поворот
 -  'Rotation: %d° - %ds remaining (or wait to retry)': 'Поворот: %d° - осталось %ds (или подождите для повтора)'
 +  'Rotation: %d° - %ds remaining (or wait to retry)': 'Поворот: %d° — осталось %d с (или подождите для повтора)'
+   Round lines with gaps; peels off: Круглые линии с зазорами; отслаивается
    Round {}: "Раунд {}"
    Rounded: Скруглённый
-   Run: Запуск
-@@ -4981,7 +4981,7 @@ translations:
+@@ -5129,7 +5129,7 @@ translations:
    Settling the belts: 'Обкатка ремней'
    Setup: 'Настройка'
    Setup Timelapse: Настроить таймлапс
 -  Several printers match - choose yours: Подходят несколько принтеров - выберите свой
 +  Several printers match - choose yours: Подходят несколько принтеров — выберите свой
+   Several sensor roles name sensors that are not found: 'Несколько ролей датчиков указывают на ненайденные датчики'
    Shadow Intensity: Интенсивность тени
    Shake&Tune: 'Shake&Tune'
-   ? Shakes the toolhead along each diagonal and overlays the two responses. Matched belts peak at the same frequency; a gap tells you which belt to tighten.
-@@ -5016,7 +5016,7 @@ translations:
+@@ -5165,7 +5165,7 @@ translations:
    Show time left on screensavers during a print: Показывать оставшееся время на заставках во время печати
    Show up/down buttons on long lists: Показывать кнопки вверх/вниз в длинных списках
    Show whatever curves you last had visible on the full graph.: Показывать те кривые, что были видны на полном графике в последний раз.
 -  Showing the 50 newest files. See more in the printer's web UI.: 'Показаны 50 последних файлов. Остальные - в веб-интерфейсе принтера.'
 +  Showing the 50 newest files. See more in the printer's web UI.: 'Показаны 50 последних файлов. Остальные — в веб-интерфейсе принтера.'
    Shown with the other sensors: 'Показывается вместе с другими датчиками'
+   Shows how far to turn each screw: 'Показывает, на сколько повернуть каждый винт'
    Shows the new K next to the old one. You choose to save it: Показывает новый K рядом со старым. Сохранять или нет, решаете вы
-   Shuffle: 'По очереди'
-@@ -5261,7 +5261,7 @@ translations:
- 
+@@ -5414,7 +5414,7 @@ translations:
    Stop failed: Ошибка остановки
+   Stop only: "Только остановить"
    ? "Stop printing \"{}\"?\n\nThis cannot be undone after 5 seconds."
 -  : "Остановить печать \"{}\"?\n\nЭто нельзя будет отменить через 5 секунд."
 +  : "Остановить печать «{}»?\n\nЭто нельзя будет отменить через 5 секунд."
    Stop reloading the saved bed mesh?: Больше не загружать сохранённую сетку?
    Stop the check?: Остановить проверку?
    Stop the running cycle before starting another: 'Остановите текущий цикл, прежде чем запускать новый'
-@@ -5430,7 +5430,7 @@ translations:
+@@ -5589,7 +5589,7 @@ translations:
    Test Both: Тест обоих
    Test label printed: Тестовая этикетка напечатана
    'Test tower {:.0f} mm wide and {:.0f} mm tall, about {} min plus heating: {} bands of {:.0f} mm at {}.': 'Тестовая башня шириной {:.0f} мм и высотой {:.0f} мм, около {} мин плюс нагрев: {} полос по {:.0f} мм при {}.'
@@ -342,7 +341,7 @@ index 45fd19e31c..adc86c5287 100644
    Testing, servo, and motor operations: 'Тестирование, сервопривод и работа моторов'
    Text Clock: Текстовые часы
    Thanks! Anonymous usage data helps improve HelixScreen.: Спасибо! Анонимные данные использования помогают улучшить HelixScreen.
-@@ -5712,7 +5712,7 @@ translations:
+@@ -5898,7 +5898,7 @@ translations:
    The print-start macro applies each material's saved tuner result, else the config's: 'Стартовый макрос применяет сохранённый результат для каждого материала, иначе значение из конфигурации'
    The printable size in millimeters (X × Y × Z), from the axis limits in the printer's Klipper config.: 'Размер области печати в миллиметрах (X × Y × Z) по пределам осей в конфигурации Klipper принтера.'
    The printer applied this value and keeps it for this tool.: 'Принтер применил это значение и сохранил его для этого инструмента.'
@@ -351,7 +350,7 @@ index 45fd19e31c..adc86c5287 100644
    The printer can measure each tool's offset automatically. Run it on the tool offset calibration screen.: 'Принтер может автоматически измерить смещение каждого инструмента. Запустите это на экране калибровки смещений инструментов.'
    The printer can measure pressure advance on its own. Run it on the PA calibration screen.: 'Принтер может сам измерить Pressure Advance. Запускается на экране «Калибровка PA».'
    The printer can pause at a chosen layer, for a filament swap or an insert. Set the layer from the print preview.: 'Принтер может встать на паузу на выбранном слое, для смены филамента или вставки детали. Слой задается в предпросмотре печати.'
-@@ -5740,7 +5740,7 @@ translations:
+@@ -5932,7 +5932,7 @@ translations:
    : 'Принтер нагревает сопло, делает несколько коротких тестовых перемещений в углу стола и сам их измеряет. Он повторяет, пока показания не сойдутся, и затем сообщает одно число.'
    ? The printer homes X and Y, moves the toolhead to the middle of the bed and sets each belt with its tensioner. The motors are released when it finishes, so home before moving the printer. Clear the bed first.
    : "Принтер паркует X и Y, переводит головку в центр стола и настраивает каждый ремень его натяжителем. По окончании моторы отключаются, поэтому выполните парковку перед перемещением принтера. Сначала освободите стол."
@@ -360,7 +359,7 @@ index 45fd19e31c..adc86c5287 100644
    The printer homes if needed, then finds the cutter's position. Keep the filament path clear.: "Принтер при необходимости ищет ноль, затем определяет положение резака. Держите путь филамента свободным."
    ? The printer homes, then moves the plate as far from the nozzle as it goes. Some spools are not heat-resistant enough and can deform. Nothing moves from this screen until you confirm the spools are off the bed; Mainsail, macros and prints sent from a slicer are not blocked.
  
-@@ -5929,9 +5929,9 @@ translations:
+@@ -6144,9 +6144,9 @@ translations:
    : "Для этой холодной протяжки используется филамент, загруженный в эту головку. Экструдер и верх пути филамента должны быть доступны рукой."
    This device has no wired network connection. If you turn WiFi off, it can only be turned back on from this screen.: У этого устройства нет проводного подключения к сети. Если выключить Wi-Fi, включить его обратно можно будет только с этого экрана.
    ? This device has only {} MB of RAM. Resonance calibration is memory-intensive and can make the printer firmware report a "Timer Too Close" error or restart mid-test. Continue anyway?
@@ -372,12 +371,12 @@ index 45fd19e31c..adc86c5287 100644
    'This display is too slow to listen to belts live: one pluck takes {:.0f} ms here, and it has {:.0f} ms.': 'Этот дисплей слишком медленный, чтобы слушать ремни в реальном времени: один щипок здесь занимает {:.0f} мс, а доступно {:.0f} мс.'
    This doesn't match the linked Spoolman spool. Add it as a new spool, or update the linked one to match?: Это не совпадает с привязанной катушкой Spoolman. Добавить как новую катушку или обновить привязанную?
    This dryer cannot change a running cycle. It stops, then starts again at {} for {} h.: 'Эта сушилка не может изменить идущий цикл. Она остановится и снова запустится при {} на {} ч.'
-@@ -7022,7 +7022,7 @@ translations:
+@@ -7290,7 +7290,7 @@ translations:
    '{} is empty': '{} пуст'
    '{} is feeding the current print. Clear it after the print ends.': '{}: подаёт филамент для текущей печати. Удалите катушку после завершения печати.'
    '{} is installed but its Endless Spool setting is turned off, so nothing will switch on runout.': '{} установлен, но его настройка бесконечной катушки выключена, поэтому при обрыве ничего не переключится.'
 -  '{} is installed, but its Endless Spool setting could not be read - do not count on Endless Spool.': '{} установлен, но прочитать его настройку бесконечной катушки не удалось - не рассчитывайте на бесконечную катушку.'
 +  '{} is installed, but its Endless Spool setting could not be read - do not count on Endless Spool.': '{} установлен, но прочитать его настройку бесконечной катушки не удалось — не рассчитывайте на бесконечную катушку.'
+   '{} is out of the unit.': '{} извлечён из узла.'
+   '{} is out of {}.': '{} извлечён из {}.'
    '{} is still printing. The print keeps running after you switch.': '{} ещё печатает. Печать продолжится после переключения.'
-   '{} is looser': "{} слабее"
-   '{} is not available on this device. Printing original file.': '{} недоступно на этом устройстве. Будет напечатан исходный файл.'

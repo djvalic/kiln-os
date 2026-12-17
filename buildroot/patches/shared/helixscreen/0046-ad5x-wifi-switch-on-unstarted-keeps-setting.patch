@@ -11,14 +11,11 @@ the next start the radio was blocked, so Wi-Fi stayed off on a printer
 with Ethernet even after the adapter worked again. A switch-on that
 fails with the backend still not running reached no radio: neither
 WiFiManager nor the Network Settings overlay saves anything for it.
+
 ---
- include/wifi_manager.h                          | 15 +++++++++++++++
- src/network/wifi_manager.cpp                    | 16 +++++++++++++---
- src/ui/settings/ui_overlay_network_settings.cpp |  8 +++++++-
- 3 files changed, 35 insertions(+), 4 deletions(-)
 
 diff --git a/include/wifi_manager.h b/include/wifi_manager.h
-index a817c58ca5..e35240ae43 100644
+index a579a9fcb4..f43b1d8aa7 100644
 --- a/include/wifi_manager.h
 +++ b/include/wifi_manager.h
 @@ -12,6 +12,7 @@
@@ -29,7 +26,7 @@ index a817c58ca5..e35240ae43 100644
  #include <chrono>
  #include <condition_variable>
  #include <cstdint>
-@@ -514,7 +515,21 @@ class WiFiManager {
+@@ -526,7 +527,21 @@ class WiFiManager {
       */
      bool has_non_wifi_fallback();
  
@@ -52,10 +49,10 @@ index a817c58ca5..e35240ae43 100644
      // connection handlers and grace-timer state (helixscreen#1050).
      friend class WiFiManagerTestAccess;
 diff --git a/src/network/wifi_manager.cpp b/src/network/wifi_manager.cpp
-index 09a6ab726d..35cd531808 100644
+index 8b44da6f4d..f26f5f05b5 100644
 --- a/src/network/wifi_manager.cpp
 +++ b/src/network/wifi_manager.cpp
-@@ -1273,6 +1273,9 @@ void WiFiManager::persist_radio_expectation(bool requested, bool success, bool a
+@@ -1297,6 +1297,9 @@ void WiFiManager::persist_radio_expectation(bool requested, bool success, bool a
  void WiFiManager::set_enabled_async(bool enabled, helix::LifetimeToken token,
                                      helix::SharedCallback<void(bool, bool)> on_complete) {
      spdlog::debug("[WiFiManager] set_enabled_async({})", enabled);
@@ -65,7 +62,7 @@ index 09a6ab726d..35cd531808 100644
  
      if (!backend_) {
          // Still answer off the call stack, so callers see one async contract.
-@@ -1310,14 +1313,21 @@ void WiFiManager::set_enabled_async(bool enabled, helix::LifetimeToken token,
+@@ -1334,14 +1337,21 @@ void WiFiManager::set_enabled_async(bool enabled, helix::LifetimeToken token,
          [this, enabled, answer]() -> helix::Callback<void()> {
              WiFiError result = apply_radio_enabled(enabled);
              const bool success = result.success();
@@ -91,10 +88,10 @@ index 09a6ab726d..35cd531808 100644
              };
          },
 diff --git a/src/ui/settings/ui_overlay_network_settings.cpp b/src/ui/settings/ui_overlay_network_settings.cpp
-index 46c7372164..6e3af13e13 100644
+index 0174953d91..fd38a67191 100644
 --- a/src/ui/settings/ui_overlay_network_settings.cpp
 +++ b/src/ui/settings/ui_overlay_network_settings.cpp
-@@ -1085,7 +1085,13 @@ void NetworkSettingsOverlay::finish_wlan_toggle(bool requested, bool success, bo
+@@ -1139,7 +1139,13 @@ void NetworkSettingsOverlay::finish_wlan_toggle(bool requested, bool success, bo
      // switch. This save also flushes the expectation WiFiManager stages for the
      // same toggle: it queues that write ahead of this callback, so the pair
      // still costs one write.

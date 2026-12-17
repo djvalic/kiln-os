@@ -30,7 +30,7 @@
 
 #include "stepglue_scenarios.h"
 
-struct stepper_kinematics *cartesian_stepper_alloc(char axis);
+struct stepper_kinematics *cartesian_stepper_alloc(double a_x, double a_y, double a_z);
 struct stepper_kinematics *input_shaper_alloc(void);
 int input_shaper_set_sk(struct stepper_kinematics *sk, struct stepper_kinematics *orig_sk);
 int input_shaper_set_shaper_params(struct stepper_kinematics *sk, char axis, int n, double a[],
@@ -76,7 +76,7 @@ static struct move *find_move(struct trapq *tq, double t)
 static int run(const char *dir, const struct sg_scenario *s, double freq)
 {
     struct trapq *tq = trapq_alloc();
-    struct stepper_kinematics *sk = cartesian_stepper_alloc('x');
+    struct stepper_kinematics *sk = cartesian_stepper_alloc(1., 0., 0.); // the X axis
     if (s->shaper) {
         // ZV (klippy/extras/shaper_defs.py, get_zv_shaper)
         double z = SG_SHAPER_DAMPING, df = sqrt(1. - z * z);
@@ -132,7 +132,9 @@ static int run(const char *dir, const struct sg_scenario *s, double freq)
     for (int i = n - 1; i >= 0; i--) {
         if (!h[i].step_count)
             continue;
-        fprintf(f, "q %llu %d %d %d %d\n", (unsigned long long)h[i].first_clock, h[i].interval,
+        // the history keeps 64-bit intervals; queue_step sends the low 32 bits
+        fprintf(f, "q %llu %d %d %d %d\n", (unsigned long long)h[i].first_clock,
+                (int)(uint32_t)h[i].interval,
                 abs(h[i].step_count), h[i].add, h[i].step_count < 0 ? -1 : 1);
         steps += abs(h[i].step_count);
     }

@@ -17,10 +17,10 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-index 27b1d98f..78c4371a 100644
+index a53bd2a91f..3fbcbe90d4 100644
 --- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
 +++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-@@ -82,7 +82,7 @@ const std::vector<StepSpec> k_specs = {
+@@ -83,7 +83,7 @@ const std::vector<StepSpec> k_specs = {
       false},
      {StepId::Ad5xZoffset, "zoffset", "wizard_ad5x_zoffset",
       "Prints a 30 mm test patch. While it prints, press Closer or Away until the lines are "

@@ -4,7 +4,7 @@ What HelixScreen (touch UI, github.com/prestonbrown/helixscreen) needs from
 Klipper/Moonraker to run on an AD5X with an IFS, and how we close the gap.
 Section 0 is what is implemented (option (a2) below); sections 1-4 are the
 research it is based on, describing our stack before the change. Kiln OS
-now runs HelixScreen v1.2.0-alpha.5 with its patches on every printer; the
+now runs HelixScreen v1.2.0-alpha.12 with its patches on every printer; the
 sections below keep the state of the day they were written.
 
 Sources (read 2026-10-15):
@@ -24,7 +24,7 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 ## Our patches
 
 `buildroot/patches/shared/helixscreen/` and `buildroot/patches/ad5x/helixscreen/` on
-HelixScreen v1.2.0-alpha.5 (the shared folder first; `buildroot/patches/README.md`): 109
+HelixScreen v1.2.0-alpha.12 (the shared folder first; `buildroot/patches/README.md`): 109
 patches for the AD5X, `0001` to `0126`, and two in `buildroot/patches/creator5/helixscreen/`
 for the Creator 5 only, `0119` and `0120` (`0122` to `0124` are not used on this line: the
 Creator 5 build branch has them; the AD5X's other missing numbers were dropped because upstream
@@ -55,6 +55,28 @@ HelixScreen's new Automatic Updates setting (Install overnight) needs no
 patch: `HELIX_DISABLE_AUTO_UPDATES=1` (S70helixscreen) makes updates
 firmware-managed, which hides both Automatic Updates rows and never starts
 the overnight installer.
+
+The move to v1.2.0-alpha.12 (2026-12-16) dropped none; one was replaced.
+0031 (Kiln's "Chamber light off when the screen sleeps") is now
+upstream's Light Off With Screen (prestonbrown/helixscreen#2255, commit
+c848a84cd7, with a delay); the new 0031 carries a saved
+`/display/chamber_light_off_on_sleep` over to upstream's
+`/display/chamber_light_sleep` (on: delay 1 minute), and 0110 (the IFS
+status light) rides on upstream's sleep wiring. Reworked for upstream's
+changes: 0033 and 0042 (Dutch and English (UK) are new upstream languages,
+left off the picker; new language-switch tests switch to Russian), 0071
+and 0075 (upstream split host power into screen and printer power; Kiln's
+rows send Moonraker's RPCs, which every platform may), 0083 and 0095
+(upstream joins saved NetworkManager profiles itself: Kiln's in-place
+profile update runs only for a typed password, and its wrong-password
+reason follows upstream's saved-join fallback), 0011 (upstream's print
+status tile now picks its layout from its size: `show_temps` keeps the
+temperature row off, the seed's `layout_style` is gone, and the seed
+carries upstream's new iPhone and tablet grids unchanged), 0054 (config
+namespace `helix::config::detail`), and the Kiln files that used
+`printer_state.h` for the domain states upstream now only declares there.
+The image installs the compact language packs upstream loads since
+alpha.12 (`_keys.hxtr` and `ru.hxtr`) in place of `en.xml`/`ru.xml`.
 
 ## 0. Implemented (2026-10-15)
 
@@ -1176,10 +1198,12 @@ page body, which only ends a name edit.
 
 ## IFS status light follows screen sleep (implemented: HelixScreen patch 0110)
 
-With Display > "light off when the screen sleeps" on, the screen sends
-`IFS_LED SLEEP=1` to Klipper when it goes to sleep and `IFS_LED SLEEP=0`
-when it wakes (only a change, and only when the printer has the `ifs`
-object). Klipper's IFS module (`klipper/ad5x/extras/ifs.py`) then switches the
+With Display > Light Off With Screen on (upstream's setting since
+1.2.0-alpha.12, which replaced Kiln's own switch), the screen sends
+`IFS_LED SLEEP=1` to Klipper when the Light Off Delay after the screen
+went to sleep has passed, at the same moment upstream switches the chamber
+light off, and `IFS_LED SLEEP=0` when it wakes (only a change, and only
+when the printer has the `ifs` object; `src/application/chamber_light_sleep_wiring.cpp`). Klipper's IFS module (`klipper/ad5x/extras/ifs.py`) then switches the
 IFS status light off while the printer is idle; during a print or IFS work
 it stays on, and red always shows. No setting of its own.
 

@@ -14,26 +14,26 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/src/application/application_startup.cpp b/src/application/application_startup.cpp
-index 3f96dd65..31004708 100644
+index 239a9afe13..297323c9d7 100644
 --- a/src/application/application_startup.cpp
 +++ b/src/application/application_startup.cpp
-@@ -16,6 +16,7 @@
- #include "ui_touch_calibration_overlay.h"
+@@ -17,6 +17,7 @@
  #include "ui_update_notify_modal.h"
+ #include "ui_volume_hud.h"
  #include "ui_wizard.h"
 +#include "ui_wizard_ad5x_setup.h"
  #include "ui_wizard_language_chooser.h"
  #include "ui_wizard_touch_calibration.h"
  
-@@ -30,6 +31,7 @@
+@@ -31,6 +32,7 @@
  #include "core/http_executor.h"
  #include "core/update_queue.h"
  #include "display_manager.h"
 +#include "helix_fs.h"
+ #include "input_device_scanner.h"
  #include "lvgl_log_handler.h"
  #include "main_loop_heartbeat.h"
- #include "memory_monitor.h"
-@@ -148,8 +150,24 @@ bool Application::init_translations() {
+@@ -150,8 +152,24 @@ bool Application::init_translations() {
  }
  
  bool Application::run_wizard() {
@@ -59,7 +59,7 @@ index 3f96dd65..31004708 100644
  
      if (!wizard_required) {
          return false;
-@@ -197,6 +215,10 @@ bool Application::run_wizard() {
+@@ -199,6 +217,10 @@ bool Application::run_wizard() {
          spdlog::error("[Application] Failed to create wizard");
          return false;
      }

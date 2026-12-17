@@ -1147,7 +1147,10 @@ curl -X POST 'http://PRINTER/machine/update/upgrade?name=Kiln%20OS'
 | `warnings` | list of strings | `Update check failed: ...` |
 | `kernel` | object | As `GET /machine/kiln_os/kernel` (since v0.0.50) |
 
-Upgrade downloads `kiln-os-<version>-update.zip`, checks it against the
+Upgrade downloads `kiln-os-<version>-flashforge-ad5x-update.zip`, or
+`kiln-os-<version>-update.zip` in a release without it (v1.3.0-rc5 and
+older; the maker and model are `device.json`'s `release.asset_prefix`,
+docs/releasing.md "File names"), checks it against the
 release's `SHA256SUMS`, and the printer reboots into the recovery OS,
 which installs it (3-6 minutes). Progress comes as upstream's
 `notify_update_response` (`Downloading ... MiB`, `Downloading: N%`,
@@ -1164,8 +1167,10 @@ the agent. Moonraker's own refusals (another update running) have no
 reason.
 
 Another printer (the device mode): upgrade downloads
+`kiln-os-<version>-<asset_prefix>-update.<format>`, or the old name
 `kiln-os-<version>-<id>-update.<format>` (device.json `updates.package`;
-the Neptune 4 Max's `kiln-os-<version>-neptune4max-update.squashfs`) from
+the Neptune 4 Max's `kiln-os-<version>-elegoo-neptune4max-update.squashfs`,
+before v1.3.0-rc6 `kiln-os-<version>-neptune4max-update.squashfs`) from
 the same release, checks it against `SHA256SUMS`, and the agent hands it
 to the device's installer, which writes it where the printer starts it
 next; the printer reboots (`Writing the update into the other system

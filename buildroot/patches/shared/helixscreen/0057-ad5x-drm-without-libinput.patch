@@ -10,17 +10,14 @@ driver out, as the Snapmaker U1 build does, so the DRM backend finds the
 touch screen by its evdev scan; SNAPMAKER_SKIP_LIBINPUT=yes, which
 already drops -linput from the main binary, now drops it from the splash
 and watchdog links too.
+
 ---
- lv_conf.h      | 7 +++++--
- mk/splash.mk   | 5 ++++-
- mk/watchdog.mk | 5 ++++-
- 3 files changed, 13 insertions(+), 4 deletions(-)
 
 diff --git a/lv_conf.h b/lv_conf.h
-index cc2ff488fc..12bc920edd 100644
+index b6cb165eb7..788d0d32dd 100644
 --- a/lv_conf.h
 +++ b/lv_conf.h
-@@ -1789,8 +1789,11 @@
+@@ -1790,8 +1790,11 @@
  #endif
  
  /** Read pointer, touch and keyboard input through libinput, which must be available in the build. */
@@ -35,7 +32,7 @@ index cc2ff488fc..12bc920edd 100644
  #else
      #define LV_USE_LIBINPUT 0
 diff --git a/mk/splash.mk b/mk/splash.mk
-index 53bd7e7fb1..0a457e3b34 100644
+index 1a61dd6077..7f2751e3f6 100644
 --- a/mk/splash.mk
 +++ b/mk/splash.mk
 @@ -40,7 +40,10 @@ endif
@@ -51,7 +48,7 @@ index 53bd7e7fb1..0a457e3b34 100644
              SPLASH_LDFLAGS += -lEGL -lGLESv2 -lgbm -ldl
          endif
 diff --git a/mk/watchdog.mk b/mk/watchdog.mk
-index 6d17d58c01..47f9d76219 100644
+index b278966f08..7b4f44a3ce 100644
 --- a/mk/watchdog.mk
 +++ b/mk/watchdog.mk
 @@ -42,7 +42,10 @@ endif

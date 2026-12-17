@@ -31,7 +31,7 @@ Kiln per-printer split: the ad5x part of shared/0109-kiln-advanced-hides-tips.pa
 ---
 
 diff --git a/include/tour_steps.h b/include/tour_steps.h
-index 16007804..bc5b74f8 100644
+index 16007804f7..bc5b74f82a 100644
 --- a/include/tour_steps.h
 +++ b/include/tour_steps.h
 @@ -65,7 +65,10 @@ inline constexpr int kKilnTourVersion = 3;
@@ -47,7 +47,7 @@ index 16007804..bc5b74f8 100644
  /// The `seen_version` for an automatic start, from the persisted tour state. Someone
  /// who has never finished a tour, or whose state predates versioning, gets the full tour.
 diff --git a/include/ui_kiln_bootloader_notice.h b/include/ui_kiln_bootloader_notice.h
-index 98dd95be..f571678e 100644
+index 98dd95bebd..f571678ea5 100644
 --- a/include/ui_kiln_bootloader_notice.h
 +++ b/include/ui_kiln_bootloader_notice.h
 @@ -77,6 +77,9 @@ struct Gates {
@@ -61,18 +61,18 @@ index 98dd95be..f571678e 100644
  
  /// Show it now? (pure) A notice there, not shown already, nothing in the way
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 618ef1e6..f775cac6 100644
+index dbf5b5b0a8..a4091bcdcc 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -6,6 +6,7 @@
+@@ -7,6 +7,7 @@
  #include "ui_callback_helpers.h"
  #include "ui_debug_bundle_modal.h"
  #include "ui_info_qr_modal.h"
 +#include "ui_kiln_bootloader_notice.h"
  #include "ui_modal.h"
- #if HELIX_HAS_PLUGINS
- #include "plugins_overlay.h"
-@@ -279,7 +280,6 @@ void SettingsPanel::refresh_status_lines() {
+ 
+ #include "printer_hardware_validation_state.h"
+@@ -283,7 +284,6 @@ void SettingsPanel::refresh_status_lines() {
      using namespace helix::settings::status;
  
      lv_subject_set_int(&show_ad5x_setup_subject_, helix::ad5x_setup::available() ? 1 : 0);
@@ -80,7 +80,7 @@ index 618ef1e6..f775cac6 100644
      lv_subject_set_int(&show_ad5x_plugins_subject_,
                         helix::settings::Ad5xPluginsOverlay::available() ? 1 : 0);
      const bool has_nozzle = helix::ad5x_nozzle::available();
-@@ -299,6 +299,7 @@ void SettingsPanel::refresh_status_lines() {
+@@ -303,6 +303,7 @@ void SettingsPanel::refresh_status_lines() {
      }
      // Kiln OS: whether the IFS firmware switch is offered, and the firmware now
      helix::ad5x_ifs_firmware::model().fetch();
@@ -88,7 +88,7 @@ index 618ef1e6..f775cac6 100644
      // Formatted here rather than once at init, so it is in the language of the
      // latest return to the settings root.
      lv_subject_set_string(&settings_status_display_subject_,
-@@ -522,7 +523,13 @@ void register_settings_panel_callbacks() {
+@@ -532,7 +533,13 @@ void register_settings_panel_callbacks() {
          // Rows outside the everyday set bind hidden to settings_advanced.
          {"on_advanced_settings_changed",
           [](lv_event_t* e) {
@@ -104,7 +104,7 @@ index 618ef1e6..f775cac6 100644
  #if HELIX_HAS_PLUGINS
          {"on_plugins_clicked", nav_row<helix::plugin::get_plugins_overlay>()},
 diff --git a/src/ui/tour/tour_steps.cpp b/src/ui/tour/tour_steps.cpp
-index 41ba0dc6..61b4492a 100644
+index 41ba0dc6a5..61b4492a41 100644
 --- a/src/ui/tour/tour_steps.cpp
 +++ b/src/ui/tour/tour_steps.cpp
 @@ -4,6 +4,7 @@
@@ -126,7 +126,7 @@ index 41ba0dc6..61b4492a 100644
      std::vector<TourStep> steps;
      steps.reserve(11);
 diff --git a/src/ui/tour/tour_steps_kiln.cpp b/src/ui/tour/tour_steps_kiln.cpp
-index cc96631d..484409fd 100644
+index cc96631dfa..484409fd19 100644
 --- a/src/ui/tour/tour_steps_kiln.cpp
 +++ b/src/ui/tour/tour_steps_kiln.cpp
 @@ -15,7 +15,7 @@
@@ -151,10 +151,10 @@ index cc96631d..484409fd 100644
      steps.push_back({"nav_btn_controls",
                       "Controls",
 diff --git a/src/ui/ui_kiln_bootloader_notice.cpp b/src/ui/ui_kiln_bootloader_notice.cpp
-index cac83629..b975022a 100644
+index 32e1840f9a..e8e36626d0 100644
 --- a/src/ui/ui_kiln_bootloader_notice.cpp
 +++ b/src/ui/ui_kiln_bootloader_notice.cpp
-@@ -12,6 +12,7 @@
+@@ -13,6 +13,7 @@
  #include "lvgl/lvgl.h"
  #include "lvgl/src/others/translation/lv_translation.h"
  #include "printer_state.h"
@@ -162,7 +162,7 @@ index cac83629..b975022a 100644
  
  #include <spdlog/spdlog.h>
  
-@@ -159,7 +160,8 @@ bool should_show(const Notice& notice, bool shown, const Gates& gates) {
+@@ -160,7 +161,8 @@ bool should_show(const Notice& notice, bool shown, const Gates& gates) {
      if (notice.kind == Kind::None || shown) {
          return false;
      }
@@ -172,7 +172,7 @@ index cac83629..b975022a 100644
  }
  
  std::string title(Kind kind) {
-@@ -200,12 +202,14 @@ void check_now() {
+@@ -201,12 +203,14 @@ void check_now() {
      gates.wizard_pending = wizard_pending();
      gates.printing = motion_blocked();
      gates.dialog_up = Modal::any_visible();
@@ -190,7 +190,7 @@ index cac83629..b975022a 100644
          return;
      }
 diff --git a/tests/unit/test_kiln_bootloader_notice.cpp b/tests/unit/test_kiln_bootloader_notice.cpp
-index cbcff181..0c0cc148 100644
+index cbcff18120..0c0cc148f2 100644
 --- a/tests/unit/test_kiln_bootloader_notice.cpp
 +++ b/tests/unit/test_kiln_bootloader_notice.cpp
 @@ -25,6 +25,8 @@
@@ -236,7 +236,7 @@ index cbcff181..0c0cc148 100644
 +}
 diff --git a/tests/unit/test_settings_advanced_texts.cpp b/tests/unit/test_settings_advanced_texts.cpp
 new file mode 100644
-index 00000000..2ebae2e1
+index 0000000000..2ebae2e1bf
 --- /dev/null
 +++ b/tests/unit/test_settings_advanced_texts.cpp
 @@ -0,0 +1,88 @@

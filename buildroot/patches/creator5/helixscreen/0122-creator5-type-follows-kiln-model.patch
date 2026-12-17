@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Tue, 8 Dec 2026 17:00:00 -0700
-Subject: [PATCH] printer: on Kiln OS's Creator 5 image the printer type follows kiln-model
+Subject: [PATCH] printer: on Kiln OS's Creator 5 image the printer type
+ follows kiln-model
 
 Kiln OS builds one image for the Creator 5 and the 5 Pro, and its first
 settings (buildroot/board/creator5/helixscreen-settings.json) name the
@@ -27,17 +28,14 @@ Creator 5 is left alone; the owner sets the model with kiln-model
 
 Kiln per-printer split: Creator 5 only (creator5/); the code is under
 HELIX_KILN_CREATOR5 and the AD5X build never applies the patch.
+
 ---
- include/printer_detector.h            | 15 ++++++++++++++
- src/application/moonraker_manager.cpp |  6 ++++++
- src/printer/printer_detector.cpp      | 39 +++++++++++++++++++++++++++++++++++
- 3 files changed, 60 insertions(+)
 
 diff --git a/include/printer_detector.h b/include/printer_detector.h
-index 33af7b3..15fc1d7 100644
+index ba24b50184..6e65fe6197 100644
 --- a/include/printer_detector.h
 +++ b/include/printer_detector.h
-@@ -277,6 +277,21 @@ class PrinterDetector {
+@@ -241,6 +241,21 @@ class PrinterDetector {
       */
      static std::string get_preset_for_name(const std::string& printer_name);
  
@@ -60,10 +58,10 @@ index 33af7b3..15fc1d7 100644
      /// apply_preset_with_variants() can pick (`<base>_zmod`, `<base>_opencreator`).
      static bool is_preset_or_variant(const std::string& candidate, const std::string& base);
 diff --git a/src/application/moonraker_manager.cpp b/src/application/moonraker_manager.cpp
-index d169d79..d34c571 100644
+index deb1be12f9..fff2c90e60 100644
 --- a/src/application/moonraker_manager.cpp
 +++ b/src/application/moonraker_manager.cpp
-@@ -120,6 +120,12 @@ bool MoonrakerManager::init(const RuntimeConfig& runtime_config, Config* config)
+@@ -131,6 +131,12 @@ bool MoonrakerManager::init(const RuntimeConfig& runtime_config, Config* config)
      }
  #endif
  
@@ -77,7 +75,7 @@ index d169d79..d34c571 100644
          configure_timeouts(config);
      }
 diff --git a/src/printer/printer_detector.cpp b/src/printer/printer_detector.cpp
-index 38ff1c2..7448b51 100644
+index 954093185d..919e8e5833 100644
 --- a/src/printer/printer_detector.cpp
 +++ b/src/printer/printer_detector.cpp
 @@ -4,6 +4,9 @@
@@ -90,7 +88,7 @@ index 38ff1c2..7448b51 100644
  #include "config.h"
  #include "core/data_root_resolver.h"
  #include "core/error_reporting.h"
-@@ -2070,6 +2073,38 @@ std::string boot_migration_preset(const std::string& base_preset,
+@@ -2104,6 +2107,38 @@ std::string boot_migration_preset(const std::string& base_preset,
  }
  } // namespace
  
@@ -129,7 +127,7 @@ index 38ff1c2..7448b51 100644
  bool PrinterDetector::auto_detect_and_save(const helix::PrinterDiscovery& discovery,
                                             Config* config) {
      if (!config) {
-@@ -2077,6 +2112,10 @@ bool PrinterDetector::auto_detect_and_save(const helix::PrinterDiscovery& discov
+@@ -2111,6 +2146,10 @@ bool PrinterDetector::auto_detect_and_save(const helix::PrinterDiscovery& discov
          return false;
      }
  

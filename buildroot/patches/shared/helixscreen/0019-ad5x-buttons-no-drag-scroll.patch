@@ -11,9 +11,6 @@ rows (names containing "_row", or "row") keep the chain, so a drag that
 starts on a row still scrolls the list.
 
 ---
- include/ui_utils.h         | 26 ++++++++++++++++++++++++++
- src/ui/ui_panel_common.cpp |  1 +
- 2 files changed, 27 insertions(+)
 
 diff --git a/include/ui_utils.h b/include/ui_utils.h
 index 30ca16e7b0..33806cddb6 100644

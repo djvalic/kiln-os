@@ -20,7 +20,7 @@ The tests check the fields, and an eMMC without a name, maker or size.
 ---
 
 diff --git a/include/system/kiln_hardware.h b/include/system/kiln_hardware.h
-index 8f2a254b..5e7d3693 100644
+index 8f2a254bf2..5e7d369308 100644
 --- a/include/system/kiln_hardware.h
 +++ b/include/system/kiln_hardware.h
 @@ -9,16 +9,31 @@
@@ -60,7 +60,7 @@ index 8f2a254b..5e7d3693 100644
  
  } // namespace helix::kiln_hardware
 diff --git a/include/ui_settings_about.h b/include/ui_settings_about.h
-index bcee8336..73947641 100644
+index bcee833622..739476410b 100644
 --- a/include/ui_settings_about.h
 +++ b/include/ui_settings_about.h
 @@ -25,8 +25,10 @@
@@ -86,7 +86,7 @@ index bcee8336..73947641 100644
  
  inline AboutSettingsOverlay& get_about_settings_overlay() {
 diff --git a/src/platform/kiln_hardware.cpp b/src/platform/kiln_hardware.cpp
-index 567b3c86..a6855231 100644
+index 567b3c86c8..a685523197 100644
 --- a/src/platform/kiln_hardware.cpp
 +++ b/src/platform/kiln_hardware.cpp
 @@ -22,35 +22,33 @@ std::string read_trimmed(const std::string& path) {
@@ -143,7 +143,7 @@ index 567b3c86..a6855231 100644
  
  } // namespace helix::kiln_hardware
 diff --git a/src/ui/settings/ui_settings_about.cpp b/src/ui/settings/ui_settings_about.cpp
-index 1e452681..71259ac4 100644
+index 1e4526818a..71259ac4b4 100644
 --- a/src/ui/settings/ui_settings_about.cpp
 +++ b/src/ui/settings/ui_settings_about.cpp
 @@ -106,15 +106,14 @@ void AboutSettingsOverlay::init_subjects() {
@@ -208,7 +208,7 @@ index 1e452681..71259ac4 100644
  
  void AboutSettingsOverlay::fetch_print_hours() {
 diff --git a/tests/unit/test_kiln_hardware.cpp b/tests/unit/test_kiln_hardware.cpp
-index 2ca52436..94fc5314 100644
+index 2ca5243647..94fc531456 100644
 --- a/tests/unit/test_kiln_hardware.cpp
 +++ b/tests/unit/test_kiln_hardware.cpp
 @@ -43,12 +43,17 @@ struct Root {
@@ -265,7 +265,7 @@ index 2ca52436..94fc5314 100644
      }
  }
 diff --git a/translations/en.yml b/translations/en.yml
-index 872aecd6..7c168bfd 100644
+index 8dec546198..c2a3561f4c 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -2,6 +2,7 @@ locale: en
@@ -276,7 +276,7 @@ index 872aecd6..7c168bfd 100644
    ' (timed out)': ' (timed out)'
    ' frames': ' frames'
    ' left': ' left'
-@@ -96,6 +97,7 @@ translations:
+@@ -103,6 +104,7 @@ translations:
    +{} more: +{} more
    +{} tools: +{} tools
    ', also {}': ', also {}'
@@ -285,7 +285,7 @@ index 872aecd6..7c168bfd 100644
    '- Ensure ADXL345 is connected': '- Ensure ADXL345 is connected'
    '- Try Measure Noise first': '- Try Measure Noise first'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 736eeccd..39d87f03 100644
+index dc0df28e57..5dfd02267d 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -2,6 +2,7 @@ locale: ru
@@ -296,8 +296,8 @@ index 736eeccd..39d87f03 100644
    ' (timed out)': ' (время ожидания истекло)'
    ' frames': ' кадров'
    ' left': ' осталось'
-@@ -145,6 +146,7 @@ translations:
-     other: '+{} инструмента'
+@@ -104,6 +105,7 @@ translations:
+   +{} tools: '+{} инструмента'
    ', also {}': ', также {}'
    '- Check [resonance_tester] in printer.cfg': '- Проверьте блок [resonance_tester] в printer.cfg'
 +  ', {:.1f} GiB': ', {:.1f} ГБ'

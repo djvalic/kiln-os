@@ -4,12 +4,11 @@ Date: Fri, 16 Oct 2026 19:21:38 -0400
 Subject: [PATCH] ams: AD5X IFS ports count as prep sensors (open the slot
  editor on insert)
 
+
 ---
- include/ams_backend_ad5x_ifs.h | 12 ++++++++++++
- 1 file changed, 12 insertions(+)
 
 diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
-index 91f7dc55dc..55c00cafab 100644
+index 9bb3e0d467..40f85ac816 100644
 --- a/include/ams_backend_ad5x_ifs.h
 +++ b/include/ams_backend_ad5x_ifs.h
 @@ -154,6 +154,10 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
@@ -23,7 +22,7 @@ index 91f7dc55dc..55c00cafab 100644
      static constexpr int kToolMapSize = helix::ad5x::kToolMapSize;
      static constexpr int kUnmappedPort = helix::ad5x::kUnmappedPort;
  
-@@ -501,6 +505,14 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -504,6 +508,14 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
          return true;
      }
  

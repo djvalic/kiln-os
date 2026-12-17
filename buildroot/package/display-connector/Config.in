@@ -15,10 +15,11 @@ config BR2_PACKAGE_DISPLAY_CONNECTOR
 	  the screen's stock Elegoo firmware or OpenNeptune's. Installed
 	  in /usr/lib/display_connector; started by the device's own
 	  start script (the Neptune 4 Max: S71neptune-display in
-	  neptune4max-system). As the owner's Neptune OS packaged it:
-	  same commit, its two patches (patches/neptune4max/
-	  display-connector: systemd-python optional, unchanged screen
-	  fields not rewritten). GPL-3.0.
+	  neptune4max-system). Upstream main of 2026-11-19 (Neptune OS
+	  runs 2026-06-09's), with Kiln's patches (patches/neptune4max/
+	  display-connector: unchanged screen fields not rewritten, from
+	  Neptune OS; the Wi-Fi page says where Kiln OS sets Wi-Fi).
+	  GPL-3.0.
 
 	  With it, Kiln's kiln_screen (its own, GPL-3.0, standard
 	  library only): a screen emulator for development and a

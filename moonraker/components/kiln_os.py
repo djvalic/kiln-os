@@ -11,19 +11,23 @@
 #            release candidates (pre-releases) too, and the final release
 #            once it is out. Switching back to stable never downgrades:
 #            an older stable release is not offered.
-#   update:  downloads kiln-os-VERSION-update.zip, checks it against the
-#            release's SHA256SUMS, and hands it to ad5x-update-agent (root,
-#            S68ad5x-update-agent), which stages it for the recovery OS and
-#            reboots. The recovery installs it into slot B and boots it.
+#   update:  downloads kiln-os-VERSION-MAKER-MODEL-update.zip (device.json
+#            release.asset_prefix, "flashforge-ad5x"), or the old name
+#            kiln-os-VERSION-update.zip in a release without it (v1.3.0-rc5
+#            and older), checks it against the release's SHA256SUMS, and
+#            hands it to ad5x-update-agent (root, S68ad5x-update-agent),
+#            which stages it for the recovery OS and reboots. The recovery
+#            installs it into slot B and boots it.
 # Another printer (docs/devices.md, "Root agent"): the same entry where
 # device.json names the device's update format (updates.package, from
 # device.toml [updates] package), the image has the device's installer
 # (DEVICE_OS_UPDATE) and the owner turned updates on (OS_UPDATES_ENABLE,
-# read at Moonraker's start): the file is kiln-os-VERSION-ID-update.FORMAT
-# from the same release, checked the same way and handed to the agent's
-# device mode, which runs the installer (the Neptune 4 Max's writes the
-# slot that isn't running and reboots to try it once). Without all three
-# no Kiln OS entry, as before.
+# read at Moonraker's start): the file is
+# kiln-os-VERSION-MAKER-MODEL-update.FORMAT, or the old name
+# kiln-os-VERSION-ID-update.FORMAT, from the same release, checked the
+# same way and handed to the agent's device mode, which runs the installer
+# (the Neptune 4 Max's writes the slot that isn't running and reboots to
+# try it once). Without all three no Kiln OS entry, as before.
 # Klipper and Moonraker: their entries offer the daily packages
 # (pre-releases "klipper-vX.Y.Z-N-gHASH", "moonraker-..."): the newest one
 # newer than what runs and tested on this OS or an older one (os_min in its
@@ -640,6 +644,19 @@ def device_updates() -> Optional[Tuple[str, str]]:
             or OS_UPDATES_ENABLE.is_symlink():
         return None
     return did, pkg
+
+
+def asset_prefix() -> Optional[str]:
+    """The maker and model in this printer's release file names
+    (device.json release.asset_prefix, from device.toml [release]:
+    "flashforge-ad5x"); None without one (an image from before it)"""
+    dev = read_json_object(DEVICE_JSON) or {}
+    rel = dev.get("release")
+    pre = rel.get("asset_prefix") if isinstance(rel, dict) else None
+    if not isinstance(pre, str) or \
+            not re.fullmatch(r"[a-z][a-z0-9]*(-[a-z0-9]+)+", pre):
+        return None
+    return pre
 
 
 def feature_offered(feature: str) -> bool:
@@ -1463,6 +1480,9 @@ class KilnDeploy(BaseDeploy):
         # Another printer's (device_updates): its id and update format;
         # None on the AD5X
         self.device = device
+        # The maker and model in the release file names (asset_prefix);
+        # None: the old names only
+        self.prefix = asset_prefix()
         # async: the update channel ("stable" or "test")
         self.get_channel = channel
         self.channel = DEFAULT_CHANNEL
@@ -1533,8 +1553,12 @@ class KilnDeploy(BaseDeploy):
                 rel = await self.src.api("releases/latest")
             assert isinstance(rel, dict)
             tag = str(rel.get("tag_name", ""))
-            zip_name = self.file_name(tag)
+            names = self.file_names(tag)
             assets = {a.get("name"): a for a in rel.get("assets", [])}
+            # The new name first, then the old one (a release from before
+            # the new names, or one that has both)
+            zip_name = next((n for n in names if n in assets), names[0])
+            wanted = " or ".join(names)
             if self.device is not None and zip_name not in assets \
                     and "SHA256SUMS" in assets:
                 # A release from before this printer had update files (or
@@ -1542,10 +1566,10 @@ class KilnDeploy(BaseDeploy):
                 # check (the Neptune 4 Max on the stable channel, 2026-12-14)
                 raise NoDeviceFile(
                     f"No Kiln OS update for this printer in release {tag} "
-                    f"({self.channel} channel): it has no {zip_name}")
+                    f"({self.channel} channel): it has no {wanted}")
             if zip_name not in assets or "SHA256SUMS" not in assets:
                 raise self.server.error(
-                    f"release {tag} has no {zip_name} or SHA256SUMS")
+                    f"release {tag} has no {wanted} or SHA256SUMS")
             self.remote_version = tag
             self.zip_name = zip_name
             self.zip_url = assets[zip_name]["browser_download_url"]
@@ -1569,14 +1593,21 @@ class KilnDeploy(BaseDeploy):
             except Exception:
                 logging.exception("kiln_os: plugin list check")
 
-    def file_name(self, tag: str) -> str:
-        """The release's update file for this printer: the AD5X's zip, or
-        kiln-os-TAG-ID-update.FORMAT for another printer (docs/devices.md,
-        "Device ids")"""
+    def file_names(self, tag: str) -> List[str]:
+        """The release's update file for this printer, the names to look
+        for in order (docs/releasing.md, "File names"): with an asset
+        prefix kiln-os-TAG-PREFIX-update.zip (the AD5X) or
+        kiln-os-TAG-PREFIX-update.FORMAT (another printer), then the old
+        name every release up to v1.3.0-rc5 had: kiln-os-TAG-update.zip,
+        kiln-os-TAG-ID-update.FORMAT"""
         if self.device is None:
-            return f"kiln-os-{tag}-update.zip"
-        did, pkg = self.device
-        return f"kiln-os-{tag}-{did}-update.{pkg}"
+            ext, old = "zip", f"kiln-os-{tag}-update.zip"
+        else:
+            did, ext = self.device
+            old = f"kiln-os-{tag}-{did}-update.{ext}"
+        if self.prefix is None:
+            return [old]
+        return [f"kiln-os-{tag}-{self.prefix}-update.{ext}", old]
 
     async def update(self) -> bool:
         if not self._has_update():
@@ -2270,8 +2301,8 @@ class KilnOS:
             self.updates = True
             self.apps = []
             logging.info(f"kiln_os: {dev[0]} updates "
-                         f"(kiln-os-VERSION-{dev[0]}-update.{dev[1]}) from "
-                         f"{server_url}/{repo}")
+                         f"({' or '.join(self.deploy.file_names('VERSION'))})"
+                         f" from {server_url}/{repo}")
             return
         src = Source(self.server, server_url, repo, token_file)
         self.deploy = KilnDeploy(cfg, src, self.get_channel)

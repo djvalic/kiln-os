@@ -42,9 +42,9 @@ Wi-Fi firmware from kernel.org itself (sha256-pinned).
 ```
 git clone --depth 1 --branch 2026.02.3 https://github.com/buildroot/buildroot.git buildroot/src
 git clone --filter=blob:none \
-  https://github.com/Llixuma/ingenic-linux-kernel6.6-x2000-v1.0-20250221.git \
+  https://github.com/kilnos-labs/ingenic-sdk-6.6.git \
   ~/workspace/ingenic-sdk-6.6
-git -C ~/workspace/ingenic-sdk-6.6 checkout a98c2e1f22e4263ddd4153a4eca4db4dcfd2777b
+git -C ~/workspace/ingenic-sdk-6.6 checkout 3a6ee6b5d13a30e3743120f290b7204a0166ce75
 export AD5X_VENDOR_FREE=1
 
 # Recovery OS first: the main OS carries it

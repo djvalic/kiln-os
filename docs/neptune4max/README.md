@@ -84,14 +84,14 @@ runs the same service as Neptune OS for it: OpenNeptune3D's
 
 | | |
 |---|---|
-| Package | `buildroot/package/display-connector`: upstream commit `a9c7a63f` (github OpenNeptune3D/display_connector, sha256 in its `.hash`), Neptune OS's two patches in `buildroot/patches/neptune4max/display-connector` (systemd-python optional; unchanged screen fields not rewritten, ~7% of a core less at idle). Installed in `/usr/lib/display_connector`, bytecode compiled in the image |
+| Package | `buildroot/package/display-connector`: upstream commit `beff19fb` (main of 2026-11-19, github OpenNeptune3D/display_connector, sha256 in its `.hash`; Neptune OS runs `a9c7a63f` of 2026-06-09), Kiln's two patches in `buildroot/patches/neptune4max/display-connector` (unchanged screen fields not rewritten, ~7% of a core less at idle, from Neptune OS; the screen's Wi-Fi page says where Wi-Fi is set, "Wi-Fi on the screen" below). Installed in `/usr/lib/display_connector`, bytecode compiled in the image |
 | Python libraries | `python-nextion` 2.0.0 and `python-serial-asyncio-fast` 0.14 (packages from Neptune OS, PyPI sha256); pyserial, pillow, numpy, watchdog, aiohttp from Buildroot |
 | Licences | display_connector GPL-3.0; nextion LGPL-3.0; pyserial-asyncio-fast BSD-3-Clause |
 | Start | `/etc/init.d/S71neptune-display` (package `neptune4max-system`, from Neptune OS's `S70display`): only with `/usr/lib/kiln/device/tjc-display` (made by `board/neptune4max/post-build.sh`, so no other printer starts it); as user `klipper` (in group `dialout`, which udev's `61-kiln-serial.rules` gives `ttyS1`; the script sets it too), `HOME=/home/klipper`, nice 19, off klippy's CPU, OOM score 300, restarted when it exits |
 | Moonraker | its Unix socket `~/printer_data/comms/moonraker.sock` (`/data/printer_data/comms`, Kiln's S62moonraker with `-d` printer_data); it waits for the socket itself |
 | Settings | `printer_data/config/display_connector.cfg`. A printer without one gets the image's default (`/usr/share/neptune/defaults/display_connector.cfg`: `printer_model = N4Max`, `display_type = elegoo`); an existing file (one from Neptune OS) is kept as it is. The service writes the file itself when the screen's temperature presets are saved |
 | Off | `DISPLAY=no` in `/data/neptune/printer.conf` (as on Neptune OS) |
-| Logs | `printer_data/logs/display_connector.log` (errors), `display-stdout.log` (output, tracebacks, restarts) |
+| Logs | `printer_data/logs/display_connector.log` (errors; made at the first one), `display-stdout.log` (output, tracebacks, restarts) |
 | Screen firmware | `printer_data/logs/screen-firmware.txt`: the model and UI version the screen reported, and whether Kiln was tested with it ("Screen firmware versions" below) |
 | In the browser | `SCREEN_MIRROR=yes` in `/data/neptune/printer.conf`: a view-only copy of the screen as Fluidd's "screen" tile ("Screen in the browser" below); off by default |
 | Service buttons | `neptune-service` and the supervisorctl shim know `display`, so Fluidd's restart button for it works with a Neptune OS `moonraker.conf` |
@@ -110,7 +110,7 @@ The screen's UI is its own firmware, and display_connector's page tables
 fit certain versions of it. Kiln was tested on one screen only:
 **Elegoo's UI 1.2.12** (`display_type = elegoo`). display_connector's own
 list at Kiln's pinned commit is 1.2.11, 1.2.12, 1.2.13, 1.2.14, 1.2.14.1,
-1.2.16, 1.2.17 and 1.2.18 for Elegoo's UI, and 0.1.5 for OpenNeptune's
+1.2.16, 1.2.17, 1.2.18 and 1.2.22 for Elegoo's UI, and 0.1.5 for OpenNeptune's
 display_firmware (`display_type = openneptune`, not tested with Kiln).
 
 At each start the display service reads the screen's model (its answer to
@@ -131,6 +131,20 @@ without the screen. When reporting a screen problem, attach
 `buildroot/package/display-connector/kiln_screen/firmware.py`, the only
 place; S71neptune-display runs display_connector through that module
 (`python3 -m kiln_screen.firmware`), which doesn't change it.
+
+### Wi-Fi on the screen
+
+Settings > WLAN opens display_connector's Wi-Fi page (upstream since
+2026-11): the networks around, with signal and lock icons. On Kiln OS it
+only shows them, as NetworkManager last saw them (the page's refresh can't
+start a new scan). Only root may change the network (NetworkManager runs
+with `auth-polkit=root-only`, there is no polkit in the image), and the
+service runs as `klipper`; so the page's status line says "Read only", and
+tapping a network says "Set Wi-Fi in neptune.conf / or over SSH (Kiln OS
+docs)" instead of asking for its password ([wifi.md](wifi.md)). Upstream's
+own text there ("Restart the printer to use WiFi settings") is for its
+polkit rule, which Kiln doesn't have, so a restart would not help; Kiln's
+patch 0002 changes it.
 
 ### Screen in the browser
 
@@ -224,7 +238,7 @@ Creator 5's builds are unchanged (their defconfigs resolve the same,
 | `S65ad5x-screen` | needs `/dev/fb0` | the Neptune has no framebuffer |
 | `S70helixscreen` | needs its binary | HelixScreen isn't in this image |
 | `S68ad5x-update-agent`, `lib/printer.sh` | gate `kiln_root_agent`: with `/usr/lib/kiln/device/root-agent` (made by `board/common/post-build.sh` from `device.toml` `[kiln] root_agent`) the agent runs its device mode: plugin root scripts, Moonraker's restart for plugins, Kiln OS updates through `/usr/lib/kiln/device/os-update` ([updates.md](updates.md)) | the root-hook plugin path and Moonraker updates; the AD5X's agent is the same with or without the marker (`tools/test_printer_gate.py`) |
-| `moonraker/components/kiln_os.py` | a `Kiln OS` entry where `device.json` has `updates.package`, the installer is there and the owner made `/data/ad5x/os-updates.enable`; the file `kiln-os-<version>-neptune4max-update.squashfs` | Fluidd's Update button; the AD5X's entry is unchanged |
+| `moonraker/components/kiln_os.py` | a `Kiln OS` entry where `device.json` has `updates.package`, the installer is there and the owner made `/data/ad5x/os-updates.enable`; the file `kiln-os-<version>-elegoo-neptune4max-update.squashfs` (or the old name `kiln-os-<version>-neptune4max-update.squashfs`) | Fluidd's Update button; the AD5X's entry is unchanged |
 | `buildroot/board/common/kiln_device.py`, `post-build.sh` | `[kiln] root_agent`, `[updates] package` (device.json's `updates.package` only when set) | the marker and Moonraker's file name come from `device.toml`; the AD5X's `device.json` stays the same bytes |
 | `tools/check_patch_order.py` | allows `<package>.hash` in a patch folder | the kernel's download hashes (`patches/neptune4max/linux/linux.hash`) |
 | `tools/test_kiln_device.py` | knows the third device and the second platform | |

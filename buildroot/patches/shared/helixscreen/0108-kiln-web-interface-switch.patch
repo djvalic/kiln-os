@@ -23,7 +23,7 @@ at run time).
 HelixScreen's browser settings page (web_setup_settings) turns off its
 Log Level row, since on Kiln OS the screen's log level follows Klipper's
 log mode (patch 0049), and keeps Kiln's own Settings rows (printer
-sounds, chamber light off on sleep, log mode, extended memory and its
+sounds, log mode, extended memory and its
 boot loader notice, web interface) out of its Settings tab: they are set
 on the screen only. The Plugins hub row, which opens Kiln's own page, is
 listed with no setting rows; the AD5X's hub rows (setup, nozzle, purge,
@@ -40,23 +40,6 @@ installs only the en and ru packs, which are unchanged.
 Kiln per-printer split: the shared part; the ad5x part is ad5x/0108-kiln-web-interface-switch-ad5x-part.patch.
 
 ---
- include/ui_settings_kiln_webui.h         | 179 +++++++++++++
- include/ui_settings_system.h             |   2 +
- src/api/moonraker_discovery_sequence.cpp |   4 +
- src/application/web_setup_settings.cpp   |  14 +-
- src/ui/settings/ui_settings_system.cpp   |  13 +
- src/ui/ui_settings_kiln_webui.cpp        | 340 ++++++++++++++++++++++++
- tests/unit/double_bind_widgets.inc       |   5 +-
- tests/unit/test_settings_advanced.cpp    |   3 +-
- tests/unit/test_settings_kiln_webui.cpp  | 433 +++++++++++++++++++++++++++++++
- tests/unit/test_web_setup_settings.cpp   |  11 +
- translations/en.yml                      |   6 +
- translations/ru.yml                      |   6 +
- ui_xml/settings_system_overlay.xml       |  26 +-
- 13 files changed, 1036 insertions(+), 6 deletions(-)
- create mode 100644 include/ui_settings_kiln_webui.h
- create mode 100644 src/ui/ui_settings_kiln_webui.cpp
- create mode 100644 tests/unit/test_settings_kiln_webui.cpp
 
 diff --git a/include/ui_settings_kiln_webui.h b/include/ui_settings_kiln_webui.h
 new file mode 100644
@@ -257,7 +240,7 @@ index 2d105c7d91..91efbbcb2c 100644
      /// The Performance row's action: open the Performance overlay.
      void open_performance();
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 0a6721cae5..e63361e166 100644
+index e0a39fec4d..7c45ef18b2 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -6,6 +6,7 @@
@@ -268,7 +251,7 @@ index 0a6721cae5..e63361e166 100644
  #include "accel_sensor_manager.h"
  #include "ams_backend.h"
  #include "ams_state.h"
-@@ -742,6 +743,9 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -1017,6 +1018,9 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
          // notice) from kiln_os, on every run like the warnings
          helix::ui::queue_update("kiln_memory::fetch",
                                  []() { helix::kiln_memory::model().fetch(); });
@@ -279,10 +262,10 @@ index 0a6721cae5..e63361e166 100644
      }
  
 diff --git a/src/application/web_setup_settings.cpp b/src/application/web_setup_settings.cpp
-index faa71bfd98..806766f8fe 100644
+index fed28e2e00..07565b19aa 100644
 --- a/src/application/web_setup_settings.cpp
 +++ b/src/application/web_setup_settings.cpp
-@@ -271,8 +271,6 @@ const std::vector<SettingAction> kActions = {
+@@ -365,8 +365,6 @@ const std::vector<SettingAction> kActions = {
      {"row_date_format", "/display/date_format",
       [](int i) { display().set_date_format(static_cast<DateFormat>(i)); }, nullptr},
      // System
@@ -291,7 +274,7 @@ index faa71bfd98..806766f8fe 100644
      // Updates
      {"row_auto_update_mode", "/update/auto_mode",
       [](int i) { settings::apply_auto_update_mode(i); }, nullptr},
-@@ -282,6 +280,7 @@ const std::vector<SettingAction> kActions = {
+@@ -376,6 +374,7 @@ const std::vector<SettingAction> kActions = {
  
  constexpr const char* kRestart = "needs a restart: the screen asks to restart after it";
  constexpr const char* kSafety = "safety setting: never changed from a browser";
@@ -299,13 +282,12 @@ index faa71bfd98..806766f8fe 100644
  constexpr const char* kPluginFeature =
      "a HelixPrint plugin feature, switched through the plugin and its install state (phase 3)";
  
-@@ -303,6 +302,15 @@ const std::vector<ExcludedRow> kExcluded = {
+@@ -397,6 +396,14 @@ const std::vector<ExcludedRow> kExcluded = {
      {"row_update_channel",
       "picks which builds this printer installs; with Install overnight a browser could put a "
       "Dev build on an unattended printer"},
 +    // Kiln OS's own rows (patches 0007, 0031, 0049, 0074, 0108): set on the screen only
 +    {"row_printer_sounds", kKilnScreen},
-+    {"row_chamber_light_off_on_sleep", kKilnScreen},
 +    {"row_log_level", "Kiln OS: the screen's log level follows Klipper's log mode (patch 0049)"},
 +    {"row_ad5x_log_mode", kKilnScreen},
 +    {"row_kiln_extended_memory", kKilnScreen},
@@ -315,7 +297,7 @@ index faa71bfd98..806766f8fe 100644
  };
  
  const std::vector<HubPage> kHubPages = {
-@@ -315,6 +323,8 @@ const std::vector<HubPage> kHubPages = {
+@@ -409,6 +416,8 @@ const std::vector<HubPage> kHubPages = {
      {"row_devices", "settings_hardware_overlay"},
      {"row_safety", "settings_safety_overlay"},
      {"row_connection", "settings_connection_overlay"},
@@ -709,10 +691,10 @@ index 0000000000..5fae4741ba
 +
 +} // namespace helix::kiln_webui
 diff --git a/tests/unit/double_bind_widgets.inc b/tests/unit/double_bind_widgets.inc
-index 39ca812c12..7b05a0e3f1 100644
+index 989a1a3ae1..626a4ce277 100644
 --- a/tests/unit/double_bind_widgets.inc
 +++ b/tests/unit/double_bind_widgets.inc
-@@ -94,11 +94,12 @@ static const BindGroup kDoubleBindWidgets[] = {
+@@ -93,11 +93,12 @@ static const BindGroup kDoubleBindWidgets[] = {
      {"settings_system_overlay", "row_kiln_boot_recovery", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_boot_recovery_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_system_overlay", "row_kiln_return_stock", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_boot_recovery_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_system_overlay", "container_kiln_extended_memory", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_extended_memory_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
@@ -722,10 +704,10 @@ index 39ca812c12..7b05a0e3f1 100644
  };
  // clang-format on
  
--// Groups in ui_xml/: 76 drivable, 68 that no test can drive (see the header
--// comment), 144 total. qc_double_binds fails a commit that leaves this file
-+// Groups in ui_xml/: 76 drivable, 72 that no test can drive (see the header
-+// comment), 148 total. qc_double_binds fails a commit that leaves this file
+-// Groups in ui_xml/: 74 drivable, 78 that no test can drive (see the header
+-// comment), 152 total. qc_double_binds fails a commit that leaves this file
++// Groups in ui_xml/: 75 drivable, 78 that no test can drive (see the header
++// comment), 153 total. qc_double_binds fails a commit that leaves this file
  // behind ui_xml/.
 diff --git a/tests/unit/test_settings_advanced.cpp b/tests/unit/test_settings_advanced.cpp
 index 12c99fed10..4f7fc3620b 100644
@@ -1181,7 +1163,7 @@ index 0000000000..1203272cf4
 +    CHECK(options("row_kiln_webui") == "Fluidd");
 +}
 diff --git a/tests/unit/test_web_setup_settings.cpp b/tests/unit/test_web_setup_settings.cpp
-index 2d22f6daa6..f438fd4cb5 100644
+index 076b6193e0..def4806f94 100644
 --- a/tests/unit/test_web_setup_settings.cpp
 +++ b/tests/unit/test_web_setup_settings.cpp
 @@ -37,6 +37,17 @@ TEST_CASE("web settings: every row on the Settings pages is acted on or excluded
@@ -1203,10 +1185,10 @@ index 2d22f6daa6..f438fd4cb5 100644
      CHECK(other_controls.empty());
      for (const std::string& c : other_controls) {
 diff --git a/translations/en.yml b/translations/en.yml
-index 4396d636b9..d3d2ebed55 100644
+index aa0539b6bf..796db16bad 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7251,3 +7251,9 @@ translations:
+@@ -7635,3 +7635,9 @@ translations:
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Settings reset to defaults. The root password was not reset: {}. Restarting...'
    # Kiln OS: Settings > Advanced settings (patch 0107)
    'Advanced settings': 'Advanced settings'
@@ -1217,10 +1199,10 @@ index 4396d636b9..d3d2ebed55 100644
 +  'Web interface is now {}. Reload the printer''s page in your browser.': 'Web interface is now {}. Reload the printer''s page in your browser.'
 +  'Can''t switch the web interface: {}': 'Can''t switch the web interface: {}'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 3931d49084..1a819d3c0b 100644
+index ea5973bb21..1f633f2464 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2232,6 +2232,12 @@ translations:
+@@ -2253,6 +2253,12 @@ translations:
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Настройки сброшены к значениям по умолчанию. Пароль root не сброшен: {}. Перезапуск...'
    # Kiln OS: Settings > Advanced settings (patch 0107)
    'Advanced settings': 'Расширенные настройки'

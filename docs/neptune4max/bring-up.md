@@ -289,7 +289,7 @@ the kiln-eddy plugin".
 - Updates: Moonraker's `Kiln OS` entry and the agent's install are built
   but off by default and not tried on the printer ([updates.md](updates.md)).
   The update builder builds and QEMU-tests this printer in every run and
-  each release carries `kiln-os-<version>-neptune4max-update.squashfs`;
+  each release carries `kiln-os-<version>-elegoo-neptune4max-update.squashfs`;
   until the first update through Fluidd is tried on the printer,
   `neptune-update` by hand is the tested way. Release signing is not set
   up (unsigned, as the AD5X's update zip).

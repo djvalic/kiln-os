@@ -21,10 +21,10 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/src/ui/ui_settings_ad5x_refill.cpp b/src/ui/ui_settings_ad5x_refill.cpp
-index 7b267506..7d0f145d 100644
+index e5ca16ddd3..44971f69fc 100644
 --- a/src/ui/ui_settings_ad5x_refill.cpp
 +++ b/src/ui/ui_settings_ad5x_refill.cpp
-@@ -211,7 +211,7 @@ std::string backup_line(const SlotBackup& slot) {
+@@ -213,7 +213,7 @@ std::string backup_line(const SlotBackup& slot) {
          }
          target = fmt::format(fmt::runtime(lv_tr("Slots {}")), list);
      }
@@ -34,7 +34,7 @@ index 7b267506..7d0f145d 100644
  
  bool any_backup(const std::vector<SlotBackup>& slots) {
 diff --git a/tests/unit/test_settings_ad5x_refill.cpp b/tests/unit/test_settings_ad5x_refill.cpp
-index 6d65baa4..d1c29f6f 100644
+index 6d65baa414..d1c29f6f39 100644
 --- a/tests/unit/test_settings_ad5x_refill.cpp
 +++ b/tests/unit/test_settings_ad5x_refill.cpp
 @@ -61,16 +61,16 @@ TEST_CASE("backups are listed for the slots with filament", "[ad5x_refill]") {
@@ -58,7 +58,7 @@ index 6d65baa4..d1c29f6f 100644
  
  TEST_CASE("without loaded_channels the slots with a backup are listed", "[ad5x_refill]") {
 diff --git a/ui_xml/settings_ad5x_refill_overlay.xml b/ui_xml/settings_ad5x_refill_overlay.xml
-index 613978b6..7797e4ca 100644
+index 613978b6a1..7797e4ca37 100644
 --- a/ui_xml/settings_ad5x_refill_overlay.xml
 +++ b/ui_xml/settings_ad5x_refill_overlay.xml
 @@ -29,11 +29,13 @@

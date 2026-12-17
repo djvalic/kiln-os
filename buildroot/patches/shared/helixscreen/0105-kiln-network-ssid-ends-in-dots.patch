@@ -12,9 +12,8 @@ name was cut off beside the arrows (AD5X, 800x480, Wi-Fi and Ethernet
 both connected). The label now takes the free width (width 1, flex
 grow, as pa_tuning_overlay's rows do) and ends in dots, so the signal
 and forget icons stay in view. Kiln OS issue #4 came back this way.
+
 ---
- ui_xml/network_settings_overlay.xml | 7 +++++--
- 1 file changed, 5 insertions(+), 2 deletions(-)
 
 diff --git a/ui_xml/network_settings_overlay.xml b/ui_xml/network_settings_overlay.xml
 index 9be943d7b4..2a3c622d40 100644
@@ -34,6 +33,3 @@ index 9be943d7b4..2a3c622d40 100644
                    <icon src="wifi_strength_4" size="sm" variant="primary"/>
                    <!-- Forget the currently connected network (with confirmation) -->
                    <icon name="forget_network_icon"
--- 
-2.56.1
-

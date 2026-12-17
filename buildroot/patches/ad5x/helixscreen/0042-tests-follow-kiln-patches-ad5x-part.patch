@@ -17,16 +17,12 @@ shared/0042-tests-follow-kiln-patches.patch (the tests of 0023, 0027 and
 0033).
 
 ---
- tests/unit/test_default_layout.cpp        |   9 +-
- tests/unit/test_panel_widget_config.cpp   |   9 +-
- tests/unit/test_print_status_redesign.cpp | 144 ++++++++++++++++++++++++------
- 3 files changed, 131 insertions(+), 31 deletions(-)
 
 diff --git a/tests/unit/test_default_layout.cpp b/tests/unit/test_default_layout.cpp
-index 9c8a27ac89..4f3603ded3 100644
+index 52389e6b99..64cd645a35 100644
 --- a/tests/unit/test_default_layout.cpp
 +++ b/tests/unit/test_default_layout.cpp
-@@ -2521,6 +2521,10 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
+@@ -2483,6 +2483,10 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
          const auto* z = placed_widget(r, "z_offset");
          REQUIRE(z);
          CHECK((z->col == 10 && z->row == 5 && z->colspan == 2 && z->rowspan == 1));
@@ -37,7 +33,7 @@ index 9c8a27ac89..4f3603ded3 100644
          CHECK(preheat->config.value("show_temps", true) == false);
          CHECK(preheat->config.value("lock_while_printing", false) == true);
          const auto* unload = placed_widget(r, "favorite_macro");
-@@ -2529,11 +2533,12 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
+@@ -2491,11 +2495,12 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
          CHECK(unload->config.value("label", "") == "Unload");
          CHECK(unload->config.value("lock_while_printing", false) == true);
          for (const char* id : {"temperature", "bed_temperature", "fan_stack", "notifications",
@@ -53,10 +49,10 @@ index 9c8a27ac89..4f3603ded3 100644
              CHECK(placed_widget(r, id) == nullptr);
              CHECK(resolved_disabled(r, id));
 diff --git a/tests/unit/test_panel_widget_config.cpp b/tests/unit/test_panel_widget_config.cpp
-index 8bf9403d0a..16afd6fc1e 100644
+index 97b44a3762..f415a32d0b 100644
 --- a/tests/unit/test_panel_widget_config.cpp
 +++ b/tests/unit/test_panel_widget_config.cpp
-@@ -1953,8 +1953,13 @@ TEST_CASE("preset seeds: shipped seeds are overlays that place no excluded widge
+@@ -1907,8 +1907,13 @@ TEST_CASE("preset seeds: shipped seeds are overlays that place no excluded widge
      // No seed ships today, so there may be nothing to examine; each one that
      // does ship is held to the same audit as the fixtures above.
      const SeedAudit audit = audit_seed_dir(root);
@@ -73,10 +69,10 @@ index 8bf9403d0a..16afd6fc1e 100644
  
  TEST_CASE_METHOD(PanelWidgetConfigFixture,
 diff --git a/tests/unit/test_print_status_redesign.cpp b/tests/unit/test_print_status_redesign.cpp
-index bb6c941e07..06647e5702 100644
+index 7b6a24e4c1..bf2b74d76d 100644
 --- a/tests/unit/test_print_status_redesign.cpp
 +++ b/tests/unit/test_print_status_redesign.cpp
-@@ -380,7 +380,7 @@ TEST_CASE_METHOD(Landscape800,
+@@ -385,7 +385,7 @@ TEST_CASE_METHOD(Landscape800,
  }
  
  TEST_CASE_METHOD(Landscape800, "phase switch relayouts and clears pre-print glows",
@@ -85,7 +81,7 @@ index bb6c941e07..06647e5702 100644
      auto& temps = state().temperature_state();
      set_int(temps.get_active_extruder_temp_subject(), 1000);
      set_int(temps.get_active_extruder_target_subject(), 2200);
-@@ -410,7 +410,7 @@ TEST_CASE_METHOD(Landscape800, "phase switch relayouts and clears pre-print glow
+@@ -415,7 +415,7 @@ TEST_CASE_METHOD(Landscape800, "phase switch relayouts and clears pre-print glow
  }
  
  TEST_CASE_METHOD(Landscape800, "a heater chip paints every part from its heat state",
@@ -94,7 +90,7 @@ index bb6c941e07..06647e5702 100644
      using namespace helix::ui::temperature;
      auto& temps = state().temperature_state();
      lv_obj_t* chip = lv_obj_find_by_name(root_, "ps_chip_bed");
-@@ -490,7 +490,7 @@ TEST_CASE_METHOD(Landscape800, "a heater chip paints every part from its heat st
+@@ -495,7 +495,7 @@ TEST_CASE_METHOD(Landscape800, "a heater chip paints every part from its heat st
      }
  }
  
@@ -103,7 +99,7 @@ index bb6c941e07..06647e5702 100644
      auto& temps = state().temperature_state();
      set_int(temps.get_bed_target_subject(), 600);
      set_int(temps.get_bed_temp_subject(), 600);
-@@ -520,7 +520,7 @@ TEST_CASE_METHOD(Landscape800, "a heater at its target shows the check", "[print
+@@ -525,7 +525,7 @@ TEST_CASE_METHOD(Landscape800, "a heater at its target shows the check", "[print
  }
  
  TEST_CASE_METHOD(Landscape800, "the printer tile follows a change of printer image",
@@ -112,7 +108,7 @@ index bb6c941e07..06647e5702 100644
      auto& images = helix::PrinterImageManager::instance();
      tiles().use_displayed_image();
      settle();
-@@ -536,7 +536,7 @@ TEST_CASE_METHOD(Landscape800, "the printer tile follows a change of printer ima
+@@ -541,7 +541,7 @@ TEST_CASE_METHOD(Landscape800, "the printer tile follows a change of printer ima
  // The filament-system data revision moves on every unit status update; the tile
  // looks the image up again only when the detected hardware changes.
  TEST_CASE_METHOD(Landscape800, "the printer tile skips the image lookup on a data tick",
@@ -121,7 +117,7 @@ index bb6c941e07..06647e5702 100644
      auto& ams = AmsState::instance();
      ams.clear_backends();
      helix::Config* cfg = helix::Config::get_instance();
-@@ -561,7 +561,7 @@ TEST_CASE_METHOD(Landscape800, "the printer tile skips the image lookup on a dat
+@@ -566,7 +566,7 @@ TEST_CASE_METHOD(Landscape800, "the printer tile skips the image lookup on a dat
  }
  
  TEST_CASE_METHOD(Landscape800, "chips lay out again when the printer tile resizes",
@@ -130,7 +126,7 @@ index bb6c941e07..06647e5702 100644
      settle();
      const int before = tiles().layout_count();
      lv_obj_set_height(tile_, lv_obj_get_height(tile_) - 30);
-@@ -605,7 +605,7 @@ void fans_part_spinning_aux_stopped(TileFixture& fx) {
+@@ -610,7 +610,7 @@ void fans_part_spinning_aux_stopped(TileFixture& fx) {
  
  TEST_CASE_METHOD(Portrait272,
                   "the smallest tile keeps the unusual chips and leaves off expected ones",
@@ -139,7 +135,7 @@ index bb6c941e07..06647e5702 100644
      state().update_from_status({{"print_stats", {{"state", "printing"}}}});
      fans_part_spinning_aux_stopped(*this);
  
-@@ -630,7 +630,7 @@ TEST_CASE_METHOD(Portrait272,
+@@ -635,7 +635,7 @@ TEST_CASE_METHOD(Portrait272,
  }
  
  TEST_CASE_METHOD(Portrait272, "chips in the row go back to the picture when the row is withdrawn",
@@ -148,7 +144,7 @@ index bb6c941e07..06647e5702 100644
      state().update_from_status({{"print_stats", {{"state", "printing"}}}});
      fans_part_spinning_aux_stopped(*this);
      REQUIRE(subject_int("ps_callout_mode") == static_cast<int>(CalloutMode::RowBelow));
-@@ -655,7 +655,7 @@ TEST_CASE_METHOD(Portrait272, "chips in the row go back to the picture when the
+@@ -660,7 +660,7 @@ TEST_CASE_METHOD(Portrait272, "chips in the row go back to the picture when the
  }
  
  TEST_CASE_METHOD(Portrait320, "a stopped fan stays off a tile whose chips land on the picture",
@@ -157,7 +153,7 @@ index bb6c941e07..06647e5702 100644
      fans_part_spinning_aux_stopped(*this);
  
      REQUIRE(subject_int("ps_callout_mode") != static_cast<int>(CalloutMode::ImageOnly));
-@@ -1115,7 +1115,7 @@ TEST_CASE_METHOD(Portrait320, "a narrow strip stacks progress over a full row of
+@@ -1120,7 +1120,7 @@ TEST_CASE_METHOD(Portrait320, "a narrow strip stacks progress over a full row of
      CHECK(lv_obj_get_height(buttons) == theme_manager_get_spacing("button_height"));
  }
  
@@ -166,7 +162,7 @@ index bb6c941e07..06647e5702 100644
      state().update_from_status({{"print_stats", {{"state", "printing"}}}});
      set_int(state().motion_state().get_speed_factor_subject(), 104);
      settle();
-@@ -1198,7 +1198,7 @@ void check_chips_inside_and_apart(lv_obj_t* root) {
+@@ -1203,7 +1203,7 @@ void check_chips_inside_and_apart(lv_obj_t* root) {
  } // namespace
  
  TEST_CASE_METHOD(Landscape800, "the two-line speed/flow chip lays out at its own height",
@@ -175,7 +171,7 @@ index bb6c941e07..06647e5702 100644
      state().update_from_status({{"print_stats", {{"state", "printing"}}}});
      settle();
      lv_obj_update_layout(root_);
-@@ -1224,7 +1224,7 @@ TEST_CASE_METHOD(Landscape800, "the two-line speed/flow chip lays out at its own
+@@ -1229,7 +1229,7 @@ TEST_CASE_METHOD(Landscape800, "the two-line speed/flow chip lays out at its own
  }
  
  TEST_CASE_METHOD(Landscape800, "every chip at once at 800x480: none clips or overlaps",
@@ -184,7 +180,7 @@ index bb6c941e07..06647e5702 100644
      all_eight_chips(*this);
      REQUIRE(subject_int("ps_chip_chamber_shown") == 1);
      CHECK(subject_int("ps_callout_mode") != static_cast<int>(CalloutMode::ImageOnly));
-@@ -1346,7 +1346,7 @@ TEST_CASE_METHOD(Landscape800, "a heater reading does not re-read the checklist"
+@@ -1351,7 +1351,7 @@ TEST_CASE_METHOD(Landscape800, "a heater reading does not re-read the checklist"
  }
  
  TEST_CASE_METHOD(Landscape800, "a fan spinning up mid-print does not change the mode",
@@ -193,7 +189,7 @@ index bb6c941e07..06647e5702 100644
      size_printer_area(root_, 200, 280);
      three_fans_stopped(*this);
      const int mode = subject_int("ps_callout_mode");
-@@ -1363,7 +1363,7 @@ TEST_CASE_METHOD(Landscape800, "a fan spinning up mid-print does not change the
+@@ -1368,7 +1368,7 @@ TEST_CASE_METHOD(Landscape800, "a fan spinning up mid-print does not change the
  }
  
  TEST_CASE_METHOD(Landscape800, "a heater duty change places the chips without a full chip pass",
@@ -202,7 +198,7 @@ index bb6c941e07..06647e5702 100644
      // Beside the picture with labeled fans, the column has room for the bed's duty.
      auto& temps = state().temperature_state();
      lv_subject_t* duty = state().get_heater_power_subject(HeaterType::Bed);
-@@ -1429,7 +1429,7 @@ TEST_CASE_METHOD(Landscape800, "a heater temperature reading skips the full chip
+@@ -1434,7 +1434,7 @@ TEST_CASE_METHOD(Landscape800, "a heater temperature reading skips the full chip
  }
  
  TEST_CASE_METHOD(Landscape800, "a rebuilt tree gets its chips placed by the next pass",
@@ -211,7 +207,7 @@ index bb6c941e07..06647e5702 100644
      auto& temps = state().temperature_state();
      set_int(temps.get_bed_target_subject(), 600);
      set_int(temps.get_bed_temp_subject(), 600);
-@@ -1481,7 +1481,7 @@ TEST_CASE_METHOD(Landscape800, "a temperature tick after the tree is deleted pla
+@@ -1486,7 +1486,7 @@ TEST_CASE_METHOD(Landscape800, "a temperature tick after the tree is deleted pla
      CHECK(tiles().layout_count() == before);
  }
  
@@ -220,7 +216,7 @@ index bb6c941e07..06647e5702 100644
      state().update_from_status({{"print_stats", {{"state", "printing"}}}});
      size_printer_area(root_, 200, 280);
      three_fans_stopped(*this);
-@@ -1503,7 +1503,7 @@ TEST_CASE_METHOD(Landscape800, "a tuned speed does not change the mode", "[print
+@@ -1508,7 +1508,7 @@ TEST_CASE_METHOD(Landscape800, "a tuned speed does not change the mode", "[print
  }
  
  TEST_CASE_METHOD(Landscape800, "a fan taking the part slot mid-print sheds nothing new",
@@ -229,7 +225,7 @@ index bb6c941e07..06647e5702 100644
      // At this size the one-side line mode fits the stopped aux fan only by
      // shedding the hotend fan.
      size_printer_area(root_, 320, 220);
-@@ -1534,7 +1534,7 @@ TEST_CASE_METHOD(Landscape800, "a fan taking the part slot mid-print sheds nothi
+@@ -1539,7 +1539,7 @@ TEST_CASE_METHOD(Landscape800, "a fan taking the part slot mid-print sheds nothi
  }
  
  TEST_CASE_METHOD(Landscape800, "a rebuilt tree shows the exact-size copy as an exact copy",
@@ -238,7 +234,7 @@ index bb6c941e07..06647e5702 100644
      tiles().use_displayed_image();
      settle();
      const std::string source = helix::PrinterImageManager::instance().get_displayed_image_path(
-@@ -1564,7 +1564,7 @@ TEST_CASE_METHOD(Landscape800, "a rebuilt tree shows the exact-size copy as an e
+@@ -1569,7 +1569,7 @@ TEST_CASE_METHOD(Landscape800, "a rebuilt tree shows the exact-size copy as an e
      CHECK(lv_image_get_inner_align(img) == LV_IMAGE_ALIGN_CENTER);
  }
  
@@ -247,7 +243,7 @@ index bb6c941e07..06647e5702 100644
      size_printer_area(root_, 320, 208);
      three_fans_stopped(*this);
      const int mode = subject_int("ps_callout_mode");
-@@ -1590,7 +1590,7 @@ TEST_CASE_METHOD(Landscape800, "a phase-dropped chip that turns unusual docks",
+@@ -1595,7 +1595,7 @@ TEST_CASE_METHOD(Landscape800, "a phase-dropped chip that turns unusual docks",
  }
  
  TEST_CASE_METHOD(Landscape800, "a chip the phase sheds is never placed without room",
@@ -256,7 +252,7 @@ index bb6c941e07..06647e5702 100644
      all_eight_chips(*this);
      // Measured: at this size the line mode sheds the hotend fan, the light and
      // speed/flow, and leaves no free room for the spinning aux fan.
-@@ -1615,7 +1615,7 @@ TEST_CASE_METHOD(Landscape800, "a chip the phase sheds is never placed without r
+@@ -1620,7 +1620,7 @@ TEST_CASE_METHOD(Landscape800, "a chip the phase sheds is never placed without r
  
  TEST_CASE_METHOD(Landscape800,
                   "on the print status screen, a warm chamber's glow takes over from the light's",
@@ -265,7 +261,7 @@ index bb6c941e07..06647e5702 100644
      auto& ctrl = helix::led::LedController::instance();
      helix::led::LedStripInfo strip;
      strip.id = strip.name = "neopixel chamber_light";
-@@ -1649,7 +1649,7 @@ TEST_CASE_METHOD(Landscape800,
+@@ -1654,7 +1654,7 @@ TEST_CASE_METHOD(Landscape800,
  }
  
  TEST_CASE_METHOD(Landscape800, "each glow and leader line follows its own chip's subjects",
@@ -274,7 +270,7 @@ index bb6c941e07..06647e5702 100644
      const char* keys[] = {"nozzle",     "bed",     "chamber", "part_fan",
                            "hotend_fan", "aux_fan", "light",   "speed_flow"};
      const char* colors[] = {nullptr, "warning", "danger",  "info",
-@@ -1712,7 +1712,7 @@ TEST_CASE_METHOD(Landscape800, "each glow and leader line follows its own chip's
+@@ -1717,7 +1717,7 @@ TEST_CASE_METHOD(Landscape800, "each glow and leader line follows its own chip's
  }
  
  TEST_CASE_METHOD(Landscape800, "the printer tile shows the exact-size copy of its picture",
@@ -283,7 +279,7 @@ index bb6c941e07..06647e5702 100644
      tiles().use_displayed_image();
      settle();
      const std::string source = helix::PrinterImageManager::instance().get_displayed_image_path(
-@@ -1735,7 +1735,7 @@ TEST_CASE_METHOD(Landscape800, "the printer tile shows the exact-size copy of it
+@@ -1740,7 +1740,7 @@ TEST_CASE_METHOD(Landscape800, "the printer tile shows the exact-size copy of it
  
  TEST_CASE_METHOD(Landscape800,
                   "a new picture during a cache generation still gets its exact-size copy",
@@ -292,7 +288,7 @@ index bb6c941e07..06647e5702 100644
      auto& images = helix::PrinterImageManager::instance();
      const int32_t screen_w = lv_display_get_horizontal_resolution(lv_display_get_default());
      const std::string first = images.get_displayed_image_path(screen_w);
-@@ -1772,7 +1772,7 @@ TEST_CASE_METHOD(Landscape800,
+@@ -1777,7 +1777,7 @@ TEST_CASE_METHOD(Landscape800,
  }
  
  TEST_CASE_METHOD(Landscape800, "a cache generation landing after deinit leaves the tile alone",
@@ -301,7 +297,7 @@ index bb6c941e07..06647e5702 100644
      auto& images = helix::PrinterImageManager::instance();
      const int32_t screen_w = lv_display_get_horizontal_resolution(lv_display_get_default());
      const std::string source = images.get_displayed_image_path(screen_w);
-@@ -1815,7 +1815,7 @@ TEST_CASE_METHOD(Landscape800, "a cache generation landing after deinit leaves t
+@@ -1820,7 +1820,7 @@ TEST_CASE_METHOD(Landscape800, "a cache generation landing after deinit leaves t
  }
  
  TEST_CASE_METHOD(Landscape800, "the other-tools chip lists the other heads with a target",
@@ -310,7 +306,7 @@ index bb6c941e07..06647e5702 100644
      const auto use_heads = [&](const std::vector<std::string>& extruders) {
          state().temperature_state().init_extruders(extruders);
          PrinterDiscovery hardware;
-@@ -1872,7 +1872,7 @@ TEST_CASE_METHOD(Landscape800, "the other-tools chip lists the other heads with
+@@ -1877,7 +1877,7 @@ TEST_CASE_METHOD(Landscape800, "the other-tools chip lists the other heads with
  }
  
  TEST_CASE_METHOD(Landscape800, "the other-tools chip numbers configured names too long to fit",
@@ -319,7 +315,7 @@ index bb6c941e07..06647e5702 100644
      const std::vector<std::string> extruders = {"extruder", "extruder1", "extruder2"};
      state().temperature_state().init_extruders(extruders);
      PrinterDiscovery hardware;
-@@ -2311,3 +2311,93 @@ TEST_CASE_METHOD(Landscape800, "800x480 keeps the Tune button and shows no secti
+@@ -2321,3 +2321,93 @@ TEST_CASE_METHOD(Landscape800, "800x480 keeps the Tune button and shows no secti
      CHECK(lv_obj_find_by_name(root_, "ps_tune") == nullptr);
      CHECK(shown(root_, "btn_tune"));
  }

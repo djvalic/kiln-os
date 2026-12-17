@@ -18,7 +18,7 @@ app; after a restart it shows again while Moonraker still has it.
 ---
 
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 2b3d5fe0..878646fe 100644
+index 71e3a6a478..6e4a403471 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -3,6 +3,8 @@
@@ -30,7 +30,7 @@ index 2b3d5fe0..878646fe 100644
  #include "accel_sensor_manager.h"
  #include "ams_backend.h"
  #include "ams_state.h"
-@@ -65,6 +67,8 @@
+@@ -74,6 +76,8 @@
  
  #include <algorithm>
  #include <cctype>
@@ -39,7 +39,7 @@ index 2b3d5fe0..878646fe 100644
  #include <thread>
  #include <unordered_set>
  #include <utility>
-@@ -710,6 +714,29 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -985,6 +989,29 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
      if (is_stale() || !is_current_sequence(seq))
          return;
      if (const json* result = helix::json_util::find_member(info_response, "result")) {
@@ -70,10 +70,10 @@ index 2b3d5fe0..878646fe 100644
      }
  
 diff --git a/translations/en.yml b/translations/en.yml
-index f5d0256a..f2da1cbc 100644
+index cebe27f589..f224d3045a 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6807,6 +6807,8 @@ translations:
+@@ -7186,6 +7186,8 @@ translations:
    NOT AVAILABLE HERE: "NOT AVAILABLE HERE"
    The plugin didn't say why.: "The plugin didn't say why."
    # Kiln OS (AD5X) strings from the Kiln HelixScreen patches
@@ -83,10 +83,10 @@ index f5d0256a..f2da1cbc 100644
    'Welcome to Kiln OS': 'Welcome to Kiln OS'
    'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 4afb9e90..db4d9914 100644
+index 2381c4b368..bb8744c9fa 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7161,6 +7161,7 @@ translations:
+@@ -7416,6 +7416,7 @@ translations:
    'Load and Unload are here. Settings has Auto-Refill, Tune IFS and Pre-feed.': 'Здесь «Загрузить» и «Выгрузить». В разделе «Настройки» — «Автозамена», «Настроить IFS» и «Предзагрузка».'
    'Macros, G-code console, print history, Spoolman, calibration, and Shutdown or Reboot.': 'Макросы, консоль G-code, история печати, Spoolman, калибровка, выключение и перезагрузка.'
    'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Экран, звук, соединение и настройки принтера: «Запустить мастер настройки», «Размер сопла», «Автозамена филамента», «Плагины». Повторить тур: «Помощь и о программе».'

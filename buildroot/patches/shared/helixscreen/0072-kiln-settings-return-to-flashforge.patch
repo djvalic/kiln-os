@@ -30,7 +30,7 @@ Upstream: not applicable (Kiln OS specific)
 ---
 
 diff --git a/include/ui_settings_kiln_recovery.h b/include/ui_settings_kiln_recovery.h
-index 88252b6b..c22374f9 100644
+index 88252b6b26..c22374f9e2 100644
 --- a/include/ui_settings_kiln_recovery.h
 +++ b/include/ui_settings_kiln_recovery.h
 @@ -2,7 +2,8 @@
@@ -105,7 +105,7 @@ index 88252b6b..c22374f9 100644
    public:
      RecoveryRow() = default;
 diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
-index 5a7d0a28..a16c43b5 100644
+index 5a7d0a288c..a16c43b5a7 100644
 --- a/src/ui/settings/ui_settings_system.cpp
 +++ b/src/ui/settings/ui_settings_system.cpp
 @@ -43,7 +43,8 @@ namespace helix::settings {
@@ -130,7 +130,7 @@ index 5a7d0a28..a16c43b5 100644
           [](lv_event_t*) { get_system_settings_overlay().handle_factory_reset_clicked(); }},
          {"on_restore_stock_screen_clicked",
 diff --git a/src/ui/ui_settings_kiln_recovery.cpp b/src/ui/ui_settings_kiln_recovery.cpp
-index bbe46e17..eb759078 100644
+index bbe46e177c..eb75907863 100644
 --- a/src/ui/ui_settings_kiln_recovery.cpp
 +++ b/src/ui/ui_settings_kiln_recovery.cpp
 @@ -34,21 +34,20 @@ constexpr bool kBuiltIn = false;
@@ -287,7 +287,7 @@ index bbe46e17..eb759078 100644
                             subjects_);
      subjects_initialized_ = true;
 diff --git a/tests/unit/test_settings_kiln_recovery.cpp b/tests/unit/test_settings_kiln_recovery.cpp
-index a0854527..552f5ed4 100644
+index a085452751..552f5ed458 100644
 --- a/tests/unit/test_settings_kiln_recovery.cpp
 +++ b/tests/unit/test_settings_kiln_recovery.cpp
 @@ -5,6 +5,9 @@
@@ -432,7 +432,7 @@ index a0854527..552f5ed4 100644
  #if defined(HELIX_KILN)
      CHECK(recovery::available());
 diff --git a/tests/unit/test_settings_system_callbacks.cpp b/tests/unit/test_settings_system_callbacks.cpp
-index 372cab10..4276a62d 100644
+index 372cab10dd..4276a62d00 100644
 --- a/tests/unit/test_settings_system_callbacks.cpp
 +++ b/tests/unit/test_settings_system_callbacks.cpp
 @@ -114,6 +114,7 @@ TEST_CASE_METHOD(SystemCallbacksFixture, "System page: every action row runs its
@@ -484,10 +484,10 @@ index 372cab10..4276a62d 100644
 +    process_lvgl(5);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 7b6bd77e..b1223d92 100644
+index 8020c1e0bf..9d580224d2 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6885,6 +6885,7 @@ translations:
+@@ -7264,6 +7264,7 @@ translations:
    'Calibration stopped. Heaters off, nothing saved.': 'Calibration stopped. Heaters off, nothing saved.'
    'Can''t boot into recovery: {}': 'Can''t boot into recovery: {}'
    'Can''t calibrate now': 'Can''t calibrate now'
@@ -495,7 +495,7 @@ index 7b6bd77e..b1223d92 100644
    'Change the nozzle size to {}?': 'Change the nozzle size to {}?'
    'Changing filament': 'Changing filament'
    'Changing the nozzle size... Klipper will restart.': 'Changing the nozzle size... Klipper will restart.'
-@@ -6994,9 +6995,12 @@ translations:
+@@ -7373,9 +7374,12 @@ translations:
    'Purge box': 'Purge box'
    'Remove {}?': 'Remove {}?'
    'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)'
@@ -508,7 +508,7 @@ index 7b6bd77e..b1223d92 100644
    'Run Again': 'Run Again'
    'Run Setup Wizard': 'Run Setup Wizard'
    'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)': 'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)'
-@@ -7040,6 +7044,7 @@ translations:
+@@ -7419,6 +7423,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.'
    'The nozzle size can''t change during a print': 'The nozzle size can''t change during a print'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.'
@@ -517,10 +517,10 @@ index 7b6bd77e..b1223d92 100644
    'The results so far, before Save': 'The results so far, before Save'
    'The temperature to measure, from a cold bed': 'The temperature to measure, from a cold bed'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index cc6077b5..0f992ff0 100644
+index 849b07b136..b5145aa658 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2688,9 +2688,12 @@ translations:
+@@ -2740,9 +2740,12 @@ translations:
    'Purge box': 'Лоток для отходов'
    'Remove {}?': 'Удалить {}?'
    'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Перезапуск в систему восстановления (установка обновления с USB-флешки или через веб-страницу на порту 8080)'
@@ -533,7 +533,7 @@ index cc6077b5..0f992ff0 100644
    IFS driver failure: Неисправность драйвера IFS
    IFS updates without polling: 'Обновления IFS без опроса'
    'IFS: loading': "IFS: загрузка"
-@@ -4658,6 +4661,7 @@ translations:
+@@ -4780,6 +4783,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
    'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
@@ -541,7 +541,7 @@ index cc6077b5..0f992ff0 100644
    'The results of the tuning so far. Check them, then Save.': 'Результаты настройки на данный момент. Проверьте их, затем сохраните.'
    'The results so far, before Save': 'Результаты на данный момент, до сохранения'
    'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'
-@@ -7244,6 +7248,7 @@ translations:
+@@ -7499,6 +7503,7 @@ translations:
    'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
    'Can''t boot into recovery: {}': 'Не удалось загрузить систему восстановления: {}'
    'Can''t calibrate now': 'Сейчас калибровка невозможна'
@@ -550,7 +550,7 @@ index cc6077b5..0f992ff0 100644
    'Changing the nozzle size... Klipper will restart.': 'Смена размера сопла... Klipper перезапустится.'
    'Check that every part of the printer answers': 'Проверка, что все узлы принтера отвечают'
 diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
-index c9fb2c20..975bbd05 100644
+index c9fb2c20a5..975bbd05d1 100644
 --- a/ui_xml/settings_system_overlay.xml
 +++ b/ui_xml/settings_system_overlay.xml
 @@ -2,7 +2,7 @@

@@ -13,13 +13,11 @@ a named part fan set by the wizard or a preset now keeps the slot.
 
 Tests: fanM106 idle with pcb_fan at 100% keeps fanM106 as the part fan
 and pcb_fan as aux.
+
 ---
- src/printer/printer_fan_state.cpp            |  8 ++++++++
- tests/unit/test_print_status_fan_section.cpp | 18 ++++++++++++++++++
- 2 files changed, 26 insertions(+)
 
 diff --git a/src/printer/printer_fan_state.cpp b/src/printer/printer_fan_state.cpp
-index 278951a7ad..c2942a393e 100644
+index cf1a01de38..2c7dae28eb 100644
 --- a/src/printer/printer_fan_state.cpp
 +++ b/src/printer/printer_fan_state.cpp
 @@ -360,6 +360,14 @@ std::string PrinterFanState::resolve_part_fan(const std::string& configured) con

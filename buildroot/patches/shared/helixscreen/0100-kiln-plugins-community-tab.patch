@@ -78,16 +78,6 @@ zh) were dropped: those languages keep upstream's texts. The image
 installs only the en and ru packs, which are unchanged.
 
 ---
- include/ui_settings_ad5x_plugins.h        |  63 ++++++-
- src/ui/ui_settings_ad5x_plugins.cpp       | 173 +++++++++++++++++-
- tests/unit/test_job_holds_machine.cpp     |   3 +
- tests/unit/test_settings_ad5x_plugins.cpp | 289 ++++++++++++++++++++++++++++++
- translations/en.yml                       |  11 ++
- translations/ru.yml                       |  11 ++
- ui_xml/components/ad5x_catalog_row.xml    |  11 +-
- ui_xml/components/ad5x_plugin_row.xml     |  42 ++++-
- ui_xml/settings_ad5x_plugins_overlay.xml  |  57 ++++++
- 9 files changed, 648 insertions(+), 12 deletions(-)
 
 diff --git a/include/ui_settings_ad5x_plugins.h b/include/ui_settings_ad5x_plugins.h
 index c52e03bf31..6274da667f 100644
@@ -220,10 +210,10 @@ index c52e03bf31..6274da667f 100644
      bool loaded_ = false;
      bool klippy_ready_ = true;
 diff --git a/src/ui/ui_settings_ad5x_plugins.cpp b/src/ui/ui_settings_ad5x_plugins.cpp
-index 0238b84e4c..b8c9575947 100644
+index 6b8110c334..29fd183693 100644
 --- a/src/ui/ui_settings_ad5x_plugins.cpp
 +++ b/src/ui/ui_settings_ad5x_plugins.cpp
-@@ -10,6 +10,7 @@
+@@ -11,6 +11,7 @@
  #include "ui_utils.h"
  
  #include "app_globals.h"
@@ -231,7 +221,7 @@ index 0238b84e4c..b8c9575947 100644
  #include "helix-xml/src/xml/lv_xml.h"
  #include "i_moonraker_api.h"
  #include "i_moonraker_client.h"
-@@ -40,7 +41,9 @@ void clear_group_rows(lv_obj_t* group) {
+@@ -41,7 +42,9 @@ void clear_group_rows(lv_obj_t* group) {
          lv_obj_t* child = lv_obj_get_child(group, i);
          const char* name = lv_obj_get_name(child);
          if (name && (std::strcmp(name, "setting_group_header") == 0 ||
@@ -242,7 +232,7 @@ index 0238b84e4c..b8c9575947 100644
              continue;
          }
          helix::ui::safe_delete_deferred(child);
-@@ -61,6 +64,16 @@ std::string event_plugin(lv_event_t* e) {
+@@ -62,6 +65,16 @@ std::string event_plugin(lv_event_t* e) {
      return s ? std::string(s) : std::string();
  }
  
@@ -259,7 +249,7 @@ index 0238b84e4c..b8c9575947 100644
  } // namespace
  
  // ============================================================================
-@@ -103,6 +116,13 @@ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status) {
+@@ -104,6 +117,13 @@ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status) {
          p.builtin = json_util::safe_string(it.value(), "source") != "user";
          p.compatible = json_util::safe_bool(it.value(), "compatible", true);
          p.root = json_util::safe_bool(it.value(), "root", false);
@@ -273,7 +263,7 @@ index 0238b84e4c..b8c9575947 100644
          p.enabled = std::find(enabled.begin(), enabled.end(), p.name) != enabled.end();
          out.push_back(std::move(p));
      }
-@@ -130,6 +150,8 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
+@@ -131,6 +151,8 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
          p.title = json_util::safe_string(it.value(), "title", p.name);
          p.description = json_util::safe_string(it.value(), "description");
          p.compatible = json_util::safe_bool(it.value(), "compatible", true);
@@ -282,7 +272,7 @@ index 0238b84e4c..b8c9575947 100644
          out.push_back(std::move(p));
      }
      std::sort(out.begin(), out.end(), [](const Ad5xCatalogPlugin& a, const Ad5xCatalogPlugin& b) {
-@@ -138,6 +160,43 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
+@@ -139,6 +161,43 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
      return out;
  }
  
@@ -326,7 +316,7 @@ index 0238b84e4c..b8c9575947 100644
  Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
      Ad5xToggleConfirm c;
      c.title = fmt::format(on ? lv_tr("Turn on {}?") : lv_tr("Turn off {}?"), p.title);
-@@ -146,6 +205,11 @@ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
+@@ -147,6 +206,11 @@ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
          c.message = lv_tr("This plugin runs some of its code as root, the system's administrator "
                            "account, for example to set up USB devices. Turn it on only if you "
                            "trust where it comes from. Klipper restarts.");
@@ -338,7 +328,7 @@ index 0238b84e4c..b8c9575947 100644
          c.gcode = fmt::format("ENABLE_PLUGIN NAME={} ROOT=1", p.name);
          // A job first (root/install.sh, the status line); the restart follows it
          c.restarts = false;
-@@ -156,6 +220,38 @@ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
+@@ -157,6 +221,38 @@ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
      return c;
  }
  
@@ -377,7 +367,7 @@ index 0238b84e4c..b8c9575947 100644
  // ============================================================================
  // LIFECYCLE
  // ============================================================================
-@@ -187,6 +283,12 @@ void Ad5xPluginsOverlay::init_subjects() {
+@@ -188,6 +284,12 @@ void Ad5xPluginsOverlay::init_subjects() {
          UI_MANAGED_SUBJECT_INT(busy_subject_, 1, "ad5x_plugins_busy", subjects_);
          // 0 no catalog, 1 plugins to install, 2 all of them installed
          UI_MANAGED_SUBJECT_INT(catalog_state_subject_, 0, "ad5x_plugins_catalog_state", subjects_);
@@ -390,7 +380,7 @@ index 0238b84e4c..b8c9575947 100644
      });
  }
  
-@@ -206,6 +308,12 @@ void Ad5xPluginsOverlay::register_callbacks() {
+@@ -207,6 +309,12 @@ void Ad5xPluginsOverlay::register_callbacks() {
           [](lv_event_t* e) { get_ad5x_plugins_overlay().handle_update(event_plugin(e)); }},
          {"on_ad5x_plugin_remove",
           [](lv_event_t* e) { get_ad5x_plugins_overlay().handle_remove(event_plugin(e)); }},
@@ -403,7 +393,7 @@ index 0238b84e4c..b8c9575947 100644
      });
  }
  
-@@ -214,6 +322,11 @@ lv_obj_t* Ad5xPluginsOverlay::create(lv_obj_t* parent) {
+@@ -215,6 +323,11 @@ lv_obj_t* Ad5xPluginsOverlay::create(lv_obj_t* parent) {
          return nullptr;
      }
      rows_key_.clear();
@@ -415,7 +405,7 @@ index 0238b84e4c..b8c9575947 100644
      render_rows(true);
      return overlay_root_;
  }
-@@ -377,6 +490,39 @@ const Ad5xInstalledPlugin* Ad5xPluginsOverlay::installed(const std::string& name
+@@ -378,6 +491,39 @@ const Ad5xInstalledPlugin* Ad5xPluginsOverlay::installed(const std::string& name
      return nullptr;
  }
  
@@ -455,7 +445,7 @@ index 0238b84e4c..b8c9575947 100644
  void Ad5xPluginsOverlay::render_rows(bool force) {
      json lists = json::object();
      for (const char* key : {"enabled", "available", "catalog"}) {
-@@ -390,14 +536,19 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+@@ -391,14 +537,19 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
          job && json_util::safe_string(*job, "state") == "failed") {
          lists["failed_job"] = *job;
      }
@@ -479,7 +469,7 @@ index 0238b84e4c..b8c9575947 100644
      }
  
      // A rebuild inside the status deferral would also reset a switch the user
-@@ -410,8 +561,11 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+@@ -411,8 +562,11 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
      lv_obj_t* group = helix::ui::find_required(overlay_root_, "ad5x_plugins_installed", get_name());
      if (group) {
          clear_group_rows(group);
@@ -492,7 +482,7 @@ index 0238b84e4c..b8c9575947 100644
              // Switching off stays possible for a plugin that is on
              const bool blocked = !p.compatible && !p.enabled;
              const char* attrs[] = {
-@@ -424,6 +578,10 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+@@ -425,6 +579,10 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
                  "blocked",     blocked ? "1" : "0",
                  "note",        p.compatible ? "" : lv_tr("Needs a newer Kiln OS"),
                  "manage",      p.builtin ? "" : "1",
@@ -503,7 +493,7 @@ index 0238b84e4c..b8c9575947 100644
                  nullptr};
              if (!lv_xml_create(group, "ad5x_plugin_row", attrs)) {
                  spdlog::warn("[AD5X plugins] cannot create a row for {}", p.name);
-@@ -435,12 +593,15 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+@@ -436,12 +594,15 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
      if (group) {
          clear_group_rows(group);
          for (const auto& p : catalog) {
@@ -520,10 +510,10 @@ index 0238b84e4c..b8c9575947 100644
              if (!lv_xml_create(group, "ad5x_catalog_row", attrs)) {
                  spdlog::warn("[AD5X plugins] cannot create a row for {}", p.name);
 diff --git a/tests/unit/test_job_holds_machine.cpp b/tests/unit/test_job_holds_machine.cpp
-index 93dd81b876..4128348adf 100644
+index b9a26671c2..aa30c80a62 100644
 --- a/tests/unit/test_job_holds_machine.cpp
 +++ b/tests/unit/test_job_holds_machine.cpp
-@@ -827,6 +827,9 @@ constexpr const char* kNoMachineControlFiles[] = {
+@@ -833,6 +833,9 @@ constexpr const char* kNoMachineControlFiles[] = {
      "ui_xml/wizard_wifi_setup.xml",
      // Kiln OS: a sound row picks and plays a sound
      "ui_xml/components/ad5x_sound_event_row.xml",
@@ -849,10 +839,10 @@ index 49480d888d..8ee6a4ca39 100644
 +    CHECK(ad5x_community_notice().button == "Понятно");
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 75deb4f7ba..cb265c9b7a 100644
+index add354f34a..c09a80ba5e 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7222,3 +7222,14 @@ translations:
+@@ -7601,3 +7601,14 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.'
@@ -868,10 +858,10 @@ index 75deb4f7ba..cb265c9b7a 100644
 +  'No community plugins installed': 'No community plugins installed'
 +  'No community plugins in the catalog': 'No community plugins in the catalog'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 266f49b2b5..61cce6e035 100644
+index 91365d987a..353eea878d 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2203,6 +2203,17 @@ translations:
+@@ -2223,6 +2223,17 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Удар сопла: стол почувствовал {} г (предел {} г) на Z {}. Проверьте модель и сопло, затем продолжите или отмените печать.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Удар сопла: стол почувствовал {} г (предел {} г). Проверьте модель и сопло, затем продолжите или отмените печать.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Обнаружен удар сопла. Проверьте модель и сопло, затем продолжите или отмените печать.'

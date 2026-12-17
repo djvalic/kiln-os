@@ -8,10 +8,6 @@ low-filament notification, the telemetry data's "AMS:" line and the
 telemetry wizard's feature list. They say IFS, the AD5X's name for it.
 
 ---
- src/ui/notify/ui_notification_history.cpp      | 2 +-
- src/ui/settings/ui_settings_telemetry_data.cpp | 2 +-
- src/ui/wizard/ui_wizard_telemetry.cpp          | 2 +-
- 3 files changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/src/ui/notify/ui_notification_history.cpp b/src/ui/notify/ui_notification_history.cpp
 index aa54f3ee77..16a81aa2c3 100644
@@ -27,10 +23,10 @@ index aa54f3ee77..16a81aa2c3 100644
      warning_entry.was_modal = false;
      warning_entry.was_read = false;
 diff --git a/src/ui/settings/ui_settings_telemetry_data.cpp b/src/ui/settings/ui_settings_telemetry_data.cpp
-index 816af4fa33..2c04bd5fd3 100644
+index a984e20915..56b004b3bd 100644
 --- a/src/ui/settings/ui_settings_telemetry_data.cpp
 +++ b/src/ui/settings/ui_settings_telemetry_data.cpp
-@@ -469,7 +469,7 @@ std::vector<TelemetryEventLine> describe_telemetry_event(const nlohmann::json& e
+@@ -479,7 +479,7 @@ std::vector<TelemetryEventLine> describe_telemetry_event(const nlohmann::json& e
          }
          // AMS
          if (const auto* a = section("ams")) {
@@ -40,7 +36,7 @@ index 816af4fa33..2c04bd5fd3 100644
                  line += " " + *type;
              }
 diff --git a/src/ui/wizard/ui_wizard_telemetry.cpp b/src/ui/wizard/ui_wizard_telemetry.cpp
-index 36e61b67e7..c0c1ea201b 100644
+index adaeea59f6..19f1094b21 100644
 --- a/src/ui/wizard/ui_wizard_telemetry.cpp
 +++ b/src/ui/wizard/ui_wizard_telemetry.cpp
 @@ -55,7 +55,7 @@ void WizardTelemetryStep::init_info_text_subject() {

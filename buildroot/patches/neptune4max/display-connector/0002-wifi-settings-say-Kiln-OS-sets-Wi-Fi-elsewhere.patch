@@ -1,0 +1,111 @@
+From: djvalic <djvalic@users.noreply.github.com>
+Subject: wifi settings: say Kiln OS sets Wi-Fi elsewhere, not to reboot
+
+Upstream's touch screen Wi-Fi settings need a polkit rule that
+display.service installs; without it they tell the user to restart the
+printer. Kiln OS has no polkit: NetworkManager runs with
+auth-polkit=root-only, so the klipper user the service runs as may list
+networks but never join or change them, and a restart changes nothing.
+Say where Wi-Fi is set instead ("Read only" in the list's status line;
+"Set Wi-Fi in neptune.conf / or over SSH (Kiln OS docs)" as the
+message), and say it when a network is tapped, before the keyboard asks
+for a password that could not be used. Tests updated.
+
+Upstream: not submitted (Kiln OS)
+
+--- a/src/controller/wifi_settings.py
++++ b/src/controller/wifi_settings.py
+@@ -33,6 +33,14 @@ from src.controller.common import (
+ KEYBOARD_LABEL_SETTLE = 0.1
+ 
+ 
++# Kiln OS: the screen may list networks but not join or change them (only
++# root may, NetworkManager auth-polkit=root-only). Wi-Fi is set in the boot
++# partition's neptune/neptune.conf or with nmcli over SSH (docs/neptune4max/
++# wifi.md). Status: 12 characters; message lines: about 29.
++WIFI_READ_ONLY_STATUS = "Read only"
++WIFI_READ_ONLY_LINES = ("Set Wi-Fi in neptune.conf", "or over SSH (Kiln OS docs)")
++
++
+ def _inside(bounds, x, y):
+     x0, y0, x1, y1 = bounds
+     return x0 <= x < x1 and y0 <= y < y1
+@@ -265,12 +273,14 @@ class WifiSettingsMixin:
+         service restart) fixes it.
+         """
+         if not await asyncio.to_thread(wifi_permitted):
+-            return "Need reboot"
++            # Kiln OS: no polkit, only root may change the network
++            # (NetworkManager auth-polkit=root-only); a reboot changes nothing
++            return WIFI_READ_ONLY_STATUS
+         return default
+ 
+     async def _wifi_failure_lines(self, default):
+         if not await asyncio.to_thread(wifi_permitted):
+-            return ["Restart the printer", "to use WiFi settings"]
++            return list(WIFI_READ_ONLY_LINES)
+         return [default]
+ 
+     async def _wifi_scan(self):
+@@ -286,7 +296,7 @@ class WifiSettingsMixin:
+         if not await asyncio.to_thread(wifi_permitted):
+             # "dev wifi list --rescan yes" quietly skips a scan it isn't allowed
+             # to do and lists only what NetworkManager already knows
+-            self.wifi_status = "Need reboot"
++            self.wifi_status = WIFI_READ_ONLY_STATUS
+             await self._draw_wifi_list()
+             return
+         self.wifi_status = "Scanning..."
+@@ -301,6 +311,12 @@ class WifiSettingsMixin:
+ 
+     async def _wifi_select(self, network):
+         ssid = network["ssid"]
++        if not await asyncio.to_thread(wifi_permitted):
++            # Kiln OS: say so before the keyboard, not after the password;
++            # on top of the list, so its OK goes back to the list
++            self.display.stage_wifi_message(ssid, list(WIFI_READ_ONLY_LINES), True)
++            await self._navigate_to_page(PAGE_SETTINGS_WIFI_ERROR)
++            return
+         profiles = await asyncio.to_thread(saved_wifi_profiles)
+         _annotate([network], profiles)
+         if network["in_use"] or network["saved"]:
+--- a/tests/wifi_test.py
++++ b/tests/wifi_test.py
+@@ -361,12 +361,26 @@ async def test_failed_connect_says_why(result, message):
+ 
+ 
+ @pytest.mark.asyncio
+-async def test_connect_without_permission_asks_for_a_restart():
++async def test_connect_without_permission_says_where_wifi_is_set():
++    # Kiln OS: only root may change the network, a restart changes nothing
+     controller = keyboard_open_on("Office")
+     with nm(connect=(False, "Error: Not authorized", None), permitted=False):
+         controller.handle_wifi_password("secret123")
+         await controller._wifi_task
+-    assert controller.message() == ("Office", ["Restart the printer", "to use WiFi settings"], True)
++    assert controller.message() == ("Office", ["Set Wi-Fi in neptune.conf", "or over SSH (Kiln OS docs)"], True)
++
++
++@pytest.mark.asyncio
++async def test_without_permission_a_network_tap_says_so_before_the_keyboard():
++    controller = await list_controller(permitted=False)
++    with nm(permitted=False) as mocks:
++        await controller.run("wifi_select_1")
++        assert controller.history == [PAGE_SETTINGS_WIFI, PAGE_SETTINGS_WIFI_ERROR]
++        controller.display.stage_wifi_password.assert_not_called()
++        assert controller.message() == ("Office", ["Set Wi-Fi in neptune.conf", "or over SSH (Kiln OS docs)"], True)
++        await controller.run("wifi_message_ok")
++    mocks.connect_wifi.assert_not_called()
++    assert controller.history == [PAGE_SETTINGS_WIFI]
+ 
+ 
+ @pytest.mark.parametrize("component", [1, 2, 3, 8])
+@@ -767,7 +781,7 @@ async def test_no_scan_with_wifi_off():
+ 
+ 
+ @pytest.mark.asyncio
+-@pytest.mark.parametrize("permitted, status", [(False, "Need reboot"), (True, "Scan failed")])
++@pytest.mark.parametrize("permitted, status", [(False, "Read only"), (True, "Scan failed")])
+ async def test_failed_scan_says_why(permitted, status):
+     controller = FakeController()
+     with patch("src.controller.wifi_settings.scan_networks", return_value=[]) as scan, \

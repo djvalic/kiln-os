@@ -21,7 +21,7 @@
 #   - applying patches/shared/*.patch (the panel hook, display, serial, Wi-Fi fixes), then
 #     patches/$BOARD/*.patch if that folder exists (none does yet: every patch is shared)
 #   SDK=DIR                   Ingenic SDK checkout (default ~/workspace/ingenic-sdk-6.6,
-#                             github.com/Llixuma/ingenic-linux-kernel6.6-x2000-v1.0-20250221)
+#                             INGENIC_SDK_URL in buildroot/PINS)
 # Output: $SDK/out-ad5x/xImage-ad5x-6.6 (legacy uImage, load=entry=0x80f00000)
 set -euo pipefail
 
@@ -187,7 +187,7 @@ grep -E "($BOARD|flashforge-x2600).*[Ww]arning" "$OUT/build-$BOARD.log" || echo 
 # quick and a full build must agree on it. It comes from the SDK tree's
 # localversion-rt plus CONFIG_LOCALVERSION; pin it here so a changed SDK checkout
 # fails the build instead of silently changing the string.
-EXPECT_RELEASE=${EXPECT_RELEASE:-6.6.18-rt23-$TAG}
+EXPECT_RELEASE=${EXPECT_RELEASE:-6.6.164-rt86-$TAG}
 got_release=$(cat "$OUT/include/config/kernel.release")
 if [ "$got_release" != "$EXPECT_RELEASE" ]; then
 	echo "ERROR: kernel release is '$got_release', expected '$EXPECT_RELEASE'"

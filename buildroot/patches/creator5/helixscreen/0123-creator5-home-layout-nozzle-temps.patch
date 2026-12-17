@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Tue, 8 Dec 2026 18:00:00 -0700
-Subject: [PATCH] home: Creator 5 default home layout with every hotend's temperature
+Subject: [PATCH] home: Creator 5 default home layout with every hotend's
+ temperature
 
 Upstream's default layout gives a printer without a tool changer object
 one Nozzle Temperature tile, the active extruder's. Kiln OS's Creator 5
@@ -36,14 +37,12 @@ changer arrangement is upstream's.
 
 Kiln per-printer split: Creator 5 only (creator5/); the AD5X build never
 applies it.
+
 ---
- .../config/panel_widgets/creator5/home.json   | 154 ++++++++++++++++++
- .../panel_widgets/creator5_pro/home.json      | 154 ++++++++++++++++++
- 2 files changed, 308 insertions(+)
 
 diff --git a/assets/config/panel_widgets/creator5/home.json b/assets/config/panel_widgets/creator5/home.json
 new file mode 100644
-index 00000000..1001f350
+index 0000000000..1001f350fe
 --- /dev/null
 +++ b/assets/config/panel_widgets/creator5/home.json
 @@ -0,0 +1,154 @@
@@ -203,7 +202,7 @@ index 00000000..1001f350
 +}
 diff --git a/assets/config/panel_widgets/creator5_pro/home.json b/assets/config/panel_widgets/creator5_pro/home.json
 new file mode 100644
-index 00000000..1001f350
+index 0000000000..1001f350fe
 --- /dev/null
 +++ b/assets/config/panel_widgets/creator5_pro/home.json
 @@ -0,0 +1,154 @@

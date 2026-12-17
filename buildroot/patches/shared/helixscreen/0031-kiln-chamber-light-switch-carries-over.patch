@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Tue, 27 Oct 2026 21:22:18 -0400
+Subject: [PATCH] settings: Kiln's chamber light switch carries over to
+ upstream's
+
+HelixScreen 1.2.0-alpha.12 has the chamber light follow the screen's
+sleep itself (upstream c848a84cd7, prestonbrown/helixscreen#2255:
+Settings > Display > Light Off With Screen and Light Off Delay, idle
+printer only, the light back at wake, a job taking the machine wakes
+the screen). This patch used to add Kiln's own version of it
+(display/chamber_light_off_on_sleep, "Chamber light off when the screen
+sleeps"); now it only carries a saved Kiln switch over to upstream's
+setting once, at the shortest delay (1 minute), so a printer that had it
+on keeps it on after the update.
+
+Upstream: not applicable (Kiln OS settings migration)
+
+---
+
+diff --git a/src/settings/display_settings_manager.cpp b/src/settings/display_settings_manager.cpp
+index 4516627a92..2c0222d73a 100644
+--- a/src/settings/display_settings_manager.cpp
++++ b/src/settings/display_settings_manager.cpp
+@@ -359,6 +359,20 @@ void DisplaySettingsManager::init_subjects() {
+ 
+     UI_MANAGED_SUBJECT_INT(display_sleep_subject_, sleep_sec, "settings_display_sleep", subjects_);
+ 
++    // Kiln OS: its own "chamber light off when the screen sleeps" switch (before
++    // HelixScreen 1.2.0-alpha.12) carries over to upstream's Light Off With Screen, at the
++    // shortest delay (Kiln's switched the light off as the screen slept).
++    if (config->exists("/display/chamber_light_off_on_sleep") &&
++        !config->exists("/display/chamber_light_sleep")) {
++        const bool on = config->get<bool>("/display/chamber_light_off_on_sleep", false);
++        config->set<bool>("/display/chamber_light_sleep", on);
++        if (on) {
++            config->set<int>("/display/chamber_light_sleep_delay", 0);
++        }
++        config->save();
++        spdlog::info("[DisplaySettingsManager] Migrated chamber_light_off_on_sleep={}", on);
++    }
++
+     settings_.init(subjects_);
+     UI_MANAGED_SUBJECT_STRING(gcode_mode_options_subject_, gcode_mode_options_buf_,
+                               gcode_mode_options().c_str(), "settings_gcode_mode_options",

@@ -40,25 +40,14 @@ row when helix::kiln_host_power() is true. Other builds keep it. Test:
 the row hidden on Kiln, shown elsewhere.
 
 Upstream: not applicable (Kiln OS specific)
+
 ---
- include/ui_panel_advanced.h              |   1 +
- include/ui_settings_safety.h             |   2 +
- src/ui/controls/ui_panel_advanced.cpp    |   7 +-
- src/ui/panel_widgets/shutdown_widget.cpp |  87 ++++++--
- src/ui/panel_widgets/shutdown_widget.h   |  38 +++-
- src/ui/settings/ui_settings_safety.cpp   |  12 ++
- tests/unit/test_kiln_power_entries.cpp   | 263 +++++++++++++++++++++++
- translations/en.yml                      |   5 +
- translations/ru.yml                      |   5 +
- ui_xml/advanced_panel.xml                |   9 +-
- 10 files changed, 401 insertions(+), 28 deletions(-)
- create mode 100644 tests/unit/test_kiln_power_entries.cpp
 
 diff --git a/include/ui_panel_advanced.h b/include/ui_panel_advanced.h
-index e5d45adef0..11190d67bb 100644
+index d30910ef85..6eb594c983 100644
 --- a/include/ui_panel_advanced.h
 +++ b/include/ui_panel_advanced.h
-@@ -167,6 +167,7 @@ class AdvancedPanel : public PanelBase {
+@@ -174,6 +174,7 @@ class AdvancedPanel : public PanelBase {
      // Both POWER rows (Shutdown, Reboot) open the same shared dialog — the
      // dialog itself presents shutdown vs. reboot buttons and, on dual-host
      // setups, the printer/screen/both scope. Single handler reflects that.
@@ -80,10 +69,10 @@ index edc8dc8b6d..b7f3bb0482 100644
  
  inline SafetySettingsOverlay& get_safety_settings_overlay() {
 diff --git a/src/ui/controls/ui_panel_advanced.cpp b/src/ui/controls/ui_panel_advanced.cpp
-index aae270d2da..c8bae8e3f1 100644
+index 418aa7b536..4d667a42b3 100644
 --- a/src/ui/controls/ui_panel_advanced.cpp
 +++ b/src/ui/controls/ui_panel_advanced.cpp
-@@ -293,9 +293,10 @@ void AdvancedPanel::on_advanced_reboot_clicked(lv_event_t* /*e*/) {
+@@ -298,9 +298,10 @@ void AdvancedPanel::on_advanced_reboot_clicked(lv_event_t* /*e*/) {
  // POWER HANDLER — shares the same dialog the home-panel power widget uses
  
  void AdvancedPanel::handle_power_clicked(PowerIntent intent) {
@@ -98,7 +87,7 @@ index aae270d2da..c8bae8e3f1 100644
  
  // TIMELAPSE SETUP HANDLER
 diff --git a/src/ui/panel_widgets/shutdown_widget.cpp b/src/ui/panel_widgets/shutdown_widget.cpp
-index f038a3127d..d77692477b 100644
+index dbae64cb8f..f8de54f088 100644
 --- a/src/ui/panel_widgets/shutdown_widget.cpp
 +++ b/src/ui/panel_widgets/shutdown_widget.cpp
 @@ -5,6 +5,7 @@
@@ -109,7 +98,7 @@ index f038a3127d..d77692477b 100644
  #include "core/observer_guard.h"
  #include "ui_shutdown_modal.h"
  #include "ui_split_button.h"
-@@ -513,29 +514,81 @@ std::string kiln_power_failure_message(const std::string& err_message, bool is_r
+@@ -518,29 +519,78 @@ std::string kiln_power_failure_message(const std::string& err_message, bool is_r
                         why);
  }
  
@@ -147,7 +136,7 @@ index f038a3127d..d77692477b 100644
 +                                          is_reboot ? lv_tr("Restarting printer...")
 +                                                    : lv_tr("Shutting down printer..."),
 +                                          8000);
-         });
++        });
 +    };
 +    auto on_err = [is_reboot, action](const MoonrakerError& err) {
 +        spdlog::warn("[ShutdownDialog] Kiln OS: machine {} refused ({}, {}): {}", action, err.code,
@@ -156,7 +145,7 @@ index f038a3127d..d77692477b 100644
 +        helix::ui::queue_update("ShutdownDialog::kiln_power_refused", [message, is_reboot]() {
 +            ToastManager::instance().show(
 +                ToastSeverity::ERROR, kiln_power_failure_message(message, is_reboot).c_str(), 8000);
-+        });
+         });
 +    };
 +    if (is_reboot) {
 +        api->machine_reboot(on_ok, on_err);
@@ -188,11 +177,8 @@ index f038a3127d..d77692477b 100644
 +                             is_reboot ? PowerIntent::Reboot : PowerIntent::Shutdown);
 +        return;
 +    }
-+    // Same backstops as show_shutdown_dialog()
-+    if (!helix::platform_host_power_supported()) {
-+        spdlog::info("[ShutdownDialog] Platform without host power support — ignoring request");
-+        return;
-+    }
++    // Same backstop as show_shutdown_dialog(). The request is Moonraker's
++    // machine.shutdown / machine.reboot, which every client can send.
 +    if (!api) {
 +        spdlog::warn("[ShutdownDialog] No API available");
 +        return;
@@ -209,10 +195,10 @@ index f038a3127d..d77692477b 100644
  
  bool kiln_power_locked(bool kiln_host_power, bool job_holds_machine) {
 diff --git a/src/ui/panel_widgets/shutdown_widget.h b/src/ui/panel_widgets/shutdown_widget.h
-index bf9f38ade0..faf8507cac 100644
+index d403634829..18e61a8f0a 100644
 --- a/src/ui/panel_widgets/shutdown_widget.h
 +++ b/src/ui/panel_widgets/shutdown_widget.h
-@@ -108,13 +108,41 @@ ShutdownDialogPlan plan_power_dialog(bool kiln_host_power, bool api_connected,
+@@ -119,13 +119,41 @@ ShutdownDialogPlan plan_power_dialog(bool kiln_host_power, bool api_connected,
  /// "Shutdown failed" when the message is empty.
  std::string kiln_power_failure_message(const std::string& err_message, bool is_reboot);
  
@@ -559,10 +545,10 @@ index 0000000000..1ad11e0fc4
 +    set_kiln_host_power_override(-1);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 8b0753a851..4042f4f5e1 100644
+index 64ff53f859..fed8e2fcf3 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6829,6 +6829,11 @@ translations:
+@@ -7208,6 +7208,11 @@ translations:
    'Extended memory available': 'Extended memory available'
    'This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, the same on every AD5X. You can switch Extended memory on in Settings > System. It isn''t needed; it is off by default.': 'This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, the same on every AD5X. You can switch Extended memory on in Settings > System. It isn''t needed; it is off by default.'
    'Restart now?': 'Restart now?'
@@ -575,10 +561,10 @@ index 8b0753a851..4042f4f5e1 100644
    'Welcome to Kiln OS': 'Welcome to Kiln OS'
    'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index d4359f292c..9d73b84d8c 100644
+index acd84b3c97..0071cbbac0 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7179,6 +7179,11 @@ translations:
+@@ -7434,6 +7434,11 @@ translations:
    'This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, the same on every AD5X. You can switch Extended memory on in Settings > System. It isn''t needed; it is off by default.': 'В принтере 512 МБ, а Kiln OS на всех AD5X по умолчанию использует 256 МБ. Расширенную память можно включить в Настройки > Система. Это не обязательно.'
    'Restart now?': 'Перезапустить сейчас?'
    'Cancel sent. The printer stops its start sequence at the next safe point.': 'Отмена отправлена. Принтер остановит стартовую последовательность в ближайшей безопасной точке.'
@@ -591,21 +577,17 @@ index d4359f292c..9d73b84d8c 100644
    'IFS not detected': 'IFS не обнаружен'
    'IFS Active: ': 'IFS активен: '
 diff --git a/ui_xml/advanced_panel.xml b/ui_xml/advanced_panel.xml
-index 1077920c83..0bc183e473 100644
+index a003f4aae1..a21225533c 100644
 --- a/ui_xml/advanced_panel.xml
 +++ b/ui_xml/advanced_panel.xml
-@@ -283,15 +283,18 @@
+@@ -283,11 +283,14 @@
        <!-- Both rows open the same dialog the home-panel power widget uses,
             which handles single-/dual-host scope and confirms the action. With
             Safety's power confirmation off, a single-host screen skips the
--           dialog and runs the row's own action.
+-           dialog and runs the row's own action. -->
 +           dialog and runs the row's own action. Kiln OS: each row asks only for its
-+           own action.
-            Hidden whole (header + rows) on platforms without host power
-            controls (Android) — see platform_host_power_supported in
-            app_globals.cpp. -->
++           own action. -->
        <setting_group name="group_power">
-         <bind_flag_if_eq subject="platform_host_power_supported" flag="hidden" ref_value="0"/>
          <setting_group_header title="POWER" icon="power" hide_icon="false"/>
 -        <!-- Shutdown / Reboot — both rows open the same dialog (which presents
 -           both actions plus, on dual-host, the printer/screen/both scope). -->

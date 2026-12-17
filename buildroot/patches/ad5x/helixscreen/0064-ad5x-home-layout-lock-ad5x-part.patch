@@ -19,7 +19,7 @@ Kiln per-printer split: the ad5x part of shared/0064-ad5x-home-layout-lock.patch
 ---
 
 diff --git a/src/ui/tour/tour_steps_kiln.cpp b/src/ui/tour/tour_steps_kiln.cpp
-index b8ef5af3..cc96631d 100644
+index b8ef5af3fb..cc96631dfa 100644
 --- a/src/ui/tour/tour_steps_kiln.cpp
 +++ b/src/ui/tour/tour_steps_kiln.cpp
 @@ -62,7 +62,8 @@ std::vector<TourStep> build_kiln_tour_steps(bool has_ams, int seen_version) {

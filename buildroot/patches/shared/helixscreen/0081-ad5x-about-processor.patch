@@ -1,4 +1,4 @@
-From 83e7fee4cd18f07e410c55d42406df40b1f5e29b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Wed, 18 Nov 2026 11:48:11 -0700
 Subject: [PATCH] ad5x: About shows the X2600 variant
@@ -28,15 +28,6 @@ installs only the en and ru packs, which are unchanged.
 Signed-off-by: Hunter Laux <hunterlaux@gmail.com>
 
 ---
- include/system/kiln_hardware.h        |  55 +++++++++++++-
- include/ui_settings_about.h           |   3 +
- src/platform/kiln_hardware.cpp        | 136 ++++++++++++++++++++++++++++++++++
- src/ui/settings/ui_settings_about.cpp |  13 +++-
- tests/unit/test_kiln_hardware.cpp     | 117 ++++++++++++++++++++++++++++-
- translations/en.yml                   |   1 +
- translations/ru.yml                   |   1 +
- ui_xml/about_settings_overlay.xml     |   7 +-
- 8 files changed, 324 insertions(+), 9 deletions(-)
 
 diff --git a/include/system/kiln_hardware.h b/include/system/kiln_hardware.h
 index 5e7d369308..bd2bf24209 100644
@@ -470,10 +461,10 @@ index 94fc531456..0d45b22774 100644
      Root r;
      SECTION("no eMMC: no row") {
 diff --git a/translations/en.yml b/translations/en.yml
-index b30d406590..c9cf661c9b 100644
+index c3e3121a45..2d11ed034d 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -4032,6 +4032,7 @@ translations:
+@@ -4223,6 +4223,7 @@ translations:
    Proceed: Proceed
    # Source: abort_progress_modal.xml:20
    Processing...: Processing...
@@ -482,10 +473,10 @@ index b30d406590..c9cf661c9b 100644
    Profile '{}': Profile '{}'
    Profile deleted: Profile deleted
 diff --git a/translations/ru.yml b/translations/ru.yml
-index d91f76c111..69d142a52f 100644
+index d22ef21e62..da3a7bffbc 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -4243,6 +4243,7 @@ translations:
+@@ -4353,6 +4353,7 @@ translations:
    # Source: abort_progress_modal.xml:20
    Processing...: 'Обработка...'
    Profile '{}': 'Профиль ''{}'''
@@ -494,11 +485,11 @@ index d91f76c111..69d142a52f 100644
    Profile name (e.g., default): Имя профиля (например, default)
    Profile names cannot contain ';': "Имена профилей не могут содержать ';'"
 diff --git a/ui_xml/about_settings_overlay.xml b/ui_xml/about_settings_overlay.xml
-index cceac09e7a..49f09b435a 100644
+index 3d3bd6154e..35b59c3f38 100644
 --- a/ui_xml/about_settings_overlay.xml
 +++ b/ui_xml/about_settings_overlay.xml
 @@ -69,7 +69,12 @@
-         <bind_flag_if_eq subject="settings_is_android" flag="hidden" ref_value="1"/>
+         <bind_flag_if_eq subject="settings_is_sandboxed_app" flag="hidden" ref_value="1"/>
          <setting_info_row name="row_host_arch" label="Host" icon="sysinfo" bind_value="host_arch_value"/>
        </lv_obj>
 -      <!-- Kiln OS: the eMMC (hidden elsewhere) -->

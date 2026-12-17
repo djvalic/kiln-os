@@ -1205,8 +1205,9 @@ BOOT_RECOVERY=$DEV_DIR/boot-recovery
 OS_UPDATES_ON=${AD5X_DATA:-/data}/ad5x/os-updates.enable
 
 # device_install_request: Moonraker's "install" (file name, sha256) in the
-# device mode: a Kiln OS update file, kiln-os-VERSION-ID-update.FORMAT
-# (device.toml [updates] package), handed to the device's installer as
+# device mode: a Kiln OS update file, kiln-os-VERSION-MAKER-MODEL-update.FORMAT
+# or the old name kiln-os-VERSION-ID-update.FORMAT (device.toml [release]
+# asset_prefix, [updates] package), handed to the device's installer as
 # "$OS_UPDATE install FILE SHA256" once staged. The installer checks the
 # file (its device, its sha256) and writes it where the device boots it
 # next; its exit code: 0 written (this reboots into it), 3 refused (its

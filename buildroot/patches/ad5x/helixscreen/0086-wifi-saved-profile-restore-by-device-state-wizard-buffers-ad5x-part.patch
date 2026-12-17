@@ -1,4 +1,4 @@
-From 10fa425bdb2aed028fc982b71014675d3aa928c3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Thu, 19 Nov 2026 14:18:30 -0500
 Subject: [PATCH] wifi, ad5x: a saved profile put back by the device's state;
@@ -68,7 +68,7 @@ Kiln per-printer split: the ad5x part of shared/0086-wifi-saved-profile-restore-
 ---
 
 diff --git a/include/ui_wizard_ad5x_setup.h b/include/ui_wizard_ad5x_setup.h
-index a49748ec..44ba5840 100644
+index a49748ec91..44ba58401e 100644
 --- a/include/ui_wizard_ad5x_setup.h
 +++ b/include/ui_wizard_ad5x_setup.h
 @@ -301,8 +301,11 @@ class Ad5xSetupModel {
@@ -86,10 +86,10 @@ index a49748ec..44ba5840 100644
      char message_buf_[256] = "";
      char results_buf_[1536] = "";
 diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-index 9099de2e..875f2303 100644
+index 728d5be54f..c7eeb39b6d 100644
 --- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
 +++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-@@ -147,9 +147,20 @@ std::string result_string(const json& value) {
+@@ -149,9 +149,20 @@ std::string result_string(const json& value) {
  }
  
  void copy_if_changed(lv_subject_t* subject, const std::string& text) {

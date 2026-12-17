@@ -2,6 +2,9 @@ From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Tue, 20 Oct 2026 22:00:00 -0400
 Subject: [PATCH] settings: AD5X bed heat soak; checks after a nozzle change
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
 
 Settings > Printer gets a "Bed Heat Soak" row after Nozzle Size, shown
 only where Klipper has the ad5x_soak object, with "On · 60 °C 7:00" or
@@ -31,7 +34,7 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ui_ad5x_nozzle.h b/include/ui_ad5x_nozzle.h
-index 451fe764..004cf40a 100644
+index 451fe764ba..004cf40a9f 100644
 --- a/include/ui_ad5x_nozzle.h
 +++ b/include/ui_ad5x_nozzle.h
 @@ -12,7 +12,9 @@
@@ -58,10 +61,10 @@ index 451fe764..004cf40a 100644
  
  namespace helix::ui {
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 772e6a4f..afcf6212 100644
+index 690369ed11..fedaa4c726 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
-@@ -163,6 +163,8 @@ class SettingsPanel : public PanelBase {
+@@ -167,6 +167,8 @@ class SettingsPanel : public PanelBase {
      helix::Subject show_ad5x_plugins_subject_{};
      // 1 when the printer has the AD5X nozzle object: unhides "Nozzle Size"
      helix::Subject show_ad5x_nozzle_subject_{};
@@ -72,7 +75,7 @@ index 772e6a4f..afcf6212 100644
      // refreshed by refresh_status_lines().
 diff --git a/include/ui_settings_ad5x_soak.h b/include/ui_settings_ad5x_soak.h
 new file mode 100644
-index 00000000..802757e2
+index 0000000000..802757e280
 --- /dev/null
 +++ b/include/ui_settings_ad5x_soak.h
 @@ -0,0 +1,233 @@
@@ -310,7 +313,7 @@ index 00000000..802757e2
 +
 +} // namespace helix::settings
 diff --git a/include/ui_wizard_ad5x_setup.h b/include/ui_wizard_ad5x_setup.h
-index 09a2e251..cf6906a6 100644
+index 09a2e251d9..cf6906a639 100644
 --- a/include/ui_wizard_ad5x_setup.h
 +++ b/include/ui_wizard_ad5x_setup.h
 @@ -20,6 +20,10 @@
@@ -374,10 +377,10 @@ index 09a2e251..cf6906a6 100644
  /// `// action:ad5x_setup_wizard`, and drop the start-up flag file it wrote
  /// (HELIX_WIZARD_FLAG_FILE), which this run then answers. Idempotent per client.
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 9aba56cc..3a7513cb 100644
+index 9ba44a2008..2e3d87f706 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1635,6 +1635,16 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1932,6 +1932,16 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  
@@ -395,10 +398,10 @@ index 9aba56cc..3a7513cb 100644
      // small fields that change only with LOG_MODE, so the whole object.
      {
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 38507e5a..78ca5f56 100644
+index 31bfb50697..4d8292dd1d 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -15,6 +15,7 @@
+@@ -17,6 +17,7 @@
  #include "ui_panel_memory_stats.h"
  #include "ui_printer_manager_overlay.h"
  #include "ui_settings_ad5x_plugins.h"
@@ -406,7 +409,7 @@ index 38507e5a..78ca5f56 100644
  #include "ui_settings_appearance.h"
  #include "ui_settings_connection.h"
  #include "ui_settings_display.h"
-@@ -180,6 +181,9 @@ void SettingsPanel::init_subjects() {
+@@ -183,6 +184,9 @@ void SettingsPanel::init_subjects() {
      UI_MANAGED_SUBJECT_INT(show_ad5x_nozzle_subject_, 0, "settings_show_ad5x_nozzle", subjects_);
      // The Nozzle Size row's line (ad5x_nozzle_size_text) follows the printer's object
      helix::ad5x_nozzle::model().init_subjects();
@@ -416,7 +419,7 @@ index 38507e5a..78ca5f56 100644
  
      // Live status line under each stateful root row; refresh_status_lines()
      // fills these in, first from setup() and then on every return to the root.
-@@ -274,6 +278,11 @@ void SettingsPanel::refresh_status_lines() {
+@@ -277,6 +281,11 @@ void SettingsPanel::refresh_status_lines() {
      if (has_nozzle) {
          helix::ad5x_nozzle::model().start();
      }
@@ -428,7 +431,7 @@ index 38507e5a..78ca5f56 100644
      // Formatted here rather than once at init, so it is in the language of the
      // latest return to the settings root.
      lv_subject_set_string(&settings_status_display_subject_,
-@@ -461,6 +470,7 @@ void register_settings_panel_callbacks() {
+@@ -470,6 +479,7 @@ void register_settings_panel_callbacks() {
          {"on_connection_clicked", nav_row<get_connection_settings_overlay>()},
          {"on_updates_clicked", nav_row<get_updates_settings_overlay>()},
          {"on_ad5x_plugins_clicked", nav_row<get_ad5x_plugins_overlay>()},
@@ -437,11 +440,11 @@ index 38507e5a..78ca5f56 100644
          // Rows outside the everyday set bind hidden to settings_advanced.
          {"on_advanced_settings_changed",
 diff --git a/src/ui/ui_ad5x_nozzle.cpp b/src/ui/ui_ad5x_nozzle.cpp
-index 2fcfda83..1f7d232a 100644
+index 1134d7324d..303f4586f1 100644
 --- a/src/ui/ui_ad5x_nozzle.cpp
 +++ b/src/ui/ui_ad5x_nozzle.cpp
-@@ -4,6 +4,8 @@
- 
+@@ -6,6 +6,8 @@
+ #include "printer_print_state.h"
  #include "ui_emergency_stop.h"
  #include "ui_error_reporting.h"
 +#include "core/timer_guard.h"
@@ -449,7 +452,7 @@ index 2fcfda83..1f7d232a 100644
  
  #include "app_globals.h"
  #include "i_moonraker_api.h"
-@@ -308,6 +310,88 @@ Ad5xNozzleModel& model() {
+@@ -310,6 +312,88 @@ Ad5xNozzleModel& model() {
      return helix::lazy_global<Ad5xNozzleModel>("Ad5xNozzleModel");
  }
  
@@ -538,7 +541,7 @@ index 2fcfda83..1f7d232a 100644
  } // namespace helix::ad5x_nozzle
  
  // ============================================================================
-@@ -359,10 +443,12 @@ void Ad5xNozzleModal::on_ok() {
+@@ -361,10 +445,12 @@ void Ad5xNozzleModal::on_ok() {
          fmt::format(lv_tr("Change the nozzle size to {}?"), ad5x_nozzle::size_label(mm));
      modal_confirm(title.c_str(), lv_tr("Klipper restarts to apply this. Continue?"),
                    ModalSeverity::Warning, lv_tr("Change"), [mm]() {
@@ -554,14 +557,17 @@ index 2fcfda83..1f7d232a 100644
  }
 diff --git a/src/ui/ui_settings_ad5x_soak.cpp b/src/ui/ui_settings_ad5x_soak.cpp
 new file mode 100644
-index 00000000..f5f20b8f
+index 0000000000..dfb5d3e70e
 --- /dev/null
 +++ b/src/ui/ui_settings_ad5x_soak.cpp
-@@ -0,0 +1,729 @@
+@@ -0,0 +1,732 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_settings_ad5x_soak.h"
 +
++#include "printer_network_state.h"
++#include "printer_print_state.h"
++#include "printer_temperature_state.h"
 +#include "ui_callback_helpers.h"
 +#include "ui_error_reporting.h"
 +#include "ui_modal.h"
@@ -1288,10 +1294,10 @@ index 00000000..f5f20b8f
 +
 +} // namespace helix::settings
 diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-index ff550606..7b80b507 100644
+index cef35c9e2f..69e61e7c89 100644
 --- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
 +++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-@@ -87,6 +87,12 @@ const std::vector<StepSpec> k_specs = {
+@@ -88,6 +88,12 @@ const std::vector<StepSpec> k_specs = {
       true},
  };
  
@@ -1304,7 +1310,7 @@ index ff550606..7b80b507 100644
  /// Result labels for the save step's overview, in wizard order.
  struct ResultLabel {
      const char* key;
-@@ -157,6 +163,10 @@ std::vector<wizard::StepId> step_ids() {
+@@ -158,6 +164,10 @@ std::vector<wizard::StepId> step_ids() {
      return ids;
  }
  
@@ -1315,7 +1321,7 @@ index ff550606..7b80b507 100644
  bool available(const wizard::StepContext& ctx) {
      if (ctx.config && ctx.config->get_preset() == "ad5x") {
          return true;
-@@ -273,7 +283,10 @@ void Ad5xSetupModel::activate(const StepSpec* spec) {
+@@ -274,7 +284,10 @@ void Ad5xSetupModel::activate(const StepSpec* spec) {
      }
  
      if (subjects_initialized_ && spec) {
@@ -1327,7 +1333,7 @@ index ff550606..7b80b507 100644
          set_if_changed(&is_zoffset_, std::strcmp(spec->key, "zoffset") == 0 ? 1 : 0);
      }
      query_status();
-@@ -313,9 +326,34 @@ json Ad5xSetupModel::step_options() const {
+@@ -314,9 +327,34 @@ json Ad5xSetupModel::step_options() const {
              options["keep_bed"] = 1;
          }
      }
@@ -1362,7 +1368,7 @@ index ff550606..7b80b507 100644
  void Ad5xSetupModel::send(const std::string& action, double delta) {
      if (!active_) {
          return;
-@@ -657,16 +695,38 @@ Ad5xSetupModel& model() {
+@@ -658,16 +696,38 @@ Ad5xSetupModel& model() {
      return owner().model;
  }
  
@@ -1406,7 +1412,7 @@ index ff550606..7b80b507 100644
  void watch_wizard_requests() {
 diff --git a/tests/unit/test_settings_ad5x_soak.cpp b/tests/unit/test_settings_ad5x_soak.cpp
 new file mode 100644
-index 00000000..136f3e8c
+index 0000000000..136f3e8cd7
 --- /dev/null
 +++ b/tests/unit/test_settings_ad5x_soak.cpp
 @@ -0,0 +1,94 @@
@@ -1506,7 +1512,7 @@ index 00000000..136f3e8c
 +}
 diff --git a/ui_xml/settings_ad5x_soak_overlay.xml b/ui_xml/settings_ad5x_soak_overlay.xml
 new file mode 100644
-index 00000000..f5780e3c
+index 0000000000..f5780e3c8b
 --- /dev/null
 +++ b/ui_xml/settings_ad5x_soak_overlay.xml
 @@ -0,0 +1,126 @@
@@ -1637,7 +1643,7 @@ index 00000000..f5780e3c
 +  </view>
 +</component>
 diff --git a/ui_xml/settings_panel.xml b/ui_xml/settings_panel.xml
-index 58c3d1ed..56125e8c 100644
+index 58c3d1ed29..56125e8c60 100644
 --- a/ui_xml/settings_panel.xml
 +++ b/ui_xml/settings_panel.xml
 @@ -60,6 +60,12 @@

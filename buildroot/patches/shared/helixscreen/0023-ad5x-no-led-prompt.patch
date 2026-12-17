@@ -10,15 +10,12 @@ records a new LED as acknowledged (Hardware Health lists it, nothing
 asks). A strip is set up in Settings > LED Settings.
 
 ---
- src/printer/hardware_validator.cpp     | 19 ++++++++++++++++++-
- src/ui/wizard/ui_wizard_led_select.cpp | 19 +++----------------
- 2 files changed, 21 insertions(+), 17 deletions(-)
 
 diff --git a/src/printer/hardware_validator.cpp b/src/printer/hardware_validator.cpp
-index 585846d9d8..801e8f4d96 100644
+index f3b961d041..78d750532e 100644
 --- a/src/printer/hardware_validator.cpp
 +++ b/src/printer/hardware_validator.cpp
-@@ -101,7 +101,24 @@ HardwareValidationResult HardwareValidator::validate(Config* config,
+@@ -102,7 +102,24 @@ HardwareValidationResult HardwareValidator::validate(Config* config,
      const auto present = inv::discovered_items(hardware);
      const auto in_use = inv::in_use_names(config, hardware);
      const auto before = inventory.entries();

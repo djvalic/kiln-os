@@ -11,15 +11,12 @@ has one row of 1 mm arrows named by direction (Left, Right, Front,
 Back); the 0.1 mm steps are gone.
 
 ---
- src/ui/wizard/ui_wizard_ad5x_setup.cpp | 10 +++---
- ui_xml/wizard_ad5x_setup.xml           | 42 +++++++-------------------
- 2 files changed, 15 insertions(+), 37 deletions(-)
 
 diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-index 6ec85088a3..27b1d98fc1 100644
+index 8ebb795f9d..a53bd2a91f 100644
 --- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
 +++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-@@ -77,14 +77,12 @@ const std::vector<StepSpec> k_specs = {
+@@ -78,14 +78,12 @@ const std::vector<StepSpec> k_specs = {
       "load and unload distances. Load filament into the slots you use first.",
       false},
      {StepId::Ad5xTrash, "trash", "wizard_ad5x_trash",

@@ -14,14 +14,12 @@ shared/0096-kiln-wizard-kept-over-ifs-insert.patch (the kept screen
 layer, the insert policy's wizard guard and ui_wizard_reshow()).
 
 ---
- src/ui/settings/ui_panel_settings.cpp | 17 +++++++++++++++--
- 1 file changed, 15 insertions(+), 2 deletions(-)
 
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 5a91370b0e..618ef1e682 100644
+index 5c48fd8245..dbf5b5b0a8 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -39,6 +39,7 @@
+@@ -43,6 +43,7 @@
  #include "ui_snake_game.h"
  #include "ui_toast_manager.h"
  #include "ui_utils.h"
@@ -29,7 +27,7 @@ index 5a91370b0e..618ef1e682 100644
  #include "ui_wizard_ad5x_setup.h"
  #include "ui_wizard_hardware_selector.h"
  
-@@ -438,14 +439,26 @@ static bool ad5x_setup_refused_now() {
+@@ -448,14 +449,26 @@ static bool ad5x_setup_refused_now() {
  }
  
  void SettingsPanel::handle_ad5x_purge_clicked() {

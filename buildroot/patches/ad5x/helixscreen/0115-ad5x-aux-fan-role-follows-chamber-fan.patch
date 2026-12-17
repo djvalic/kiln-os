@@ -30,14 +30,8 @@ another aux fan or another preset alone; the hardware check reports the
 added fan as nothing new and the removed one as not missing; the aux
 slot shows chamber_fan over pcb_fan in either order and falls back to
 pcb_fan when it is gone.
+
 ---
- include/hardware_role_registry.h             | 13 ++++
- src/printer/hardware_role_registry.cpp       | 23 ++++++
- src/printer/printer_fan_state.cpp            | 12 ++-
- tests/unit/test_hardware_role_registry.cpp   | 80 ++++++++++++++++++++
- tests/unit/test_hardware_validator_roles.cpp | 34 +++++++++
- tests/unit/test_print_status_fan_section.cpp | 54 +++++++++++++
- 6 files changed, 215 insertions(+), 1 deletion(-)
 
 diff --git a/include/hardware_role_registry.h b/include/hardware_role_registry.h
 index b3610e08d1..ec47103afe 100644
@@ -94,7 +88,7 @@ index 9a94ee7697..58b816dd30 100644
 +
  } // namespace helix
 diff --git a/src/printer/printer_fan_state.cpp b/src/printer/printer_fan_state.cpp
-index c2942a393e..d28361b322 100644
+index 2c7dae28eb..953adb852a 100644
 --- a/src/printer/printer_fan_state.cpp
 +++ b/src/printer/printer_fan_state.cpp
 @@ -81,7 +81,8 @@ FanRoleConfig FanRoleConfig::from_config(Config* config,
@@ -124,10 +118,10 @@ index c2942a393e..d28361b322 100644
      for (const auto& fan : fans_) {
          if (fan.object_name == part || fan.object_name == hotend || !is_aux_fan(fan.type) ||
 diff --git a/tests/unit/test_hardware_role_registry.cpp b/tests/unit/test_hardware_role_registry.cpp
-index 6b1a10f829..305d2864e1 100644
+index 1f1dbe2aab..55982deb45 100644
 --- a/tests/unit/test_hardware_role_registry.cpp
 +++ b/tests/unit/test_hardware_role_registry.cpp
-@@ -367,3 +367,83 @@ TEST_CASE("settle_unreported_roles: settles only hardware this printer never rep
+@@ -362,3 +362,83 @@ TEST_CASE("settle_unreported_roles: settles only hardware this printer never rep
      }
      cfg->set<nlohmann::json>(hw_key, saved_hw);
  }
@@ -212,10 +206,10 @@ index 6b1a10f829..305d2864e1 100644
 +    REQUIRE(k.cfg->get<std::string>(k.aux_key, "x").empty());
 +}
 diff --git a/tests/unit/test_hardware_validator_roles.cpp b/tests/unit/test_hardware_validator_roles.cpp
-index b8e18889c1..1c93739fdb 100644
+index 8d48c8d962..8b07c98dcd 100644
 --- a/tests/unit/test_hardware_validator_roles.cpp
 +++ b/tests/unit/test_hardware_validator_roles.cpp
-@@ -217,3 +217,37 @@ TEST_CASE_METHOD(helix::RoleValidatorFixture,
+@@ -208,3 +208,37 @@ TEST_CASE_METHOD(helix::RoleValidatorFixture,
      CHECK(seen.fans == fans);
      CHECK(seen.heaters == heaters);
  }

@@ -67,11 +67,15 @@ the file and restart Moonraker to turn updates off.
 
 ### The update file
 
-`kiln-os-<version>-neptune4max-update.squashfs`, an asset of the same
-GitHub release as the AD5X's `kiln-os-<version>-update.zip`, listed in the
-same `SHA256SUMS`. It is `build.sh`'s `neptune4max-system.squashfs`
-renamed: the system image for one slot (zstd squashfs with `/boot/Image`
-and the device tree). Not signed, the same rule as the AD5X's update zip
+`kiln-os-<version>-elegoo-neptune4max-update.squashfs`, an asset of the
+same GitHub release as the AD5X's
+`kiln-os-<version>-flashforge-ad5x-update.zip`, listed in the same
+`SHA256SUMS`. Up to v1.3.0-rc5 it was
+`kiln-os-<version>-neptune4max-update.squashfs`; releases carry that name
+too for a while, the same file, and the printer looks for the new name
+first, then the old one (docs/releasing.md, "File names"). It is
+`build.sh`'s `neptune4max-system.squashfs` renamed: the system image for
+one slot (zstd squashfs with `/boot/Image` and the device tree). Not signed, the same rule as the AD5X's update zip
 ([update-signing.md](../update-signing.md)): the sha256 in the release's
 `SHA256SUMS` is the check.
 

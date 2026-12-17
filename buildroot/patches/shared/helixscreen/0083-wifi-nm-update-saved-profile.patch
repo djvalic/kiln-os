@@ -1,4 +1,4 @@
-From e3e7a9de587e46b102aa9f1f8f8518e5d821d9d9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Thu, 19 Nov 2026 03:02:43 -0500
 Subject: [PATCH] wifi: NM joins a saved network by updating its profile in
@@ -58,17 +58,14 @@ update/restore/up argv, a join of a profile saved with autoconnect off
 (modify then up, no connect or delete), a failed join (profile put
 back, AUTH_FAILED), a profile without key-mgmt (connect, delete, retry)
 and no profile (connect as before).
+
 ---
- include/wifi_backend_networkmanager.h         |  50 ++++
- src/network/wifi_backend_networkmanager.cpp   | 189 +++++++++++++-
- .../unit/test_wifi_backend_networkmanager.cpp | 238 +++++++++++++++++-
- 3 files changed, 472 insertions(+), 5 deletions(-)
 
 diff --git a/include/wifi_backend_networkmanager.h b/include/wifi_backend_networkmanager.h
-index 848bae2ba8..f60061cb77 100644
+index 248665828b..72b093656a 100644
 --- a/include/wifi_backend_networkmanager.h
 +++ b/include/wifi_backend_networkmanager.h
-@@ -276,6 +276,56 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -307,6 +307,51 @@ class WifiBackendNetworkManager : public WifiBackend {
      ConnectAttempt try_nmcli_connect(const std::string& ssid, const std::string& password,
                                       bool is_hidden);
  
@@ -86,11 +83,6 @@ index 848bae2ba8..f60061cb77 100644
 +        std::string autoconnect; ///< connection.autoconnect as nmcli prints it ("yes"/"no")
 +        std::string hidden;      ///< 802-11-wireless.hidden as nmcli prints it ("yes"/"no")
 +    };
-+
-+    /// UUIDs of the 802-11-wireless profiles in `nmcli -t -f UUID,TYPE connection show`
-+    /// output, in nmcli's order. A UUID that is not 36 hex digits and dashes is
-+    /// dropped: it goes into a popen() command line.
-+    std::vector<std::string> parse_wifi_profile_uuids(const std::string& output);
 +
 +    /// The fields of one profile from `nmcli -s -t -f <fields> connection show uuid <U>`
 +    /// ("setting.property:value" lines, terse escapes undone). uuid is left empty.
@@ -126,7 +118,7 @@ index 848bae2ba8..f60061cb77 100644
      // shell injection with caller-supplied SSIDs. Returns true if nmcli exited 0.
      bool delete_connection_profile(const std::string& profile_id);
 diff --git a/src/network/wifi_backend_networkmanager.cpp b/src/network/wifi_backend_networkmanager.cpp
-index d42df8b5bd..acd539ae18 100644
+index bf95f47f32..ca062f59a7 100644
 --- a/src/network/wifi_backend_networkmanager.cpp
 +++ b/src/network/wifi_backend_networkmanager.cpp
 @@ -21,6 +21,7 @@
@@ -137,33 +129,11 @@ index d42df8b5bd..acd539ae18 100644
  #include <cerrno>
  #include <chrono>
  #include <cstdio>
-@@ -669,6 +670,135 @@ std::vector<std::string> WifiBackendNetworkManager::connect_argv(const std::stri
+@@ -759,6 +760,113 @@ std::vector<std::string> WifiBackendNetworkManager::connect_argv(const std::stri
  WifiBackendNetworkManager::ConnectAttempt
  WifiBackendNetworkManager::try_nmcli_connect(const std::string& ssid, const std::string& password,
                                               bool is_hidden) {
 +    return run_nmcli(connect_argv(ssid, password, is_hidden, wifi_interface_));
-+}
-+
-+std::vector<std::string>
-+WifiBackendNetworkManager::parse_wifi_profile_uuids(const std::string& output) {
-+    std::vector<std::string> uuids;
-+    std::istringstream stream(output);
-+    std::string line;
-+    while (std::getline(stream, line)) {
-+        auto fields = split_nmcli_fields(line);
-+        if (fields.size() != 2 || fields[1] != "802-11-wireless") {
-+            continue;
-+        }
-+        const std::string& uuid = fields[0];
-+        bool plain = uuid.size() == 36;
-+        for (char c : uuid) {
-+            plain = plain && (std::isxdigit(static_cast<unsigned char>(c)) || c == '-');
-+        }
-+        if (plain) {
-+            uuids.push_back(uuid);
-+        }
-+    }
-+    return uuids;
 +}
 +
 +WifiBackendNetworkManager::SavedProfile
@@ -206,7 +176,7 @@ index d42df8b5bd..acd539ae18 100644
 +    // Only nmcli's own output (UUIDs checked to be hex and dashes) goes into
 +    // these command lines, never the SSID.
 +    for (const std::string& uuid :
-+         parse_wifi_profile_uuids(exec_nmcli("-t -f UUID,TYPE connection show"))) {
++         parse_wifi_profile_uuids(exec_nmcli("-t -f TYPE,UUID connection show"))) {
 +        SavedProfile profile = parse_profile_fields(
 +            exec_nmcli("-s -t -f 802-11-wireless.ssid,802-11-wireless.mode,"
 +                       "802-11-wireless.hidden,802-11-wireless-security.key-mgmt,"
@@ -273,7 +243,7 @@ index d42df8b5bd..acd539ae18 100644
      ConnectAttempt result;
  
      // SECURITY: fork/exec (no shell) so SSID/password can't be interpreted by sh.
-@@ -677,7 +807,6 @@ WifiBackendNetworkManager::try_nmcli_connect(const std::string& ssid, const std:
+@@ -767,7 +875,6 @@ WifiBackendNetworkManager::try_nmcli_connect(const std::string& ssid, const std:
  
      // Built before fork(): the child of a multithreaded process must not
      // allocate between fork and exec, so it inherits ready-to-use pointers.
@@ -281,7 +251,7 @@ index d42df8b5bd..acd539ae18 100644
      std::vector<char*> exec_args;
      exec_args.reserve(args.size() + 2);
      exec_args.push_back(const_cast<char*>("nmcli"));
-@@ -786,7 +915,58 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
+@@ -876,7 +983,58 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
          }
      } in_flight{connect_in_flight_};
  
@@ -341,7 +311,7 @@ index d42df8b5bd..acd539ae18 100644
  
      if (!connect_active_) {
          return;
-@@ -797,13 +977,14 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
+@@ -887,7 +1045,8 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
      // (e.g. created earlier without security), the password write lands but
      // key-mgmt stays empty and NM refuses with:
      //   Error: 802-11-wireless-security.key-mgmt: property is missing.
@@ -351,18 +321,20 @@ index d42df8b5bd..acd539ae18 100644
      auto looks_like_stale_profile = [](const std::string& err) {
          return err.find("key-mgmt") != std::string::npos &&
                 err.find("property is missing") != std::string::npos;
-     };
+@@ -895,7 +1054,7 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
  
--    if (attempt.exit_code != 0 && !attempt.timed_out &&
-+    if (!joined_in_place && attempt.exit_code != 0 && !attempt.timed_out &&
+     // A saved join has no password to retry with, so deleting its profile
+     // would only lose the stored secret.
+-    if (!saved_join && attempt.exit_code != 0 && !attempt.timed_out &&
++    if (!saved_join && !joined_in_place && attempt.exit_code != 0 && !attempt.timed_out &&
          looks_like_stale_profile(attempt.stderr_out)) {
          spdlog::warn("[WifiBackend] NM: '{}' has a stale/malformed saved profile "
                       "(key-mgmt missing); deleting and retrying",
 diff --git a/tests/unit/test_wifi_backend_networkmanager.cpp b/tests/unit/test_wifi_backend_networkmanager.cpp
-index bd4accaad3..f9fed99027 100644
+index e694c5c423..340273999e 100644
 --- a/tests/unit/test_wifi_backend_networkmanager.cpp
 +++ b/tests/unit/test_wifi_backend_networkmanager.cpp
-@@ -42,7 +42,14 @@
+@@ -42,11 +42,17 @@
  class TestableNMBackend : public WifiBackendNetworkManager {
    public:
      // Expose private methods for unit testing via public wrappers
@@ -375,9 +347,13 @@ index bd4accaad3..f9fed99027 100644
 +    using WifiBackendNetworkManager::SavedProfile;
 +    using WifiBackendNetworkManager::update_profile_argv;
      using WifiBackendNetworkManager::is_polkit_permission_error;
+     using WifiBackendNetworkManager::parse_profile_ssid;
      using WifiBackendNetworkManager::parse_scan_output;
+-    using WifiBackendNetworkManager::parse_wifi_profile_uuids;
+     using WifiBackendNetworkManager::saved_join_failure;
      using WifiBackendNetworkManager::split_nmcli_fields;
-@@ -174,16 +181,33 @@ struct FakeNmcliDir {
+     using WifiBackendNetworkManager::validate_input;
+@@ -177,20 +183,38 @@ struct FakeNmcliDir {
      std::string dir;
      std::string argv_file;
      std::string count_file;
@@ -395,12 +371,17 @@ index bd4accaad3..f9fed99027 100644
 +        // commands that act (connect, modify, up, delete).
          std::string script = R"SH(#!/bin/sh
 +case "$*" in
-+"-t -f UUID,TYPE connection show")
++"-t -f TYPE,UUID connection show")
++  [ -f "$NMCLI_DIR/conns" ] || [ -z "$NMCLI_CONN_DIR" ] || cat "$NMCLI_CONN_DIR/list" 2>/dev/null
 +  cat "$NMCLI_DIR/conns" 2>/dev/null; exit 0 ;;
 +"-s -t -f "*" connection show uuid "*)
 +  for a; do u=$a; done
 +  cat "$NMCLI_DIR/show-$u" 2>/dev/null; exit 0 ;;
 +esac
+ if [ -n "$NMCLI_CONN_DIR" ] && [ "$4" = "connection" ]; then
+   cat "$NMCLI_CONN_DIR/${7:-list}" 2>/dev/null
+   exit 0
+ fi
  n=$(($(cat "$NMCLI_COUNT" 2>/dev/null || echo 0) + 1))
  echo "$n" > "$NMCLI_COUNT"
 +{ printf '%s\n' "$@"; echo "---"; } >> "$NMCLI_DIR/history.txt"
@@ -411,7 +392,7 @@ index bd4accaad3..f9fed99027 100644
  if [ -n "$NMCLI_FAIL_ALL" ]; then
    echo "$NMCLI_FAIL_ALL" >&2
    exit 1
-@@ -205,10 +229,12 @@ exit 0
+@@ -212,10 +236,12 @@ exit 0
  
          ::setenv("NMCLI_ARGV", argv_file.c_str(), 1);
          ::setenv("NMCLI_COUNT", count_file.c_str(), 1);
@@ -419,20 +400,20 @@ index bd4accaad3..f9fed99027 100644
      }
      ~FakeNmcliDir() {
          for (const char* var : {"NMCLI_ARGV", "NMCLI_COUNT", "NMCLI_FAIL_FIRST", "NMCLI_FAIL_ALL",
--                                "NMCLI_HOLD", "NMCLI_DEVICE_DIR"}) {
-+                                "NMCLI_HOLD", "NMCLI_DEVICE_DIR", "NMCLI_DIR",
+-                                "NMCLI_HOLD", "NMCLI_DEVICE_DIR", "NMCLI_CONN_DIR"}) {
++                                "NMCLI_HOLD", "NMCLI_DEVICE_DIR", "NMCLI_CONN_DIR", "NMCLI_DIR",
 +                                "NMCLI_FAIL_UP"}) {
              ::unsetenv(var);
          }
          std::error_code ec;
-@@ -248,6 +274,34 @@ exit 0
+@@ -255,6 +281,34 @@ exit 0
          std::filesystem::rename(dir + "/" + name + ".tmp", dir + "/" + name);
      }
  
 +    /// A saved profile NetworkManager lists: `show` is what
 +    /// `nmcli -s -t -f ... connection show uuid <uuid>` prints for it.
 +    void add_profile(const std::string& uuid, const std::string& type, const std::string& show) {
-+        std::ofstream(dir + "/conns", std::ios::app) << uuid << ":" << type << "\n";
++        std::ofstream(dir + "/conns", std::ios::app) << type << ":" << uuid << "\n";
 +        std::ofstream(dir + "/show-" + uuid) << show;
 +    }
 +
@@ -457,10 +438,10 @@ index bd4accaad3..f9fed99027 100644
 +        return calls;
 +    }
 +
-     /// How many times the fake nmcli was exec'd.
-     int call_count() {
-         std::ifstream f(count_file);
-@@ -369,6 +423,188 @@ TEST_CASE("NM backend: hidden connect execs nmcli with 'hidden yes'",
+     /// Saved profiles NetworkManager lists, as (uuid, ssid). Profile reads
+     /// answer from these and are not counted in call_count().
+     void set_profiles(const std::vector<std::pair<std::string, std::string>>& profiles) {
+@@ -390,6 +444,188 @@ TEST_CASE("NM backend: hidden connect execs nmcli with 'hidden yes'",
      }
  }
  
@@ -493,10 +474,10 @@ index bd4accaad3..f9fed99027 100644
 +
 +    SECTION("only Wi-Fi profiles with plain UUIDs") {
 +        auto uuids = backend.parse_wifi_profile_uuids(
-+            "11111111-2222-3333-4444-555555555555:802-3-ethernet\n"
-+            "3d1d6b0e-5c1a-3f7e-9b2a-0c4d5e6f7a8b:802-11-wireless\n"
-+            "$(reboot)-2222-3333-4444-5555555555:802-11-wireless\n"
-+            "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee:802-11-wireless\n");
++            "802-3-ethernet:11111111-2222-3333-4444-555555555555\n"
++            "802-11-wireless:3d1d6b0e-5c1a-3f7e-9b2a-0c4d5e6f7a8b\n"
++            "802-11-wireless:$(reboot)-2222-3333-4444-5555555555\n"
++            "802-11-wireless:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n");
 +        CHECK(uuids == std::vector<std::string>{"3d1d6b0e-5c1a-3f7e-9b2a-0c4d5e6f7a8b",
 +                                                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"});
 +    }

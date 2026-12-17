@@ -4,10 +4,10 @@
 #
 ################################################################################
 
-# OpenNeptune3D's touch screen service for the Neptune 4's TJC screen, the
-# commit the owner's Neptune OS runs (
-# package/printer/display-connector).
-DISPLAY_CONNECTOR_VERSION = a9c7a63fabb47b13135d07da984e0c45a30d67dc
+# OpenNeptune3D's touch screen service for the Neptune 4's TJC screen:
+# upstream main of 2026-11-19 (merge of PR #85). Neptune OS runs a9c7a63
+# (2026-06-09); Kiln's patches are in patches/neptune4max/display-connector.
+DISPLAY_CONNECTOR_VERSION = beff19fb73f12292e53a964d923c51749e636e38
 DISPLAY_CONNECTOR_SITE = $(call github,OpenNeptune3D,display_connector,$(DISPLAY_CONNECTOR_VERSION))
 DISPLAY_CONNECTOR_LICENSE = GPL-3.0
 DISPLAY_CONNECTOR_LICENSE_FILES = LICENSE

@@ -14,12 +14,9 @@ Kiln per-printer split (2026-12-09): the AD5X part of
 shared/0071-kiln-reboot-shutdown-through-agent-touch-units.patch.
 
 ---
- src/platform/input/touch_calibration_wrapper.cpp | 4 ++++
- tests/unit/test_kiln_touch_units.cpp             | 4 ++++
- 2 files changed, 8 insertions(+)
 
 diff --git a/src/platform/input/touch_calibration_wrapper.cpp b/src/platform/input/touch_calibration_wrapper.cpp
-index c2d3be5f27..65bfac4637 100644
+index edf4ff4545..395a2d676b 100644
 --- a/src/platform/input/touch_calibration_wrapper.cpp
 +++ b/src/platform/input/touch_calibration_wrapper.cpp
 @@ -468,7 +468,11 @@ const char* kiln_touch_units(const std::string& kernel_release) {

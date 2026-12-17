@@ -5,7 +5,8 @@ host that sees the eMMC as a disk), from release images only.
     ad5x_emmc_image.py --spl spl-mmc.img --uboot u-boot-emmc.img \\
         --kernel xImage --main rootfs.squashfs --recovery recovery.squashfs \\
         OUTDIR [--data-mib 64] [--stock-mib SOURCE] [--test-image]
-    ad5x_emmc_image.py --from-update kiln-os-VERSION-update.zip OUTDIR
+    ad5x_emmc_image.py --from-update \\
+        kiln-os-VERSION-flashforge-ad5x-update.zip OUTDIR
         [--stock-mib SOURCE] [--usershare SOURCE]... [--mac MAC|random]
         [--rescue SERVER[:PORT] [--keep-usershare] [--keep-data]]
 
@@ -868,8 +869,10 @@ def main(argv=None):
     p.add_argument("--data-mib", type=int, default=64,
                    help="userdata's size in the image (MiB, default 64)")
     p.add_argument("--from-update", metavar="ZIP",
-                   help="a release's kiln-os-VERSION-update.zip (or its "
-                   "rootfs.squashfs): the main OS, and the 6.6 kernel, the "
+                   help="a release's update zip, "
+                   "kiln-os-VERSION-flashforge-ad5x-update.zip (before "
+                   "v1.3.0-rc6 kiln-os-VERSION-update.zip), or its "
+                   "rootfs.squashfs: the main OS, and the 6.6 kernel, the "
                    "recovery OS, the SPL and U-Boot it carries, for "
                    "whichever of --spl --uboot --kernel --main --recovery "
                    "isn't given")

@@ -25,7 +25,7 @@ The setting is a PersistedSetting of SystemSettingsManager
 settings.json from before it keeps every row; Kiln OS's first-install
 seed stores false, and get_default_config() with the user preferences,
 which Config::reset_to_defaults() uses, stores false, so a factory reset
-starts with it off.
+starts with it off (test_config's factory document has the key).
 
 Each hidden row or container carries a bind_flag_if_eq on
 settings_advanced. Bindings on one flag compose (lv_xml_bind_compose.c),
@@ -46,26 +46,6 @@ double_bind_widgets.inc's rows) are in the ad5x part, so the shared
 folder's tests pass without it.
 
 ---
- include/system_settings_manager.h        |  25 ++++
- src/settings/config.cpp                  |   4 +
- src/settings/system_settings_manager.cpp |   4 +
- src/ui/settings/ui_panel_settings.cpp    |   6 +
- tests/unit/double_bind_widgets.inc       |  21 +++-
- tests/unit/test_config.cpp               |  16 +++
- tests/unit/test_persisted_setting.cpp    |   4 +
- tests/unit/test_settings_advanced.cpp    | 234 +++++++++++++++++++++++++++++++
- translations/en.yml                      |   2 +
- translations/ru.yml                      |   2 +
- ui_xml/printer_manager_overlay.xml       |   6 +-
- ui_xml/settings_connection_overlay.xml   |  14 +-
- ui_xml/settings_hardware_overlay.xml     |   3 +
- ui_xml/settings_help_overlay.xml         |  17 ++-
- ui_xml/settings_panel.xml                |  14 +-
- ui_xml/settings_printing_overlay.xml     |  27 +++-
- ui_xml/settings_safety_overlay.xml       |  11 +-
- ui_xml/settings_system_overlay.xml       |  15 +-
- 18 files changed, 405 insertions(+), 20 deletions(-)
- create mode 100644 tests/unit/test_settings_advanced.cpp
 
 diff --git a/include/system_settings_manager.h b/include/system_settings_manager.h
 index ea0287dcd5..9b1b1230de 100644
@@ -125,10 +105,10 @@ index ea0287dcd5..9b1b1230de 100644
      };
  
 diff --git a/src/settings/config.cpp b/src/settings/config.cpp
-index af570c86f1..57c34958fb 100644
+index 862e6af676..d35677d035 100644
 --- a/src/settings/config.cpp
 +++ b/src/settings/config.cpp
-@@ -593,6 +593,10 @@ json get_default_config(const std::string& moonraker_host, bool include_user_pre
+@@ -607,6 +607,10 @@ json get_default_config(const std::string& moonraker_host, bool include_user_pre
          config["wizard_completed"] = false;
          config["wifi_expected"] = false;
          config["language"] = "en";
@@ -140,10 +120,10 @@ index af570c86f1..57c34958fb 100644
  
      return config;
 diff --git a/src/settings/system_settings_manager.cpp b/src/settings/system_settings_manager.cpp
-index 0c02d439be..222dc77490 100644
+index a718332f7e..7829102346 100644
 --- a/src/settings/system_settings_manager.cpp
 +++ b/src/settings/system_settings_manager.cpp
-@@ -67,6 +67,10 @@ static constexpr settings::PersistedSetting kSystemSettings[] = {
+@@ -68,6 +68,10 @@ static constexpr settings::PersistedSetting kSystemSettings[] = {
      // helix::update::AutoUpdateMode (0=Off, 1=Download and ask, 2=Install overnight).
      {"settings_auto_update_mode", "/update/auto_mode", Scope::Global, false, 1, 0, 2,
       "auto_update_mode"},
@@ -155,10 +135,10 @@ index 0c02d439be..222dc77490 100644
  
  SystemSettingsManager& SystemSettingsManager::instance() {
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index a3da4aad8c..f1dd43e4a2 100644
+index 0e978e0843..422a662b73 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -431,6 +431,12 @@ void register_settings_panel_callbacks() {
+@@ -440,6 +440,12 @@ void register_settings_panel_callbacks() {
          {"on_connection_clicked", nav_row<get_connection_settings_overlay>()},
          {"on_updates_clicked", nav_row<get_updates_settings_overlay>()},
          {"on_ad5x_plugins_clicked", nav_row<get_ad5x_plugins_overlay>()},
@@ -172,7 +152,7 @@ index a3da4aad8c..f1dd43e4a2 100644
          {"on_plugins_clicked", nav_row<helix::plugin::get_plugins_overlay>()},
  #else
 diff --git a/tests/unit/double_bind_widgets.inc b/tests/unit/double_bind_widgets.inc
-index 69f481e93f..39ca812c12 100644
+index 688a1cd6c2..989a1a3ae1 100644
 --- a/tests/unit/double_bind_widgets.inc
 +++ b/tests/unit/double_bind_widgets.inc
 @@ -24,6 +24,8 @@ static const BindGroup kDoubleBindWidgets[] = {
@@ -184,7 +164,7 @@ index 69f481e93f..39ca812c12 100644
      {"components/ams_sidebar", "btn_park", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"ams_sidebar_park_disabled", 0}}, 2, {{0, 1}, {1, 1}}, 2, true},
      {"components/filament_operations_group", "btn_load", 0, {}, 0, BindKind::State, "disabled", {{"filament_safety_warning_visible", 0}, {"filament_operation_in_progress", 0}, {"filament_load_disabled", 0}}, 3, {{0, 1}, {1, 1}, {2, 1}}, 3, true},
      {"components/filament_operations_group", "btn_unload", 0, {}, 0, BindKind::State, "disabled", {{"filament_safety_warning_visible", 0}, {"filament_operation_in_progress", 0}, {"filament_unload_disabled", 0}}, 3, {{0, 1}, {1, 1}, {2, 1}}, 3, true},
-@@ -76,12 +78,27 @@ static const BindGroup kDoubleBindWidgets[] = {
+@@ -75,12 +77,27 @@ static const BindGroup kDoubleBindWidgets[] = {
      {"network_settings_overlay", "wifi_disabled_placeholder", 0, {}, 0, BindKind::Flag, "hidden", {{"wifi_enabled", 0}, {"wifi_hardware_available", -1}}, 2, {{0, 1}, {1, 0}}, 2, true},
      {"panel_belt_tension", "btn_start", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"bt_can_start", -1}}, 2, {{0, 1}, {1, 0}}, 2, true},
      {"print_file_detail", "filament_mapping_card", 0, {}, 0, BindKind::Flag, "hidden", {{"filament_mapping_visible", -1}, {"print_select_button_mode", 0}}, 2, {{0, 0}, {1, 1}}, 2, true},
@@ -209,16 +189,16 @@ index 69f481e93f..39ca812c12 100644
  };
  // clang-format on
  
--// Groups in ui_xml/: 58 drivable, 67 that no test can drive (see the header
--// comment), 125 total. qc_double_binds fails a commit that leaves this file
-+// Groups in ui_xml/: 76 drivable, 68 that no test can drive (see the header
-+// comment), 144 total. qc_double_binds fails a commit that leaves this file
+-// Groups in ui_xml/: 57 drivable, 73 that no test can drive (see the header
+-// comment), 130 total. qc_double_binds fails a commit that leaves this file
++// Groups in ui_xml/: 74 drivable, 78 that no test can drive (see the header
++// comment), 152 total. qc_double_binds fails a commit that leaves this file
  // behind ui_xml/.
 diff --git a/tests/unit/test_config.cpp b/tests/unit/test_config.cpp
-index e24d6ff11f..58851e6a02 100644
+index e17483fd8b..162903030e 100644
 --- a/tests/unit/test_config.cpp
 +++ b/tests/unit/test_config.cpp
-@@ -646,6 +646,22 @@ TEST_CASE_METHOD(ConfigTestFixture, "Config: reset_to_defaults installs the ship
+@@ -626,6 +626,22 @@ TEST_CASE_METHOD(ConfigTestFixture, "Config: reset_to_defaults installs the ship
      }
  }
  
@@ -241,11 +221,20 @@ index e24d6ff11f..58851e6a02 100644
  TEST_CASE_METHOD(FreshConfigFixture, "Config: a first-boot config carries the shipped defaults",
                   "[config][display][defaults]") {
      // Same table, reached through Config::init() on an empty directory, so this
+@@ -3429,6 +3445,8 @@ TEST_CASE_METHOD(ConfigTestFixture, "Config: reset_to_defaults builds the exact
+       }
+     })");
+     expected["config_version"] = kCurrentConfigVersion;
++    // Kiln OS: a factory reset starts with Advanced settings off (patch 0107)
++    expected["advanced_settings"] = false;
+ 
+     CHECK(doc == expected);
+     CHECK(doc.dump() == expected.dump());
 diff --git a/tests/unit/test_persisted_setting.cpp b/tests/unit/test_persisted_setting.cpp
-index 4d0361953c..2a481edcd8 100644
+index 566cc4f818..fc377127dd 100644
 --- a/tests/unit/test_persisted_setting.cpp
 +++ b/tests/unit/test_persisted_setting.cpp
-@@ -251,6 +251,10 @@ const std::vector<Row>& rows() {
+@@ -257,6 +257,10 @@ const std::vector<Row>& rows() {
          {"settings_auto_update_mode", Mgr::System, false, "/update/auto_mode", false, 1, 0, 2,
           "auto_update_mode", true, SETI(sys().set_auto_update_mode),
           GET(sys().get_auto_update_mode), SUBJ(sys().subject_auto_update_mode)},
@@ -497,20 +486,20 @@ index 0000000000..12c99fed10
 +    CHECK(lv_obj_has_state(toggle, LV_STATE_CHECKED));
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index ee343ff2ab..4396d636b9 100644
+index 108ab394a3..aa0539b6bf 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7249,3 +7249,5 @@ translations:
+@@ -7633,3 +7633,5 @@ translations:
    'The root password also becomes root.': 'The root password also becomes root.'
    'Settings reset to defaults. Root password is root. Restarting...': 'Settings reset to defaults. Root password is root. Restarting...'
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Settings reset to defaults. The root password was not reset: {}. Restarting...'
 +  # Kiln OS: Settings > Advanced settings (patch 0107)
 +  'Advanced settings': 'Advanced settings'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 47de23706a..3931d49084 100644
+index 21f9ade85b..ea5973bb21 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2230,6 +2230,8 @@ translations:
+@@ -2251,6 +2251,8 @@ translations:
    'The root password also becomes root.': 'Пароль root тоже станет root.'
    'Settings reset to defaults. Root password is root. Restarting...': 'Настройки сброшены к значениям по умолчанию. Пароль root: root. Перезапуск...'
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Настройки сброшены к значениям по умолчанию. Пароль root не сброшен: {}. Перезапуск...'
@@ -520,7 +509,7 @@ index 47de23706a..3931d49084 100644
    Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
    Filament is dragging: Филамент идёт с натягом
 diff --git a/ui_xml/printer_manager_overlay.xml b/ui_xml/printer_manager_overlay.xml
-index 7344625139..6c9c3023d0 100644
+index af14575c09..6db4ea943f 100644
 --- a/ui_xml/printer_manager_overlay.xml
 +++ b/ui_xml/printer_manager_overlay.xml
 @@ -3,6 +3,7 @@
@@ -801,7 +790,7 @@ index cdfe5a3ed4..0a6ba43008 100644
      </overlay_panel-overlay_content>
    </view>
 diff --git a/ui_xml/settings_safety_overlay.xml b/ui_xml/settings_safety_overlay.xml
-index 7434127d39..06b772342f 100644
+index 6dde244d9d..1ab105e8c3 100644
 --- a/ui_xml/settings_safety_overlay.xml
 +++ b/ui_xml/settings_safety_overlay.xml
 @@ -3,6 +3,7 @@
@@ -839,7 +828,7 @@ index 7434127d39..06b772342f 100644
          <!-- ================================================================== -->
          <!-- DISABLE MOTORS CONFIRMATION -->
          <!-- ================================================================== -->
-@@ -97,6 +103,7 @@
+@@ -101,6 +107,7 @@
            </lv_obj>
            <lv_obj name="container_ad5x_nozzle_guard_sensitivity" width="100%" style_pad_all="0"
                    scrollable="false">

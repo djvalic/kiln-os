@@ -40,17 +40,6 @@ zh) were dropped: those languages keep upstream's texts. The image
 installs only the en and ru packs, which are unchanged.
 
 ---
- include/kiln_nozzle_hit_reason.h           |  47 +++++
- src/application/gcode_error_router.cpp     |   9 +
- src/print/kiln_nozzle_hit_reason.cpp       | 139 +++++++++++++
- src/print/print_stop_reason.cpp            |  12 +-
- tests/unit/test_kiln_nozzle_hit_reason.cpp | 303 +++++++++++++++++++++++++++++
- translations/en.yml                        |   4 +
- translations/ru.yml                        |   4 +
- 7 files changed, 515 insertions(+), 3 deletions(-)
- create mode 100644 include/kiln_nozzle_hit_reason.h
- create mode 100644 src/print/kiln_nozzle_hit_reason.cpp
- create mode 100644 tests/unit/test_kiln_nozzle_hit_reason.cpp
 
 diff --git a/include/kiln_nozzle_hit_reason.h b/include/kiln_nozzle_hit_reason.h
 new file mode 100644
@@ -106,10 +95,10 @@ index 0000000000..35d9feba6c
 +
 +} // namespace helix::kiln
 diff --git a/src/application/gcode_error_router.cpp b/src/application/gcode_error_router.cpp
-index 79b4e22b12..ed9f007649 100644
+index 37ebf06740..092781b9bf 100644
 --- a/src/application/gcode_error_router.cpp
 +++ b/src/application/gcode_error_router.cpp
-@@ -20,6 +20,7 @@
+@@ -21,6 +21,7 @@
  #include "i_moonraker_api.h"
  #include "i_moonraker_client.h"
  #include "json_utils.h"
@@ -117,7 +106,7 @@ index 79b4e22b12..ed9f007649 100644
  #include "klipper_error_table.h"
  #include "lvgl.h"
  #include "moonraker_error.h"
-@@ -625,6 +626,14 @@ void GcodeErrorRouter::process_line(const std::string& line, bool firmware_repor
+@@ -647,6 +648,14 @@ void GcodeErrorRouter::process_line(const std::string& line, bool firmware_repor
          }
          ev->detail = std::move(decoded);
      }
@@ -278,7 +267,7 @@ index 0000000000..bc6889cb10
 +
 +} // namespace helix::kiln
 diff --git a/src/print/print_stop_reason.cpp b/src/print/print_stop_reason.cpp
-index 3cc8261a6d..91ff4fbd71 100644
+index 50ebaa64f8..8305391f84 100644
 --- a/src/print/print_stop_reason.cpp
 +++ b/src/print/print_stop_reason.cpp
 @@ -7,6 +7,7 @@
@@ -287,9 +276,9 @@ index 3cc8261a6d..91ff4fbd71 100644
  #include "i_moonraker_client.h"
 +#include "kiln_nozzle_hit_reason.h"
  #include "moonraker_error.h"
- #include "printer_state.h"
- 
-@@ -346,9 +347,14 @@ void PrintStopReasonTracker::publish() {
+ #include "printer_discovery.h"
+ #include "printer_print_state.h"
+@@ -348,9 +349,14 @@ void PrintStopReasonTracker::publish() {
      if (reason.empty()) {
          reason = carried_reason_;
      }
@@ -617,10 +606,10 @@ index 0000000000..6f8ef5ecf0
 +    process_lvgl(20);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 876b35512b..75deb4f7ba 100644
+index bb7cbca9b4..add354f34a 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7218,3 +7218,7 @@ translations:
+@@ -7597,3 +7597,7 @@ translations:
    'High': 'High'
    'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g': 'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g'
    'the nozzle-hit guard': 'the nozzle-hit guard'
@@ -629,10 +618,10 @@ index 876b35512b..75deb4f7ba 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 83cdea52d5..266f49b2b5 100644
+index 797a48c3e5..91365d987a 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2199,6 +2199,10 @@ translations:
+@@ -2219,6 +2219,10 @@ translations:
    'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g': 'Усилие, при котором печать встаёт на паузу: Низкая 600 г, Средняя 300 г, Высокая 150 г'
    # Goes into 'Turn on {}?', the title of the confirmation before Klipper restarts
    'the nozzle-hit guard': 'защиту от удара сопла'

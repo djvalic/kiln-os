@@ -159,7 +159,8 @@ recovery OS stays on it; the main OS falls back to it when Kiln's kernel
 failed to start.
 
 **.swu / update zip** — The main-OS update file: an SWUpdate image (`.swu`)
-or the same content as a `.zip` (`kiln-os-<version>-update.zip`). Rootfs
+or the same content as a `.zip` (`kiln-os-<version>-flashforge-ad5x-update.zip`;
+`kiln-os-<version>-update.zip` before v1.3.0-rc6). Rootfs
 only, no kernel. Made by `tools/make_swu.sh`, installed by the recovery OS.
 
 **Switch** — A file in `/data/ad5x` whose presence turns something on or

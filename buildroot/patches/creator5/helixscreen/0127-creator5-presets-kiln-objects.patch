@@ -38,14 +38,11 @@ presets' fan, light and Cool Down entries.
 
 Kiln per-printer split: Creator 5 only (creator5/); the AD5X build never
 applies it.
+
 ---
- assets/config/presets/creator5.json     | 24 +++++--------
- assets/config/presets/creator5_pro.json | 24 +++++--------
- tests/unit/test_config_preset.cpp       | 48 +++++++++++++++++++------
- 3 files changed, 53 insertions(+), 43 deletions(-)
 
 diff --git a/assets/config/presets/creator5.json b/assets/config/presets/creator5.json
-index 01fd93b0..d0908a54 100644
+index 01fd93b004..d0908a54a4 100644
 --- a/assets/config/presets/creator5.json
 +++ b/assets/config/presets/creator5.json
 @@ -25,39 +25,39 @@
@@ -113,10 +110,10 @@ index 01fd93b0..d0908a54 100644
    }
  }
 diff --git a/assets/config/presets/creator5_pro.json b/assets/config/presets/creator5_pro.json
-index 96775ab1..bfc682f2 100644
+index 96775ab19f..8d6644c30b 100644
 --- a/assets/config/presets/creator5_pro.json
 +++ b/assets/config/presets/creator5_pro.json
-@@ -27,41 +27,41 @@
+@@ -27,8 +27,8 @@
        "chamber": "heater_generic chamber_heater"
      },
      "fans": {
@@ -127,11 +124,7 @@ index 96775ab1..bfc682f2 100644
        "chamber": "fan_generic chamber_fan",
        "aux": "fan_generic chamber_loop_fan"
      },
-     "leds": {
-       "strip": "led chamber_led"
-     },
-     "filament_sensors": {
-       "master_enabled": true,
+@@ -40,28 +40,28 @@
        "sensors": [
          {
            "enabled": true,
@@ -182,10 +175,10 @@ index 96775ab1..bfc682f2 100644
    }
  }
 diff --git a/tests/unit/test_config_preset.cpp b/tests/unit/test_config_preset.cpp
-index 4ab09f0d..fafffde6 100644
+index 33a4276046..79bac72343 100644
 --- a/tests/unit/test_config_preset.cpp
 +++ b/tests/unit/test_config_preset.cpp
-@@ -829,16 +829,17 @@ TEST_CASE_METHOD(PresetConfigFixture, "k1 preset claims no aux fan and no fixed
+@@ -826,16 +826,17 @@ TEST_CASE_METHOD(PresetConfigFixture, "k1 preset claims no aux fan and no fixed
      TearDown();
  }
  
@@ -210,7 +203,7 @@ index 4ab09f0d..fafffde6 100644
          if (klipper_name.rfind(prefix, 0) != 0) {
              continue;
          }
-@@ -852,7 +853,7 @@ static void check_fd_ex_runout_lanes(const nlohmann::json& sensors) {
+@@ -849,7 +850,7 @@ static void check_fd_ex_runout_lanes(const nlohmann::json& sensors) {
  }
  
  TEST_CASE_METHOD(PresetConfigFixture,
@@ -219,7 +212,7 @@ index 4ab09f0d..fafffde6 100644
                   "[config][preset][creator5]") {
      SetUp();
  
-@@ -862,7 +863,7 @@ TEST_CASE_METHOD(PresetConfigFixture,
+@@ -859,7 +860,7 @@ TEST_CASE_METHOD(PresetConfigFixture,
      auto& pd = printer_data();
  
      REQUIRE(pd.contains("filament_sensors"));
@@ -228,7 +221,7 @@ index 4ab09f0d..fafffde6 100644
  
      TearDown();
  }
-@@ -888,8 +889,33 @@ TEST_CASE_METHOD(PresetConfigFixture, "creator5 preset carries no chamber heater
+@@ -885,8 +886,33 @@ TEST_CASE_METHOD(PresetConfigFixture, "creator5 preset carries no chamber heater
      TearDown();
  }
  
@@ -263,7 +256,7 @@ index 4ab09f0d..fafffde6 100644
                   "[config][preset][creator5]") {
      SetUp();
  
-@@ -899,7 +925,7 @@ TEST_CASE_METHOD(PresetConfigFixture,
+@@ -896,7 +922,7 @@ TEST_CASE_METHOD(PresetConfigFixture,
      auto& pd = printer_data();
  
      REQUIRE(pd.contains("filament_sensors"));

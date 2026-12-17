@@ -55,7 +55,7 @@ Upstream: not applicable (Kiln OS specific)
 
 diff --git a/include/ui_kiln_bootloader_notice.h b/include/ui_kiln_bootloader_notice.h
 new file mode 100644
-index 00000000..98dd95be
+index 0000000000..98dd95bebd
 --- /dev/null
 +++ b/include/ui_kiln_bootloader_notice.h
 @@ -0,0 +1,103 @@
@@ -163,10 +163,10 @@ index 00000000..98dd95be
 +
 +} // namespace helix::kiln_bl_notice
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index 81ffb72b..bce48583 100644
+index 8ff0fbfe89..0caa66826f 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
-@@ -224,6 +224,7 @@
+@@ -231,6 +231,7 @@
  #include "action_prompt_modal.h"
  #include "app_globals.h"
  #include "core/update_queue.h"
@@ -174,7 +174,7 @@ index 81ffb72b..bce48583 100644
  #include "ui_kiln_wizard_offer.h"
  #include "detection_manager.h"
  #include "filament_sensor_manager.h"
-@@ -997,6 +998,9 @@ int Application::run(int argc, char** argv) {
+@@ -1035,6 +1036,9 @@ int Application::run(int argc, char** argv) {
          // kept: ask once whether to run the setup wizard (a wizard running now
          // answers it)
          helix::kiln_wizard_offer::at_start(m_wizard_active);
@@ -186,13 +186,14 @@ index 81ffb72b..bce48583 100644
          // per-printer cache of the Moonraker plugin folder, synced on connect)
 diff --git a/src/ui/ui_kiln_bootloader_notice.cpp b/src/ui/ui_kiln_bootloader_notice.cpp
 new file mode 100644
-index 00000000..cac83629
+index 0000000000..32e1840f9a
 --- /dev/null
 +++ b/src/ui/ui_kiln_bootloader_notice.cpp
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,235 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_kiln_bootloader_notice.h"
++#include "printer_print_state.h"
 +#include "ui_widget_ref.h"
 +
 +#include "ui_kiln_wizard_offer.h"
@@ -426,7 +427,7 @@ index 00000000..cac83629
 +} // namespace helix::kiln_bl_notice
 diff --git a/tests/unit/test_kiln_bootloader_notice.cpp b/tests/unit/test_kiln_bootloader_notice.cpp
 new file mode 100644
-index 00000000..cbcff181
+index 0000000000..cbcff18120
 --- /dev/null
 +++ b/tests/unit/test_kiln_bootloader_notice.cpp
 @@ -0,0 +1,415 @@

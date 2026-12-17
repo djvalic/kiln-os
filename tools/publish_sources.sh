@@ -55,7 +55,12 @@ TARX=(tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner)
 
 # --- legal-info of both images (and the Neptune 4 Max's) ----------------------
 OUTS=(output output-recovery)
-[ ! -f "$DIST/kiln-os-$TAG-neptune4max-update.squashfs" ] || OUTS+=(output-neptune4max)
+# The Neptune's update file, kiln-os-TAG-elegoo-neptune4max-update.squashfs
+# or the old name kiln-os-TAG-neptune4max-update.squashfs (docs/releasing.md,
+# "File names")
+if compgen -G "$DIST/kiln-os-$TAG-*neptune4max-update.squashfs" > /dev/null; then
+	OUTS+=(output-neptune4max)
+fi
 [ -n "$FROM" ] || for o in "${OUTS[@]}"; do
 	[ -d "buildroot/$o" ] || die "no buildroot/$o (build first)"
 	make -C buildroot/src O="$REPO/buildroot/$o" BR2_EXTERNAL="$REPO/buildroot" \

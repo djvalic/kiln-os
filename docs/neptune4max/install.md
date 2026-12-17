@@ -68,8 +68,8 @@ Nothing here was tested on a printer with Elegoo's firmware.
   in steps 3 and 4.
 - Hex keys, and 20 minutes without hurry.
 - From the Kiln OS release (its page lists the files):
-  - `kiln-os-VERSION-neptune4max-install.img.xz`, the image for the module;
-  - `kiln-os-VERSION-neptune4max-install-kit.zip`, with the mainboard
+  - `kiln-os-VERSION-elegoo-neptune4max-install.img.xz`, the image for the module;
+  - `kiln-os-VERSION-elegoo-neptune4max-install-kit.zip`, with the mainboard
     firmware (`mcu-firmware/`) and the tool `kiln-emmc`;
   - `SHA256SUMS`, to check both downloads:
     `sha256sum -c --ignore-missing SHA256SUMS` (macOS:
@@ -161,7 +161,7 @@ not tested yet.
 Everything on the module is replaced. Do step 3 first.
 
 ```
-sudo sh kiln-emmc write /dev/sdX kiln-os-VERSION-neptune4max-install.img.xz
+sudo sh kiln-emmc write /dev/sdX kiln-os-VERSION-elegoo-neptune4max-install.img.xz
 ```
 
 It shows the disk and asks; type `yes`. It writes the image, reads it back

@@ -245,10 +245,17 @@ boot_flag = "neptune/bootstate.txt on p1 (SLOT, TRY, BOOTCOUNT), written by boot
 rootfs_format = "squashfs (zstd)"
 rootfs_max = "512MiB"
 update_agent = ["S68ad5x-update-agent (device mode)", "neptune-update"]
-update_format = "kiln-os-<version>-neptune4max-update.squashfs: build.sh's neptune4max-system.squashfs, the system image for the slot that isn't running. None published yet (experimental); Moonraker offers updates only with the owner's /data/ad5x/os-updates.enable (docs/neptune4max/updates.md)"
+update_format = "kiln-os-<version>-elegoo-neptune4max-update.squashfs (until the owner ends it also under the old name kiln-os-<version>-neptune4max-update.squashfs, docs/releasing.md \"File names\"): build.sh's neptune4max-system.squashfs, the system image for the slot that isn't running. None published yet (experimental); Moonraker offers updates only with the owner's /data/ad5x/os-updates.enable (docs/neptune4max/updates.md)"
 # docs/devices.md "Root agent": the update file's format; the root agent
 # hands it to /usr/lib/kiln/device/os-update (board/neptune4max/os-update)
 package = "squashfs"
+
+[release]
+# The maker and model in this printer's release file names
+# (docs/releasing.md, "File names"): kiln-os-<version>-elegoo-neptune4max-...
+# tools/release.sh names the files with it, Moonraker's kiln_os looks for
+# its update file by it (device.json release.asset_prefix)
+asset_prefix = "elegoo-neptune4max"
 
 [kiln]
 helixscreen = false

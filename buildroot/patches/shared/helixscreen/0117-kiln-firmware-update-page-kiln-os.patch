@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
-Date: Thu, 4 Dec 2026 12:30:00 -0500
+Date: Fri, 4 Dec 2026 12:30:00 -0500
 Subject: [PATCH] settings: Firmware Update updates Kiln OS
 
 Settings > System > Firmware Update lists Moonraker's update_manager
@@ -31,17 +31,6 @@ zh) were dropped: those languages keep upstream's texts. The image
 installs only the en and ru packs, which are unchanged.
 
 ---
- include/firmware_update.h                       |  1 +
- include/ui_settings_firmware_update.h           |  1 +
- include/update_manager_status.h                 |  4 +++
- src/ui/settings/ui_settings_firmware_update.cpp | 14 ++++++++++-
- src/update/update_manager_status.cpp            |  9 +++++++
- tests/unit/test_firmware_update.cpp             | 33 +++++++++++++++++++++++++
- tests/unit/test_settings_advanced.cpp           |  2 +-
- translations/en.yml                             |  1 +
- translations/ru.yml                             |  1 +
- ui_xml/settings_system_overlay.xml              |  2 +-
- 10 files changed, 65 insertions(+), 3 deletions(-)
 
 diff --git a/include/firmware_update.h b/include/firmware_update.h
 index d4899a34cf..dccb898386 100644
@@ -83,18 +72,18 @@ index b9b22cb0d4..57657b4890 100644
  struct ManagedEntry {
      std::string name;           ///< "klipper", "mainsail", "system"
 diff --git a/src/ui/settings/ui_settings_firmware_update.cpp b/src/ui/settings/ui_settings_firmware_update.cpp
-index a1a8e13250..2ee976e74a 100644
+index 5c86c1e6d8..3a17f08df5 100644
 --- a/src/ui/settings/ui_settings_firmware_update.cpp
 +++ b/src/ui/settings/ui_settings_firmware_update.cpp
-@@ -16,6 +16,7 @@
- #include "moonraker_error.h"
+@@ -17,6 +17,7 @@
+ #include "printer_print_state.h"
  #include "printer_state.h"
  
 +#include <algorithm>
  #include <spdlog/fmt/fmt.h>
  #include <spdlog/spdlog.h>
  
-@@ -125,6 +126,9 @@ const char* confirm_point_text(ConfirmPoint p) {
+@@ -126,6 +127,9 @@ const char* confirm_point_text(ConfirmPoint p) {
          return lv_tr("The printer may need a reboot afterwards.");
      case ConfirmPoint::StayOnUntilDone:
          return lv_tr("Do not turn the printer off until the update finishes.");
@@ -104,7 +93,7 @@ index a1a8e13250..2ee976e74a 100644
      }
      return "";
  }
-@@ -306,7 +310,9 @@ void FirmwareUpdateOverlay::update_provider() {
+@@ -307,7 +311,9 @@ void FirmwareUpdateOverlay::update_provider() {
      const bool vendor = vendor_apply_available(provider_);
      lv_subject_set_int(&vendor_shown_, vendor ? 1 : 0);
      lv_subject_set_string(
@@ -115,7 +104,7 @@ index a1a8e13250..2ee976e74a 100644
  }
  
  void FirmwareUpdateOverlay::show_status(const std::optional<UpdateStatus>& status) {
-@@ -336,6 +342,12 @@ void FirmwareUpdateOverlay::show_status(const std::optional<UpdateStatus>& statu
+@@ -337,6 +343,12 @@ void FirmwareUpdateOverlay::show_status(const std::optional<UpdateStatus>& statu
      }
      lv_subject_set_int(&entry_count_, static_cast<int>(entries_.size()));
      lv_subject_set_int(&list_state_, kListReady);
@@ -155,11 +144,24 @@ index f60ecb4dea..913970a339 100644
      return {ConfirmPoint::ServicesRestart, ConfirmPoint::StayOnUntilDone};
  }
  
+diff --git a/tests/unit/double_bind_widgets.inc b/tests/unit/double_bind_widgets.inc
+index 626a4ce277..a1f4438820 100644
+--- a/tests/unit/double_bind_widgets.inc
++++ b/tests/unit/double_bind_widgets.inc
+@@ -99,6 +99,6 @@ static const BindGroup kDoubleBindWidgets[] = {
+ };
+ // clang-format on
+ 
+-// Groups in ui_xml/: 75 drivable, 78 that no test can drive (see the header
+-// comment), 153 total. qc_double_binds fails a commit that leaves this file
++// Groups in ui_xml/: 75 drivable, 77 that no test can drive (see the header
++// comment), 152 total. qc_double_binds fails a commit that leaves this file
+ // behind ui_xml/.
 diff --git a/tests/unit/test_firmware_update.cpp b/tests/unit/test_firmware_update.cpp
-index 8e088c3984..1132d1052f 100644
+index cf9d24c411..c93e06219a 100644
 --- a/tests/unit/test_firmware_update.cpp
 +++ b/tests/unit/test_firmware_update.cpp
-@@ -437,6 +437,39 @@ TEST_CASE("Update manager: entries, what each has available, HelixScreen's own l
+@@ -425,6 +425,39 @@ TEST_CASE("Update manager: entries, what each has available, HelixScreen's own l
      CHECK_FALSE(by_name["unknownremote"].update_available);
  }
  
@@ -213,10 +215,10 @@ index 4f7fc3620b..25697ab3a0 100644
            "row_kiln_boot_recovery", "row_kiln_return_stock", "container_kiln_extended_memory",
            "container_kiln_webui"},
 diff --git a/translations/en.yml b/translations/en.yml
-index 8bdb746b3f..5be574ae16 100644
+index d2827d7a98..1b09330132 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -5509,6 +5509,7 @@ translations:
+@@ -5804,6 +5804,7 @@ translations:
    The printer stopped itself for safety; the firmware gave no specific reason.: The printer stopped itself for safety; the firmware gave no specific reason.
    ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
    : The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
@@ -225,10 +227,10 @@ index 8bdb746b3f..5be574ae16 100644
    The printer stops and cannot print until the update is done.: The printer stops and cannot print until the update is done.
    The printer swaps between several toolheads. Manage the tools on the filament system screen.: The printer swaps between several toolheads. Manage the tools on the filament system screen.
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 51b048e62b..995bbc98c1 100644
+index f9f85d5108..eb6b7b43d2 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -5906,6 +5906,7 @@ translations:
+@@ -6112,6 +6112,7 @@ translations:
    The printer stopped itself for safety; the firmware gave no specific reason.: 'Принтер остановился ради безопасности; прошивка не указала конкретной причины.'
    ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
    : 'Принтер перезапустится со штатным экраном Snapmaker, и HelixScreen больше не будет запускаться. Настройки HelixScreen останутся на принтере; чтобы вернуться, снова запустите установщик.'

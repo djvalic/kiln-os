@@ -24,14 +24,11 @@ Russian wording made consistent with the rest of Kiln OS:
 No test reads these strings.
 
 Upstream: not applicable (AD5X OS specific)
+
 ---
- src/ui/ui_settings_kiln_recovery.cpp |  3 +--
- translations/en.yml                  |  2 +-
- translations/ru.yml                  | 10 +++++-----
- 3 files changed, 7 insertions(+), 8 deletions(-)
 
 diff --git a/src/ui/ui_settings_kiln_recovery.cpp b/src/ui/ui_settings_kiln_recovery.cpp
-index a8555f6eb2..b2013d1d8b 100644
+index eb75907863..d467870d3d 100644
 --- a/src/ui/ui_settings_kiln_recovery.cpp
 +++ b/src/ui/ui_settings_kiln_recovery.cpp
 @@ -150,8 +150,7 @@ void confirm_and_request() {
@@ -45,10 +42,10 @@ index a8555f6eb2..b2013d1d8b 100644
  }
  
 diff --git a/translations/en.yml b/translations/en.yml
-index 7c168bfdd1..b30d406590 100644
+index c2a3561f4c..c3e3121a45 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7097,7 +7097,7 @@ translations:
+@@ -7476,7 +7476,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.'
    'The nozzle size can''t change during a print': 'The nozzle size can''t change during a print'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.'
@@ -58,10 +55,10 @@ index 7c168bfdd1..b30d406590 100644
    'The results so far, before Save': 'The results so far, before Save'
    'The temperature to measure, from a cold bed': 'The temperature to measure, from a cold bed'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 39d87f03cf..d21da3ff32 100644
+index 5dfd02267d..d22ef21e62 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2690,7 +2690,7 @@ translations:
+@@ -2742,7 +2742,7 @@ translations:
    'Purge box': 'Лоток для отходов'
    'Remove {}?': 'Удалить {}?'
    'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Перезапуск в систему восстановления (установка обновления с USB-флешки или через веб-страницу на порту 8080)'
@@ -70,7 +67,7 @@ index 39d87f03cf..d21da3ff32 100644
    'Restarting into the recovery OS...': 'Перезапуск в систему восстановления...'
    'Retracting filament': 'Втягивание филамента'
    'Retracting {}': 'Втягивание: {}'
-@@ -4663,7 +4663,7 @@ translations:
+@@ -4785,7 +4785,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
    'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
@@ -79,7 +76,7 @@ index 39d87f03cf..d21da3ff32 100644
    'The results of the tuning so far. Check them, then Save.': 'Результаты настройки на данный момент. Проверьте их, затем сохраните.'
    'The results so far, before Save': 'Результаты на данный момент, до сохранения'
    'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'
-@@ -7174,13 +7174,13 @@ translations:
+@@ -7429,13 +7429,13 @@ translations:
    'Can''t shut down the printer: {}': 'Не удалось выключить принтер: {}'
    # Extended memory on Settings > System and its bell notice (patch 0074)
    'Extended memory': 'Расширенная память'

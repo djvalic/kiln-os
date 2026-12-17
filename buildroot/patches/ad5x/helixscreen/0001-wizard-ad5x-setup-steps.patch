@@ -18,7 +18,7 @@ Upstream: not applicable (AD5X OS specific)
 
 diff --git a/include/ui_wizard_ad5x_setup.h b/include/ui_wizard_ad5x_setup.h
 new file mode 100644
-index 00000000..9094aa45
+index 0000000000..9094aa45be
 --- /dev/null
 +++ b/include/ui_wizard_ad5x_setup.h
 @@ -0,0 +1,175 @@
@@ -198,11 +198,11 @@ index 00000000..9094aa45
 +/// The step instance for @p id (one of the AD5X tuning step ids).
 +WizardAd5xSetupStep* get_wizard_ad5x_setup_step(helix::wizard::StepId id);
 diff --git a/include/ui_wizard_calibration.h b/include/ui_wizard_calibration.h
-index 86795358..aee4602b 100644
+index c1d4ccb74b..2d6cd36962 100644
 --- a/include/ui_wizard_calibration.h
 +++ b/include/ui_wizard_calibration.h
-@@ -4,6 +4,10 @@
- #include "core/subject.h"
+@@ -5,6 +5,10 @@
+ #include "subject_managed_panel.h"
  #include "wizard_step.h"
  
 +namespace helix::ad5x_setup {
@@ -212,7 +212,7 @@ index 86795358..aee4602b 100644
  namespace helix::wizard {
  
  /// The setup wizard's last page: start the guided calibration run, or skip it.
-@@ -20,9 +24,10 @@ class WizardCalibrationStep : public Step {
+@@ -21,9 +25,10 @@ class WizardCalibrationStep : public Step {
      const char* log_name() const override {
          return "WizardCalibration";
      }
@@ -226,11 +226,11 @@ index 86795358..aee4602b 100644
      void init_subjects() override;
      void register_callbacks() override;
 diff --git a/include/ui_wizard_telemetry.h b/include/ui_wizard_telemetry.h
-index 04db0912..079aa319 100644
+index aed578bbe6..ed8722f02a 100644
 --- a/include/ui_wizard_telemetry.h
 +++ b/include/ui_wizard_telemetry.h
-@@ -5,6 +5,10 @@
- #include "lvgl/lvgl.h"
+@@ -6,6 +6,10 @@
+ #include "subject_managed_panel.h"
  #include "wizard_step.h"
  
 +namespace helix::ad5x_setup {
@@ -240,7 +240,7 @@ index 04db0912..079aa319 100644
  /**
   * @class WizardTelemetryStep
   * @brief Updates & Data step for preset wizard mode
-@@ -26,7 +30,8 @@ class WizardTelemetryStep : public helix::wizard::Step {
+@@ -27,7 +31,8 @@ class WizardTelemetryStep : public helix::wizard::Step {
          return "WizardTelemetry";
      }
      bool should_skip(const helix::wizard::StepContext& ctx) const override {
@@ -251,10 +251,10 @@ index 04db0912..079aa319 100644
  
      void init_subjects() override;
 diff --git a/include/wizard_step.h b/include/wizard_step.h
-index 16e4ce7d..97043057 100644
+index 63cd4b8829..35d37e1503 100644
 --- a/include/wizard_step.h
 +++ b/include/wizard_step.h
-@@ -24,12 +24,20 @@ enum class StepId {
+@@ -27,12 +27,20 @@ enum class StepId {
      AmsIdentify,
      LedSelect,
      FilamentSensor,
@@ -277,10 +277,10 @@ index 16e4ce7d..97043057 100644
  // Plain data needed to decide skips — no LVGL, constructible in tests.
  struct StepContext {
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index e7605e4e..c532cf77 100644
+index edd171ca7e..404c172dac 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1599,6 +1599,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1895,6 +1895,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
              {"retract_length", "retract_speed", "unretract_extra_length", "unretract_speed"});
      }
  
@@ -297,10 +297,10 @@ index e7605e4e..c532cf77 100644
      // lists change rarely, so the whole object.
      {
 diff --git a/src/settings/wizard_step.cpp b/src/settings/wizard_step.cpp
-index b541150b..33350d7e 100644
+index e12a5edd93..d9a15d3238 100644
 --- a/src/settings/wizard_step.cpp
 +++ b/src/settings/wizard_step.cpp
-@@ -29,6 +29,20 @@ const char* to_string(StepId id) {
+@@ -31,6 +31,20 @@ const char* to_string(StepId id) {
          return "LedSelect";
      case StepId::FilamentSensor:
          return "FilamentSensor";
@@ -323,14 +323,15 @@ index b541150b..33350d7e 100644
      case StepId::Summary:
 diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
 new file mode 100644
-index 00000000..5f642ce9
+index 0000000000..9421607b49
 --- /dev/null
 +++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-@@ -0,0 +1,773 @@
+@@ -0,0 +1,774 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_wizard_ad5x_setup.h"
 +
++#include "printer_network_state.h"
 +#include "ui_button.h"
 +#include "ui_emergency_stop.h"
 +#include "ui_error_reporting.h"
@@ -1101,7 +1102,7 @@ index 00000000..5f642ce9
 +    root_ = nullptr;
 +}
 diff --git a/src/ui/wizard/wizard_step_registry.cpp b/src/ui/wizard/wizard_step_registry.cpp
-index 9a716aad..bd3d4bbb 100644
+index 9a716aad18..bd3d4bbb5e 100644
 --- a/src/ui/wizard/wizard_step_registry.cpp
 +++ b/src/ui/wizard/wizard_step_registry.cpp
 @@ -1,6 +1,7 @@
@@ -1123,7 +1124,7 @@ index 9a716aad..bd3d4bbb 100644
      v.push_back(get_wizard_summary_step());                     // Summary
      v.push_back(get_wizard_telemetry_step());                   // Telemetry
 diff --git a/tests/unit/test_wizard_preferences.cpp b/tests/unit/test_wizard_preferences.cpp
-index 78474423..50f5389e 100644
+index 78474423c5..50f5389eb4 100644
 --- a/tests/unit/test_wizard_preferences.cpp
 +++ b/tests/unit/test_wizard_preferences.cpp
 @@ -39,7 +39,8 @@ TEST_CASE("Preference rows: Sounds need a sound backend on the first printer",
@@ -1138,7 +1139,7 @@ index 78474423..50f5389e 100644
      helix::wizard::Step* step = helix::wizard::step_by_id(StepId::Preferences);
 diff --git a/ui_xml/wizard_ad5x_finish.xml b/ui_xml/wizard_ad5x_finish.xml
 new file mode 100644
-index 00000000..8747264d
+index 0000000000..8747264ddd
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_finish.xml
 @@ -0,0 +1,15 @@
@@ -1159,7 +1160,7 @@ index 00000000..8747264d
 +</component>
 diff --git a/ui_xml/wizard_ad5x_ifs.xml b/ui_xml/wizard_ad5x_ifs.xml
 new file mode 100644
-index 00000000..3e57ed16
+index 0000000000..3e57ed1644
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_ifs.xml
 @@ -0,0 +1,15 @@
@@ -1180,7 +1181,7 @@ index 00000000..3e57ed16
 +</component>
 diff --git a/ui_xml/wizard_ad5x_mesh.xml b/ui_xml/wizard_ad5x_mesh.xml
 new file mode 100644
-index 00000000..8839e0cc
+index 0000000000..8839e0cca6
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_mesh.xml
 @@ -0,0 +1,15 @@
@@ -1201,7 +1202,7 @@ index 00000000..8839e0cc
 +</component>
 diff --git a/ui_xml/wizard_ad5x_pid.xml b/ui_xml/wizard_ad5x_pid.xml
 new file mode 100644
-index 00000000..549c0e3f
+index 0000000000..549c0e3f10
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_pid.xml
 @@ -0,0 +1,15 @@
@@ -1222,7 +1223,7 @@ index 00000000..549c0e3f
 +</component>
 diff --git a/ui_xml/wizard_ad5x_selfcheck.xml b/ui_xml/wizard_ad5x_selfcheck.xml
 new file mode 100644
-index 00000000..bff47a4d
+index 0000000000..bff47a4dff
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_selfcheck.xml
 @@ -0,0 +1,15 @@
@@ -1243,7 +1244,7 @@ index 00000000..bff47a4d
 +</component>
 diff --git a/ui_xml/wizard_ad5x_setup.xml b/ui_xml/wizard_ad5x_setup.xml
 new file mode 100644
-index 00000000..449f863a
+index 0000000000..449f863a58
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_setup.xml
 @@ -0,0 +1,103 @@
@@ -1352,7 +1353,7 @@ index 00000000..449f863a
 +</component>
 diff --git a/ui_xml/wizard_ad5x_shaper.xml b/ui_xml/wizard_ad5x_shaper.xml
 new file mode 100644
-index 00000000..52f4943f
+index 0000000000..52f4943fa9
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_shaper.xml
 @@ -0,0 +1,15 @@
@@ -1373,7 +1374,7 @@ index 00000000..52f4943f
 +</component>
 diff --git a/ui_xml/wizard_ad5x_zoffset.xml b/ui_xml/wizard_ad5x_zoffset.xml
 new file mode 100644
-index 00000000..0c1a779d
+index 0000000000..0c1a779d56
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_zoffset.xml
 @@ -0,0 +1,15 @@

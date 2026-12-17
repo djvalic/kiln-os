@@ -23,7 +23,7 @@ with no write, and the settings subjects start in English.
 ---
 
 diff --git a/include/system_settings_manager.h b/include/system_settings_manager.h
-index c63c3a8a..ea0287dc 100644
+index c63c3a8ac2..ea0287dcd5 100644
 --- a/include/system_settings_manager.h
 +++ b/include/system_settings_manager.h
 @@ -12,6 +12,8 @@
@@ -54,33 +54,33 @@ index c63c3a8a..ea0287dc 100644
  
      /** @brief Get current update channel (0=Stable, 1=Beta, 2=Dev) */
 diff --git a/src/application/application_startup.cpp b/src/application/application_startup.cpp
-index 8d4161e5..3f96dd65 100644
+index 5c831c3a36..239a9afe13 100644
 --- a/src/application/application_startup.cpp
 +++ b/src/application/application_startup.cpp
-@@ -45,6 +45,7 @@
+@@ -49,6 +49,7 @@
  #include "system/crash_history.h"
  #include "system/telemetry_manager.h"
  #include "system/update_checker.h"
 +#include "system_settings_manager.h"
  #include "translation_loader.h"
+ #include "volume_key_reader.h"
  #include "wifi_link_monitor.h"
- #include "wifi_manager.h"
-@@ -126,7 +127,9 @@ bool Application::init_translations() {
-     // heap in lv_translation_pack_t. Loading a single locale uses ~60-80 KB,
-     // and other locales load on demand when the user switches language.
-     // See helix::ui::ensure_translation_loaded().
+@@ -128,7 +129,9 @@ bool Application::init_translations() {
+ 
+     // Load ONLY the current locale's translations; other locales load on demand
+     // when the user switches language. See helix::ui::ensure_translation_loaded().
 -    std::string lang = m_config->get_language();
-+    // A saved language whose pack this build doesn't ship starts in English
-+    // (and is saved as English) instead of a blank or mixed screen.
++    // Kiln OS: a saved language whose pack this build doesn't ship starts in
++    // English (and is saved as English) instead of a blank or mixed screen.
 +    std::string lang = SystemSettingsManager::startup_language(*m_config);
      helix::ui::ensure_translation_loaded(lang);
  
      // Set initial language. When no pack is loaded for a language — which is
 diff --git a/src/settings/system_settings_manager.cpp b/src/settings/system_settings_manager.cpp
-index 02de0425..0c02d439 100644
+index 2a65237373..a718332f7e 100644
 --- a/src/settings/system_settings_manager.cpp
 +++ b/src/settings/system_settings_manager.cpp
-@@ -93,7 +93,9 @@ void SystemSettingsManager::init_subjects() {
+@@ -94,7 +94,9 @@ void SystemSettingsManager::init_subjects() {
      Config* config = Config::get_instance();
  
      // Language (default: "en" = English, index 0)
@@ -91,7 +91,7 @@ index 02de0425..0c02d439 100644
      int lang_index = language_code_to_index(lang_code);
      UI_MANAGED_SUBJECT_INT(language_subject_, lang_index, "settings_language", subjects_);
      static_assert(sizeof(language_options_buf_) > 160, "room for every language name");
-@@ -284,6 +286,18 @@ int SystemSettingsManager::language_code_to_index(const std::string& code) {
+@@ -285,6 +287,18 @@ int SystemSettingsManager::language_code_to_index(const std::string& code) {
      return 0; // Default to English (index 0)
  }
  
@@ -111,10 +111,10 @@ index 02de0425..0c02d439 100644
  
  void SystemSettingsManager::set_update_channel(int channel) {
 diff --git a/tests/unit/test_system_settings_manager.cpp b/tests/unit/test_system_settings_manager.cpp
-index 378b561b..3e81bbc0 100644
+index b4294d4834..ddb68272de 100644
 --- a/tests/unit/test_system_settings_manager.cpp
 +++ b/tests/unit/test_system_settings_manager.cpp
-@@ -72,6 +72,47 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language index/code con
+@@ -73,6 +73,47 @@ TEST_CASE_METHOD(LVGLTestFixture, "SystemSettingsManager language index/code con
      }
  }
  

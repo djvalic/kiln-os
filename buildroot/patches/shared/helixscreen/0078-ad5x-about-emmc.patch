@@ -1,4 +1,4 @@
-From e267be11ce95b05d113f74684855ac5664d7dbeb Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Wed, 18 Nov 2026 11:48:11 -0700
 Subject: [PATCH] ad5x: About shows the eMMC
@@ -22,18 +22,6 @@ installs only the en and ru packs, which are unchanged.
 Signed-off-by: Hunter Laux <hunterlaux@gmail.com>
 
 ---
- include/system/kiln_hardware.h        | 24 ++++++++++++++
- include/ui_settings_about.h           |  3 ++
- src/platform/kiln_hardware.cpp        | 56 ++++++++++++++++++++++++++++++++
- src/ui/settings/ui_settings_about.cpp | 13 ++++++++
- tests/unit/test_kiln_hardware.cpp     | 61 +++++++++++++++++++++++++++++++++++
- translations/en.yml                   |  1 +
- translations/ru.yml                   |  1 +
- ui_xml/about_settings_overlay.xml     |  5 +++
- 8 files changed, 164 insertions(+)
- create mode 100644 include/system/kiln_hardware.h
- create mode 100644 src/platform/kiln_hardware.cpp
- create mode 100644 tests/unit/test_kiln_hardware.cpp
 
 diff --git a/include/system/kiln_hardware.h b/include/system/kiln_hardware.h
 new file mode 100644
@@ -247,10 +235,10 @@ index 0000000000..2ca5243647
 +    }
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 9d27cba1cd..872aecd6ca 100644
+index 941258ebfa..8dec546198 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6441,6 +6441,7 @@ translations:
+@@ -6795,6 +6795,7 @@ translations:
    e.g. Jet Black: e.g. Jet Black
    e.g. NAME=my_var VALUE=123: e.g. NAME=my_var VALUE=123
    e.g. Polymaker: e.g. Polymaker
@@ -259,10 +247,10 @@ index 9d27cba1cd..872aecd6ca 100644
    eSpooler, clog detection, and sensor settings: eSpooler, clog detection, and sensor settings
    elapsed: elapsed
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 4639d06a79..643e08e23f 100644
+index 7c6b781bba..dc0df28e57 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -6745,6 +6745,7 @@ translations:
+@@ -7010,6 +7010,7 @@ translations:
    e.g. Jet Black: напр. Чёрный
    e.g. NAME=my_var VALUE=123: напр. NAME=my_var VALUE=123
    e.g. Polymaker: напр. Polymaker
@@ -271,11 +259,11 @@ index 4639d06a79..643e08e23f 100644
    eSpooler, clog detection, and sensor settings: 'Настройки eSpooler, обнаружения засора и датчиков'
    elapsed: прошло
 diff --git a/ui_xml/about_settings_overlay.xml b/ui_xml/about_settings_overlay.xml
-index 11dac20448..cceac09e7a 100644
+index 84eec2a569..3d3bd6154e 100644
 --- a/ui_xml/about_settings_overlay.xml
 +++ b/ui_xml/about_settings_overlay.xml
 @@ -69,6 +69,11 @@
-         <bind_flag_if_eq subject="settings_is_android" flag="hidden" ref_value="1"/>
+         <bind_flag_if_eq subject="settings_is_sandboxed_app" flag="hidden" ref_value="1"/>
          <setting_info_row name="row_host_arch" label="Host" icon="sysinfo" bind_value="host_arch_value"/>
        </lv_obj>
 +      <!-- Kiln OS: the eMMC (hidden elsewhere) -->
@@ -283,6 +271,6 @@ index 11dac20448..cceac09e7a 100644
 +        <bind_flag_if_eq subject="about_has_emmc" flag="hidden" ref_value="0"/>
 +        <setting_info_row name="row_emmc" label="eMMC" icon="sd" bind_value="about_emmc_value"/>
 +      </lv_obj>
-       <!-- Install Root (hidden on Android — SDL-sandboxed paths are not user-meaningful) -->
+       <!-- Install Root (hidden in an app — sandboxed paths are not user-meaningful) -->
        <lv_obj name="container_install_root" width="100%" style_pad_all="0" scrollable="false">
-         <bind_flag_if_eq subject="settings_is_android" flag="hidden" ref_value="1"/>
+         <bind_flag_if_eq subject="settings_is_sandboxed_app" flag="hidden" ref_value="1"/>

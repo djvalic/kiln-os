@@ -7,8 +7,8 @@
 # HELIXSCREEN_COMMIT: the tag's commit (tools/bump_upstream.py keeps both
 # current). Git with submodules: LVGL, libhv, spdlog/fmt, libnl,
 # wpa_supplicant's client, Lua, helix-xml etc. are vendored there.
-HELIXSCREEN_VERSION = v1.2.0-alpha.5
-HELIXSCREEN_COMMIT = 0f519ff667a03b61fdcbc33fd2c3f1ffde407b01
+HELIXSCREEN_VERSION = v1.2.0-alpha.12
+HELIXSCREEN_COMMIT = fef016b2fd3e6565603843a1c504ea0666442aea
 HELIXSCREEN_SITE = https://github.com/prestonbrown/helixscreen.git
 HELIXSCREEN_SITE_METHOD = git
 HELIXSCREEN_GIT_SUBMODULES = YES
@@ -143,13 +143,19 @@ define HELIXSCREEN_INSTALL_TARGET_CMDS
 	# bin ("no bin, skipped"): Chinese or Japanese file names show boxes
 	rm -rf $(HELIXSCREEN_INSTDIR)/assets/fonts/cjk
 	# Language packs: English and Russian only, the two the picker offers
-	# (patch 0033). translations.xml (all languages in one, about 3 MB) is a
-	# build step's output: HelixScreen loads ui_xml/translations/<lang>.xml
-	# only. The other languages' translations/*.yml stay in the source as
-	# upstream's (Kiln's patches change en.yml and ru.yml only), so one can
-	# come back by adding it to the picker and keeping its pack here
-	find $(HELIXSCREEN_INSTDIR)/ui_xml/translations -name '*.xml' \
-		! -name en.xml ! -name ru.xml -delete
+	# (patch 0033). HelixScreen loads the compact packs the build writes
+	# beside the XML (since 1.2.0-alpha.12): the shared key table
+	# _keys.hxtr and ru.hxtr (English loads no pack, its tags are the
+	# English text). The XML (translations.xml, all languages in one, and
+	# <lang>.xml) is only the packs' source. The other languages'
+	# translations/*.yml stay in the source as upstream's (Kiln's patches
+	# change en.yml and ru.yml only), so one can come back by adding it to
+	# the picker and keeping its pack here
+	find $(HELIXSCREEN_INSTDIR)/ui_xml/translations \( -name '*.xml' -o \
+		\( -name '*.hxtr' ! -name _keys.hxtr ! -name ru.hxtr \
+		! -name _keys.ru.hxtr \) \) -delete
+	test -f $(HELIXSCREEN_INSTDIR)/ui_xml/translations/_keys.hxtr
+	test -f $(HELIXSCREEN_INSTDIR)/ui_xml/translations/ru.hxtr
 	# The flags of the languages left out (the picker shows en and ru)
 	find $(HELIXSCREEN_INSTDIR)/assets/images/flags -name 'flag_*' \
 		! -name 'flag_en.*' ! -name 'flag_ru.*' -delete

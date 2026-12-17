@@ -19,23 +19,8 @@ command in flight.
 
 purge_box.cpp holds the status parse and the command line, without
 LVGL, with a unit test (test_purge_box.cpp).
+
 ---
- include/purge_box.h                       |  54 +++++
- include/ui_settings_printing.h            |   3 +
- include/ui_settings_purge_box.h           |  83 ++++++++
- src/printer/purge_box.cpp                 |  86 ++++++++
- src/ui/settings/ui_settings_printing.cpp  |   7 +
- src/ui/settings/ui_settings_purge_box.cpp | 232 ++++++++++++++++++++++
- tests/unit/test_purge_box.cpp             |  66 ++++++
- ui_xml/purge_box_overlay.xml              |  56 ++++++
- ui_xml/settings_printing_overlay.xml      |   6 +
- 9 files changed, 593 insertions(+)
- create mode 100644 include/purge_box.h
- create mode 100644 include/ui_settings_purge_box.h
- create mode 100644 src/printer/purge_box.cpp
- create mode 100644 src/ui/settings/ui_settings_purge_box.cpp
- create mode 100644 tests/unit/test_purge_box.cpp
- create mode 100644 ui_xml/purge_box_overlay.xml
 
 diff --git a/include/purge_box.h b/include/purge_box.h
 new file mode 100644
@@ -300,7 +285,7 @@ index 0000000000..4a8036d628
 +
 +} // namespace helix
 diff --git a/src/ui/settings/ui_settings_printing.cpp b/src/ui/settings/ui_settings_printing.cpp
-index 9b557ffce6..4fc0aaaf61 100644
+index 77cbf1d109..b6b345ff46 100644
 --- a/src/ui/settings/ui_settings_printing.cpp
 +++ b/src/ui/settings/ui_settings_printing.cpp
 @@ -20,6 +20,7 @@
@@ -311,7 +296,7 @@ index 9b557ffce6..4fc0aaaf61 100644
  #include "ui_settings_toolhead.h"
  #include "ui_spoolman_overlay.h"
  #include "ui_toast_manager.h"
-@@ -156,6 +157,10 @@ void PrintingSettingsOverlay::register_callbacks() {
+@@ -157,6 +158,10 @@ void PrintingSettingsOverlay::register_callbacks() {
           [](lv_event_t*) {
               get_print_cost_overlay().show(get_printing_settings_overlay().parent_screen_);
           }},
@@ -322,7 +307,7 @@ index 9b557ffce6..4fc0aaaf61 100644
          {"on_material_z_offset_clicked",
           [](lv_event_t*) {
               get_material_z_offset_overlay().show(get_printing_settings_overlay().parent_screen_);
-@@ -246,6 +251,7 @@ void PrintingSettingsOverlay::register_callbacks() {
+@@ -247,6 +252,7 @@ void PrintingSettingsOverlay::register_callbacks() {
  
  void PrintingSettingsOverlay::init_subjects() {
      init_macro_choice_subjects();
@@ -330,7 +315,7 @@ index 9b557ffce6..4fc0aaaf61 100644
  }
  
  void PrintingSettingsOverlay::on_activate() {
-@@ -254,6 +260,7 @@ void PrintingSettingsOverlay::on_activate() {
+@@ -255,6 +261,7 @@ void PrintingSettingsOverlay::on_activate() {
      query_plr_mesh_include();
      // The nozzle-offset picker lists the printer's macros, which may have changed.
      publish_macro_choices();
@@ -340,14 +325,15 @@ index 9b557ffce6..4fc0aaaf61 100644
  } // namespace helix::settings
 diff --git a/src/ui/settings/ui_settings_purge_box.cpp b/src/ui/settings/ui_settings_purge_box.cpp
 new file mode 100644
-index 0000000000..e744e61fb7
+index 0000000000..d7b33d96cf
 --- /dev/null
 +++ b/src/ui/settings/ui_settings_purge_box.cpp
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,233 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_settings_purge_box.h"
 +
++#include "printer_print_state.h"
 +#include "purge_box.h"
 +
 +#include "ui_callback_helpers.h"

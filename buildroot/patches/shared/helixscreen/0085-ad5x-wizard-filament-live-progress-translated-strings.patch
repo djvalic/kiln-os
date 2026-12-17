@@ -19,10 +19,10 @@ Kiln per-printer split: 0085-ad5x-wizard-filament-live-progress-translated.patch
 ---
 
 diff --git a/translations/en.yml b/translations/en.yml
-index 5a099581..60a8234c 100644
+index 35ce080785..c40e97db95 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6898,6 +6898,7 @@ translations:
+@@ -7277,6 +7277,7 @@ translations:
    'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.'
    ', corners {:+.3f} to {:+.3f}': ', corners {:+.3f} to {:+.3f}'
    ', not fully settled': ', not fully settled'
@@ -30,7 +30,7 @@ index 5a099581..60a8234c 100644
    'Ad5xFinish': 'Ad5xFinish'
    'Ad5xIfs': 'Ad5xIfs'
    'Ad5xMesh': 'Ad5xMesh'
-@@ -7142,3 +7143,57 @@ translations:
+@@ -7521,3 +7522,57 @@ translations:
    '{}  centre {:+.3f} mm': '{}  centre {:+.3f} mm'
    '{} °C — {} (centre moved {:.2f} mm)': '{} °C — {} (centre moved {:.2f} mm)'
    '{}, set in local.cfg': '{}, set in local.cfg'
@@ -89,10 +89,10 @@ index 5a099581..60a8234c 100644
 +  'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.': 'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.'
 +  'I pulled it out by hand': 'I pulled it out by hand'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 9b8d66af..afa182de 100644
+index 57fa68a897..1319dbc5fb 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2164,7 +2164,19 @@ translations:
+@@ -2184,7 +2184,19 @@ translations:
    Filament dust packs into the drive gears and costs grip.: "Пыль филамента забивает шестерни и ухудшает захват."
    Filament fed into {} never reached the Box's feed sensor, or the sensor triggered unreliably.: Филамент, поданный в {}, не дошёл до датчика подачи Бокса, или датчик срабатывал ненадёжно.
    Filament feeder: Фидер филамента
@@ -113,7 +113,7 @@ index 9b8d66af..afa182de 100644
    Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
    Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
    Filament is dragging: Филамент идёт с натягом
-@@ -4232,7 +4244,33 @@ translations:
+@@ -4346,7 +4358,33 @@ translations:
    Probing point {} of {}: 'Точка замера {} из {}'
    Probing stopped at {}: 'Измерение остановлено: {}'
    'Probing stopped: toolhead state': 'Измерение остановлено: состояние головки'
@@ -147,8 +147,8 @@ index 9b8d66af..afa182de 100644
 +  'The material in each slot and the slot in the toolhead': 'Материал в слотах и слот в печатающей головке'
    Probing the bed point by point: 'Зондирование стола по точкам'
    Probing was asked for before homing.: 'Измерение запрошено до парковки.'
-   'Probing... ({} points)':
-@@ -6373,6 +6411,20 @@ translations:
+   'Probing... ({} points)': 'Замер... ({} точки)'
+@@ -6626,6 +6664,20 @@ translations:
    '{}  centre {:+.3f} mm': '{}  центр {:+.3f} мм'
    '{} °C — {} (centre moved {:.2f} mm)': '{} °C — {} (центр сместился на {:.2f} мм)'
    '{}, set in local.cfg': '{}, задано в local.cfg'
@@ -169,7 +169,7 @@ index 9b8d66af..afa182de 100644
    Updates: Обновления
    Updates & Data: 'Обновления и данные'
    Updating Configuration...: Обновление конфигурации...
-@@ -7261,6 +7313,7 @@ translations:
+@@ -7516,6 +7568,7 @@ translations:
    The plugin didn't say why.: "Плагин не указал причину."
    ', corners {:+.3f} to {:+.3f}': ', углы от {:+.3f} до {:+.3f}'
    ', not fully settled': ', не до конца стабилизировался'

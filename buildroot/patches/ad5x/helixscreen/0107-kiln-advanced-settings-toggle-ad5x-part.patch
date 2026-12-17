@@ -25,7 +25,7 @@ The setting is a PersistedSetting of SystemSettingsManager
 settings.json from before it keeps every row; Kiln OS's first-install
 seed stores false, and get_default_config() with the user preferences,
 which Config::reset_to_defaults() uses, stores false, so a factory reset
-starts with it off.
+starts with it off (test_config's factory document has the key).
 
 Each hidden row or container carries a bind_flag_if_eq on
 settings_advanced. Bindings on one flag compose (lv_xml_bind_compose.c),
@@ -42,7 +42,7 @@ double_bind_widgets.inc's rows) are here too.
 ---
 
 diff --git a/tests/unit/double_bind_widgets.inc b/tests/unit/double_bind_widgets.inc
-index 7b05a0e3f1..b5876ac945 100644
+index ff71b0e51d..f96a38c398 100644
 --- a/tests/unit/double_bind_widgets.inc
 +++ b/tests/unit/double_bind_widgets.inc
 @@ -21,6 +21,7 @@
@@ -53,7 +53,7 @@ index 7b05a0e3f1..b5876ac945 100644
      {"ams_current_tool", "ams_current_tool", 0, {}, 0, BindKind::Flag, "hidden", {{"ams_slot_count", -1}, {"ams_current_tool", 0}}, 2, {{0, 0}, {1, -1}}, 2, true},
      {"cold_pull_overlay", "btn_cold_pull_extrude", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"cold_pull_busy", 0}}, 2, {{0, 1}, {1, 1}}, 2, true},
      {"cold_pull_overlay", "btn_cold_pull_more", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"cold_pull_busy", 0}}, 2, {{0, 1}, {1, 1}}, 2, true},
-@@ -78,9 +79,12 @@ static const BindGroup kDoubleBindWidgets[] = {
+@@ -77,9 +78,12 @@ static const BindGroup kDoubleBindWidgets[] = {
      {"network_settings_overlay", "wifi_disabled_placeholder", 0, {}, 0, BindKind::Flag, "hidden", {{"wifi_enabled", 0}, {"wifi_hardware_available", -1}}, 2, {{0, 1}, {1, 0}}, 2, true},
      {"panel_belt_tension", "btn_start", 0, {}, 0, BindKind::State, "disabled", {{"machine_motion_blocked", 0}, {"bt_can_start", -1}}, 2, {{0, 1}, {1, 0}}, 2, true},
      {"print_file_detail", "filament_mapping_card", 0, {}, 0, BindKind::Flag, "hidden", {{"filament_mapping_visible", -1}, {"print_select_button_mode", 0}}, 2, {{0, 0}, {1, 1}}, 2, true},
@@ -66,17 +66,17 @@ index 7b05a0e3f1..b5876ac945 100644
      {"settings_panel", "row_plugins", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"settings_plugins_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_printing_overlay", "container_firmware_retraction", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"printer_has_firmware_retraction", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_printing_overlay", "container_ams_settings", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"ams_has_device_ops", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
-@@ -101,6 +105,6 @@ static const BindGroup kDoubleBindWidgets[] = {
+@@ -100,6 +104,6 @@ static const BindGroup kDoubleBindWidgets[] = {
  };
  // clang-format on
  
--// Groups in ui_xml/: 77 drivable, 71 that no test can drive (see the header
--// comment), 148 total. qc_double_binds fails a commit that leaves this file
-+// Groups in ui_xml/: 81 drivable, 71 that no test can drive (see the header
-+// comment), 152 total. qc_double_binds fails a commit that leaves this file
+-// Groups in ui_xml/: 76 drivable, 77 that no test can drive (see the header
+-// comment), 153 total. qc_double_binds fails a commit that leaves this file
++// Groups in ui_xml/: 80 drivable, 77 that no test can drive (see the header
++// comment), 157 total. qc_double_binds fails a commit that leaves this file
  // behind ui_xml/.
 diff --git a/tests/unit/test_settings_advanced.cpp b/tests/unit/test_settings_advanced.cpp
-index 25697ab3a0..b4d94e1a01 100644
+index 32e72a57b4..c640d649fb 100644
 --- a/tests/unit/test_settings_advanced.cpp
 +++ b/tests/unit/test_settings_advanced.cpp
 @@ -85,10 +85,11 @@ struct Split {
@@ -104,7 +104,7 @@ index 25697ab3a0..b4d94e1a01 100644
            "container_fan_settings", "container_led_light", "row_chamber_light_fitted"}},
          {"settings_safety_overlay",
 diff --git a/ui_xml/settings_hardware_overlay.xml b/ui_xml/settings_hardware_overlay.xml
-index faa3e5c3..044f45c6 100644
+index faa3e5c3b0..044f45c6c1 100644
 --- a/ui_xml/settings_hardware_overlay.xml
 +++ b/ui_xml/settings_hardware_overlay.xml
 @@ -83,6 +83,7 @@
@@ -116,7 +116,7 @@ index faa3e5c3..044f45c6 100644
          </setting_action_row>
          <!-- ================================================================== -->
 diff --git a/ui_xml/settings_panel.xml b/ui_xml/settings_panel.xml
-index 367d20ec..0583efa5 100644
+index 367d20ec8c..0583efa548 100644
 --- a/ui_xml/settings_panel.xml
 +++ b/ui_xml/settings_panel.xml
 @@ -64,6 +64,7 @@

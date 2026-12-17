@@ -19,13 +19,9 @@ ad5x/0041-ad5x-toolhead-guard-ad5x-part.patch (the nozzle size, the bed
 soak's Calibrate, the setup wizard rows).
 
 ---
- tests/unit/test_job_holds_machine.cpp  |  6 ++++++
- ui_xml/components/ad5x_catalog_row.xml |  4 ++--
- ui_xml/components/ad5x_plugin_row.xml  | 12 ++++++------
- 3 files changed, 14 insertions(+), 8 deletions(-)
 
 diff --git a/tests/unit/test_job_holds_machine.cpp b/tests/unit/test_job_holds_machine.cpp
-index 00c64a1638..93dd81b876 100644
+index f05a448321..b9a26671c2 100644
 --- a/tests/unit/test_job_holds_machine.cpp
 +++ b/tests/unit/test_job_holds_machine.cpp
 @@ -408,6 +408,10 @@ constexpr GuardedFile kGuardedFiles[] = {
@@ -39,7 +35,7 @@ index 00c64a1638..93dd81b876 100644
  };
  
  /// Control-bearing files that command nothing on the printer. A guard appearing
-@@ -821,6 +825,8 @@ constexpr const char* kNoMachineControlFiles[] = {
+@@ -827,6 +831,8 @@ constexpr const char* kNoMachineControlFiles[] = {
      "ui_xml/wizard_touch_calibration.xml",
      "ui_xml/wizard_vendor_row.xml",
      "ui_xml/wizard_wifi_setup.xml",

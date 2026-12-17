@@ -4,7 +4,8 @@
 # (S68ad5x-update-agent, docs/devices.md "Root agent"), installed as
 # /usr/lib/kiln/device/os-update by board/neptune4max/post-build.sh:
 #   os-update install FILE SHA256
-# FILE is kiln-os-<version>-neptune4max-update.squashfs, build.sh's
+# FILE is kiln-os-<version>-elegoo-neptune4max-update.squashfs (or the old
+# name kiln-os-<version>-neptune4max-update.squashfs), build.sh's
 # neptune4max-system.squashfs: the system image for the slot that isn't
 # running. Moonraker checked its sha256 against the release's SHA256SUMS;
 # nothing else signs it, as with the AD5X's update zip

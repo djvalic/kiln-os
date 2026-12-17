@@ -26,7 +26,7 @@ and ru.
 ---
 
 diff --git a/include/first_run_tour.h b/include/first_run_tour.h
-index 68e32364..66d58a61 100644
+index 68e323647f..66d58a61d3 100644
 --- a/include/first_run_tour.h
 +++ b/include/first_run_tour.h
 @@ -16,7 +16,11 @@ namespace helix::tour {
@@ -42,7 +42,7 @@ index 68e32364..66d58a61 100644
  /// Singleton used by runtime methods (start, advance, skip); gate helpers below are static.
  class FirstRunTour {
 diff --git a/include/tour_steps.h b/include/tour_steps.h
-index 6ec9584c..16007804 100644
+index 6ec9584c33..16007804f7 100644
 --- a/include/tour_steps.h
 +++ b/include/tour_steps.h
 @@ -58,6 +58,15 @@ struct TourStep {
@@ -62,7 +62,7 @@ index 6ec9584c..16007804 100644
  /// who has never finished a tour, or whose state predates versioning, gets the full tour.
  int auto_start_seen_version(bool completed, int last_seen_version);
 diff --git a/src/ui/tour/tour_steps.cpp b/src/ui/tour/tour_steps.cpp
-index 57fe3ef0..41ba0dc6 100644
+index 57fe3ef02a..41ba0dc6a5 100644
 --- a/src/ui/tour/tour_steps.cpp
 +++ b/src/ui/tour/tour_steps.cpp
 @@ -23,6 +23,9 @@ bool hardware_has_ams() {
@@ -77,7 +77,7 @@ index 57fe3ef0..41ba0dc6 100644
  
 diff --git a/src/ui/tour/tour_steps_kiln.cpp b/src/ui/tour/tour_steps_kiln.cpp
 new file mode 100644
-index 00000000..b8ef5af3
+index 0000000000..b8ef5af3fb
 --- /dev/null
 +++ b/src/ui/tour/tour_steps_kiln.cpp
 @@ -0,0 +1,142 @@

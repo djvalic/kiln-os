@@ -46,11 +46,11 @@ piece doesn't read back as written, the chip may be at the end of its life.
   - e2fsprogs (`mke2fs`, `debugfs`, `e2fsck`, `resize2fs`);
   - root for the disk commands;
   - the udev rule from `USB-BOOT.md`, so the boot ROM's device (`a108:eaef`) can be used without root.
-- **The release's rescue kit**, `kiln-os-VERSION-rescue.zip`. It holds this guide, the PC tools, and `boot/spl-usb2.bin` and `boot/u-boot.bin`, which start Kiln's U-Boot over USB. Run the commands below from the unpacked kit. From a repository checkout, the same tools are in `tools/` and `u-boot/tools/`, and `u-boot/build.sh` makes the two boot files.
-- **The release's update zip**, `kiln-os-VERSION-update.zip`, to write a system. `ad5x_emmc_image.py` takes everything from it: the main OS, and the Kiln kernel, recovery OS, SPL and U-Boot it carries, each checked against the release's sha256s.
+- **The release's rescue kit**, `kiln-os-VERSION-flashforge-ad5x-rescue.zip` (`kiln-os-VERSION-rescue.zip` before v1.3.0-rc6). It holds this guide, the PC tools, and `boot/spl-usb2.bin` and `boot/u-boot.bin`, which start Kiln's U-Boot over USB. Run the commands below from the unpacked kit. From a repository checkout, the same tools are in `tools/` and `u-boot/tools/`, and `u-boot/build.sh` makes the two boot files.
+- **The release's update zip**, `kiln-os-VERSION-flashforge-ad5x-update.zip` (`kiln-os-VERSION-update.zip` before v1.3.0-rc6, and also in releases that still carry the old name: the same file), to write a system. `ad5x_emmc_image.py` takes everything from it: the main OS, and the Kiln kernel, recovery OS, SPL and U-Boot it carries, each checked against the release's sha256s.
 
   ```
-  python3 tools/ad5x_emmc_image.py --from-update kiln-os-VERSION-update.zip emmc-files/
+  python3 tools/ad5x_emmc_image.py --from-update kiln-os-VERSION-flashforge-ad5x-update.zip emmc-files/
   ```
 
   You need squashfs-tools (`unsquashfs`) for this. Use the release whose kit you have, or a newer one: the network rescue (below) needs a U-Boot that has it, and the tool refuses one that doesn't.
@@ -268,7 +268,7 @@ system.
    address of the PC that will serve them:
 
    ```
-   python3 tools/ad5x_emmc_image.py --from-update kiln-os-VERSION-update.zip \
+   python3 tools/ad5x_emmc_image.py --from-update kiln-os-VERSION-flashforge-ad5x-update.zip \
        --usershare ad5x-backup-.../ --usershare old-whole-emmc.img \
        --mac 24:A1:0D:12:34:56 \
        --rescue 192.168.1.10:8000 rescue-set/

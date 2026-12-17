@@ -34,30 +34,6 @@ installs only the en and ru packs, which are unchanged.
 Kiln per-printer split: the shared part; the ad5x part is ad5x/0109-kiln-advanced-hides-tips-ad5x-part.patch.
 
 ---
- include/printer_manager_chips.h                 |  6 ++++
- include/storage_report.h                        |  3 +-
- include/system_settings_manager.h               |  5 +++
- include/ui_settings_kiln_memory.h               |  4 +++
- include/upgrade_banner.h                        |  1 +
- src/application/application.cpp                 |  7 ++--
- src/application/moonraker_event_routing.cpp     |  7 ++--
- src/application/printer_session.cpp             |  8 +++++
- src/ui/calibration/z_offset_utils.cpp           |  4 ++-
- src/ui/controls/ui_panel_controls.cpp           |  6 ++++
- src/ui/panel_widgets/filament_sensor_widget.cpp |  4 ++-
- src/ui/printers/printer_manager_chips.cpp       | 12 +++++++
- src/ui/settings/ui_panel_settings.cpp           |  1 +
- src/ui/ui_settings_kiln_memory.cpp              | 13 ++++++-
- src/ui/upgrade_banner.cpp                       | 27 +++++++++++++--
- src/ui/wizard/ui_wizard_telemetry.cpp           |  2 +-
- src/update/firmware_update_check.cpp            | 15 ++++++--
- tests/unit/test_printer_manager_overlay.cpp     | 46 +++++++++++++++++++++++++
- tests/unit/test_settings_kiln_memory.cpp        | 29 ++++++++++++++++
- tests/unit/test_upgrade_banner.cpp              | 32 +++++++++++++++++
- translations/en.yml                             |  6 ++++
- translations/ru.yml                             |  6 ++++
- ui_xml/printer_manager_overlay.xml              |  8 +++++
- 23 files changed, 237 insertions(+), 15 deletions(-)
 
 diff --git a/include/printer_manager_chips.h b/include/printer_manager_chips.h
 index f0a37d4a8f..3b5ca6731f 100644
@@ -136,10 +112,10 @@ index 4819787088..7acaddc926 100644
  
      std::string last_rendered_version_;
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index c76e3579ac..5d1bbdac23 100644
+index b7560032df..d7c3be3cce 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
-@@ -1408,9 +1408,10 @@ int Application::main_loop() {
+@@ -1448,9 +1448,10 @@ int Application::main_loop() {
              try {
                  ToastManager::instance().show(
                      ToastSeverity::ERROR,
@@ -174,10 +150,10 @@ index 47a066dc62..8c8dc56ce7 100644
  
  } // namespace helix
 diff --git a/src/application/printer_session.cpp b/src/application/printer_session.cpp
-index f9de3b1d2b..b38b199a7d 100644
+index 7ba8c2d494..6a628f3309 100644
 --- a/src/application/printer_session.cpp
 +++ b/src/application/printer_session.cpp
-@@ -70,6 +70,7 @@
+@@ -69,6 +69,7 @@
  #include "sensor_state.h"
  #include "session_wiring.h"
  #include "settings_manager.h"
@@ -200,10 +176,10 @@ index f9de3b1d2b..b38b199a7d 100644
          // Prefer the manifest's display name; an unreadable manifest falls back
          // to the directory name.
 diff --git a/src/ui/calibration/z_offset_utils.cpp b/src/ui/calibration/z_offset_utils.cpp
-index d1a6c66259..13002afd48 100644
+index 76cbaeceb4..170bd100fd 100644
 --- a/src/ui/calibration/z_offset_utils.cpp
 +++ b/src/ui/calibration/z_offset_utils.cpp
-@@ -1050,10 +1050,12 @@ void save_dirty_offsets_shared() {
+@@ -1061,10 +1061,12 @@ void save_dirty_offsets_shared() {
                                         "switched off on the printer; tap Save again to store the "
                                         "offset in the probe."));
          } else {
@@ -218,10 +194,10 @@ index d1a6c66259..13002afd48 100644
          return;
      }
 diff --git a/src/ui/controls/ui_panel_controls.cpp b/src/ui/controls/ui_panel_controls.cpp
-index 796e0a7935..275a07ab57 100644
+index d4f5fad99d..3525a83b1e 100644
 --- a/src/ui/controls/ui_panel_controls.cpp
 +++ b/src/ui/controls/ui_panel_controls.cpp
-@@ -43,6 +43,7 @@
+@@ -46,6 +46,7 @@
  #include "standard_macros.h"
  #include "subject_managed_panel.h"
  #include "system/subject_registry.h"
@@ -229,7 +205,7 @@ index 796e0a7935..275a07ab57 100644
  #include "target_tool.h"
  #include "temperature_controller.h"
  #include "temperature_sensor_manager.h"
-@@ -1066,6 +1067,11 @@ void ControlsPanel::update_secondary_fan_speed(const std::string& object_name, i
+@@ -1154,6 +1155,11 @@ void ControlsPanel::update_secondary_fan_speed(const std::string& object_name, i
  // MORE-SENSORS LINK
  
  void ControlsPanel::handle_secondary_temps_clicked() {
@@ -242,18 +218,18 @@ index 796e0a7935..275a07ab57 100644
      auto& overlay = helix::settings::get_sensor_settings_overlay();
      overlay.show(parent_screen_);
 diff --git a/src/ui/panel_widgets/filament_sensor_widget.cpp b/src/ui/panel_widgets/filament_sensor_widget.cpp
-index a371aef44f..58a6214264 100644
+index 2efbd02c07..e2c513b326 100644
 --- a/src/ui/panel_widgets/filament_sensor_widget.cpp
 +++ b/src/ui/panel_widgets/filament_sensor_widget.cpp
-@@ -21,6 +21,7 @@
- #include "panel_widget_registry.h"
+@@ -22,6 +22,7 @@
  #include "print_control_buttons.h"
+ #include "printer_print_state.h"
  #include "printer_state.h"
 +#include "system_settings_manager.h"
  #include "widget_subjects.h"
  
  #include <spdlog/spdlog.h>
-@@ -204,7 +205,8 @@ void FilamentSensorWidget::handle_click() {
+@@ -198,7 +199,8 @@ void FilamentSensorWidget::handle_click() {
  }
  
  void FilamentSensorWidget::open_sensor_settings() {
@@ -264,10 +240,10 @@ index a371aef44f..58a6214264 100644
      }
      helix::settings::get_sensor_settings_overlay().show(parent_screen_);
 diff --git a/src/ui/printers/printer_manager_chips.cpp b/src/ui/printers/printer_manager_chips.cpp
-index bf4678f1f9..36caf243bf 100644
+index 1ad76696ef..6397208500 100644
 --- a/src/ui/printers/printer_manager_chips.cpp
 +++ b/src/ui/printers/printer_manager_chips.cpp
-@@ -32,6 +32,7 @@
+@@ -34,6 +34,7 @@
  #include "printer_state.h"
  #include "probe_sensor_manager.h"
  #include "probe_sensor_types.h"
@@ -275,7 +251,7 @@ index bf4678f1f9..36caf243bf 100644
  #include "tool_state.h"
  #include "translation_loader.h"
  #include "width_sensor_manager.h"
-@@ -421,8 +422,19 @@ CapabilityChipFacts gather_capability_chip_facts() {
+@@ -424,8 +425,19 @@ CapabilityChipFacts gather_capability_chip_facts() {
      return f;
  }
  
@@ -296,10 +272,10 @@ index bf4678f1f9..36caf243bf 100644
          spec.open();
          return;
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index f1dd43e4a2..815728e315 100644
+index 422a662b73..5865fd4524 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -23,6 +23,7 @@
+@@ -25,6 +25,7 @@
  #include "ui_settings_hardware.h"
  #include "ui_settings_hardware_health.h"
  #include "ui_settings_help.h"
@@ -414,7 +390,7 @@ index 5df7caf70a..06a0892aac 100644
      helix::nav::set_active(PanelId::Settings);
      helix::settings::get_updates_settings_overlay().show(lv_screen_active());
 diff --git a/src/ui/wizard/ui_wizard_telemetry.cpp b/src/ui/wizard/ui_wizard_telemetry.cpp
-index 36e61b67e7..08687b131b 100644
+index 83b641842a..adaeea59f6 100644
 --- a/src/ui/wizard/ui_wizard_telemetry.cpp
 +++ b/src/ui/wizard/ui_wizard_telemetry.cpp
 @@ -66,7 +66,7 @@ void WizardTelemetryStep::init_info_text_subject() {
@@ -423,22 +399,22 @@ index 36e61b67e7..08687b131b 100644
          "limited time. **You can view the exact data in Settings > System > View "
 -        "Telemetry Data anytime.**";
 +        "Telemetry Data anytime (turn on Settings > Advanced settings first).**";
-     UI_SUBJECT_INIT_AND_REGISTER_STRING(telemetry_info_text_, telemetry_info_text_buffer_,
-                                         telemetry_info_md, "telemetry_info_text");
+     UI_MANAGED_SUBJECT_STRING(telemetry_info_text_, telemetry_info_text_buffer_, telemetry_info_md,
+                               "telemetry_info_text", subjects_);
  }
 diff --git a/src/update/firmware_update_check.cpp b/src/update/firmware_update_check.cpp
-index 79b03ae9c5..47afe13703 100644
+index 3c9484f7fe..369a310fd6 100644
 --- a/src/update/firmware_update_check.cpp
 +++ b/src/update/firmware_update_check.cpp
-@@ -12,6 +12,7 @@
- #include "notice.h"
+@@ -13,6 +13,7 @@
  #include "print_lifecycle_state.h"
+ #include "printer_print_state.h"
  #include "printer_state.h"
 +#include "system_settings_manager.h"
  
  #include <spdlog/fmt/fmt.h>
  #include <spdlog/spdlog.h>
-@@ -101,6 +102,10 @@ std::pair<int, std::string> http_get(const std::string& url) {
+@@ -102,6 +103,10 @@ std::pair<int, std::string> http_get(const std::string& url) {
  struct Checker {
      CheckState state;
      std::optional<RemoteFirmware> found;
@@ -449,7 +425,7 @@ index 79b03ae9c5..47afe13703 100644
      bool in_flight = false;
  };
  
-@@ -206,10 +211,14 @@ void on_update_check_tick() {
+@@ -207,10 +212,14 @@ void on_update_check_tick() {
                               c.state.consecutive_failures);
                  return;
              }
@@ -468,11 +444,11 @@ index 79b03ae9c5..47afe13703 100644
                               outcome.update->version);
                  publish_notification(
 diff --git a/tests/unit/test_printer_manager_overlay.cpp b/tests/unit/test_printer_manager_overlay.cpp
-index c5e66e26a2..b7093e0d1a 100644
+index 93950d1abf..cc568cba37 100644
 --- a/tests/unit/test_printer_manager_overlay.cpp
 +++ b/tests/unit/test_printer_manager_overlay.cpp
-@@ -34,7 +34,9 @@
- #include "printer_capabilities_state.h"
+@@ -35,7 +35,9 @@
+ #include "printer_discovery.h"
  #include "printer_manager_chips.h"
  #include "printer_state.h"
 +#include "settings_manager.h"
@@ -481,7 +457,7 @@ index c5e66e26a2..b7093e0d1a 100644
  #include "tool_state.h"
  #include "width_sensor_manager.h"
  
-@@ -546,6 +548,50 @@ TEST_CASE_METHOD(CapabilityChipsFixture, "PrinterManagerOverlay: a chip pushes i
+@@ -539,6 +541,50 @@ TEST_CASE_METHOD(CapabilityChipsFixture, "PrinterManagerOverlay: a chip pushes i
      CHECK(ModalStack::instance().empty());
  }
  
@@ -625,10 +601,10 @@ index 7bfa8783be..15769d0357 100644
 +    helix::ui::UpdateQueue::instance().drain();
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index d3d2ebed55..8bdb746b3f 100644
+index 796db16bad..d2827d7a98 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7257,3 +7257,9 @@ translations:
+@@ -7641,3 +7641,9 @@ translations:
    'Managed by the mainsail-kiln plugin': 'Managed by the mainsail-kiln plugin'
    'Web interface is now {}. Reload the printer''s page in your browser.': 'Web interface is now {}. Reload the printer''s page in your browser.'
    'Can''t switch the web interface: {}': 'Can''t switch the web interface: {}'
@@ -639,10 +615,10 @@ index d3d2ebed55..8bdb746b3f 100644
 +  'This printer''s Moonraker requires a login. Add its API key in Settings > Connection (turn on Settings > Advanced settings first).': 'This printer''s Moonraker requires a login. Add its API key in Settings > Connection (turn on Settings > Advanced settings first).'
 +  'This printer''s start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown with Settings > Advanced settings on) to save it for the print''s material.': 'This printer''s start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown with Settings > Advanced settings on) to save it for the print''s material.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 1a819d3c0b..51b048e62b 100644
+index 1f633f2464..f9f85d5108 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2238,6 +2238,12 @@ translations:
+@@ -2259,6 +2259,12 @@ translations:
    'Managed by the mainsail-kiln plugin': 'Управляется плагином mainsail-kiln'
    'Web interface is now {}. Reload the printer''s page in your browser.': 'Теперь веб-интерфейс — {}. Обновите страницу принтера в браузере.'
    'Can''t switch the web interface: {}': 'Не удалось переключить веб-интерфейс: {}'
@@ -656,7 +632,7 @@ index 1a819d3c0b..51b048e62b 100644
    Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
    Filament is dragging: Филамент идёт с натягом
 diff --git a/ui_xml/printer_manager_overlay.xml b/ui_xml/printer_manager_overlay.xml
-index 6c9c3023d0..462b8524e6 100644
+index 6db4ea943f..40d2212d29 100644
 --- a/ui_xml/printer_manager_overlay.xml
 +++ b/ui_xml/printer_manager_overlay.xml
 @@ -255,12 +255,18 @@

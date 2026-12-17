@@ -57,21 +57,6 @@ zh) were dropped: those languages keep upstream's texts. The image
 installs only the en and ru packs, which are unchanged.
 
 ---
- include/ui_settings_ad5x_nozzle_guard.h        | 158 +++++++++
- include/ui_settings_safety.h                   |   6 +-
- src/api/moonraker_discovery_sequence.cpp       |  11 +
- src/application/discovery_steps.cpp            |   9 +
- src/ui/settings/ui_settings_safety.cpp         |  14 +
- src/ui/ui_settings_ad5x_nozzle_guard.cpp       | 456 +++++++++++++++++++++++++
- tests/unit/test_discovery_steps.cpp            |   1 +
- tests/unit/test_settings_ad5x_nozzle_guard.cpp | 192 +++++++++++
- translations/en.yml                            |  10 +
- translations/ru.yml                            |  11 +
- ui_xml/settings_safety_overlay.xml             |  35 ++
- 11 files changed, 902 insertions(+), 1 deletion(-)
- create mode 100644 include/ui_settings_ad5x_nozzle_guard.h
- create mode 100644 src/ui/ui_settings_ad5x_nozzle_guard.cpp
- create mode 100644 tests/unit/test_settings_ad5x_nozzle_guard.cpp
 
 diff --git a/include/ui_settings_ad5x_nozzle_guard.h b/include/ui_settings_ad5x_nozzle_guard.h
 new file mode 100644
@@ -263,10 +248,10 @@ index b7f3bb0482..ecd99ae59a 100644
  };
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index de2708f2e2..0a6721cae5 100644
+index e6e8d9c67a..e0a39fec4d 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1617,6 +1617,17 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1908,6 +1908,17 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  
@@ -285,7 +270,7 @@ index de2708f2e2..0a6721cae5 100644
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
 diff --git a/src/application/discovery_steps.cpp b/src/application/discovery_steps.cpp
-index 0f2d3070bb..670bafd651 100644
+index 8ae8aa2db8..b5c72edef1 100644
 --- a/src/application/discovery_steps.cpp
 +++ b/src/application/discovery_steps.cpp
 @@ -11,6 +11,7 @@
@@ -296,7 +281,7 @@ index 0f2d3070bb..670bafd651 100644
  #include "ui_wizard.h"
  
  #include "app_globals.h"
-@@ -179,6 +180,13 @@ void ad5x_log_watch_step(DiscoveryContext& ctx) {
+@@ -182,6 +183,13 @@ void ad5x_log_watch_step(DiscoveryContext& ctx) {
      ad5x_log::model().attach(&ctx.api, ctx.status);
  }
  
@@ -310,7 +295,7 @@ index 0f2d3070bb..670bafd651 100644
  constexpr DiscoveryStep kTailSteps[] = {
      {"update_checker_connected", false, update_checker_connected_step, nullptr},
      {"about_print_hours", false, about_print_hours_step, nullptr},
-@@ -196,6 +204,7 @@ constexpr DiscoveryStep kTailSteps[] = {
+@@ -199,6 +207,7 @@ constexpr DiscoveryStep kTailSteps[] = {
      {"remote_screen_webcam", false, remote_screen_webcam_step, nullptr},
      {"manual_probe_autoopen", false, manual_probe_autoopen_step, nullptr},
      {"ad5x_log_watch", false, ad5x_log_watch_step, nullptr},
@@ -366,14 +351,16 @@ index 7b46eb72a5..74d9793d62 100644
  
 diff --git a/src/ui/ui_settings_ad5x_nozzle_guard.cpp b/src/ui/ui_settings_ad5x_nozzle_guard.cpp
 new file mode 100644
-index 0000000000..f7b1d3c207
+index 0000000000..a396f41b89
 --- /dev/null
 +++ b/src/ui/ui_settings_ad5x_nozzle_guard.cpp
-@@ -0,0 +1,456 @@
+@@ -0,0 +1,458 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_settings_ad5x_nozzle_guard.h"
 +
++#include "printer_network_state.h"
++#include "printer_print_state.h"
 +#include "ui_emergency_stop.h"
 +#include "ui_error_reporting.h"
 +#include "ui_modal.h"
@@ -827,10 +814,10 @@ index 0000000000..f7b1d3c207
 +
 +} // namespace helix::ad5x_nozzle_guard
 diff --git a/tests/unit/test_discovery_steps.cpp b/tests/unit/test_discovery_steps.cpp
-index 630c199c23..ef45d8351a 100644
+index 8846c54941..4342fa2c1f 100644
 --- a/tests/unit/test_discovery_steps.cpp
 +++ b/tests/unit/test_discovery_steps.cpp
-@@ -157,6 +157,7 @@ TEST_CASE("the tail discovery steps run in this order", "[discovery_steps]") {
+@@ -166,6 +166,7 @@ TEST_CASE("the tail discovery steps run in this order", "[discovery_steps]") {
          "remote_screen_webcam",
          "manual_probe_autoopen",
          "ad5x_log_watch",
@@ -1037,10 +1024,10 @@ index 0000000000..08951c893f
 +    }
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index beca3ce362..876b35512b 100644
+index 2e9ababcb0..bb7cbca9b4 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7208,3 +7208,13 @@ translations:
+@@ -7587,3 +7587,13 @@ translations:
    'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.'
@@ -1055,10 +1042,10 @@ index beca3ce362..876b35512b 100644
 +  'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g': 'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g'
 +  'the nozzle-hit guard': 'the nozzle-hit guard'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 6d4d56ee6d..83cdea52d5 100644
+index 1dfdd03624..797a48c3e5 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2188,6 +2188,17 @@ translations:
+@@ -2208,6 +2208,17 @@ translations:
    'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'Часть кода этого плагина выполняется от имени root, учётной записи администратора системы, например для настройки USB-устройств. Включайте его, только если доверяете его источнику. Klipper перезапустится.'
@@ -1077,11 +1064,11 @@ index 6d4d56ee6d..83cdea52d5 100644
    Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
    Filament is dragging: Филамент идёт с натягом
 diff --git a/ui_xml/settings_safety_overlay.xml b/ui_xml/settings_safety_overlay.xml
-index 3eb1170eb6..7434127d39 100644
+index 5f7223e663..6dde244d9d 100644
 --- a/ui_xml/settings_safety_overlay.xml
 +++ b/ui_xml/settings_safety_overlay.xml
-@@ -73,6 +73,41 @@
-                                 bind_selected="settings_power_target" callback="on_power_target_changed"/>
+@@ -77,6 +77,41 @@
+           </lv_obj>
          </lv_obj>
          <!-- ================================================================== -->
 +        <!-- KILN OS NOZZLE-HIT GUARD (only on a Kiln OS printer: ad5x_weight) -->

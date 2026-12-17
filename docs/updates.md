@@ -107,7 +107,9 @@ is kept in the run's log folder (`update-<version>.zip`). It is never published,
   OS update with a newer Klipper takes over by itself. Back to the
   image's copy: delete `/data/ad5x/apps/NAME` and restart it (or reboot).
 - **Update** in Fluidd (refused while printing): Moonraker downloads
-  `kiln-os-VERSION-update.zip` to `/data/ad5x/kiln-update`, checks it
+  `kiln-os-VERSION-flashforge-ad5x-update.zip` (in a release from before
+  v1.3.0-rc6 `kiln-os-VERSION-update.zip`, the file's old name;
+  docs/releasing.md, "File names") to `/data/ad5x/kiln-update`, checks it
   against the release's `SHA256SUMS` and asks `ad5x-update-agent`
   (`S68ad5x-update-agent`, root) to install it. The agent refuses while a
   print may run: Moonraker gives no answer at all ("no answer from
@@ -274,9 +276,10 @@ Leaving never downgrades. A printer on `v1.0.0-rc2` is then offered
 nothing until a stable release newer than `v1.0.0-rc2` is out, which is
 `v1.0.0` itself, so it simply stays on the candidate until then. To go
 back to the stable release at once, install it by hand: download
-`kiln-os-vX.Y.Z-update.zip` of the release you want from the releases
-page and install it with `ad5x-update --reboot FILE` over SSH, or from a
-USB stick ("From a USB stick" below). Your settings in `/data` stay as
+`kiln-os-vX.Y.Z-flashforge-ad5x-update.zip` (`kiln-os-vX.Y.Z-update.zip`
+before v1.3.0-rc6) of the release you want from the releases page and
+install it with `ad5x-update --reboot FILE` over SSH, or from a USB stick
+("From a USB stick" below). Your settings in `/data` stay as
 they are either way.
 
 Which channel a printer is on: `GET /machine/kiln_os/info`
@@ -293,8 +296,9 @@ printer normally does nothing, because a normal start runs the main
 system, which ignores the stick.
 
 1. Format the stick FAT32 or ext4 (not exFAT).
-2. Copy the release's `kiln-os-vX.Y.Z-update.zip` into its top directory,
-   unchanged (not unpacked).
+2. Copy the release's `kiln-os-vX.Y.Z-flashforge-ad5x-update.zip` (before
+   v1.3.0-rc6 `kiln-os-vX.Y.Z-update.zip`) into its top directory,
+   unchanged (not unpacked). Any `.zip` or `.swu` name works there.
 3. Next to it, create an empty file named `ad5x-autoupdate` (no
    extension; on Windows check that it isn't saved as
    `ad5x-autoupdate.txt`).

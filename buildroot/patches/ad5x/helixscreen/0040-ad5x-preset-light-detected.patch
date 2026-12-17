@@ -11,11 +11,8 @@ home screen's light tile, the light chip and "Chamber light off when the
 screen sleeps" (0011, 0031) on every fresh install. Without it the led
 capability follows detection, as before beta.17; Settings > Devices >
 "Chamber light fitted" still turns it off.
+
 ---
- assets/config/presets/ad5x.json           | 3 ---
- tests/unit/test_config_preset.cpp         | 9 +++++----
- tests/unit/test_preset_database_links.cpp | 9 ++++-----
- 3 files changed, 9 insertions(+), 12 deletions(-)
 
 diff --git a/assets/config/presets/ad5x.json b/assets/config/presets/ad5x.json
 index 2bd9b99d28..4a3703aaf8 100644
@@ -32,10 +29,10 @@ index 2bd9b99d28..4a3703aaf8 100644
        "cooldown": "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0\nSET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0",
        "load_filament": { "label": "Load", "gcode": "LOAD_FILAMENT" },
 diff --git a/tests/unit/test_config_preset.cpp b/tests/unit/test_config_preset.cpp
-index 4ab09f0dbe..cf93ad94b8 100644
+index 33a4276046..bed7214c68 100644
 --- a/tests/unit/test_config_preset.cpp
 +++ b/tests/unit/test_config_preset.cpp
-@@ -1014,21 +1014,22 @@ TEST_CASE_METHOD(PresetConfigFixture, "snapmaker_u1 preset carries no home panel
+@@ -1009,21 +1009,22 @@ TEST_CASE_METHOD(PresetConfigFixture, "snapmaker_u1 preset carries no home panel
  }
  
  TEST_CASE_METHOD(PresetConfigFixture,

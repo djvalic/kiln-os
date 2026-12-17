@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Thu, 5 Nov 2026 19:00:00 -0500
-Subject: [PATCH] print status: stats and IFS card instead of the printer picture
+Subject: [PATCH] print status: stats and IFS card instead of the printer
+ picture
 
 The Print Status screen's printer tile drops the printer picture, its
 leader lines and glows. In its place, stat tiles two to a row: nozzle
@@ -22,16 +23,14 @@ it wraps a flex row (tried on the printer at 800x480).
 With no ps_printer_area in the tree, PrintStatusTiles already publishes
 the ps_chip_* subjects without a callout layout; there the fans now
 publish without their label, as each stat has its own caption.
+
 ---
- src/ui/print/ui_print_status_tiles.cpp        |   6 +-
- .../components/print_status_printer_tile.xml  | 377 +++++++++++-------
- 2 files changed, 237 insertions(+), 146 deletions(-)
 
 diff --git a/src/ui/print/ui_print_status_tiles.cpp b/src/ui/print/ui_print_status_tiles.cpp
-index 0624dd43aa..208ea2e8a0 100644
+index 31f53480bc..b4fcad6f61 100644
 --- a/src/ui/print/ui_print_status_tiles.cpp
 +++ b/src/ui/print/ui_print_status_tiles.cpp
-@@ -727,9 +727,13 @@ void PrintStatusTiles::update_now() {
+@@ -732,9 +732,13 @@ void PrintStatusTiles::update_now() {
      laid_out_ = {};
      if (!area || !probe) {
          // No printer tile in this tree: the chips publish their content alone.

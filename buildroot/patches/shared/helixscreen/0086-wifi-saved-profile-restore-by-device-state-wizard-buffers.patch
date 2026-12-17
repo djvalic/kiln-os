@@ -1,4 +1,4 @@
-From 10fa425bdb2aed028fc982b71014675d3aa928c3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Thu, 19 Nov 2026 14:18:30 -0500
 Subject: [PATCH] wifi, ad5x: a saved profile put back by the device's state;
@@ -68,7 +68,7 @@ Kiln per-printer split: the shared part; the ad5x part is ad5x/0086-wifi-saved-p
 ---
 
 diff --git a/include/wifi_backend_networkmanager.h b/include/wifi_backend_networkmanager.h
-index f60061cb..18fbc00d 100644
+index 72b093656a..d623daab2b 100644
 --- a/include/wifi_backend_networkmanager.h
 +++ b/include/wifi_backend_networkmanager.h
 @@ -12,6 +12,7 @@
@@ -79,7 +79,7 @@ index f60061cb..18fbc00d 100644
  #include <condition_variable>
  #include <functional>
  #include <map>
-@@ -277,8 +278,9 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -308,8 +309,9 @@ class WifiBackendNetworkManager : public WifiBackend {
                                       bool is_hidden);
  
      // Single fork/exec of `nmcli <args>` (no shell), stderr captured, 30 s limit.
@@ -91,7 +91,7 @@ index f60061cb..18fbc00d 100644
  
      /// A saved NetworkManager Wi-Fi profile, as found by find_saved_profile().
      struct SavedProfile {
-@@ -287,6 +289,7 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -318,12 +320,14 @@ class WifiBackendNetworkManager : public WifiBackend {
          std::string mode;        ///< 802-11-wireless.mode ("" or "infrastructure" for a client)
          std::string key_mgmt;    ///< 802-11-wireless-security.key-mgmt ("" = open)
          std::string psk;         ///< Stored psk (empty when not stored in the profile)
@@ -99,8 +99,6 @@ index f60061cb..18fbc00d 100644
          std::string autoconnect; ///< connection.autoconnect as nmcli prints it ("yes"/"no")
          std::string hidden;      ///< 802-11-wireless.hidden as nmcli prints it ("yes"/"no")
      };
-@@ -297,7 +300,8 @@ class WifiBackendNetworkManager : public WifiBackend {
-     std::vector<std::string> parse_wifi_profile_uuids(const std::string& output);
  
      /// The fields of one profile from `nmcli -s -t -f <fields> connection show uuid <U>`
 -    /// ("setting.property:value" lines, terse escapes undone). uuid is left empty.
@@ -109,7 +107,7 @@ index f60061cb..18fbc00d 100644
      SavedProfile parse_profile_fields(const std::string& output);
  
      /// The saved client profile whose SSID is `ssid`, if there is one.
-@@ -322,6 +326,24 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -348,6 +352,24 @@ class WifiBackendNetworkManager : public WifiBackend {
                                                           const std::string& password,
                                                           bool is_hidden);
  
@@ -135,7 +133,7 @@ index f60061cb..18fbc00d 100644
      static std::vector<std::string> activate_profile_argv(const std::string& uuid,
                                                            const std::string& iface);
 diff --git a/src/network/wifi_backend_networkmanager.cpp b/src/network/wifi_backend_networkmanager.cpp
-index acd539ae..b2930801 100644
+index ca062f59a7..cb46d8e91f 100644
 --- a/src/network/wifi_backend_networkmanager.cpp
 +++ b/src/network/wifi_backend_networkmanager.cpp
 @@ -25,6 +25,7 @@
@@ -146,7 +144,7 @@ index acd539ae..b2930801 100644
  #include <cstring>
  #include <fcntl.h>
  #include <sstream>
-@@ -701,18 +702,15 @@ WifiBackendNetworkManager::parse_profile_fields(const std::string& output) {
+@@ -769,18 +770,15 @@ WifiBackendNetworkManager::parse_profile_fields(const std::string& output) {
      std::istringstream stream(output);
      std::string line;
      while (std::getline(stream, line)) {
@@ -169,7 +167,7 @@ index acd539ae..b2930801 100644
          if (name == "802-11-wireless.ssid") {
              profile.ssid = value;
          } else if (name == "802-11-wireless.mode") {
-@@ -723,6 +721,8 @@ WifiBackendNetworkManager::parse_profile_fields(const std::string& output) {
+@@ -791,6 +789,8 @@ WifiBackendNetworkManager::parse_profile_fields(const std::string& output) {
              profile.key_mgmt = value;
          } else if (name == "802-11-wireless-security.psk") {
              profile.psk = value;
@@ -178,7 +176,7 @@ index acd539ae..b2930801 100644
          } else if (name == "connection.autoconnect") {
              profile.autoconnect = value;
          }
-@@ -739,7 +739,8 @@ WifiBackendNetworkManager::find_saved_profile(const std::string& ssid) {
+@@ -807,7 +807,8 @@ WifiBackendNetworkManager::find_saved_profile(const std::string& ssid) {
          SavedProfile profile = parse_profile_fields(
              exec_nmcli("-s -t -f 802-11-wireless.ssid,802-11-wireless.mode,"
                         "802-11-wireless.hidden,802-11-wireless-security.key-mgmt,"
@@ -188,7 +186,7 @@ index acd539ae..b2930801 100644
                         "connection show uuid " +
                         uuid));
          if (profile.ssid != ssid ||
-@@ -786,19 +787,90 @@ std::vector<std::string> WifiBackendNetworkManager::restore_profile_argv(
+@@ -854,19 +855,90 @@ std::vector<std::string> WifiBackendNetworkManager::restore_profile_argv(
          argv.insert(argv.end(),
                      {"802-11-wireless.hidden", profile.hidden == "yes" ? "yes" : "no"});
      }
@@ -282,7 +280,7 @@ index acd539ae..b2930801 100644
      ConnectAttempt result;
  
      // SECURITY: fork/exec (no shell) so SSID/password can't be interpreted by sh.
-@@ -842,12 +914,16 @@ WifiBackendNetworkManager::run_nmcli(const std::vector<std::string>& args) {
+@@ -910,12 +982,16 @@ WifiBackendNetworkManager::run_nmcli(const std::vector<std::string>& args) {
      close(stderr_pipe[1]);
  
      constexpr auto kConnectTimeout = std::chrono::seconds(30);
@@ -301,7 +299,7 @@ index acd539ae..b2930801 100644
  
      switch (wait.outcome) {
      case helix::ChildWaitOutcome::Cancelled:
-@@ -930,29 +1006,56 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
+@@ -998,29 +1074,56 @@ void WifiBackendNetworkManager::connect_thread_func(std::string ssid, std::strin
      // joined by hand is joined again at the next start.
      std::optional<SavedProfile> profile = find_saved_profile(ssid);
      if (profile && can_update_in_place(*profile, password)) {
@@ -371,7 +369,7 @@ index acd539ae..b2930801 100644
              spdlog::warn("[WifiBackend] NM: Could not update the saved profile for '{}' "
                           "(exit code {}); trying device wifi connect",
 diff --git a/tests/unit/test_wifi_backend_networkmanager.cpp b/tests/unit/test_wifi_backend_networkmanager.cpp
-index f9fed990..d17f715e 100644
+index 340273999e..46386842f4 100644
 --- a/tests/unit/test_wifi_backend_networkmanager.cpp
 +++ b/tests/unit/test_wifi_backend_networkmanager.cpp
 @@ -45,7 +45,9 @@ class TestableNMBackend : public WifiBackendNetworkManager {
@@ -384,7 +382,7 @@ index f9fed990..d17f715e 100644
      using WifiBackendNetworkManager::parse_wifi_profile_uuids;
      using WifiBackendNetworkManager::restore_profile_argv;
      using WifiBackendNetworkManager::SavedProfile;
-@@ -200,10 +202,19 @@ case "$*" in
+@@ -203,6 +205,12 @@ case "$*" in
  "-s -t -f "*" connection show uuid "*)
    for a; do u=$a; done
    cat "$NMCLI_DIR/show-$u" 2>/dev/null; exit 0 ;;
@@ -395,6 +393,9 @@ index f9fed990..d17f715e 100644
 +  fi
 +  exit 0 ;;
  esac
+ if [ -n "$NMCLI_CONN_DIR" ] && [ "$4" = "connection" ]; then
+   cat "$NMCLI_CONN_DIR/${7:-list}" 2>/dev/null
+@@ -211,6 +219,9 @@ fi
  n=$(($(cat "$NMCLI_COUNT" 2>/dev/null || echo 0) + 1))
  echo "$n" > "$NMCLI_COUNT"
  { printf '%s\n' "$@"; echo "---"; } >> "$NMCLI_DIR/history.txt"
@@ -404,16 +405,16 @@ index f9fed990..d17f715e 100644
  if [ -n "$NMCLI_FAIL_UP" ] && [ "$1 $2" = "connection up" ]; then
    echo "$NMCLI_FAIL_UP" >&2
    exit 4
-@@ -234,7 +245,7 @@ exit 0
+@@ -241,7 +252,7 @@ exit 0
      ~FakeNmcliDir() {
          for (const char* var : {"NMCLI_ARGV", "NMCLI_COUNT", "NMCLI_FAIL_FIRST", "NMCLI_FAIL_ALL",
-                                 "NMCLI_HOLD", "NMCLI_DEVICE_DIR", "NMCLI_DIR",
+                                 "NMCLI_HOLD", "NMCLI_DEVICE_DIR", "NMCLI_CONN_DIR", "NMCLI_DIR",
 -                                "NMCLI_FAIL_UP"}) {
 +                                "NMCLI_FAIL_UP", "NMCLI_SLOW_UP"}) {
              ::unsetenv(var);
          }
          std::error_code ec;
-@@ -286,6 +297,20 @@ exit 0
+@@ -293,6 +304,20 @@ exit 0
          ::setenv("NMCLI_FAIL_UP", stderr_line, 1);
      }
  
@@ -434,7 +435,7 @@ index f9fed990..d17f715e 100644
      /// Every acting invocation's argv, in order.
      std::vector<std::vector<std::string>> history() {
          std::ifstream f(history_file);
-@@ -460,20 +485,53 @@ TEST_CASE("NM backend: saved profile parsing", "[network][nm][saved_profile]") {
+@@ -481,20 +506,53 @@ TEST_CASE("NM backend: saved profile parsing", "[network][nm][saved_profile]") {
                                                  "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"});
      }
  
@@ -492,7 +493,7 @@ index f9fed990..d17f715e 100644
      SECTION("which profiles are updated in place") {
          TestableNMBackend::SavedProfile p;
          p.key_mgmt = "wpa-psk";
-@@ -511,6 +569,17 @@ TEST_CASE("NM backend: saved profile parsing", "[network][nm][saved_profile]") {
+@@ -532,6 +590,17 @@ TEST_CASE("NM backend: saved profile parsing", "[network][nm][saved_profile]") {
                std::vector<std::string>{"connection", "modify", "uuid", kSavedUuid,
                                         "connection.autoconnect", "no", "802-11-wireless.hidden",
                                         "no", "802-11-wireless-security.psk", "oldpass1"});
@@ -510,7 +511,7 @@ index f9fed990..d17f715e 100644
          CHECK(TestableNMBackend::activate_profile_argv(kSavedUuid, "wlan0") ==
                std::vector<std::string>{"connection", "up", "uuid", kSavedUuid, "ifname", "wlan0"});
      }
-@@ -579,6 +648,59 @@ TEST_CASE("NM backend: joining a saved network updates its profile in place",
+@@ -600,6 +669,59 @@ TEST_CASE("NM backend: joining a saved network updates its profile in place",
          CHECK_FALSE(connected.load());
      }
  

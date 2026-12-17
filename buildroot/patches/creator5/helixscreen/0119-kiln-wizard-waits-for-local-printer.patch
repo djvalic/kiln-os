@@ -45,18 +45,12 @@ without it.
 Upstream: not applicable (Kiln OS specific)
 
 ---
- include/ui_wizard_connection.h        |   7 ++
- include/wizard_step_logic.h           |   9 +++
- src/settings/wizard_step_logic.cpp    |  10 +++
- src/ui/wizard/ui_wizard.cpp           | 117 ++++++++++++++++++++++++++++++++++
- tests/unit/test_wizard_step_logic.cpp |  53 +++++++++++++++
- 5 files changed, 196 insertions(+)
 
 diff --git a/include/ui_wizard_connection.h b/include/ui_wizard_connection.h
-index 5be3e57d..263263e0 100644
+index 4f6b44d636..371636c20d 100644
 --- a/include/ui_wizard_connection.h
 +++ b/include/ui_wizard_connection.h
-@@ -75,7 +75,14 @@ class WizardConnectionStep : public helix::wizard::Step {
+@@ -76,7 +76,14 @@ class WizardConnectionStep : public helix::wizard::Step {
          return "Wizard Connection";
      }
      bool should_skip([[maybe_unused]] const helix::wizard::StepContext& ctx) const override {
@@ -72,7 +66,7 @@ index 5be3e57d..263263e0 100644
  
      /// Auto-probe state for localhost detection
 diff --git a/include/wizard_step_logic.h b/include/wizard_step_logic.h
-index b0afa413..372df4dc 100644
+index b0afa413da..372df4dc33 100644
 --- a/include/wizard_step_logic.h
 +++ b/include/wizard_step_logic.h
 @@ -163,4 +163,13 @@ std::optional<wizard::StepId> wizard_prev(wizard::StepId, const std::vector<Step
@@ -90,7 +84,7 @@ index b0afa413..372df4dc 100644
 +
  } // namespace helix
 diff --git a/src/settings/wizard_step_logic.cpp b/src/settings/wizard_step_logic.cpp
-index 6169a99f..7f7a43fe 100644
+index 6169a99f61..7f7a43fecc 100644
 --- a/src/settings/wizard_step_logic.cpp
 +++ b/src/settings/wizard_step_logic.cpp
 @@ -196,6 +196,16 @@ bool wizard_is_last(wizard::StepId current, const std::vector<StepSkip>& steps)
@@ -111,10 +105,10 @@ index 6169a99f..7f7a43fe 100644
      // Wizard order. PrinterIdentify leads: the model pick drives the preset that
      // the pickers behind it are collapsed by, so re-running the hardware steps
 diff --git a/src/ui/wizard/ui_wizard.cpp b/src/ui/wizard/ui_wizard.cpp
-index 98e2a444..d88af174 100644
+index 22f54c92b5..1f6dfa027e 100644
 --- a/src/ui/wizard/ui_wizard.cpp
 +++ b/src/ui/wizard/ui_wizard.cpp
-@@ -583,6 +583,113 @@ lv_obj_t* ui_wizard_create_targeted(lv_obj_t* parent, std::vector<helix::wizard:
+@@ -593,6 +593,113 @@ lv_obj_t* ui_wizard_create_targeted(lv_obj_t* parent, std::vector<helix::wizard:
      return root;
  }
  
@@ -228,7 +222,7 @@ index 98e2a444..d88af174 100644
  void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
      using helix::wizard::StepId;
      spdlog::debug("[Wizard] Navigating to step {}", helix::wizard::to_string(step));
-@@ -609,6 +716,12 @@ void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
+@@ -619,6 +726,12 @@ void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
          }
      }
  
@@ -241,7 +235,7 @@ index 98e2a444..d88af174 100644
      // Kiln OS: a forced touch step (--wizard-step 0, --calibrate-touch, the
      // hold to calibrate) is forced once: leaving it ends that, before the
      // progress below counts the steps, so later navigation and wizards skip
-@@ -929,6 +1042,10 @@ static void dismiss_wizard_container() {
+@@ -958,6 +1071,10 @@ static void dismiss_wizard_container() {
      ui_wizard_cleanup_current_screen();
      // Kiln OS: the wizard is over, so no touch step stays forced
      force_touch_calibration_step(false);
@@ -253,7 +247,7 @@ index 98e2a444..d88af174 100644
      // Dismiss any on-screen keyboard left over from wizard text inputs
      // (prevents stale textarea focus from wizard_connection step)
 diff --git a/tests/unit/test_wizard_step_logic.cpp b/tests/unit/test_wizard_step_logic.cpp
-index a5e0a80b..83a5de09 100644
+index a5e0a80b32..83a5de091d 100644
 --- a/tests/unit/test_wizard_step_logic.cpp
 +++ b/tests/unit/test_wizard_step_logic.cpp
 @@ -500,3 +500,56 @@ TEST_CASE("A Connection escape hatch past discovery still holds the total hidden

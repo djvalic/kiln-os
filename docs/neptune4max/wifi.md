@@ -2,9 +2,10 @@
 
 The printer's own Wi-Fi module works in Kiln OS's main system: 2.4 GHz
 networks, WPA2 (and open networks). The recovery stays on the Ethernet
-cable. The touch screen has no Wi-Fi page (it only shows the signal), so a
-network is given to the printer in a file, as single-board computer images
-take it, or with one command over SSH.
+cable. The touch screen's Wi-Fi page (Settings > WLAN) lists the networks
+around but can't join one on Kiln OS ([README.md](README.md#wi-fi-on-the-screen)),
+so a network is given to the printer in a file, as single-board computer
+images take it, or with one command over SSH.
 
 Seen on the owner's printer (2026-12-14): the module is found, its firmware
 loads, `wlan0` is there and a scan lists the networks around. Joining a

@@ -196,7 +196,7 @@ download, backups) is git-ignored and stays on your own machine.
 
 ```
  edit in the repo ─► Buildroot build ─► images ─► update files ─► release
-   (master)          recovery first,     rootfs     kiln-os-V-update.zip   on GitHub
+   (master)          recovery first,     rootfs     kiln-os-V-*-update.zip on GitHub
                      then main with      .squashfs  (+ .swu, install.zip)
                      the recovery inside    │
                                             ▼

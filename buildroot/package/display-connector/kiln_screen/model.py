@@ -17,8 +17,8 @@ defaults; the host sends what it shows again after a page change).
 
 The page ids and names are those of display_connector's Elegoo mapping
 (display_type = elegoo, the screen's stock firmware): the names from its
-src/elegoo_display.py page_mapping, the ids from the page numbers its
-src/response_actions.py reacts to. tools/test_tjc_screen.py checks both
+src/elegoo_display/mapper.py page_mapping, the ids from the page numbers
+its src/response_actions.py reacts to. tools/test_tjc_screen.py checks both
 against the pinned display_connector.
 """
 import collections
@@ -47,7 +47,20 @@ PAGES = {
     "pretemp": (6, "prepare_temp", "Temperature"),
     "premove": (8, "prepare_move", "Move"),
     "prefilament": (9, "prepare_extruder", "Extruder"),
+    # display_connector's settings page for every model since 2026-11 is
+    # set_4_max (the stock N4 Max page, with a WLAN row); it still handles
+    # "set"'s buttons
     "set": (11, "settings", "Settings"),
+    "set_4_max": (126, "settings", "Settings"),
+    "wifi_list": (131, "settings_wifi", "Wi-Fi"),
+    "keybdA": (132, "settings_wifi_password", "Wi-Fi password"),
+    # Stock pages display_connector relabels for Wi-Fi, by number: the
+    # "Print mode" list, the "Leveling mode" list, the PID and the input
+    # shaper result pages
+    "134": (134, "settings_wifi_menu", "Saved network"),
+    "136": (136, "settings_wifi_confirm", "Wi-Fi question"),
+    "125": (125, "settings_wifi_message", "Wi-Fi"),
+    "121": (121, "settings_wifi_error", "Wi-Fi failed"),
     "askprint": (18, "confirm_print", "Print this file?"),
     "printpause": (19, "printing", "Printing"),
     "printfinish": (24, "printing_complete", "Print complete"),
@@ -162,6 +175,12 @@ ACTION_LABELS = {
     "save_zprobe": "Save", "shutdown_host": "Shut down host",
     "reboot_host": "Reboot host", "reboot_klipper": "Restart Klipper",
     "firmware_restart": "Firmware restart", "save_config": "Save",
+    "wifi_open": "Wi-Fi", "wifi_refresh": "Refresh",
+    "wifi_page_prev": "Previous page", "wifi_page_next": "Next page",
+    "wifi_toggle": "Wi-Fi on / off", "wifi_menu_connect": "Connect",
+    "wifi_menu_autoconnect": "Join at start",
+    "wifi_menu_forget": "Forget", "wifi_confirm_yes": "Yes",
+    "wifi_confirm_no": "No", "wifi_message_ok": "OK",
 }
 GCODE_LABELS = {
     "G28": "Home all", "G28 X": "Home X", "G28 Y": "Home Y",
@@ -189,6 +208,7 @@ _UNITS = (
     (r"set_preset_temp_(.+)$", lambda m: m[1].upper()),
     (r"start_temp_preset_(.+)$", lambda m: m[1].upper()),
     (r"open_file_(\d+)$", lambda m: "File %d" % (int(m[1]) + 1)),
+    (r"wifi_select_(\d+)$", lambda m: "Network %d" % (int(m[1]) + 1)),
 )
 
 # Nextion's colour names (RGB565)

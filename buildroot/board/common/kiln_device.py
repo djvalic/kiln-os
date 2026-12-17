@@ -77,7 +77,16 @@ device.json, so the AD5X's device.json stays as it was.
 KEY for get: id, codename, name, status, board, hw_revision, klipper_host,
 platform, root_agent ("true" or "false"), package ("" when unset),
 chainload_cmdline, vendor_kernel_runs_recovery, vendor_kernel_runs_main,
-confirm.
+confirm, asset_prefix ("" when unset).
+[release] asset_prefix is the maker and model in the device's release
+file names,
+kiln-os-<version>-<asset_prefix>-update.zip ("flashforge-ad5x"): lower
+case words joined by "-", ending in "-<id>", one per printer. Required
+for a device in Kiln's tree, like [soc] platform; tools/release.sh reads
+it with get, and device.json has it as release.asset_prefix, which
+Moonraker's kiln_os reads to find the printer's update file
+(docs/releasing.md, "File names").
+
 Python 3.11 or newer (tomllib), standard library only: the build runs it
 with Buildroot's host Python. Exit codes: 0 fine, 1 invalid, 2 usage or
 a file that can't be read.
@@ -124,6 +133,8 @@ STATUSES = ("official", "community", "experimental")
 # (docs/devices.md, "Root agent"); the AD5X's zip and swu keep their names
 PACKAGES = ("squashfs",)
 ID_RE = re.compile(r"^[a-z][a-z0-9]*$")
+# [release] asset_prefix: maker and model, "flashforge-ad5x"
+ASSET_PREFIX_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)+$")
 # [soc] platform: buildroot/platform/NAME/ (docs/devices.md, "Platforms")
 PLATFORM_RE = ID_RE
 CODENAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
@@ -346,6 +357,7 @@ def load(path):
         errs.append(f"[updates] hw_revision {hw!r}: a revision such as "
                     "\"1.0\" (/etc/hwrevision)")
     errs += platform_errors(path, data)
+    errs += release_errors(path, data)
     kl = data.get("klipper", {})
     host = kl.get("host", HOSTS[0]) if isinstance(kl, dict) else None
     if host not in HOSTS:
@@ -389,6 +401,32 @@ def platform_errors(path, data):
         return [f"[soc] platform {plat!r}: no folder platform/{plat}/ "
                 "next to board/"]
     return []
+
+
+def release_errors(path, data):
+    """[release] asset_prefix: maker and model, ending in the device id;
+    required in Kiln's tree (board/<id>/device.toml)"""
+    rel = data.get("release", {})
+    if not isinstance(rel, dict):
+        return ["[release]: a table"]
+    pre = rel.get("asset_prefix")
+    if pre is None:
+        return ["[release] asset_prefix missing: maker and model for the "
+                "release file names (\"flashforge-ad5x\")"] \
+            if path.parent.parent.name == "board" else []
+    did = data.get("device", {}).get("id")
+    if not isinstance(pre, str) or not ASSET_PREFIX_RE.match(pre) or \
+            not pre.endswith(f"-{did}"):
+        return [f"[release] asset_prefix {pre!r}: maker and model in lower "
+                f"case joined by \"-\", ending in the device id "
+                f"(\"maker-{did}\")"]
+    return []
+
+
+def asset_prefix(data):
+    """[release] asset_prefix, "" when unset"""
+    rel = data.get("release", {})
+    return rel.get("asset_prefix", "") if isinstance(rel, dict) else ""
 
 
 def agent_errors(data):
@@ -462,7 +500,8 @@ def compatible(data):
 
 def clashes(datas):
     """Problems between printers: two device.toml files with the same id,
-    codename (either case) or own "vendor,model" (dt_compatible's first).
+    codename (either case), own "vendor,model" (dt_compatible's first) or
+    release asset_prefix.
     The id names the update package each printer accepts and, for a
     second device on, its file names (docs/devices.md "Device ids"), so
     two printers must never share one."""
@@ -472,12 +511,14 @@ def clashes(datas):
         dtc = dev.get("dt_compatible") or [None]
         for what, val in (("id", dev.get("id")),
                           ("codename", str(dev.get("codename")).lower()),
-                          ("dt_compatible", dtc[0])):
+                          ("dt_compatible", dtc[0]),
+                          ("asset_prefix", asset_prefix(data) or None)):
             if val is None:
                 continue
             other = seen.setdefault((what, val), path)
             if other != path:
-                errs.append(f"{path}: [device] {what} {val!r} is "
+                table = "release" if what == "asset_prefix" else "device"
+                errs.append(f"{path}: [{table}] {what} {val!r} is "
                             f"{other}'s already")
     return errs
 
@@ -541,6 +582,10 @@ def device_json(data):
     probe = data.get("klipper", {}).get("probe_config")
     if probe is not None:
         out["probe_config"] = probe
+    # The release file names' maker and model (Moonraker's kiln_os looks
+    # for kiln-os-TAG-PREFIX-update.* first, then the old name)
+    if asset_prefix(data):
+        out["release"] = {"asset_prefix": asset_prefix(data)}
     return json.dumps(out, indent=2, sort_keys=True) + "\n"
 
 
@@ -574,7 +619,10 @@ def get(data, key):
             # when a start counts as working ([boot] confirm: "ssh" or
             # "printer-stack"); the build's /etc/kiln/health.conf, not
             # device.json
-            "confirm": boot.get("confirm", CONFIRMS[0])}
+            "confirm": boot.get("confirm", CONFIRMS[0]),
+            # the release file names' maker and model ([release]
+            # asset_prefix); empty without one
+            "asset_prefix": asset_prefix(data)}
     if key not in vals:
         raise KeyError(key)
     return vals[key]

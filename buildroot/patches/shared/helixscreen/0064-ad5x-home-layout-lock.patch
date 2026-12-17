@@ -19,7 +19,7 @@ Kiln per-printer split: the shared part; the ad5x part is ad5x/0064-ad5x-home-la
 ---
 
 diff --git a/src/settings/input_settings_manager.cpp b/src/settings/input_settings_manager.cpp
-index 5a4d5868..8e989b27 100644
+index 5a4d5868e7..8e989b27ec 100644
 --- a/src/settings/input_settings_manager.cpp
 +++ b/src/settings/input_settings_manager.cpp
 @@ -13,6 +13,16 @@
@@ -51,10 +51,10 @@ index 5a4d5868..8e989b27 100644
       static_cast<int>(KeypadLayout::PHONE), 0, 1, "keypad_layout"},
  };
 diff --git a/src/ui/home/ui_panel_home.cpp b/src/ui/home/ui_panel_home.cpp
-index 8f53b1c2..c200d78f 100644
+index d4c7871a90..48d4c4300d 100644
 --- a/src/ui/home/ui_panel_home.cpp
 +++ b/src/ui/home/ui_panel_home.cpp
-@@ -309,7 +309,16 @@ void HomePanel::apply_edit_swipe_policy() {
+@@ -322,7 +322,16 @@ void HomePanel::apply_edit_swipe_policy() {
      // target, so its tile is within reach whenever the slot exists. A drop that
      // creates a page leaves the session scoped to it, and the carousel resting
      // on it, until the page-set rebuild on the next tick.
@@ -71,7 +71,7 @@ index 8f53b1c2..c200d78f 100644
  }
  
  void HomePanel::build_carousel(int initial_page) {
-@@ -816,6 +825,12 @@ void HomePanel::delete_edit_page(const std::string& page_id) {
+@@ -835,6 +844,12 @@ void HomePanel::delete_edit_page(const std::string& page_id) {
  }
  
  void HomePanel::add_page_from_slot() {
@@ -84,7 +84,7 @@ index 8f53b1c2..c200d78f 100644
      auto& config = helix::PanelWidgetManager::instance().get_widget_config("home");
      helix::PageSetChange change;
      change.page_count = static_cast<int>(config.page_count());
-@@ -1033,6 +1048,20 @@ void HomePanel::repopulate() {
+@@ -1085,6 +1100,20 @@ void HomePanel::repopulate() {
  void HomePanel::on_activate() {
      panel_active_ = true;
  
@@ -106,10 +106,10 @@ index 8f53b1c2..c200d78f 100644
      if (active_page_index_ >= 0 && active_page_index_ < static_cast<int>(pages_.size())) {
          for (auto& w : pages_[static_cast<size_t>(active_page_index_)].widgets) {
 diff --git a/translations/en.yml b/translations/en.yml
-index 3e282bc9..d7f075b5 100644
+index c99b4edcf0..cb85138025 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6820,7 +6820,7 @@ translations:
+@@ -7199,7 +7199,7 @@ translations:
    'The print in progress, or your last print with Reprint Last. During a print, tap it for temperatures, IFS slots, and Pause, Tune and Cancel.': 'The print in progress, or your last print with Reprint Last. During a print, tap it for temperatures, IFS slots, and Pause, Tune and Cancel.'
    'IFS slots': 'IFS slots'
    'The material and colour in each of the four slots. Tap here to open the IFS screen.': 'The material and colour in each of the four slots. Tap here to open the IFS screen.'
@@ -119,10 +119,10 @@ index 3e282bc9..d7f075b5 100644
    'Tap a slot to load it or to set its material and colour. With Spoolman, you can link a spool to it.': 'Tap a slot to load it or to set its material and colour. With Spoolman, you can link a spool to it.'
    'Auto-Refill and IFS tools': 'Auto-Refill and IFS tools'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index af3db322..3cabe933 100644
+index e4d7ce1052..ca3c9b3fe8 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7154,7 +7154,7 @@ translations:
+@@ -7409,7 +7409,7 @@ translations:
    'The print in progress, or your last print with Reprint Last. During a print, tap it for temperatures, IFS slots, and Pause, Tune and Cancel.': 'Текущая печать или последняя с кнопкой «Перепечатать последнюю». Во время печати нажмите сюда: температуры, слоты IFS, «Пауза», «Настройка» и «Отмена».'
    'IFS slots': 'Слоты IFS'
    'The material and colour in each of the four slots. Tap here to open the IFS screen.': 'Материал и цвет в каждом из четырёх слотов. Нажмите сюда, чтобы открыть экран IFS.'

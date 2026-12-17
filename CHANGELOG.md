@@ -11,6 +11,45 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.0-rc6 (2026-12-17)
+
+- **Security updates in the system.** OpenSSL moves to the 3.5 long-term line (3.5.9, from 3.6.2, whose line no longer gets fixes; it closes two high-rated and several lower-rated issues), the web server nginx to 1.30.9 (from 1.30.2), the SSH server dropbear to 2026.95 (from 2026.91; it now also refuses an `authorized_keys` file others can write, as SSH servers do) and, in the AD5X's recovery system, mbedTLS to 3.6.8. The camera streamer ustreamer moves to 6.67 and the Elegoo Neptune 4 Max (experimental) to Linux 7.3.9. Nothing to do on a printer.
+- **The release files now say which printer they are for.** Each file
+  carries the maker and model, so they are easy to tell apart on the
+  release page: `kiln-os-VERSION-flashforge-ad5x-update.zip`, `-update.swu`,
+  `-install.zip` and `-rescue.zip` for the AD5X, and
+  `kiln-os-VERSION-elegoo-neptune4max-update.squashfs` for the Neptune 4
+  Max. Printers still find their updates as before: the update files are
+  also there under their old names for a while (the same files), so a
+  printer on an older version updates as usual, and from this version on
+  a printer looks for the new name first and the old one after it.
+  Nothing to do on a printer. If you install or rescue by hand, pick the
+  file with your printer's name (`docs/releasing.md`, "File names").
+- **Fluidd 1.38.2** (from 1.38.1): file names are shown safely while you
+  drag a file in the file list.
+- **Klipper v0.14.0** (v0.14.0-17, from v0.13.0-827). `PROBE_ACCURACY` now
+  also keeps its results in a `probe_accuracy` status object that macros can
+  read. Cartesian and CoreXY moves now go through one shared step
+  calculation in Klipper; the motion is the same. The printer boards keep
+  their firmware: nothing is reflashed after this update, on the AD5X or on
+  the Neptune 4 Max. On the AD5X this applies when Klipper runs as Python
+  klippy (after a fallback, or with kiln-host switched off); kiln-host
+  itself is unchanged.
+- **Happy Hare users: update the plugin to v4.2.0.5 with this update.**
+  Klipper v0.14.0 changed how a stepper's motion is set up, and Happy Hare
+  v4.2.0.4 and older stop Klipper at start with `expects 3 arguments, got 1`.
+  Happy Hare v4.2.0.5 works with both the old and the new Klipper, so you
+  can update the plugin first (Fluidd or Mainsail, Update Manager) and then
+  Kiln OS.
+- Elegoo Neptune 4 Max (experimental): the touch screen service (OpenNeptune3D's display_connector, GPL-3.0) is updated from its June 2026 version to its latest (2026-11-19). It brings upstream's fixes: no crash when no filament sensor is configured, the screen found again after the service stopped uncleanly (old bytes on its serial line are cleared first), no crash on G-code files without a thumbnail, and the screen no longer stays on the bed mesh page after a mesh scan. Settings > WLAN now opens a Wi-Fi page that lists the networks around. On Kiln OS it can't change the network (only root may), so it says "Read only" and tells you to set Wi-Fi in `neptune.conf` or over SSH (`docs/neptune4max/wifi.md`). Kiln's change that only rewrites screen fields whose text changed is carried over. Tested with the screen stand-in, not yet on the printer.
+- AD5X and Creator 5: **the touch screen is HelixScreen 1.2.0-alpha.12** (it was 1.2.0-alpha.5), with Kiln's changes carried over. What changes for you:
+  - Settings > Display > **Light Off With Screen** turns the chamber light off a while after the screen sleeps (Light Off Delay: 1 minute to 1 hour) and back on when you wake it, only while the printer is idle. It replaces Kiln's own "Chamber light off when the screen sleeps": if you had that on, it stays on with a 1-minute delay. The IFS status light still goes dark with it and comes back when the screen wakes.
+  - Picking a saved Wi-Fi network joins it without asking for the password again; a wrong saved password asks for a new one.
+  - Moving Z by hand on the screen stops at Z 0: a jog down never goes below it, even when the screen's idea of the height was out of date.
+  - English and Russian stay the only languages, as before; the language files are in HelixScreen's new smaller format.
+  - Plus HelixScreen's own fixes and additions from 1.2.0-alpha.6 to alpha.12 (its release notes on GitHub).
+- AD5X and Creator 5: **the 6.6 kernel moves from 6.6.18 to 6.6.164** (Linux 6.6.164-rt86 with Ingenic's X2600 drivers carried over), so it has the fixes of 147 stable releases since Ingenic's SDK: for the MIPS core, the eMMC, USB and the dwc2 USB controller, the rtw88 Wi-Fi driver, networking, ext4 and squashfs. Ingenic's own drivers (display, serial ports with the IFS, Ethernet) are the same as before. `uname -r` now shows `6.6.164-rt86-ad5x`. If the new kernel does not finish starting, the printer falls back as it does for any new kernel. Seven Wi-Fi patches Kiln carried for 6.6.18 are part of 6.6.164 itself now. Nothing to do on a printer.
+
 ## v1.3.0-rc5 (2026-12-16)
 
 - **Built with Yocto.** This is the first Kiln OS built with Yocto (OpenEmbedded) instead of Buildroot, for the AD5X and the Elegoo Neptune 4 Max. Klipper, Moonraker, the screens, the plugins and your settings work as before; the update installs like any other. The recovery system is rebuilt with it and is written to the recovery partition after the first good start, as usual. Two builds of the same source now give the same files, byte for byte. Tested on an AD5X and a Neptune 4 Max; please report anything that behaves differently from v1.3.0-rc4 (logs from Fluidd or Mainsail help). The licences and the source code of everything in the image are published with the release, as before.
@@ -34,7 +73,7 @@ the issue: it is closed by hand after the release.
 - The build date in `/etc/kiln-version` (and Moonraker's OS info) is now the date of the source commit, not the day the image was built, so two builds of the same commit are identical.
 - Elegoo Neptune 4 Max (experimental): `PRINT_END` and `CANCEL_PRINT` with a cold nozzle (a cancel or a wizard abort before the nozzle heated) no longer stop halfway with "Extrude below minimum temp"; they skip the retract and still lift, present the bed and switch the motors off.
 - Elegoo Neptune 4 Max (experimental): switching between the stock probe and a probe plugin (kiln-eddy) keeps the stock probe's calibration. `ENABLE_PLUGIN` moves the stock probe's saved `z_offset` (the `[probe]` section in `kiln-tuning.cfg`) aside to `.kiln-saved/probe-tuning.cfg` and says so; `DISABLE_PLUGIN` or `REMOVE_PLUGIN` puts it back. Before, Klipper didn't start after the switch to the Eddy until that section was deleted by hand (`Option 'pin' in section 'probe' must be specified`), and the stock probe was back at `z_offset` 0.0 afterwards. Both commands ask for `SAVE_CONFIG` or `RESTART` first while a probe `z_offset` isn't saved yet.
-- Elegoo Neptune 4 Max (experimental): Kiln now tells you when your touch screen runs a firmware it was not tested with. At each start the display service writes the screen's model and UI version to `screen-firmware.txt` in the logs folder (Fluidd and Mainsail list it with the logs), with a line that says whether that version was tested with Kiln (only Elegoo's UI 1.2.12 so far), is untested but known to the screen service, or is unknown to both, and what to expect. The screen keeps working as before in every case; attach the file when you report a screen problem (`docs/neptune4max/README.md` "Screen firmware versions"). Tested on a laptop against a stand-in screen; not yet run on the printer. Nothing changes on the AD5X or the Creator 5.
+- Elegoo Neptune 4 Max (experimental): Kiln now tells you when your touch screen runs a firmware it was not tested with. At each start the display service writes the screen's model and UI version to `screen-firmware.txt` in the logs folder (Fluidd and Mainsail list it with the logs), with a line that says whether that version was tested with Kiln (only Elegoo's UI 1.2.12 so far), is untested but known to the screen service, or is unknown to both, and what to expect. The screen keeps working as before in every case; attach the file when you report a screen problem (`docs/neptune4max/README.md` "Screen firmware versions"). Runs on the owner's Neptune 4 Max (UI 1.2.12). Nothing changes on the AD5X or the Creator 5.
 - Elegoo Neptune 4 Max (experimental): Wi-Fi. The board's own Wi-Fi module (an AP6212, 2.4 GHz) is switched on: the driver and its firmware (from linux-firmware) are in the image, and the printer gets a `wlan0` that Kiln's NetworkManager runs like the AD5X's. On the owner's printer the module is found and lists the networks around; joining one is not tested yet. The recovery stays on the cable.
 - Elegoo Neptune 4 Max (experimental): a Wi-Fi network without SSH, from a file as single-board computer images take it. Write `WIFI_SSID=` and `WIFI_PSK=` (and `WIFI_COUNTRY=`, two letters, for your country's channels) into `neptune/neptune.conf` on the eMMC's boot partition; at its next start the printer saves the network, joins it at every start from then on, and takes the password out of that file again (the `WIFI_PSK` line is left empty, the `WIFI_SSID` line becomes a comment). No `WIFI_PSK` means an open network. What it did is in `wifi-setup.log` in Fluidd's and Mainsail's logs, never the password. Over SSH `nmcli device wifi connect "My network" password "..."` works as well (`docs/neptune4max/wifi.md`). Nothing changes on the AD5X.
 - Elegoo Neptune 4 Max (experimental): a Kiln OS update now brings its recovery along. Until now the recovery (the small system on its own partition that is left when Kiln OS doesn't start) stayed the one from the day the printer was installed, whatever was updated since. Each Kiln OS now carries the recovery it was built with and, a minute or two after its first confirmed start, puts it on the recovery partition when that holds another one: only once Moonraker and Klipper came up healthy, never from a system that is still being tried after an update, never while a print runs. The new files are written next to the old ones and read back, then the names change over in a single write, so a power cut leaves either the old recovery or the new one, never half of each; if the new one doesn't read back right, the old one is put back. `neptune-recovery-update status` shows what the printer holds; `touch /data/ad5x/recovery-update.disable` turns it off (`docs/neptune4max/updates.md` "The recovery travels with Kiln OS"). The system image grows by about 10 MB (67 of the slot's 512 MB). Tested on a computer; not yet run on the printer. Nothing changes on the AD5X.

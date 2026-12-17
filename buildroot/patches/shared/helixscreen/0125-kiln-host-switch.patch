@@ -41,25 +41,10 @@ Tests: tests/unit/test_settings_kiln_host.cpp; test_settings_advanced's
 System list and double_bind_widgets.inc (regenerated) have the row.
 
 ---
- include/ui_settings_kiln_host.h          | 203 ++++++++++
- src/api/moonraker_discovery_sequence.cpp |   5 +
- src/application/web_setup_settings.cpp   |   3 +-
- src/ui/settings/ui_settings_system.cpp   |   9 +
- src/ui/ui_settings_kiln_host.cpp         | 370 ++++++++++++++++++
- tests/unit/double_bind_widgets.inc       |   3 +-
- tests/unit/test_settings_advanced.cpp    |   2 +-
- tests/unit/test_settings_kiln_host.cpp   | 466 +++++++++++++++++++++++
- translations/en.yml                      |  16 +
- translations/ru.yml                      |  16 +
- ui_xml/settings_system_overlay.xml       |  22 +-
- 11 files changed, 1111 insertions(+), 4 deletions(-)
- create mode 100644 include/ui_settings_kiln_host.h
- create mode 100644 src/ui/ui_settings_kiln_host.cpp
- create mode 100644 tests/unit/test_settings_kiln_host.cpp
 
 diff --git a/include/ui_settings_kiln_host.h b/include/ui_settings_kiln_host.h
 new file mode 100644
-index 00000000..87f182af
+index 0000000000..87f182afcb
 --- /dev/null
 +++ b/include/ui_settings_kiln_host.h
 @@ -0,0 +1,203 @@
@@ -267,7 +252,7 @@ index 00000000..87f182af
 +
 +} // namespace helix::kiln_host
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index e7605e4e..4e3bdb7c 100644
+index 735bd358a7..a3e62aa1c3 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -6,6 +6,7 @@
@@ -278,7 +263,7 @@ index e7605e4e..4e3bdb7c 100644
  #include "ui_settings_kiln_memory.h"
  #include "ui_settings_kiln_webui.h"
  #include "accel_sensor_manager.h"
-@@ -744,6 +745,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -1019,6 +1020,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
          // notice) from kiln_os, on every run like the warnings
          helix::ui::queue_update("kiln_memory::fetch",
                                  []() { helix::kiln_memory::model().fetch(); });
@@ -290,19 +275,19 @@ index e7605e4e..4e3bdb7c 100644
          // from printer.ad5x_plugins, on every run
          helix::ui::queue_update("ad5x_plugins::watch",
 diff --git a/src/application/web_setup_settings.cpp b/src/application/web_setup_settings.cpp
-index 806766f8..78e4b49e 100644
+index 07565b19aa..d935bf8a79 100644
 --- a/src/application/web_setup_settings.cpp
 +++ b/src/application/web_setup_settings.cpp
-@@ -302,7 +302,7 @@ const std::vector<ExcludedRow> kExcluded = {
+@@ -396,7 +396,7 @@ const std::vector<ExcludedRow> kExcluded = {
      {"row_update_channel",
       "picks which builds this printer installs; with Install overnight a browser could put a "
       "Dev build on an unattended printer"},
 -    // Kiln OS's own rows (patches 0007, 0031, 0049, 0074, 0108): set on the screen only
-+    // Kiln OS's own rows (patches 0007, 0031, 0049, 0074, 0108, 0125): set on the screen only
++    // Kiln OS's own rows (patches 0007, 0049, 0074, 0108, 0125): set on the screen only
      {"row_printer_sounds", kKilnScreen},
-     {"row_chamber_light_off_on_sleep", kKilnScreen},
      {"row_log_level", "Kiln OS: the screen's log level follows Klipper's log mode (patch 0049)"},
-@@ -311,6 +311,7 @@ const std::vector<ExcludedRow> kExcluded = {
+     {"row_ad5x_log_mode", kKilnScreen},
+@@ -404,6 +404,7 @@ const std::vector<ExcludedRow> kExcluded = {
      {"row_kiln_extended_memory_bootloader", kKilnScreen},
      {"row_kiln_webui", kKilnScreen},
      {"row_kiln_webui_plugin", kKilnScreen},
@@ -311,7 +296,7 @@ index 806766f8..78e4b49e 100644
  
  const std::vector<HubPage> kHubPages = {
 diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
-index 222a06de..3286b5e2 100644
+index 222a06de3c..3286b5e2bf 100644
 --- a/src/ui/settings/ui_settings_system.cpp
 +++ b/src/ui/settings/ui_settings_system.cpp
 @@ -9,6 +9,7 @@
@@ -349,7 +334,7 @@ index 222a06de..3286b5e2 100644
          {"on_restore_stock_screen_clicked",
 diff --git a/src/ui/ui_settings_kiln_host.cpp b/src/ui/ui_settings_kiln_host.cpp
 new file mode 100644
-index 00000000..4bb75dfc
+index 0000000000..4bb75dfc76
 --- /dev/null
 +++ b/src/ui/ui_settings_kiln_host.cpp
 @@ -0,0 +1,370 @@
@@ -724,10 +709,10 @@ index 00000000..4bb75dfc
 +
 +} // namespace helix::kiln_host
 diff --git a/tests/unit/double_bind_widgets.inc b/tests/unit/double_bind_widgets.inc
-index 7b05a0e3..e18d7edb 100644
+index a1f4438820..ff71b0e51d 100644
 --- a/tests/unit/double_bind_widgets.inc
 +++ b/tests/unit/double_bind_widgets.inc
-@@ -95,11 +95,12 @@ static const BindGroup kDoubleBindWidgets[] = {
+@@ -94,11 +94,12 @@ static const BindGroup kDoubleBindWidgets[] = {
      {"settings_system_overlay", "row_kiln_return_stock", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_boot_recovery_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_system_overlay", "container_kiln_extended_memory", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_extended_memory_available", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
      {"settings_system_overlay", "container_kiln_webui", 0, {}, 0, BindKind::Flag, "hidden", {{"settings_advanced", -1}, {"kiln_webui_state", -1}}, 2, {{0, 0}, {1, 0}}, 2, true},
@@ -737,12 +722,13 @@ index 7b05a0e3..e18d7edb 100644
  };
  // clang-format on
  
--// Groups in ui_xml/: 76 drivable, 72 that no test can drive (see the header
-+// Groups in ui_xml/: 77 drivable, 71 that no test can drive (see the header
- // comment), 148 total. qc_double_binds fails a commit that leaves this file
+-// Groups in ui_xml/: 75 drivable, 77 that no test can drive (see the header
+-// comment), 152 total. qc_double_binds fails a commit that leaves this file
++// Groups in ui_xml/: 76 drivable, 77 that no test can drive (see the header
++// comment), 153 total. qc_double_binds fails a commit that leaves this file
  // behind ui_xml/.
 diff --git a/tests/unit/test_settings_advanced.cpp b/tests/unit/test_settings_advanced.cpp
-index 25697ab3..32e72a57 100644
+index 25697ab3a0..32e72a57b4 100644
 --- a/tests/unit/test_settings_advanced.cpp
 +++ b/tests/unit/test_settings_advanced.cpp
 @@ -118,7 +118,7 @@ const std::vector<Split>& splits() {
@@ -756,7 +742,7 @@ index 25697ab3..32e72a57 100644
           {"row_debug_bundle", "row_discord", "row_getting_started", "row_user_guide"},
 diff --git a/tests/unit/test_settings_kiln_host.cpp b/tests/unit/test_settings_kiln_host.cpp
 new file mode 100644
-index 00000000..dd9c1f69
+index 0000000000..dd9c1f697b
 --- /dev/null
 +++ b/tests/unit/test_settings_kiln_host.cpp
 @@ -0,0 +1,466 @@
@@ -1227,10 +1213,10 @@ index 00000000..dd9c1f69
 +    CHECK_FALSE(lv_obj_has_state(toggle(), LV_STATE_DISABLED));
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 85555acc..68e05860 100644
+index 22ea12a845..421b8fa217 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7270,6 +7270,22 @@ translations:
+@@ -7654,6 +7654,22 @@ translations:
    'Managed by the mainsail-kiln plugin': 'Managed by the mainsail-kiln plugin'
    'Web interface is now {}. Reload the printer''s page in your browser.': 'Web interface is now {}. Reload the printer''s page in your browser.'
    'Can''t switch the web interface: {}': 'Can''t switch the web interface: {}'
@@ -1254,10 +1240,10 @@ index 85555acc..68e05860 100644
    'An internal error occurred. The app continues running. If it repeats, send a debug bundle from Settings > Help & About (turn on Settings > Advanced settings first).': 'An internal error occurred. The app continues running. If it repeats, send a debug bundle from Settings > Help & About (turn on Settings > Advanced settings first).'
    'Not enough free space on the printer for this file. Free some in Settings > System > Storage (turn on Settings > Advanced settings first).': 'Not enough free space on the printer for this file. Free some in Settings > System > Storage (turn on Settings > Advanced settings first).'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 6fa9cf75..dc06c3df 100644
+index c2dca5c315..da744d9203 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2250,6 +2250,22 @@ translations:
+@@ -2271,6 +2271,22 @@ translations:
    'Managed by the mainsail-kiln plugin': 'Управляется плагином mainsail-kiln'
    'Web interface is now {}. Reload the printer''s page in your browser.': 'Теперь веб-интерфейс — {}. Обновите страницу принтера в браузере.'
    'Can''t switch the web interface: {}': 'Не удалось переключить веб-интерфейс: {}'
@@ -1281,7 +1267,7 @@ index 6fa9cf75..dc06c3df 100644
    'An internal error occurred. The app continues running. If it repeats, send a debug bundle from Settings > Help & About (turn on Settings > Advanced settings first).': 'Произошла внутренняя ошибка. Приложение продолжает работать. Если она повторится, отправьте отладочный пакет из Настройки > Помощь и о программе (сначала включите Настройки > Расширенные настройки).'
    'Not enough free space on the printer for this file. Free some in Settings > System > Storage (turn on Settings > Advanced settings first).': 'На принтере недостаточно свободного места для этого файла. Освободите место в разделе Настройки > Система > Хранилище (сначала включите Настройки > Расширенные настройки).'
 diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
-index f9a417bd..ea8534f9 100644
+index f9a417bd90..ea8534f98c 100644
 --- a/ui_xml/settings_system_overlay.xml
 +++ b/ui_xml/settings_system_overlay.xml
 @@ -2,7 +2,7 @@

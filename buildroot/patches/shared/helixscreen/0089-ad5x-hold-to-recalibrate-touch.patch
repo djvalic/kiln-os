@@ -29,10 +29,10 @@ Signed-off-by: Hunter Laux <hunterlaux@gmail.com>
 ---
 
 diff --git a/include/touch_calibration_wrapper.h b/include/touch_calibration_wrapper.h
-index 55687ea5..084be559 100644
+index 0741732399..976b2bd717 100644
 --- a/include/touch_calibration_wrapper.h
 +++ b/include/touch_calibration_wrapper.h
-@@ -85,6 +85,24 @@ struct CalibrationContext {
+@@ -88,6 +88,24 @@ struct CalibrationContext {
  /// samples within one press.
  inline constexpr int kTransposedGuessCorroboration = 3;
  
@@ -58,10 +58,10 @@ index 55687ea5..084be559 100644
  /// Chains to original_read_cb first, then transforms coordinates.
  void calibrated_read_cb(lv_indev_t* indev, lv_indev_data_t* data);
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index a327a039..9967684f 100644
+index 0b23245c98..8ddf15c706 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
-@@ -151,6 +151,7 @@
+@@ -156,6 +156,7 @@
  #include "ui_theme_editor_overlay.h"
  #include "ui_tile_rung.h"
  #include "ui_toast_manager.h"
@@ -69,7 +69,7 @@ index a327a039..9967684f 100644
  #include "ui_touch_calibration_overlay.h"
  #include "ui_unit_art.h"
  #include "ui_update_notify_modal.h"
-@@ -833,6 +834,27 @@ int Application::run(int argc, char** argv) {
+@@ -866,6 +867,27 @@ int Application::run(int argc, char** argv) {
              }
          }
  
@@ -98,12 +98,12 @@ index a327a039..9967684f 100644
          if (run_wizard()) {
              // Wizard is active - it handles its own flow
 diff --git a/src/application/application_shutdown.cpp b/src/application/application_shutdown.cpp
-index 369af75c..24816833 100644
+index 29081f5a15..a3d4188d60 100644
 --- a/src/application/application_shutdown.cpp
 +++ b/src/application/application_shutdown.cpp
-@@ -19,12 +19,14 @@
- #include "system/crash_handler.h"
+@@ -22,12 +22,14 @@
  #include "theme_manager.h"
+ #include "volume_key_reader.h"
  #include "wifi_link_monitor.h"
 +#include "touch_calibration_wrapper.h"
  
@@ -117,7 +117,7 @@ index 369af75c..24816833 100644
      if (m_shutdown_complete) {
          return;
 diff --git a/src/platform/input/touch_calibration_wrapper.cpp b/src/platform/input/touch_calibration_wrapper.cpp
-index a6f7dd3b..0b952d8b 100644
+index db53c71458..2d27ee50a5 100644
 --- a/src/platform/input/touch_calibration_wrapper.cpp
 +++ b/src/platform/input/touch_calibration_wrapper.cpp
 @@ -7,6 +7,8 @@

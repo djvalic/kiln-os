@@ -14,6 +14,9 @@
 #               README.txt, VERSION)
 #   -V VERSION  the release (vX.Y.Z...), in the folder's name and the README
 #   -o OUT.zip  the kit
+# Its folder is kiln-os-VERSION-elegoo-neptune4max-install-kit/, the maker
+# and model from device.toml [release] asset_prefix (docs/releasing.md,
+# "File names"), as the release's file names
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 die() { echo "make_neptune4max_kit: $*" >&2; exit 1; }
@@ -36,7 +39,10 @@ cmp -s "$MCU/elegoo_k1.bin" "$MCU/X_4.bin" || die "elegoo_k1.bin and X_4.bin dif
 TOOL=$REPO/buildroot/board/neptune4max/tools/kiln-emmc
 [ -f "$TOOL" ] || die "no $TOOL"
 
-NAME=kiln-os-$VERSION-neptune4max-install-kit
+PRE=$(python3 "$REPO/buildroot/board/common/kiln_device.py" get \
+	"$REPO/buildroot/board/neptune4max/device.toml" asset_prefix) && [ -n "$PRE" ] ||
+	die "no [release] asset_prefix in buildroot/board/neptune4max/device.toml"
+NAME=kiln-os-$VERSION-$PRE-install-kit
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/$NAME/mcu-firmware"
@@ -68,7 +74,7 @@ In this kit:
                   Windows: write the image with balenaEtcher, and make the
                   backup as install.md says.
 
-You also need this release's kiln-os-$VERSION-neptune4max-install.img.xz
+You also need this release's kiln-os-$VERSION-$PRE-install.img.xz
 (the image for the eMMC module) and its SHA256SUMS.
 
 In short (install.md has the details and what was and wasn't tested):
@@ -78,7 +84,7 @@ In short (install.md has the details and what was and wasn't tested):
   3. sudo sh kiln-emmc list
      sudo sh kiln-emmc backup /dev/sdX neptune-stock.img.zst
      Keep that file and its .sha256: it is the way back.
-  4. sudo sh kiln-emmc write /dev/sdX kiln-os-$VERSION-neptune4max-install.img.xz
+  4. sudo sh kiln-emmc write /dev/sdX kiln-os-$VERSION-$PRE-install.img.xz
   5. Copy mcu-firmware/elegoo_k1.bin and X_4.bin to a FAT32 microSD card.
   6. Module back into the printer, card into the mainboard's microSD slot,
      network cable in (there is no Wi-Fi), switch on, wait two minutes,

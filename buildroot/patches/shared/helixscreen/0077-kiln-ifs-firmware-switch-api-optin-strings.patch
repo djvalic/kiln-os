@@ -60,10 +60,10 @@ Kiln per-printer split: 0077-kiln-ifs-firmware-switch-api-optin.patch's strings,
 ---
 
 diff --git a/translations/en.yml b/translations/en.yml
-index 4042f4f5..9d27cba1 100644
+index fed8e2fcf3..941258ebfa 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6834,6 +6834,42 @@ translations:
+@@ -7213,6 +7213,42 @@ translations:
    'Shut down the printer?': 'Shut down the printer?'
    'The printer can''t be used until it has started again.': 'The printer can''t be used until it has started again.'
    'The printer stays off until you switch it on again.': 'The printer stays off until you switch it on again.'
@@ -107,10 +107,10 @@ index 4042f4f5..9d27cba1 100644
    'Welcome to Kiln OS': 'Welcome to Kiln OS'
    'Here''s a quick tour of the screen, so you can find things fast.': 'Here''s a quick tour of the screen, so you can find things fast.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 9d73b84d..efd34e4f 100644
+index 0071cbbac0..7c6b781bba 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7184,6 +7184,42 @@ translations:
+@@ -7439,6 +7439,42 @@ translations:
    'Shut down the printer?': 'Выключить принтер?'
    'The printer can''t be used until it has started again.': 'Принтером нельзя пользоваться, пока он не запустится снова.'
    'The printer stays off until you switch it on again.': 'Принтер останется выключенным, пока вы снова его не включите.'

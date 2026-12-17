@@ -21,16 +21,14 @@ and the default is not written. Other builds keep Auto.
 
 The test mirror's row follows the build, and a test pins the default
 when the key is absent and that a stored Bed or Auto stays.
+
 ---
- src/settings/settings_manager.cpp     | 16 +++++++++--
- tests/unit/test_persisted_setting.cpp | 41 +++++++++++++++++++++++++--
- 2 files changed, 53 insertions(+), 4 deletions(-)
 
 diff --git a/src/settings/settings_manager.cpp b/src/settings/settings_manager.cpp
-index 5c65cbfdb0..6148f52bfb 100644
+index 92bb572691..a00153149c 100644
 --- a/src/settings/settings_manager.cpp
 +++ b/src/settings/settings_manager.cpp
-@@ -68,12 +68,24 @@ float jog_distance_default(helix::JogMode mode, bool outer) {
+@@ -69,12 +69,24 @@ float jog_distance_default(helix::JogMode mode, bool outer) {
  }
  } // namespace
  
@@ -58,10 +56,10 @@ index 5c65cbfdb0..6148f52bfb 100644
      {"settings_enclosure_style", "enclosure_style", Scope::PerPrinter, false, 0, 0, 2,
       "enclosure_style"},
 diff --git a/tests/unit/test_persisted_setting.cpp b/tests/unit/test_persisted_setting.cpp
-index 2a481edcd8..6e8b2909db 100644
+index fc377127dd..2ed47bbdd5 100644
 --- a/tests/unit/test_persisted_setting.cpp
 +++ b/tests/unit/test_persisted_setting.cpp
-@@ -257,8 +257,14 @@ const std::vector<Row>& rows() {
+@@ -263,8 +263,14 @@ const std::vector<Row>& rows() {
           GET(sys().get_advanced_settings), SUBJ(sys().subject_advanced_settings)},
  
          // SettingsManager
@@ -78,7 +76,7 @@ index 2a481edcd8..6e8b2909db 100644
           [](int v) { sm().set_z_movement_style(static_cast<ZMovementStyle>(v)); },
           GET(sm().get_z_movement_style), SUBJ(sm().subject_z_movement_style)},
          {"settings_enclosure_style", Mgr::Settings, true, "enclosure_style", false, 0, 0, 2,
-@@ -531,6 +537,37 @@ TEST_CASE_METHOD(LVGLTestFixture, "Persisted settings: default when the key is a
+@@ -546,6 +552,37 @@ TEST_CASE_METHOD(LVGLTestFixture, "Persisted settings: default when the key is a
      }
  }
  
@@ -116,5 +114,3 @@ index 2a481edcd8..6e8b2909db 100644
  TEST_CASE_METHOD(LVGLTestFixture,
                   "Persisted settings: set updates subject and config, reload keeps it",
                   "[persisted_setting]") {
--- 
-2.47.1

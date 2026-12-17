@@ -20,10 +20,10 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/src/printer/ams_backend_ad5x_ifs.cpp b/src/printer/ams_backend_ad5x_ifs.cpp
-index dcc40344..403bfcc1 100644
+index f48d390920..d2f00570ef 100644
 --- a/src/printer/ams_backend_ad5x_ifs.cpp
 +++ b/src/printer/ams_backend_ad5x_ifs.cpp
-@@ -7357,8 +7357,12 @@ std::vector<helix::printer::DeviceSection> AmsBackendAd5xIfs::get_device_section
+@@ -7487,8 +7487,12 @@ std::vector<helix::printer::DeviceSection> AmsBackendAd5xIfs::get_device_section
          return sections;
      }
      if (kiln_refill_live_locked()) {
@@ -39,10 +39,10 @@ index dcc40344..403bfcc1 100644
      if (kiln_info_.map_mode.has_value()) {
          sections.push_back(
 diff --git a/src/ui/filament/ui_ams_device_operations_overlay.cpp b/src/ui/filament/ui_ams_device_operations_overlay.cpp
-index 4afd6417..b12d52dd 100644
+index 1efd703d71..eb4d6c2aed 100644
 --- a/src/ui/filament/ui_ams_device_operations_overlay.cpp
 +++ b/src/ui/filament/ui_ams_device_operations_overlay.cpp
-@@ -730,6 +730,19 @@ void AmsDeviceOperationsOverlay::update_from_backend() {
+@@ -786,6 +786,19 @@ void AmsDeviceOperationsOverlay::update_from_backend() {
      lv_subject_set_int(&can_reset_endless_spool_subject_,
                         backend->get_endless_spool_capabilities().editable() ? 1 : 0);
  
@@ -63,10 +63,10 @@ index 4afd6417..b12d52dd 100644
  
      // Populate section rows
 diff --git a/tests/unit/test_ams_ad5x_kiln_ifs.cpp b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
-index 486fc84b..3e92cf1d 100644
+index 3421e70cbb..6956630371 100644
 --- a/tests/unit/test_ams_ad5x_kiln_ifs.cpp
 +++ b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
-@@ -480,7 +480,10 @@ TEST_CASE("AD5X IFS lists Kiln's device operations", "[ams][ad5x_ifs][kiln_ifs][
+@@ -481,7 +481,10 @@ TEST_CASE("AD5X IFS lists Kiln's device operations", "[ams][ad5x_ifs][kiln_ifs][
              ids.push_back(s.id);
              const auto* kind = helix::printer::find_device_section_kind(s.id);
              REQUIRE(kind != nullptr);
@@ -79,7 +79,7 @@ index 486fc84b..3e92cf1d 100644
          CHECK(ids == std::vector<std::string>{"endless_spool", "setup", "calibration", "feeder"});
          // Every action sits in a declared section.
 diff --git a/tests/unit/test_ams_device_ops_rows.cpp b/tests/unit/test_ams_device_ops_rows.cpp
-index 348d3728..df2e3def 100644
+index 348d372862..df2e3def07 100644
 --- a/tests/unit/test_ams_device_ops_rows.cpp
 +++ b/tests/unit/test_ams_device_ops_rows.cpp
 @@ -41,6 +41,14 @@ class SwitchableEndlessMock : public AmsBackendMock {

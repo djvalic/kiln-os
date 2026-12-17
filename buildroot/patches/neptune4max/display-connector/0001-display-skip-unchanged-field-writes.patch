@@ -1,0 +1,149 @@
+From: djvalic <djvalic@users.noreply.github.com>
+Subject: display: only write screen fields whose text changed
+
+Every Moonraker status update rewrites every mapped field on every page
+(six fields per heater temperature), each a TJC command with its ack
+round trip. Klipper reports temperatures with 0.01 jitter several times
+a second while the panel shows 0.1, so at idle the service sent ~25
+identical commands/s over ttyS1 and used ~7% of a core (measured on
+Neptune OS with the June 2026 display_connector). Remember the last
+command per field and skip repeats; forget everything on page changes
+(before and after the swap), touches and reconnects (the panel reloads
+page defaults), and re-send unchanged fields every 10 s.
+
+Rebased for Kiln OS onto upstream's split layout (src/communicator.py,
+src/controller/display_events.py), with tests.
+
+Upstream: not submitted (from Neptune OS)
+
+--- a/src/communicator.py
++++ b/src/communicator.py
+@@ -1,4 +1,5 @@
+ import asyncio
++import time
+ from collections import deque
+ from logging import Logger
+ from src.tjc import TJCClient
+@@ -37,6 +38,9 @@ class DisplayCommunicator:
+         self.z_display = "mm"
+ 
+         self.current_data = {}
++        # Kiln OS: last text sent to each mapped field, so status updates
++        # only write fields whose displayed text changed (see _update_data_leaf)
++        self._sent_fields = {}
+         self.blocked_by = None
+         self.blocked_buffer = deque()
+         self.ips = "--"
+@@ -145,8 +149,17 @@ class DisplayCommunicator:
+                 return None
+         return current
+ 
++    # Re-send a mapped field at least this often even if its text is the same
++    FIELD_REFRESH_INTERVAL = 10.0
++
++    def invalidate_sent_fields(self):
++        """Forget what the panel shows: call when the page may have changed."""
++        self._sent_fields.clear()
++
+     async def navigate_to(self, page_id):
+         async with self._nav_lock:
++            # The new page loads its components with their HMI defaults
++            self.invalidate_sent_fields()
+             try:
+                 await self.write(f"page {page_id}", blocked_key="__nav__", auto_unblock=False)
+                 # Fill in the page ahead of everything queued during the swap, so
+@@ -156,6 +169,9 @@ class DisplayCommunicator:
+                 await asyncio.sleep(0.25)  # give the HMI time to swap pages
+             finally:
+                 await self.unblock("__nav__")
++                # Fields written while the page was swapping may have gone
++                # to the old page
++                self.invalidate_sent_fields()
+ 
+     def page_entry_commands(self, page_id):
+         """Commands to send right after switching to page_id (none by default)."""
+@@ -206,6 +222,16 @@ class DisplayCommunicator:
+                         if mapping_leaf.field_type == "txt"
+                         else f"{mapped_key}.{mapping_leaf.field_type}={formatted}"
+                     )
++                    # Klipper reports temperatures with 0.01 jitter several
++                    # times a second, but the panel shows 0.1: skip writes
++                    # that would not change what the field shows.
++                    field = f"{mapped_key}.{mapping_leaf.field_type}"
++                    now = time.monotonic()
++                    last = self._sent_fields.get(field)
++                    if (last is not None and last[0] == command
++                            and now - last[1] < self.FIELD_REFRESH_INTERVAL):
++                        continue
++                    self._sent_fields[field] = (command, now)
+                     await self.write(command)
+             except Exception as e:
+                 # Log but continue processing other mappings. Formatters like int(x) can't
+--- a/src/controller/display_events.py
++++ b/src/controller/display_events.py
+@@ -89,6 +89,10 @@ class DisplayEventsMixin:
+                 return
+ 
+     async def display_event_handler(self, type, data):
++        # A touch or a reconnect may change the panel's page behind our back
++        invalidate = getattr(self.display, "invalidate_sent_fields", None)
++        if invalidate is not None:
++            invalidate()
+         if type == EventType.TOUCH:
+             self.handle_response(data.page_id, data.component_id)
+         elif type == EventType.TOUCH_COORDINATE:
+--- a/tests/communicator_test.py
++++ b/tests/communicator_test.py
+@@ -72,3 +72,40 @@ async def test_update_data_skips_null_without_placeholder(communicator):
+     # Null is only written where the formatter renders a placeholder, and failures on it aren't logged
+     communicator.write.assert_awaited_once_with('nozzletemp.txt="N/A"')
+     communicator.logger.debug.assert_not_called()
++
++
++def _temperature_mapping():
++    from src.mapping import MappingLeaf, format_temp
++
++    return {"extruder": {"temperature": [MappingLeaf(["nozzletemp"], formatter=format_temp)]}}
++
++
++@pytest.mark.asyncio
++async def test_update_data_skips_unchanged_fields(communicator):
++    # Klipper's 0.01 jitter shows as the same text: only changes are written
++    communicator.write = AsyncMock()
++    communicator.data_mapping = _temperature_mapping()
++    for temperature in (210.01, 210.03, 210.04, 211.0):
++        await communicator.update_data({"extruder": {"temperature": temperature}})
++    sent = [call.args[0] for call in communicator.write.await_args_list]
++    assert sent == ['nozzletemp.txt="210.0°C"', 'nozzletemp.txt="211.0°C"']
++
++
++@pytest.mark.asyncio
++async def test_update_data_resends_after_page_change_and_interval(communicator):
++    communicator.write = AsyncMock()
++    communicator.data_mapping = _temperature_mapping()
++    status = {"extruder": {"temperature": 210.0}}
++    await communicator.update_data(status)
++    await communicator.update_data(status)
++    assert communicator.write.await_count == 1
++    # A new page shows its HMI defaults: the field is written again
++    with patch("src.communicator.asyncio.sleep", AsyncMock()):
++        await communicator.navigate_to("1")
++    communicator.write.reset_mock()
++    await communicator.update_data(status)
++    assert communicator.write.await_count == 1
++    # ... and so is a field nobody wrote for FIELD_REFRESH_INTERVAL
++    with patch("src.communicator.time.monotonic", return_value=10**6):
++        await communicator.update_data(status)
++    assert communicator.write.await_count == 2
+--- a/tests/wifi_test.py
++++ b/tests/wifi_test.py
+@@ -704,6 +704,9 @@ async def test_navigation_sends_page_entry_commands_before_anything_queued():
+         def page_entry_commands(self, page_id):
+             return ['b[27].txt="Home"'] if page_id == "wifi_list" else []
+ 
++        def invalidate_sent_fields(self):
++            pass
++
+     with patch("src.communicator.asyncio.sleep", AsyncMock()):
+         await Panel().navigate_to("wifi_list")
+     assert sent == [

@@ -18,10 +18,10 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 1e6c8785..e416113c 100644
+index 30cf83c56d..b4848d447a 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
-@@ -157,6 +157,8 @@ class SettingsPanel : public PanelBase {
+@@ -161,6 +161,8 @@ class SettingsPanel : public PanelBase {
      // 1 once a plugin host exists: unhides the Plugins row (settings_panel.xml)
      helix::Subject plugins_available_subject_{};
      helix::Subject firmware_update_subject_{};
@@ -32,7 +32,7 @@ index 1e6c8785..e416113c 100644
      // refreshed by refresh_status_lines().
 diff --git a/include/ui_settings_ad5x_plugins.h b/include/ui_settings_ad5x_plugins.h
 new file mode 100644
-index 00000000..d6a30416
+index 0000000000..d6a30416d7
 --- /dev/null
 +++ b/include/ui_settings_ad5x_plugins.h
 @@ -0,0 +1,144 @@
@@ -181,10 +181,10 @@ index 00000000..d6a30416
 +
 +} // namespace helix::settings
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index a6194d3f..b5d45e95 100644
+index d30c1324ef..d6c71111e3 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1558,6 +1558,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1849,6 +1849,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
              {"retract_length", "retract_speed", "unretract_extra_length", "unretract_speed"});
      }
  
@@ -201,10 +201,10 @@ index a6194d3f..b5d45e95 100644
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 37b83ffa..a3da4aad 100644
+index af71fd552a..0e978e0843 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -13,6 +13,7 @@
+@@ -15,6 +15,7 @@
  #include "ui_nav.h"
  #include "ui_panel_memory_stats.h"
  #include "ui_printer_manager_overlay.h"
@@ -212,7 +212,7 @@ index 37b83ffa..a3da4aad 100644
  #include "ui_settings_appearance.h"
  #include "ui_settings_connection.h"
  #include "ui_settings_display.h"
-@@ -170,6 +171,7 @@ void SettingsPanel::init_subjects() {
+@@ -173,6 +174,7 @@ void SettingsPanel::init_subjects() {
  #endif
      UI_MANAGED_SUBJECT_INT(firmware_update_subject_, firmware_update_page,
                             "settings_firmware_update", subjects_);
@@ -220,7 +220,7 @@ index 37b83ffa..a3da4aad 100644
  
      // Live status line under each stateful root row; refresh_status_lines()
      // fills these in, first from setup() and then on every return to the root.
-@@ -255,6 +257,8 @@ std::string status_string_subject(const char* name, const char* fallback) {
+@@ -258,6 +260,8 @@ std::string status_string_subject(const char* name, const char* fallback) {
  void SettingsPanel::refresh_status_lines() {
      using namespace helix::settings::status;
  
@@ -229,7 +229,7 @@ index 37b83ffa..a3da4aad 100644
      // Formatted here rather than once at init, so it is in the language of the
      // latest return to the settings root.
      lv_subject_set_string(&settings_status_display_subject_,
-@@ -426,6 +430,7 @@ void register_settings_panel_callbacks() {
+@@ -435,6 +439,7 @@ void register_settings_panel_callbacks() {
          {"on_touch_input_clicked", nav_row<get_touch_settings_overlay>()},
          {"on_connection_clicked", nav_row<get_connection_settings_overlay>()},
          {"on_updates_clicked", nav_row<get_updates_settings_overlay>()},
@@ -239,14 +239,15 @@ index 37b83ffa..a3da4aad 100644
  #else
 diff --git a/src/ui/ui_settings_ad5x_plugins.cpp b/src/ui/ui_settings_ad5x_plugins.cpp
 new file mode 100644
-index 00000000..db745e6f
+index 0000000000..9cc7557458
 --- /dev/null
 +++ b/src/ui/ui_settings_ad5x_plugins.cpp
-@@ -0,0 +1,550 @@
+@@ -0,0 +1,551 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_settings_ad5x_plugins.h"
 +
++#include "printer_network_state.h"
 +#include "ui_callback_helpers.h"
 +#include "ui_emergency_stop.h"
 +#include "ui_error_reporting.h"
@@ -795,7 +796,7 @@ index 00000000..db745e6f
 +} // namespace helix::settings
 diff --git a/tests/unit/test_settings_ad5x_plugins.cpp b/tests/unit/test_settings_ad5x_plugins.cpp
 new file mode 100644
-index 00000000..976830a8
+index 0000000000..976830a8e5
 --- /dev/null
 +++ b/tests/unit/test_settings_ad5x_plugins.cpp
 @@ -0,0 +1,84 @@
@@ -885,7 +886,7 @@ index 00000000..976830a8
 +}
 diff --git a/ui_xml/components/ad5x_catalog_row.xml b/ui_xml/components/ad5x_catalog_row.xml
 new file mode 100644
-index 00000000..093eca3c
+index 0000000000..093eca3c5b
 --- /dev/null
 +++ b/ui_xml/components/ad5x_catalog_row.xml
 @@ -0,0 +1,43 @@
@@ -934,7 +935,7 @@ index 00000000..093eca3c
 +</component>
 diff --git a/ui_xml/components/ad5x_plugin_row.xml b/ui_xml/components/ad5x_plugin_row.xml
 new file mode 100644
-index 00000000..77b15d37
+index 0000000000..77b15d3784
 --- /dev/null
 +++ b/ui_xml/components/ad5x_plugin_row.xml
 @@ -0,0 +1,77 @@
@@ -1017,7 +1018,7 @@ index 00000000..77b15d37
 +</component>
 diff --git a/ui_xml/settings_ad5x_plugins_overlay.xml b/ui_xml/settings_ad5x_plugins_overlay.xml
 new file mode 100644
-index 00000000..28c86936
+index 0000000000..28c8693668
 --- /dev/null
 +++ b/ui_xml/settings_ad5x_plugins_overlay.xml
 @@ -0,0 +1,68 @@
@@ -1090,7 +1091,7 @@ index 00000000..28c86936
 +  </view>
 +</component>
 diff --git a/ui_xml/settings_panel.xml b/ui_xml/settings_panel.xml
-index 55af05a5..fad66f2a 100644
+index 55af05a536..fad66f2ae7 100644
 --- a/ui_xml/settings_panel.xml
 +++ b/ui_xml/settings_panel.xml
 @@ -45,6 +45,12 @@

@@ -20,10 +20,10 @@ Upstream: not applicable (Kiln OS specific)
 ---
 
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 8779f02..99596c6 100644
+index 05c00b252c..b4b1a8fbea 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1619,12 +1619,13 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1910,12 +1910,13 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  
@@ -41,10 +41,10 @@ index 8779f02..99596c6 100644
      }
  
 diff --git a/src/ui/settings/ui_settings_sound.cpp b/src/ui/settings/ui_settings_sound.cpp
-index 78de7a8..58394b7 100644
+index 4c6f3a10f6..87b5d2703c 100644
 --- a/src/ui/settings/ui_settings_sound.cpp
 +++ b/src/ui/settings/ui_settings_sound.cpp
-@@ -47,7 +47,9 @@ int event_slider_value(lv_event_t* e) {
+@@ -48,7 +48,9 @@ int event_slider_value(lv_event_t* e) {
  // AD5X printer sounds: the `ad5x_sound` Klipper object
  // ----------------------------------------------------------------------------
  

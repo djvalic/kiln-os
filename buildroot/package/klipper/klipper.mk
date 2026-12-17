@@ -7,8 +7,8 @@
 # Host Klipper. The boards' firmware may be older (klipper/mcu-dicts):
 # tools/test_image.sh checks this host against their data dictionaries.
 # tools/bump_upstream.py sets both lines (DESCRIBE: git describe of it).
-KLIPPER_VERSION = 29d4ec2d6d840ee839333306003a400da186d41d
-KLIPPER_DESCRIBE = v0.13.0-827-g29d4ec2d6
+KLIPPER_VERSION = 9ef7a5b018ce7e5c35ea1a5f25ffe332d9bf9247
+KLIPPER_DESCRIBE = v0.14.0-17-g9ef7a5b01
 KLIPPER_SITE = $(call github,Klipper3d,klipper,$(KLIPPER_VERSION))
 KLIPPER_LICENSE = GPL-3.0
 KLIPPER_LICENSE_FILES = COPYING

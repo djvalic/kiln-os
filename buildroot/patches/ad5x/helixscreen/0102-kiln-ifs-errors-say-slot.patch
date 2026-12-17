@@ -19,7 +19,7 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/src/printer/flashforge_error_wording.cpp b/src/printer/flashforge_error_wording.cpp
-index a352a368..13fbe680 100644
+index a352a368c7..13fbe68078 100644
 --- a/src/printer/flashforge_error_wording.cpp
 +++ b/src/printer/flashforge_error_wording.cpp
 @@ -55,12 +55,13 @@ constexpr const char* kExtractCause =
@@ -79,7 +79,7 @@ index a352a368..13fbe680 100644
       TR_NOOP("Head T{1}'s filament sensor went empty."),
 diff --git a/tests/unit/test_kiln_ifs_slot_wording.cpp b/tests/unit/test_kiln_ifs_slot_wording.cpp
 new file mode 100644
-index 00000000..3d24a8d1
+index 0000000000..3d24a8d1bb
 --- /dev/null
 +++ b/tests/unit/test_kiln_ifs_slot_wording.cpp
 @@ -0,0 +1,52 @@

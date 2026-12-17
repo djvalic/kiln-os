@@ -17,18 +17,8 @@ Tests: SAVE_ZMOD_DATA alone is no provider; SAVE_ZMOD_DATA with the
 SET_GCODE_OFFSET wrapper is Helper-Script, sends no _TEST_POINT clear
 or LOAD_ZOFFSET, and reads zoffset back. The zMod test printers carry
 _TEST_POINT.
+
 ---
- src/printer/z_offset_persistence.cpp          |  7 ++-
- tests/unit/test_calibration_run.cpp           |  3 +-
- tests/unit/test_material_z_offset.cpp         | 10 +--
- .../test_moonraker_subscription_fields.cpp    |  2 +
- tests/unit/test_print_tune_zoffset_adjust.cpp |  2 +-
- .../unit/test_printer_state_capabilities.cpp  |  2 +-
- tests/unit/test_subscription_parity.cpp       |  3 +-
- tests/unit/test_z_offset_adjust.cpp           |  3 +-
- tests/unit/test_z_offset_calibration_send.cpp |  2 +-
- tests/unit/test_z_offset_persistence.cpp      | 61 ++++++++++++++++---
- 10 files changed, 74 insertions(+), 21 deletions(-)
 
 diff --git a/src/printer/z_offset_persistence.cpp b/src/printer/z_offset_persistence.cpp
 index 04dbe47c38..44bbcf2479 100644
@@ -50,7 +40,7 @@ index 04dbe47c38..44bbcf2479 100644
  
  // SET_MOD and its siblings are commands the mod_params plugin registers, not
 diff --git a/tests/unit/test_calibration_run.cpp b/tests/unit/test_calibration_run.cpp
-index 61e7c44f79..2613740e3f 100644
+index 39851953ca..cca4398018 100644
 --- a/tests/unit/test_calibration_run.cpp
 +++ b/tests/unit/test_calibration_run.cpp
 @@ -638,7 +638,8 @@ TEST_CASE("a firmware-managed Z offset is set, and restored, by one command",
@@ -64,10 +54,10 @@ index 61e7c44f79..2613740e3f 100644
      REQUIRE_FALSE(clear.empty());
      CHECK(helix::zoffset::firmware_managed_offset_gcode(0.05, persisting, false, true) ==
 diff --git a/tests/unit/test_material_z_offset.cpp b/tests/unit/test_material_z_offset.cpp
-index ab917df2d6..b22d7fdc24 100644
+index fa49057b8c..42442bfcf6 100644
 --- a/tests/unit/test_material_z_offset.cpp
 +++ b/tests/unit/test_material_z_offset.cpp
-@@ -94,10 +94,12 @@ TEST_CASE("material zoffset: which printers get a row", "[material_zoffset]") {
+@@ -92,10 +92,12 @@ TEST_CASE("material zoffset: which printers get a row", "[material_zoffset]") {
          CHECK(plan->edits_config_file);
      }
      SECTION("firmware that owns the Z offset gets no row") {
@@ -83,7 +73,7 @@ index ab917df2d6..b22d7fdc24 100644
              CHECK_FALSE(mz::supported(hw));
              CHECK(mz::required_status_objects(hw).empty());
              CHECK_FALSE(mz::write_plan(hw, {}, "PLA", 50).has_value());
-@@ -113,7 +115,7 @@ TEST_CASE("material zoffset: each setup step stays until it is done or not neede
+@@ -111,7 +113,7 @@ TEST_CASE("material zoffset: each setup step stays until it is done or not neede
          CHECK(mz::helper_call_macro(printer_with({"START_PRINT"}, true)) ==
                "HELIX_MATERIAL_OFFSET");
          CHECK(mz::helper_call_macro(vars_printer()).empty());
@@ -93,7 +83,7 @@ index ab917df2d6..b22d7fdc24 100644
      const std::string helper = "HELIX_MATERIAL_OFFSET";
      SECTION("installing the macros leaves the PRINT_START and slicer steps up") {
 diff --git a/tests/unit/test_moonraker_subscription_fields.cpp b/tests/unit/test_moonraker_subscription_fields.cpp
-index 0aecb5501e..e02556ffec 100644
+index e73a02ad59..20a70e532f 100644
 --- a/tests/unit/test_moonraker_subscription_fields.cpp
 +++ b/tests/unit/test_moonraker_subscription_fields.cpp
 @@ -904,6 +904,7 @@ TEST_CASE("Subscription: ZMOD printers subscribe save_variables for the persiste
@@ -113,10 +103,10 @@ index 0aecb5501e..e02556ffec 100644
  
          REQUIRE(subs.contains("save_variables"));
 diff --git a/tests/unit/test_print_tune_zoffset_adjust.cpp b/tests/unit/test_print_tune_zoffset_adjust.cpp
-index c88785b541..f4ae101582 100644
+index fb11105fd1..9450dfdd7c 100644
 --- a/tests/unit/test_print_tune_zoffset_adjust.cpp
 +++ b/tests/unit/test_print_tune_zoffset_adjust.cpp
-@@ -117,7 +117,7 @@ class PrintTuneZOffsetFixture : public LVGLUITestFixture {
+@@ -121,7 +121,7 @@ class PrintTuneZOffsetFixture : public LVGLUITestFixture {
      /// session does once Moonraker lists the printer's gcode macros.
      void set_zmod() {
          helix::PrinterDiscovery hw;
@@ -126,10 +116,10 @@ index c88785b541..f4ae101582 100644
          state().set_hardware(std::move(hw));
      }
 diff --git a/tests/unit/test_printer_state_capabilities.cpp b/tests/unit/test_printer_state_capabilities.cpp
-index 968c44ed51..d144cf4750 100644
+index 2d4780685f..c5fa3686ae 100644
 --- a/tests/unit/test_printer_state_capabilities.cpp
 +++ b/tests/unit/test_printer_state_capabilities.cpp
-@@ -325,7 +325,7 @@ TEST_CASE("PrinterState: an unambiguously detected provider is not refuted by a
+@@ -321,7 +321,7 @@ TEST_CASE("PrinterState: an unambiguously detected provider is not refuted by a
  
      helix::PrinterState state;
      state.init_subjects(false);
@@ -153,10 +143,10 @@ index a1881070d0..c555ac443b 100644
          {"motion_envelope",
           "plain",
 diff --git a/tests/unit/test_z_offset_adjust.cpp b/tests/unit/test_z_offset_adjust.cpp
-index 18e0418243..bdba832963 100644
+index 326f6cfc17..9344025b3a 100644
 --- a/tests/unit/test_z_offset_adjust.cpp
 +++ b/tests/unit/test_z_offset_adjust.cpp
-@@ -215,7 +215,8 @@ TEST_CASE_METHOD(ZOffsetFixture,
+@@ -218,7 +218,8 @@ TEST_CASE_METHOD(ZOffsetFixture,
      REQUIRE(hint() == ZOffsetTuneHint::AUTO_SAVED);
      PrinterDiscovery hw;
      hw.parse_objects(nlohmann::json{"gcode_move", "toolhead", "save_variables", "zmod_color",
@@ -167,10 +157,10 @@ index 18e0418243..bdba832963 100644
      // Discovering the per-head storage republishes the tune hint.
      CHECK(hint() == ZOffsetTuneHint::AUTO_SAVED_PER_HEAD);
 diff --git a/tests/unit/test_z_offset_calibration_send.cpp b/tests/unit/test_z_offset_calibration_send.cpp
-index 3ad273367c..30c16d37cb 100644
+index 2bf5e02345..b72e353d1a 100644
 --- a/tests/unit/test_z_offset_calibration_send.cpp
 +++ b/tests/unit/test_z_offset_calibration_send.cpp
-@@ -122,7 +122,7 @@ class CalibrationSendFixture : public LVGLUITestFixture {
+@@ -129,7 +129,7 @@ class CalibrationSendFixture : public LVGLUITestFixture {
      /// ZMOD-shaped discovery snapshot, as Moonraker's macro listing produces.
      void set_zmod() {
          helix::PrinterDiscovery hw;
@@ -180,10 +170,10 @@ index 3ad273367c..30c16d37cb 100644
      }
  
 diff --git a/tests/unit/test_z_offset_persistence.cpp b/tests/unit/test_z_offset_persistence.cpp
-index ee16175220..fc132a3787 100644
+index 6ebb9294ac..f686a93f86 100644
 --- a/tests/unit/test_z_offset_persistence.cpp
 +++ b/tests/unit/test_z_offset_persistence.cpp
-@@ -135,7 +135,7 @@ TEST_CASE("z-offset persistence: a plain printer needs nothing", "[zoffset][pers
+@@ -133,7 +133,7 @@ TEST_CASE("z-offset persistence: a plain printer needs nothing", "[zoffset][pers
  }
  
  TEST_CASE("z-offset persistence: ZMOD is detected by its macro", "[zoffset][persistence]") {
@@ -192,7 +182,7 @@ index ee16175220..fc132a3787 100644
  
      CHECK(helix::zoffset::firmware_persists_z_offset(hw));
      CHECK(contains(helix::zoffset::required_status_objects(hw), "save_variables"));
-@@ -146,7 +146,7 @@ TEST_CASE("z-offset persistence: ZMOD is detected by its macro", "[zoffset][pers
+@@ -144,7 +144,7 @@ TEST_CASE("z-offset persistence: ZMOD is detected by its macro", "[zoffset][pers
  TEST_CASE("z-offset persistence: detection is case-insensitive", "[zoffset][persistence]") {
      // PrinterDiscovery upper-cases macro names; the provider table must not
      // depend on how the firmware happened to spell it.
@@ -201,7 +191,7 @@ index ee16175220..fc132a3787 100644
  
      CHECK(helix::zoffset::firmware_persists_z_offset(hw));
  }
-@@ -170,6 +170,7 @@ TEST_CASE("z-offset persistence: ZMOD wins when both signatures are present",
+@@ -168,6 +168,7 @@ TEST_CASE("z-offset persistence: ZMOD wins when both signatures are present",
      // half-migrated box might, and it must resolve to exactly one row.
      json objects = forge_x_objects();
      objects.push_back("gcode_macro SAVE_ZMOD_DATA");
@@ -209,7 +199,7 @@ index ee16175220..fc132a3787 100644
      PrinterDiscovery hw;
      hw.parse_objects(objects);
  
-@@ -223,13 +224,13 @@ TEST_CASE("z-offset persistence: only a Z-Mod head changer keeps the offset per
+@@ -219,13 +220,13 @@ TEST_CASE("z-offset persistence: only a Z-Mod head changer keeps the offset per
      // pickup and saves a Z_ADJUST against that head. Its probe-delta variable
      // feeds that pickup offset, so zeroing it would move the next head.
      PrinterDiscovery c5 =
@@ -225,7 +215,7 @@ index ee16175220..fc132a3787 100644
      // The changer's objects without Z-Mod's offset storage, and another firmware's.
      CHECK_FALSE(helix::zoffset::firmware_applies_z_offset_per_head(
          printer_with({"zmod_color", "gcode_button extruder_grab1"}, {})));
-@@ -418,7 +419,7 @@ TEST_CASE("z-offset persistence: enable gate stands down when the firmware alrea
+@@ -408,7 +409,7 @@ TEST_CASE("z-offset persistence: enable gate stands down when the firmware alrea
  TEST_CASE("z-offset persistence: ZMOD's enable flag comes from save_variables",
            "[zoffset][persistence][1432]") {
      using helix::zoffset::persistence_already_enabled;
@@ -234,7 +224,7 @@ index ee16175220..fc132a3787 100644
  
      CHECK(tri(persistence_already_enabled(hw, zmod_enable_frame(1))) == "on");
      // A 0 on ZMOD is a deliberate user choice: GET_ZMOD_DATA writes the key
-@@ -496,7 +497,7 @@ TEST_CASE("z-offset persistence: the enable flag is read from the matched firmwa
+@@ -486,7 +487,7 @@ TEST_CASE("z-offset persistence: the enable flag is read from the matched firmwa
      // not by whichever key is found first.
      json both = json{{"save_variables", json{{"variables", json{{"load_zoffset", 1}}}}},
                       {"mod_params", json{{"variables", json{{"load_zoffset", 0}}}}}};
@@ -243,7 +233,7 @@ index ee16175220..fc132a3787 100644
      CHECK(tri(persistence_already_enabled(forge_x_printer(), both)) == "off");
  }
  
-@@ -548,7 +549,7 @@ TEST_CASE("z-offset persistence: ZMOD outranks the Helper-Script wrapper",
+@@ -536,7 +537,7 @@ TEST_CASE("z-offset persistence: ZMOD outranks the Helper-Script wrapper",
            "[zoffset][persistence][1401]") {
      // A box carrying both rows' macros resolves to the first hit in the table;
      // the schemas are distinct so reads never collide either.
@@ -252,7 +242,7 @@ index ee16175220..fc132a3787 100644
      CHECK(helix::zoffset::persistence_provider_name(hw) == "ZMOD");
  }
  
-@@ -655,9 +656,9 @@ TEST_CASE("z-offset persistence: unambiguous providers are never refutable",
+@@ -641,9 +642,9 @@ TEST_CASE("z-offset persistence: unambiguous providers are never refutable",
      // wrapper row must leave ZMOD alone.
      json no_zoffset_key = json{{"save_variables", json{{"variables", json{{"lan_clients", 7}}}}}};
      CHECK_FALSE(
@@ -264,7 +254,7 @@ index ee16175220..fc132a3787 100644
                                     json{{"save_variables", json{{"variables", json::object()}}}}));
      CHECK_FALSE(status_refutes_persistence(forge_x_printer(), no_zoffset_key));
      json empty_mod_params = json{{"mod_params", json{{"variables", json::object()}}}};
-@@ -666,7 +667,7 @@ TEST_CASE("z-offset persistence: unambiguous providers are never refutable",
+@@ -652,7 +653,7 @@ TEST_CASE("z-offset persistence: unambiguous providers are never refutable",
      // A box carrying BOTH macros resolves to ZMOD, so the wrapper row's
      // refutation must not reach it through the back door.
      CHECK_FALSE(status_refutes_persistence(
@@ -273,7 +263,7 @@ index ee16175220..fc132a3787 100644
  
      // And a printer with no provider at all has nothing to refute.
      CHECK_FALSE(status_refutes_persistence(printer_with_macros({"START_PRINT"}), no_zoffset_key));
-@@ -928,3 +929,43 @@ TEST_CASE("z-offset persistence: no other printer gets an idle store",
+@@ -910,3 +911,43 @@ TEST_CASE("z-offset persistence: no other printer gets an idle store",
      CHECK_FALSE(helix::zoffset::idle_store_limit_microns(printer_with_macros({"SAVE_ZMOD_DATA"}))
                      .has_value());
  }

@@ -171,9 +171,9 @@ notes = "Kept in the kernel partitions with Flashforge's boot loader; drivers ar
 
 [boot.kernel]
 # kernel-ingenic66/README.md, buildroot/PINS (INGENIC_SDK_URL/COMMIT)
-release = "6.6.18-rt23-ad5x"
-source = "https://github.com/Llixuma/ingenic-linux-kernel6.6-x2000-v1.0-20250221.git"
-source_ref = "a98c2e1f22e4263ddd4153a4eca4db4dcfd2777b"
+release = "6.6.164-rt86-ad5x"
+source = "https://github.com/kilnos-labs/ingenic-sdk-6.6.git"
+source_ref = "3a6ee6b5d13a30e3743120f290b7204a0166ce75"
 defconfig = "x2600_halley7_linux_defconfig"
 config_fragment = "kernel-ingenic66/ad5x.config"
 dts = "kernel-ingenic66/ad5x.dts"
@@ -394,7 +394,14 @@ boot_flag = "ota partition (p5), first sector: 'ota:kernel2' = slot B, anything 
 rootfs_format = "squashfs (LZO)"
 rootfs_max = "100MiB"
 update_agent = ["S68ad5x-update-agent", "kiln-agent"]
-update_format = "kiln-os-<version>-update.zip (+ .swu): root file system only, no kernel; staged by the update agent, installed into slot B by the recovery OS; tagged with the device id (sw-description board section and kiln_device, device.txt in the zip)"
+update_format = "kiln-os-<version>-flashforge-ad5x-update.zip (+ .swu; until the owner ends it also under the old name kiln-os-<version>-update.zip, docs/releasing.md \"File names\"): root file system only, no kernel; staged by the update agent, installed into slot B by the recovery OS; tagged with the device id (sw-description board section and kiln_device, device.txt in the zip)"
+
+[release]
+# The maker and model in this printer's release file names
+# (docs/releasing.md, "File names"): kiln-os-<version>-flashforge-ad5x-...
+# tools/release.sh names the files with it, Moonraker's kiln_os looks for
+# its update file by it (device.json release.asset_prefix)
+asset_prefix = "flashforge-ad5x"
 
 [kiln]
 helixscreen = true

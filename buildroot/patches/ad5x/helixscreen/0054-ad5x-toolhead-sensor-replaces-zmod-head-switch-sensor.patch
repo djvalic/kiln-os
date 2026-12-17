@@ -30,7 +30,7 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/config_migrations.h b/include/config_migrations.h
-index 62fb7815..d9fcd0a2 100644
+index 5aeae9b418..5c124aca63 100644
 --- a/include/config_migrations.h
 +++ b/include/config_migrations.h
 @@ -36,4 +36,19 @@ int migrated_scroll_throw(int stored, int platform_default);
@@ -52,12 +52,12 @@ index 62fb7815..d9fcd0a2 100644
 +/// again. Called only on HELIX_KILN_AD5X builds. @return true if anything changed
 +bool kiln_migrate_ad5x_head_sensor(json& config);
 +
- } // namespace helix::config_detail
+ } // namespace helix::config::detail
 diff --git a/src/settings/config.cpp b/src/settings/config.cpp
-index 57c34958..bf835755 100644
+index d35677d035..ff88b13d9b 100644
 --- a/src/settings/config.cpp
 +++ b/src/settings/config.cpp
-@@ -1113,6 +1113,14 @@ void Config::init(const std::string& config_path, LoadPolicy policy) {
+@@ -1127,6 +1127,14 @@ void Config::init(const std::string& config_path, LoadPolicy policy) {
          config_modified = true;
      }
  
@@ -72,7 +72,7 @@ index 57c34958..bf835755 100644
      // log_level intentionally NOT migrated - absence allows test_mode fallback
  
      // Ensure display section exists with defaults
-@@ -1684,6 +1692,13 @@ std::optional<json> load_preset(const std::string& preset_name, bool report_fail
+@@ -1706,6 +1714,13 @@ std::optional<json> load_preset(const std::string& preset_name, bool report_fail
          }
          return std::nullopt;
      }
@@ -87,7 +87,7 @@ index 57c34958..bf835755 100644
  }
  
 diff --git a/src/settings/config_migrations.cpp b/src/settings/config_migrations.cpp
-index 3416663c..4242f99a 100644
+index 1d7118d796..255842290d 100644
 --- a/src/settings/config_migrations.cpp
 +++ b/src/settings/config_migrations.cpp
 @@ -1719,4 +1719,105 @@ int migrated_scroll_throw(int stored, int platform_default) {
@@ -195,10 +195,10 @@ index 3416663c..4242f99a 100644
 +    return changed;
 +}
 +
- } // namespace helix::config_detail
+ } // namespace helix::config::detail
 diff --git a/tests/unit/test_config_kiln_head_sensor.cpp b/tests/unit/test_config_kiln_head_sensor.cpp
 new file mode 100644
-index 00000000..3bc2e028
+index 0000000000..db19eb8326
 --- /dev/null
 +++ b/tests/unit/test_config_kiln_head_sensor.cpp
 @@ -0,0 +1,128 @@
@@ -215,8 +215,8 @@ index 00000000..3bc2e028
 +#include "hv/json.hpp"
 +
 +using nlohmann::json;
-+using helix::config_detail::kiln_migrate_ad5x_head_sensor;
-+using helix::config_detail::kiln_rename_ad5x_head_sensor;
++using helix::config::detail::kiln_migrate_ad5x_head_sensor;
++using helix::config::detail::kiln_rename_ad5x_head_sensor;
 +
 +namespace {
 +

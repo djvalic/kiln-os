@@ -66,18 +66,8 @@ labels, the printer.ifs fields, step order; the filament card loads
 from XML with its dropdowns, the clear_bed panel hides the adjust
 buttons and the pick_slot panel names each slot);
 test_wizard_step_logic counts the new step.
+
 ---
- include/ui_wizard_ad5x_setup.h         | 191 ++++++-
- include/wizard_step.h                  |   3 +-
- src/settings/wizard_step.cpp           |   2 +
- src/ui/wizard/ui_wizard_ad5x_setup.cpp | 744 ++++++++++++++++++++++++-
- tests/unit/test_wizard_ad5x_setup.cpp  | 326 +++++++++++
- tests/unit/test_wizard_step_logic.cpp  |   5 +-
- ui_xml/wizard_ad5x_filament.xml        |  16 +
- ui_xml/wizard_ad5x_setup.xml           | 224 +++++++-
- 8 files changed, 1475 insertions(+), 36 deletions(-)
- create mode 100644 tests/unit/test_wizard_ad5x_setup.cpp
- create mode 100644 ui_xml/wizard_ad5x_filament.xml
 
 diff --git a/include/ui_wizard_ad5x_setup.h b/include/ui_wizard_ad5x_setup.h
 index 4d03add1d5..a49748ec91 100644
@@ -340,10 +330,10 @@ index 4d03add1d5..a49748ec91 100644
      ObserverGuard klippy_observer_;
      AsyncLifetimeGuard lifetime_;
 diff --git a/include/wizard_step.h b/include/wizard_step.h
-index 2515c488bd..a411b4dad3 100644
+index 07ed72ab8f..2f62aca2f6 100644
 --- a/include/wizard_step.h
 +++ b/include/wizard_step.h
-@@ -32,6 +32,7 @@ enum class StepId {
+@@ -35,6 +35,7 @@ enum class StepId {
      Ad5xPid,
      Ad5xMesh,
      Ad5xShaper,
@@ -351,7 +341,7 @@ index 2515c488bd..a411b4dad3 100644
      Ad5xIfs,
      Ad5xTrash,
      Ad5xZoffset,
-@@ -43,7 +44,7 @@ enum class StepId {
+@@ -46,7 +47,7 @@ enum class StepId {
      Telemetry,
      Calibration,
  };
@@ -361,10 +351,10 @@ index 2515c488bd..a411b4dad3 100644
  // Plain data needed to decide skips — no LVGL, constructible in tests.
  struct StepContext {
 diff --git a/src/settings/wizard_step.cpp b/src/settings/wizard_step.cpp
-index 98e72877b3..db6ac16f1b 100644
+index ef41eaa473..44e2d01a9b 100644
 --- a/src/settings/wizard_step.cpp
 +++ b/src/settings/wizard_step.cpp
-@@ -41,6 +41,8 @@ const char* to_string(StepId id) {
+@@ -43,6 +43,8 @@ const char* to_string(StepId id) {
          return "Ad5xMesh";
      case StepId::Ad5xShaper:
          return "Ad5xShaper";
@@ -374,10 +364,18 @@ index 98e72877b3..db6ac16f1b 100644
          return "Ad5xIfs";
      case StepId::Ad5xTrash:
 diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-index 51e0e6e541..9099de2efe 100644
+index 38ac9cefe0..728d5be54f 100644
 --- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
 +++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-@@ -14,7 +14,9 @@
+@@ -3,6 +3,7 @@
+ #include "ui_wizard_ad5x_setup.h"
+ 
+ #include "printer_network_state.h"
++#include "printer_temperature_state.h"
+ #include "ui_wizard_appearance.h"
+ 
+ #include "ui_ad5x_nozzle.h"
+@@ -15,7 +16,9 @@
  #include "core/update_queue.h"
  #include "ui_wizard.h"
  
@@ -387,7 +385,7 @@ index 51e0e6e541..9099de2efe 100644
  #include "config.h"
  #include "display_settings_manager.h"
  #include "helix_fs.h"
-@@ -32,8 +34,11 @@
+@@ -33,8 +36,11 @@
  #include <spdlog/spdlog.h>
  
  #include <algorithm>
@@ -399,7 +397,7 @@ index 51e0e6e541..9099de2efe 100644
  
  // Wizard footer subjects (defined in ui_wizard.cpp)
  extern helix::Subject wizard_show_skip;
-@@ -73,6 +78,10 @@ const std::vector<StepSpec> k_specs = {
+@@ -74,6 +80,10 @@ const std::vector<StepSpec> k_specs = {
       "Measures the frame's vibrations with the toolhead accelerometer and sets vibration "
       "compensation. The printer is loud for a few minutes.",
       false},
@@ -410,7 +408,7 @@ index 51e0e6e541..9099de2efe 100644
      {StepId::Ad5xIfs, "ifs", "wizard_ad5x_ifs",
       "Tunes filament swaps for every loaded IFS slot: the fastest reliable feed speed and the "
       "load and unload distances. Load filament into the slots you use first.",
-@@ -113,7 +122,8 @@ struct ResultLabel {
+@@ -114,7 +124,8 @@ struct ResultLabel {
  constexpr ResultLabel k_result_labels[] = {
      {"selfcheck", "Self-check"},      {"pid", "PID"},
      {"mesh", "Bed mesh"},             {"shaper", "Vibration compensation"},
@@ -420,7 +418,7 @@ index 51e0e6e541..9099de2efe 100644
      {"zoffset", "Z offset"},          {"estimate", "Load cell estimate"},
      {"soak", "Bed soak"},             {"finish", "Save"},
  };
-@@ -149,6 +159,354 @@ void set_if_changed(lv_subject_t* subject, int value) {
+@@ -150,6 +161,354 @@ void set_if_changed(lv_subject_t* subject, int value) {
      }
  }
  
@@ -775,7 +773,7 @@ index 51e0e6e541..9099de2efe 100644
  } // namespace
  
  const std::vector<StepSpec>& step_specs() {
-@@ -230,6 +588,7 @@ View view_for(const std::string& key, const std::string& status_step,
+@@ -231,6 +590,7 @@ View view_for(const std::string& key, const std::string& status_step,
  
  Ad5xSetupModel::~Ad5xSetupModel() {
      lifetime_.invalidate();
@@ -783,7 +781,7 @@ index 51e0e6e541..9099de2efe 100644
      subscription_.reset();
      klippy_observer_.reset();
      subjects_.deinit_all();
-@@ -250,6 +609,22 @@ void Ad5xSetupModel::init_subjects() {
+@@ -251,6 +611,22 @@ void Ad5xSetupModel::init_subjects() {
      UI_MANAGED_SUBJECT_STRING(message_, message_buf_, "", "ad5x_setup_message", subjects_);
      UI_MANAGED_SUBJECT_STRING(results_, results_buf_, "", "ad5x_setup_results", subjects_);
      UI_MANAGED_SUBJECT_STRING(zoffset_, zoffset_buf_, "", "ad5x_setup_zoffset", subjects_);
@@ -806,7 +804,7 @@ index 51e0e6e541..9099de2efe 100644
      subjects_initialized_ = true;
  }
  
-@@ -257,6 +632,19 @@ void Ad5xSetupModel::activate(const StepSpec* spec) {
+@@ -258,6 +634,19 @@ void Ad5xSetupModel::activate(const StepSpec* spec) {
      active_ = spec;
      start_in_flight_ = false;
      local_error_.clear();
@@ -826,7 +824,7 @@ index 51e0e6e541..9099de2efe 100644
  
      IMoonrakerAPI* api = get_moonraker_api();
      if (api) {
-@@ -272,12 +660,30 @@ void Ad5xSetupModel::activate(const StepSpec* spec) {
+@@ -273,12 +662,30 @@ void Ad5xSetupModel::activate(const StepSpec* spec) {
                  return;
              }
              auto obj = status.find("ad5x_setup");
@@ -860,7 +858,7 @@ index 51e0e6e541..9099de2efe 100644
                  refresh();
              });
          });
-@@ -305,6 +711,7 @@ void Ad5xSetupModel::activate(const StepSpec* spec) {
+@@ -306,6 +713,7 @@ void Ad5xSetupModel::activate(const StepSpec* spec) {
                          lv_tr(hotend_only ? k_pid_hotend_explanation : spec->explanation));
          set_if_changed(&is_zoffset_, std::strcmp(spec->key, "zoffset") == 0 ? 1 : 0);
          set_if_changed(&is_trash_, std::strcmp(spec->key, "trash") == 0 ? 1 : 0);
@@ -868,7 +866,7 @@ index 51e0e6e541..9099de2efe 100644
          set_if_changed(&can_accept_, (std::strcmp(spec->key, "zoffset") == 0 ||
                                        std::strcmp(spec->key, "trash") == 0) ? 1 : 0);
      }
-@@ -326,6 +733,22 @@ void Ad5xSetupModel::deactivate() {
+@@ -327,6 +735,22 @@ void Ad5xSetupModel::deactivate() {
      start_in_flight_ = false;
      local_error_.clear();
      subscription_.reset();
@@ -891,7 +889,7 @@ index 51e0e6e541..9099de2efe 100644
      lv_subject_set_int(&wizard_show_skip, 0);
      lv_subject_set_int(&connection_test_passed, 1);
  }
-@@ -338,6 +761,10 @@ json Ad5xSetupModel::step_options() const {
+@@ -339,6 +763,10 @@ json Ad5xSetupModel::step_options() const {
      if (estimate_once_ && std::strcmp(active_->key, "zoffset") == 0) {
          options["estimate"] = 1;
      }
@@ -902,7 +900,7 @@ index 51e0e6e541..9099de2efe 100644
      // The mesh step keeps the bed hot when the Z offset test comes next.
      if (std::strcmp(active_->key, "mesh") == 0) {
          const auto& ids = ui_wizard_active_step_subset();
-@@ -376,11 +803,12 @@ std::string Ad5xSetupModel::session_param(const char* key, const char* name) con
+@@ -377,11 +805,12 @@ std::string Ad5xSetupModel::session_param(const char* key, const char* name) con
      return str_field(*it, name);
  }
  
@@ -917,7 +915,7 @@ index 51e0e6e541..9099de2efe 100644
      const bool is_start = action == "start";
      IMoonrakerClient* client = get_moonraker_client();
      if (!client || client->get_connection_state() != ConnectionState::CONNECTED) {
-@@ -396,8 +824,9 @@ void Ad5xSetupModel::send(const std::string& action, double delta) {
+@@ -397,8 +826,9 @@ void Ad5xSetupModel::send(const std::string& action, double delta) {
      if (action == "adjust") {
          params["delta"] = delta;
      }
@@ -928,7 +926,7 @@ index 51e0e6e541..9099de2efe 100644
          for (auto it = options.begin(); it != options.end(); ++it) {
              params[it.key()] = it.value();
          }
-@@ -416,23 +845,23 @@ void Ad5xSetupModel::send(const std::string& action, double delta) {
+@@ -417,23 +847,23 @@ void Ad5xSetupModel::send(const std::string& action, double delta) {
                  refresh();
              });
          },
@@ -956,7 +954,7 @@ index 51e0e6e541..9099de2efe 100644
                          local_error_ = message.empty() ? std::string(lv_tr("Failed")) : message;
                      }
                  } else {
-@@ -447,7 +876,7 @@ void Ad5xSetupModel::send(const std::string& action, double delta) {
+@@ -448,7 +878,7 @@ void Ad5xSetupModel::send(const std::string& action, double delta) {
  }
  
  void Ad5xSetupModel::send_gcode(const std::string& key, const std::string& action,
@@ -965,7 +963,7 @@ index 51e0e6e541..9099de2efe 100644
      IMoonrakerAPI* api = get_moonraker_api();
      if (!api) {
          return;
-@@ -457,11 +886,13 @@ void Ad5xSetupModel::send_gcode(const std::string& key, const std::string& actio
+@@ -458,11 +888,13 @@ void Ad5xSetupModel::send_gcode(const std::string& key, const std::string& actio
          cmd += fmt::format(" DELTA={:.3f}", delta);
      }
      if (action == "start") {
@@ -981,7 +979,7 @@ index 51e0e6e541..9099de2efe 100644
          }
      }
      spdlog::info("[AD5X setup] {}", cmd);
-@@ -483,7 +914,7 @@ void Ad5xSetupModel::send_gcode(const std::string& key, const std::string& actio
+@@ -484,7 +916,7 @@ void Ad5xSetupModel::send_gcode(const std::string& key, const std::string& actio
              token.defer("Ad5xSetupModel::gcode_error", [this, is_start, key, message]() {
                  if (is_start) {
                      start_in_flight_ = false;
@@ -990,7 +988,7 @@ index 51e0e6e541..9099de2efe 100644
                          local_error_ = message;
                      }
                  }
-@@ -510,9 +941,11 @@ void Ad5xSetupModel::start() {
+@@ -511,9 +943,11 @@ void Ad5xSetupModel::start() {
      }
      start_in_flight_ = true;
      local_error_.clear();
@@ -1002,7 +1000,7 @@ index 51e0e6e541..9099de2efe 100644
  }
  
  void Ad5xSetupModel::start_estimate() {
-@@ -567,7 +1000,9 @@ void Ad5xSetupModel::query_status() {
+@@ -568,7 +1002,9 @@ void Ad5xSetupModel::query_status() {
          return;
      }
      const auto token = lifetime_.token();
@@ -1013,7 +1011,7 @@ index 51e0e6e541..9099de2efe 100644
      client->send_jsonrpc(
          "printer.objects.query", params,
          [this, token](const json& response) {
-@@ -584,8 +1019,13 @@ void Ad5xSetupModel::query_status() {
+@@ -585,8 +1021,13 @@ void Ad5xSetupModel::query_status() {
                  return;
              }
              json full = *obj;
@@ -1028,7 +1026,7 @@ index 51e0e6e541..9099de2efe 100644
                  refresh();
              });
          },
-@@ -676,13 +1116,26 @@ void Ad5xSetupModel::update_footer(View view) {
+@@ -677,13 +1118,26 @@ void Ad5xSetupModel::update_footer(View view) {
                         (view == View::Running || view == View::WaitingUser) ? 0 : 1);
  }
  
@@ -1056,7 +1054,7 @@ index 51e0e6e541..9099de2efe 100644
      const bool mine = st_step == key;
  
      View view = view_for(key, st_step, st_state, start_in_flight_, !local_error_.empty());
-@@ -722,12 +1175,245 @@ void Ad5xSetupModel::refresh() {
+@@ -723,12 +1177,245 @@ void Ad5xSetupModel::refresh() {
      }
      set_if_changed(&estimate_avail_, estimate_avail);
  
@@ -1302,7 +1300,7 @@ index 51e0e6e541..9099de2efe 100644
  }
  
  // ============================================================================
-@@ -906,6 +1592,22 @@ static void on_ad5x_trash_move(lv_event_t* e) {
+@@ -907,6 +1594,22 @@ static void on_ad5x_trash_move(lv_event_t* e) {
      LVGL_SAFE_EVENT_CB_END();
  }
  
@@ -1325,7 +1323,7 @@ index 51e0e6e541..9099de2efe 100644
  void WizardAd5xSetupStep::register_callbacks() {
      lv_xml_register_event_cb(nullptr, "on_ad5x_setup_start", on_ad5x_setup_start);
      lv_xml_register_event_cb(nullptr, "on_ad5x_setup_abort", on_ad5x_setup_abort);
-@@ -913,6 +1615,8 @@ void WizardAd5xSetupStep::register_callbacks() {
+@@ -914,6 +1617,8 @@ void WizardAd5xSetupStep::register_callbacks() {
      lv_xml_register_event_cb(nullptr, "on_ad5x_setup_accept", on_ad5x_setup_accept);
      lv_xml_register_event_cb(nullptr, "on_ad5x_setup_start_estimate", on_ad5x_setup_start_estimate);
      lv_xml_register_event_cb(nullptr, "on_ad5x_trash_move", on_ad5x_trash_move);
@@ -1334,7 +1332,7 @@ index 51e0e6e541..9099de2efe 100644
  }
  
  lv_obj_t* WizardAd5xSetupStep::create(lv_obj_t* parent) {
-@@ -928,6 +1632,10 @@ lv_obj_t* WizardAd5xSetupStep::create(lv_obj_t* parent) {
+@@ -929,6 +1634,10 @@ lv_obj_t* WizardAd5xSetupStep::create(lv_obj_t* parent) {
          }
      }
      model().activate(&spec_);

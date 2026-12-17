@@ -20,9 +20,12 @@ BUILDROOT_VERSION=2026.02.3
 BUILDROOT_COMMIT=679b9ead7620bbf193620d1ebf56f53c1764d37a
 
 # Ingenic X2600 SDK with the 6.6 kernel (SDK_REV in tools/builder/entrypoint.sh
-# must match)
-INGENIC_SDK_URL=https://github.com/Llixuma/ingenic-linux-kernel6.6-x2000-v1.0-20250221.git
-INGENIC_SDK_COMMIT=a98c2e1f22e4263ddd4153a4eca4db4dcfd2777b
+# must match): Kiln's copy of the SDK (github.com/Llixuma/ingenic-linux-
+# kernel6.6-x2000-v1.0-20250221, a98c2e1f) with one commit on top, whose
+# kernel/kernel-6.6 is Linux 6.6.164-rt86 with the SDK's X2600 changes
+# (kernel-ingenic66/README.md, "Kernel version")
+INGENIC_SDK_URL=https://github.com/kilnos-labs/ingenic-sdk-6.6.git
+INGENIC_SDK_COMMIT=3a6ee6b5d13a30e3743120f290b7204a0166ce75
 
 # linux-5.10.186, the tree chainload.ko is built against (same sha256 as
 # kernel.org's sha256sums.asc)

@@ -33,10 +33,10 @@ Kiln per-printer split: the ad5x part of shared/0070-kiln-api-replies-and-errors
 ---
 
 diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-index 78c4371a..51e0e6e5 100644
+index 3fbcbe90d4..38ac9cefe0 100644
 --- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
 +++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-@@ -21,6 +21,7 @@
+@@ -22,6 +22,7 @@
  #include "i_moonraker_api.h"
  #include "i_moonraker_client.h"
  #include "lvgl/src/others/translation/lv_translation.h"
@@ -44,7 +44,7 @@ index 78c4371a..51e0e6e5 100644
  #include "core/observer_factory.h"
  #include "printer_discovery.h"
  #include "printer_state.h"
-@@ -417,7 +418,9 @@ void Ad5xSetupModel::send(const std::string& action, double delta) {
+@@ -418,7 +419,9 @@ void Ad5xSetupModel::send(const std::string& action, double delta) {
          },
          [this, token, key, action, delta, is_start](const MoonrakerError& err) {
              const int code = err.code;

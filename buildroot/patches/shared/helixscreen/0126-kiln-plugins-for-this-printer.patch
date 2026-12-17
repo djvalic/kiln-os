@@ -2,6 +2,9 @@ From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 21:10:00 -0500
 Subject: [PATCH] settings: Plugins sorts the plugin list for this printer
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
 
 Plugin API 1.22 (device support spec section 5) tells, for each installed
 and catalog plugin in printer.ad5x_plugins, how it stands on this printer:
@@ -63,17 +66,8 @@ command; the new texts in Russian; the object under Kiln's name where
 ad5x_plugins is absent; a choice of needs joined on the screen; a plugin
 installed by hand named by its own devices; the printers named and
 joined, on installed and catalog rows, in English and Russian.
+
 ---
- include/ui_settings_ad5x_plugins.h        | 101 ++-
- src/api/moonraker_discovery_sequence.cpp  |   7 +-
- src/ui/ui_settings_ad5x_plugins.cpp       | 479 ++++++++++++--
- tests/unit/test_settings_ad5x_plugins.cpp | 725 ++++++++++++++++++++++
- translations/en.yml                       |  17 +
- translations/ru.yml                       |  17 +
- ui_xml/components/ad5x_catalog_row.xml    |  14 +-
- ui_xml/components/ad5x_plugin_row.xml     |  15 +-
- ui_xml/settings_ad5x_plugins_overlay.xml  |  18 +
- 9 files changed, 1322 insertions(+), 71 deletions(-)
 
 diff --git a/include/ui_settings_ad5x_plugins.h b/include/ui_settings_ad5x_plugins.h
 index b998b4a884..1b66543af8 100644
@@ -257,10 +251,10 @@ index b998b4a884..1b66543af8 100644
      std::string rows_key_;
      bool loaded_ = false;
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 4e3bdb7c51..ea8883868b 100644
+index a3e62aa1c3..edd171ca7e 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1607,9 +1607,10 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1898,9 +1898,10 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
      // AD5X plugins (ui_settings_ad5x_plugins.cpp): the job and the plugin
      // lists change rarely, so the whole object.
      {
@@ -275,10 +269,10 @@ index 4e3bdb7c51..ea8883868b 100644
      }
  
 diff --git a/src/ui/ui_settings_ad5x_plugins.cpp b/src/ui/ui_settings_ad5x_plugins.cpp
-index addffd1e84..5a29f467f2 100644
+index 03fd6aeb7c..8e9a79e7da 100644
 --- a/src/ui/ui_settings_ad5x_plugins.cpp
 +++ b/src/ui/ui_settings_ad5x_plugins.cpp
-@@ -36,7 +36,6 @@ namespace helix::settings {
+@@ -38,7 +38,6 @@ namespace helix::settings {
  
  namespace {
  
@@ -286,7 +280,7 @@ index addffd1e84..5a29f467f2 100644
  
  /// Rows of a setting_group other than its header.
  void clear_group_rows(lv_obj_t* group) {
-@@ -46,7 +45,8 @@ void clear_group_rows(lv_obj_t* group) {
+@@ -48,7 +47,8 @@ void clear_group_rows(lv_obj_t* group) {
          if (name && (std::strcmp(name, "setting_group_header") == 0 ||
                       std::strcmp(name, "ad5x_catalog_all_installed") == 0 ||
                       std::strcmp(name, "ad5x_installed_none") == 0 ||
@@ -296,7 +290,7 @@ index addffd1e84..5a29f467f2 100644
              continue;
          }
          helix::ui::safe_delete_deferred(child);
-@@ -67,6 +67,22 @@ std::string event_plugin(lv_event_t* e) {
+@@ -69,6 +69,22 @@ std::string event_plugin(lv_event_t* e) {
      return s ? std::string(s) : std::string();
  }
  
@@ -319,7 +313,7 @@ index addffd1e84..5a29f467f2 100644
  bool in_tab(bool community, Ad5xPluginTab tab) {
      return community == (tab == Ad5xPluginTab::Community);
  }
-@@ -77,12 +93,195 @@ const json* catalog_entry(const json& status, const std::string& name) {
+@@ -79,12 +95,195 @@ const json* catalog_entry(const json& status, const std::string& name) {
      return catalog ? json_util::find_member(*catalog, name.c_str()) : nullptr;
  }
  
@@ -515,7 +509,7 @@ index addffd1e84..5a29f467f2 100644
  std::string ad5x_plugin_title(const json& status, const std::string& name) {
      if (const json* catalog = json_util::find_member(status, "catalog")) {
          if (const json* entry = json_util::find_member(*catalog, name.c_str())) {
-@@ -128,6 +327,34 @@ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status) {
+@@ -130,6 +329,34 @@ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status) {
          }
          p.enabled = std::find(enabled.begin(), enabled.end(), p.name) != enabled.end();
          p.update = json_util::safe_bool(it.value(), "update", false);
@@ -550,7 +544,7 @@ index addffd1e84..5a29f467f2 100644
          out.push_back(std::move(p));
      }
      std::sort(
-@@ -156,6 +383,8 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
+@@ -158,6 +385,8 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
          p.compatible = json_util::safe_bool(it.value(), "compatible", true);
          p.community = json_util::safe_bool(it.value(), "community", false);
          p.author = json_util::safe_string(it.value(), "author");
@@ -559,7 +553,7 @@ index addffd1e84..5a29f467f2 100644
          out.push_back(std::move(p));
      }
      std::sort(out.begin(), out.end(), [](const Ad5xCatalogPlugin& a, const Ad5xCatalogPlugin& b) {
-@@ -180,6 +409,17 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status, Ad5xPlug
+@@ -182,6 +411,17 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status, Ad5xPlug
      return out;
  }
  
@@ -577,7 +571,7 @@ index addffd1e84..5a29f467f2 100644
  int ad5x_catalog_state(const json& status, Ad5xPluginTab tab) {
      const json* catalog = json_util::find_member(status, "catalog");
      if (!catalog || !catalog->is_object()) {
-@@ -191,7 +431,69 @@ int ad5x_catalog_state(const json& status, Ad5xPluginTab tab) {
+@@ -193,7 +433,69 @@ int ad5x_catalog_state(const json& status, Ad5xPluginTab tab) {
      if (!any) {
          return 0;
      }
@@ -648,7 +642,7 @@ index addffd1e84..5a29f467f2 100644
  }
  
  std::string ad5x_author_line(const std::string& author) {
-@@ -339,15 +641,19 @@ void ad5x_watch_plugin_updates() {
+@@ -341,15 +643,19 @@ void ad5x_watch_plugin_updates() {
      if (!api || !client) {
          return;
      }
@@ -670,7 +664,7 @@ index addffd1e84..5a29f467f2 100644
          const json* stats = json_util::find_member((*params)[0], "print_stats");
          const bool state_changed = stats && json_util::find_member(*stats, "state");
          if (obj && obj->is_object()) {
-@@ -368,13 +674,13 @@ void ad5x_watch_plugin_updates() {
+@@ -370,13 +676,13 @@ void ad5x_watch_plugin_updates() {
          }
      });
      w.subscription = SubscriptionGuard(api, id);
@@ -687,7 +681,7 @@ index addffd1e84..5a29f467f2 100644
              if (!obj || !obj->is_object()) {
                  return;
              }
-@@ -386,8 +692,8 @@ void ad5x_watch_plugin_updates() {
+@@ -388,8 +694,8 @@ void ad5x_watch_plugin_updates() {
                  uw.evaluate();
              });
          },
@@ -698,7 +692,7 @@ index addffd1e84..5a29f467f2 100644
          },
          0, /*silent=*/true);
  }
-@@ -396,6 +702,34 @@ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
+@@ -398,6 +704,34 @@ Ad5xToggleConfirm ad5x_toggle_confirm(const Ad5xInstalledPlugin& p, bool on) {
      Ad5xToggleConfirm c;
      c.title = fmt::format(on ? lv_tr("Turn on {}?") : lv_tr("Turn off {}?"), p.title);
      c.button = on ? lv_tr("Turn On") : lv_tr("Turn Off");
@@ -733,7 +727,7 @@ index addffd1e84..5a29f467f2 100644
      if (on && p.root) {
          c.message = lv_tr("This plugin runs some of its code as root, the system's administrator "
                            "account, for example to set up USB devices. Turn it on only if you "
-@@ -460,8 +794,7 @@ bool Ad5xPluginsOverlay::available() {
+@@ -462,8 +796,7 @@ bool Ad5xPluginsOverlay::available() {
      if (!api) {
          return false;
      }
@@ -743,7 +737,7 @@ index addffd1e84..5a29f467f2 100644
  }
  
  void Ad5xPluginsOverlay::init_subjects() {
-@@ -489,6 +822,10 @@ void Ad5xPluginsOverlay::init_subjects() {
+@@ -491,6 +824,10 @@ void Ad5xPluginsOverlay::init_subjects() {
                                    "ad5x_plugins_catalog_line", subjects_);
          UI_MANAGED_SUBJECT_INT(has_catalog_info_subject_, 0, "ad5x_plugins_has_catalog_info",
                                 subjects_);
@@ -754,7 +748,7 @@ index addffd1e84..5a29f467f2 100644
      });
  }
  
-@@ -510,6 +847,10 @@ void Ad5xPluginsOverlay::register_callbacks() {
+@@ -512,6 +849,10 @@ void Ad5xPluginsOverlay::register_callbacks() {
           [](lv_event_t* e) { get_ad5x_plugins_overlay().handle_remove(event_plugin(e)); }},
          {"on_ad5x_plugins_check",
           [](lv_event_t* /*e*/) { get_ad5x_plugins_overlay().handle_check_catalog(); }},
@@ -765,7 +759,7 @@ index addffd1e84..5a29f467f2 100644
          {"on_ad5x_plugins_tab",
           [](lv_event_t* e) {
               get_ad5x_plugins_overlay().handle_tab(event_plugin(e) == "1"
-@@ -524,10 +865,12 @@ lv_obj_t* Ad5xPluginsOverlay::create(lv_obj_t* parent) {
+@@ -526,10 +867,12 @@ lv_obj_t* Ad5xPluginsOverlay::create(lv_obj_t* parent) {
          return nullptr;
      }
      rows_key_.clear();
@@ -779,7 +773,7 @@ index addffd1e84..5a29f467f2 100644
      }
      render_rows(true);
      return overlay_root_;
-@@ -542,13 +885,15 @@ void Ad5xPluginsOverlay::on_activate() {
+@@ -544,13 +887,15 @@ void Ad5xPluginsOverlay::on_activate() {
  
      if (IMoonrakerAPI* api = get_moonraker_api()) {
          const auto token = lifetime_.token();
@@ -798,7 +792,7 @@ index addffd1e84..5a29f467f2 100644
              if (!obj || !obj->is_object()) {
                  return;
              }
-@@ -598,14 +943,20 @@ void Ad5xPluginsOverlay::query_status() {
+@@ -600,14 +945,20 @@ void Ad5xPluginsOverlay::query_status() {
      if (!client || client->get_connection_state() != ConnectionState::CONNECTED) {
          return;
      }
@@ -822,7 +816,7 @@ index addffd1e84..5a29f467f2 100644
              if (!obj || !obj->is_object()) {
                  return;
              }
-@@ -617,8 +968,8 @@ void Ad5xPluginsOverlay::query_status() {
+@@ -619,8 +970,8 @@ void Ad5xPluginsOverlay::query_status() {
                  render_rows(false);
              });
          },
@@ -833,7 +827,7 @@ index addffd1e84..5a29f467f2 100644
          },
          0, /*silent=*/true);
  }
-@@ -734,6 +1085,24 @@ void Ad5xPluginsOverlay::set_tab(Ad5xPluginTab tab) {
+@@ -736,6 +1087,24 @@ void Ad5xPluginsOverlay::set_tab(Ad5xPluginTab tab) {
      render_rows(true);
  }
  
@@ -858,7 +852,7 @@ index addffd1e84..5a29f467f2 100644
  void Ad5xPluginsOverlay::render_rows(bool force) {
      json lists = json::object();
      for (const char* key : {"enabled", "available", "catalog", "catalog_info"}) {
-@@ -748,10 +1117,16 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+@@ -750,10 +1119,16 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
          lists["failed_job"] = *job;
      }
      lists["tab"] = static_cast<int>(tab_);
@@ -876,7 +870,7 @@ index addffd1e84..5a29f467f2 100644
      const bool community = tab_ == Ad5xPluginTab::Community;
  
      if (subjects_initialized_) {
-@@ -760,6 +1135,7 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+@@ -762,6 +1137,7 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
          // Kiln's tab always has its built-in plugins; Community may have none yet
          lv_subject_set_int(&installed_none_subject_, community && loaded_ && shown.empty() ? 1 : 0);
          lv_subject_set_int(&catalog_none_subject_, community && loaded_ && catalog_state == 0 ? 1 : 0);
@@ -884,7 +878,7 @@ index addffd1e84..5a29f467f2 100644
      }
  
      // A rebuild inside the status deferral would also reset a switch the user
-@@ -773,51 +1149,28 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+@@ -775,51 +1151,28 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
      if (group) {
          clear_group_rows(group);
          for (const auto& p : shown) {
@@ -1695,10 +1689,10 @@ index ae00cac107..b5ff7d188e 100644
 +    CHECK(info == 2); // macro-pack (works better, parts), chamber-cam (waiting)
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 68e0586011..4cef29a47f 100644
+index 421b8fa217..25e33896fb 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7246,6 +7246,23 @@ translations:
+@@ -7630,6 +7630,23 @@ translations:
    'A tested update for {} is available. Update it in Settings > Plugins.': 'A tested update for {} is available. Update it in Settings > Plugins.'
    'Plugin updates available': 'Plugin updates available'
    'Tested updates are available for {}. Update them in Settings > Plugins.': 'Tested updates are available for {}. Update them in Settings > Plugins.'
@@ -1723,10 +1717,10 @@ index 68e0586011..4cef29a47f 100644
    'Reset root password': 'Reset root password'
    'Hold 5 seconds: SSH login root / root': 'Hold 5 seconds: SSH login root / root'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index dc06c3df0c..d2047b7c1d 100644
+index da744d9203..51f57e36d0 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2226,6 +2226,23 @@ translations:
+@@ -2247,6 +2247,23 @@ translations:
    'A tested update for {} is available. Update it in Settings > Plugins.': 'Есть проверенное обновление для {}. Обновить: Настройки > Плагины.'
    'Plugin updates available': 'Есть обновления плагинов'
    'Tested updates are available for {}. Update them in Settings > Plugins.': 'Есть проверенные обновления для: {}. Обновить: Настройки > Плагины.'

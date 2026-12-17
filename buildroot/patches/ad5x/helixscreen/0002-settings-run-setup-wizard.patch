@@ -12,10 +12,10 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index e416113c..ea060ccf 100644
+index b4848d447a..81250ca9da 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
-@@ -157,6 +157,8 @@ class SettingsPanel : public PanelBase {
+@@ -161,6 +161,8 @@ class SettingsPanel : public PanelBase {
      // 1 once a plugin host exists: unhides the Plugins row (settings_panel.xml)
      helix::Subject plugins_available_subject_{};
      helix::Subject firmware_update_subject_{};
@@ -24,7 +24,7 @@ index e416113c..ea060ccf 100644
      // 1 when the printer has the AD5X plugin object: unhides the printer's "Plugins"
      helix::Subject show_ad5x_plugins_subject_{};
  
-@@ -208,6 +210,9 @@ class SettingsPanel : public PanelBase {
+@@ -212,6 +214,9 @@ class SettingsPanel : public PanelBase {
      /// Opens the Hardware Health overlay; also the target of the hardware-issue toast action.
      void handle_hardware_health_clicked();
  
@@ -35,10 +35,10 @@ index e416113c..ea060ccf 100644
      // and reaches the handlers above.
      friend void register_settings_panel_callbacks();
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index 815728e3..0a360bc5 100644
+index 5865fd4524..544e03719f 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -35,6 +35,7 @@
+@@ -38,6 +38,7 @@
  #include "ui_snake_game.h"
  #include "ui_toast_manager.h"
  #include "ui_utils.h"
@@ -46,7 +46,7 @@ index 815728e3..0a360bc5 100644
  #include "ui_wizard_hardware_selector.h"
  
  #include "app_globals.h"
-@@ -172,6 +173,8 @@ void SettingsPanel::init_subjects() {
+@@ -175,6 +176,8 @@ void SettingsPanel::init_subjects() {
  #endif
      UI_MANAGED_SUBJECT_INT(firmware_update_subject_, firmware_update_page,
                             "settings_firmware_update", subjects_);
@@ -55,7 +55,7 @@ index 815728e3..0a360bc5 100644
      UI_MANAGED_SUBJECT_INT(show_ad5x_plugins_subject_, 0, "settings_show_ad5x_plugins", subjects_);
  
      // Live status line under each stateful root row; refresh_status_lines()
-@@ -258,6 +261,8 @@ std::string status_string_subject(const char* name, const char* fallback) {
+@@ -261,6 +264,8 @@ std::string status_string_subject(const char* name, const char* fallback) {
  void SettingsPanel::refresh_status_lines() {
      using namespace helix::settings::status;
  
@@ -64,7 +64,7 @@ index 815728e3..0a360bc5 100644
      lv_subject_set_int(&show_ad5x_plugins_subject_,
                         helix::settings::Ad5xPluginsOverlay::available() ? 1 : 0);
      // Formatted here rather than once at init, so it is in the language of the
-@@ -388,6 +393,21 @@ void SettingsPanel::handle_hardware_health_clicked() {
+@@ -397,6 +402,21 @@ void SettingsPanel::handle_hardware_health_clicked() {
      overlay.show(parent_screen_);
  }
  
@@ -86,7 +86,7 @@ index 815728e3..0a360bc5 100644
  // GLOBAL INSTANCE
  
  SettingsPanel& get_global_settings_panel() {
-@@ -449,6 +469,8 @@ void register_settings_panel_callbacks() {
+@@ -458,6 +478,8 @@ void register_settings_panel_callbacks() {
          // Devices page
          {"on_hardware_health_clicked",
           [](lv_event_t*) { get_global_settings_panel().handle_hardware_health_clicked(); }},
@@ -96,7 +96,7 @@ index 815728e3..0a360bc5 100644
          // Restart prompt and the shared header back button
          {"on_restart_later_clicked",
 diff --git a/ui_xml/settings_panel.xml b/ui_xml/settings_panel.xml
-index a4891f71..79563f79 100644
+index a4891f710e..79563f79c3 100644
 --- a/ui_xml/settings_panel.xml
 +++ b/ui_xml/settings_panel.xml
 @@ -48,6 +48,12 @@

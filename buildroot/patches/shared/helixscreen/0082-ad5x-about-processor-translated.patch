@@ -38,7 +38,7 @@ no cpuinfo.
 ---
 
 diff --git a/include/system/kiln_hardware.h b/include/system/kiln_hardware.h
-index bd2bf242..1bd1af9b 100644
+index bd2bf24209..eeffe7da08 100644
 --- a/include/system/kiln_hardware.h
 +++ b/include/system/kiln_hardware.h
 @@ -14,6 +14,14 @@
@@ -113,7 +113,7 @@ index bd2bf242..1bd1af9b 100644
  /// What the eMMC row shows
  struct EmmcInfo {
 diff --git a/include/ui_settings_about.h b/include/ui_settings_about.h
-index 1767b04f..7a5d9291 100644
+index 1767b04f68..7a5d929188 100644
 --- a/include/ui_settings_about.h
 +++ b/include/ui_settings_about.h
 @@ -142,7 +142,8 @@ class AboutSettingsOverlay : public OverlayBase {
@@ -135,7 +135,7 @@ index 1767b04f..7a5d9291 100644
  };
  
 diff --git a/src/platform/kiln_hardware.cpp b/src/platform/kiln_hardware.cpp
-index c1d2da83..69cb02d1 100644
+index c1d2da83e8..69cb02d1c0 100644
 --- a/src/platform/kiln_hardware.cpp
 +++ b/src/platform/kiln_hardware.cpp
 @@ -4,8 +4,6 @@
@@ -212,7 +212,7 @@ index c1d2da83..69cb02d1 100644
  
  std::optional<double> EmmcInfo::size_gib() const {
 diff --git a/src/ui/settings/ui_settings_about.cpp b/src/ui/settings/ui_settings_about.cpp
-index 2a2d6365..eea60aae 100644
+index 2a2d636508..eea60aae8b 100644
 --- a/src/ui/settings/ui_settings_about.cpp
 +++ b/src/ui/settings/ui_settings_about.cpp
 @@ -107,18 +107,16 @@ void AboutSettingsOverlay::init_subjects() {
@@ -283,7 +283,7 @@ index 2a2d6365..eea60aae 100644
          lv_subject_set_string(&emmc_value_subject_, kiln_emmc_text(*kiln_emmc_).c_str());
      }
 diff --git a/tests/unit/test_kiln_hardware.cpp b/tests/unit/test_kiln_hardware.cpp
-index 0d45b227..18ed641d 100644
+index 0d45b22774..18ed641d4a 100644
 --- a/tests/unit/test_kiln_hardware.cpp
 +++ b/tests/unit/test_kiln_hardware.cpp
 @@ -6,6 +6,7 @@
@@ -422,10 +422,10 @@ index 0d45b227..18ed641d 100644
  }
  
 diff --git a/translations/en.yml b/translations/en.yml
-index c9cf661c..5a099581 100644
+index 2d11ed034d..35ce080785 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -97,7 +97,9 @@ translations:
+@@ -104,7 +104,9 @@ translations:
    +{} more: +{} more
    +{} tools: +{} tools
    ', also {}': ', also {}'
@@ -435,7 +435,7 @@ index c9cf661c..5a099581 100644
    '- Check [resonance_tester] in printer.cfg': '- Check [resonance_tester] in printer.cfg'
    '- Ensure ADXL345 is connected': '- Ensure ADXL345 is connected'
    '- Try Measure Noise first': '- Try Measure Noise first'
-@@ -6295,6 +6297,8 @@ translations:
+@@ -6641,6 +6643,8 @@ translations:
    X is at its limit ({}mm): X is at its limit ({}mm)
    X motor: X motor
    X only: X only
@@ -444,7 +444,7 @@ index c9cf661c..5a099581 100644
    'X:': 'X:'
    XY: XY
    XY axis: XY axis
-@@ -6641,6 +6645,7 @@ translations:
+@@ -7001,6 +7005,7 @@ translations:
    '{} PID': '{} PID'
    '{} Sensor': '{} Sensor'
    '{} Settings': '{} Settings'
@@ -452,7 +452,7 @@ index c9cf661c..5a099581 100644
    '{} Tools': '{} Tools'
    '{} accelerometers': '{} accelerometers'
    '{} and {}': '{} and {}'
-@@ -6795,6 +6800,7 @@ translations:
+@@ -7174,6 +7179,7 @@ translations:
    '{} — response timed out': '{} — response timed out'
    '{} → {}: no filament loaded.': '{} → {}: no filament loaded.'
    "{}'s nozzle is still heating": "{}'s nozzle is still heating"
@@ -461,11 +461,11 @@ index c9cf661c..5a099581 100644
    '{}/{} · needs you': '{}/{} · needs you'
    "{}: the tag names Spoolman spool #{}, which doesn't exist": "{}: the tag names Spoolman spool #{}, which doesn't exist"
 diff --git a/translations/ru.yml b/translations/ru.yml
-index de04e6ab..9b8d66af 100644
+index da3a7bffbc..57fa68a897 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -146,7 +146,9 @@ translations:
-     other: '+{} инструмента'
+@@ -105,7 +105,9 @@ translations:
+   +{} tools: '+{} инструмента'
    ', also {}': ', также {}'
    '- Check [resonance_tester] in printer.cfg': '- Проверьте блок [resonance_tester] в printer.cfg'
 +  ', core {}': ', ядро {}'
@@ -474,7 +474,7 @@ index de04e6ab..9b8d66af 100644
    '- Ensure ADXL345 is connected': '- Убедитесь, что ADXL345 подключен'
    '- Try Measure Noise first': '- Сначала попробуйте измерить шум акселерометра'
    -- A: -- А
-@@ -6599,6 +6601,8 @@ translations:
+@@ -6856,6 +6858,8 @@ translations:
    X is at its limit ({}mm): X на пределе ({}mm)
    X motor: 'Мотор X'
    X only: Только X
@@ -483,7 +483,7 @@ index de04e6ab..9b8d66af 100644
    'X:': 'X:'
    XY: XY
    XY axis: "Ось XY"
-@@ -6954,6 +6958,7 @@ translations:
+@@ -7222,6 +7226,7 @@ translations:
    '{} PID': '{} PID'
    '{} Sensor': 'Датчик {}'
    '{} Settings': 'Настройки: {}'
@@ -491,7 +491,7 @@ index de04e6ab..9b8d66af 100644
    '{} Tools': 'Инструментов: {}'
    '{} accelerometers': 'Акселерометров: {}'
    '{} and {}': '{} и {}'
-@@ -7140,6 +7145,7 @@ translations:
+@@ -7395,6 +7400,7 @@ translations:
    '{} — response timed out': '{} — время ожидания ответа истекло'
    '{} → {}: no filament loaded.': '{} ({}): филамент не загружен.'
    "{}'s nozzle is still heating": 'Сопло {} всё ещё нагревается'

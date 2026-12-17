@@ -299,7 +299,7 @@ cmd_write() {
 	# first sector too): an update file or a zip given by mistake has not
 	sig=$(unpack "$2" 2>/dev/null | dd bs=512 count=1 2>/dev/null | od -An -tx1 -j510 -N2 | tr -d ' \n')
 	[ "$sig" = 55aa ] ||
-		die "$2 is not a disk image (the install image is kiln-os-VERSION-neptune4max-install.img.xz): not written"
+		die "$2 is not a disk image (the install image is kiln-os-VERSION-elegoo-neptune4max-install.img.xz): not written"
 	put "$1" "$2" "write"
 	note "done. Take the module out of the adapter only after the computer says it is safe (eject)."
 }

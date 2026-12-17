@@ -191,7 +191,9 @@ new file under `/data/ad5x` goes into
   modules (`ad5x_*.py`), release marks (`/etc/ad5x-release`). Installed
   printers depend on them, so don't rename them.
 - New Moonraker components and new release files use `kiln_` / `kiln-`
-  (`kiln_os.py`, `kiln-os-<version>-update.zip`).
+  (`kiln_os.py`, `kiln-os-<version>-flashforge-ad5x-update.zip`; a
+  printer's release files carry its maker and model, docs/releasing.md
+  "File names").
 - Plugins prefix their own macros, modules and variables with the plugin
   name, and leave `ad5x_` and `kiln_` to the system
   ([docs/plugin-api.md](docs/plugin-api.md), "Rules for plugins").

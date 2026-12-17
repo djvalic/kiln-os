@@ -10,16 +10,14 @@ printer scanned all channels every ~45 s, ~12 s off channel each time, and
 the RTL8821CU (rtw88) logged "timed out to flush queue 2" for each scan.
 Measured on an AD5X: 0 scans in 3 minutes with HelixScreen stopped. The
 poll now passes "--rescan no"; the Wi-Fi page's scan still scans.
+
 ---
- src/network/wifi_backend_networkmanager.cpp     | 10 +++++++---
- tests/unit/test_wifi_backend_networkmanager.cpp | 10 +++++++++-
- 2 files changed, 16 insertions(+), 4 deletions(-)
 
 diff --git a/src/network/wifi_backend_networkmanager.cpp b/src/network/wifi_backend_networkmanager.cpp
-index f896e7b7be..5ef69f78d7 100644
+index 16036b56ea..d501d43687 100644
 --- a/src/network/wifi_backend_networkmanager.cpp
 +++ b/src/network/wifi_backend_networkmanager.cpp
-@@ -1354,9 +1354,13 @@ std::optional<WifiBackend::ConnectionStatus> WifiBackendNetworkManager::poll_sta
+@@ -1463,9 +1463,13 @@ std::optional<WifiBackend::ConnectionStatus> WifiBackendNetworkManager::poll_sta
      // GENERAL.CONNECTION gives the NM profile name which can be "preconfigured"
      // or other non-SSID values. The wifi list gives the real broadcast SSID.
      if (status.connected) {
@@ -37,10 +35,10 @@ index f896e7b7be..5ef69f78d7 100644
              std::istringstream wifi_stream(wifi_info);
              std::string wifi_line;
 diff --git a/tests/unit/test_wifi_backend_networkmanager.cpp b/tests/unit/test_wifi_backend_networkmanager.cpp
-index f746403aa8..9104120d60 100644
+index b53f6bf9aa..7266fda33d 100644
 --- a/tests/unit/test_wifi_backend_networkmanager.cpp
 +++ b/tests/unit/test_wifi_backend_networkmanager.cpp
-@@ -213,8 +213,10 @@ case "$*" in
+@@ -216,8 +216,10 @@ case "$*" in
  "-t -f GENERAL device show "*)
    if [ -n "$NMCLI_DEVICE_DIR" ]; then cat "$NMCLI_DEVICE_DIR/GENERAL" 2>/dev/null
    else cat "$NMCLI_DIR/status-general" 2>/dev/null; fi; exit 0 ;;
@@ -52,7 +50,7 @@ index f746403aa8..9104120d60 100644
  "-t -f IP4.ADDRESS device show "*)
    if [ -n "$NMCLI_DEVICE_DIR" ]; then cat "$NMCLI_DEVICE_DIR/IP4.ADDRESS" 2>/dev/null
    else cat "$NMCLI_DIR/status-ip4" 2>/dev/null; fi; exit 0 ;;
-@@ -329,6 +331,10 @@ exit 0
+@@ -336,6 +338,10 @@ exit 0
          std::ofstream(dir + "/status-ip4") << ip4;
      }
  
@@ -63,7 +61,7 @@ index f746403aa8..9104120d60 100644
      /// Every acting invocation's argv, in order.
      std::vector<std::vector<std::string>> history() {
          std::ifstream f(history_file);
-@@ -803,6 +809,8 @@ TEST_CASE("NM backend: Kiln: CONNECTED listeners read the joined network",
+@@ -824,6 +830,8 @@ TEST_CASE("NM backend: Kiln: CONNECTED listeners read the joined network",
      CHECK(seen.mac_address == "88:A9:A7:00:11:22");
      // The reads are not joins: only the connect itself acted
      CHECK(fake.call_count() == 1);
@@ -72,5 +70,3 @@ index f746403aa8..9104120d60 100644
  
      // The poll after it, reading the same network, sees no transition: no
      // second CONNECTED and (1.2) no ADDRESS_CHANGED either
--- 
-2.47.0

@@ -188,9 +188,9 @@ runs_main_os = false
 [boot.kernel]
 # kernel-ingenic66/build.sh BOARD=creator5: ad5x.config + creator5.config
 # (CONFIG_LOCALVERSION="-c5"), creator5.dts; the release is pinned there
-release = "6.6.18-rt23-c5"
-source = "https://github.com/Llixuma/ingenic-linux-kernel6.6-x2000-v1.0-20250221.git"
-source_ref = "a98c2e1f22e4263ddd4153a4eca4db4dcfd2777b"
+release = "6.6.164-rt86-c5"
+source = "https://github.com/kilnos-labs/ingenic-sdk-6.6.git"
+source_ref = "3a6ee6b5d13a30e3743120f290b7204a0166ce75"
 defconfig = "x2600_halley7_linux_defconfig"
 config_fragment = "kernel-ingenic66/ad5x.config + kernel-ingenic66/creator5.config"
 dts = "kernel-ingenic66/creator5.dts"
@@ -427,6 +427,13 @@ rootfs_max = "100MiB"
 update_agent = ["S68ad5x-update-agent (device mode)"]
 update_format = "none yet: the Creator 5 build makes no update or install files (buildroot/board/creator5/post-image.sh), tools/make_swu.sh refuses its root"
 notes = "Stock installs Creator5Pro-*.tgz from a USB stick (runFirmwareExe.sh, machine Creator5Pro, product ID 0029): the AD5X's first-install route is open here too"
+
+[release]
+# The maker and model in this printer's release file names
+# (docs/releasing.md, "File names"): kiln-os-<version>-flashforge-creator5-...
+# tools/release.sh names the files with it, Moonraker's kiln_os looks for
+# its update file by it (device.json release.asset_prefix)
+asset_prefix = "flashforge-creator5"
 
 [kiln]
 helixscreen = true

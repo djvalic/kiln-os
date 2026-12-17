@@ -88,29 +88,14 @@ the flag, and accepts normal and inverted ones (Y 3608..591, X
 affine stored with a refused range is not loaded; the helpers.
 
 Upstream: not applicable (Kiln OS specific)
+
 ---
- include/display_manager.h                     |   2 +
- include/touch_calibration.h                   |  61 ++
- include/touch_calibration_controller.h        |   4 +
- include/touch_calibration_session.h           |  47 +-
- include/touch_calibration_wrapper.h           |  19 +
- src/application/display_manager.cpp           |  11 +
- src/platform/display/display_backend_drm.cpp  |   8 +
- .../display/display_backend_fbdev.cpp         |   5 +
- src/platform/input/touch_calibration.cpp      | 133 +++
- .../input/touch_calibration_wrapper.cpp       |  92 ++-
- .../touch_calibration_controller.cpp          |  25 +-
- .../calibration/touch_calibration_session.cpp |  74 +-
- .../ui_touch_calibration_overlay.cpp          |   5 +-
- tests/unit/test_kiln_touch_cal_range.cpp      | 769 ++++++++++++++++++
- 14 files changed, 1240 insertions(+), 15 deletions(-)
- create mode 100644 tests/unit/test_kiln_touch_cal_range.cpp
 
 diff --git a/include/display_manager.h b/include/display_manager.h
-index 4e6f207741..3992d5aa9a 100644
+index 141872011d..8d573208a4 100644
 --- a/include/display_manager.h
 +++ b/include/display_manager.h
-@@ -517,6 +517,8 @@ class DisplayManager : public helix::ICalibrationSink {
+@@ -527,6 +527,8 @@ class DisplayManager : public helix::ICalibrationSink {
                 m_backend->apply_touch_range(swap_axes, min_x, min_y, max_x, max_y, source);
      }
      helix::LiveTouchRange current_touch_range() const override;
@@ -120,10 +105,10 @@ index 4e6f207741..3992d5aa9a 100644
      /**
       * @brief Mark whether a touch-calibration UI (overlay or wizard) is on screen
 diff --git a/include/touch_calibration.h b/include/touch_calibration.h
-index 978d9c3b43..4f4c7cdfaf 100644
+index c831f9df9e..ebc35e7bf9 100644
 --- a/include/touch_calibration.h
 +++ b/include/touch_calibration.h
-@@ -467,6 +467,67 @@ struct TouchRangeSettings {
+@@ -485,6 +485,67 @@ struct TouchRangeSettings {
      int capture_rotation = -1;
  };
  
@@ -293,10 +278,10 @@ index eb20d3dc41..a833958bf6 100644
  };
  
 diff --git a/include/touch_calibration_wrapper.h b/include/touch_calibration_wrapper.h
-index 09138e617e..41cfc4a3f5 100644
+index ba919ee011..c125549dcf 100644
 --- a/include/touch_calibration_wrapper.h
 +++ b/include/touch_calibration_wrapper.h
-@@ -155,8 +155,21 @@ bool get_touch_range_diagnostics(TouchRangeDiagnostics& out);
+@@ -158,8 +158,21 @@ bool get_touch_range_diagnostics(TouchRangeDiagnostics& out);
  
  /// Load the stored evdev ABS range from Config.
  /// Returns valid=false when nothing is stored, which means "keep the kernel range".
@@ -318,7 +303,7 @@ index 09138e617e..41cfc4a3f5 100644
  /// Persist an evdev ABS range solved by calibration (does not call Config::save()).
  /// Writing an invalid range clears the stored one, so a later calibration that
  /// could not solve the range never leaves a stale one behind to double up with a
-@@ -176,6 +189,12 @@ const char* kiln_touch_units(const std::string& kernel_release);
+@@ -179,6 +192,12 @@ const char* kiln_touch_units(const std::string& kernel_release);
  bool kiln_touch_units_tagged();
  void set_kiln_touch_units_tagged_for_test(std::optional<bool> on);
  
@@ -332,10 +317,10 @@ index 09138e617e..41cfc4a3f5 100644
  /// Sets up ctx with the calibration data, chains to the existing read callback,
  /// and records ctx as the process-wide active calibration context (see the .cpp
 diff --git a/src/application/display_manager.cpp b/src/application/display_manager.cpp
-index f571fb7f26..3d340ddccd 100644
+index 3a3215cd0e..796409f806 100644
 --- a/src/application/display_manager.cpp
 +++ b/src/application/display_manager.cpp
-@@ -902,6 +902,17 @@ helix::LiveTouchRange DisplayManager::current_touch_range() const {
+@@ -942,6 +942,17 @@ helix::LiveTouchRange DisplayManager::current_touch_range() const {
      return live;
  }
  
@@ -354,10 +339,10 @@ index f571fb7f26..3d340ddccd 100644
      if (!m_backend) {
          return {};
 diff --git a/src/platform/display/display_backend_drm.cpp b/src/platform/display/display_backend_drm.cpp
-index bac5570245..4096bf84bf 100644
+index 8c475d3619..05267e8de2 100644
 --- a/src/platform/display/display_backend_drm.cpp
 +++ b/src/platform/display/display_backend_drm.cpp
-@@ -910,6 +910,14 @@ bool DisplayBackendDRM::open_touch_device(bool reopening) {
+@@ -963,6 +963,14 @@ bool DisplayBackendDRM::open_touch_device(bool reopening) {
              // declared one (#1259, #1276).
              const bool env_range_override = env_min_x && env_max_x && env_min_y && env_max_y;
              const bool env_swap_override = swap_axes != nullptr;
@@ -373,10 +358,10 @@ index bac5570245..4096bf84bf 100644
                  pointer_is_evdev_ ? helix::load_touch_range() : helix::TouchRangeSettings{};
              // Asked of the display, not of `/display/rotate`, and via the same
 diff --git a/src/platform/display/display_backend_fbdev.cpp b/src/platform/display/display_backend_fbdev.cpp
-index 59e87fe600..049c5004f2 100644
+index 7886262c3d..b3f5bc8ac3 100644
 --- a/src/platform/display/display_backend_fbdev.cpp
 +++ b/src/platform/display/display_backend_fbdev.cpp
-@@ -466,6 +466,11 @@ bool DisplayBackendFbdev::open_touch_device(const std::string& touch_path, bool
+@@ -496,6 +496,11 @@ bool DisplayBackendFbdev::open_touch_device(const std::string& touch_path, bool
      // no stored range, so it runs on the declared one (#1259, #1276).
      const bool env_range_override = env_min_x && env_max_x && env_min_y && env_max_y;
      const bool env_swap_override = swap_axes != nullptr;
@@ -389,7 +374,7 @@ index 59e87fe600..049c5004f2 100644
      // Asked of the display, not of `/display/rotate`, and via the same helper the
      // calibration solver gates on - the key is only the request, and it differs
 diff --git a/src/platform/input/touch_calibration.cpp b/src/platform/input/touch_calibration.cpp
-index e8ecb33a93..76f6b426db 100644
+index feb8c992cb..f0417fb0ea 100644
 --- a/src/platform/input/touch_calibration.cpp
 +++ b/src/platform/input/touch_calibration.cpp
 @@ -12,6 +12,7 @@
@@ -400,7 +385,7 @@ index e8ecb33a93..76f6b426db 100644
  
  namespace helix {
  
-@@ -616,6 +617,138 @@ TouchRangeSource resolve_touch_range_source(bool env_range_override,
+@@ -628,6 +629,138 @@ TouchRangeSource resolve_touch_range_source(bool env_range_override,
      return TouchRangeSource::Declared;
  }
  
@@ -540,7 +525,7 @@ index e8ecb33a93..76f6b426db 100644
      if (distinct_samples == 0) {
          min_x = max_x = x;
 diff --git a/src/platform/input/touch_calibration_wrapper.cpp b/src/platform/input/touch_calibration_wrapper.cpp
-index 8331c0df6c..65bfac4637 100644
+index 36c8de565c..edf4ff4545 100644
 --- a/src/platform/input/touch_calibration_wrapper.cpp
 +++ b/src/platform/input/touch_calibration_wrapper.cpp
 @@ -367,12 +367,26 @@ bool get_last_raw_touch(Point& out) {
@@ -635,7 +620,7 @@ index 8331c0df6c..65bfac4637 100644
      return range;
  }
  
-@@ -419,6 +479,14 @@ void set_kiln_touch_units_tagged_for_test(std::optional<bool> on) {
+@@ -415,6 +475,14 @@ void set_kiln_touch_units_tagged_for_test(std::optional<bool> on) {
      s_kiln_touch_units_override = on;
  }
  
@@ -650,7 +635,7 @@ index 8331c0df6c..65bfac4637 100644
  void save_touch_range(const TouchRangeSettings& range) {
      helix::Config* cfg = helix::Config::get_instance();
  
-@@ -459,6 +527,15 @@ TouchCalibration load_touch_calibration() {
+@@ -455,6 +523,15 @@ TouchCalibration load_touch_calibration() {
      TouchCalibration cal;
  
      cal.valid = cfg->get<bool>("/input/calibration/valid", false);
@@ -666,7 +651,7 @@ index 8331c0df6c..65bfac4637 100644
      // Every save writes the rotation key (touch_calibration_session.cpp#write_affine),
      // so a record without one states no basis. Zero reproduces what such a record did
      // when it was written - the matrix was handed panel-space points directly - and it
-@@ -474,7 +551,7 @@ TouchCalibration load_touch_calibration() {
+@@ -470,7 +547,7 @@ TouchCalibration load_touch_calibration() {
          // the range carries the whole mapping and the residual is an identity. The
          // platform default is a whole second mapping; composing it on top of a range
          // the user just measured would undo the calibration they ran (#1259, #1276).
@@ -684,7 +669,7 @@ index 8331c0df6c..65bfac4637 100644
  }
  
 diff --git a/src/ui/calibration/touch_calibration_controller.cpp b/src/ui/calibration/touch_calibration_controller.cpp
-index 25c436bee8..e426ce28da 100644
+index 249ab2098d..99dd03b8a2 100644
 --- a/src/ui/calibration/touch_calibration_controller.cpp
 +++ b/src/ui/calibration/touch_calibration_controller.cpp
 @@ -109,6 +109,23 @@ void TouchCalibrationController::on_press() {
@@ -711,7 +696,7 @@ index 25c436bee8..e426ce28da 100644
          const TouchCalibration& pre_session = session_.backup();
          if (pre_session.valid) {
              lv_display_t* disp = lv_display_get_default();
-@@ -148,6 +165,12 @@ void TouchCalibrationController::revert_candidate() {
+@@ -149,6 +166,12 @@ void TouchCalibrationController::revert_candidate() {
      }
  }
  
@@ -724,7 +709,7 @@ index 25c436bee8..e426ce28da 100644
  void TouchCalibrationController::retry() {
      if (!panel_) {
          return;
-@@ -190,7 +213,7 @@ CommitOutcome TouchCalibrationController::commit() {
+@@ -191,7 +214,7 @@ CommitOutcome TouchCalibrationController::commit() {
          return CommitOutcome::NoCalibration;
      }
  
@@ -734,10 +719,10 @@ index 25c436bee8..e426ce28da 100644
      Config::get_instance()->save();
  
 diff --git a/src/ui/calibration/touch_calibration_session.cpp b/src/ui/calibration/touch_calibration_session.cpp
-index eda729e553..8e6cbdcee9 100644
+index 647e9bf174..16d15fd1a0 100644
 --- a/src/ui/calibration/touch_calibration_session.cpp
 +++ b/src/ui/calibration/touch_calibration_session.cpp
-@@ -83,7 +83,7 @@ bool apply_calibration_result(ICalibrationSink* sink, const TouchCalibration& ca
+@@ -86,7 +86,7 @@ bool apply_calibration_result(ICalibrationSink* sink, const TouchCalibration& ca
  }
  
  bool commit_calibration_result(ICalibrationSink* sink, const TouchCalibration& cal,
@@ -746,7 +731,7 @@ index eda729e553..8e6cbdcee9 100644
      const InstalledCalibration installed = install_calibration_result(sink, cal, fit);
  
      TouchRangeSettings range;
-@@ -95,6 +95,13 @@ bool commit_calibration_result(ICalibrationSink* sink, const TouchCalibration& c
+@@ -98,6 +98,13 @@ bool commit_calibration_result(ICalibrationSink* sink, const TouchCalibration& c
          range.min_y = fit.min_y;
          range.max_y = fit.max_y;
          range.capture_rotation = cal.capture_rotation;
@@ -760,7 +745,7 @@ index eda729e553..8e6cbdcee9 100644
      } else if (sink != nullptr) {
          // The affine was solved over whatever range is live. A stored one stays
          // with it, keeping its own capture rotation; anything else is the
-@@ -105,7 +112,15 @@ bool commit_calibration_result(ICalibrationSink* sink, const TouchCalibration& c
+@@ -108,7 +115,15 @@ bool commit_calibration_result(ICalibrationSink* sink, const TouchCalibration& c
          }
      }
      save_touch_range(range);
@@ -777,7 +762,7 @@ index eda729e553..8e6cbdcee9 100644
  
      const char* affine_kind =
          !installed.affine.valid ? "none" : (installed.range_installed ? "residual" : "full");
-@@ -118,7 +133,44 @@ bool commit_calibration_result(ICalibrationSink* sink, const TouchCalibration& c
+@@ -121,7 +136,44 @@ bool commit_calibration_result(ICalibrationSink* sink, const TouchCalibration& c
  void TouchCalibrationSession::begin_capture(ICalibrationSink& sink) {
      backup_ = sink.current_calibration();
      range_backup_ = sink.current_touch_range();
@@ -822,7 +807,7 @@ index eda729e553..8e6cbdcee9 100644
      sink.disable_affine();
      spdlog::debug("[TouchCalSession] begin_capture: backup snapshotted (valid={}), affine disabled",
                    backup_.valid);
-@@ -128,7 +180,8 @@ void TouchCalibrationSession::revert_for_retry(ICalibrationSink& sink) {
+@@ -131,7 +183,8 @@ void TouchCalibrationSession::revert_for_retry(ICalibrationSink& sink) {
      // The candidate may have re-programmed the evdev range, and the next capture
      // has to run under the range the session began with: the full affine
      // compute_range_fit() pairs with the raw points is solved against it.
@@ -832,7 +817,7 @@ index eda729e553..8e6cbdcee9 100644
      bool reverted = has_backup_ && backup_.valid;
      if (reverted) {
          sink.apply_calibration(backup_);
-@@ -145,10 +198,24 @@ void TouchCalibrationSession::revert_for_retry(ICalibrationSink& sink) {
+@@ -148,10 +201,24 @@ void TouchCalibrationSession::revert_for_retry(ICalibrationSink& sink) {
                    reverted);
  }
  
@@ -857,7 +842,7 @@ index eda729e553..8e6cbdcee9 100644
      spdlog::debug("[TouchCalSession] commit: backup dropped (new calibration kept)");
  }
  
-@@ -175,6 +242,7 @@ void TouchCalibrationSession::restore(ICalibrationSink& sink) {
+@@ -178,6 +245,7 @@ void TouchCalibrationSession::restore(ICalibrationSink& sink) {
      has_backup_ = false;
      backup_ = {};
      range_backup_ = {};
@@ -866,7 +851,7 @@ index eda729e553..8e6cbdcee9 100644
  }
  
 diff --git a/src/ui/calibration/ui_touch_calibration_overlay.cpp b/src/ui/calibration/ui_touch_calibration_overlay.cpp
-index af7c974dfc..103854d901 100644
+index 219ac03c51..34480e57e1 100644
 --- a/src/ui/calibration/ui_touch_calibration_overlay.cpp
 +++ b/src/ui/calibration/ui_touch_calibration_overlay.cpp
 @@ -128,8 +128,9 @@ TouchCalibrationOverlay::TouchCalibrationOverlay() {

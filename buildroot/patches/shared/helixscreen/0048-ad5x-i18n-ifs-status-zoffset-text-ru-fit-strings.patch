@@ -19,10 +19,10 @@ Kiln per-printer split: 0048-ad5x-i18n-ifs-status-zoffset-text-ru-fit.patch's st
 ---
 
 diff --git a/translations/en.yml b/translations/en.yml
-index 481ba3fc..aa825247 100644
+index 5d7946f341..beba8158fc 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6852,6 +6852,7 @@ translations:
+@@ -7231,6 +7231,7 @@ translations:
    'Calibration stopped. Heaters off, nothing saved.': 'Calibration stopped. Heaters off, nothing saved.'
    'Can''t calibrate now': 'Can''t calibrate now'
    'Change the nozzle size to {}?': 'Change the nozzle size to {}?'
@@ -30,7 +30,7 @@ index 481ba3fc..aa825247 100644
    'Changing the nozzle size... Klipper will restart.': 'Changing the nozzle size... Klipper will restart.'
    'Check that every part of the printer answers': 'Check that every part of the printer answers'
    'Check the nozzle is over the trash bin': 'Check the nozzle is over the trash bin'
-@@ -6951,7 +6952,7 @@ translations:
+@@ -7330,7 +7331,7 @@ translations:
    'PRINTER SOUNDS': 'PRINTER SOUNDS'
    'Printer Sounds': 'Printer Sounds'
    'Printer Volume': 'Printer Volume'
@@ -40,10 +40,10 @@ index 481ba3fc..aa825247 100644
    'Purge box': 'Purge box'
    'Remove {}?': 'Remove {}?'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 0e0bf3e1..c82ffadf 100644
+index a201cefdb2..7c19aa8dfe 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -1005,7 +1005,7 @@ translations:
+@@ -1002,7 +1002,7 @@ translations:
    Changes apply immediately. Adjust during print for tuning.: Изменения применяются немедленно. Корректируйте во время печати.
    Changes are temporary and reset on printer reboot: Изменения временные и сбрасываются при перезагрузке принтера
    Changes printer.cfg and restarts Klipper first: Сначала изменяет printer.cfg и перезапускает Klipper
@@ -52,7 +52,7 @@ index 0e0bf3e1..c82ffadf 100644
    Check AFC configuration: 'Проверьте конфигурацию AFC'
    Check Again: Проверить снова
    Check Klipper console for details: Подробности смотрите в консоли Klipper
-@@ -2675,12 +2675,12 @@ translations:
+@@ -2727,12 +2727,12 @@ translations:
    'Printer Setup: Save': 'Настройка принтера: сохранение'
    'Printer Setup: Self-Check': 'Настройка принтера: самопроверка'
    'Printer Setup: Summary': 'Настройка принтера: итоги'
@@ -68,7 +68,7 @@ index 0e0bf3e1..c82ffadf 100644
    'Purge Box': 'Лоток для отходов'
    'Purge box': 'Лоток для отходов'
    'Remove {}?': 'Удалить {}?'
-@@ -4739,7 +4739,7 @@ translations:
+@@ -4874,7 +4874,7 @@ translations:
    Samples Tolerance: Допуск образцов
    Saturation: Насыщенность
    Save: Сохранить
@@ -77,9 +77,9 @@ index 0e0bf3e1..c82ffadf 100644
    Save As New: Сохранить как новый
    Save Autotuned Rotation: "Сохранять автоподбор вращения"
    Save Hardware: Сохранить оборудование
-@@ -6648,7 +6648,7 @@ translations:
-   Z is at its limit ({}mm): Z на пределе ({}mm)
+@@ -6911,7 +6911,7 @@ translations:
    Z jog feedrate: Скорость перемещения по оси Z
+   Z motor: "Мотор Z"
    Z motor calibration failed: Не удалась калибровка двигателя Z
 -  'Z offset': 'Смещение по Z'
 +  Z offset: 'Смещение Z'

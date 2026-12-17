@@ -9,11 +9,8 @@ IP and MAC lines and the printer image names were content-width labels.
 Beside the page arrows' gutter the row cut them off with no dots, the
 IPv4 chevron included. They take the rest of their row now and end in
 ..., as the connected network's name does since 0105.
+
 ---
- ui_xml/network_settings_overlay.xml | 20 ++++++++++++--------
- ui_xml/printer_image_list_item.xml  |  2 +-
- ui_xml/wifi_network_item.xml        |  5 +++--
- 3 files changed, 16 insertions(+), 11 deletions(-)
 
 diff --git a/ui_xml/network_settings_overlay.xml b/ui_xml/network_settings_overlay.xml
 index 2a3c622d40..c6ac7e573b 100644
@@ -95,10 +92,10 @@ index 31916bd012..ccc268dfd9 100644
    </view>
  </component>
 diff --git a/ui_xml/wifi_network_item.xml b/ui_xml/wifi_network_item.xml
-index 7466f1cc49..bfe21de382 100644
+index ba3955e018..e8bf4b70d4 100644
 --- a/ui_xml/wifi_network_item.xml
 +++ b/ui_xml/wifi_network_item.xml
-@@ -58,11 +58,12 @@
+@@ -62,11 +62,12 @@
              hidden_if_prop_not_eq="$signal_state|8"/>
      </lv_obj>
      <!-- SSID and security type column (center) -->

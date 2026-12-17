@@ -20,7 +20,7 @@ diff --git a/klippy/mcu.py b/klippy/mcu.py
 index 8833a3b..8e7d155 100644
 --- a/klippy/mcu.py
 +++ b/klippy/mcu.py
-@@ -694,6 +694,16 @@ class MCURestartHelper:
+@@ -699,6 +699,16 @@ class MCURestartHelper:
          raise error("Attempt MCU '%s' restart failed" % (self._name,))
      def check_restart_on_crc_mismatch(self):
          self._check_restart("CRC mismatch")
@@ -37,7 +37,7 @@ index 8833a3b..8e7d155 100644
      def check_restart_on_send_config(self):
          if self._restart_method == 'rpi_usb':
              # Only configure mcu after usb power reset
-@@ -1039,7 +1049,7 @@ class MCUConfigHelper:
+@@ -1044,7 +1054,7 @@ class MCUConfigHelper:
                      "Pin '%s' is not a valid pin name on mcu '%s'"
                      % (enum_value, self._name))
              raise
@@ -46,7 +46,7 @@ index 8833a3b..8e7d155 100644
          get_config_cmd = self._mcu.lookup_query_command(
              "get_config",
              "config is_config=%c crc=%u is_shutdown=%c move_count=%hu")
-@@ -1050,13 +1060,15 @@ class MCUConfigHelper:
+@@ -1055,13 +1065,15 @@ class MCUConfigHelper:
              raise error("MCU '%s' error during config: %s" % (
                  self._name, self._conn_helper.get_shutdown_msg()))
          if config_params['is_shutdown']:

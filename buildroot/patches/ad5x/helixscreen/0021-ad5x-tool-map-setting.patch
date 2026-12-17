@@ -10,10 +10,6 @@ IFS_MAP_MODE MODE=fixed or MODE=loaded and follows the ifs object's
 map_mode.
 
 ---
- include/ui_settings_ad5x_refill.h       |  8 +++++++
- src/ui/ui_settings_ad5x_refill.cpp      | 30 ++++++++++++++++++++++++-
- ui_xml/settings_ad5x_refill_overlay.xml |  5 +++++
- 3 files changed, 42 insertions(+), 1 deletion(-)
 
 diff --git a/include/ui_settings_ad5x_refill.h b/include/ui_settings_ad5x_refill.h
 index a8e8ec1d55..3007ccbec4 100644
@@ -56,10 +52,10 @@ index a8e8ec1d55..3007ccbec4 100644
  
    private:
 diff --git a/src/ui/ui_settings_ad5x_refill.cpp b/src/ui/ui_settings_ad5x_refill.cpp
-index 668663c72c..7b2675066a 100644
+index 8a5312924b..e5ca16ddd3 100644
 --- a/src/ui/ui_settings_ad5x_refill.cpp
 +++ b/src/ui/ui_settings_ad5x_refill.cpp
-@@ -38,8 +38,11 @@ constexpr const char* kObject = "ifs";
+@@ -40,8 +40,11 @@ constexpr const char* kObject = "ifs";
  constexpr const char* kMaterialsObject = "ifs_materials";
  /// The `ifs` fields this uses; the object has many more, updated often.
  constexpr const char* kFields[] = {"auto_refill", "refill_match", "refill_backups", "refill_notice",
@@ -72,7 +68,7 @@ index 668663c72c..7b2675066a 100644
  constexpr int kSlotCount = 4;
  
  void copy_if_changed(lv_subject_t* subject, const std::string& text) {
-@@ -121,6 +124,11 @@ std::string match_gcode(int index) {
+@@ -123,6 +126,11 @@ std::string match_gcode(int index) {
      return fmt::format("IFS_AUTO_REFILL MATCH={}", match_name(index));
  }
  
@@ -84,7 +80,7 @@ index 668663c72c..7b2675066a 100644
  std::vector<SlotBackup> parse_backups(const json& ifs, const json& materials) {
      const json* backups = json_util::find_member(ifs, "refill_backups");
      const json* loaded = json_util::find_member(ifs, "loaded_channels");
-@@ -279,6 +287,8 @@ void Ad5xRefillModel::init_subjects() {
+@@ -281,6 +289,8 @@ void Ad5xRefillModel::init_subjects() {
      UI_MANAGED_SUBJECT_INT(enabled_, 0, "ad5x_refill_enabled", subjects_);
      // Match: 0 exact, 1 similar, 2 any
      UI_MANAGED_SUBJECT_INT(match_, 1, "ad5x_refill_match", subjects_);
@@ -93,7 +89,7 @@ index 668663c72c..7b2675066a 100644
      // 1 while a change is pending, the object has not answered or Klipper is not ready
      UI_MANAGED_SUBJECT_INT(busy_, 1, "ad5x_refill_busy", subjects_);
      // 1 when some slot has a backup: hides the "No backups" hint
-@@ -505,6 +515,14 @@ void Ad5xRefillModel::set_match(int index) {
+@@ -507,6 +517,14 @@ void Ad5xRefillModel::set_match(int index) {
      send(match_gcode(index));
  }
  
@@ -108,7 +104,7 @@ index 668663c72c..7b2675066a 100644
  void Ad5xRefillModel::refresh() {
      std::vector<SlotBackup> slots = parse_backups(ifs_, materials_);
      // The list is rebuilt only when what it shows changed
-@@ -526,6 +544,8 @@ void Ad5xRefillModel::refresh() {
+@@ -528,6 +546,8 @@ void Ad5xRefillModel::refresh() {
          if (loaded_ && pending_ == 0) {
              set_if_changed(&enabled_, enabled ? 1 : 0);
              set_if_changed(&match_, match);
@@ -117,7 +113,7 @@ index 668663c72c..7b2675066a 100644
          }
          set_if_changed(&busy_, (pending_ > 0 || !loaded_ || !klippy_ready_) ? 1 : 0);
          set_if_changed(&has_backups_, any_backup(slots_) ? 1 : 0);
-@@ -621,6 +641,10 @@ void Ad5xRefillOverlay::register_callbacks() {
+@@ -623,6 +643,10 @@ void Ad5xRefillOverlay::register_callbacks() {
           [](lv_event_t* e) {
               get_ad5x_refill_overlay().handle_enabled_changed(helix::ui::event_checked(e));
           }},
@@ -128,7 +124,7 @@ index 668663c72c..7b2675066a 100644
          {"on_ad5x_refill_match_changed",
           [](lv_event_t* e) {
               get_ad5x_refill_overlay().handle_match_changed(helix::ui::event_selected(e));
-@@ -695,6 +719,10 @@ void Ad5xRefillOverlay::handle_enabled_changed(bool on) {
+@@ -697,6 +721,10 @@ void Ad5xRefillOverlay::handle_enabled_changed(bool on) {
      ad5x_refill::model().set_enabled(on);
  }
  

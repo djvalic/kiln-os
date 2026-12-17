@@ -119,6 +119,11 @@ printer is. The format is kiln-port-kit's device profile
   `devices/`) may leave it out.
 - `[boot] confirm` says when a start of Kiln OS counts as working, so the
   boot loader doesn't fall back (below, "Boot confirmation").
+- `[release] asset_prefix`: the maker and model in the printer's release
+  file names (`flashforge-ad5x`; docs/releasing.md, "File names"). Lower
+  case words joined by `-`, ending in `-<id>`, one per printer. Added
+  within version 2: required for a device in this tree, a profile
+  elsewhere may leave it out.
 
 `buildroot/board/common/kiln_device.py check board/<device>/device.toml`
 checks the Kiln parts (the rest is kiln-port-kit's `kiln-profile`). The
@@ -129,7 +134,9 @@ build makes, from it alone (`board/common/post-build.sh`):
   1.22 also `compatible` (from `dt_compatible`) and `feature_params`
   (feature -> the parameters `device.toml` gives it, today only
   `filament.lanes` `count`), and from 1.23 `probe_config` when
-  `device.toml` sets it. Its `schema` stays 1: fields are only added;
+  `device.toml` sets it, and from v1.3.0-rc6 `release.asset_prefix`
+  (Moonraker's `kiln_os` finds the update file by it). Its `schema`
+  stays 1: fields are only added;
 - `/usr/share/kiln/features.json`: the feature registry (below), the
   same on every printer (`kiln_device.py features`);
 - os-release's `VERSION_CODENAME` (HelixScreen reads it, and
@@ -149,9 +156,14 @@ confirm` (`kiln_device.py get DEVICE.toml confirm`; below). It is not in
 ### Device ids
 
 The id (`[device] id`, also the folder name `board/<id>/`) names the
-printer everywhere: `/etc/kiln/device.json`, the update package's device
-and, from the second device that ships updates on, its file names
-(`kiln-os-<version>-<id>-update.swu`, below). The rules:
+printer everywhere: `/etc/kiln/device.json` and the update package's
+device. Release file names carry the maker and model instead,
+`[release] asset_prefix` (`flashforge-ad5x`, `elegoo-neptune4max`,
+`flashforge-creator5`; it must end in `-<id>`): docs/releasing.md, "File
+names". Up to v1.3.0-rc5 they were `kiln-os-<version>-update.zip` for the
+AD5X and `kiln-os-<version>-<id>-update.<format>` for another printer, and
+the update files are still published under those names too for a while.
+The rules for the id:
 
 - Lower case letters and digits only, starting with a letter. No `-` or
   `_`: printers already in the field read a package's device only in
@@ -464,7 +476,8 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   through Moonraker. `device.json` gets `updates.package` (only when set,
   so the AD5X's and the Creator 5's `device.json` stay the same bytes).
   Moonraker's `kiln_os` then looks for
-  `kiln-os-<version>-<id>-update.<package>` in the same release as the
+  `kiln-os-<version>-<asset_prefix>-update.<package>`, then the old name
+  `kiln-os-<version>-<id>-update.<package>`, in the same release as the
   AD5X's zip and checks it against the same `SHA256SUMS`; the agent hands
   it to the device's installer, `/usr/lib/kiln/device/os-update install
   FILE SHA256` (from the device's `post-build.sh`), which checks it and
@@ -519,11 +532,15 @@ Old and new together:
 | Old AD5X OS and recovery | installs | installs: an old recovery's SWUpdate finds the `ad5x` section by its board name (`ad5x 1.0` since the first recovery OS); an old recovery's zip conversion ignores `device.txt` | not stopped by the old scripts; none is published (the Creator 5 build makes no update files, `make_swu.sh` refuses its root) |
 | New AD5X OS and recovery | installs (no id = AD5X) | installs | refused by `ad5x-update`, `ad5x-swu-apply` and SWUpdate |
 
-File names stay `kiln-os-<version>-update.swu|zip` for the AD5X: every
-AD5X in the field looks its update up by that name
-(`moonraker/components/kiln_os.py`). The other devices' are
-`kiln-os-<version>-<id>-update.<format>` ("Device ids" above; the Neptune
-4 Max's `.squashfs`, "Root agent"). A device's installer checks the id in
+File names: `kiln-os-<version>-<asset_prefix>-update.swu|zip` for the
+AD5X (`flashforge-ad5x`), `kiln-os-<version>-<asset_prefix>-update.<format>`
+for another device (the Neptune 4 Max's `.squashfs`, "Root agent").
+AD5Xs and Neptunes on v1.3.0-rc5 and older look their update up by the
+old name only (`kiln-os-<version>-update.zip`,
+`kiln-os-<version>-<id>-update.<format>`), so releases carry the update
+files under both names for now; the printer's `kiln_os` from v1.3.0-rc6
+looks for the new name first, then the old one (docs/releasing.md, "File
+names"). A device's installer checks the id in
 the file itself too (the Neptune's reads the image's `device.json`).
 
 ## Status

@@ -33,20 +33,20 @@ Kiln per-printer split: the shared part; the ad5x part is ad5x/0070-kiln-api-rep
 ---
 
 diff --git a/include/moonraker_error.h b/include/moonraker_error.h
-index d9569620..55b2a905 100644
+index 51c9e22bb8..54db332a25 100644
 --- a/include/moonraker_error.h
 +++ b/include/moonraker_error.h
-@@ -41,6 +41,9 @@ struct MoonrakerError {
-     std::string method;                                 ///< Method that caused the error
-     /// Untranslated key `message` was set from; nullptr when `message` is not ours to translate
+@@ -44,6 +44,9 @@ struct MoonrakerError {
      const char* message_tag = nullptr;
+     /// Values for the `{}` placeholders in message_tag, filled after translation.
+     std::vector<std::string> message_args;
 +    /// Kiln OS: the JSON-RPC error data's "reason" (its Moonraker endpoints send
 +    /// {"reason": "printing"}), "" for any other error.
 +    std::string reason;
  
      /**
       * @brief Check if there's an error
-@@ -234,6 +237,31 @@ struct MoonrakerError {
+@@ -246,6 +249,31 @@ struct MoonrakerError {
          return helix::decode_firmware_error_text(extract_message_field(raw));
      }
  
@@ -79,7 +79,7 @@ index d9569620..55b2a905 100644
      /// `!!` / `Error:` prefixes (`!! Error: foo`), with them and the
      /// whitespace after each removed.
 diff --git a/include/ui_settings_kiln_recovery.h b/include/ui_settings_kiln_recovery.h
-index 18348156..88252b6b 100644
+index 1834815679..88252b6b26 100644
 --- a/include/ui_settings_kiln_recovery.h
 +++ b/include/ui_settings_kiln_recovery.h
 @@ -7,9 +7,12 @@
@@ -111,7 +111,7 @@ index 18348156..88252b6b 100644
  
  /// The answer, on the main thread: @p rebooting true when the printer is
 diff --git a/src/api/moonraker_error_rpc.cpp b/src/api/moonraker_error_rpc.cpp
-index 7846d794..5804b857 100644
+index 7846d79495..5804b8576f 100644
 --- a/src/api/moonraker_error_rpc.cpp
 +++ b/src/api/moonraker_error_rpc.cpp
 @@ -25,6 +25,20 @@ MoonrakerError MoonrakerError::from_json_rpc(const json& error_obj,
@@ -136,7 +136,7 @@ index 7846d794..5804b857 100644
          err.type = MoonrakerErrorType::VALIDATION_ERROR;
      } else if (err.message.find("not ready") != std::string::npos) {
 diff --git a/src/ui/ui_settings_kiln_recovery.cpp b/src/ui/ui_settings_kiln_recovery.cpp
-index 8adf38e8..bbe46e17 100644
+index 8adf38e800..bbe46e177c 100644
 --- a/src/ui/ui_settings_kiln_recovery.cpp
 +++ b/src/ui/ui_settings_kiln_recovery.cpp
 @@ -34,13 +34,6 @@ constexpr bool kBuiltIn = false;
@@ -193,7 +193,7 @@ index 8adf38e8..bbe46e17 100644
              finish(false, text.empty() ? std::string(lv_tr("Failed")) : text);
          },
 diff --git a/tests/unit/test_settings_kiln_recovery.cpp b/tests/unit/test_settings_kiln_recovery.cpp
-index 0d53bd1a..a0854527 100644
+index 0d53bd1a69..a085452751 100644
 --- a/tests/unit/test_settings_kiln_recovery.cpp
 +++ b/tests/unit/test_settings_kiln_recovery.cpp
 @@ -2,7 +2,9 @@

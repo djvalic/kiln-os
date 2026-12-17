@@ -23,17 +23,14 @@ section shows only where the driver publishes its fields; nothing
 changes on other firmware.
 
 Upstream: not applicable (AD5X OS specific)
+
 ---
- include/ams_backend_ad5x_ifs.h        |  29 +++
- src/printer/ams_backend_ad5x_ifs.cpp  | 288 ++++++++++++++++++++++++++
- tests/unit/test_ams_ad5x_kiln_ifs.cpp | 121 +++++++++++
- 3 files changed, 438 insertions(+)
 
 diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
-index 300989d308..1532fdba29 100644
+index e7525adce6..e2e37c755a 100644
 --- a/include/ams_backend_ad5x_ifs.h
 +++ b/include/ams_backend_ad5x_ifs.h
-@@ -699,7 +699,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -702,7 +702,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
      /// mode get_endless_spool_capabilities() reports switchable.
      AmsError apply_endless_spool_enabled(bool enabled) override;
  
@@ -55,7 +52,7 @@ index 300989d308..1532fdba29 100644
      // Backend-driven step model for the right-side vertical operation tracker.
      // The AD5X synthesizes 3 firmware phases (HEATING→CUTTING→UNLOADING /
      // HEATING→LOADING→PURGING) from extruder temp + head sensor in
-@@ -1976,6 +1990,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+@@ -2012,6 +2026,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
          bool ran = false;
      };
      KilnRefill kiln_refill_;
@@ -78,7 +75,7 @@ index 300989d308..1532fdba29 100644
      /// apply_zmod_change_macro, so only that source clears it. Guarded by mutex_.
      bool zmod_change_owns_action_ = false;
 diff --git a/src/printer/ams_backend_ad5x_ifs.cpp b/src/printer/ams_backend_ad5x_ifs.cpp
-index 2575b25f74..dcc4034483 100644
+index d1662fa380..f48d390920 100644
 --- a/src/printer/ams_backend_ad5x_ifs.cpp
 +++ b/src/printer/ams_backend_ad5x_ifs.cpp
 @@ -4,6 +4,8 @@
@@ -90,7 +87,7 @@ index 2575b25f74..dcc4034483 100644
  #include "ams_fault_event.h"
  #include "ams_state.h"
  #include "app_globals.h"
-@@ -5325,6 +5327,10 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5448,6 +5450,10 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
      std::optional<bool> auto_refill;
      std::optional<std::string> refill_match;
      std::optional<std::array<std::vector<int>, kNumPorts>> refill_backups;
@@ -101,7 +98,7 @@ index 2575b25f74..dcc4034483 100644
  
      if (const auto* it = json_util::find_object(status, "ifs")) {
          auto obj = ad5x::parse_ifs_module_object(*it);
-@@ -5402,6 +5408,43 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5525,6 +5531,43 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
              refill_backups = std::move(lists);
              saw_module_content = true;
          }
@@ -145,7 +142,7 @@ index 2575b25f74..dcc4034483 100644
      }
      if (auto* it = helix::json_util::find_object(status, "ifs_materials")) {
          if (ad5x::read_ifs_materials_object(*it, result)) {
-@@ -5527,6 +5570,37 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+@@ -5650,6 +5693,37 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
          }
      }
  
@@ -183,7 +180,7 @@ index 2575b25f74..dcc4034483 100644
      if (action_changed) {
          emit_event(EVENT_STATE_CHANGED);
      }
-@@ -7222,6 +7296,220 @@ AmsError AmsBackendAd5xIfs::apply_endless_spool_enabled(bool enabled) {
+@@ -7352,6 +7426,220 @@ AmsError AmsBackendAd5xIfs::apply_endless_spool_enabled(bool enabled) {
                                               : "IFS_AUTO_REFILL ENABLE=0");
  }
  
@@ -405,16 +402,17 @@ index 2575b25f74..dcc4034483 100644
      std::string detail =
          lv_tr("Filament ran out - nothing at the toolhead and the print is paused.");
 diff --git a/tests/unit/test_ams_ad5x_kiln_ifs.cpp b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
-index 06dc81fc51..486fc84b7b 100644
+index e59263c92e..3421e70cbb 100644
 --- a/tests/unit/test_ams_ad5x_kiln_ifs.cpp
 +++ b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
-@@ -9,11 +9,14 @@
+@@ -9,12 +9,15 @@
  #include "../lvgl_test_fixture.h"
  #include "../test_helpers/print_state_test_drivers.h"
  #include "ams_backend_ad5x_ifs.h"
 +#include "ams_device_sections.h"
  #include "ams_types.h"
  #include "app_globals.h"
+ #include "printer_print_state.h"
  #include "printer_state.h"
  #include "test_helpers/ad5x_ifs_test_access.h"
  
@@ -423,7 +421,7 @@ index 06dc81fc51..486fc84b7b 100644
  #include <chrono>
  #include <string>
  #include <vector>
-@@ -427,3 +430,121 @@ TEST_CASE("AD5X IFS waits for Kiln's auto-refill only when it can refill",
+@@ -428,3 +431,121 @@ TEST_CASE("AD5X IFS waits for Kiln's auto-refill only when it can refill",
          CHECK(Ad5xIfsTestAccess::runout_detail(backend).find("is a backup") != std::string::npos);
      }
  }

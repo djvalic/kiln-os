@@ -13,10 +13,6 @@ Kiln per-printer split: the AD5X part of
 shared/0121-tests-kiln-languages-english-russian.patch.
 
 ---
- tests/unit/test_kiln_bootloader_notice.cpp | 41 ++----------------------------
- tests/unit/test_kiln_ifs_wording.cpp       |  8 +++---
- tests/unit/test_kiln_wizard_offer.cpp      | 27 --------------------
- 3 files changed, 6 insertions(+), 70 deletions(-)
 
 diff --git a/tests/unit/test_kiln_bootloader_notice.cpp b/tests/unit/test_kiln_bootloader_notice.cpp
 index 0c0cc148f2..7151d2f46e 100644
@@ -78,10 +74,10 @@ index 0c0cc148f2..7151d2f46e 100644
          helix::ui::ensure_translation_loaded(lang);
          lv_translation_set_language(lang);
 diff --git a/tests/unit/test_kiln_ifs_wording.cpp b/tests/unit/test_kiln_ifs_wording.cpp
-index d5e5ccc4b7..68c2cddef5 100644
+index e09619d7f4..378648a502 100644
 --- a/tests/unit/test_kiln_ifs_wording.cpp
 +++ b/tests/unit/test_kiln_ifs_wording.cpp
-@@ -184,11 +184,11 @@ TEST_CASE("Kiln IFS wording: every catalog has the IFS keys", "[kiln][i18n]") {
+@@ -185,11 +185,11 @@ TEST_CASE("Kiln IFS wording: every catalog has the IFS keys", "[kiln][i18n]") {
          if (entry.path().extension() != ".yml") {
              continue;
          }
@@ -96,7 +92,7 @@ index d5e5ccc4b7..68c2cddef5 100644
          std::ifstream in(entry.path());
          const std::string yml((std::istreambuf_iterator<char>(in)),
                                std::istreambuf_iterator<char>());
-@@ -205,5 +205,5 @@ TEST_CASE("Kiln IFS wording: every catalog has the IFS keys", "[kiln][i18n]") {
+@@ -206,5 +206,5 @@ TEST_CASE("Kiln IFS wording: every catalog has the IFS keys", "[kiln][i18n]") {
              CHECK_FALSE(says_ams(*value));
          }
      }

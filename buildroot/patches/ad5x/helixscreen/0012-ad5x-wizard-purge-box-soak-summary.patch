@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: djvalic <djvalic@users.noreply.github.com>
 Date: Wed, 21 Oct 2026 20:42:47 -0400
-Subject: [PATCH] ad5x: setup wizard screens for the purge box, bed soak and summary
+Subject: [PATCH] ad5x: setup wizard screens for the purge box, bed soak and
+ summary
 
 The AD5X setup wizard gets three more steps: the purge box check (the
 nozzle goes over the box at the back, arrows move the box, Accept saves
@@ -14,10 +15,10 @@ own (launch_purge_box); it does nothing while a wizard is open.
 ---
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 52490d4d..19197470 100644
+index a40f1662aa..3986872f4b 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
-@@ -218,6 +218,7 @@ class SettingsPanel : public PanelBase {
+@@ -222,6 +222,7 @@ class SettingsPanel : public PanelBase {
  
      /// Confirms, then runs the AD5X setup steps again as a targeted wizard session.
      void handle_ad5x_setup_clicked();
@@ -26,7 +27,7 @@ index 52490d4d..19197470 100644
      // The root rows' callback table lives in register_settings_panel_callbacks()
      // and reaches the handlers above.
 diff --git a/include/ui_wizard_ad5x_setup.h b/include/ui_wizard_ad5x_setup.h
-index cf6906a6..4d03add1 100644
+index cf6906a639..4d03add1d5 100644
 --- a/include/ui_wizard_ad5x_setup.h
 +++ b/include/ui_wizard_ad5x_setup.h
 @@ -108,6 +108,11 @@ class Ad5xSetupModel {
@@ -64,10 +65,10 @@ index cf6906a6..4d03add1 100644
  /// PID step tuning only the hotend (heaters=extruder; the bed did not change).
  void launch_nozzle_checks(lv_obj_t* parent);
 diff --git a/include/wizard_step.h b/include/wizard_step.h
-index 66bbcbc7..2515c488 100644
+index bd5e45306f..07ed72ab8f 100644
 --- a/include/wizard_step.h
 +++ b/include/wizard_step.h
-@@ -33,14 +33,17 @@ enum class StepId {
+@@ -36,14 +36,17 @@ enum class StepId {
      Ad5xMesh,
      Ad5xShaper,
      Ad5xIfs,
@@ -87,10 +88,10 @@ index 66bbcbc7..2515c488 100644
  // Plain data needed to decide skips — no LVGL, constructible in tests.
  struct StepContext {
 diff --git a/src/settings/wizard_step.cpp b/src/settings/wizard_step.cpp
-index edf9375f..98e72877 100644
+index 7d5e20e7c5..ef41eaa473 100644
 --- a/src/settings/wizard_step.cpp
 +++ b/src/settings/wizard_step.cpp
-@@ -43,8 +43,14 @@ const char* to_string(StepId id) {
+@@ -45,8 +45,14 @@ const char* to_string(StepId id) {
          return "Ad5xShaper";
      case StepId::Ad5xIfs:
          return "Ad5xIfs";
@@ -106,10 +107,10 @@ index edf9375f..98e72877 100644
          return "Ad5xFinish";
      case StepId::Preferences:
 diff --git a/src/ui/settings/ui_panel_settings.cpp b/src/ui/settings/ui_panel_settings.cpp
-index c4687443..a4056e3e 100644
+index 7d739eea20..c5ca61fcc1 100644
 --- a/src/ui/settings/ui_panel_settings.cpp
 +++ b/src/ui/settings/ui_panel_settings.cpp
-@@ -420,6 +420,13 @@ void SettingsPanel::handle_hardware_health_clicked() {
+@@ -429,6 +429,13 @@ void SettingsPanel::handle_hardware_health_clicked() {
      overlay.show(parent_screen_);
  }
  
@@ -123,7 +124,7 @@ index c4687443..a4056e3e 100644
  void SettingsPanel::handle_ad5x_setup_clicked() {
      if (is_wizard_active()) {
          return;
-@@ -501,6 +508,8 @@ void register_settings_panel_callbacks() {
+@@ -510,6 +517,8 @@ void register_settings_panel_callbacks() {
          {"on_ad5x_setup_clicked",
           [](lv_event_t*) { get_global_settings_panel().handle_ad5x_setup_clicked(); }},
          {"on_ad5x_nozzle_clicked", [](lv_event_t*) { helix::ui::Ad5xNozzleModal::show_owned(); }},
@@ -133,10 +134,10 @@ index c4687443..a4056e3e 100644
          // Restart prompt and the shared header back button
          {"on_restart_later_clicked",
 diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-index 7b80b507..6ec85088 100644
+index 69e61e7c89..8ebb795f9d 100644
 --- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
 +++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
-@@ -76,10 +76,23 @@ const std::vector<StepSpec> k_specs = {
+@@ -77,10 +77,23 @@ const std::vector<StepSpec> k_specs = {
       "Tunes filament swaps for every loaded IFS slot: the fastest reliable feed speed and the "
       "load and unload distances. Load filament into the slots you use first.",
       false},
@@ -161,7 +162,7 @@ index 7b80b507..6ec85088 100644
       false},
      {StepId::Ad5xFinish, "finish", "wizard_ad5x_finish",
       "Saves the results to the printer configuration. Klipper restarts and the screen "
-@@ -101,8 +114,9 @@ struct ResultLabel {
+@@ -102,8 +115,9 @@ struct ResultLabel {
  constexpr ResultLabel k_result_labels[] = {
      {"selfcheck", "Self-check"},      {"pid", "PID"},
      {"mesh", "Bed mesh"},             {"shaper", "Vibration compensation"},
@@ -173,7 +174,7 @@ index 7b80b507..6ec85088 100644
  };
  
  std::string str_field(const json& obj, const char* key) {
-@@ -228,6 +242,9 @@ void Ad5xSetupModel::init_subjects() {
+@@ -229,6 +243,9 @@ void Ad5xSetupModel::init_subjects() {
      }
      UI_MANAGED_SUBJECT_INT(view_, 0, "ad5x_setup_view", subjects_);
      UI_MANAGED_SUBJECT_INT(is_zoffset_, 0, "ad5x_setup_is_zoffset", subjects_);
@@ -183,7 +184,7 @@ index 7b80b507..6ec85088 100644
      UI_MANAGED_SUBJECT_INT(progress_, 0, "ad5x_setup_progress", subjects_);
      UI_MANAGED_SUBJECT_STRING(explanation_, explanation_buf_, "", "ad5x_setup_explanation",
                                subjects_);
-@@ -288,6 +305,9 @@ void Ad5xSetupModel::activate(const StepSpec* spec) {
+@@ -289,6 +306,9 @@ void Ad5xSetupModel::activate(const StepSpec* spec) {
          copy_if_changed(&explanation_,
                          lv_tr(hotend_only ? k_pid_hotend_explanation : spec->explanation));
          set_if_changed(&is_zoffset_, std::strcmp(spec->key, "zoffset") == 0 ? 1 : 0);
@@ -193,7 +194,7 @@ index 7b80b507..6ec85088 100644
      }
      query_status();
      refresh();
-@@ -316,6 +336,9 @@ json Ad5xSetupModel::step_options() const {
+@@ -317,6 +337,9 @@ json Ad5xSetupModel::step_options() const {
      if (!active_) {
          return options;
      }
@@ -203,7 +204,7 @@ index 7b80b507..6ec85088 100644
      // The mesh step keeps the bed hot when the Z offset test comes next.
      if (std::strcmp(active_->key, "mesh") == 0) {
          const auto& ids = ui_wizard_active_step_subset();
-@@ -488,6 +511,12 @@ void Ad5xSetupModel::start() {
+@@ -489,6 +512,12 @@ void Ad5xSetupModel::start() {
      local_error_.clear();
      refresh();
      send("start");
@@ -216,7 +217,7 @@ index 7b80b507..6ec85088 100644
  }
  
  void Ad5xSetupModel::abort() {
-@@ -502,6 +531,35 @@ void Ad5xSetupModel::accept() {
+@@ -503,6 +532,35 @@ void Ad5xSetupModel::accept() {
      send("accept");
  }
  
@@ -252,7 +253,7 @@ index 7b80b507..6ec85088 100644
  void Ad5xSetupModel::query_status() {
      IMoonrakerClient* client = get_moonraker_client();
      if (!client || client->get_connection_state() != ConnectionState::CONNECTED) {
-@@ -586,8 +644,8 @@ std::string Ad5xSetupModel::results_text() const {
+@@ -587,8 +645,8 @@ std::string Ad5xSetupModel::results_text() const {
          }
      }
  
@@ -263,7 +264,7 @@ index 7b80b507..6ec85088 100644
          for (const auto& label : k_result_labels) {
              auto it = results.find(label.key);
              if (it == results.end()) {
-@@ -656,6 +714,12 @@ void Ad5xSetupModel::refresh() {
+@@ -657,6 +715,12 @@ void Ad5xSetupModel::refresh() {
      if (auto it = status_.find("zoffset"); it != status_.end() && it->is_number()) {
          zoffset = fmt::format("{:+.3f} mm", it->get<double>());
      }
@@ -276,7 +277,7 @@ index 7b80b507..6ec85088 100644
  
      copy_if_changed(&message_, message);
      copy_if_changed(&results_, results_text());
-@@ -724,6 +788,11 @@ void launch_targeted(lv_obj_t* parent) {
+@@ -725,6 +789,11 @@ void launch_targeted(lv_obj_t* parent) {
      launch_session(parent, step_ids(), json::object());
  }
  
@@ -288,7 +289,7 @@ index 7b80b507..6ec85088 100644
  void launch_nozzle_checks(lv_obj_t* parent) {
      spdlog::info("[AD5X setup] Nozzle changed: hotend PID and Z offset");
      launch_session(parent, nozzle_check_step_ids(), json{{"pid", {{"heaters", "extruder"}}}});
-@@ -817,11 +886,32 @@ static void on_ad5x_setup_accept(lv_event_t* /*e*/) {
+@@ -818,11 +887,32 @@ static void on_ad5x_setup_accept(lv_event_t* /*e*/) {
      LVGL_SAFE_EVENT_CB_END();
  }
  
@@ -322,7 +323,7 @@ index 7b80b507..6ec85088 100644
  
  lv_obj_t* WizardAd5xSetupStep::create(lv_obj_t* parent) {
 diff --git a/tests/unit/test_wizard_step_logic.cpp b/tests/unit/test_wizard_step_logic.cpp
-index a5e0a80b..ae570d28 100644
+index a5e0a80b32..ae570d2876 100644
 --- a/tests/unit/test_wizard_step_logic.cpp
 +++ b/tests/unit/test_wizard_step_logic.cpp
 @@ -28,6 +28,15 @@ static void skip_step(std::vector<helix::StepSkip>& v, StepId s) {
@@ -399,7 +400,7 @@ index a5e0a80b..ae570d28 100644
  
  TEST_CASE("id-nav: last visible step reports done", "[wizard][step_logic][idnav]") {
 diff --git a/ui_xml/settings_panel.xml b/ui_xml/settings_panel.xml
-index 2c6aac8b..367d20ec 100644
+index 2c6aac8b17..367d20ec8c 100644
 --- a/ui_xml/settings_panel.xml
 +++ b/ui_xml/settings_panel.xml
 @@ -60,6 +60,12 @@
@@ -416,7 +417,7 @@ index 2c6aac8b..367d20ec 100644
        <setting_action_row name="row_ad5x_soak"
                            label="Bed Heat Soak" icon="heat_wave" callback="on_ad5x_soak_clicked"
 diff --git a/ui_xml/wizard_ad5x_setup.xml b/ui_xml/wizard_ad5x_setup.xml
-index 449f863a..f0c47a47 100644
+index 449f863a58..f0c47a4745 100644
 --- a/ui_xml/wizard_ad5x_setup.xml
 +++ b/ui_xml/wizard_ad5x_setup.xml
 @@ -53,6 +53,52 @@
@@ -496,7 +497,7 @@ index 449f863a..f0c47a47 100644
                     variant="danger">
 diff --git a/ui_xml/wizard_ad5x_soak.xml b/ui_xml/wizard_ad5x_soak.xml
 new file mode 100644
-index 00000000..3fcc06da
+index 0000000000..3fcc06dab5
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_soak.xml
 @@ -0,0 +1,15 @@
@@ -517,7 +518,7 @@ index 00000000..3fcc06da
 +</component>
 diff --git a/ui_xml/wizard_ad5x_summary.xml b/ui_xml/wizard_ad5x_summary.xml
 new file mode 100644
-index 00000000..caefd2ba
+index 0000000000..caefd2baec
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_summary.xml
 @@ -0,0 +1,15 @@
@@ -538,7 +539,7 @@ index 00000000..caefd2ba
 +</component>
 diff --git a/ui_xml/wizard_ad5x_trash.xml b/ui_xml/wizard_ad5x_trash.xml
 new file mode 100644
-index 00000000..2a423319
+index 0000000000..2a423319b5
 --- /dev/null
 +++ b/ui_xml/wizard_ad5x_trash.xml
 @@ -0,0 +1,15 @@

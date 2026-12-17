@@ -1017,7 +1017,8 @@ when it opens, after every request and whenever Klipper becomes ready.
 The language step and Settings > Language & Time offer English and Russian
 only (patch 0033: `kLanguageCodes` in `system_settings_manager.cpp`, the
 two rows of `wizard_language_chooser.xml`), and the image installs only
-their packs (`ui_xml/translations/en.xml`, `ru.xml`; `helixscreen.mk`), to
+the Russian pack (`ui_xml/translations/_keys.hxtr` and `ru.hxtr`, the compact
+packs HelixScreen 1.2.0-alpha.12 loads; English needs none; `helixscreen.mk`), to
 keep the rootfs inside its slot. The other languages' `translations/*.yml`
 stay in the patches, so one can come back later. A printer whose saved
 language is another one (de, zh, tr, ... from before v1.0.1) starts in

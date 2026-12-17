@@ -28,10 +28,10 @@ Kiln per-printer split: 0058-ad5x-kiln-tour.patch's strings, in the shared strin
 ---
 
 diff --git a/translations/en.yml b/translations/en.yml
-index 86ff310c..f5d0256a 100644
+index f1adffc98e..cebe27f589 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6807,6 +6807,22 @@ translations:
+@@ -7186,6 +7186,22 @@ translations:
    NOT AVAILABLE HERE: "NOT AVAILABLE HERE"
    The plugin didn't say why.: "The plugin didn't say why."
    # Kiln OS (AD5X) strings from the Kiln HelixScreen patches
@@ -55,10 +55,10 @@ index 86ff310c..f5d0256a 100644
    ', not fully settled': ', not fully settled'
    'Ad5xFinish': 'Ad5xFinish'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index adc86c52..4afb9e90 100644
+index c28d5ea601..2381c4b368 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7145,6 +7145,22 @@ translations:
+@@ -7400,6 +7400,22 @@ translations:
    Add to Spoolman: 'Добавить в Spoolman'
    Add to Spoolman & Assign: Добавить в Spoolman и назначить
    'Add to Spoolman + label': 'Добавить в Spoolman + этикетка'

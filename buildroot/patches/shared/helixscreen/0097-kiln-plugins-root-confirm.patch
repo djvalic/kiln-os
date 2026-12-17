@@ -48,12 +48,6 @@ zh) were dropped: those languages keep upstream's texts. The image
 installs only the en and ru packs, which are unchanged.
 
 ---
- include/ui_settings_ad5x_plugins.h        |  17 ++++-
- src/ui/ui_settings_ad5x_plugins.cpp       |  34 +++++++--
- tests/unit/test_settings_ad5x_plugins.cpp | 111 +++++++++++++++++++++++++++---
- translations/en.yml                       |   2 +
- translations/ru.yml                       |   2 +
- 5 files changed, 150 insertions(+), 16 deletions(-)
 
 diff --git a/include/ui_settings_ad5x_plugins.h b/include/ui_settings_ad5x_plugins.h
 index d6a30416d7..c52e03bf31 100644
@@ -98,10 +92,10 @@ index d6a30416d7..c52e03bf31 100644
      bool loaded_ = false;
      bool klippy_ready_ = true;
 diff --git a/src/ui/ui_settings_ad5x_plugins.cpp b/src/ui/ui_settings_ad5x_plugins.cpp
-index db745e6f9a..0238b84e4c 100644
+index 9cc7557458..6b8110c334 100644
 --- a/src/ui/ui_settings_ad5x_plugins.cpp
 +++ b/src/ui/ui_settings_ad5x_plugins.cpp
-@@ -102,6 +102,7 @@ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status) {
+@@ -103,6 +103,7 @@ std::vector<Ad5xInstalledPlugin> ad5x_installed_plugins(const json& status) {
          p.version = json_util::safe_string(it.value(), "version");
          p.builtin = json_util::safe_string(it.value(), "source") != "user";
          p.compatible = json_util::safe_bool(it.value(), "compatible", true);
@@ -109,7 +103,7 @@ index db745e6f9a..0238b84e4c 100644
          p.enabled = std::find(enabled.begin(), enabled.end(), p.name) != enabled.end();
          out.push_back(std::move(p));
      }
-@@ -137,6 +138,24 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
+@@ -138,6 +139,24 @@ std::vector<Ad5xCatalogPlugin> ad5x_catalog_plugins(const json& status) {
      return out;
  }
  
@@ -134,7 +128,7 @@ index db745e6f9a..0238b84e4c 100644
  // ============================================================================
  // LIFECYCLE
  // ============================================================================
-@@ -365,6 +384,12 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
+@@ -366,6 +385,12 @@ void Ad5xPluginsOverlay::render_rows(bool force) {
              lists[key] = *v;
          }
      }
@@ -147,7 +141,7 @@ index db745e6f9a..0238b84e4c 100644
      const std::string key = json_util::safe_dump(lists);
      installed_ = ad5x_installed_plugins(status_);
      const std::vector<Ad5xCatalogPlugin> catalog = ad5x_catalog_plugins(status_);
-@@ -483,18 +508,15 @@ void Ad5xPluginsOverlay::handle_toggle(const std::string& name, bool on) {
+@@ -484,18 +509,15 @@ void Ad5xPluginsOverlay::handle_toggle(const std::string& name, bool on) {
          render_rows(true);
          return;
      }
@@ -322,20 +316,20 @@ index 976830a8e5..49480d888d 100644
 +    CHECK(ru.button == "Включить");
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 9fb0084f27..beca3ce362 100644
+index dd7e2bc4dd..2e9ababcb0 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7206,3 +7206,5 @@ translations:
+@@ -7585,3 +7585,5 @@ translations:
    'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.': 'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.'
    'Kiln''s own boot loader': 'Kiln''s own boot loader'
    'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'
 +  # Kiln OS: switching on a plugin that runs code as root (patch 0097)
 +  'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index ce83acfec8..6d4d56ee6d 100644
+index ec65d3e34f..1dfdd03624 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2186,6 +2186,8 @@ translations:
+@@ -2206,6 +2206,8 @@ translations:
    'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.': 'Готово обновление загрузчика. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Обновить загрузчик Kiln. Пока вы не запустите обновление там, ничего не записывается.'
    'Kiln''s own boot loader': 'Собственный загрузчик Kiln'
    'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'

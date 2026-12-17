@@ -6,7 +6,8 @@ Subject: [PATCH] wifi: rtw88: usb: Preallocate and reuse the RX skbs
 [ Kiln OS: backport of upstream commit 3e3aa566dd18 ("wifi: rtw88: usb:
   Preallocate and reuse the RX skbs"), in mainline since v6.14 and not
   in linux-6.6.y. Rebased onto the 6.6 SDK's usb.c after Kiln patches
-  0010-0017.
+  0010-0017; refreshed for 6.6.164, which has 0010-0016 from stable:
+  its rtw_usb_init_rx() no longer declares the loop counter.
   Why: on 6.6 every RX URB is resubmitted with a fresh 32768 byte skb
   allocated with GFP_ATOMIC (an order-4 block once skb_shared_info is
   added), and that same skb is handed up to mac80211, so each received
@@ -64,21 +65,19 @@ Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
 Link: https://patch.msgid.link/9cee7a34-c38d-4128-824d-0ec139ca5a4e@gmail.com
 Signed-off-by: djvalic <djvalic@users.noreply.github.com>
 ---
- drivers/net/wireless/realtek/rtw88/usb.c | 131 ++++++++++++++++++++++++------
- drivers/net/wireless/realtek/rtw88/usb.h |   3 +
- 2 files changed, 106 insertions(+), 28 deletions(-)
-
+diff --git a/drivers/net/wireless/realtek/rtw88/usb.c b/drivers/net/wireless/realtek/rtw88/usb.c
+index 3a02e94897..0d83af9dce 100644
 --- a/drivers/net/wireless/realtek/rtw88/usb.c
 +++ b/drivers/net/wireless/realtek/rtw88/usb.c
-@@ -7,6 +7,7 @@
- #include <linux/mutex.h>
+@@ -9,6 +9,7 @@
+ #include <linux/usb.h>
  #include "main.h"
  #include "debug.h"
 +#include "mac.h"
  #include "reg.h"
  #include "tx.h"
  #include "rx.h"
-@@ -545,64 +546,127 @@
+@@ -611,64 +612,127 @@ static void rtw_usb_rx_handler(struct work_struct *work)
  	const struct rtw_chip_info *chip = rtwdev->chip;
  	struct rtw_rx_pkt_stat pkt_stat;
  	struct ieee80211_rx_status rx_status;
@@ -134,8 +133,12 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
 +				"failed to allocate RX skb of size %u\n",
 +				skb_len);
 +			goto free_rx_skb;
-+		}
-+
+ 		}
+ 
+-		skb_put(skb, pkt_stat.pkt_len);
+-		skb_reserve(skb, pkt_offset);
+-		memcpy(skb->cb, &rx_status, sizeof(rx_status));
+-		ieee80211_rx_irqsafe(rtwdev->hw, skb);
 +		skb_put_data(skb, rx_desc, skb_len);
 +
 +		if (pkt_stat.is_c2h) {
@@ -144,12 +147,8 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
 +			skb_pull(skb, pkt_offset);
 +			memcpy(skb->cb, &rx_status, sizeof(rx_status));
 +			ieee80211_rx_irqsafe(rtwdev->hw, skb);
- 		}
- 
--		skb_put(skb, pkt_stat.pkt_len);
--		skb_reserve(skb, pkt_offset);
--		memcpy(skb->cb, &rx_status, sizeof(rx_status));
--		ieee80211_rx_irqsafe(rtwdev->hw, skb);
++		}
++
 +free_rx_skb:
 +		if (skb_queue_len(&rtwusb->rx_free_queue) >= RTW_USB_RX_SKB_NUM)
 +			dev_kfree_skb_any(rx_skb);
@@ -228,7 +227,7 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
  	}
  }
  
-@@ -618,14 +682,16 @@
+@@ -684,14 +748,16 @@ static void rtw_usb_read_port_complete(struct urb *urb)
  		    urb->actual_length < 24) {
  			rtw_err(rtwdev, "failed to get urb length:%d\n",
  				urb->actual_length);
@@ -248,7 +247,7 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
  		switch (urb->status) {
  		case -EINVAL:
  		case -EPIPE:
-@@ -643,8 +709,6 @@
+@@ -709,8 +775,6 @@ static void rtw_usb_read_port_complete(struct urb *urb)
  			rtw_err(rtwdev, "status %d\n", urb->status);
  			break;
  		}
@@ -257,15 +256,16 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
  	}
  }
  
-@@ -744,6 +808,7 @@
+@@ -810,6 +874,8 @@ static struct rtw_hci_ops rtw_usb_ops = {
  static int rtw_usb_init_rx(struct rtw_dev *rtwdev)
  {
  	struct rtw_usb *rtwusb = rtw_get_usb_priv(rtwdev);
 +	struct sk_buff *rx_skb;
- 	int i;
++	int i;
  
  	rtwusb->rxwq = create_singlethread_workqueue("rtw88_usb: rx wq");
-@@ -753,8 +818,16 @@
+ 	if (!rtwusb->rxwq) {
+@@ -818,8 +884,16 @@ static int rtw_usb_init_rx(struct rtw_dev *rtwdev)
  	}
  
  	skb_queue_head_init(&rtwusb->rx_queue);
@@ -282,7 +282,7 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
  
  	return 0;
  }
-@@ -771,7 +844,7 @@
+@@ -832,7 +906,7 @@ static void rtw_usb_setup_rx(struct rtw_dev *rtwdev)
  	for (i = 0; i < RTW_USB_RXCB_NUM; i++) {
  		struct rx_usb_ctrl_block *rxcb = &rtwusb->rx_cb[i];
  
@@ -291,7 +291,7 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
  	}
  }
  
-@@ -783,6 +856,8 @@
+@@ -844,6 +918,8 @@ static void rtw_usb_deinit_rx(struct rtw_dev *rtwdev)
  
  	flush_workqueue(rtwusb->rxwq);
  	destroy_workqueue(rtwusb->rxwq);
@@ -300,6 +300,8 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
  }
  
  static int rtw_usb_init_tx(struct rtw_dev *rtwdev)
+diff --git a/drivers/net/wireless/realtek/rtw88/usb.h b/drivers/net/wireless/realtek/rtw88/usb.h
+index 36a57a0e0d..94ff21dd08 100644
 --- a/drivers/net/wireless/realtek/rtw88/usb.h
 +++ b/drivers/net/wireless/realtek/rtw88/usb.h
 @@ -38,6 +38,7 @@
@@ -310,7 +312,7 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
  
  #define RTW_USB_EP_MAX			4
  
-@@ -81,7 +82,9 @@
+@@ -86,7 +87,9 @@ struct rtw_usb {
  
  	struct rx_usb_ctrl_block rx_cb[RTW_USB_RXCB_NUM];
  	struct sk_buff_head rx_queue;

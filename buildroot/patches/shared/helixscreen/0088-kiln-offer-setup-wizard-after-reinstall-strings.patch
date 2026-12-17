@@ -39,15 +39,12 @@ Upstream: not applicable (Kiln OS specific)
 Kiln per-printer split: 0088-kiln-offer-setup-wizard-after-reinstall.patch's strings, in the shared string catalog (the code is in ad5x/0088-kiln-offer-setup-wizard-after-reinstall.patch).
 
 ---
- translations/en.yml | 3 +++
- translations/ru.yml | 7 +++++--
- 2 files changed, 8 insertions(+), 2 deletions(-)
 
 diff --git a/translations/en.yml b/translations/en.yml
-index 60a8234cc6..cfb8077072 100644
+index c40e97db95..22f1f0c840 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7197,3 +7197,6 @@ translations:
+@@ -7576,3 +7576,6 @@ translations:
    'Which slot is in the toolhead?': 'Which slot is in the toolhead?'
    'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.': 'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.'
    'I pulled it out by hand': 'I pulled it out by hand'
@@ -55,10 +52,10 @@ index 60a8234cc6..cfb8077072 100644
 +  'Run the setup wizard?': 'Run the setup wizard?'
 +  'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 42617021ac..56128a2325 100644
+index 1319dbc5fb..51dd92ecb3 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2164,7 +2164,7 @@ translations:
+@@ -2184,7 +2184,7 @@ translations:
    Filament dust packs into the drive gears and costs grip.: "Пыль филамента забивает шестерни и ухудшает захват."
    Filament fed into {} never reached the Box's feed sensor, or the sensor triggered unreliably.: Филамент, поданный в {}, не дошёл до датчика подачи Бокса, или датчик срабатывал ненадёжно.
    Filament feeder: Фидер филамента
@@ -67,7 +64,7 @@ index 42617021ac..56128a2325 100644
    'Remove the test print from the bed': 'Уберите тестовую печать со стола'
    'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовую печать со стола, чтобы следующие шаги не проверяли и не печатали по ней, затем нажмите «Готово».'
    'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».'
-@@ -2177,6 +2177,9 @@ translations:
+@@ -2197,6 +2197,9 @@ translations:
    'Which slot is in the toolhead?': 'Какой слот в печатающей головке?'
    'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.': 'Kiln не может определить, филамент какого слота в печатающей головке. Посмотрите на трубки и нажмите слот, филамент которого идёт в печатающую головку. Пока вы не выберете, ничего не подаётся.'
    'I pulled it out by hand': 'Филамент вытянут вручную'
@@ -77,7 +74,7 @@ index 42617021ac..56128a2325 100644
    Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
    Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
    Filament is dragging: Филамент идёт с натягом
-@@ -4244,7 +4247,7 @@ translations:
+@@ -4358,7 +4361,7 @@ translations:
    Probing point {} of {}: 'Точка замера {} из {}'
    Probing stopped at {}: 'Измерение остановлено: {}'
    'Probing stopped: toolhead state': 'Измерение остановлено: состояние головки'

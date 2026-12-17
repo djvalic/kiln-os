@@ -1112,7 +1112,7 @@ saved values with it (Klipper start warns about it since v1.2.1).
   x`), and `printer.load_object(config, '<module> <name>')` also finds
   plugin modules.
 - Klipper is mainline (`KLIPPER_DESCRIBE` in `buildroot/package/klipper`,
-  v0.13.0-827 now); its
+  v0.14.0-17 now); its
   module interfaces are Klipper's, not part of this API's promise. Python
   3 is the image's (3.14 now); no compiler on the printer, no pip.
 - Our modules' Python classes (`ifs.IFS`, ...) are internal: use their

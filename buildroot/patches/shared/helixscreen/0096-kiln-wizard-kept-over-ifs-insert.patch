@@ -50,19 +50,6 @@ ad5x/0096-kiln-wizard-kept-over-ifs-insert-ad5x-part.patch (the AD5X's
 Settings rows). Was in ad5x/ as one patch.
 
 ---
- include/filament_insert_policy.h            |   4 +-
- include/filament_insert_watcher.h           |   4 +-
- include/ui_effects.h                        |   8 ++
- include/ui_wizard.h                         |   9 ++
- src/application/filament_insert_watcher.cpp |  11 ++
- src/ui/effects/ui_effects.cpp               |  26 +++++
- src/ui/ui_nav_manager.cpp                   |   3 +-
- src/ui/wizard/ui_wizard.cpp                 |  22 ++++
- tests/unit/test_ams_backend_snapmaker_3.cpp |  24 ++++
- tests/unit/test_filament_insert_policy.cpp  |   4 +
- tests/unit/test_kiln_wizard_kept_layer.cpp  | 164 ++++++++++++++++++++++++++++
- 11 files changed, 276 insertions(+), 3 deletions(-)
- create mode 100644 tests/unit/test_kiln_wizard_kept_layer.cpp
 
 diff --git a/include/filament_insert_policy.h b/include/filament_insert_policy.h
 index ee5edced57..26c5648e32 100644
@@ -148,7 +135,7 @@ index f8d1f9b802..766393be1a 100644
   * Set wizard title
   *
 diff --git a/src/application/filament_insert_watcher.cpp b/src/application/filament_insert_watcher.cpp
-index 23df411fbd..d54f48139f 100644
+index 640db115b6..d1d216b823 100644
 --- a/src/application/filament_insert_watcher.cpp
 +++ b/src/application/filament_insert_watcher.cpp
 @@ -13,6 +13,7 @@
@@ -159,7 +146,7 @@ index 23df411fbd..d54f48139f 100644
  #include "connection_state.h"
  #include "filament_insert_policy.h"
  #include "filament_sensor_manager.h"
-@@ -83,6 +84,14 @@ bool FilamentInsertWatcher::operation_busy() const {
+@@ -85,6 +86,14 @@ bool FilamentInsertWatcher::operation_busy() const {
      return ams_action_is_busy(action) || get_printer_state().app_macro_activity().recently_active();
  }
  
@@ -174,7 +161,7 @@ index 23df411fbd..d54f48139f 100644
  void FilamentInsertWatcher::reseed() {
      // A reconnect, a Klipper restart or a sensor reconfiguration moves readings
      // without anyone inserting filament; whatever arrives next is a snapshot.
-@@ -104,6 +113,7 @@ void FilamentInsertWatcher::on_ams_changed() {
+@@ -106,6 +115,7 @@ void FilamentInsertWatcher::on_ams_changed() {
      ctx.operation_busy = operation_busy();
      ctx.setting_enabled = SettingsManager::instance().get_filament_auto_open_editor();
      ctx.editor_open = editor_open();
@@ -182,7 +169,7 @@ index 23df411fbd..d54f48139f 100644
  
      const int open_slot = judge_lanes(*backend, ctx);
      if (open_slot >= 0) {
-@@ -174,6 +184,7 @@ void FilamentInsertWatcher::on_sensor_changed() {
+@@ -176,6 +186,7 @@ void FilamentInsertWatcher::on_sensor_changed() {
      ctx.operation_busy = operation_busy();
      ctx.setting_enabled = SettingsManager::instance().get_filament_auto_open_editor();
      ctx.editor_open = editor_open();
@@ -228,10 +215,10 @@ index 82651e161e..5e42f2012b 100644
      if (!parent) {
          spdlog::error("[UI Effects] Cannot create backdrop: parent is null");
 diff --git a/src/ui/ui_nav_manager.cpp b/src/ui/ui_nav_manager.cpp
-index 5c42228b18..1e8441892d 100644
+index 5e234f442b..c5f7b1a3b4 100644
 --- a/src/ui/ui_nav_manager.cpp
 +++ b/src/ui/ui_nav_manager.cpp
-@@ -519,6 +519,7 @@ void NavigationManager::switch_to_panel_impl(int panel_id) {
+@@ -524,6 +524,7 @@ void NavigationManager::switch_to_panel_impl(int panel_id) {
  
              // Screen chrome (the navbar E-stop) and open modals are not overlays.
              if (child == app_layout_widget_ || helix::ui::is_screen_chrome(child) ||
@@ -239,7 +226,7 @@ index 5c42228b18..1e8441892d 100644
                  ModalStack::instance().backdrop_for_backdrop(child)) {
                  continue;
              }
-@@ -1663,7 +1664,7 @@ void NavigationManager::go_back_now() {
+@@ -1786,7 +1787,7 @@ void NavigationManager::go_back_now(lv_obj_t* user_target) {
                  lv_obj_t* child = lv_obj_get_child(screen, static_cast<int32_t>(i));
                  if (child == mgr.app_layout_widget_ || child == mgr.backdrop_.primary() ||
                      child == current_top || child == previous_panel ||
@@ -249,7 +236,7 @@ index 5c42228b18..1e8441892d 100644
                      continue;
                  }
 diff --git a/src/ui/wizard/ui_wizard.cpp b/src/ui/wizard/ui_wizard.cpp
-index 98e2a4443f..58e2c2662d 100644
+index a89805c23e..22f54c92b5 100644
 --- a/src/ui/wizard/ui_wizard.cpp
 +++ b/src/ui/wizard/ui_wizard.cpp
 @@ -3,6 +3,7 @@
@@ -260,7 +247,7 @@ index 98e2a4443f..58e2c2662d 100644
  #include "ui_error_reporting.h"
  #include "ui_keyboard_manager.h"
  #include "ui_nav.h"
-@@ -484,6 +485,7 @@ void ui_wizard_deinit_subjects() {
+@@ -486,6 +487,7 @@ void ui_wizard_deinit_subjects() {
      // in lv_deinit() when those widgets are deleted.
      if (wizard_container && lv_is_initialized()) {
          spdlog::debug("[Wizard] Deleting wizard container during deinit");
@@ -268,7 +255,7 @@ index 98e2a4443f..58e2c2662d 100644
          helix::ui::safe_delete(wizard_container);
          current_screen_step.reset();
      }
-@@ -554,6 +556,11 @@ lv_obj_t* ui_wizard_create(lv_obj_t* parent) {
+@@ -557,6 +559,11 @@ lv_obj_t* ui_wizard_create(lv_obj_t* parent) {
      // Update layout to ensure SIZE_CONTENT calculates correctly
      lv_obj_update_layout(wizard_container);
  
@@ -280,7 +267,7 @@ index 98e2a4443f..58e2c2662d 100644
      spdlog::debug("[Wizard] Wizard container created successfully");
      return wizard_container;
  }
-@@ -925,6 +932,20 @@ static void ui_wizard_load_screen(helix::wizard::StepId step) {
+@@ -933,6 +940,20 @@ static void ui_wizard_load_screen(helix::wizard::StepId step) {
  // It deliberately does NOT touch config flags, the hardware inventory, the
  // post-wizard re-discovery, or the deferred Home navigation — those are
  // completion-mode specific and remain in ui_wizard_complete().
@@ -301,7 +288,7 @@ index 98e2a4443f..58e2c2662d 100644
  static void dismiss_wizard_container() {
      ui_wizard_cleanup_current_screen();
      // Kiln OS: the wizard is over, so no touch step stays forced
-@@ -940,6 +961,7 @@ static void dismiss_wizard_container() {
+@@ -948,6 +969,7 @@ static void dismiss_wizard_container() {
      // Hide immediately so user sees the app layout underneath without waiting for async delete.
      if (wizard_container) {
          spdlog::debug("[Wizard] Hiding and deleting wizard container (async)");
@@ -310,10 +297,10 @@ index 98e2a4443f..58e2c2662d 100644
          lv_obj_delete_async(wizard_container);
          wizard_container = nullptr;
 diff --git a/tests/unit/test_ams_backend_snapmaker_3.cpp b/tests/unit/test_ams_backend_snapmaker_3.cpp
-index 3df0aab276..07de13c36f 100644
+index a5de2a302b..9978f9e351 100644
 --- a/tests/unit/test_ams_backend_snapmaker_3.cpp
 +++ b/tests/unit/test_ams_backend_snapmaker_3.cpp
-@@ -851,6 +851,30 @@ TEST_CASE_METHOD(SnapmakerInsertFixture,
+@@ -850,6 +850,30 @@ TEST_CASE_METHOD(SnapmakerInsertFixture,
      CHECK(toasts.empty());
  }
  

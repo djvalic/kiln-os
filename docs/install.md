@@ -50,7 +50,8 @@ For a printer that already runs the main OS from slot A, see
   [zMod](https://github.com/ghzserg/zmod). Any firmware that still has stock's
   USB hook (`/usr/prog/app_startup.sh` runs `flashforge_init.sh` from a stick)
   works for the USB method; 3.1.0 has it.
-- The install files of a release: `kiln-os-<version>-install.zip` (made by
+- The install files of a release: `kiln-os-<version>-flashforge-ad5x-install.zip`
+  (`kiln-os-<version>-install.zip` before v1.3.0-rc6; made by
   `tools/make_install_stick.sh`). It contains the recovery OS, the main OS as
   an update `.zip`, the installer and its screens. **It contains no
   Flashforge files and no kernel**: the drivers, board tools and kernel come
@@ -73,8 +74,8 @@ For a printer that already runs the main OS from slot A, see
 
 ## Method 1: USB stick (recommended)
 
-1. Unzip `kiln-os-<version>-install.zip` into the top folder of a FAT32
-   stick. It holds `flashforge_init.sh`, `README.txt` and the folder
+1. Unzip `kiln-os-<version>-flashforge-ad5x-install.zip` into the top
+   folder of a FAT32 stick. It holds `flashforge_init.sh`, `README.txt` and the folder
    `ad5x-install/`. **Never put an `AD5X-*.tgz` on the same stick**: stock
    would install it as a Flashforge firmware update.
    (On Linux, `sudo tools/make_install_stick.sh --device /dev/sdX` partitions,
