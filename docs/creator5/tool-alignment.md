@@ -4,6 +4,11 @@ How the Creator 5 (and the Pro) measures its four nozzles' offsets and its probe
 does it and as Kiln's `creator5_tool_align` does it. Everything here was checked on our unit
 (a Pro) on 2026-12-10 unless a line says otherwise. Our own code; no Flashforge code is copied.
 
+For X/Y there is a printed alternative: each tool prints a small cylinder and the probe pin
+touches it from the sides ([klipper.md](klipper.md), "Printed cylinders measured with the pin").
+It measures where the plastic lands; on our unit it found T3 0.33 mm off in X after the bowl.
+The bowl still gives each tool's Z.
+
 ## The sensor
 
 - **The bowl.** A shallow metal cup on a four-armed flexure, in a cross-shaped cutout of the

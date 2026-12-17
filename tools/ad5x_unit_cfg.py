@@ -307,11 +307,11 @@ def data_only(intro, section, opts):
 
 SHAPER_INTRO = (
     "Stock's input shaper (its SAVE_CONFIG), kept as data only: NOT active",
-    "(measured under stock's motor control). To use it, remove the \"#\" in",
-    "front of the section's lines below; Klipper applies it from the next",
-    "start. To measure Kiln's own instead, leave them commented and run",
-    "SHAPER_CALIBRATE, then SAVE_CONFIG (into printer.cfg; Klipper refuses",
-    "that while this file sets the shaper).")
+    "(measured under stock's motor control); creator5.cfg's shaper applies.",
+    "To use stock's instead, remove the \"#\" in front of the section's",
+    "lines below; Klipper applies it from the next start. Klipper's",
+    "SAVE_CONFIG can't change the shaper (creator5.cfg, an included file,",
+    "sets it): after SHAPER_CALIBRATE, put the new values here instead.")
 def render_c5(stock):
     """The Creator 5's unit.cfg"""
     sc = configparser.RawConfigParser()

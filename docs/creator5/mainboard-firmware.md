@@ -1148,8 +1148,9 @@ without current (both legs low, or the bridge disabled), confirmed by measuremen
 | Hardware fault line or comparator trip (if the board has one, 2.4 item 5) | Timer break input | PWM cut by hardware in nanoseconds, then shutdown |
 
 **Current limits live in the firmware.** The board's absolute limit is a compile-time constant
-(set from the power stage's rating found in M1, no higher than 2.0 A for X/Y and 1.5 A for Z as
-in [klipper.md](klipper.md) until then); a configured run current above it is refused, the trip
+(2.0 A for X/Y and 1.5 A for Z as in [klipper.md](klipper.md): our own margin, well under the
+4 A continuous of the AT8236 bridges M1 found ([hardware.md](hardware.md); how hot the board runs
+them is not measured)); a configured run current above it is refused, the trip
 level is checked every control period. The host checks the same limits first, for a clear error
 message, but is not relied on.
 

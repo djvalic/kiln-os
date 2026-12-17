@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 14 Dec 2026 13:00:00 -0700
+Subject: [PATCH] printer manager: the picture through its exact-size copy
+
+The Printer Manager set its printer picture straight from the shipped
+source. Kiln's package ships no prerendered printer pictures, so that
+source is the full PNG (the Creator 5 Pro's is 718x800), and with
+HelixScreen's image cache at its default of 0 every repaint of the
+picture decoded the PNG again and scaled it down to the 120-200 px box.
+Scrolling the Printer Manager repaints it on every frame, so each frame
+took long enough on the X2600 for the partial redraws to show.
+
+The home panel and the print status tile already avoid this with
+ExactSizeImage: a 1:1 copy cut for the image's laid-out size, generated
+once off the UI thread and kept in the cache directory. The Printer
+Manager now uses it too. Until the copy exists (the first open at a new
+size), the source is shown CONTAIN-scaled as before. The layout is
+updated first so the first open already reads the box's size.
+
+Upstream: worth offering (any target without prerendered pictures).
+
+---
+diff --git a/include/ui_printer_manager_overlay.h b/include/ui_printer_manager_overlay.h
+index 80735b7..8b7348b 100644
+--- a/include/ui_printer_manager_overlay.h
++++ b/include/ui_printer_manager_overlay.h
+@@ -22,6 +22,7 @@
+ #include "core/subject.h"
+ #include "lvgl/lvgl.h"
+ #include "overlay_base.h"
++#include "src/ui/panel_widgets/exact_size_image.h"
+ #include "subject_managed_panel.h"
+ 
+ #include <array>
+@@ -193,6 +194,12 @@ class PrinterManagerOverlay : public OverlayBase {
+ 
+     /// Stored image path (must outlive lv_image_set_src for path stability)
+     std::string current_image_path_;
++
++    /// The 1:1 cached copy of the picture for its laid-out size, as on the home
++    /// panel: without it every repaint decodes the source and scales it down.
++    helix::ui::ExactSizeImage exact_image_{
++        "PrinterManager", [this]() -> lv_obj_t* { return printer_image_obj_; },
++        [](lv_obj_t* img, const std::string& path) { lv_image_set_src(img, path.c_str()); }};
+ };
+ 
+ /// Global instance, built on first use and freed with StaticPanelRegistry.
+diff --git a/src/ui/printers/ui_printer_manager_overlay.cpp b/src/ui/printers/ui_printer_manager_overlay.cpp
+index 1d54dad..af6233d 100644
+--- a/src/ui/printers/ui_printer_manager_overlay.cpp
++++ b/src/ui/printers/ui_printer_manager_overlay.cpp
+@@ -256,6 +256,8 @@ void PrinterManagerOverlay::on_deactivating(DeactivateReason) {
+ }
+ 
+ void PrinterManagerOverlay::on_ui_destroyed() {
++    exact_image_.cancel();
++    exact_image_.forget_displayed();
+     chip_input_observers_.clear();
+     printer_image_obj_ = nullptr;
+     name_input_ = nullptr;
+@@ -305,7 +307,13 @@ void PrinterManagerOverlay::refresh_printer_info() {
+         }
+ 
+         current_image_path_ = new_path;
+-        lv_image_set_src(printer_image_obj_, current_image_path_.c_str());
++        // The exact-size copy when one is on disk for the image's laid-out size;
++        // otherwise the source, CONTAIN-scaled, while the copy is generated off
++        // the UI thread. The size is read after a layout pass, so the first open
++        // already gets the right copy.
++        lv_obj_update_layout(printer_image_obj_);
++        exact_image_.forget_displayed();
++        exact_image_.apply(current_image_path_);
+         spdlog::debug("[{}] Printer image: '{}'", get_name(), current_image_path_);
+     }
+ }

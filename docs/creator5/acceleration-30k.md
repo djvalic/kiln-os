@@ -1,9 +1,9 @@
 # Acceleration at 30,000 mm/s² on the Creator 5
 
-Flashforge quotes 30,000 mm/s² for the Creator 5. `creator5.cfg` sets 20,000 mm/s² today.
-This page records what limits 30,000 with Kiln's closed loop (stage C, [stagec.md](stagec.md))
-at 600 mm/s, what the bench printer showed, and the three ways to handle it. Which one Kiln
-ships is decided in a follow-up.
+Flashforge quotes 30,000 mm/s² for the Creator 5. This page records what limits 30,000 with
+Kiln's closed loop (stage C, [stagec.md](stagec.md)) at 600 mm/s, what the bench printer
+showed, and the three ways to handle it. Kiln ships option 1 (2026-12-15, [below](#what-kiln-ships)):
+`limited_corexy` with 30,000 mm/s² and 600 mm/s per motor, and an input shaper.
 
 ## The limit: one motor on a diagonal
 
@@ -72,8 +72,8 @@ Set `max_accel` to about 21,000 mm/s² (30,000 / √2). Then no move in any dire
 motor for more than 30,000 mm/s². That is the per-motor load that ran clean with tool 4 on.
 
 Cost: one line in `creator5.cfg`. Straight moves lose about 30 % of their acceleration, and
-the figure is below the quoted one. The 20,000 in the config today is this option with a
-little margin.
+the figure is below the quoted one. Kiln's config had 20,000 until 2026-12-15: this option
+with a little margin.
 
 ## Option 3: keep 30,000 mm/s²
 
@@ -88,11 +88,37 @@ Leave `max_accel` at 30,000. What that brings:
   electrical cycle: about 0.4 mm of lost position at the toolhead that stays for the rest of
   the print.
 
+## What Kiln ships
+
+Option 1, whole: `creator5.cfg` sets `kinematics: limited_corexy` (Kalico's file, unchanged,
+as `buildroot/patches/creator5/klipper/0014`) with `max_accel`, `max_x_accel` and
+`max_y_accel` at 30,000 and `max_velocity` at 600. Both limits apply to each motor: straight X
+and Y moves get 600 mm/s and 30,000 mm/s², a pure diagonal 424 mm/s and 21,200 mm/s² at the
+toolhead. `SET_KINEMATICS_LIMIT` with no arguments reports the limits.
+
+Two more changes made it clean:
+- **An input shaper** (MZV, 55 Hz on X and Y, in `creator5.cfg`). Without it, after each
+  acceleration ended the speed sagged 20-30 mm/s at 50-60 Hz, and the closed loop fell back
+  after most corners at 20,000 mm/s² and nearly every one at 30,000 (load angle up to 75°).
+- **Each step stamped with its scheduled time** (`klipper/mcu-patches/creator5/0023`). A step
+  held back by the motor control for more than two step intervals came 100 ns before the next
+  one, and at 849 mm/s motor speed the main board shut down ("Motor steps too close").
+
+The bench printer, tool 0 on the carriage, stall shutdown on, 2026-12-15, all at 30,000 mm/s²:
+
+| Moves | Largest load angle | Fallbacks, stalls |
+|---|---|---|
+| X and Y, 5 out-and-back at 300, 450, 600 mm/s | 26-52° | none |
+| Diagonals asked for 300, 450, 600 mm/s (run at up to 424) | 39-45° | none |
+| Corners at 150 and 300 mm/s, 4 kinds, 5 each | 17-46° | none |
+| Squares with diagonals at 300 mm/s, 3 passes | 44-56° | none |
+
+On plain `corexy` the same diagonal at 300 mm/s peaked at 96°.
+
 ## Next
 
 Left for a follow-up:
-- the choice between the three options;
-- the joined bench with the chosen limits, with a tool on and with stall shutdown on;
-- whether every tool behaves like tool 4.
+- the bench above with tool 4 (the heaviest measured so far) and the other tools;
+- a measured shaper (`SHAPER_CALIBRATE` with the toolhead's accelerometer) in place of 55 Hz.
 
 The firmware and the measurements above are in the `c5-rebase-1.3` branch.
