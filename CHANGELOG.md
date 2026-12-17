@@ -31,6 +31,12 @@ the issue: it is closed by hand after the release.
 - Creator 5 (experimental): **OrcaSlicer profiles** in `docs/creator5/orcaslicer/`: Flashforge's Creator 5 Pro presets (shipped with OrcaSlicer) with Kiln's G-code and limits, object labels and PETG at 245/75 C. Add Flashforge's Creator 5 Pro in OrcaSlicer, then File > Import > Import Configs. One tool per print for now; not print-tested yet.
 - Creator 5 (experimental): **the screen in Fluidd is upright**. The "screen" camera showed the Creator 5's touch screen on its side (the panel is portrait); it now turns it upright, and clicks on it still land where you click.
 - Creator 5 (experimental): **prints no longer get too much filament**. The extruder pushed about twice the filament it was asked for, so solid layers overfilled and the nozzle plowed through them from the second layer on. The extruder's `rotation_distance` is now 34.94 (was 18.2), measured on the bench printer; a test square prints cleanly with it. The likely cause is the extruder's driver starting up at a different step setting than the config assumes; until it is set up explicitly, the measured value is used.
+- **The screen app is now built the same way every time.** Building it
+  twice from the same source now gives exactly the same file, so a new
+  version of Kiln OS only changes the screen app when its source changed.
+  The first version with this change has a screen app laid out a little
+  differently inside; nothing you can see on the screen changes, and there
+  is nothing to do on a printer.
 
 ## v1.3.0-rc6 (2026-12-17)
 

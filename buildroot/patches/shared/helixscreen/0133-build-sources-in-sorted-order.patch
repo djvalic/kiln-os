@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 14:00:00 -0500
+Subject: [PATCH] Makefile: build LVGL and ThorVG sources in sorted order
+
+LVGL_SRCS and THORVG_SRCS come from `find`, which lists files in the
+order the file system returns them. That order is not stable: a fresh
+copy of the same source tree (ZFS here) gives a different one, so the
+objects are compiled and linked in a different order and the binary
+changes from one build to the next with the same source. Sorting both
+lists makes the build order, and with it the helix-screen binary, the
+same every time.
+
+Upstream-Status: Pending
+Signed-off-by: djvalic <djvalic@users.noreply.github.com>
+---
+ Makefile | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index ec5edd1..e794493 100644
+--- a/Makefile
++++ b/Makefile
+@@ -402,7 +402,7 @@ ifeq ($(ENABLE_OPENGLES),yes)
+   endif
+ endif
+ # Exclude XML and expat sources from LVGL — those are now in lib/helix-xml
+-LVGL_SRCS := $(filter-out $(wildcard $(LVGL_DIR)/src/xml/*.c $(LVGL_DIR)/src/xml/parsers/*.c $(LVGL_DIR)/src/libs/expat/*.c),$(shell find $(LVGL_DIR)/src -name "*.c" 2>/dev/null))
++LVGL_SRCS := $(filter-out $(wildcard $(LVGL_DIR)/src/xml/*.c $(LVGL_DIR)/src/xml/parsers/*.c $(LVGL_DIR)/src/libs/expat/*.c),$(sort $(shell find $(LVGL_DIR)/src -name "*.c" 2>/dev/null)))
+ LVGL_OBJS := $(patsubst $(LVGL_DIR)/%.c,$(OBJ_DIR)/lvgl/%.o,$(LVGL_SRCS))
+ 
+ # When OpenGL ES is enabled, the shader asset file uses C++11 raw string literals
+@@ -450,7 +450,7 @@ LIBYUV_OBJS := $(patsubst $(LIBYUV_DIR)/%.cc,$(OBJ_DIR)/libyuv/%.o,$(LIBYUV_SRCS
+ LIBYUV_COMPILE = $(CXX) $(SUBMODULE_CXXFLAGS) -DLIBYUV_DISABLE_ASM $(1) $(LIBYUV_INC)
+ 
+ # ThorVG sources (.cpp files for SVG support)
+-THORVG_SRCS := $(shell find $(LVGL_DIR)/src/libs/thorvg -name "*.cpp" 2>/dev/null)
++THORVG_SRCS := $(sort $(shell find $(LVGL_DIR)/src/libs/thorvg -name "*.cpp" 2>/dev/null))
+ THORVG_OBJS := $(patsubst $(LVGL_DIR)/%.cpp,$(OBJ_DIR)/lvgl/%.o,$(THORVG_SRCS))
+ 
+ # cpp-terminal (modern TUI library)
