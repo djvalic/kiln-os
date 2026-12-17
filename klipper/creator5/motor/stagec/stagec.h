@@ -117,6 +117,7 @@ struct stagec_in {
 #define STAGEC_EV_STALL     0x01 // a new stall (latched)
 #define STAGEC_EV_SATURATED 0x02 // open loop's current cut by the bus voltage
 #define STAGEC_EV_FAULT     0x04 // the stall is a fault (stall_fault): the glue shuts down
+#define STAGEC_EV_FALLBACK  0x08 // a new fallback to open loop
 int stagec_run(uint8_t ch, const struct stagec_in *in);
 // The alpha/beta voltage applied during the period before the last run, V;
 // returns 1 if that period was all open loop (no blend)
@@ -146,6 +147,10 @@ struct stagec_status {
     float frame;         // el. rad
 };
 void stagec_get_status(uint8_t ch, struct stagec_status *st);
+// For the glue's fault history, from the control interrupt (reads only):
+// load angle (el. deg), the tracker's speed (el. rad/s), the blend (0 open
+// .. 1 closed), the d and q current set points (A), the flux ratio.
+void stagec_diag(uint8_t ch, float out[6]);
 
 // Why the observer was not confident (or the loop was given up): bits
 #define STAGEC_WHY_SLOW   0x01 // below the speed the observer needs

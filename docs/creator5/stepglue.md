@@ -386,9 +386,8 @@ motor outputs held off, until stage B passes its bench tests
 | Build check | `tools/check_c5_mainboard_image.py --stage b` (stage A: `--stage a`, the default) | |
 | Host module | `klipper/creator5/extras/creator5_motor.py`, test `tools/test_creator5_motor.py` | GPLv3 |
 
-**How the build is put together.** `build_mcu.sh --stage-b` fetches SimpleFOC as
-`tools/test_creator5_simplefoc.sh --fetch-only` does (`firmware/builds/simplefoc`,
-`SIMPLEFOC_SRC=` picks another) and runs Klipper's `make` with `KILN_MOTOR_DIR` (this folder)
+**How the build is put together.** `build_mcu.sh --stage-b` fetches SimpleFOC with
+`tools/fetch_simplefoc.sh` (`firmware/builds/simplefoc`, `SIMPLEFOC_SRC=` picks another) and runs Klipper's `make` with `KILN_MOTOR_DIR` (this folder)
 and `SIMPLEFOC_DIR`. Patch 0012's `src/stm32/Makefile` then:
 
 - compiles `stepglue.c` and `stepglue_klipper.c` as Klipper compiles its own C (its flags, LTO,

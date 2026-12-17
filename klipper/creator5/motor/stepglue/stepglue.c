@@ -13,6 +13,7 @@
 // long (a stop, a start or a reversal), extrapolated past the last one at
 // its speed when the next isn't known yet. The velocity comes from the
 // rebuilt path; the current from the run/hold state.
+#include <math.h>
 #include <string.h>
 
 #include "stepglue.h"
@@ -131,6 +132,40 @@ struct channel {
 
 static struct channel chans[STEPGLUE_MAX_CHANNELS];
 static volatile uint8_t fault, stopped;
+
+// Fault history: each channel's last DIAG_LEN periods (phase currents,
+// winding voltages, speed, current target, closed loop), frozen when a
+// fault stops the control; read with debug_read after a shutdown. Values
+// as floats: ia, ib (A), ua, ub (V), vel (steps/s), cur (A), closed (0/1).
+#define DIAG_LEN 32
+#define DIAG_VALS 7
+struct stepglue_diag {
+    uint32_t magic;          // 0x5347444a once written
+    uint8_t fault_ch;        // the channel whose sample was bad (0xff: none)
+    uint8_t fault_code;
+    uint8_t pos[STEPGLUE_MAX_CHANNELS]; // next slot per channel
+    uint32_t fault_clock;    // the bad sample's clock
+    float h[STEPGLUE_MAX_CHANNELS][DIAG_LEN][DIAG_VALS];
+};
+STEPGLUE_VISIBLE struct stepglue_diag stepglue_diag = { .fault_ch = 0xff };
+// The slower history: every DIAG_SLOW_DIV-th period, the last
+// DIAG_SLOW_LEN entries (100 ms) of channels 0 and 1 (X, Y): |i| (A),
+// commanded vel (steps/s), |u| (V), closed (0/1), current target (A),
+// load angle (el. deg), tracker speed (el. rad/s), blend, id_sp, iq_sp (A).
+#define DIAG_SLOW_LEN 200
+#define DIAG_SLOW_DIV 10
+#define DIAG_SLOW_VALS 10
+#define DIAG_SLOW_POST 40 // entries after the first fallback (20 ms), then frozen
+struct stepglue_slow {
+    uint32_t magic;
+    uint16_t pos[2], div[2];
+    uint16_t post;          // entries left to record after the trigger
+    uint8_t state;          // 0 running, 1 triggered, 2 frozen
+    uint8_t trig_ch;        // the channel that fell back first
+    uint16_t trig_pos[2];   // each channel's slot at the trigger
+    float h[2][DIAG_SLOW_LEN][DIAG_SLOW_VALS];
+};
+STEPGLUE_VISIBLE struct stepglue_slow stepglue_slow;
 static volatile uint8_t control_running;
 static volatile uint8_t overrun_why; // STEPGLUE_OVERRUN_*, the first one
 static volatile uint32_t last_sample_clock, loop_ticks_max;
@@ -870,6 +905,11 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
     float ia = 0, ib = 0;
     int bad = stepglue_hw_sense(ch, &ia, &ib);
     if (bad && c->mode != STEPGLUE_MODE_OFF) {
+        if (!fault) {
+            stepglue_diag.fault_ch = ch;
+            stepglue_diag.fault_code = STEPGLUE_FAULT_SENSE;
+            stepglue_diag.fault_clock = sample_clock;
+        }
         raise_fault(STEPGLUE_FAULT_SENSE);
         return;
     }
@@ -966,9 +1006,50 @@ STEPGLUE_RAM static void control_channel(uint8_t ch, struct channel *c, uint32_t
             float u[2];
             int open = stagec_voltage(ch, &u[0], &u[1]);
             learn_offset(c, open ? vel * c->rad_per_step : 0.0f, u);
+            uint8_t dp = stepglue_diag.pos[ch];
+            float *d = stepglue_diag.h[ch][dp];
+            d[0] = ia;
+            d[1] = ib;
+            d[2] = u[0];
+            d[3] = u[1];
+            d[4] = vel;
+            d[5] = c->cur_a;
+            d[6] = open ? 0.0f : 1.0f;
+            stepglue_diag.pos[ch] = (uint8_t)((dp + 1) % DIAG_LEN);
+            stepglue_diag.magic = 0x5347444a;
+            if (ch < 2 && stepglue_slow.state != 2
+                && ++stepglue_slow.div[ch] >= DIAG_SLOW_DIV) {
+                stepglue_slow.div[ch] = 0;
+                uint16_t sp = stepglue_slow.pos[ch];
+                float *e = stepglue_slow.h[ch][sp], sd[6];
+                stagec_diag(ch, sd);
+                e[0] = sqrtf(ia * ia + ib * ib);
+                e[1] = vel;
+                e[2] = sqrtf(u[0] * u[0] + u[1] * u[1]);
+                e[3] = d[6];
+                e[4] = c->cur_a;
+                e[5] = sd[0];
+                e[6] = sd[1];
+                e[7] = sd[2];
+                e[8] = sd[3];
+                e[9] = sd[4];
+                stepglue_slow.pos[ch] = (uint16_t)((sp + 1) % DIAG_SLOW_LEN);
+                stepglue_slow.magic = 0x53474453;
+                // count the trigger's tail on channel 0's entries (X and Y
+                // record every period alike)
+                if (stepglue_slow.state == 1 && ch == 0 && --stepglue_slow.post == 0)
+                    stepglue_slow.state = 2;
+            }
         }
         if (ev & STAGEC_EV_SATURATED)
             c->saturated++;
+        if ((ev & STAGEC_EV_FALLBACK) && ch < 2 && stepglue_slow.state == 0) {
+            stepglue_slow.state = 1;
+            stepglue_slow.trig_ch = ch;
+            stepglue_slow.post = DIAG_SLOW_POST;
+            stepglue_slow.trig_pos[0] = stepglue_slow.pos[0];
+            stepglue_slow.trig_pos[1] = stepglue_slow.pos[1];
+        }
         if (ev & STAGEC_EV_FAULT)
             raise_fault(STEPGLUE_FAULT_STALL);
         c->dbg.pos_int = base;
