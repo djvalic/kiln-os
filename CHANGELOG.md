@@ -11,6 +11,13 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- **The screen app is now built the same way every time.** Building it
+  twice from the same source now gives exactly the same file, so a new
+  version of Kiln OS only changes the screen app when its source changed.
+  The first version with this change has a screen app laid out a little
+  differently inside; nothing you can see on the screen changes, and there
+  is nothing to do on a printer.
+
 ## v1.3.0-rc6 (2026-12-17)
 
 - **Security updates in the system.** OpenSSL moves to the 3.5 long-term line (3.5.9, from 3.6.2, whose line no longer gets fixes; it closes two high-rated and several lower-rated issues), the web server nginx to 1.30.9 (from 1.30.2), the SSH server dropbear to 2026.95 (from 2026.91; it now also refuses an `authorized_keys` file others can write, as SSH servers do) and, in the AD5X's recovery system, mbedTLS to 3.6.8. The camera streamer ustreamer moves to 6.67 and the Elegoo Neptune 4 Max (experimental) to Linux 7.3.9. Nothing to do on a printer.
@@ -35,12 +42,10 @@ the issue: it is closed by hand after the release.
   the Neptune 4 Max. On the AD5X this applies when Klipper runs as Python
   klippy (after a fallback, or with kiln-host switched off); kiln-host
   itself is unchanged.
-- **Happy Hare users: update the plugin to v4.2.0.5 with this update.**
-  Klipper v0.14.0 changed how a stepper's motion is set up, and Happy Hare
-  v4.2.0.4 and older stop Klipper at start with `expects 3 arguments, got 1`.
-  Happy Hare v4.2.0.5 works with both the old and the new Klipper, so you
-  can update the plugin first (Fluidd or Mainsail, Update Manager) and then
-  Kiln OS.
+- **⚠️ Using Happy Hare? Wait with this update.** Klipper v0.14 stops Happy Hare
+  v4.2.0.4 and older at start (`expects 3 arguments, got 1`). The fixed Happy Hare
+  v4.2.0.5 isn't out yet. I'll post in #beta-testing when it is. Without Happy Hare,
+  nothing to do.
 - Elegoo Neptune 4 Max (experimental): the touch screen service (OpenNeptune3D's display_connector, GPL-3.0) is updated from its June 2026 version to its latest (2026-11-19). It brings upstream's fixes: no crash when no filament sensor is configured, the screen found again after the service stopped uncleanly (old bytes on its serial line are cleared first), no crash on G-code files without a thumbnail, and the screen no longer stays on the bed mesh page after a mesh scan. Settings > WLAN now opens a Wi-Fi page that lists the networks around. On Kiln OS it can't change the network (only root may), so it says "Read only" and tells you to set Wi-Fi in `neptune.conf` or over SSH (`docs/neptune4max/wifi.md`). Kiln's change that only rewrites screen fields whose text changed is carried over. Tested with the screen stand-in, not yet on the printer.
 - AD5X and Creator 5: **the touch screen is HelixScreen 1.2.0-alpha.12** (it was 1.2.0-alpha.5), with Kiln's changes carried over. What changes for you:
   - Settings > Display > **Light Off With Screen** turns the chamber light off a while after the screen sleeps (Light Off Delay: 1 minute to 1 hour) and back on when you wake it, only while the printer is idle. It replaces Kiln's own "Chamber light off when the screen sleeps": if you had that on, it stays on with a 1-minute delay. The IFS status light still goes dark with it and comes back when the screen wakes.
@@ -49,6 +54,41 @@ the issue: it is closed by hand after the release.
   - English and Russian stay the only languages, as before; the language files are in HelixScreen's new smaller format.
   - Plus HelixScreen's own fixes and additions from 1.2.0-alpha.6 to alpha.12 (its release notes on GitHub).
 - AD5X and Creator 5: **the 6.6 kernel moves from 6.6.18 to 6.6.164** (Linux 6.6.164-rt86 with Ingenic's X2600 drivers carried over), so it has the fixes of 147 stable releases since Ingenic's SDK: for the MIPS core, the eMMC, USB and the dwc2 USB controller, the rtw88 Wi-Fi driver, networking, ext4 and squashfs. Ingenic's own drivers (display, serial ports with the IFS, Ethernet) are the same as before. `uname -r` now shows `6.6.164-rt86-ad5x`. If the new kernel does not finish starting, the printer falls back as it does for any new kernel. Seven Wi-Fi patches Kiln carried for 6.6.18 are part of 6.6.164 itself now. Nothing to do on a printer.
+
+### Tester checklist (everything new since v1.2.2)
+
+Please report anything that fails in #beta-testing, with your printer, the version you came from, and what you saw.
+
+**AD5X: update and start**
+- [ ] The update installs from Fluidd (Software Updates → Kiln OS) and the printer starts back into Kiln OS (Settings shows v1.3.0-rc6).
+- [ ] It starts normally after switching it off at the wall and on again: the screen comes up.
+- [ ] If the screen offers a boot loader update: it installs, and the printer starts afterwards.
+- [ ] Your settings, macros and installed plugins are all still there after the update.
+
+**AD5X: screen (HelixScreen alpha.12)**
+- [ ] Wi-Fi: joining a saved network doesn't ask for the password again. A wrong password asks for a new one.
+- [ ] Settings > Display > Light Off With Screen: the chamber light goes off after the set delay, and comes back when you wake the screen.
+- [ ] Moving Z down by hand on the screen stops at Z 0.
+- [ ] English and Russian both show correctly (only those two are left).
+
+**AD5X: Klipper and printing**
+- [ ] Klipper starts with no warnings. Settings > System > Rust Klipper host (with Advanced settings on) says which host runs. Console command `KILN_HOST` says the same.
+- [ ] A print with the IFS: colour changes, purge, and the first layer all work as on v1.2.2.
+- [ ] Pause at a layer from Mainsail or Fluidd pauses at the right layer, with or without the zmod-compat plugin.
+- [ ] If you switch the Rust Klipper host off: Klipper (Python) starts and prints as before.
+
+**AD5X: plugins**
+- [ ] Settings > Plugins lists plugins for your printer. Ones that need extra hardware are greyed out with what's missing. Ones for other printers (such as kiln-eddy) aren't offered.
+- [ ] Installing, turning off and turning on a plugin still works. If you use Taglet, Macro pack or Sequences, they work on their new versions.
+- [ ] Cameras: each camera shows once in Fluidd, not twice. Timelapse works if you use it.
+
+**Elegoo Neptune 4 Max (experimental)**
+- [ ] The update installs and starts (stays on the new slot).
+- [ ] The touch screen starts, shows the right values, and its Wi-Fi page opens.
+- [ ] Wi-Fi from the board's own module works.
+- [ ] The setup wizard (`SETUP_WIZARD` in Fluidd or Mainsail) runs its steps for your probe, stock or Eddy.
+- [ ] A print starts and finishes. `PRINT_START` takes your slicer's temperatures.
+- [ ] Cancelling a print before the nozzle is hot ends cleanly.
 
 ## v1.3.0-rc5 (2026-12-16)
 
