@@ -498,6 +498,31 @@ differs from the AD5X:
 
 The Neptune 4 Max's settings and steps: `docs/neptune4max/setup-and-print.md`.
 
+### Nozzle wiper (`[kiln_nozzle_wipe]`)
+
+A printer whose config has `[kiln_nozzle_wipe]` gets a `wiper` step,
+before the summary, and the menu item `NOZZLE_WIPER_SETUP` runs it alone.
+The wiper is the owner's, so its place is never in a config file:
+
+1. **Ready:** the printer's `prepare_gcode` (the Creator 5: home with the
+   carriage empty, the bed down, T0 picked up), else `G28` when not homed.
+2. **Kind:** silicone or rubber strip, brush, bed edge, or "No wiper"
+   (removes a saved one).
+3. **Start and end:** jog buttons (X-, X+, Y-, Y+, the step 10/1/0.1 mm)
+   at `travel_z`; the longer axis of start-to-end gives the direction,
+   2-50 mm long.
+4. **Height:** Down/Up (2/0.5/0.1 mm) until the tip just touches; the wipe
+   runs lower by the kind's press (strip 0.3 mm, brush 1 mm, bed edge 0).
+   Never under `z_min`.
+5. **Test wipe** as often as wanted, then **Save** (`variables.cfg`,
+   `nozzle_wiper`) or **Start over**.
+
+Each move is checked first against the axis limits and the printer's
+`keep_out` areas; a refused move is shown and nothing moves. Positions are
+the nozzle's, so every tool on a tool changer meets the wiper at the same
+place. `KILN_NOZZLE_WIPE` wipes on the saved wiper (`PLAN=1`: the moves
+only); `printer.kiln_nozzle_wipe` has `ready`, `after_purge`, `wiper`.
+
 ### Printers with several tools (`[kiln_tools]`)
 
 A printer with more than one hotend loads Kiln's `[kiln_tools]`
