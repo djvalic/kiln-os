@@ -670,7 +670,8 @@ sensor is offered now), `last` (the last result).
   `[creator5_tool_align] enable: True`, which needs the level board in the
   config (still commented out in `creator5.cfg`).
   - Cleaning: `_KILN_NOZZLE_CLEAN_HEAT` picks the tool up, takes it to the
-    purge spot (its ooze drops into the box) and heats it to 240 °C.
+    purge spot (its ooze drops into the box) and heats it to its filament's
+    printing temperature (`KILN_SET_MATERIAL`), 240 °C when none is set.
     `_KILN_NOZZLE_CLEAN_DONE` turns it off. `KILN_ALIGN_BOWL` waits for every
     nozzle to cool below 50 °C before it measures.
   - The build plate check: before anything touches the bowl, the pin probes

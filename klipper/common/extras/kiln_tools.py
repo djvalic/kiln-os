@@ -233,7 +233,8 @@ class KilnTools:
 
     cmd_SET_PRESSURE_ADVANCE_help = (
         "Set a tool's pressure advance: [EXTRUDER=<hotend>|T=<n>]"
-        " [ADVANCE=] [SMOOTH_TIME=] (default the tool in use); kept per"
+        " [ADVANCE=] [SMOOTH_TIME=] (default the tool in use, else the"
+        " active extruder's); kept per"
         " tool, applied to the shared extruder motor while it is in use")
 
     def cmd_SET_PRESSURE_ADVANCE(self, gcmd):
@@ -248,6 +249,11 @@ class KilnTools:
         else:
             n = self.mounted()
             if n < 0:
+                # No tool in use: Klipper's active extruder, as M104 (a
+                # file's M900 before its PRINT_START is kept for the tool
+                # PRINT_START picks up)
+                n = self._active()
+            if n is None or n < 0:
                 raise gcmd.error("SET_PRESSURE_ADVANCE: no tool in use;"
                                  " name one (T= or EXTRUDER=)")
         pa = gcmd.get_float('ADVANCE', self.pa[n], minval=0.)
