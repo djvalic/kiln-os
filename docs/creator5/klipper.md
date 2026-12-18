@@ -189,7 +189,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[hd_home]`, `[e_stop]`, `[pa_adjust]`, `[temp_ctrl]`, `[stepper_resonance_tester]` | Left out | See below |
 | `[gcode_arcs]`, `[exclude_object]`, `[pause_resume]`, `[idle_timeout]` | Same | `PAUSE`/`RESUME` park at the purge spot (`print.cfg`) |
 | (stock app: print files) | `[virtual_sdcard]` in `creator5.cfg` (with it `print_stats`), `/home/klipper/printer_data/gcodes` as the AD5X | None |
-| (stock app: cancel) | `[gcode_macro CANCEL_PRINT]` over Klipper's (now in `print.cfg`): heaters and fans off, the file stopped, the bed 10 mm down if Z is homed; the tool stays on the carriage. `[display_status]` for progress and M117 | As the AD5X's, without its park |
+| (stock app: cancel) | `[gcode_macro CANCEL_PRINT]` over Klipper's (now in `print.cfg`): heaters and fans off, the file stopped, the bed 10 mm down if Z is homed, the tool docked and the empty carriage to the purge spot. `[display_status]` for progress and M117 | As the AD5X's, with the tool docked |
 | (stock app: print start and end) | `PRINT_START`, `PRINT_END` in `print.cfg` | Kiln's own steps ([Print start and end](#print-start-and-end)); untested on the printer |
 
 The batch check below shows mainline Klipper's host configuring all three boards' stock
@@ -999,9 +999,10 @@ Temperatures for other tools are kept for their changes ([Tool changes in a prin
 2. The bed heater on (no wait yet); the chamber heater if there is one.
 3. A tool left on the carriage: bed down to `travel_z`, `G28 X Y` if needed, `UNSELECT_TOOL`,
    check the carriage is empty.
-4. `G28` with the carriage empty (Z on the pin, `safe_z_home` ends 10 mm under it).
+4. `G28 X Y` with the carriage empty (not again when step 3 just homed them). Z homes once, in
+   step 6.
 5. Wait for the bed; heat soak.
-6. `G28 Z` again on the hot bed, then `BED_MESH_CALIBRATE` (adaptive) or the saved mesh; the bed
+6. `G28 Z` on the hot bed (on the pin, `safe_z_home` ends 10 mm under it), then `BED_MESH_CALIBRATE` (adaptive) or the saved mesh; the bed
    down to `travel_z`.
 7. `SELECT_TOOL T=<tool>` cold (every target 0); check it is on the carriage. The pick-up sets
    the tool's G-code offset.
@@ -1023,37 +1024,42 @@ Temperatures for other tools are kept for their changes ([Tool changes in a prin
     purge spot (the back edge, from the right corner).
 
 A cancel during the start (Mainsail/Fluidd/screen) ends the current wait and the next step
-check stops the start. Head travel is 100 mm/s, Z 10 mm/s, within `[printer]`'s caps.
+check stops the start. Head travel is 600 mm/s (`limited_corexy` caps diagonals per motor), Z 10
+mm/s, within `[printer]`'s caps; into and out of a dock at the tool change's `dock_speed`.
 
 ### `PRINT_END`, `CANCEL_PRINT`
 
 `PRINT_END`: heaters and fan off, 2 mm retract, the bed down 10 mm (capped at Z's travel),
 `UNSELECT_TOOL` (the tool goes back hot with its heater off), check the carriage is empty,
-motors off, idle timeout restored. `CANCEL_PRINT` (moved here from `creator5.cfg`): heaters
-and fan off, Klipper's cancel, the bed down 10 mm; the tool stays on the carriage.
+the empty carriage to the purge spot (`park_purge_spot`), motors off, idle timeout restored.
+`CANCEL_PRINT` (moved here from `creator5.cfg`): heaters and fan off, Klipper's cancel, the bed
+down 10 mm, then as `PRINT_END` the tool docked and the carriage to the purge spot. With Z not
+homed or the switches disagreeing, the tool stays (`TOOL_RECOVER`).
 
 ### Pause, resume, `M600`
 
 `PAUSE` / `RESUME` keep the AD5X's names (`_KILN_PAUSE`, `_KILN_RESUME`,
 `_KILN_PAUSE_PARK`). On a pause in a print with a tool on and the axes homed: retract 1 mm,
-the bed down 5 mm, the head to the purge spot, the idle timeout raised to 1800 s.
+the bed down 5 mm, the head to the purge spot (needed to load filament there); otherwise as
+Klipper's pause: the tool stays hot and Klipper's idle timeout (the config's 600 s) applies,
+after which heaters and motors go off and the print can't resume (`idle_timeout` raises it).
 `standby_temp` (0 = keep the temperature) after `standby_wait` minutes sets the tool's standby
 temperature. `RESUME`: the saved tool must be on the carriage and its switch must read filament;
 that tool only is reheated (the higher of its current and paused target) and waited for, the
-retract plus 1 mm is pushed back at the purge spot, then out along X to X 250 at the park
+retract is pushed back at the purge spot (`prime` adds more, 0 by default), then out along X to X 250 at the park
 height, along Y, along X over the print, and Klipper's resume lowers Z onto it. `M600` is `PAUSE` with a console line (`variable_unload: True` unloads too).
 
 ### Runout and clog
 
 Each `filament_t<n>` and `motion_t<n>` has `runout_gcode: _KILN_RUNOUT TOOL=<n> SENSOR=<name>`
 (still `pause_on_runout: False`: Klipper runs it only while printing). A runout on the mounted
-tool pauses with an error line (a `motion_*` sensor is reported as a clog); one on a docked tool
-is a console line only. `runout_pause` / `clog_pause` turn each off. A stopped wheel counts as a
-clog only while the tool's filament switch still reads filament (otherwise the switch's own runout
-pauses) and not during a tool change. At each pick-up the new tool's motion sensor starts fresh
-(filament present, its runout distance counted from there). After a tool change in a print, the new
-tool's switch reading no filament pauses with that tool on the carriage, and `PRINT_START` checks
-the switch of every tool the file uses.
+tool's switch doesn't pause: the filament can't be pulled back past the toolhead, so the print goes
+on with what is left in the tube (`use_tail`; False pauses at the switch). The mounted tool's wheel
+stopping pauses (`clog_pause`): "ran out" when its switch is empty (the end went through), a clog
+or tangle otherwise; not during a tool change. A docked tool's sensors give a console line only.
+At each pick-up the new tool's motion sensor starts fresh (filament present, its runout distance
+counted from there), so a tool picked up with an empty switch prints its tail and pauses when it
+stops moving. `PRINT_START` checks the switch of every tool the file uses.
 
 ### Load, unload and purge
 
