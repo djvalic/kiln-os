@@ -394,6 +394,15 @@ class KilnTools:
         m = self.mounted()
         return m if m >= 0 else None
 
+    def _active(self):
+        """Klipper's active extruder as a tool (T0 after a start, else the
+        last one activated); None when it isn't one of the hotends"""
+        toolhead = self.printer.lookup_object('toolhead', None)
+        if toolhead is None:
+            return None
+        name = toolhead.get_extruder().get_name()
+        return self.hotends.index(name) if name in self.hotends else None
+
     cmd_KILN_TOOL_TEMP_help = ("Set a hotend's target and keep it as its"
                                " tool's temperature: [T=|HEATER=] S="
                                " [WAIT=1]")
@@ -421,15 +430,13 @@ class KilnTools:
             self._set_target(gcmd, n, temp)
             return
         if n is None:
-            if temp > 0.:
-                raise gcmd.error("KILN_TOOL_TEMP: no tool in use and none"
-                                 " named (T=): nothing heated")
-            # M104 S0 with no tool in use: every hotend off
-            self.heat_queue = []
-            pheaters = self.printer.lookup_object('heaters')
-            for k in range(self.count):
-                pheaters.set_temperature(self._heater(k), 0., False)
-            return
+            # No T= and no tool in use: Klipper's active extruder, as stock
+            # Klipper's M104/M109 (T0 after a start: a file's M104 before
+            # its PRINT_START heats the tool PRINT_START picks up)
+            n = self._active()
+        if n is None:
+            raise gcmd.error("KILN_TOOL_TEMP: no tool in use and none"
+                             " named (T=)")
         # The tool's print temperature, kept for its pick-up: set for the
         # tool in use, by a wait, or a tool's first one. A later M104 to a
         # parked tool (a slicer's standby temperature, ooze prevention)

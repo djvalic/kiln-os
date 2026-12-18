@@ -918,8 +918,8 @@ through) are the shared `kiln-tools.cfg`'s macros over `KILN_TOOL_TEMP`, which k
 tool's temperature for a tool change in a print:
 
 - `KILN_TOOL_TEMP [T=n|HEATER=extruderN] S= [WAIT=1] [STORE=1] [RESET=1] [IDLE=1]`. Without
-  T, the tool on the carriage (with the carriage empty, `S` above 0 is refused and `S=0` turns
-  every hotend off). Sets the target and keeps `S` as the tool's temperature (`tool_temps`).
+  T, the tool on the carriage; with the carriage empty, Klipper's active extruder, as stock
+  Klipper's `M104` (T0 after a start, else the last tool picked up; `S=0` turns only it off). Sets the target and keeps `S` as the tool's temperature (`tool_temps`).
   OrcaSlicer's `M104 T<n>` for a docked tool heats it in its dock. `WAIT=1` waits as `M109`
   does; it ends on a cancel. `STORE=1` keeps the temperature only; `IDLE=1` sets the tool's
   idle temperature (below).
