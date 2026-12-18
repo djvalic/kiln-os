@@ -28,6 +28,9 @@
 #   last_z_file (default creator5_last_z.json next to the printer's
 #   config): the bed's Z while homed, noted once a second, written at a
 #   stop, read and removed at the next start.
+# - answers Kiln's tool changer interface on `toolchanger` (mounted(),
+#   explain()): which tool kiln_tools' KILN_TOOL_TEMP and
+#   KILN_REQUIRE_TOOL mean (klipper/common/extras/kiln_tools.py);
 # - provides TOOL_RECOVER_PROMPT [CLOSE=1]: with a tool on the carriage and
 #   Z unhomed, outside a print, a dialog on the screen (Klipper's
 #   action:prompt) that offers TOOL_RECOVER; the carriage moves only when
@@ -132,9 +135,16 @@ class ToolView:
 
 
 class ToolchangerView:
-    """`toolchanger`: the changer as klipper-toolchanger names it."""
+    """`toolchanger`: the changer as klipper-toolchanger names it, plus
+    Kiln's tool changer interface (mounted(), explain(): kiln_tools)."""
     def __init__(self, owner):
         self.owner = owner
+
+    def mounted(self):
+        return self.owner.mounted()
+
+    def explain(self):
+        return self.owner.explain()
 
     def get_status(self, eventtime):
         o = self.owner
@@ -330,6 +340,29 @@ class Creator5Toolchange:
         if len(mounted) > 1:
             return -2
         return mounted[0] if mounted else -1
+
+    def mounted(self):
+        """Kiln's tool changer interface (kiln_tools): 0-3 that tool on the
+        carriage and the other three docked; -1 the carriage empty, all
+        four docked; -2 anything else (a tool away or both its switches
+        pressed, two on the carriage, before the switches have reported)"""
+        if self.buttons is None:
+            return -2
+        states = [self.tool_state(n) for n in range(TOOLS)]
+        on = [n for n, st in enumerate(states) if st == CARRIAGE]
+        docked = states.count(DOCKED)
+        if not on and docked == TOOLS:
+            return -1
+        if len(on) == 1 and docked == TOOLS - 1:
+            return on[0]
+        return -2
+
+    def explain(self):
+        """What each tool's switches say, for an error"""
+        words = {DOCKED: "docked", CARRIAGE: "on the carriage",
+                 AWAY: "away", CONFLICT: "both switches"}
+        return ", ".join("T%d %s" % (n, words[self.tool_state(n)])
+                         for n in range(TOOLS))
 
     def get_status(self, eventtime):
         return {'enabled': self.enable, 'dry_run': self.dry_run,

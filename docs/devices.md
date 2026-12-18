@@ -132,8 +132,8 @@ build makes, from it alone (`board/common/post-build.sh`):
 - `/etc/kiln/device.json`: id, codename, name, status, maintainers,
   features, `klipper_host`, update board and revision; from plugin API
   1.22 also `compatible` (from `dt_compatible`) and `feature_params`
-  (feature -> the parameters `device.toml` gives it, today only
-  `filament.lanes` `count`), and from 1.23 `probe_config` when
+  (feature -> the parameters `device.toml` gives it, such as
+  `filament.lanes` `count` and `tool.multi`'s, which Klipper's `kiln_tools` reads), and from 1.23 `probe_config` when
   `device.toml` sets it, and from v1.3.0-rc6 `release.asset_prefix`
   (Moonraker's `kiln_os` finds the update file by it). Its `schema`
   stays 1: fields are only added;
@@ -202,7 +202,7 @@ without `addable` counts as not addable.
 | `filament.lanes` | filament lanes the printer feeds from (an IFS, an MMU, one spool per tool) | yes | yes | yes | 1.20 | lane plugins, `lane_data` readers |
 | `filament.ifs` | Flashforge's IFS filament unit | yes | no | no | 1.20 | IFS screens and macros, kiln-happy-hare, slot plugins; kiln_os `ifs`, `ifs_firmware`, `lane_data` |
 | `filament.runout` | filament runout or motion sensors | yes | yes | yes | 1.22 | |
-| `tool.multi` | more than one tool | no | yes | no | 1.20 | tool macros (to come) |
+| `tool.multi` | more than one tool; parameters `count`, `kind`, `idle_heating` (a tool not in use may heat), `max_heating` (hotends heating up at once) | no | yes | no | 1.20 | Klipper's `kiln_tools` (`idle_heating`, `max_heating`, from `device.json`) |
 | `home.z` | Z homes on its own (how: kind) | yes | yes | no | 1.22 | |
 | `probe.bed` | a bed probe (any kind) | yes | yes | yes | 1.20 | probe and mesh macros |
 | `probe.load_cell` | a load cell probe | yes | no | no | 1.20 | Z from force, weighing board calibration |

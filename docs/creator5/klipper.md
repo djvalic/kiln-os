@@ -61,8 +61,9 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/extras/creator5_nozzle_floor.py`](../../klipper/creator5/extras/creator5_nozzle_floor.py) | The Z floor with a tool on the carriage, `NOZZLE_FLOOR` ([Main board firmware](#main-board-firmware), "The floor with a tool on") |
 | `tools/test_creator5_nozzle_floor.py` | Its test (Python 3 only, stand-in printer) |
 | [`klipper/creator5/print.cfg`](../../klipper/creator5/print.cfg) | Included by `creator5.cfg`: `PRINT_START`, `PRINT_END`, `CANCEL_PRINT`, pause park, `M600`, runout and clog pause, `LOAD_FILAMENT`/`UNLOAD_FILAMENT`/`PURGE_FILAMENT` and the filament-inserted dialog; `M104`/`M109`/`SET_HEATER_TEMPERATURE` over `KILN_TOOL_TEMP` ([Print start and end](#print-start-and-end)) |
-| [`klipper/creator5/extras/creator5_print.py`](../../klipper/creator5/extras/creator5_print.py) | Only the tool on the carriage heats: `KILN_TOOL_TEMP`, `KILN_REQUIRE_TOOL`, the docked-heater check, cancellable waits ([Print start and end](#print-start-and-end)) |
-| `tools/test_creator5_print.py`, `tools/test_creator5_print_macros.py` | Their tests: the module on a stand-in printer; the macros rendered and run on a simulated printer that checks the printer's rules on every command |
+| [`klipper/common/extras/kiln_tools.py`](../../klipper/common/extras/kiln_tools.py), [`klipper/common/kiln-tools.cfg`](../../klipper/common/kiln-tools.cfg) | Shared with any multi-tool printer: `KILN_TOOL_TEMP`, `KILN_REQUIRE_TOOL`, idle temperatures, the heat-up limit, `M104`/`M109`/`SET_HEATER_TEMPERATURE` ([Hotend temperatures](#hotend-temperatures-kiln_tools)) |
+| [`klipper/common/extras/kiln_print_start.py`](../../klipper/common/extras/kiln_print_start.py) | `[kiln_print_start]`: the print start's cancellable waits, as the AD5X's `ad5x_soak` has them |
+| `tools/test_kiln_tools.py`, `tools/test_creator5_print_macros.py` | Their tests: the modules on a stand-in printer and tool changer; the macros rendered and run on a simulated printer that checks the printer's rules on every command |
 | [`klipper/creator5/extras/creator5_eddy.py`](../../klipper/creator5/extras/creator5_eddy.py) | The level board's oscillator counter as a `probe_eddy_current` sensor (with host patch `buildroot/patches/creator5/klipper/0011`); not used by the draft yet. Written as a bed probe; the level board turned out to read the alignment bowl ([hardware.md](hardware.md) section 10) ([board-firmware.md](board-firmware.md) section 6) |
 | `tools/test_creator5_eddy.py` | Its test (Python 3 only, stand-in printer and MCU; optionally Klipper's `bulk_sensor`) |
 
@@ -886,11 +887,11 @@ paper's thickness.
 
 ## Print start and end
 
-`klipper/creator5/print.cfg` (included by `creator5.cfg`) and the module
-`klipper/creator5/extras/creator5_print.py`: print start and end, cancel, pause park, `M600`,
-runout and clog pause, load and unload. **Draft, untested on the printer:** both have been run
-against stand-in printers only (`tools/test_creator5_print.py`,
-`tools/test_creator5_print_macros.py`).
+`klipper/creator5/print.cfg` (included by `creator5.cfg`), with the shared modules
+`kiln_tools` and `kiln_print_start`: print start and end, cancel, pause park, `M600`, runout
+and clog pause, load and unload. **Draft, mostly untested on the printer:** run against
+stand-in printers (`tools/test_kiln_tools.py`, `tools/test_creator5_print_macros.py`); a
+four-color print with tool changes ran on the bench printer (below).
 
 **Needs the tool change on.** `PRINT_START`, `PRINT_END`'s dock and `LOAD_FILAMENT` /
 `UNLOAD_FILAMENT` use `SELECT_TOOL` / `UNSELECT_TOOL`. `toolchanger.cfg` is still not included
@@ -898,12 +899,23 @@ and `[creator5_toolchange]` is still `enable: False`, `dry_run: True`: this bran
 as they were. Until the owner includes it and sets `enable: True`, `dry_run: False`,
 `PRINT_START` stops at once with a message naming the option, before anything heats or moves.
 
-### Hotend temperatures: `creator5_print`
+### Hotend temperatures: `kiln_tools`
 
-Any hotend heats, its tool docked or on the carriage, as on OpenCreator and zMod (the owner's
-decision, 2026-12-17; before that a docked nozzle was never heated). `M104`, `M109` and
-`SET_HEATER_TEMPERATURE` (hotends only; the bed and chamber go straight through) are macros
-over `KILN_TOOL_TEMP`, which keeps each tool's temperature for a tool change in a print:
+The multi-tool temperatures are Kiln's shared `[kiln_tools]`
+(`klipper/common/extras/kiln_tools.py`, [layers.md](../layers.md#capabilities)), which any
+printer with more than one hotend can load. The Creator 5's `print.cfg` names its four hotends;
+which tool is on the carriage comes from `creator5_toolchange`'s `toolchanger` object (the
+dock and grip switches), and two properties come from the device description
+(`device.toml`, `"tool.multi"`):
+
+- `idle_heating = true`: a docked tool may heat, as on OpenCreator and zMod (the owner's
+  decision, 2026-12-17; before that a docked nozzle was never heated). A printer without it
+  keeps a tool's temperature for its pick-up but heats only the tool in use.
+- `max_heating = 2`: at most two hotends heating up at once (below).
+
+`M104`, `M109` and `SET_HEATER_TEMPERATURE` (hotends only; the bed and chamber go straight
+through) are the shared `kiln-tools.cfg`'s macros over `KILN_TOOL_TEMP`, which keeps each
+tool's temperature for a tool change in a print:
 
 - `KILN_TOOL_TEMP [T=n|HEATER=extruderN] S= [WAIT=1] [STORE=1] [RESET=1] [IDLE=1]`. Without
   T, the tool on the carriage (with the carriage empty, `S` above 0 is refused and `S=0` turns
@@ -911,13 +923,15 @@ over `KILN_TOOL_TEMP`, which keeps each tool's temperature for a tool change in 
   OrcaSlicer's `M104 T<n>` for a docked tool heats it in its dock. `WAIT=1` waits as `M109`
   does; it ends on a cancel. `STORE=1` keeps the temperature only; `IDLE=1` sets the tool's
   idle temperature (below).
-- `KILN_REQUIRE_TOOL T=n|-1`: fails, naming what each switch reads, unless that tool (or none)
-  is on the carriage. Used after each pick-up and drop.
-- The status `printer.creator5_print`: `mounted` (0-3, -1 all docked, -2 switches disagree),
-  `cancel` (a cancel arrived while a command waited), `tool_temps`, `idle_temps`,
+- `KILN_REQUIRE_TOOL T=n|-1`: fails, naming what each switch reads (the changer's
+  `explain()`), unless that tool is on the carriage and the others docked (or all docked).
+  Used after each pick-up and drop.
+- The status `printer.kiln_tools`: `count`, `hotends`, `mounted` (0-3, -1 all docked, -2 the
+  switches disagree: the changer's `mounted()`), `tool_temps`, `idle_temps`, `idle_heating`,
   `max_heating`, `heat_queue` (`[[tool, target], ...]`, below).
-- `_PRINT_START_HEAT` and `_PRINT_START_SLEEP` (the AD5X's names): a cancellable heater wait
-  and a cancellable sleep with an M117 countdown.
+- `[kiln_print_start]`: `_PRINT_START_HEAT` and `_PRINT_START_SLEEP` (the AD5X's names), a
+  cancellable heater wait and a cancellable sleep with an M117 countdown, and
+  `printer.kiln_print_start.cancel` (a cancel arrived while a command waited).
 
 **At most two hotends heating up at once.** The four hotends share the 24 V supply (150 W; the
 bed is on mains), and OpenCreator, which heats at most two at once, found that more heating up
@@ -929,8 +943,9 @@ A tool asked again for the same temperature keeps its place. Lowering or clearin
 applies at once, and drops the tool from the queue. `WAIT=1` waits for the tool's turn, then
 for its temperature. `TURN_OFF_HEATERS` (wrapped: cancel, `PRINT_END`, errors, the idle
 timeout), `S=0` with the carriage empty and `RESET=1` empty the queue. Klipper's own
-`SET_HEATER_TEMPERATURE` for a hotend goes through `KILN_TOOL_TEMP`, so through the queue;
-`[creator5_print]` options `max_heating` and `heat_margin` set the limit.
+`SET_HEATER_TEMPERATURE` for a hotend goes through `KILN_TOOL_TEMP`, so through the queue.
+`[kiln_tools]` options `max_heating`, `idle_heating` and `heat_margin` override the device
+description.
 
 Klipper's `[idle_timeout]` (600 s) turns every heater off when the printer sits idle, docked
 tools included.
@@ -1117,9 +1132,9 @@ the bed only, then one tool.
 
 1. **No tool change (as shipped):** start Klipper, check no heater has a target. `PRINT_START
    BED=0 TOOL=0` must stop with "the tool change is off" and nothing moving.
-2. **Heater rule, nothing heats:** with every tool docked, `M104 S200` must fail ("carriage is
-   empty"); `M104 T1 S200` must report T1 kept, not heated (`printer.creator5_print.tool_temps`);
-   `SET_HEATER_TEMPERATURE HEATER=extruder1 TARGET=200` must fail. Check every target is still 0.
+2. **Heater rule, nothing heats:** with every tool docked, `M104 S200` (no tool named) must
+   fail ("no tool in use"). `printer.kiln_tools` must show the four hotends, `idle_heating`
+   true and `max_heating` 2 (from `device.json`). Check every target is still 0.
 3. **Checks:** include `toolchanger.cfg`, `enable: True`, `dry_run: False`. Then `PRINT_START
    BED=0 TOOL=2` with no filament in T2 must stop on the filament switch; with a tool on and Z
    unhomed it must name `TOOL_RECOVER`; `TOOL=5` and `EXTRUDER=400` must fail. Nothing moves.

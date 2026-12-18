@@ -323,7 +323,12 @@ notes = "310 x 260 x 270 mm. Four tools in docks, picked up by the carriage; one
 "filament.ifs" = false
 # filament.lanes not listed: nothing on the Creator 5 publishes lane
 # data yet (each of the 4 tools has its own spool)
-"tool.multi" = true
+# idle_heating: a docked tool may heat, as on OpenCreator and zMod (its
+# dock's nozzle holder stops the ooze; owner, 2026-12-17). max_heating: the
+# four hotends share the 24 V supply (150 W); more than two heating up at
+# full power can brown it out (OpenCreator's finding). Klipper's kiln_tools
+# reads both (device.json feature_params)
+"tool.multi" = { present = true, count = 4, kind = "docked_head", idle_heating = true, max_heating = 2 }
 # the bed probe is a contact pin on the toolhead, not an eddy probe
 # (Jolting's tests on his Creator 5 Pro, device support spec draft 5)
 "probe.bed" = true
