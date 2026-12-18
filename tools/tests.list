@@ -66,6 +66,7 @@ test_creator5_stock_probe.py creator5
 test_creator5_toolchange.py creator5
 test_kiln_tools.py          all
 test_kiln_materials.py      all
+test_kiln_lanes_tools.py    all
 test_kiln_setup_tools.py    all
 test_kiln_nozzle_wipe.py    all
 test_kiln_tool_offsets.py   all

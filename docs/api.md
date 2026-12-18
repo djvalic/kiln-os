@@ -190,8 +190,9 @@ manager's `Kiln OS` entry (`version`) there.
 A feature is listed when Moonraker's side of it is there and the printer
 has what it needs. Which printer the image is for, and its hardware, is
 `/etc/kiln/device.json` (made by the build from the printer's
-`device.toml`, [devices.md](devices.md); the `device` field below): `ifs`,
-`ifs_firmware` and `lane_data` need its `filament.ifs` feature,
+`device.toml`, [devices.md](devices.md); the `device` field below): `ifs`
+and `ifs_firmware` need its `filament.ifs` feature, `lane_data` its
+`filament.lanes` (the AD5X's IFS slots, the Creator 5's tools),
 `boot_recovery` and `return_stock` its `os.boot_recovery` and
 `os.return_stock`, `memory_mode` its `os.extended_memory`; `soak`, `setup_wizard`, `kernel_retry` and `updates`
 are the AD5X's only. On an image without `device.json` (older than it,
@@ -1240,7 +1241,11 @@ shape AFC uses, for OrcaSlicer's Moonraker printer agent (filament list
 from what is loaded, `docs/orcaslicer.md`). Kiln writes it from
 `printer.ifs_materials` and `printer.ifs.loaded_channels` whenever they
 change, only the records that differ from what it writes; it isn't
-written when Klipper has no `ifs` object. Kiln is the only writer of
+written when Klipper has no `ifs` object. On a tool changer (the Creator
+5, no IFS) the records come from `printer.kiln_materials` the same way:
+tool n is `lane<n+1>` (`"lane": "<n>"`), and a tool whose filament switch
+reads empty (`present`) is an empty lane; set a tool with
+`KILN_SET_MATERIAL T=<n>`. Kiln is the only writer of
 `lane1`..`lane4` (since v1.2.0, API 1.14, issue #101): each write replaces the whole
 record, so a key Kiln doesn't write, or a record another program wrote
 under those keys, is gone at Kiln's next write (at each Klipper start and

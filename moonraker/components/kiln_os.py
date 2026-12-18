@@ -232,8 +232,10 @@ FEATURES = ("ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
 # where the device has the hardware they need (FEATURE_NEEDS) or, for the
 # rest, on the AD5X only, so a client hides them elsewhere, and their
 # endpoints that change something answer 409 not_available there:
-#   ifs, ifs_firmware, lane_data  its IFS (Klipper's ifs.py, the IFS
-#                                 board's firmware, the IFS slots)
+#   ifs, ifs_firmware             its IFS (Klipper's ifs.py, the IFS
+#                                 board's firmware)
+#   lane_data                     filament lanes: the IFS slots, or a
+#                                 tool changer's tools (kiln_lanes)
 #   soak, setup_wizard            Klipper's ad5x_soak and ad5x_setup, in
 #                                 the AD5X's Klipper config only
 #   kernel_retry                  the fallback to its stock kernel in the
@@ -256,7 +258,7 @@ AD5X_ONLY_FEATURES = ("ifs", "soak", "setup_wizard", "kernel_retry",
 # long before devices) each of these needs; the others stay the AD5X's
 # (its Klipper config, boot slots and update packages)
 FEATURE_NEEDS = {"ifs": "filament.ifs", "ifs_firmware": "filament.ifs",
-                 "lane_data": "filament.ifs",
+                 "lane_data": "filament.lanes",
                  "boot_recovery": "os.boot_recovery",
                  "return_stock": "os.return_stock",
                  "memory_mode": "os.extended_memory"}

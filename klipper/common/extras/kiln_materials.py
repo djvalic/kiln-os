@@ -17,7 +17,11 @@
 #   KILN_MATERIALS     each tool's material
 #   printer.kiln_materials: available, tool_count, tools ("0".."n-1": type,
 #       color, temp, spool_id, vendor, name, filament_id, bed_temp), mounted
-#       (the tool on the carriage's, or None), temperatures (type -> C)
+#       (the tool on the carriage's, or None), temperatures (type -> C),
+#       present (the tools whose filament_sensor reads filament, None
+#       without one), last (the wizard step's result). Moonraker's
+#       kiln_lanes writes OrcaSlicer's lane_data from it (tool n = lane
+#       n+1), as from the AD5X's ifs_materials.
 #   Saved as the variable kiln_materials (a list of dicts, one per tool).
 #   temp_<type>: a type's handling temperature (adds or replaces one of
 #   MATERIAL_TEMPS), as [ifs] has. LOAD_FILAMENT and the like heat a tool
@@ -463,8 +467,22 @@ class KilnMaterials:
                       for n in range(len(self.materials))},
             'mounted': self.status(mounted) if mounted >= 0 else None,
             'temperatures': dict(self.temps),
+            'present': self._present(),
             'last': self.last,
         }
+
+    def _present(self):
+        """The tools whose switch reads filament (as printer.ifs
+        loaded_channels; kiln_lanes leaves the others' lanes empty), None
+        without a switch for every tool"""
+        found = []
+        for n in range(len(self.materials)):
+            has = self._has_filament(n)
+            if has is None:
+                return None
+            if has:
+                found.append(n)
+        return found
 
 def load_config(config):
     # enable: False when a plugin manages the filament (its plugin.cfg sets
