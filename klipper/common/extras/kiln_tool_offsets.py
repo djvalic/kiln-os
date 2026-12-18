@@ -10,11 +10,36 @@
 # 2. X/Y (xy_gcode, optional): the printer's own alignment of the tools
 #    against each other, run only when asked (it heats and prints).
 #
+# A printer with a sensor that measures every nozzle on its own (the
+# Creator 5's bowl under the build plate) lets the owner choose: the step
+# explains both ways (sensor_text, manual_text) and asks, neither one
+# preselected; the sensor's way replaces both of the above. Before it, a
+# warning (sensor_warning: on the Creator 5, take the build plate off) to
+# confirm; after it, a second one (sensor_after: put the plate back) and
+# sensor_after_gcode (home Z again on the plate). A failed measurement asks
+# the same before the step fails.
+#
 # The commands are the printer's: this module only asks, in order, and
 # keeps the result. Options:
 #   z_gcode:   opens the paper test for tool {tool} (required)
 #   xy_gcode:  aligns tools {tools} ("0,1,2,3") in X/Y and saves the result
 #   xy_text:   what xy_gcode does, shown before it runs
+#   sensor_gcode:   measures tools {tools} with the sensor and saves each
+#                   tool's X/Y/Z (optional)
+#   sensor_object:  offered only while this object's status has enabled
+#                   true (optional; e.g. creator5_tool_align)
+#   sensor_text:    the sensor's way, explained with the choice
+#   manual_text:    the paper test and xy_gcode's way, explained with it
+#   sensor_warning: to do before it, confirmed with a button (required
+#                   with sensor_gcode)
+#   sensor_ready:   that button's label
+#   sensor_after:   to do after it, confirmed with a button (optional)
+#   sensor_after_ready: that button's label
+#   sensor_after_gcode: runs once sensor_after is confirmed (optional)
+#   clean_gcode:    heats tool {tool} where it can be wiped clean by hand;
+#                   offered before the sensor (clean_offer), each tool in
+#                   turn, then clean_text asks to wipe it (optional)
+#   clean_done_gcode: after the wipe (and on an error): tool {tool} off
 #
 # Copyright (C) 2026  Kiln OS contributors
 #
@@ -23,6 +48,16 @@
 XY_TEXT = ("Each tool prints a small test piece, then the printer measures"
            " them and saves each tool's X/Y correction. The bed and the"
            " nozzles heat. Every tool needs filament loaded.")
+
+
+SENSOR_TEXT = ("The printer's own sensor measures each nozzle's height and"
+               " X/Y. Nothing heats.")
+CLEAN_OFFER = ("Every nozzle must be clean for the sensor. The printer can"
+               " heat each one in turn so you can wipe it clean.")
+CLEAN_TEXT = ("The nozzle is hot: don't touch it. Wipe all filament off"
+              " its tip and sides.")
+MANUAL_TEXT = ("A paper test for each nozzle's height, then printed test"
+               " pieces measured for X/Y.")
 
 
 def _check_template(config, option, template, **values):
@@ -55,6 +90,26 @@ class KilnToolOffsets:
             _check_template(config, 'xy_gcode', self.xy_gcode,
                             tools="0,1")
         self.xy_text = config.get('xy_text', XY_TEXT)
+        self.sensor_gcode = config.get('sensor_gcode', '')
+        self.sensor_object = config.get('sensor_object', '')
+        self.sensor_text = config.get('sensor_text', SENSOR_TEXT)
+        self.manual_text = config.get('manual_text', MANUAL_TEXT)
+        self.sensor_warning = self.sensor_ready = ''
+        self.sensor_after = config.get('sensor_after', '')
+        self.sensor_after_ready = config.get('sensor_after_ready', 'Done')
+        self.sensor_after_gcode = config.get('sensor_after_gcode', '')
+        if self.sensor_gcode:
+            _check_template(config, 'sensor_gcode', self.sensor_gcode,
+                            tools="0,1")
+            self.sensor_warning = config.get('sensor_warning')
+            self.sensor_ready = config.get('sensor_ready', 'Ready')
+        self.clean_gcode = config.get('clean_gcode', '')
+        self.clean_done_gcode = config.get('clean_done_gcode', '')
+        for opt in ('clean_gcode', 'clean_done_gcode'):
+            if getattr(self, opt):
+                _check_template(config, opt, getattr(self, opt), tool=0)
+        self.clean_offer = config.get('clean_offer', CLEAN_OFFER)
+        self.clean_text = config.get('clean_text', CLEAN_TEXT)
         self.setup = None
         self.last = None
         self.printer.register_event_handler('klippy:connect',
@@ -75,6 +130,17 @@ class KilnToolOffsets:
         kt = self._tools()
         return kt is not None and getattr(kt, 'count', 1) > 1
 
+    def _sensor_available(self):
+        if not self.sensor_gcode:
+            return False
+        if not self.sensor_object:
+            return True
+        obj = self.printer.lookup_object(self.sensor_object, None)
+        if obj is None or not hasattr(obj, 'get_status'):
+            return False
+        et = self.printer.get_reactor().monotonic()
+        return bool(obj.get_status(et).get('enabled', False))
+
     def _step(self, params):
         s = self.setup
         count = self._tools().count
@@ -86,6 +152,75 @@ class KilnToolOffsets:
             if tools is None:
                 s.step_failed("TOOLS=%s: tools 0-%d, each once"
                               % (raw, count - 1))
+        if self._sensor_available():
+            key = s.ask("How to align the tools", [
+                "There are two ways to measure where each nozzle sits."
+                " Choose one:",
+                "Bed sensor: %s" % (self.sensor_text,),
+                "Paper test and printed test: %s" % (self.manual_text,)],
+                [("Bed sensor", "sensor"),
+                 ("Paper test and printed test", "manual")])
+            if key == 'sensor':
+                self._sensor(tools)
+                return
+        self._manual(tools)
+
+    def _plate_back(self):
+        s = self.setup
+        if self.sensor_after:
+            s.ask("Before going on", [self.sensor_after],
+                  [(self.sensor_after_ready, "ready", "primary")])
+        if self.sensor_after_gcode:
+            s.status("Getting ready again", progress=.95)
+            s.run_gcode(self.sensor_after_gcode)
+
+    def _clean(self, tools):
+        s = self.setup
+        key = s.ask("Clean the nozzles", [self.clean_offer],
+                    [("Heat each nozzle to clean it", "heat"),
+                     ("They are clean already", "skip")])
+        if key != 'heat':
+            return
+        for i, n in enumerate(tools):
+            s.status("T%d: heating for cleaning" % (n,),
+                     progress=.05 * i / len(tools), action="heating")
+            try:
+                s.run_gcode(self.clean_gcode.format(tool=n))
+                s.ask("Clean T%d's nozzle" % (n,), [self.clean_text],
+                      [("T%d is clean" % (n,), "done", "primary")])
+            finally:
+                if self.clean_done_gcode:
+                    try:
+                        s.run_gcode(self.clean_done_gcode.format(tool=n))
+                    except self.printer.command_error:
+                        pass
+
+    def _sensor(self, tools):
+        s = self.setup
+        if self.clean_gcode:
+            self._clean(tools)
+        s.ask("Before the bed sensor", [self.sensor_warning],
+              [(self.sensor_ready, "ready", "primary")])
+        s.status("Bed sensor: measuring", progress=.1, action="measuring")
+        try:
+            s.run_gcode(self.sensor_gcode.format(
+                tools=",".join(str(n) for n in tools)))
+        except self.printer.command_error:
+            # The plate is still off: say so before the step fails (an
+            # abort ends the question at once)
+            try:
+                self._plate_back()
+            except self.printer.command_error:
+                pass
+            raise
+        self._plate_back()
+        self.last = "bed sensor: %s measured" % (
+            ", ".join("T%d" % (n,) for n in tools),)
+        s.result(self.last)
+        s.step_done("Tool offsets: %s" % (self.last,))
+
+    def _manual(self, tools):
+        s = self.setup
         done, skipped = [], []
         for i, n in enumerate(tools):
             key = s.ask("T%d: nozzle height" % (n,), [
@@ -135,7 +270,8 @@ class KilnToolOffsets:
         s.step_done("Tool offsets: %s" % (self.last,))
 
     def get_status(self, eventtime):
-        return {'xy': bool(self.xy_gcode), 'last': self.last}
+        return {'xy': bool(self.xy_gcode),
+                'sensor': self._sensor_available(), 'last': self.last}
 
 
 def load_config(config):

@@ -591,24 +591,64 @@ Still to do on the Creator 5, in order:
 
 A printer with more than one tool (`[kiln_tools]`) and a
 `[kiln_tool_offsets]` section gets a `tool_offsets` step, after vibration
-compensation. Each nozzle's height against the probe, then the tools' X/Y
-against each other, by the printer's own commands:
+compensation: each nozzle's height and X/Y, by the printer's own commands.
 
-- `z_gcode` (needed; `{tool}` is the tool's number): one tool's paper
-  test, through `paper_test` (prompt `paper_test`, as the `probe` step:
-  `ACTION=adjust DELTA=`, `ACTION=accept`, `ACTION=abort`). The Creator 5:
-  `KILN_Z_OFFSET_CALIBRATE T={tool}`, which saves the tool's Z offset on
-  accept.
-- `xy_gcode` (optional; `{tools}` as `0,1,2,3`): the X/Y alignment. The
-  Creator 5: `KILN_ALIGN_CYLINDERS TOOLS={tools} APPLY=1`, which prints a
-  cylinder with each tool, measures them on the pin and saves the
-  offsets. `xy_text` is what the question says about it.
-- Each tool is asked first: Paper test, Skip Tn, or Skip the rest. Then,
-  with more than one tool and `xy_gcode` set: Print and measure, or Skip.
-- `TOOLS=1,3` (endpoint param `tools`) runs only those tools.
-- The result names the tools set, the ones skipped, and whether X/Y was
-  aligned. `printer.kiln_tool_offsets`: `xy` (an `xy_gcode` is set),
-  `last` (the last result).
+**Two ways, the owner's choice.** With a bed sensor set up (`sensor_gcode`,
+and `sensor_object`'s status `enabled`), the step first explains both ways
+(`sensor_text`, `manual_text`) and asks, with neither one preselected:
+
+- **Bed sensor** (`sensor_gcode`, `{tools}` as `0,1,2,3`): the sensor
+  measures every nozzle's height and X/Y, and the paper test and printed
+  test are left out.
+  1. **Clean the nozzles** (with `clean_gcode`): heat each nozzle in turn,
+     or "They are clean already". Heating runs `clean_gcode` (`{tool}`) for
+     each tool, asks to wipe it (`clean_text`), then `clean_done_gcode`
+     turns it off, also after an error or abort.
+  2. **Before** (`sensor_warning`, confirmed with `sensor_ready`): the
+     Creator 5 says to take the build plate off and that every nozzle must
+     be extremely clean.
+  3. `sensor_gcode` runs.
+  4. **After** (`sensor_after`, confirmed with `sensor_after_ready`), then
+     `sensor_after_gcode`. This also runs when the measurement fails, so a
+     plate left off is always put back and Z homed again on it before the
+     step reports the error.
+- **Paper test and printed test:**
+  - `z_gcode` (needed; `{tool}`): one tool's paper test, through
+    `paper_test` (prompt `paper_test`, as the `probe` step: `ACTION=adjust
+    DELTA=`, `ACTION=accept`, `ACTION=abort`). Each tool is asked first:
+    Paper test, Skip Tn, or Skip the rest.
+  - `xy_gcode` (optional; `{tools}`): the X/Y alignment, run after the
+    question "Print and measure" or "Skip" (`xy_text`), with more than one
+    tool.
+
+`TOOLS=1,3` (endpoint param `tools`) runs only those tools. The result names
+the tools measured or set, the ones skipped, and whether X/Y was aligned.
+`printer.kiln_tool_offsets`: `xy` (an `xy_gcode` is set), `sensor` (the bed
+sensor is offered now), `last` (the last result).
+
+**The Creator 5** (`klipper/creator5/setup.cfg`):
+
+- Bed sensor: `KILN_ALIGN_BOWL TOOLS={tools}` (print.cfg). The alignment
+  bowl under the plate measures the pin and each nozzle, cold, and
+  `TOOL_ALIGN_SAVE` keeps each tool's X/Y/Z. It is offered only with
+  `[creator5_tool_align] enable: True`, which needs the level board in the
+  config (still commented out in `creator5.cfg`).
+  - Cleaning: `_KILN_NOZZLE_CLEAN_HEAT` picks the tool up, takes it to the
+    purge spot (its ooze drops into the box) and heats it to 240 °C.
+    `_KILN_NOZZLE_CLEAN_DONE` turns it off. `KILN_ALIGN_BOWL` waits for every
+    nozzle to cool below 50 °C before it measures.
+  - The build plate check: before anything touches the bowl, the pin probes
+    down over it to Z −0.6 (`plate_check_z`). Z has just homed on whatever
+    is on the bed. With the plate off, the bed's cutout is open there; with
+    it on, the pin meets the plate at about Z 0, and the step stops with
+    "is the build plate still on?".
+  - After: `_KILN_BOWL_DONE` docks a tool left on the carriage and homes Z
+    again on the plate (switches that disagree: `M84`, every axis unhomed).
+  - A paper-test correction saved earlier (`tool_z_offset_t<n>`) stays on
+    top of what the bowl measures.
+- Paper test and printed test: `KILN_Z_OFFSET_CALIBRATE T={tool}` (saves the
+  tool's Z offset on accept), then `KILN_ALIGN_CYLINDERS TOOLS={tools}
+  APPLY=1` (a cylinder per tool, measured with the pin).
 
 ## Klipper side: implementation notes
 

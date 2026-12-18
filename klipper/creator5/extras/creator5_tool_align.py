@@ -48,6 +48,8 @@
 #   #speed: 5               # touching speed (mm/s)
 #   #travel_speed: 50       # moves between touches (mm/s)
 #   #retract: 1.0           # back off after a touch (mm)
+#   #plate_check_z: -0.6    # the build plate check: how far below Z 0 the
+#                           # probe pin probes over the bowl (mm)
 #
 # TOOL_ALIGN_MEASURE TARGET=T0|T1|T2|T3|PROBE measures the bowl's center for
 # the nozzle on the carriage (or the probe pin), with the carriage already
@@ -67,6 +69,17 @@
 # takes the drops from there and the tool change the offsets.
 # TOOL_ALIGN_CLEAR forgets this session's measurements. TOOL_ALIGN_QUERY
 # reports the contact (open or closed).
+#
+# The build plate check: the plate covers the bowl, and Z homes on whatever
+# is on the bed. Before the pin's bowl measurement, the pin itself (the
+# printer's probe) probes straight down over the bowl's center, from safe_z
+# to plate_check_z. The plate off, the bed's cutout is open there and the
+# pin meets nothing that high; the plate on, its surface sits at about
+# Z 0 and the pin triggers on it, which stops the measurement ("is the
+# build plate still on?") with the pin pressed only by its trigger travel.
+# A nozzle is measured only after the pin has passed the check since the
+# last restart or TOOL_ALIGN_CLEAR: with the plate on, a nozzle would meet
+# it about 3 mm above where its search stops.
 #
 # The bowl sits in a cutout of the bed, below its surface. The toolhead
 # travels at its height (raised to safe_z first if lower), lowers to safe_z
@@ -242,6 +255,9 @@ class Creator5ToolAlign:
         self.speed = config.getfloat('speed', 5., above=0.)
         self.travel_speed = config.getfloat('travel_speed', 50., above=0.)
         self.retract = config.getfloat('retract', 1., above=0.)
+        self.plate_check_z = config.getfloat('plate_check_z', -0.6,
+                                             maxval=-0.1)
+        self.plate_off = False
         self.centers = {}
         self.radii = {}
         self.last = {}
@@ -302,6 +318,15 @@ class Creator5ToolAlign:
         if any(a not in homed for a in "xyz"):
             raise self.gcode.error("TOOL_ALIGN_MEASURE: home X, Y and Z first")
         self._check_carriage(target)
+        if target == "PROBE" and getattr(self.printer.lookup_object(
+                'probe', None), 'mcu_probe', None) is None:
+            raise self.gcode.error(
+                "TOOL_ALIGN_MEASURE PROBE: no probe pin to check that the"
+                " build plate is off")
+        if target != "PROBE" and not self.plate_off:
+            raise self.gcode.error(
+                "TOOL_ALIGN_MEASURE %s: measure TARGET=PROBE first: it"
+                " checks that the build plate is off" % (target,))
         if self.printer.lookup_object('creator5_nozzle_floor', None) is None:
             raise self.gcode.error(
                 "TOOL_ALIGN_MEASURE: needs [creator5_nozzle_floor]")
@@ -354,6 +379,8 @@ class Creator5ToolAlign:
         self._move(toolhead, [None, None, self.safe_z], self.travel_speed)
         floor = self.printer.lookup_object('creator5_nozzle_floor')
         with floor.bowl_zone(cx, cy, self.search_radius + 1., self.bowl_min_z):
+            if target == "PROBE":
+                self._plate_check(gcmd, toolhead, cx, cy)
             if self.rise is not None:
                 self.rise.start_session()
             try:
@@ -381,6 +408,46 @@ class Creator5ToolAlign:
                           % (target, cx, cy, cz))
         logging.info("creator5_tool_align: %s center %.4f %.4f %.4f",
                      target, cx, cy, cz)
+
+    def _plate_check(self, gcmd, toolhead, cx, cy):
+        """The pin probes down over the bowl to plate_check_z: a trigger
+        means something covers the bowl (the build plate)"""
+        self.plate_off = False
+        probe = self.printer.lookup_object('probe', None)
+        mcu_probe = getattr(probe, 'mcu_probe', None)
+        if mcu_probe is None:
+            raise self.gcode.error(
+                "TOOL_ALIGN_MEASURE PROBE: no probe pin to check that the"
+                " build plate is off")
+        speed = probe.get_probe_params()['probe_speed']
+        rise = getattr(mcu_probe, 'rise', None)
+        if rise is not None:
+            rise.start_session()
+        triggered = None
+        try:
+            if rise is not None:
+                rise.arm("TOOL_ALIGN_MEASURE PROBE: build plate check")
+            phoming = self.printer.lookup_object('homing')
+            try:
+                triggered = phoming.probing_move(
+                    mcu_probe, [cx, cy, self.plate_check_z], speed,
+                    check_movement=False)[2]
+            except self.printer.command_error as e:
+                if "No trigger" not in str(e):
+                    raise
+        finally:
+            if rise is not None:
+                rise.end_session()
+        self._move(toolhead, [None, None, self.safe_z], self.travel_speed)
+        if triggered is not None:
+            raise self.gcode.error(
+                "TOOL_ALIGN_MEASURE PROBE: the probe pin met something at"
+                " Z %.2f over the bowl, where the bed should be open: is the"
+                " build plate still on? Take it off (and anything else on"
+                " the bed), then start again" % (triggered,))
+        self.plate_off = True
+        gcmd.respond_info("Build plate check: the bowl is open (the pin met"
+                          " nothing down to Z %.1f)" % (self.plate_check_z,))
 
     def _check_radius(self, target, r):
         """The rim's radius as this target met it: near rim_radius, and a
@@ -527,6 +594,7 @@ class Creator5ToolAlign:
     help_TOOL_ALIGN_CLEAR = "Forget this session's measurements"
 
     def cmd_TOOL_ALIGN_CLEAR(self, gcmd):
+        self.plate_off = False
         self.centers = {}
         self.radii = {}
         self.last = {}

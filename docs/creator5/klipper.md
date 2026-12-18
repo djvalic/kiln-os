@@ -847,6 +847,23 @@ stepper attached); the differences are the tool offsets and the probe's X/Y offs
    `TOOL_ALIGN_SAVE` writes `tool_align_t1`..`t3` and `tool_align_probe` to `[save_variables]`.
 5. Put the plate back on and home Z again before printing (the results say so too).
 
+`KILN_ALIGN_BOWL [TOOLS=0,1,2,3]` (print.cfg) runs steps 2 to 4 in one go. It docks a tool on
+the carriage, homes Z on the bare bed, then measures the pin, then T0 (always: the offsets are
+T0's) and each tool in `TOOLS=`, then runs `TOOL_ALIGN_RESULTS` and `TOOL_ALIGN_SAVE`. It refuses
+while a nozzle heats, and waits for every nozzle to cool below 50 °C (`variable_max_temp`). The
+setup wizard's tool offsets step runs it as its bed sensor way ([setup-wizard.md](../setup-wizard.md)),
+with an offer to heat each nozzle for cleaning first (`_KILN_NOZZLE_CLEAN_HEAT`) and
+`_KILN_BOWL_DONE` after (plate back on, Z homed again on it).
+
+**The build plate check.** Before the pin's bowl measurement, the pin itself (Klipper's probe)
+probes straight down over the bowl's center from `safe_z` to `plate_check_z` (−0.6). Z homes
+on whatever is on the bed. With the plate off, the bed's cutout is open there and the pin meets
+nothing; with it on, the pin triggers on the plate at about Z 0, and the measurement stops
+("is the build plate still on?") with the pin pressed only by its trigger travel. A nozzle
+(`TARGET=Tn`) is measured only after the pin has passed the check since the last restart or
+`TOOL_ALIGN_CLEAR`: with the plate on, a nozzle would meet it about 3 mm above where its search
+stops.
+
 **One measurement:** the toolhead travels at its height (raised to `safe_z` first if lower),
 lowers to `safe_z` over the nominal center, and opens the floor's bowl zone (below). There: a Z
 touch down; at `wall_z` above it the rim touched at `points` angles, each backing off by `retract`;
