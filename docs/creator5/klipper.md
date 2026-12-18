@@ -844,7 +844,11 @@ stepper attached); the differences are the tool offsets and the probe's X/Y offs
    `TOOL_ALIGN_MEASURE TARGET=Tn` for each tool, cold.
 4. `TOOL_ALIGN_RESULTS`: each nozzle's X/Y/Z offset from T0 (positive X: that nozzle sees the
    bowl further in X), and the pin's `x_offset`/`y_offset` (T0's center minus the pin's).
-   `TOOL_ALIGN_SAVE` writes `tool_align_t1`..`t3` and `tool_align_probe` to `[save_variables]`.
+   `TOOL_ALIGN_SAVE` writes `tool_align_t1`..`t3` and `tool_align_probe` to `[save_variables]`,
+   and resets the saved paper-test Z correction (`tool_z_offset_t<n>`) to 0 for each tool whose
+   height it just set (T0 with the pin measured, Tn with Tn measured): the bowl determines the
+   Z. A paper test afterward (`KILN_Z_OFFSET_CALIBRATE`) saves the correction that puts the
+   nozzle where the paper dragged, so it replaces the bowl's height for that tool.
 5. Put the plate back on and home Z again before printing (the results say so too).
 
 `KILN_ALIGN_BOWL [TOOLS=0,1,2,3]` (print.cfg) runs steps 2 to 4 in one go. It docks a tool on

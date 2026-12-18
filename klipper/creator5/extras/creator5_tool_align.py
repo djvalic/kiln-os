@@ -66,7 +66,12 @@
 # our unit dragged at Z 3.05 against its bowl drop of 2.995).
 # TOOL_ALIGN_SAVE writes them to [save_variables] (tool_align_t<n>:
 # [x, y, z], tool_align_probe: [x, y, T0's drop]); creator5_nozzle_floor
-# takes the drops from there and the tool change the offsets.
+# takes the drops from there and the tool change the offsets. The bowl
+# determines each measured tool's Z: its saved paper-test correction
+# (tool_z_offset_t<n>) is reset to 0 (T0's when the pin was measured, Tn's
+# when Tn was). A paper test afterward (KILN_Z_OFFSET_CALIBRATE) saves the
+# correction that puts the nozzle where the paper dragged, so it replaces
+# the bowl's height for that tool.
 # TOOL_ALIGN_CLEAR forgets this session's measurements. TOOL_ALIGN_QUERY
 # reports the contact (open or closed).
 #
@@ -569,7 +574,23 @@ class Creator5ToolAlign:
             value = "[%s]" % ",".join("%.4f" % x for x in v)
             self.gcode.run_script_from_command(
                 "SAVE_VARIABLE VARIABLE=%s VALUE=%s" % (name, value))
-        gcmd.respond_info("TOOL_ALIGN_SAVE: saved %s" % ", ".join(sorted(off)))
+        # The bowl sets each measured tool's height: a paper-test
+        # correction saved before (creator5_nozzle_floor's tool_z_offset_t<n>)
+        # would count twice on top of the new drop, so it goes back to 0. T0's
+        # drop comes from the pin's measurement, the others' from T0's
+        cleared = [n for n in range(4)
+                   if ("PROBE" if n == 0 else "T%d" % (n,)) in off]
+        floor = self.printer.lookup_object('creator5_nozzle_floor', None)
+        name = getattr(floor, 'z_offset_name', None) or (
+            lambda n: 'tool_z_offset_t%d' % (n,))
+        for n in cleared:
+            self.gcode.run_script_from_command(
+                "SAVE_VARIABLE VARIABLE=%s VALUE=0" % (name(n),))
+        gcmd.respond_info("TOOL_ALIGN_SAVE: saved %s%s" % (
+            ", ".join(sorted(off)),
+            "; paper-test Z corrections reset to 0 for %s (the bowl sets"
+            " their height now; a paper test afterward replaces it)"
+            % ", ".join("T%d" % (n,) for n in cleared) if cleared else ""))
 
     help_TOOL_ALIGN_QUERY = "Report the bowl's contact (open or closed)"
 
