@@ -1073,8 +1073,10 @@ class Creator5Toolchange:
         # 2. X and Y, without safe_z_home's own blind hop
         home(self.gcode.create_gcode_command("G28", "G28 X Y",
                                              {'X': '0', 'Y': '0'}))
-        # 3. The tool back in its dock (X and Y homed are enough)
-        self._change(gcmd, "UNSELECT_TOOL", -1, recovering=True)
+        # 3. The tool back in its dock (X and Y homed are enough), no way
+        #    back to the X/Y home corner: step 4 goes from the docks' lane
+        #    to safe_z_home's spot (the carriage empty, X <= approach_x)
+        self._change(gcmd, "UNSELECT_TOOL", -1, recovering=True, back=False)
         if self.tool_number() != -1:
             raise gcmd.error("%s: the carriage is not empty after the"
                              " park" % (what,))
