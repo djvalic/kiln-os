@@ -1044,7 +1044,8 @@ the bed down 5 mm, the head to the purge spot (needed to load filament there); o
 Klipper's pause: the tool stays hot and Klipper's idle timeout (the config's 600 s) applies,
 after which heaters and motors go off and the print can't resume (`idle_timeout` raises it).
 `standby_temp` (0 = keep the temperature) after `standby_wait` minutes sets the tool's standby
-temperature. `RESUME`: the saved tool must be on the carriage and its switch must read filament;
+temperature. `RESUME`: the saved tool must be on the carriage (no filament check, as Klipper, zMod and
+OpenCreator);
 that tool only is reheated (the higher of its current and paused target) and waited for, the
 retract is pushed back at the purge spot (`prime` adds more, 0 by default), then out along X to X 250 at the park
 height, along Y, along X over the print, and Klipper's resume lowers Z onto it. `M600` is `PAUSE` with a console line (`variable_unload: True` unloads too).
