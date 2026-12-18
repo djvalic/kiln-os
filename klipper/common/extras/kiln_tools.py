@@ -122,18 +122,78 @@ class KilnTools:
         self.heat_timer = None
         self.tool_temps = [0.] * self.count
         self.idle_temps = [0.] * self.count
+        # Pressure advance per tool, when the tools share an extruder motor
+        # (each nozzle and filament wants its own): None = the motor's own
+        # setting at start
+        self.pa = self._per_tool(config, 'pressure_advance', 0., 1.)
+        self.pa_smooth = self._per_tool(
+            config, 'pressure_advance_smooth_time', 0., .2)
+        self.motor = None
+        self.orig_pa = None
         self.printer.register_event_handler("klippy:connect",
                                             self._handle_connect)
+        self.printer.register_event_handler("klippy:ready",
+                                            self._handle_ready)
         for cmd in ("KILN_TOOL_TEMP", "KILN_REQUIRE_TOOL"):
             self.gcode.register_command(
                 cmd, getattr(self, "cmd_" + cmd),
                 desc=getattr(self, "cmd_%s_help" % (cmd,)))
+
+    def _per_tool(self, config, option, lo, hi):
+        raw = config.get(option, None)
+        if raw is None:
+            return [None] * self.count
+        vals = [v.strip() for v in raw.split(',')]
+        if len(vals) == 1:
+            vals = vals * self.count
+        if len(vals) != self.count:
+            raise config.error("kiln_tools: %s needs one value, or one per"
+                               " hotend (%d)" % (option, self.count))
+        try:
+            out = [float(v) for v in vals]
+        except ValueError:
+            raise config.error("kiln_tools: %s: '%s' is not a number"
+                               % (option, raw))
+        if any(not lo <= v <= hi for v in out):
+            raise config.error("kiln_tools: %s: %g to %g" % (option, lo, hi))
+        return out
 
     def _handle_connect(self):
         for name in self.hotends:
             if self.printer.lookup_object(name, None) is None:
                 raise self.printer.config_error(
                     "kiln_tools: no [%s]" % (name,))
+        # One extruder motor for the tools: pressure advance follows the
+        # tool (SET_PRESSURE_ADVANCE and ACTIVATE_EXTRUDER wrapped). A
+        # motor per hotend: Klipper's own, per extruder
+        motors = [n for n in self.hotends if getattr(
+            self.printer.lookup_object(n), 'extruder_stepper', None)
+            is not None]
+        if len(motors) == 1:
+            self.motor = motors[0]
+            st = self.printer.lookup_object(self.motor).extruder_stepper
+            for k in range(self.count):
+                if self.pa[k] is None:
+                    self.pa[k] = float(getattr(st, 'pressure_advance', 0.))
+                if self.pa_smooth[k] is None:
+                    self.pa_smooth[k] = float(getattr(
+                        st, 'pressure_advance_smooth_time', .04))
+            self.orig_pa = self.gcode.register_command(
+                "SET_PRESSURE_ADVANCE", None)
+            self.gcode.register_command(
+                "SET_PRESSURE_ADVANCE", self.cmd_SET_PRESSURE_ADVANCE,
+                desc=self.cmd_SET_PRESSURE_ADVANCE_help)
+            orig_act = self.gcode.register_command("ACTIVATE_EXTRUDER", None)
+            if orig_act is not None:
+                def activate(gcmd):
+                    orig_act(gcmd)
+                    name = gcmd.get('EXTRUDER', '')
+                    if name in self.hotends:
+                        self._apply_pa(self.hotends.index(name))
+                self.gcode.register_command(
+                    "ACTIVATE_EXTRUDER", activate,
+                    desc="Change the active extruder (and the shared"
+                         " motor's pressure advance to its tool's)")
         self.changer = self.printer.lookup_object(self.changer_name, None)
         self.print_start = self.printer.lookup_object('kiln_print_start',
                                                       None)
@@ -150,6 +210,53 @@ class KilnTools:
                      " heat-up queue)")
         self.heat_timer = self.reactor.register_timer(self._heat_next,
                                                       self.reactor.NEVER)
+
+    def _handle_ready(self):
+        if self.motor is not None and self.mounted() >= 0:
+            self._apply_pa(self.mounted())
+
+    # Pressure advance per tool on a shared motor
+    def _apply_pa(self, n):
+        if self.motor is None or self.orig_pa is None:
+            return
+        params = {'EXTRUDER': self.motor, 'ADVANCE': "%.6f" % self.pa[n],
+                  'SMOOTH_TIME': "%.6f" % self.pa_smooth[n]}
+        line = "SET_PRESSURE_ADVANCE " + " ".join(
+            "%s=%s" % kv for kv in params.items())
+        self.orig_pa(self.gcode.create_gcode_command(
+            "SET_PRESSURE_ADVANCE", line, params))
+
+    cmd_SET_PRESSURE_ADVANCE_help = (
+        "Set a tool's pressure advance: [EXTRUDER=<hotend>|T=<n>]"
+        " [ADVANCE=] [SMOOTH_TIME=] (default the tool in use); kept per"
+        " tool, applied to the shared extruder motor while it is in use")
+
+    def cmd_SET_PRESSURE_ADVANCE(self, gcmd):
+        name = gcmd.get('EXTRUDER', None)
+        if gcmd.get('T', None) is not None:
+            n = gcmd.get_int('T', minval=0, maxval=self.count - 1)
+        elif name is not None and name in self.hotends:
+            n = self.hotends.index(name)
+        elif name is not None and name != self.motor:
+            raise gcmd.error("SET_PRESSURE_ADVANCE: no extruder '%s'"
+                             % (name,))
+        else:
+            n = self.mounted()
+            if n < 0:
+                raise gcmd.error("SET_PRESSURE_ADVANCE: no tool in use;"
+                                 " name one (T= or EXTRUDER=)")
+        pa = gcmd.get_float('ADVANCE', self.pa[n], minval=0.)
+        st = gcmd.get_float('SMOOTH_TIME', self.pa_smooth[n], minval=0.,
+                            maxval=.2)
+        changed = 'ADVANCE' in gcmd.get_command_parameters() or \
+            'SMOOTH_TIME' in gcmd.get_command_parameters()
+        self.pa[n], self.pa_smooth[n] = pa, st
+        if n == self.mounted():
+            self._apply_pa(n)
+        if not changed or n != self.mounted():
+            gcmd.respond_info("T%d: pressure_advance %.6f smooth_time %.6f%s"
+                              % (n, pa, st, "" if n == self.mounted()
+                                 else " (kept for its pick-up)"))
 
     # Which tool is in use
     def mounted(self):
@@ -360,7 +467,9 @@ class KilnTools:
                 'idle_temps': list(self.idle_temps),
                 'idle_heating': self.idle_heating,
                 'max_heating': self.max_heating,
-                'heat_queue': [list(q) for q in self.heat_queue]}
+                'heat_queue': [list(q) for q in self.heat_queue],
+                'pressure_advance': list(self.pa),
+                'pressure_advance_smooth_time': list(self.pa_smooth)}
 
 
 def load_config(config):

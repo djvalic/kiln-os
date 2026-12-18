@@ -950,6 +950,15 @@ description.
 Klipper's `[idle_timeout]` (600 s) turns every heater off when the printer sits idle, docked
 tools included.
 
+#### Pressure advance per tool
+
+The four tools share the carriage's one extruder motor, but each nozzle and filament wants its own
+pressure advance. `[kiln_tools]` keeps one per tool (and its smooth time): `SET_PRESSURE_ADVANCE`
+and `M900 K<value>` set the tool in use's, or `T=<n>` / `EXTRUDER=extruder<n>`'s (kept for its
+pick-up); every pick-up (`ACTIVATE_EXTRUDER`) puts the new tool's on the motor. Starting values:
+`pressure_advance` / `pressure_advance_smooth_time` in `[kiln_tools]` (`print.cfg`), one value or
+one per tool, else `[extruder]`'s. `printer.kiln_tools.pressure_advance` lists them.
+
 ### OrcaSlicer
 
 Machine start G-code (one line):
