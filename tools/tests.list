@@ -65,6 +65,7 @@ test_creator5_ripple_calibrate.py creator5
 test_creator5_stock_probe.py creator5
 test_creator5_toolchange.py creator5
 test_kiln_tools.py          all
+test_kiln_setup_tools.py    all
 test_kiln_print_start.py    all
 test_creator5_print_macros.py creator5
 test_creator5_tool_align.py creator5

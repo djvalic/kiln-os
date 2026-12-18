@@ -498,6 +498,63 @@ differs from the AD5X:
 
 The Neptune 4 Max's settings and steps: `docs/neptune4max/setup-and-print.md`.
 
+### Printers with several tools (`[kiln_tools]`)
+
+A printer with more than one hotend loads Kiln's `[kiln_tools]`
+(`docs/layers.md`, "Capabilities"). The wizard goes by that, never by the
+printer's name. The steps change as follows:
+
+- **Left out:** `probe` and `zoffset`. They calibrate one nozzle against the
+  probe, but each tool's nozzle has its own height. `nozzle` was already
+  left out with more than one extruder.
+- **Self-check:**
+  - It checks that the tool changer's sensors agree (`Tool sensors`: the
+    changer's `mounted()` isn't -2, its `explain()` as the detail).
+  - It heater-tests every hotend, as one check each (`Nozzle heater T<n>`).
+    At most `max_heating` hotends heat at once; the bed heats with the first
+    group.
+  - Without `idle_heating`, only the tool in use is tested. The others show
+    "not tested", which doesn't fail the check.
+  - The targets are set directly, not through `KILN_TOOL_TEMP`, so no tool
+    keeps the test temperature as its print temperature.
+- **PID:** `HEATERS=` is `both` (every hotend, then the bed, the default),
+  `nozzle`, `bed`, or one hotend's name.
+  - With `pid_tools_gcode` (`{target}`, `{tools}` as `0,1,2,3`), the hotends
+    are tuned by the printer's own command, which puts each tool where it
+    must be tuned.
+  - Without it, `PID_CALIBRATE` tunes each hotend where it is. Without
+    `idle_heating`, a tool not in use is refused.
+  - The result lists each tool's values, then the bed's.
+
+The Creator 5 (`klipper/creator5/setup.cfg`, included by `creator5.cfg`;
+draft, not yet run on the printer):
+
+- **Steps:** self-check, PID, bed mesh, vibration compensation, summary,
+  Save.
+- **PID:** `pid_tools_gcode: TOOLS_PID_CALIBRATE TARGET={target:g}
+  TOOLS={tools}` picks each tool up and tunes it on the carriage, so it
+  needs tool changes on.
+- **Mesh:** `mesh_gcode: _PRINT_START_MESH MESH=1 ADAPTIVE=0` homes Z on
+  the pin with the carriage empty and meshes the whole bed.
+- **Saving:** `tuning_sections` lists the four hotends, the bed and the
+  input shaper. `creator5.cfg` sets them, so `SAVE_CONFIG` writes them to
+  `kiln-tuning.cfg`.
+- **No screen yet:** the screen has no wizard yet (the AD5X's wizard pages
+  are AD5X patches), so `SETUP_WIZARD` opens it as a Fluidd/Mainsail
+  prompt.
+
+Still to do on the Creator 5, in order:
+
+1. Run each step on the printer.
+2. A per-tool offsets step: each nozzle's height by the paper test
+   (`KILN_Z_OFFSET`), then X/Y by the printed alignment
+   (`KILN_ALIGN_CYLINDERS`). This is `probe.tool_offset` in the device
+   description.
+3. A filament step: each tool's material.
+4. A purge-spot check, as the AD5X's purge box step.
+5. The wizard's pages on the screen for `printer.kiln_setup` (its `steps`
+   come from the printer, so the pages can be shared between printers).
+
 ## Klipper side: implementation notes
 
 - Klipper has one G-code lock. A step runs in a reactor callback and
