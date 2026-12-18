@@ -60,6 +60,12 @@ preset and the type "FlashForge Creator 5". At the first start HelixScreen merge
 | `0132-creator5-z-offset-kiln-paper-test` | Calibration > Z offset runs Kiln's per-tool paper test where `creator5_nozzle_floor` is present: a head chooser on the start page (arrows, "Tool 4 (T3)", the mounted head first) with its saved offset read from Kiln, Start sends `KILN_Z_OFFSET_CALIBRATE T=<n>` (no approach move, no probe preparation), the steps `TESTZ`, Accept `ACCEPT` with no `SAVE_CONFIG` (Kiln saves it). The test starts at the saved offset, so the first feel checks it; the readout and the result show the head's offset, not the raw Z; Next beside Done calibrates the next head. Upstream's gcode-offset run would lower the empty carriage's pin and set the offset to the jog |
 | `0131-creator5-fbdev-page-flip` | Against tearing: where the framebuffer has two pages (480 x 2400 virtual on the X2600), the fbdev backend composes each frame in memory and pans to the hidden page once it is complete, instead of LVGL drawing into the page on screen. The page just left is written again one refresh after the pan. The X2600's `FBIO_WAITFORVSYNC` isn't used: it waits for an interrupt that doesn't come in the driver's RDMA mode, so each call times out after 3 s. At exit the display goes back to page 0. `HELIX_FBDEV_PAGEFLIP=0` turns it off |
 
+The shared patch `0138-settings-no-guessed-led-strip` (both printers) stops
+HelixScreen guessing an LED strip: a settings file without a `leds` block
+used to get `neopixel chamber_light`, which neither printer has, so the
+light buttons did nothing. Now no strip is selected until one is chosen in
+Settings or set by the printer's preset.
+
 Home layout (tracks of half a cell, 12 x 8):
 
 ```

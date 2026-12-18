@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Fri, 18 Dec 2026 01:21:46 -0700
+Subject: [PATCH] settings: a printer without a leds block gets no guessed LED
+ strip
+
+Config::init() fills in missing printer fields. For a printer node with
+no "leds" block it wrote {"strip": "neopixel chamber_light"}, a generic
+guess, and then seeded leds/selected (and from it the light's
+auto-state strips) with that name. A machine without that object, which
+is every Kiln printer (the Creator 5 Pro's light is "led chamber_led",
+the plain Creator 5 has none), had its light controls pointed at
+nothing and got "Configured LED strip not found". A fresh install
+(get_default_printer_config) and the version-0 migration already leave
+the strip empty, and upstream keeps leds/strip out of the preset role
+seeding for the same reason; only settings files that lack a leds block
+(older or hand-made ones) hit the guess.
+
+The fallback is now {"strip": "", "selected": []}, the fresh-install
+value, so the preset and LED setup pick the real light. The migration
+comment that described the old placeholder is shortened to match.
+
+Tests: test_config's "a printer without a leds block selects no LED
+strip" loads a current-version document whose printer has no leds block
+and finds strip "" and selected [].
+
+Kiln per-printer split: shared (any printer whose settings file lacks a
+leds block can hit this).
+
+Upstream: candidate (the guess is upstream's, not Kiln's)
+---
+ src/settings/config.cpp            |  4 +++-
+ src/settings/config_migrations.cpp |  4 +---
+ tests/unit/test_config.cpp         | 20 ++++++++++++++++++++
+ 3 files changed, 24 insertions(+), 4 deletions(-)
+
+diff --git a/src/settings/config.cpp b/src/settings/config.cpp
+index d35677d0..0b7aa5e5 100644
+--- a/src/settings/config.cpp
++++ b/src/settings/config.cpp
+@@ -1102,7 +1102,9 @@ void Config::init(const std::string& config_path, LoadPolicy policy) {
+             ensure("heaters", {{"bed", "heater_bed"}, {"hotend", "extruder"}});
+             ensure("temp_sensors", {{"bed", "heater_bed"}, {"hotend", "extruder"}});
+             ensure("fans", {{"part", "fan"}, {"hotend", "heater_fan hotend_fan"}});
+-            ensure("leds", {{"strip", "neopixel chamber_light"}});
++            // No LED guess: a strip name the machine lacks raises "Configured LED strip
++            // not found". Empty, as on a fresh install; LED setup picks the real light.
++            ensure("leds", {{"strip", ""}, {"selected", json::array()}});
+ 
+             // Ensure leds/selected array exists (for multi-LED support)
+             json& leds = printer["leds"];
+diff --git a/src/settings/config_migrations.cpp b/src/settings/config_migrations.cpp
+index 1d7118d7..d2858f84 100644
+--- a/src/settings/config_migrations.cpp
++++ b/src/settings/config_migrations.cpp
+@@ -75,9 +75,7 @@ static void move_single_printer_under_printers(json& config) {
+ 
+     json printer_data = *printer_obj;
+ 
+-    // A printer with no LEDs gets an explicit empty selection. Config::init()
+-    // fills an absent leds block with a placeholder strip and selects it, which
+-    // would pre-select an LED the printer does not have.
++    // A printer with no LEDs gets an explicit empty selection.
+     if (!printer_data.contains("leds")) {
+         printer_data["leds"] = {{"selected", json::array()}};
+     }
+diff --git a/tests/unit/test_config.cpp b/tests/unit/test_config.cpp
+index 16290303..a6041b15 100644
+--- a/tests/unit/test_config.cpp
++++ b/tests/unit/test_config.cpp
+@@ -1140,6 +1140,26 @@ TEST_CASE("Config: version-0 document selects its legacy LED strip",
+     std::filesystem::remove_all(temp_dir);
+ }
+ 
++// A printer node without a leds block gets the fresh-install LED defaults, not a
++// guessed strip: "neopixel chamber_light" is missing on most machines and made the
++// light controls report "Configured LED strip not found".
++TEST_CASE("Config: a printer without a leds block selects no LED strip",
++          "[core][config][migration]") {
++    json doc = {{"config_version", kCurrentConfigVersion},
++                {"wizard_completed", true},
++                {"active_printer_id", "default"},
++                {"printers",
++                 {{"default", {{"moonraker_host", "127.0.0.1"}, {"moonraker_port", 7125}}}}}};
++    SettingsFile file("helix_test_no_leds_block", doc);
++
++    BackupGuard guard;
++    Config test_config;
++    test_config.init(file.path);
++
++    REQUIRE(test_config.get<std::string>("/printers/default/leds/strip", "x") == "");
++    REQUIRE(test_config.get<json>("/printers/default/leds/selected", json()) == json::array());
++}
++
+ TEST_CASE("Config: version-0 migration restructures single printer to multi-printer",
+           "[core][config][migration][v4]") {
+     // A version-0 document in the single /printer shape the shipped presets use
+-- 
+2.43.0
+
