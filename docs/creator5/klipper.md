@@ -999,8 +999,8 @@ Temperatures for other tools are kept for their changes ([Tool changes in a prin
 2. The bed heater on (no wait yet); the chamber heater if there is one.
 3. A tool left on the carriage: bed down to `travel_z`, `G28 X Y` if needed, `UNSELECT_TOOL`,
    check the carriage is empty.
-4. `G28 X Y` with the carriage empty (not again when step 3 just homed them). Z homes once, in
-   step 6.
+4. `G28 X Y` with the carriage empty, only when X or Y isn't homed (a printer still homed from
+   before keeps its X/Y). Z homes once, in step 6.
 5. Wait for the bed; heat soak.
 6. `G28 Z` on the hot bed (on the pin, `safe_z_home` ends 10 mm under it), then `BED_MESH_CALIBRATE` (adaptive) or the saved mesh; the bed
    down to `travel_z`.
