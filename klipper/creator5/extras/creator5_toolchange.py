@@ -73,7 +73,9 @@
 # values are stock's (printer.motor.cfg, docs/creator5/stock-klipper.md):
 # grip at current reference 0.25 with a 0.07 mm move at 0.25 mm/s (accel
 # 1.5); release at 0.35 with a -0.1 mm move at 0.5 mm/s (accel 1.5) that
-# stops on the endstop at the open end, then 0.05 after 1 s. The order of
+# stops on the endstop at the open end, then 0.05 (stock: after 1 s; ours
+# after rest_delay, 0.2 s: the endstop has already said open, and the
+# switch check after going out catches a tool still held). The order of
 # the moves and what the switches say along the way are stock's, observed:
 # pick up = X to approach_x, Y to the dock, in along X to the dock, grip
 # (dock and grip switch both closed; the grip switch closes on arrival, before
@@ -218,7 +220,7 @@ class Creator5Toolchange:
                                             maxval=0.2)
         self.release_speed = config.getfloat('release_speed', 0.5, above=0.)
         self.release_accel = config.getfloat('release_accel', 1.5, above=0.)
-        self.rest_delay = config.getfloat('rest_delay', 1., minval=0.,
+        self.rest_delay = config.getfloat('rest_delay', .2, minval=0.,
                                           maxval=10.)
         self.buttons = None
         self.status = 'ready'

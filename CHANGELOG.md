@@ -21,6 +21,7 @@ the issue: it is closed by hand after the release.
   - **`M104`/`M109` without `T` as stock Klipper's.** With the carriage empty they heat Klipper's active extruder (T0 after a start, otherwise the last tool picked up) instead of being refused, so a file that heats before `PRINT_START` starts as it would on stock Klipper or zMod. `M104 S0` turns off that hotend only, not every one. This is `[kiln_tools]`'s, for every multi-tool printer.
   - **zMod's `START_PRINT`** (`EXTRUDER_TEMP=`, `BED_TEMP=`, `TOOL=`, `FORCE_LEVELING=1`) runs `PRINT_START`. OpenCreator's `C5_PRINT_START` can't be a Klipper macro name (Klipper reads it as the G-code `C5`), so files sliced for it need `PRINT_START` in the start G-code.
 - Creator 5 (experimental): **shorter tool change and purge spot paths**.
+  - **A tool drop waits 0.2 s after the grip opens instead of 1 s** (`rest_delay` in `[creator5_toolchange]`). The grip's endstop already says it is open, and the switch check after leaving the dock catches a tool still held.
   - A tool change made by Kiln's own macros (in a print, print start, end, load, unload, purge, alignment, wiper setup) no longer drives the head back to where it was before going somewhere else: it ends in the docks' lane, and the next move takes its own way. `SELECT_TOOL`/`UNSELECT_TOOL RETURN=0` does this from the console.
   - From X 250 or less, the head goes to a dock's lane in one diagonal move, never past X 250 while Y moves.
   - A pick-up right after a drop no longer opens the grip a second time.
