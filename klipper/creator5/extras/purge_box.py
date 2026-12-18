@@ -12,10 +12,19 @@
 # #z:                     # Z for MOVE=1 when Z is homed; unset: Z untouched
 # #homed_axes: xy         # axes MOVE=1 needs homed
 # #speed: 100             # mm/s
+# #prepare_gcode:         # the wizard's purge spot check: run first (a tool
+# #                       # on the carriage, homed); unset: G28 if needed
+# #done_gcode:            # and after the check (out of the spot)
 #
 # TRASH_OFFSET [X=<dx>] [Y=<dy>] [DX=<step>] [DY=<step>] [RESET=1] [MOVE=1]
-# sets the offset (X/Y absolute, DX/DY added to it; RESET=1 back to the
-# factory spot) and saves it; MOVE=1 then moves the nozzle there. The AD5X's
+# [SAVE=0] sets the offset (X/Y absolute, DX/DY added to it; RESET=1 back
+# to the factory spot) and saves it (SAVE=0: this session only); MOVE=1
+# then moves the nozzle there.
+#
+# With the setup wizard ([kiln_setup]) it adds the step purge_spot (after
+# the bed mesh): the nozzle to the spot, arrows that move the spot within
+# its range, saved when the owner says the nozzle is over the box; Abort
+# keeps the spot as it was. The AD5X's
 # macro of the same name (klipper/ad5x/ad5x.cfg) takes the same parameters,
 # so HelixScreen drives both. Creator 5 only for now: the AD5X keeps its
 # macros (_PURGE_BOX_POS, which its IFS and setup wizard read) until it
@@ -40,6 +49,9 @@ class PurgeBox:
         if set(self.homed_axes) - set('xyz'):
             raise config.error("purge_box: homed_axes: x, y and z only")
         self.speed = config.getfloat('speed', 100., above=0.)
+        self.prepare_gcode = config.get('prepare_gcode', '')
+        self.done_gcode = config.get('done_gcode', '')
+        self.setup = None
         self.dx = self.dy = 0.
         self.printer.load_object(config, 'save_variables')
         self.printer.register_event_handler("klippy:connect",
@@ -71,6 +83,11 @@ class PurgeBox:
         # range) is not used: the factory spot instead.
         if self._in_range(dx, dy):
             self.dx, self.dy = dx, dy
+        setup = self.printer.lookup_object('kiln_setup', None)
+        if setup is not None and hasattr(setup, 'register_step') and \
+                setup.register_step("purge_spot", "Purge spot check",
+                                    self._step, after="mesh"):
+            self.setup = setup
 
     def _in_range(self, dx, dy):
         return (self.range_x[0] <= dx <= self.range_x[1]
@@ -98,7 +115,7 @@ class PurgeBox:
         move = gcmd.get_int('MOVE', 0)
         if move:
             self._check_homed(gcmd)
-        if (dx, dy) != self._saved():
+        if gcmd.get_int('SAVE', 1) and (dx, dy) != self._saved():
             value = "{}" if (dx, dy) == (0., 0.) else (
                 "{'x': %r, 'y': %r}" % (dx, dy))
             self.printer.lookup_object('gcode').run_script_from_command(
@@ -147,6 +164,66 @@ class PurgeBox:
         else:
             toolhead.manual_move([x, y, None], self.speed)
         toolhead.wait_moves()
+
+    # The setup wizard's step
+    JOG = {'xm': (-1, 0), 'xp': (1, 0), 'ym': (0, -1), 'yp': (0, 1)}
+
+    def _step(self, params):
+        s = self.setup
+        if self.prepare_gcode:
+            s.status("Getting ready")
+            s.run_gcode(self.prepare_gcode)
+        else:
+            s.home()
+        start = (self.dx, self.dy)
+        saved = False
+        step = 1.
+        try:
+            s.status("To the purge spot")
+            s.run_gcode("TRASH_OFFSET MOVE=1 SAVE=0")
+            note = ""
+            while True:
+                x, y = self.position()
+                key = s.ask("Purge spot", [
+                    "Is the nozzle over the purge box, where purged"
+                    " filament drops in? If not, move it with the arrows"
+                    " (%g mm a press)." % (step,),
+                    "Spot X%.1f Y%.1f, %+.1f / %+.1f mm from the factory"
+                    " spot%s" % (x, y, self.dx, self.dy, note)],
+                    [("X-", "xm"), ("X+", "xp"), ("Y-", "ym"), ("Y+", "yp"),
+                     ("%g mm steps" % (.2 if step == 1. else 1.,), "step"),
+                     ("Factory spot", "reset"),
+                     ("It's over the box", "ok", "primary")])
+                note = ""
+                if key == 'ok':
+                    break
+                if key == 'step':
+                    step = .2 if step == 1. else 1.
+                    continue
+                if key == 'reset':
+                    s.run_gcode("TRASH_OFFSET RESET=1 MOVE=1 SAVE=0")
+                    continue
+                ux, uy = self.JOG[key]
+                dx = round(self.dx + ux * step, 3)
+                dy = round(self.dy + uy * step, 3)
+                if not self._in_range(dx, dy):
+                    note = (". That's as far as it goes: X %+g to %+g, Y %+g"
+                            " to %+g mm" % (self.range_x + self.range_y))
+                    continue
+                s.run_gcode("TRASH_OFFSET X=%.3f Y=%.3f MOVE=1 SAVE=0"
+                            % (dx, dy))
+            s.run_gcode("TRASH_OFFSET X=%.3f Y=%.3f" % (self.dx, self.dy))
+            saved = True
+        finally:
+            if not saved:
+                # Abort or an error: the spot as it was (nothing was saved)
+                self.dx, self.dy = start
+        if self.done_gcode:
+            s.run_gcode(self.done_gcode)
+        x, y = self.position()
+        s.result("purge spot X%.1f Y%.1f (offset %+.1f, %+.1f)"
+                 % (x, y, self.dx, self.dy))
+        s.step_done("Purge spot saved")
 
     def get_status(self, eventtime):
         x, y = self.position()

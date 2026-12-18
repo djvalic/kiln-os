@@ -790,6 +790,10 @@ to 10 mm each way:
   the offset in `variables.cfg` (`trash_offset`, the AD5X's key and parameters); `MOVE=1`
   then moves the nozzle there. MOVE needs X and Y homed, goes out to X 250 (`clear_x`, in
   front of the docks) before any Y move, and leaves Z alone (no `z` set).
+- `SAVE=0` keeps the offset for the session only (until a restart): the setup wizard's
+  purge spot check jogs with it and saves once at the end.
+- The Y range is -2 to 5 (`offset_y` in `creator5.cfg`): below Y 248 the head would come
+  too close to T3 in its dock.
 - Its status (`printer.purge_box`: `x`, `y`, `dx`, `dy`, the factory spot and the ranges)
   is for the screen and, later, the purge in a tool change. Nothing purges there yet: the
   tool change runs cold.

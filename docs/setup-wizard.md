@@ -554,13 +554,25 @@ printer's name. The steps change as follows:
 The Creator 5 (`klipper/creator5/setup.cfg`, included by `creator5.cfg`;
 draft, not yet run on the printer):
 
-- **Steps:** self-check, PID, bed mesh, vibration compensation, summary,
-  Save.
+- **Steps:** self-check, PID, bed mesh, purge spot check, vibration
+  compensation, tool offsets, nozzle wiper, summary, Save.
 - **PID:** `pid_tools_gcode: TOOLS_PID_CALIBRATE TARGET={target:g}
   TOOLS={tools}` picks each tool up and tunes it on the carriage, so it
   needs tool changes on.
 - **Mesh:** `mesh_gcode: _PRINT_START_MESH MESH=1 ADAPTIVE=0` homes Z on
   the pin with the carriage empty and meshes the whole bed.
+- **Purge spot check** (`purge_spot`, `[purge_box]`'s own step): T0 picked
+  up (`prepare_gcode: _KILN_SETUP_TOOL_ON`), the nozzle at the purge spot
+  at the travel height. Buttons X-, X+, Y-, Y+ (1 or 0.2 mm a press),
+  Factory spot, and It's over the box. The offset stays in its range
+  (X -10 to 10, Y -2 to 5: Y 248-255 keeps the head clear of T3's dock);
+  a press past it is shown and nothing moves. A Y jog goes out to X 250,
+  along Y, and back in, as every move at the spot does. The jogs are
+  `TRASH_OFFSET ... SAVE=0`; the answer saves the spot once, and an abort
+  puts the one from before back. Then `_KILN_LEAVE_PURGE` (out to the
+  lane); T0 stays on the carriage.
+- **Tool offsets** (`tool_offsets`, `[kiln_tool_offsets]` in
+  `setup.cfg`): see below.
 - **Saving:** `tuning_sections` lists the four hotends, the bed and the
   input shaper. `creator5.cfg` sets them, so `SAVE_CONFIG` writes them to
   `kiln-tuning.cfg`.
@@ -571,14 +583,32 @@ draft, not yet run on the printer):
 Still to do on the Creator 5, in order:
 
 1. Run each step on the printer.
-2. A per-tool offsets step: each nozzle's height by the paper test
-   (`KILN_Z_OFFSET`), then X/Y by the printed alignment
-   (`KILN_ALIGN_CYLINDERS`). This is `probe.tool_offset` in the device
-   description.
-3. A filament step: each tool's material.
-4. A purge-spot check, as the AD5X's purge box step.
-5. The wizard's pages on the screen for `printer.kiln_setup` (its `steps`
+2. A filament step: each tool's material.
+3. The wizard's pages on the screen for `printer.kiln_setup` (its `steps`
    come from the printer, so the pages can be shared between printers).
+
+### Tool offsets (`[kiln_tool_offsets]`)
+
+A printer with more than one tool (`[kiln_tools]`) and a
+`[kiln_tool_offsets]` section gets a `tool_offsets` step, after vibration
+compensation. Each nozzle's height against the probe, then the tools' X/Y
+against each other, by the printer's own commands:
+
+- `z_gcode` (needed; `{tool}` is the tool's number): one tool's paper
+  test, through `paper_test` (prompt `paper_test`, as the `probe` step:
+  `ACTION=adjust DELTA=`, `ACTION=accept`, `ACTION=abort`). The Creator 5:
+  `KILN_Z_OFFSET_CALIBRATE T={tool}`, which saves the tool's Z offset on
+  accept.
+- `xy_gcode` (optional; `{tools}` as `0,1,2,3`): the X/Y alignment. The
+  Creator 5: `KILN_ALIGN_CYLINDERS TOOLS={tools} APPLY=1`, which prints a
+  cylinder with each tool, measures them on the pin and saves the
+  offsets. `xy_text` is what the question says about it.
+- Each tool is asked first: Paper test, Skip Tn, or Skip the rest. Then,
+  with more than one tool and `xy_gcode` set: Print and measure, or Skip.
+- `TOOLS=1,3` (endpoint param `tools`) runs only those tools.
+- The result names the tools set, the ones skipped, and whether X/Y was
+  aligned. `printer.kiln_tool_offsets`: `xy` (an `xy_gcode` is set),
+  `last` (the last result).
 
 ## Klipper side: implementation notes
 
@@ -615,6 +645,7 @@ SETUP_WIZARD_STEP STEP=pid                  ; ~10-20 min (bed is slow)
 SETUP_WIZARD_STEP STEP=pid HEATERS=extruder ; the nozzle only (after a nozzle change)
 SETUP_WIZARD_STEP STEP=mesh KEEP_BED=1
 SETUP_WIZARD_STEP STEP=shaper               ; X, then Y
+SETUP_WIZARD_STEP STEP=tool_offsets TOOLS=0,1   ; tool changers: paper test, then X/Y
 SETUP_WIZARD_STEP STEP=filament MATERIAL_2=PETG   ; HEAD=AUTO finds the slot in the toolhead
 SETUP_WIZARD_STEP STEP=ifs                  ; slots loaded in the IFS first
 SETUP_WIZARD_STEP STEP=zoffset MATERIAL=PLA
