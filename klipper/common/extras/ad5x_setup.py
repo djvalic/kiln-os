@@ -2184,9 +2184,12 @@ class AD5XSetup:
                 added.append(name)
         steps = [s for s in KILN_STEPS if s in have]
         for name in added:
-            after = self.plugin_steps[name]['after']
-            at = steps.index(after) + 1 if after in steps \
-                else steps.index("summary")
+            # after: a step name, or several, the first one present
+            at = steps.index("summary")
+            for after in self.plugin_steps[name]['after'] or ():
+                if after in steps:
+                    at = steps.index(after) + 1
+                    break
             steps.insert(at, name)
         return tuple(steps)
     def _step_available(self, entry):
@@ -2686,8 +2689,9 @@ class AD5XSetup:
         """Add a step (or replace one of Kiln's, replaces=True: its name
         and place). handler(params): the step, params the command's
         parameters (upper case names); returning is done, a command error
-        failed (step_failed). after: the step it follows (default: before
-        the summary). available(): False leaves the step out on this
+        failed (step_failed). after: the step it follows, or a list of
+        them (the first one this printer has; default: before the
+        summary). available(): False leaves the step out on this
         printer (asked at Klipper's connect). kiln: a step of Kiln's own
         modules (KILN_MODULE_STEPS, or replacing a core step): a plugin's
         step with replaces=True takes its place, whichever registers
@@ -2713,10 +2717,14 @@ class AD5XSetup:
                 and name in KILN_MODULE_STEPS:
             raise error("register_step %s: one of Kiln's steps; "
                         "replaces=True to take its place" % (name,))
-        if after is not None and (after == "finish" or not
-                                  STEP_NAME_RE.match(str(after))):
-            raise error("register_step %s: after='%s' is not a step it can "
-                        "follow" % (name, after))
+        if isinstance(after, (list, tuple)):
+            after = tuple(str(a) for a in after) or None
+        elif after is not None:
+            after = (str(after),)
+        for a in after or ():
+            if a == "finish" or not STEP_NAME_RE.match(a):
+                raise error("register_step %s: after='%s' is not a step it "
+                            "can follow" % (name, a))
         held = self.plugin_steps.get(name)
         # A core step keeps its place (KILN_STEPS); a Kiln module's step
         # its after, also when a plugin's step replaces it

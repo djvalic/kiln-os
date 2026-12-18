@@ -122,7 +122,8 @@ class KilnToolOffsets:
         setup = self.printer.lookup_object('kiln_setup', None)
         if setup is not None and hasattr(setup, 'register_step') and \
                 setup.register_step("tool_offsets", "Tool offsets",
-                                    self._step, after="shaper",
+                                    self._step,
+                                    after=("filament", "shaper"),
                                     available=self._available, kiln=True):
             self.setup = setup
 
@@ -219,9 +220,34 @@ class KilnToolOffsets:
         s.result(self.last)
         s.step_done("Tool offsets: %s" % (self.last,))
 
+    def _no_material(self, tools):
+        """The tools ([kiln_materials]) with no material set: the printed
+        test heats each tool to its material's temperature"""
+        mats = self.printer.lookup_object('kiln_materials', None)
+        if mats is None or not hasattr(mats, 'status'):
+            return []
+        return [n for n in tools if n < len(mats.materials)
+                and not mats.status(n)['type']]
+
     def _manual(self, tools):
         s = self.setup
         done, skipped = [], []
+        print_xy = bool(self.xy_gcode) and len(tools) > 1
+        missing = self._no_material(tools) if print_xy else []
+        if missing:
+            names = ", ".join("T%d" % (n,) for n in missing)
+            key = s.ask("Materials first", [
+                "%s %s no material set. The printed test heats each tool"
+                " to its material's temperature: set the materials in the"
+                " Filament step first, then run this step again." % (
+                    names, "has" if len(missing) == 1 else "have"),
+                "Or do the paper test now and the printed test later."],
+                [("Stop and set the materials", "stop", "primary"),
+                 ("Paper test only", "paper")])
+            if key == 'stop':
+                s.step_failed("Set the material of %s first (Filament "
+                              "step), then run Tool offsets again" % (names,))
+            print_xy = False
         for i, n in enumerate(tools):
             key = s.ask("T%d: nozzle height" % (n,), [
                 "The paper test sets how high T%d's nozzle sits over the"
@@ -244,7 +270,9 @@ class KilnToolOffsets:
             s.paper_test(self.z_gcode.format(tool=n))
             done.append(n)
         xy = None
-        if self.xy_gcode and len(tools) > 1:
+        if missing:
+            xy = False
+        elif print_xy:
             key = s.ask("X/Y alignment of the tools", [self.xy_text],
                         [("Print and measure", "print", "primary"),
                          ("Skip", "skip")])
@@ -263,7 +291,10 @@ class KilnToolOffsets:
         if skipped:
             parts.append("height skipped: %s" % (
                 ", ".join("T%d" % (n,) for n in skipped),))
-        if xy is not None:
+        if missing:
+            parts.append("X/Y skipped: no material for %s" % (
+                ", ".join("T%d" % (n,) for n in missing),))
+        elif xy is not None:
             parts.append("X/Y %s" % ("aligned" if xy else "skipped",))
         self.last = "; ".join(parts) or "nothing done"
         s.result(self.last)

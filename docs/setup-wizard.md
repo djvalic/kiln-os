@@ -555,7 +555,12 @@ The Creator 5 (`klipper/creator5/setup.cfg`, included by `creator5.cfg`;
 draft, not yet run on the printer):
 
 - **Steps:** self-check, PID, bed mesh, purge spot check, vibration
-  compensation, tool offsets, filament, nozzle wiper, summary, Save.
+  compensation, filament, tool offsets, nozzle wiper, summary, Save. The
+  filament step comes first: the printed test heats each tool to its
+  material's temperature. Tool offsets with a tool that has no material
+  warns before anything runs, and offers to stop (set the materials, then
+  run it again) or do the paper test only. `KILN_ALIGN_CYLINDERS` from the
+  console stops with the same warning, unless `EXTRUDER=` is given.
 - **PID:** `pid_tools_gcode: TOOLS_PID_CALIBRATE TARGET={target:g}
   TOOLS={tools}` picks each tool up and tunes it on the carriage, so it
   needs tool changes on.
