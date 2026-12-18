@@ -37,6 +37,8 @@
 #   #travel_z: 10        # the height it travels and jogs at (mm)
 #   #z_min: 0             # the setup never goes lower (mm)
 #   #travel_speed: 100    # mm/s
+#   #jog_speed:           # mm/s for the setup step's X/Y jog buttons;
+#   #                     # default travel_speed
 #   #speed: 50            # mm/s along the strokes
 #   #z_speed: 5           # mm/s up and down
 #   #after_purge: True    # the printer's macros wipe after each purge
@@ -77,7 +79,9 @@
 #
 # Status printer.kiln_nozzle_wipe: ready (a wiper is set up), after_purge
 # (the wipe after each purge is on), wiper (kind, x, y, z, direction,
-# length, strokes, step) or None.
+# length, strokes, step) or None, wiper_error (why the wiper saved in
+# variables.cfg was not used at start, until one is set up or removed) or
+# None.
 #
 # Copyright (C) 2026  Kiln OS contributors
 #
@@ -118,21 +122,41 @@ def wiper_points(w):
     return pts
 
 
-def check_wiper(w):
-    """A saved wiper's fields, or None when it isn't one"""
+def wiper_fields(w):
+    """(a saved wiper's fields, None), or (None, why it isn't one)"""
+    if not isinstance(w, dict):
+        return None, "not a wiper's fields"
+    missing = [k for k in ('kind', 'x', 'y', 'z', 'direction', 'length',
+                           'strokes', 'step') if k not in w]
+    if missing:
+        return None, "%s missing" % (", ".join(missing),)
+    if w['kind'] not in KINDS:
+        return None, "unknown kind '%s' (%s)" % (w['kind'],
+                                                 ", ".join(sorted(KINDS)))
+    if w['direction'] not in DIRECTIONS:
+        return None, "unknown direction '%s' (%s)" % (
+            w['direction'], ", ".join(sorted(DIRECTIONS)))
+    out = {'kind': w['kind'], 'direction': w['direction']}
     try:
-        if w['kind'] not in KINDS or w['direction'] not in DIRECTIONS:
-            return None
-        out = {'kind': w['kind'], 'direction': w['direction']}
         for key in ('x', 'y', 'z', 'length', 'step'):
             out[key] = float(w[key])
+        key = 'strokes'
         out['strokes'] = int(w['strokes'])
-        if not (MIN_LENGTH <= out['length'] <= MAX_LENGTH
-                and 1 <= out['strokes'] <= 20 and 0. <= out['step'] <= 5.):
-            return None
-        return out
-    except (KeyError, TypeError, ValueError):
-        return None
+    except (TypeError, ValueError):
+        return None, "%s is not a number" % (key,)
+    if not MIN_LENGTH <= out['length'] <= MAX_LENGTH:
+        return None, "stroke length %g mm is outside %g-%g mm" % (
+            out['length'], MIN_LENGTH, MAX_LENGTH)
+    if not 1 <= out['strokes'] <= 20:
+        return None, "%d strokes is outside 1-20" % (out['strokes'],)
+    if not 0. <= out['step'] <= 5.:
+        return None, "step %g mm is outside 0-5 mm" % (out['step'],)
+    return out, None
+
+
+def check_wiper(w):
+    """A saved wiper's fields, or None when it isn't one"""
+    return wiper_fields(w)[0]
 
 
 class KilnNozzleWipe:
@@ -160,11 +184,15 @@ class KilnNozzleWipe:
             raise config.error("kiln_nozzle_wipe: z_min must be at least"
                                " 2 mm under travel_z")
         self.travel_speed = config.getfloat('travel_speed', 100., above=0.)
+        self.jog_speed = config.getfloat('jog_speed', self.travel_speed,
+                                         above=0.)
         self.speed = config.getfloat('speed', 50., above=0., maxval=300.)
         self.z_speed = config.getfloat('z_speed', 5., above=0., maxval=20.)
         self.after_purge = config.getboolean('after_purge', True)
         self.variable = config.get('variable', 'nozzle_wiper')
         self.wiper = None
+        # why the wiper saved in variables.cfg was not used, or None
+        self.wiper_error = None
         self.draft = None
         self._finding = None
         self.setup = None
@@ -182,17 +210,19 @@ class KilnNozzleWipe:
         saved = None
         if sv is not None:
             saved = getattr(sv, 'allVariables', {}).get(self.variable)
+        why = None
         if isinstance(saved, str):
             try:
                 saved = ast.literal_eval(saved)
             except (ValueError, SyntaxError):
-                saved = None
-        if saved is not None:
-            self.wiper = check_wiper(saved) if isinstance(saved, dict) \
-                else None
-            if self.wiper is None:
-                logging.info("kiln_nozzle_wipe: %s in variables.cfg is not a"
-                             " wiper; none used", self.variable)
+                why = "unreadable text"
+        if why is None and saved is not None:
+            self.wiper, why = wiper_fields(saved)
+        if why is not None:
+            self.wiper = None
+            self.wiper_error = why
+            logging.info("kiln_nozzle_wipe: %s in variables.cfg is not a"
+                         " wiper (%s); none used", self.variable, why)
         auto = None
         if sv is not None:
             auto = getattr(sv, 'allVariables', {}).get(
@@ -281,14 +311,21 @@ class KilnNozzleWipe:
             "RESTORE_GCODE_STATE NAME=_kiln_nozzle_wipe MOVE=0"
             % ("\n".join(lines),))
 
+    def _no_wiper(self):
+        """Why no wiper is used, for a console reply"""
+        if self.wiper_error is None:
+            return ("no wiper set up (the setup wizard's Nozzle wiper step,"
+                    " NOZZLE_WIPER_SETUP)")
+        return ("the wiper saved in variables.cfg (%s) was not used: %s."
+                " Set it up again with NOZZLE_WIPER_SETUP or"
+                " KILN_NOZZLE_WIPER" % (self.variable, self.wiper_error))
+
     cmd_WIPE_help = ("Wipe the nozzle on the wiper set up with"
                      " NOZZLE_WIPER_SETUP; PLAN=1 lists the moves only")
 
     def cmd_WIPE(self, gcmd):
         if self.wiper is None:
-            gcmd.respond_info("KILN_NOZZLE_WIPE: no wiper set up (the setup"
-                              " wizard's Nozzle wiper step,"
-                              " NOZZLE_WIPER_SETUP)")
+            gcmd.respond_info("KILN_NOZZLE_WIPE: " + self._no_wiper())
             return
 
         def error(msg):
@@ -355,7 +392,7 @@ class KilnNozzleWipe:
                          % (target[2], self.z_min))
                 continue
             self._move(s, tuple(target),
-                       self.z_speed if axis == 'z' else self.travel_speed)
+                       self.z_speed if axis == 'z' else self.jog_speed)
 
     def _step(self, params):
         s = self.setup
@@ -427,7 +464,7 @@ class KilnNozzleWipe:
         s.step_done("Wiper saved: purges end with a wipe")
 
     def _save(self, s, w):
-        self.wiper = w
+        self.wiper, self.wiper_error, self.draft = w, None, None
         s.run_gcode("SAVE_VARIABLE VARIABLE=%s VALUE=\"%r\""
                     % (self.variable, w))
 
@@ -435,7 +472,7 @@ class KilnNozzleWipe:
     def _describe(self):
         w = self.wiper
         if w is None:
-            text = "no wiper set up"
+            text = self._no_wiper()
         else:
             text = ("%s at X %.2f Y %.2f Z %.2f, %s %.1f mm, %d stroke%s%s"
                     % (w['kind'], w['x'], w['y'], w['z'], w['direction'],
@@ -613,11 +650,11 @@ class KilnNozzleWipe:
                 raise refuse("not saved: %s" % (why,))
         script = []
         if kind == 'none':
-            self.wiper = self.draft = None
+            self.wiper = self.draft = self.wiper_error = None
             script.append("SAVE_VARIABLE VARIABLE=%s VALUE=None"
                           % (self.variable,))
         elif w is not None:
-            self.wiper, self.draft = w, None
+            self.wiper, self.draft, self.wiper_error = w, None, None
             script.append("SAVE_VARIABLE VARIABLE=%s VALUE=\"%r\""
                           % (self.variable, w))
         if auto is not None:
@@ -631,7 +668,8 @@ class KilnNozzleWipe:
     def get_status(self, eventtime):
         return {'ready': self.wiper is not None,
                 'after_purge': self.after_purge,
-                'wiper': dict(self.wiper) if self.wiper else None}
+                'wiper': dict(self.wiper) if self.wiper else None,
+                'wiper_error': self.wiper_error}
 
 
 def load_config(config):
