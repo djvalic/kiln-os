@@ -174,7 +174,7 @@ class Creator5Toolchange:
         # frame) before any X/Y travel, never up
         self.travel_z = config.getfloat('travel_z', 10., minval=0.)
         self.travel_speed = config.getfloat('travel_speed', 100., above=0.,
-                                            maxval=300.)
+                                            maxval=600.)
         self.dock_speed = config.getfloat('dock_speed', 20., above=0.,
                                           maxval=100.)
         self.return_speed = config.getfloat('return_z_speed', 10., above=0.)
