@@ -523,6 +523,27 @@ the nozzle's, so every tool on a tool changer meets the wiper at the same
 place. `KILN_NOZZLE_WIPE` wipes on the saved wiper (`PLAN=1`: the moves
 only); `printer.kiln_nozzle_wipe` has `ready`, `after_purge`, `wiper`.
 
+Without the guided step (the console, a screen setting),
+`KILN_NOZZLE_WIPER` sets the same things. With no parameters it shows the
+saved wiper. Nothing moves except with `FIND=`.
+
+- `KIND=` `X=` `Y=` `Z=` `DIRECTION=` (`x`, `-x`, `y`, `-y`) `LENGTH=`
+  `STROKES=` `STEP=` change the saved wiper. A new one needs the first
+  six; strokes and step default to the kind's. Until all are given they
+  are kept, not saved (a restart loses them), and the reply says what is
+  missing. Then every stroke point is checked as above and the wiper saved.
+- `HERE=START`, `HERE=END`, `HERE=TOUCH` take the start, the end (direction
+  and length) or the wipe height from where the nozzle is now, jogged there
+  with X, Y and Z homed and a tool on.
+- `FIND=START`, `FIND=END` for a head pushed by hand: turn the motors off
+  (`M84`), push the head until the nozzle is over the stroke's start or
+  end, then `FIND=`. It homes X and Y and works out where the nozzle was
+  from the steps each motor made to its endstop. A tool must be on.
+  X homes first, toward X 0; on the Creator 5 that is away from the docks.
+  The height then needs `Z=` or `HERE=TOUCH`.
+- `KIND=none` removes the wiper. `AUTO=0`/`AUTO=1` turns the wipe after
+  each purge off or on (saved as `nozzle_wiper_auto`).
+
 ### Printers with several tools (`[kiln_tools]`)
 
 A printer with more than one hotend loads Kiln's `[kiln_tools]`

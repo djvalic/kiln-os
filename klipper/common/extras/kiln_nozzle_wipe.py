@@ -40,7 +40,8 @@
 #   #speed: 50            # mm/s along the strokes
 #   #z_speed: 5           # mm/s up and down
 #   #after_purge: True    # the printer's macros wipe after each purge
-#   #variable: nozzle_wiper   # the save_variables key
+#   #                     # (default; KILN_NOZZLE_WIPER AUTO= overrides it)
+#   #variable: nozzle_wiper   # the save_variables key (AUTO=: <variable>_auto)
 #
 #   KILN_NOZZLE_WIPE [PLAN=1]   with a wiper set up: lifts to travel_z
 #       (never lowers on the way there), travels to the start
@@ -51,8 +52,32 @@
 #       lists the moves and makes none. No wiper: a console line, nothing
 #       moves.
 #
-# Status printer.kiln_nozzle_wipe: ready (a wiper is set up), after_purge,
-# wiper (kind, x, y, z, direction, length, strokes, step) or None.
+#   KILN_NOZZLE_WIPER [KIND=silicone|brush|bed_edge|none] [X=] [Y=] [Z=]
+#       [DIRECTION=x|-x|y|-y] [LENGTH=] [STROKES=] [STEP=] [AUTO=0|1]
+#       the wiper's settings without the guided step (a screen setting, the
+#       console). No parameters: shows them. Fields change the saved
+#       wiper (a new one needs KIND, X, Y, Z, DIRECTION and LENGTH; STROKES
+#       and STEP default to the kind's). Until every field is given they
+#       are kept (not saved, lost at a restart) and the reply lists what is
+#       still missing; then every stroke point is checked against the axis
+#       limits and keep_out (with the tool's offset in use now) and Z
+#       against z_min, and saved. Nothing moves but FIND=. KIND=none
+#       removes it. AUTO=0/1: the wipe after each purge off/on, saved.
+#       HERE=START|END|TOUCH takes a field from where the nozzle is now
+#       (jogged there from the screen or console; X, Y, Z homed, a tool
+#       on): START its X/Y, END the direction and length from the start,
+#       TOUCH the wipe height (the tip touching, less the kind's press).
+#       One HERE= per command: jog, HERE=START, jog, HERE=END, lower,
+#       HERE=TOUCH.
+#       FIND=START|END: with the motors off (M84) and the head pushed by
+#       hand until the nozzle is over the stroke's start or end, homes X and
+#       Y and takes the nozzle's X/Y from the steps each motor made to its
+#       endstop (a tool on, X and Y not homed). X homes first, then Y. The
+#       height still needs Z= or HERE=TOUCH (with Z homed).
+#
+# Status printer.kiln_nozzle_wipe: ready (a wiper is set up), after_purge
+# (the wipe after each purge is on), wiper (kind, x, y, z, direction,
+# length, strokes, step) or None.
 #
 # Copyright (C) 2026  Kiln OS contributors
 #
@@ -140,11 +165,17 @@ class KilnNozzleWipe:
         self.after_purge = config.getboolean('after_purge', True)
         self.variable = config.get('variable', 'nozzle_wiper')
         self.wiper = None
+        self.draft = None
+        self._finding = None
         self.setup = None
+        self.printer.register_event_handler("homing:home_rails_begin",
+                                            self._homing_begin)
         self.printer.register_event_handler("klippy:connect",
                                             self._handle_connect)
         self.gcode.register_command('KILN_NOZZLE_WIPE', self.cmd_WIPE,
                                     desc=self.cmd_WIPE_help)
+        self.gcode.register_command('KILN_NOZZLE_WIPER', self.cmd_WIPER,
+                                    desc=self.cmd_WIPER_help)
 
     def _handle_connect(self):
         sv = self.printer.lookup_object('save_variables', None)
@@ -162,6 +193,12 @@ class KilnNozzleWipe:
             if self.wiper is None:
                 logging.info("kiln_nozzle_wipe: %s in variables.cfg is not a"
                              " wiper; none used", self.variable)
+        auto = None
+        if sv is not None:
+            auto = getattr(sv, 'allVariables', {}).get(
+                self.variable + '_auto')
+        if auto in (0, 1):
+            self.after_purge = bool(auto)
         setup = self.printer.lookup_object('kiln_setup', None)
         if setup is not None and hasattr(setup, 'register_step') and \
                 setup.register_step("wiper", "Nozzle wiper", self._step,
@@ -393,6 +430,203 @@ class KilnNozzleWipe:
         self.wiper = w
         s.run_gcode("SAVE_VARIABLE VARIABLE=%s VALUE=\"%r\""
                     % (self.variable, w))
+
+    # Settings without the guided step
+    def _describe(self):
+        w = self.wiper
+        if w is None:
+            text = "no wiper set up"
+        else:
+            text = ("%s at X %.2f Y %.2f Z %.2f, %s %.1f mm, %d stroke%s%s"
+                    % (w['kind'], w['x'], w['y'], w['z'], w['direction'],
+                       w['length'], w['strokes'],
+                       "" if w['strokes'] == 1 else "s",
+                       (", %.1f mm apart" % w['step']) if w['step'] else ""))
+        return "%s; wipe after each purge %s" % (
+            text, "on" if self.after_purge else "off")
+
+    def _why_not_wiper(self, w):
+        """None when every point of w's wipe is allowed (axis limits,
+        keep_out, z_min), else why not. Positions are the nozzle's: the
+        offset of the tool in use now counts"""
+        th, gm = self._status()
+        if w['z'] < self.z_min:
+            return "Z %.2f is below z_min %.2f" % (w['z'], self.z_min)
+        pts = wiper_points(w)
+        why = self._why_not(th, gm, (pts[0][0], pts[0][1], self.travel_z),
+                            (pts[0][0], pts[0][1], w['z']))
+        for a, b in zip(pts, pts[1:]):
+            why = why or self._why_not(th, gm, (a[0], a[1], w['z']),
+                                       (b[0], b[1], w['z']))
+        return why
+
+    def _here(self, here, base, refuse):
+        """HERE=START: the nozzle's X/Y now is the stroke's start;
+        HERE=END: the stroke runs from the start to the nozzle's X/Y now
+        (along X or Y, whichever it moved more); HERE=TOUCH: the nozzle's
+        Z now is where its tip touches, the wipe height that less the
+        kind's press"""
+        th, gm = self._status()
+        if any(a not in th['homed_axes'] for a in 'xyz'):
+            raise refuse("HERE=: home X, Y and Z first and jog the nozzle"
+                         " there (a head moved by hand: FIND=)")
+        self._need_tool(refuse, "HERE=")
+        pos = gm['gcode_position']
+        self._take(here, base, pos.x, pos.y, pos.z, refuse)
+
+    def _need_tool(self, refuse, what):
+        tools = self.printer.lookup_object('kiln_tools', None)
+        if tools is not None and tools.mounted() < 0:
+            raise refuse("%s no tool in use: the nozzle's position needs a"
+                         " tool on" % (what,))
+
+    def _take(self, here, base, x, y, z, refuse):
+        if here == 'start':
+            base['x'], base['y'] = x, y
+        elif here == 'end':
+            if 'x' not in base or 'y' not in base:
+                raise refuse("END: set the start first")
+            dx, dy = x - base['x'], y - base['y']
+            if abs(dx) >= abs(dy):
+                base['direction'] = 'x' if dx >= 0 else '-x'
+                base['length'] = abs(dx)
+            else:
+                base['direction'] = 'y' if dy >= 0 else '-y'
+                base['length'] = abs(dy)
+        elif here == 'touch' and z is not None:
+            if base.get('kind') not in KINDS:
+                raise refuse("TOUCH: give KIND= first (the press depends"
+                             " on it)")
+            base['z'] = z - KINDS[base['kind']][2]
+        else:
+            raise refuse("%s: START, END%s" % (
+                here.upper(), " or TOUCH" if z is not None else ""))
+
+    # FIND=: where a head moved by hand was, from the homing that follows
+    def _homing_begin(self, homing_state, rails):
+        if self._finding is not None and not self._finding:
+            for s in self.printer.lookup_object(
+                    'toolhead').get_kinematics().get_steppers():
+                self._finding[s.get_name()] = s.get_mcu_position()
+
+    def _find(self, gcmd, where, base, refuse):
+        """With the motors off and the head moved by hand: home X and Y
+        and count each motor's steps from where it was to the endstops;
+        that gives the toolhead's X/Y before the homing, the nozzle's with
+        the tool's offset"""
+        if where not in ('start', 'end'):
+            raise refuse("FIND=%s: START or END" % (where.upper(),))
+        th, gm = self._status()
+        if 'x' in th['homed_axes'] or 'y' in th['homed_axes']:
+            raise refuse("FIND=: X and Y are homed. Turn the motors off"
+                         " (M84), move the head by hand so the nozzle is"
+                         " over the wipe's %s, then FIND=%s again"
+                         % (where, where.upper()))
+        self._need_tool(refuse, "FIND=")
+        kin = self.printer.lookup_object('toolhead').get_kinematics()
+        self._finding = {}
+        try:
+            self.gcode.run_script_from_command("G28 X Y")
+            begin = dict(self._finding)
+        finally:
+            self._finding = None
+        start = {}
+        for s in kin.get_steppers():
+            name = s.get_name()
+            if name not in begin:
+                continue
+            moved = (s.get_mcu_position() - begin[name]) * s.get_step_dist()
+            start[name] = s.get_commanded_position() - moved
+        pos = kin.calc_position(start)
+        if pos[0] is None or pos[1] is None or not begin:
+            raise refuse("FIND=: the homing didn't report the motors' steps")
+        o = self._status()[1]['homing_origin']
+        x, y = pos[0] - o.x, pos[1] - o.y
+        gcmd.respond_info("Nozzle wiper: the nozzle was at X %.2f Y %.2f"
+                          % (x, y))
+        self._take(where, base, x, y, None, refuse)
+
+    cmd_WIPER_help = ("The nozzle wiper's settings: KIND= X= Y= Z="
+                      " DIRECTION= LENGTH= STROKES= STEP=; HERE=START|END|"
+                      "TOUCH from the nozzle's position now; FIND=START|END"
+                      " from a head moved by hand (homes X and Y);"
+                      " KIND=none removes it; AUTO=0|1 the wipe after each"
+                      " purge; no parameters shows them")
+
+    def cmd_WIPER(self, gcmd):
+        params = gcmd.get_command_parameters()
+        fields = ('KIND', 'X', 'Y', 'Z', 'DIRECTION', 'LENGTH', 'STROKES',
+                  'STEP', 'HERE', 'FIND')
+
+        def refuse(msg):
+            return gcmd.error("KILN_NOZZLE_WIPER: " + msg)
+        auto = None
+        if 'AUTO' in params:
+            auto = gcmd.get_int('AUTO', minval=0, maxval=1)
+        kind = params.get('KIND', '').strip().lower() or None
+        here = params.get('HERE', '').strip().lower()
+        find = params.get('FIND', '').strip().lower()
+        if here and find:
+            raise refuse("HERE= or FIND=, not both")
+        w = None
+        if kind == 'none':
+            if any(k in params for k in fields if k != 'KIND'):
+                raise refuse("KIND=none takes no other fields")
+        elif any(k in params for k in fields):
+            if kind is not None and kind not in KINDS:
+                raise refuse("KIND=%s: one of %s, none"
+                             % (kind, ", ".join(sorted(KINDS))))
+            # A wiper being set up a field at a time stays a draft (not
+            # saved, not used) until it has every field
+            base = dict(self.draft or self.wiper or {})
+            if kind is not None and kind != base.get('kind'):
+                strokes, step, _press = KINDS[kind]
+                base.update(kind=kind, strokes=strokes, step=step)
+            for key in ('x', 'y', 'z', 'length', 'step'):
+                if key.upper() in params:
+                    base[key] = gcmd.get_float(key.upper())
+            if 'STROKES' in params:
+                base['strokes'] = gcmd.get_int('STROKES')
+            if 'DIRECTION' in params:
+                base['direction'] = params['DIRECTION'].strip().lower()
+            if here:
+                self._here(here, base, refuse)
+            if find:
+                self._find(gcmd, find, base, refuse)
+            missing = [k for k in ('kind', 'x', 'y', 'z', 'direction',
+                                   'length') if k not in base]
+            if missing:
+                self.draft = base
+                gcmd.respond_info(
+                    "Nozzle wiper: kept, not saved yet; still to give: %s"
+                    % (", ".join(m.upper() for m in missing),))
+                return
+            w = check_wiper(base)
+            if w is None:
+                raise refuse(
+                    "not a wiper: DIRECTION one of %s, LENGTH %g-%g mm,"
+                    " STROKES 1-20, STEP 0-5 mm"
+                    % (", ".join(sorted(DIRECTIONS)), MIN_LENGTH,
+                       MAX_LENGTH))
+            why = self._why_not_wiper(w)
+            if why:
+                raise refuse("not saved: %s" % (why,))
+        script = []
+        if kind == 'none':
+            self.wiper = self.draft = None
+            script.append("SAVE_VARIABLE VARIABLE=%s VALUE=None"
+                          % (self.variable,))
+        elif w is not None:
+            self.wiper, self.draft = w, None
+            script.append("SAVE_VARIABLE VARIABLE=%s VALUE=\"%r\""
+                          % (self.variable, w))
+        if auto is not None:
+            self.after_purge = bool(auto)
+            script.append("SAVE_VARIABLE VARIABLE=%s_auto VALUE=%d"
+                          % (self.variable, auto))
+        if script:
+            self.gcode.run_script_from_command("\n".join(script))
+        gcmd.respond_info("Nozzle wiper: " + self._describe())
 
     def get_status(self, eventtime):
         return {'ready': self.wiper is not None,
