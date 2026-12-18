@@ -1070,7 +1070,9 @@ stops moving. `PRINT_START` checks the switch of every tool the file uses.
 pause only for the paused tool, which stays on. Idle: the tool is picked up (cold, bed down,
 homing as needed), moved to the purge spot, heated, then 60 mm in at 5 mm/s and 20 mm purged,
 or 5 mm pushed and 60 mm out at 10 mm/s, or `MM` (default 20, 1-100) purged and 2 mm back;
-heater off after. The lengths are guesses to measure on the printer (`_KILN_FILAMENT`
+heater off after. With several tools named, the next one heats in its dock alongside the one
+being loaded (at most two hotends heating up at once, `[kiln_tools]`'s queue), so it is hot
+when its turn comes. The lengths are guesses to measure on the printer (`_KILN_FILAMENT`
 variables). The purge spot has no wiper yet: a purged strand is pulled off by hand.
 
 **Filament inserted.** Each `filament_t<n>` also has `insert_gcode: _KILN_FILAMENT_INSERTED
