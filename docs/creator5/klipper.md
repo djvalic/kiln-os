@@ -177,7 +177,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[heater_generic chamber_heater]` | Commented out | Not yet tested on Kiln's main board firmware (its ADC range check works) |
 | `[temperature_sensor ptcTemp]` (PC0) | Left out | Main board limits |
 | `[heater_fan heat_fan*]`, `[controller_fan pcb_fan]`, `[controller_fan heat_ctl_fan]` | Same pins, clearer names | None |
-| `[fan_generic fanM106]` + stock `M106`/`M107` macros | `[fan]` on eboard:PB5 | Klipper's own `M106`. Chamber fans are `fan_generic` in the Pro file; stock's `M106 P2/P3` mapping is not carried over yet |
+| `[fan_generic fanM106]` + stock `M106`/`M107` macros | `[fan]` on eboard:PB5 | `M106`/`M107` in `print.cfg`: no `P`, `P0` or `P1` is the part fan; on the Pro `P2` is the chamber loop and cool fans and `P3` the circulation fan (stock's numbering), and a fan the printer lacks is left alone |
 | `[output_pin enable_pin_tmc_x/y]` PH2/PH3 low | `[output_pin step_inhibit_1/2]`, 0, `shutdown_value: 0` | Writing them sets the motor control's step-inhibit flags; 0 lets steps through, as stock |
 | (none: stock leaves the extruder's TMC2209 on its defaults) | `[tmc2209 extruder]` commented out | Its UART (PB11/PB10, address 0) is known, its current isn't |
 | `[led chamber_led]` PB5 | `[led chamber_led]` (Pro file), the same name as stock and the AD5X | Off at start, as the AD5X's (HelixScreen's "LED on at start" turns it on), off on a shutdown |
@@ -1039,7 +1039,12 @@ height, along Y, along X over the print, and Klipper's resume lowers Z onto it. 
 Each `filament_t<n>` and `motion_t<n>` has `runout_gcode: _KILN_RUNOUT TOOL=<n> SENSOR=<name>`
 (still `pause_on_runout: False`: Klipper runs it only while printing). A runout on the mounted
 tool pauses with an error line (a `motion_*` sensor is reported as a clog); one on a docked tool
-is a console line only. `runout_pause` / `clog_pause` turn each off.
+is a console line only. `runout_pause` / `clog_pause` turn each off. A stopped wheel counts as a
+clog only while the tool's filament switch still reads filament (otherwise the switch's own runout
+pauses) and not during a tool change. At each pick-up the new tool's motion sensor starts fresh
+(filament present, its runout distance counted from there). After a tool change in a print, the new
+tool's switch reading no filament pauses with that tool on the carriage, and `PRINT_START` checks
+the switch of every tool the file uses.
 
 ### Load, unload and purge
 

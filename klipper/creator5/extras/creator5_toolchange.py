@@ -170,6 +170,9 @@ class Creator5Toolchange:
         self.approach_x = config.getfloat('approach_x', 250., minval=0.,
                                           maxval=300.)
         self.z_hop = config.getfloat('z_hop', 0., minval=0., maxval=20.)
+        # mm: with Z homed, the bed goes down at least to this (the pin's
+        # frame) before any X/Y travel, never up
+        self.travel_z = config.getfloat('travel_z', 10., minval=0.)
         self.travel_speed = config.getfloat('travel_speed', 100., above=0.,
                                             maxval=300.)
         self.dock_speed = config.getfloat('dock_speed', 20., above=0.,
@@ -181,6 +184,9 @@ class Creator5Toolchange:
                                " only")
         self.check_delay = config.getfloat('check_delay', 0.2, minval=0.,
                                            maxval=5.)
+        # s the switches may take after check_delay to read as expected
+        self.check_timeout = config.getfloat('check_timeout', 1., minval=0.,
+                                             maxval=5.)
         # Names of the config's own objects
         self.dock_buttons = self._names(config, 'dock_buttons',
                                         "dock_t0, dock_t1, dock_t2, dock_t3")
@@ -454,30 +460,33 @@ class Creator5Toolchange:
                  % (self.grip_stepper, self.grip_move, self.grip_speed,
                     self.grip_accel))]
 
-    def _to_dock(self, docks, n):
+    def _to_dock(self, docks, n, lane=False):
         """In front of dock n: X first (out of the docks' way), then Y,
-        then in along X"""
+        then in along X. lane: the head is at X <= approach_x already, so
+        one move (a diagonal, never past approach_x) reaches the lane"""
         ax, x, y = self.approach_x, docks[0][n], docks[1][n]
-        return [('move', ax, None, None, self.travel_speed),
-                ('move', ax, y, None, self.travel_speed),
-                ('move', x, y, None, self.dock_speed)]
+        steps = [] if lane else [('move', ax, None, None, self.travel_speed)]
+        return steps + [('move', ax, y, None, self.travel_speed),
+                        ('move', x, y, None, self.dock_speed)]
 
     def _out(self, docks, n):
         return ('move', self.approach_x, docks[1][n], None, self.dock_speed)
 
-    def _drop_steps(self, docks, n):
+    def _drop_steps(self, docks, n, lane=False):
         return ([('phase', 'dropping', n), self._sensor_step(n, False)]
-                + self._to_dock(docks, n)
+                + self._to_dock(docks, n, lane)
                 + [('check', n, IN_DOCK)]
                 + self._release_steps()
                 + [self._out(docks, n), ('check', n, DOCKED)])
 
-    def _pick_steps(self, docks, n):
+    def _pick_steps(self, docks, n, released=False, lane=False):
+        """released: the same plan's drop just opened the grip (its
+        release stops on the open endstop), so it isn't opened again"""
         motor = self.extruder_motor
-        to_dock = self._to_dock(docks, n)
-        return ([('phase', 'picking', n)] + to_dock[:2]
-                + self._release_steps()
-                + to_dock[2:]
+        to_dock = self._to_dock(docks, n, lane)
+        return ([('phase', 'picking', n)] + to_dock[:-1]
+                + ([] if released else self._release_steps())
+                + to_dock[-1:]
                 + self._grip_steps()
                 + [('check', n, IN_DOCK), self._out(docks, n),
                    ('check', n, CARRIAGE),
@@ -485,10 +494,13 @@ class Creator5Toolchange:
                     % (self.extruders[n],)),
                    ('gcode', "SYNC_EXTRUDER_MOTION EXTRUDER=%s MOTION_QUEUE=%s"
                     % (motor, self.extruders[n])),
-                   self._sensor_step(n, True)])
+                   self._sensor_step(n, True), ('sensor_reset', n)])
 
-    def plan(self, current, target):
-        """Steps from `current` (-1: none) to `target` (-1: none)."""
+    def plan(self, current, target, back=True):
+        """Steps from `current` (-1: none) to `target` (-1: none).
+        back: return to where the head was (False: stay in the docks'
+        lane, at approach_x, for a caller whose next move takes its own
+        safe way)."""
         toolhead = self.printer.lookup_object('toolhead')
         now = self.reactor.monotonic()
         status = toolhead.get_status(now)
@@ -504,7 +516,10 @@ class Creator5Toolchange:
             ret_z = max(ret_z, floor_obj.floor_for(target))
         steps = [('gcode', "SAVE_GCODE_STATE NAME=%s" % (STATE_NAME,))]
         if z_homed:
-            z = ret_z
+            # Down to travel_z before any X/Y travel (never up), so the
+            # nozzle doesn't cross the plate or a part at print height
+            z = max(ret_z, min(self.travel_z,
+                               status['axis_maximum'][2] - 0.001))
             if self.z_hop > 0.:
                 # As the IFS swap's lift on the AD5X: at most to just below
                 # the top of Z
@@ -513,16 +528,26 @@ class Creator5Toolchange:
             if z > pos[2]:
                 steps.append(('move', None, None, z, self.dock_speed))
         if current >= 0:
-            steps += self._drop_steps(docks, current)
+            steps += self._drop_steps(docks, current,
+                                      pos[0] <= self.approach_x)
         if target >= 0:
-            steps += self._pick_steps(docks, target)
+            steps += self._pick_steps(docks, target, released=current >= 0,
+                                      lane=current >= 0
+                                      or pos[0] <= self.approach_x)
         # Back as the IFS swap returns on the AD5X: Y, then X, then Z (and
         # the G-code state) with the restore. Z stays where it is when it
         # isn't homed, and at the new tool's floor when that is lower
-        steps += [('phase', '', -1),
-                  ('move', None, pos[1], None, self.travel_speed),
-                  ('move', pos[0], None, None, self.travel_speed)]
-        if z_homed and ret_z == pos[2]:
+        steps.append(('phase', '', -1))
+        if not back:
+            steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=0"
+                          % (STATE_NAME,)))
+            return steps + [self._offset_step(floor_obj, target)]
+        # Never back past approach_x (in front of the docks: a jog, a
+        # failed change): there, the return stops at approach_x
+        back_x = min(pos[0], self.approach_x)
+        steps += [('move', None, pos[1], None, self.travel_speed),
+                  ('move', back_x, None, None, self.travel_speed)]
+        if z_homed and ret_z == pos[2] and back_x == pos[0]:
             steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=1"
                           " MOVE_SPEED=%.3f" % (STATE_NAME,
                                                 self.return_speed)))
@@ -537,12 +562,16 @@ class Creator5Toolchange:
         # height: 0, so a print's first layer is refused by the floor
         # instead of printed at a guessed height. MOVE=0: nothing moves,
         # the next move goes where the G-code means.
+        steps.append(self._offset_step(floor_obj, target))
+        return steps
+
+    @staticmethod
+    def _offset_step(floor_obj, target):
         off = None
         if target >= 0 and floor_obj is not None:
             off = floor_obj.tool_offset(target)
-        steps.append(('gcode', "SET_GCODE_OFFSET X=%.4f Y=%.4f Z=%.4f MOVE=0"
-                      % (off or (0., 0., 0.))))
-        return steps
+        return ('gcode', "SET_GCODE_OFFSET X=%.4f Y=%.4f Z=%.4f MOVE=0"
+                % (off or (0., 0., 0.)))
 
     @staticmethod
     def describe(step):
@@ -555,16 +584,44 @@ class Creator5Toolchange:
             return "MOVE %s SPEED=%.1f" % (axes, step[4])
         if kind == 'check':
             return "CHECK T%d %s" % (step[1], step[2])
+        if kind == 'sensor_reset':
+            return "RESET SENSOR T%d" % (step[1],)
         return "PHASE %s" % (step[1] or "done",)
 
     # Running a plan
+    def _reset_sensor(self, n):
+        """The picked-up tool's motion sensor starts fresh: filament
+        present, its runout distance counted from here (enabling it alone
+        keeps a stale runout from when it was off, and a runout then is
+        never seen)"""
+        if n >= len(self.motion_sensors):
+            return
+        sensor = self._motion_sensor(self.motion_sensors[n])
+        if sensor is None:
+            return
+        update = getattr(sensor, '_update_filament_runout_pos', None)
+        if update is not None:
+            update()
+        sensor.runout_helper.filament_present = True
+
     def _check(self, number, want):
+        """The switches must read `want` within check_timeout s (polled,
+        after check_delay: a switch can bounce as the tool settles)"""
         toolhead = self.printer.lookup_object('toolhead')
         toolhead.wait_moves()
-        self.reactor.pause(self.reactor.monotonic() + self.check_delay)
-        got = self.tool_state(number)
-        if got == CONFLICT:
-            got = IN_DOCK
+        now = self.reactor.monotonic()
+        self.reactor.pause(now + self.check_delay)
+        end = now + self.check_delay + self.check_timeout
+        while True:
+            got = self.tool_state(number)
+            if got == CONFLICT:
+                got = IN_DOCK
+            if got == want:
+                return
+            now = self.reactor.monotonic()
+            if now >= end:
+                break
+            self.reactor.pause(min(now + .05, end))
         if got != want:
             raise self.gcode.error("T%d is %s, expected %s"
                                    % (number, got, want))
@@ -581,10 +638,12 @@ class Creator5Toolchange:
                 gcode_move.reset_last_position()
             elif kind == 'check':
                 self._check(step[1], step[2])
+            elif kind == 'sensor_reset':
+                self._reset_sensor(step[1])
             else:
                 self.gcode.run_script_from_command(step[1])
 
-    def _change(self, gcmd, what, target, recovering=False):
+    def _change(self, gcmd, what, target, recovering=False, back=True):
         """recovering: TOOL_RECOVER's park (target -1), which runs for real
         with changes off or a dry run"""
         self.last_error = ''
@@ -614,7 +673,7 @@ class Creator5Toolchange:
                                           % (target,) if target >= 0
                                           else "no tool mounted"))
             return
-        steps = self.plan(current, target)
+        steps = self.plan(current, target, back=back)
         self.last_plan = [self.describe(s) for s in steps]
         self.target_tool = target
         if self.dry_run and not recovering:
@@ -676,14 +735,16 @@ class Creator5Toolchange:
 
     def cmd_SELECT_TOOL(self, gcmd):
         target = self._tool_param(gcmd)
-        self._change(gcmd, "SELECT_TOOL T=%d" % (target,), target)
+        self._change(gcmd, "SELECT_TOOL T=%d" % (target,), target,
+                     back=bool(gcmd.get_int('RETURN', 1)))
 
     cmd_UNSELECT_TOOL_help = ("Put the mounted tool back in its dock"
                               " (refused unless [creator5_toolchange]"
                               " enable: True)")
 
     def cmd_UNSELECT_TOOL(self, gcmd):
-        self._change(gcmd, "UNSELECT_TOOL", -1)
+        self._change(gcmd, "UNSELECT_TOOL", -1,
+                     back=bool(gcmd.get_int('RETURN', 1)))
 
     cmd_TOOLCHANGE_INFO_help = "Show the tool changer's switches and gates"
 

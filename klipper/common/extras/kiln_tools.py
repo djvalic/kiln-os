@@ -318,7 +318,13 @@ class KilnTools:
             for k in range(self.count):
                 pheaters.set_temperature(self._heater(k), 0., False)
             return
-        if temp > 0.:
+        # The tool's print temperature, kept for its pick-up: set for the
+        # tool in use, by a wait, or a tool's first one. A later M104 to a
+        # parked tool (a slicer's standby temperature, ooze prevention)
+        # heats it now and keeps the print temperature as it was
+        if temp > 0. and (n == self.mounted() or gcmd.get_int('WAIT', 0)
+                          or not self.tool_temps[n]
+                          or not self.idle_heating):
             self.tool_temps[n] = temp
         self._set_target(gcmd, n, temp)
         if gcmd.get_int('WAIT', 0) and temp > 0. and self._may_heat(n):

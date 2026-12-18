@@ -128,11 +128,22 @@ class PurgeBox:
         if self.z is not None and 'z' in homed:
             toolhead.manual_move([None, None, self.z], self.speed)
         if self.clear_x is not None:
-            cur_x = toolhead.get_position()[0]
-            if cur_x > self.clear_x:
+            cur_x, cur_y = toolhead.get_position()[:2]
+            if abs(cur_x - x) < .01 and abs(cur_y - y) < .01:
+                pass
+            elif abs(cur_y - y) < .01:
+                # Level with the spot already: along X only (no Y move)
+                toolhead.manual_move([x, None, None], self.speed)
+            elif cur_x > self.clear_x:
                 toolhead.manual_move([self.clear_x, None, None], self.speed)
-            toolhead.manual_move([None, y, None], self.speed)
-            toolhead.manual_move([x, None, None], self.speed)
+                toolhead.manual_move([None, y, None], self.speed)
+                toolhead.manual_move([x, None, None], self.speed)
+            else:
+                # At or inside clear_x: one diagonal to (clear_x, y),
+                # never past clear_x while Y moves, then in along X
+                toolhead.manual_move([min(x, self.clear_x), y, None],
+                                     self.speed)
+                toolhead.manual_move([x, None, None], self.speed)
         else:
             toolhead.manual_move([x, y, None], self.speed)
         toolhead.wait_moves()
