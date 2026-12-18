@@ -249,9 +249,8 @@ class KilnTools:
         else:
             n = self.mounted()
             if n < 0:
-                # No tool in use: Klipper's active extruder, as M104 (a
-                # file's M900 before its PRINT_START is kept for the tool
-                # PRINT_START picks up)
+                # No tool in use: Klipper's active extruder (as M104), so a
+                # file's M900 before its PRINT_START doesn't stop the print
                 n = self._active()
             if n is None or n < 0:
                 raise gcmd.error("SET_PRESSURE_ADVANCE: no tool in use;"

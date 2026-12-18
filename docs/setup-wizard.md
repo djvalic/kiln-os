@@ -509,7 +509,8 @@ The wiper is the owner's, so its place is never in a config file:
 2. **Kind:** silicone or rubber strip, brush, bed edge, or "No wiper"
    (removes a saved one).
 3. **Start and end:** jog buttons (X-, X+, Y-, Y+, the step 10/1/0.1 mm)
-   at `travel_z`; the longer axis of start-to-end gives the direction,
+   at `travel_z`, at `jog_speed` (default `travel_speed`; the Creator 5:
+   50 mm/s); the longer axis of start-to-end gives the direction,
    2-50 mm long.
 4. **Height:** Down/Up (2/0.5/0.1 mm) until the tip just touches; the wipe
    runs lower by the kind's press (strip 0.3 mm, brush 1 mm, bed edge 0).
@@ -521,7 +522,13 @@ Each move is checked first against the axis limits and the printer's
 `keep_out` areas; a refused move is shown and nothing moves. Positions are
 the nozzle's, so every tool on a tool changer meets the wiper at the same
 place. `KILN_NOZZLE_WIPE` wipes on the saved wiper (`PLAN=1`: the moves
-only); `printer.kiln_nozzle_wipe` has `ready`, `after_purge`, `wiper`.
+only); `printer.kiln_nozzle_wipe` has `ready`, `after_purge`, `wiper`,
+`wiper_error`. A wiper saved in `variables.cfg` that fails the checks
+(for example a stroke over 50 mm) is not used: `ready` is false, and
+`KILN_NOZZLE_WIPE` and `KILN_NOZZLE_WIPER` say why (`wiper_error`). The
+Creator 5's wipe after a purge (print start, tool change, resume) is
+skipped with a console line when the print is taller than the wiper's
+height, since going down to the wiper raises the bed.
 
 Without the guided step (the console, a screen setting),
 `KILN_NOZZLE_WIPER` sets the same things. With no parameters it shows the
@@ -596,7 +603,8 @@ draft, not yet run on the printer):
   along Y, and back in, as every move at the spot does. The jogs are
   `TRASH_OFFSET ... SAVE=0`; the answer saves the spot once, and an abort
   puts the one from before back. Then `_KILN_LEAVE_PURGE` (out to the
-  lane); T0 stays on the carriage.
+  lane), also after an abort or an error once the head went to the spot
+  (X and Y still homed); T0 stays on the carriage.
 - **Tool offsets** (`tool_offsets`, `[kiln_tool_offsets]` in
   `setup.cfg`): see below.
 - **Filament** (`filament`, `[kiln_materials]`'s own step, in place of the

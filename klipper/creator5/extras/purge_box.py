@@ -24,7 +24,8 @@
 # With the setup wizard ([kiln_setup]) it adds the step purge_spot (after
 # the bed mesh): the nozzle to the spot, arrows that move the spot within
 # its range, saved when the owner says the nozzle is over the box; Abort
-# keeps the spot as it was. The AD5X's
+# keeps the spot as it was. After it, Abort and errors included, the
+# nozzle leaves the spot with done_gcode (X and Y homed). The AD5X's
 # macro of the same name (klipper/ad5x/ad5x.cfg) takes the same parameters,
 # so HelixScreen drives both. Creator 5 only for now: the AD5X keeps its
 # macros (_PURGE_BOX_POS, which its IFS and setup wizard read) until it
@@ -33,6 +34,8 @@
 # factory_y, offset_x, offset_y (ranges).
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
+
+import logging
 
 
 class PurgeBox:
@@ -176,10 +179,13 @@ class PurgeBox:
         else:
             s.home()
         start = (self.dx, self.dy)
-        saved = False
+        saved = moved = False
         step = 1.
         try:
             s.status("To the purge spot")
+            # Set first: an Abort pressed during the move raises once the
+            # move is done, with the head already at the spot
+            moved = True
             s.run_gcode("TRASH_OFFSET MOVE=1 SAVE=0")
             note = ""
             while True:
@@ -214,16 +220,36 @@ class PurgeBox:
                             % (dx, dy))
             s.run_gcode("TRASH_OFFSET X=%.3f Y=%.3f" % (self.dx, self.dy))
             saved = True
-        finally:
-            if not saved:
-                # Abort or an error: the spot as it was (nothing was saved)
-                self.dx, self.dy = start
+        except Exception:
+            # Abort or an error: the spot as it was (nothing was saved),
+            # and out of the spot as after Accept
+            self.dx, self.dy = start
+            if moved:
+                self._leave()
+            raise
         if self.done_gcode:
             s.run_gcode(self.done_gcode)
         x, y = self.position()
         s.result("purge spot X%.1f Y%.1f (offset %+.1f, %+.1f)"
                  % (x, y, self.dx, self.dy))
         s.step_done("Purge spot saved")
+
+    def _leave(self):
+        # done_gcode after Abort or an error, when X and Y are homed and
+        # Klipper runs. The wizard's run_gcode stops on Abort, so this goes
+        # the way the wizard's own cleanup does. A failure here is logged:
+        # the step's own error is the one reported.
+        if not self.done_gcode or self.printer.is_shutdown():
+            return
+        toolhead = self.printer.lookup_object('toolhead')
+        now = self.printer.get_reactor().monotonic()
+        homed = toolhead.get_status(now).get('homed_axes', '')
+        if 'x' not in homed or 'y' not in homed:
+            return
+        try:
+            self.setup._gcode_raw(self.done_gcode)
+        except Exception:
+            logging.exception("purge_box: done_gcode after abort")
 
     def get_status(self, eventtime):
         x, y = self.position()

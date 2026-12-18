@@ -1074,7 +1074,7 @@ OpenCreator);
 that tool only is reheated (the higher of its current and paused target) and waited for, the
 tool purges at the purge spot as OpenCreator's resume does: the retract put back plus `purge` mm (20, at
 `purge_speed`), the `retract` pulled back, the part fan at full for `purge_cool` s (3) so the strand breaks
-off there, then the print's fan speed and the nozzle wiper if one is set up (`purge: 0`: no purge). Then out
+off there, then the print's fan speed and the nozzle wiper if one is set up and not lower than the print (`purge: 0`: no purge). Then out
 along X to X 250 at the park height, over the print, the retract put back there, and Klipper's resume lowers
 Z onto it. `M600` is `PAUSE` with a console line (`variable_unload: True` unloads too).
 
