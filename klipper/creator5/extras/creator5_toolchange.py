@@ -13,9 +13,9 @@
 #   toolchanger.cfg call SELECT_TOOL), and TOOLCHANGE_INFO (read only);
 # - provides TOOLS_PID_CALIBRATE [TARGET=220] [TOOLS=0,1,2,3]: per tool,
 #   pick it up, check it is on the carriage, PID_CALIBRATE it, heater off,
-#   put it back (hot: only heating a docked nozzle is ruled out); heaters
-#   off on any failure. Refused
-#   with dry_run (a hotend is heated only on the carriage), in a print, or
+#   put it back hot; heaters off on any failure. Refused with dry_run
+#   (it tunes each hotend on the carriage, so it needs real changes), in a
+#   print, or
 #   with TARGET above max_temp - 10. SAVE_CONFIG keeps the values.
 # - provides TOOL_RECOVER: a tool left on the carriage with Z unhomed (a
 #   restart; Z can't home with a tool on): the bed down (from the Z saved
@@ -49,15 +49,14 @@
 #   (sensor, heater and grip motor names and the grip values: below)
 #
 # Every SELECT_TOOL and UNSELECT_TOOL refuses, before anything moves,
-# unless: enable is True; the axes in homed_axes are homed; no hotend has a
-# target set other than its tool's idle temperature (creator5_print's, in
-# a print; otherwise a nozzle is never heated in its dock; a hot tool with
-# its heater off may go in or come out); the dock and grip switches agree; the
-# tool to pick is in its dock; the dock positions are set; the grip motor
-# and its current reference exist (toolchanger.cfg). dry_run (the default)
-# then logs the planned steps (console and klippy.log, and
-# creator5_toolchange.last_plan) instead of running them. The tests never
-# run a real change: tools/test_creator5_toolchange.py.
+# unless: enable is True; the axes in homed_axes are homed; the dock and
+# grip switches agree; the tool to pick is in its dock; the dock positions
+# are set; the grip motor and its current reference exist
+# (toolchanger.cfg). Hotends may be hot, docked or on the carriage; a change
+# that fails once it has started turns every heater off.
+# dry_run (the default) then logs the planned steps (console and
+# klippy.log, and creator5_toolchange.last_plan) instead of running them.
+# The tests never run a real change: tools/test_creator5_toolchange.py.
 #
 # The docks are per printer: stock calibrates them and keeps them in its
 # extruder.json (x_check_pos..x_check_pos3, y_check_pos..y_check_pos3);
@@ -366,18 +365,6 @@ class Creator5Toolchange:
         if missing:
             return "home the printer first (%s not homed)" % (
                 "".join(missing),)
-        prints = self.printer.lookup_object('creator5_print', None)
-        for n, name in enumerate(self.extruders):
-            heater = self.printer.lookup_object(name).get_heater()
-            st = heater.get_status(now)
-            # A heater left on would heat a nozzle in its dock; a tool's
-            # idle temperature or preheat (creator5_print's, a print's) may
-            # stay
-            if st['target'] > 0. and not (
-                    prints is not None and prints.docked_ok(n, st['target'])):
-                return ("%s has a target set (%.0f C): turn the hotends'"
-                        " heaters off before a change (or to the tool's idle"
-                        " temperature)" % (name, st['target']))
         if self.tool_number() == -2:
             return ("the dock and grip switches disagree (%s)"
                     % (", ".join("T%d %s" % (n, s) for n, s in enumerate(
@@ -620,6 +607,13 @@ class Creator5Toolchange:
                     "RESTORE_GCODE_STATE NAME=%s MOVE=0" % (STATE_NAME,))
             except Exception:
                 logging.exception("creator5_toolchange: restore failed")
+            # Every heater off: a tool may be hot, docked, on the carriage
+            # or in between (in a print, virtual_sdcard's on_error_gcode
+            # does the same)
+            try:
+                self.gcode.run_script_from_command("TURN_OFF_HEATERS")
+            except Exception:
+                logging.exception("creator5_toolchange: heaters off failed")
             raise gcmd.error(self.last_error)
         self.status, self.phase = 'ready', ''
 
@@ -707,7 +701,7 @@ class Creator5Toolchange:
         what = "TOOLS_PID_CALIBRATE"
         target = gcmd.get_float('TARGET', 220.)
         tools = self._pid_tools(gcmd)
-        # Never a docked nozzle: no heating without real tool changes
+        # Each hotend is tuned on the carriage: real tool changes only
         if not self.enable or self.dry_run:
             raise gcmd.error("%s refused: needs [creator5_toolchange]"
                              " enable: True and dry_run: False (each hotend"

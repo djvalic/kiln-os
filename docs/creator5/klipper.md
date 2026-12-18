@@ -631,9 +631,10 @@ start and end, the alignment tests, the Z paper test) pass `AWAY=0` and stay whe
    [Main board firmware](#main-board-firmware)): `G28` before the first pick-up. With Z
    homed, a pick-up first lowers the bed to the new tool's floor when it is above it, and
    leaves it there; with Z unhomed nothing moves Z.
-3. Hotends: no heater has a target set. A nozzle is never heated in its dock; a hot tool with
-   its heater off may go in or come out (the owner's rule, 2026-12-10; `allow_hot` and
-   `cold_temp` are gone: a config that still sets them stops at start-up).
+3. Hotends: no check. A tool may go in or come out hot, its heater on or off, as on
+   OpenCreator and zMod (the owner's decision, 2026-12-17; the 2026-12-10 rule that every
+   target be 0 is gone, and so are `allow_hot` and `cold_temp`: a config that still sets them
+   stops at start-up). A change that fails once it has started turns every heater off.
 4. The switches agree (`tool_number` is not -2), and the tool to pick is in its dock.
 5. The dock positions are known: `dock_x` and `dock_y` (four values each) in the section,
    else `unit.cfg`'s `dock_x_t0`…`dock_y_t3` in `[gcode_macro _KILN_UNIT]` (`unit_macro`),
@@ -897,26 +898,42 @@ and `[creator5_toolchange]` is still `enable: False`, `dry_run: True`: this bran
 as they were. Until the owner includes it and sets `enable: True`, `dry_run: False`,
 `PRINT_START` stops at once with a message naming the option, before anything heats or moves.
 
-### The heater rule: `creator5_print`
+### Hotend temperatures: `creator5_print`
 
-A hotend heats only while its tool is on the carriage. `M104`, `M109` and
+Any hotend heats, its tool docked or on the carriage, as on OpenCreator and zMod (the owner's
+decision, 2026-12-17; before that a docked nozzle was never heated). `M104`, `M109` and
 `SET_HEATER_TEMPERATURE` (hotends only; the bed and chamber go straight through) are macros
-over `KILN_TOOL_TEMP`:
+over `KILN_TOOL_TEMP`, which keeps each tool's temperature for a tool change in a print:
 
-- `KILN_TOOL_TEMP [T=n|HEATER=extruderN] S= [WAIT=1] [STORE=1] [RESET=1] [STRICT=1]`. Without
-  T, the tool on the carriage. `S=0` turns a hotend off at any time. A docked tool is not
-  heated: its temperature is kept (`tool_temps` in the status) with a console line, or with
-  `STRICT=1` (`SET_HEATER_TEMPERATURE`) it is an error. OrcaSlicer's `M104 T<n>` for tools
-  the file uses later lands here. `WAIT=1` waits as `M109` does; it ends on a cancel, and if the
-  tool leaves the carriage during the wait its heater goes off and the command fails.
-- A check every second: a hotend with a target whose tool has read off the carriage for
-  `docked_delay` (3 s) is turned off, with a console line starting `!! T<n> off`.
+- `KILN_TOOL_TEMP [T=n|HEATER=extruderN] S= [WAIT=1] [STORE=1] [RESET=1] [IDLE=1]`. Without
+  T, the tool on the carriage (with the carriage empty, `S` above 0 is refused and `S=0` turns
+  every hotend off). Sets the target and keeps `S` as the tool's temperature (`tool_temps`).
+  OrcaSlicer's `M104 T<n>` for a docked tool heats it in its dock. `WAIT=1` waits as `M109`
+  does; it ends on a cancel. `STORE=1` keeps the temperature only; `IDLE=1` sets the tool's
+  idle temperature (below).
 - `KILN_REQUIRE_TOOL T=n|-1`: fails, naming what each switch reads, unless that tool (or none)
   is on the carriage. Used after each pick-up and drop.
 - The status `printer.creator5_print`: `mounted` (0-3, -1 all docked, -2 switches disagree),
-  `cancel` (a cancel arrived while a command waited), `tool_temps`, `last_off`.
+  `cancel` (a cancel arrived while a command waited), `tool_temps`, `idle_temps`,
+  `max_heating`, `heat_queue` (`[[tool, target], ...]`, below).
 - `_PRINT_START_HEAT` and `_PRINT_START_SLEEP` (the AD5X's names): a cancellable heater wait
   and a cancellable sleep with an M117 countdown.
+
+**At most two hotends heating up at once.** The four hotends share the 24 V supply (150 W; the
+bed is on mains), and OpenCreator, which heats at most two at once, found that more heating up
+at full power browns it out and resets the printer. A hotend counts as heating up while its
+target is set and it is more than `heat_margin` (10 C) below it. A target raised while
+`max_heating` (2; 0 = no limit) hotends are heating up waits in `heat_queue`, with a console
+line, and is set, in order, once one of them gets within `heat_margin` (checked every second).
+A tool asked again for the same temperature keeps its place. Lowering or clearing a target
+applies at once, and drops the tool from the queue. `WAIT=1` waits for the tool's turn, then
+for its temperature. `TURN_OFF_HEATERS` (wrapped: cancel, `PRINT_END`, errors, the idle
+timeout), `S=0` with the carriage empty and `RESET=1` empty the queue. Klipper's own
+`SET_HEATER_TEMPERATURE` for a hotend goes through `KILN_TOOL_TEMP`, so through the queue;
+`[creator5_print]` options `max_heating` and `heat_margin` set the limit.
+
+Klipper's `[idle_timeout]` (600 s) turns every heater off when the printer sits idle, docked
+tools included.
 
 ### OrcaSlicer
 
@@ -933,7 +950,7 @@ the Orca version in use; a file without them still prints with `TOOL` and `EXTRU
 
 Parameters: `BED` (default 60), `TOOL` 0-3 (default the tool on the carriage, else 0),
 `EXTRUDER` (default its `T<n>_TEMP`, else 220; within `min_extrude_temp` .. `max_temp` - 10),
-`T0_TEMP`..`T3_TEMP` (0 = unused; kept for the tool's pick-up, never heated docked), `CHAMBER`
+`T0_TEMP`..`T3_TEMP` (0 = unused; kept for the tool's pick-up), `CHAMBER`
 (heated only when the config has `[heater_generic chamber_heater]`; none yet, so a console line),
 `CHAMBER_WAIT=1`, `LEVEL=1|0` (new mesh / the saved `default`), `ADAPTIVE=1|0`, `SOAK=<s>`,
 `BRIM=<mm>`, `PURGE=<mm>` (0-100). The macro's variables hold the defaults (`mesh_every_print`,
@@ -1030,15 +1047,14 @@ tool's insert is a console line.
 
 `T0`-`T3` (`toolchanger.cfg`) run `_KILN_TOOL_CHANGE T=<n>` (`print.cfg`). With every hotend
 off (a cold test, outside a print) that is `SELECT_TOOL` alone, as before; the tool already on
-does nothing. With a hotend heated, as in a print, every target during the change is 0 or its
-tool's idle temperature, and no docked nozzle is heated above that:
+does nothing. With a hotend heated, as in a print:
 
 1. The G-code state saved; the part fan's speed noted (after an `M400`, so a file's `M106`
    just before the `T<n>` counts) and the fan off; the bed down to `travel_z` (10, the pin's frame;
    never up); the head out along X to the docks' lane (`purge_box`'s `clear_x`).
 2. The leaving tool's hotend down to its idle temperature (below), or off without one; its
    print temperature stays kept (`KILN_TOOL_TEMP`'s), so a later change back heats it again.
-   Any other hotend above its idle temperature off.
+   The docked tools keep their targets (a preheat, the slicer's standby temperatures).
 3. `SELECT_TOOL T=<n>` (dropped, picked up, the new tool's G-code offset set), then
    `KILN_REQUIRE_TOOL`. Steps 4-6 are `_KILN_TOOL_CHANGE_HEAT`, which reads the new tool's
    temperature after the pick-up: preheated in its dock (below) to within `hot_margin` (10 C)
@@ -1059,42 +1075,33 @@ tool's idle temperature, and no docked nozzle is heated above that:
    G-code state as it was (absolute or relative, speed) with the new tool's offset, and the
    part fan's speed.
 
-**Idle temperatures.** Once the first tool is on the carriage, `PRINT_START` holds every
-other tool the file uses at an idle temperature in its dock (`KILN_TOOL_TEMP T=<n> S=<C>
-IDLE=1`), and notes the first tool's for its drop: `IDLE=` (all tools) or `T<n>_IDLE=` in the
+**Idle temperatures.** Right after homing, `PRINT_START` heats every tool the file uses to an
+idle temperature in its dock (`KILN_TOOL_TEMP T=<n> S=<C> IDLE=1`), so they heat while the bed
+heats and the mesh runs, at most two at once (above); the first tool goes from there to its
+print temperature at the purge spot, and back to it at its drop. The idle temperature: `IDLE=` (all tools) or `T<n>_IDLE=` in the
 file, else `PRINT_START`'s `idle_temp` (170 C), never closer than `idle_below` (40 C) to the
-tool's print temperature; `IDLE=0` for none (docked tools stay cold, as before). This is the
-one case a docked nozzle heats, and only to its idle temperature: at most
-`[creator5_print] idle_max` (180 C; 0 = no idle temperatures). The docked-heater check leaves
-a docked hotend at its idle temperature on and turns anything above it off; the change's gate
-(`creator5_toolchange`) allows a target that is its tool's idle temperature. `PRINT_END` and
+tool's print temperature; `IDLE=0` for none (docked tools stay cold unless the file heats
+them). There is no upper limit (the 180 C `idle_max` is gone). `PRINT_END` and
 `CANCEL_PRINT` turn them off with every other heater and forget them (`KILN_TOOL_TEMP
 RESET=1`). On the bench printer without idle temperatures each change took 60-69 s, about 40 s
 of it heating the new tool from cold to 240 C.
 
-**Preheat in the dock.** A tool with an idle temperature (a print's tool) that gets `S` above
-0 while docked (the file's `M104 T<n> S<C>` before its change, OrcaSlicer's preheat) heats to
-it in its dock, whose nozzle holder stops the ooze, so the change finds it hot and skips the
-purge spot. Not picked up within `[creator5_print] preheat_max` s (180; 0 = no preheat), it
-goes back to its idle temperature with a console line; `S0` ends it. A docked tool without
-an idle temperature (outside a print) still heats nothing, and `SET_HEATER_TEMPERATURE`
-(the screen, the web UIs) never preheats a docked tool. Not yet tried on the printer.
+**Preheat in the dock.** A docked tool given a temperature (the file's `M104 T<n> S<C>` before
+its change, OrcaSlicer's preheat, or the screen) heats to it in its dock, whose nozzle holder
+stops the ooze, so the change finds it hot and skips the purge spot. Kiln doesn't time it out
+or turn it back down; the slicer's `M104` does (`S0`, or its standby temperature). Not yet tried
+on the printer.
 
-**Heat for cleaning.** `KILN_TOOL_TEMP T=<n> S=<C> CLEAN=1` heats a tool that is out of its
-dock (both switches released: in your hand) to clean its nozzle: at most `clean_temp_max`
-(260 C), for at most `clean_max` s (600), then off with a console line; the tool's dock switch
-closing turns it off at once (checked once a second), and `S0` or any other `KILN_TOOL_TEMP`
-for it ends it. A tool in its dock is refused. A tool on the carriage gets a plain target
-(no time limit). `print.cfg`'s `SET_HEATER_TEMPERATURE` wrapper sends `CLEAN=1` for hotends,
-so the screen heats each tool this way: tap the nozzle temperature, pick the tool in the
-temperature graph's tool row, then a preset or a temperature (a material preset also heats
-the bed unless "Material presets heat the bed and chamber" is off). On the bench printer, T0
-in hand held 240 C and went off when it was put back in its dock.
+**Heat for cleaning.** Take a tool out of its dock and set its temperature on the screen (tap
+the nozzle temperature, pick the tool in the temperature graph's tool row, then a preset or a
+temperature): it heats in your hand. Nothing turns it off when it goes back in its dock; set
+it to 0 when done. (Before 2026-12-17 this was `KILN_TOOL_TEMP CLEAN=1`, at most 260 C for
+10 min and off when docked; `CLEAN=` and `STRICT=` are now ignored.)
 The variables are `_KILN_TOOL_CHANGE`'s (`purge`, `purge_speed`, `retract`, `purge_cool`,
 `travel_z`, `leave_speed`). Checked against the stand-in printer
-(`tools/test_creator5_print_macros.py`: the order, the targets, nothing docked above its idle,
+(`tools/test_creator5_print_macros.py`: the order, the targets,
 the way back, relative G-code, the leaving tool's temperature as the fallback, a cancel, the
-idle temperatures and their limits). On the bench printer (2026-12-15, by hand, cold bed): T0
+idle temperatures). On the bench printer (2026-12-15, by hand, cold bed): T0
 to T1 and back, T0 and T1 at 240 C, without idle temperatures: 69 s and 60 s, the head back at
 the same G-code position with the new tool's offset, the part fan back at its speed. Then a
 print with idle temperatures (170 C) and the bed at 85/75 C: a hollow cylinder, PETG in all four
@@ -1130,10 +1137,6 @@ the bed only, then one tool.
    the printing tool (runout pause) and on a docked one (console line only).
 8. **Load/unload:** `UNLOAD_FILAMENT T=<n>` then `LOAD_FILAMENT T=<n>` from idle; measure the
    lengths and set the `_KILN_FILAMENT` variables.
-9. **The docked check:** not to be provoked by hand (it would mean a heated tool leaving the
-   carriage). Check instead in `klippy.log` that no `!! T<n> off` line appeared in steps 4-8; a
-   line there means a switch read docked while its tool was on, and the 3 s `docked_delay` may
-   need to change.
 
 ## Deliberately not copied
 
