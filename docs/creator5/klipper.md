@@ -1073,7 +1073,10 @@ or 5 mm pushed and 60 mm out at 10 mm/s, or `MM` (default 20, 1-100) purged and 
 heater off after. With several tools named, the next one heats in its dock alongside the one
 being loaded (at most two hotends heating up at once, `[kiln_tools]`'s queue), so it is hot
 when its turn comes. The lengths are guesses to measure on the printer (`_KILN_FILAMENT`
-variables). The purge spot has no wiper yet: a purged strand is pulled off by hand.
+variables). After an unload the filament is only out of the tool's drive gears (the carriage's
+extruder motor is the only filament motor): a console line and a screen dialog tell the owner to
+pull it out of the tube by hand. Without a wiper set up (`NOZZLE_WIPER_SETUP`), a purged strand
+is pulled off by hand.
 
 **Filament inserted.** Each `filament_t<n>` also has `insert_gcode: _KILN_FILAMENT_INSERTED
 TOOL=<n>` (Klipper runs it only when no print is running). It shows a dialog on the screen
