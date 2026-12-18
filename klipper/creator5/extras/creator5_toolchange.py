@@ -536,8 +536,8 @@ class Creator5Toolchange:
             steps += self._pick_steps(docks, target, released=current >= 0,
                                       lane=current >= 0
                                       or pos[0] <= self.approach_x)
-        # Back as the IFS swap returns on the AD5X: Y, then X, then Z (and
-        # the G-code state) with the restore. Z stays where it is when it
+        # Back from the docks' lane in one diagonal (X <= approach_x: clear
+        # of the docks), then Z (and the G-code state) with the restore. Z stays where it is when it
         # isn't homed, and at the new tool's floor when that is lower
         steps.append(('phase', '', -1))
         if not back:
@@ -547,8 +547,7 @@ class Creator5Toolchange:
         # Never back past approach_x (in front of the docks: a jog, a
         # failed change): there, the return stops at approach_x
         back_x = min(pos[0], self.approach_x)
-        steps += [('move', None, pos[1], None, self.travel_speed),
-                  ('move', back_x, None, None, self.travel_speed)]
+        steps.append(('move', back_x, pos[1], None, self.travel_speed))
         if z_homed and ret_z == pos[2] and back_x == pos[0]:
             steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=1"
                           " MOVE_SPEED=%.3f" % (STATE_NAME,
