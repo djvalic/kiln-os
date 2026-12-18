@@ -22,6 +22,10 @@ class PCBFanWatch:
         self.hot_temp = config.getfloat('hot_temp', 50., minval=0.)
         self.sensor_name = config.get('sensor', None)
         self.sensor_temp = config.getfloat('sensor_temp', 60., minval=0.)
+        # Degrees C a hot_heater or the sensor must fall below its threshold
+        # before it stops counting as busy, so a reading that hovers at the
+        # threshold does not switch the fan on and off (0: no hysteresis)
+        self.hysteresis = config.getfloat('hysteresis', 0., minval=0.)
         self.printer.load_object(config, 'stepper_enable')
         self.printer.load_object(config, 'heaters')
         self.printer.register_event_handler("klippy:connect",
@@ -33,6 +37,7 @@ class PCBFanWatch:
         self.hot_heaters = []
         self.sensor = None
         self.idle_start = None
+        self.hot_on = self.warm_on = False
     def handle_connect(self):
         # fan_generic wraps the real fan (fan.Fan) in .fan; set_speed and
         # get_status live on that inner object.
@@ -59,11 +64,16 @@ class PCBFanWatch:
                     self.print_stats.get_status(eventtime)['state']
                     == "printing")
         # A hotend still cooling down after its target went to 0, and a
-        # warm host CPU (both off unless configured)
-        hot = any(h.get_temp(eventtime)[0] > self.hot_temp
-                  for h in self.hot_heaters)
-        warm = (self.sensor is not None and
-                self.sensor.get_temp(eventtime)[0] >= self.sensor_temp)
+        # warm host CPU (both off unless configured). Once on, each stays on
+        # until it is hysteresis degrees below its threshold.
+        hot_limit = self.hot_temp - (self.hysteresis if self.hot_on else 0.)
+        self.hot_on = hot = any(h.get_temp(eventtime)[0] > hot_limit
+                                for h in self.hot_heaters)
+        warm_limit = self.sensor_temp - (self.hysteresis if self.warm_on
+                                         else 0.)
+        self.warm_on = warm = (
+            self.sensor is not None and
+            self.sensor.get_temp(eventtime)[0] >= warm_limit)
         return motors or heat or printing or hot or warm
     def callback(self, eventtime):
         if self.printer.is_shutdown():

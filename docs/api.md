@@ -1333,8 +1333,11 @@ On a printer with 512 MiB that starts in standard mode and hasn't seen
 the notice (`notice_pending`), Kiln adds a Moonraker announcement
 (`/server/announcements/list`, feed `kiln_os`, priority `normal`, title
 `Extended memory available`, the notice text as its description). Fluidd
-and Mainsail show it. Dismissing it there (`/server/announcements/dismiss`
-without `wake_time`) marks the notice seen, as
+and Mainsail show it. Unlike the touch screen's bell, it doesn't wait for
+Settings > Advanced settings, so its text says to turn that on first or
+to use `KILN_MEMORY_MODE ENABLE=1` (issue #121). Dismissing it there
+(`/server/announcements/dismiss` without `wake_time`) marks the notice
+seen, as
 `POST /machine/kiln_os/memory_notice_seen` does; a dismiss with a
 `wake_time` (snooze) doesn't. Kiln removes the announcement once the
 notice is seen or no longer applies (Extended memory switched on). Its

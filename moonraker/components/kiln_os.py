@@ -296,13 +296,18 @@ MEMORY_FAILED = "extended-memory-failed"
 AGENT_MEMORY = WORK_DIR / "memory-mode"
 MEMORY_MODES = ("standard", "extended")
 DB_NOTICE_KEY = "memory_notice_seen"
-# The notice (the touch screen's bell and a Moonraker announcement)
+# The notice (the touch screen's bell and a Moonraker announcement). The
+# bell waits for Settings > Advanced settings (HelixScreen 0109); the
+# announcement can't know that switch, so it names it (issue #121: a new
+# install starts with it off, and Settings > System is hidden then)
 NOTICE_FEED = "kiln_os"
 NOTICE_TITLE = "Extended memory available"
 NOTICE_TEXT = (
     "This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, "
     "the same on every AD5X. You can switch Extended memory on in Settings "
-    "> System. It isn't needed; it is off by default.")
+    "> System on the touch screen (turn on Advanced settings at the bottom "
+    "of Settings first), or with KILN_MEMORY_MODE ENABLE=1 in the console. "
+    "It isn't needed; it is off by default.")
 NOTICE_URL = ("https://github.com/kilnos-labs/kiln-os/blob/main/docs/api.md"
               "#get-machinekiln_osmemory")
 # Device notes: what a printer's own boot check found, in plain words

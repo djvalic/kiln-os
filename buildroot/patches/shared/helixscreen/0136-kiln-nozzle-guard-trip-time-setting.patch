@@ -1,0 +1,455 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 20:00:00 -0500
+Subject: [PATCH] settings: the nozzle-hit guard's Trip time on Safety & Alerts
+
+Nozzle-guard 1.2.0 takes NOZZLE_GUARD TIME=<s>, the trip time: how
+long the bed weighing board must feel a push over the limit before
+the print pauses, 0.2 to 4.0 s, saved as a number of readings. Its
+ad5x_nozzle_guard status gains `time` (s, to 0.1 s) and `rate`.
+
+Settings > Safety & Alerts gets a "Trip time" row under Sensitivity
+(patch 0098), shown as Sensitivity is: the guard on, Settings >
+Advanced settings on. Its choices are 0.4 s, 0.6 s (the plugin's
+default, 3 readings at 5 a second), 1 s and 2 s; picking one sends
+NOZZLE_GUARD TIME=0.4 (0.6, 1.0, 2.0). Another value (samples= in the
+config, TIME= from the console) shows as the nearest choice.
+
+The subscription and the overlay's query take `time` as well. An
+older plugin has no `time`: the row stays hidden, and the model sends
+nothing for it. The discovery's initial status now replaces the
+object's fields instead of adding to them, so a field a downgraded
+plugin no longer has goes.
+
+The strings are in en.yml and ru.yml, as patch 0098's are.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/ui_settings_ad5x_nozzle_guard.h       | 30 +++++++-
+ src/api/moonraker_discovery_sequence.cpp      |  7 +-
+ src/ui/settings/ui_settings_safety.cpp        |  4 +
+ src/ui/ui_settings_ad5x_nozzle_guard.cpp      | 60 ++++++++++++++-
+ .../unit/test_settings_ad5x_nozzle_guard.cpp  | 74 ++++++++++++++++++-
+ tests/unit/test_settings_advanced.cpp         |  2 +-
+ translations/en.yml                           |  7 ++
+ translations/ru.yml                           |  7 ++
+ ui_xml/settings_safety_overlay.xml            | 14 ++++
+ 9 files changed, 197 insertions(+), 8 deletions(-)
+
+diff --git a/include/ui_settings_ad5x_nozzle_guard.h b/include/ui_settings_ad5x_nozzle_guard.h
+index c97eadd3..173a473c 100644
+--- a/include/ui_settings_ad5x_nozzle_guard.h
++++ b/include/ui_settings_ad5x_nozzle_guard.h
+@@ -8,6 +8,8 @@
+  * off by default): `enabled`, `sensitivity` ("low", "medium", "high" or
+  * "custom") and `threshold` (g). NOZZLE_GUARD ENABLE=0|1 and NOZZLE_GUARD
+  * SENSITIVITY=low|medium|high change them, saved by Klipper, no restart.
++ * From plugin 1.2.0 also `time`, the trip time (s, to 0.1 s), and NOZZLE_GUARD
++ * TIME=<s> (0.2 to 4.0); an older plugin has no `time`, and no Trip time row.
+  *
+  * The rows show on a Kiln OS printer (one with `ad5x_weight`, the bed
+  * weighing board). Without the object the plugin is off: switching the guard
+@@ -66,6 +68,23 @@ std::string enable_gcode(bool on);
+ /// "NOZZLE_GUARD SENSITIVITY=medium"
+ std::string sensitivity_gcode(int index);
+ 
++/// The trip time choices, in the dropdown's order: 0.4 s, 0.6 s (the
++/// plugin's default: 3 readings at 5 a second), 1 s, 2 s.
++inline constexpr double kTripTimes[] = {0.4, 0.6, 1.0, 2.0};
++/// The dropdown's index for the plugin's default, 0.6 s
++inline constexpr int kDefaultTripTimeIndex = 1;
++
++/// The dropdown index for Klipper's `time` (s): the nearest choice; not a
++/// positive number: the default.
++int trip_time_index(double seconds);
++
++/// The object @p obj reports the trip time (`time`, a number): plugin 1.2.0
++/// or later, which takes NOZZLE_GUARD TIME=. Without it the row hides.
++bool reports_trip_time(const json& obj);
++
++/// "NOZZLE_GUARD TIME=0.6" (out of range: the default)
++std::string trip_time_gcode(int index);
++
+ /// What the switch does when the user moves it.
+ enum class SwitchAction {
+     None = 0,         ///< Nothing to send: the switch goes back
+@@ -83,8 +102,10 @@ SwitchAction switch_action(bool on, bool installed, bool print_active);
+ /// rows), `ad5x_nozzle_guard_enabled` (the switch: the plugin on and the
+ /// guard on), `ad5x_nozzle_guard_sensitivity` (Sensitivity),
+ /// `ad5x_nozzle_guard_locked` (1: the switch can't be used now),
+-/// `ad5x_nozzle_guard_busy` (1: the sensitivity can't be changed now) and
+-/// `ad5x_nozzle_guard_print_hint` (1: the plugin is off and a print runs).
++/// `ad5x_nozzle_guard_busy` (1: the sensitivity can't be changed now),
++/// `ad5x_nozzle_guard_print_hint` (1: the plugin is off and a print runs),
++/// `ad5x_nozzle_guard_time` (Trip time) and `ad5x_nozzle_guard_time_available`
++/// (1: the plugin reports `time`, 1.2.0 or later: the row shows).
+ class Ad5xNozzleGuardModel {
+   public:
+     Ad5xNozzleGuardModel() = default;
+@@ -109,6 +130,9 @@ class Ad5xNozzleGuardModel {
+     /// NOZZLE_GUARD SENSITIVITY=low|medium|high
+     void set_sensitivity(int index);
+ 
++    /// NOZZLE_GUARD TIME=<s>
++    void set_trip_time(int index);
++
+     bool available() const {
+         return api_ != nullptr;
+     }
+@@ -135,6 +159,8 @@ class Ad5xNozzleGuardModel {
+     helix::Subject locked_{};
+     helix::Subject busy_{};
+     helix::Subject print_hint_{};
++    helix::Subject time_{};
++    helix::Subject time_available_{};
+     bool subjects_initialized_ = false;
+ 
+     IMoonrakerAPI* api_ = nullptr;
+diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
+index edd171ca..5042fbfd 100644
+--- a/src/api/moonraker_discovery_sequence.cpp
++++ b/src/api/moonraker_discovery_sequence.cpp
+@@ -1924,13 +1924,14 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+     }
+ 
+     // Kiln OS nozzle-hit guard (ui_settings_ad5x_nozzle_guard.cpp): the
+-    // switch and the sensitivity on Settings > Safety & Alerts. Only these
+-    // fields: print_peak and the rest change during a print.
++    // switch, the sensitivity and the trip time (`time`, plugin 1.2.0) on
++    // Settings > Safety & Alerts. Only these fields: print_peak and the rest
++    // change during a print.
+     {
+         const auto& objects = hw.printer_objects();
+         if (std::find(objects.begin(), objects.end(), "ad5x_nozzle_guard") != objects.end()) {
+             subscription_objects["ad5x_nozzle_guard"] =
+-                json::array({"enabled", "sensitivity", "threshold"});
++                json::array({"enabled", "sensitivity", "threshold", "time"});
+         }
+     }
+ 
+diff --git a/src/ui/settings/ui_settings_safety.cpp b/src/ui/settings/ui_settings_safety.cpp
+index 74d9793d..378607e2 100644
+--- a/src/ui/settings/ui_settings_safety.cpp
++++ b/src/ui/settings/ui_settings_safety.cpp
+@@ -101,6 +101,10 @@ void SafetySettingsOverlay::register_callbacks() {
+          [](lv_event_t* e) {
+              helix::ad5x_nozzle_guard::model().set_sensitivity(event_selected(e));
+          }},
++        {"on_ad5x_nozzle_guard_time_changed",
++         [](lv_event_t* e) {
++             helix::ad5x_nozzle_guard::model().set_trip_time(event_selected(e));
++         }},
+     });
+ }
+ 
+diff --git a/src/ui/ui_settings_ad5x_nozzle_guard.cpp b/src/ui/ui_settings_ad5x_nozzle_guard.cpp
+index a396f41b..f80ee698 100644
+--- a/src/ui/ui_settings_ad5x_nozzle_guard.cpp
++++ b/src/ui/ui_settings_ad5x_nozzle_guard.cpp
+@@ -38,6 +38,9 @@ constexpr const char* kKilnObject = "ad5x_weight";
+ constexpr const char* kSensitivities[] = {"low", "medium", "high"};
+ /// Klipper's limits for them (ad5x_nozzle_guard.py SENSITIVITY), g
+ constexpr double kThresholds[] = {600.0, 300.0, 150.0};
++/// The fields the rows use (the subscription in moonraker_discovery_sequence.cpp
++/// takes the same); `time` from plugin 1.2.0
++const json kFields = json::array({"enabled", "sensitivity", "threshold", "time"});
+ /// How long after ENABLE_PLUGIN's answer Klipper has to go down for its restart
+ constexpr uint32_t kRestartWaitMs = 15000;
+ 
+@@ -91,6 +94,34 @@ std::string sensitivity_gcode(int index) {
+     return fmt::format("NOZZLE_GUARD SENSITIVITY={}", sensitivity_name(index));
+ }
+ 
++int trip_time_index(double seconds) {
++    int best = kDefaultTripTimeIndex;
++    if (!(seconds > 0) || !std::isfinite(seconds)) {
++        return best;
++    }
++    for (int i = 0; i < static_cast<int>(std::size(kTripTimes)); ++i) {
++        if (std::abs(seconds - kTripTimes[i]) < std::abs(seconds - kTripTimes[best])) {
++            best = i;
++        }
++    }
++    return best;
++}
++
++bool reports_trip_time(const json& obj) {
++    if (!obj.is_object()) {
++        return false;
++    }
++    const auto it = obj.find("time");
++    return it != obj.end() && it->is_number();
++}
++
++std::string trip_time_gcode(int index) {
++    if (index < 0 || index >= static_cast<int>(std::size(kTripTimes))) {
++        index = kDefaultTripTimeIndex;
++    }
++    return fmt::format("NOZZLE_GUARD TIME={:.1f}", kTripTimes[index]);
++}
++
+ SwitchAction switch_action(bool on, bool installed, bool print_active) {
+     if (installed) {
+         return SwitchAction::Command;
+@@ -130,6 +161,10 @@ void Ad5xNozzleGuardModel::init_subjects() {
+     UI_MANAGED_SUBJECT_INT(busy_, 1, "ad5x_nozzle_guard_busy", subjects_);
+     // 1 when the plugin is off and a print runs: "turn it on after the print"
+     UI_MANAGED_SUBJECT_INT(print_hint_, 0, "ad5x_nozzle_guard_print_hint", subjects_);
++    // The Trip time choice (kTripTimes): 0 0.4 s, 1 0.6 s, 2 1 s, 3 2 s
++    UI_MANAGED_SUBJECT_INT(time_, kDefaultTripTimeIndex, "ad5x_nozzle_guard_time", subjects_);
++    // 1 when the plugin reports `time` (1.2.0 or later): the Trip time row shows
++    UI_MANAGED_SUBJECT_INT(time_available_, 0, "ad5x_nozzle_guard_time_available", subjects_);
+     subjects_initialized_ = true;
+ }
+ 
+@@ -209,6 +244,9 @@ void Ad5xNozzleGuardModel::attach(IMoonrakerAPI* api, const json& status) {
+         refresh();
+     } else if (const json* obj = json_util::find_member(status, kObject);
+                obj && obj->is_object() && !obj->empty()) {
++        // The whole object: a field an older plugin (after a downgrade) no
++        // longer has, such as `time`, goes
++        obj_ = json::object();
+         merge(*obj);
+     } else {
+         query();
+@@ -236,7 +274,7 @@ void Ad5xNozzleGuardModel::query() {
+         return;
+     }
+     const auto token = lifetime_.token();
+-    json params = {{"objects", {{kObject, json::array({"enabled", "sensitivity", "threshold"})}}}};
++    json params = {{"objects", {{kObject, kFields}}}};
+     client->send_jsonrpc(
+         "printer.objects.query", params,
+         [this, token](const json& response) {
+@@ -417,12 +455,26 @@ void Ad5xNozzleGuardModel::set_sensitivity(int index) {
+     send(sensitivity_gcode(index));
+ }
+ 
++void Ad5xNozzleGuardModel::set_trip_time(int index) {
++    index = std::clamp(index, 0, static_cast<int>(std::size(kTripTimes)) - 1);
++    if (!installed_ || !reports_trip_time(obj_)) {
++        // An older plugin has no TIME=
++        refresh();
++        return;
++    }
++    if (subjects_initialized_) {
++        lv_subject_set_int(&time_, index);
++    }
++    send(trip_time_gcode(index));
++}
++
+ void Ad5xNozzleGuardModel::restore_switch() {
+     refresh();
+     if (subjects_initialized_) {
+         // An unchanged value does not notify: re-apply the binding by hand
+         lv_subject_notify(&enabled_);
+         lv_subject_notify(&sensitivity_);
++        lv_subject_notify(&time_);
+     }
+ }
+ 
+@@ -432,7 +484,10 @@ void Ad5xNozzleGuardModel::refresh() {
+     }
+     const bool available = api_ != nullptr;
+     const bool printing = print_active();
++    // Plugin 1.2.0 and later report the trip time; an older one hides the row
++    const bool has_time = installed_ && loaded_ && reports_trip_time(obj_);
+     set_if_changed(&available_, available ? 1 : 0);
++    set_if_changed(&time_available_, (available && has_time) ? 1 : 0);
+     // While Klipper has not answered a change, the rows keep what the user set
+     if (pending_ == 0 && !restarting_) {
+         const bool on = installed_ && loaded_ && json_util::safe_bool(obj_, "enabled");
+@@ -442,6 +497,9 @@ void Ad5xNozzleGuardModel::refresh() {
+                            sensitivity_index(json_util::safe_string(obj_, "sensitivity"),
+                                              json_util::safe_double(obj_, "threshold")));
+         }
++        if (has_time) {
++            set_if_changed(&time_, trip_time_index(json_util::safe_double(obj_, "time")));
++        }
+     }
+     const bool waiting = pending_ > 0 || restarting_ || !klippy_ready_;
+     const bool locked =
+diff --git a/tests/unit/test_settings_ad5x_nozzle_guard.cpp b/tests/unit/test_settings_ad5x_nozzle_guard.cpp
+index 08951c89..2fc3fc4c 100644
+--- a/tests/unit/test_settings_ad5x_nozzle_guard.cpp
++++ b/tests/unit/test_settings_ad5x_nozzle_guard.cpp
+@@ -13,6 +13,7 @@
+ #include "printer_state.h"
+ #include "settings_manager.h"
+ 
++#include <cmath>
+ #include <lvgl.h>
+ #include <string>
+ #include <vector>
+@@ -36,7 +37,8 @@ struct NozzleGuardRowsFixture : public LVGLUITestFixture {
+         model().init_subjects();
+         for (const char* name : {"ad5x_nozzle_guard_available", "ad5x_nozzle_guard_enabled",
+                                  "ad5x_nozzle_guard_locked", "ad5x_nozzle_guard_print_hint",
+-                                 "ad5x_nozzle_guard_busy", "ad5x_nozzle_guard_sensitivity"}) {
++                                 "ad5x_nozzle_guard_busy", "ad5x_nozzle_guard_sensitivity",
++                                 "ad5x_nozzle_guard_time", "ad5x_nozzle_guard_time_available"}) {
+             lv_subject_t* s = lv_xml_get_subject(nullptr, name);
+             REQUIRE(s != nullptr);
+             subjects_.push_back(s);
+@@ -56,6 +58,8 @@ struct NozzleGuardRowsFixture : public LVGLUITestFixture {
+         set("ad5x_nozzle_guard_print_hint", 0);
+         set("ad5x_nozzle_guard_busy", 1);
+         set("ad5x_nozzle_guard_sensitivity", 1);
++        set("ad5x_nozzle_guard_time", kDefaultTripTimeIndex);
++        set("ad5x_nozzle_guard_time_available", 0);
+         UpdateQueue::instance().drain();
+     }
+ 
+@@ -113,6 +117,39 @@ TEST_CASE("nozzle guard sensitivity from Klipper's status", "[ad5x_nozzle_guard]
+     CHECK(sensitivity_index("", 0) == 1);
+ }
+ 
++TEST_CASE("nozzle guard trip time: the command and Klipper's status", "[ad5x_nozzle_guard]") {
++    CHECK(trip_time_gcode(0) == "NOZZLE_GUARD TIME=0.4");
++    CHECK(trip_time_gcode(1) == "NOZZLE_GUARD TIME=0.6");
++    CHECK(trip_time_gcode(2) == "NOZZLE_GUARD TIME=1.0");
++    CHECK(trip_time_gcode(3) == "NOZZLE_GUARD TIME=2.0");
++    CHECK(trip_time_gcode(4) == "NOZZLE_GUARD TIME=0.6");
++    CHECK(trip_time_gcode(-1) == "NOZZLE_GUARD TIME=0.6");
++
++    CHECK(trip_time_index(0.4) == 0);
++    CHECK(trip_time_index(0.6) == 1);
++    CHECK(trip_time_index(1.0) == 2);
++    CHECK(trip_time_index(2.0) == 3);
++    // Other values (samples= in the config, the console's TIME=): the nearest
++    CHECK(trip_time_index(0.2) == 0);
++    CHECK(trip_time_index(0.7) == 1);
++    CHECK(trip_time_index(0.9) == 2);
++    CHECK(trip_time_index(1.2) == 2);
++    CHECK(trip_time_index(1.6) == 3);
++    CHECK(trip_time_index(4.0) == 3);
++    // Not a time: the plugin's default
++    CHECK(trip_time_index(0) == kDefaultTripTimeIndex);
++    CHECK(trip_time_index(-1) == kDefaultTripTimeIndex);
++    CHECK(trip_time_index(std::nan("")) == kDefaultTripTimeIndex);
++
++    // Plugin 1.2.0 reports `time`; an older one doesn't: no row
++    CHECK(reports_trip_time(json{{"enabled", true}, {"time", 0.6}, {"rate", 5.0}}));
++    CHECK(reports_trip_time(json{{"time", 1}}));
++    CHECK_FALSE(reports_trip_time(json{{"enabled", true}, {"sensitivity", "medium"}}));
++    CHECK_FALSE(reports_trip_time(json{{"time", nullptr}}));
++    CHECK_FALSE(reports_trip_time(json{{"time", "0.6"}}));
++    CHECK_FALSE(reports_trip_time(json::array()));
++}
++
+ TEST_CASE("nozzle guard switch: the plugin on its own, the guard by command",
+           "[ad5x_nozzle_guard]") {
+     // The plugin's object there: NOZZLE_GUARD ENABLE=, also during a print
+@@ -180,6 +217,41 @@ TEST_CASE_METHOD(NozzleGuardRowsFixture, "nozzle guard rows on Settings > Safety
+         CHECK(lv_dropdown_get_selected(dd) == 2);
+     }
+ 
++    SECTION("the guard on, a plugin with `time`: the trip time shows") {
++        set("ad5x_nozzle_guard_available", 1);
++        set("ad5x_nozzle_guard_enabled", 1);
++        set("ad5x_nozzle_guard_locked", 0);
++        set("ad5x_nozzle_guard_busy", 0);
++        set("ad5x_nozzle_guard_time_available", 1);
++        set("ad5x_nozzle_guard_time", 2);
++        build();
++        CHECK_FALSE(hidden("container_ad5x_nozzle_guard_time"));
++        lv_obj_t* dd = lv_obj_find_by_name(find("row_ad5x_nozzle_guard_time"), "dropdown");
++        REQUIRE(dd != nullptr);
++        CHECK(lv_dropdown_get_selected(dd) == 2);
++        CHECK(lv_dropdown_get_option_count(dd) == 4);
++        CHECK_FALSE(lv_obj_has_state(dd, LV_STATE_DISABLED));
++    }
++
++    SECTION("an older plugin without `time`: no trip time row") {
++        set("ad5x_nozzle_guard_available", 1);
++        set("ad5x_nozzle_guard_enabled", 1);
++        set("ad5x_nozzle_guard_locked", 0);
++        set("ad5x_nozzle_guard_busy", 0);
++        set("ad5x_nozzle_guard_time_available", 0);
++        build();
++        CHECK_FALSE(hidden("container_ad5x_nozzle_guard_sensitivity"));
++        CHECK(hidden("container_ad5x_nozzle_guard_time"));
++    }
++
++    SECTION("the guard off: no trip time either") {
++        set("ad5x_nozzle_guard_available", 1);
++        set("ad5x_nozzle_guard_enabled", 0);
++        set("ad5x_nozzle_guard_time_available", 1);
++        build();
++        CHECK(hidden("container_ad5x_nozzle_guard_time"));
++    }
++
+     SECTION("the plugin off during a print: locked, with the hint") {
+         set("ad5x_nozzle_guard_available", 1);
+         set("ad5x_nozzle_guard_enabled", 0);
+diff --git a/tests/unit/test_settings_advanced.cpp b/tests/unit/test_settings_advanced.cpp
+index 32e72a57..1f2ede0e 100644
+--- a/tests/unit/test_settings_advanced.cpp
++++ b/tests/unit/test_settings_advanced.cpp
+@@ -106,7 +106,7 @@ const std::vector<Split>& splits() {
+           "container_fan_settings", "container_led_light", "row_chamber_light_fitted"}},
+         {"settings_safety_overlay",
+          {"row_cancel_escalation", "container_cancel_escalation_timeout", "row_macro_confirm",
+-          "container_ad5x_nozzle_guard_sensitivity"},
++          "container_ad5x_nozzle_guard_sensitivity", "container_ad5x_nozzle_guard_time"},
+          {"row_estop_confirm", "row_motors_off_confirm", "row_power_confirm",
+           "container_power_target", "row_ad5x_nozzle_guard", "container_ad5x_nozzle_guard",
+           "container_detection", "container_bed_check", "row_fit_check_blocks_autostart",
+diff --git a/translations/en.yml b/translations/en.yml
+index 25e33896..456afc2a 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7693,3 +7693,10 @@ translations:
+   'This printer''s Moonraker rejected its API key. Check the key in Settings > Connection (turn on Settings > Advanced settings first).': 'This printer''s Moonraker rejected its API key. Check the key in Settings > Connection (turn on Settings > Advanced settings first).'
+   'This printer''s Moonraker requires a login. Add its API key in Settings > Connection (turn on Settings > Advanced settings first).': 'This printer''s Moonraker requires a login. Add its API key in Settings > Connection (turn on Settings > Advanced settings first).'
+   'This printer''s start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown with Settings > Advanced settings on) to save it for the print''s material.': 'This printer''s start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown with Settings > Advanced settings on) to save it for the print''s material.'
++  # Kiln OS: the nozzle-hit guard's Trip time on Settings > Safety & Alerts (patch 0136)
++  'Trip time': 'Trip time'
++  'How long a push must last before the print pauses': 'How long a push must last before the print pauses'
++  '0.4 s': '0.4 s'
++  '0.6 s': '0.6 s'
++  '1 s': '1 s'
++  '2 s': '2 s'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 51f57e36..2a7ad567 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2310,6 +2310,13 @@ translations:
+   'This printer''s Moonraker rejected its API key. Check the key in Settings > Connection (turn on Settings > Advanced settings first).': 'Moonraker этого принтера отклонил его API-ключ. Проверьте ключ в Настройки > Соединение (сначала включите Настройки > Расширенные настройки).'
+   'This printer''s Moonraker requires a login. Add its API key in Settings > Connection (turn on Settings > Advanced settings first).': 'Moonraker этого принтера требует входа. Добавьте его API-ключ в Настройки > Соединение (сначала включите Настройки > Расширенные настройки).'
+   'This printer''s start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown with Settings > Advanced settings on) to save it for the print''s material.': 'Стартовый макрос этого принтера задаёт смещение по Z для каждого материала, поэтому сохранение в зонд применит его дважды. Включите Настройки > Печать > Смещение по Z для материалов (видно, когда включены Настройки > Расширенные настройки), чтобы сохранить его для материала печати.'
++  # Kiln OS: the nozzle-hit guard's Trip time on Settings > Safety & Alerts (patch 0136)
++  'Trip time': 'Время срабатывания'
++  'How long a push must last before the print pauses': 'Сколько должно длиться усилие, чтобы печать встала на паузу'
++  '0.4 s': '0,4 с'
++  '0.6 s': '0,6 с'
++  '1 s': '1 с'
++  '2 s': '2 с'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
+diff --git a/ui_xml/settings_safety_overlay.xml b/ui_xml/settings_safety_overlay.xml
+index 1ab105e8..93ea2ef4 100644
+--- a/ui_xml/settings_safety_overlay.xml
++++ b/ui_xml/settings_safety_overlay.xml
+@@ -117,6 +117,20 @@
+                                   callback="on_ad5x_nozzle_guard_sensitivity_changed"
+                                   disabled="ad5x_nozzle_guard_busy"/>
+           </lv_obj>
++          <!-- Trip time: NOZZLE_GUARD TIME= (plugin 1.2.0; an older one has no `time`) -->
++          <lv_obj name="container_ad5x_nozzle_guard_time" width="100%" style_pad_all="0"
++                  scrollable="false">
++            <bind_flag_if_eq subject="settings_advanced" flag="hidden" ref_value="0"/>
++            <bind_flag_if_eq subject="ad5x_nozzle_guard_enabled" flag="hidden" ref_value="0"/>
++            <bind_flag_if_eq subject="ad5x_nozzle_guard_time_available" flag="hidden" ref_value="0"/>
++            <setting_dropdown_row name="row_ad5x_nozzle_guard_time"
++                                  label="Trip time" icon="clock" options="0.4 s&#10;0.6 s&#10;1 s&#10;2 s"
++                                  options_tag="0.4 s&#10;0.6 s&#10;1 s&#10;2 s"
++                                  description="How long a push must last before the print pauses"
++                                  bind_selected="ad5x_nozzle_guard_time"
++                                  callback="on_ad5x_nozzle_guard_time_changed"
++                                  disabled="ad5x_nozzle_guard_busy"/>
++          </lv_obj>
+         </lv_obj>
+         <!-- ================================================================== -->
+         <!-- SPAGHETTI DETECTION (only when a detection source is capable) -->

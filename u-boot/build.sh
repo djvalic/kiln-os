@@ -77,7 +77,7 @@ if [ "${1:-}" = --container ]; then
 	mkdir -p "$WORK"
 	extra=()
 	[ "$(basename "$ENG")" = podman ] && extra+=(--userns=keep-id)
-	SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$REPO" log -1 --format=%ct -- u-boot 2>/dev/null || true)}
+	SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(sh "$HERE/epoch.sh")}
 	for v in FIRST_MIB_DUMP FIRST_MIB_ALSO JOBS SOURCE_DATE_EPOCH BOARD; do
 		[ -n "${!v:-}" ] && extra+=(-e "$v=${!v}")
 	done
@@ -119,10 +119,9 @@ if [ -z "${USRC:-}" ]; then
 	done
 fi
 
-# Reproducible: the time of the last commit to u-boot/ (else the release's)
+# Reproducible: the boot loader content's date (epoch.sh)
 if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
-	SOURCE_DATE_EPOCH=$(git -C "$REPO" log -1 --format=%ct -- u-boot 2>/dev/null || true)
-	[ -n "$SOURCE_DATE_EPOCH" ] || SOURCE_DATE_EPOCH=1791504000
+	SOURCE_DATE_EPOCH=$(sh "$HERE/epoch.sh")
 fi
 export SOURCE_DATE_EPOCH
 

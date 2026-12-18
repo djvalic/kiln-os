@@ -1,0 +1,250 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 18:00:00 -0500
+Subject: [PATCH] print status: time left from the slicer's percent after
+ preparation (issue #115)
+
+Early in a print the time left read far too high and came down to the
+slicer's estimate only as the print went on (issue #115). Klipper's
+print_duration starts at the first extrusion, and Kiln's PRINT_START
+extrudes long before the first layer: the box purge, the heat soak,
+the Z check, the mesh and the first colour's load all run on that
+clock. Upstream (helixscreen#2310, in 1.2.0-alpha.10) now takes that
+preparation out, but measures what was printed since in file bytes
+even when the file has M73. A first layer printed slowly writes few
+bytes, so the rate in bytes runs long: a 17-minute print with 8
+minutes of preparation read 41 minutes left 2 minutes into printing
+(M73 12%, byte 5%) instead of 15.
+
+When the file has M73, the printed span is now measured on the
+slicer's percent: the M73 value where preparation ended (0 while the
+slicer has only said P0) to the M73 value now. The remaining time is
+the print time since preparation, per slicer point, times the points
+left, so a printer slower or faster than the slicer thinks still gets
+its own pace. Without M73, with display_status equal to the byte
+position (Klipper's stand-in for a missing M73), with no preparation
+seen (a reconnect mid-print) or with less than one point past it, the
+upstream rule stands. The slicer-only answer under 5% and the blend up
+to 15% are unchanged.
+
+Tests: the slicer's span with M73 from 0 and from 2% at the end of
+preparation; progress equal to the byte position taken as no M73; a
+sliver of M73 falling back to bytes; a whole print through the printer
+state with M73 P0 during PRINT_START and a slow first layer.
+
+Upstream-Status: Pending
+Signed-off-by: djvalic <djvalic@users.noreply.github.com>
+---
+ include/print_eta_estimator.h              |  7 +-
+ include/printer_print_state.h              |  8 ++-
+ src/print/print_eta_estimator.cpp          | 12 ++++
+ src/printer/printer_print_state.cpp        | 14 +++-
+ src/printer/printer_print_state_status.cpp |  1 +
+ tests/unit/test_print_eta_estimator.cpp    | 76 ++++++++++++++++++++++
+ 6 files changed, 112 insertions(+), 6 deletions(-)
+
+diff --git a/include/print_eta_estimator.h b/include/print_eta_estimator.h
+index 8831b42..e9c6501 100644
+--- a/include/print_eta_estimator.h
++++ b/include/print_eta_estimator.h
+@@ -38,6 +38,10 @@ struct PrintEtaInputs {
+     int prep_clock_s = 0;
+     /// file_fraction when the preparation ended, or negative when unknown.
+     double prep_file_fraction = -1.0;
++    /// The slicer's M73 progress when the preparation ended, 0.0-1.0, or
++    /// negative when unknown. While progress_fraction differs from
++    /// file_fraction it is M73, and the printed span is measured on it.
++    double prep_slicer_fraction = -1.0;
+     /// The slicer's estimate for the whole job, from metadata or the header.
+     int slicer_estimate_s = 0;
+     /// Predicted pre-print time still to run, while the job is still preparing.
+@@ -89,7 +93,8 @@ class PrintEtaEstimator {
+ 
+     /// Seconds left at the print rate observed up to a mark (print_duration,
+     /// progress and byte position then), for the work left at pct_now. The
+-    /// preparation on the clock comes out when enough bytes lie past it.
++    /// preparation on the clock comes out when enough of the slicer's M73
++    /// percent, or else of the file's bytes, lies past it.
+     [[nodiscard]] static double seconds_left_at_rate(const PrintEtaInputs& in, double pct_now,
+                                                      int mark_duration_s, double mark_pct,
+                                                      double mark_file_fraction);
+diff --git a/include/printer_print_state.h b/include/printer_print_state.h
+index acae7ec..fbe9c0b 100644
+--- a/include/printer_print_state.h
++++ b/include/printer_print_state.h
+@@ -1553,12 +1553,14 @@ class PrinterPrintState {
+     // Share of the job's work in excluded objects, fed to eta_estimator_.
+     double excluded_work_share_ = 0.0;
+ 
+-    // print_duration and the file's byte position where this job's preparation
+-    // handed over to printing, fed to eta_estimator_. Unset until that edge is
+-    // seen in this job, so a reconnect mid-print takes nothing out of the rate.
++    // print_duration, the file's byte position and the slicer's M73 progress
++    // where this job's preparation handed over to printing, fed to
++    // eta_estimator_. Unset until that edge is seen in this job, so a
++    // reconnect mid-print takes nothing out of the rate.
+     struct EtaPrepEnd {
+         int clock_s = 0;
+         double file_fraction = -1.0;
++        double slicer_fraction = -1.0;
+     };
+     EtaPrepEnd eta_prep_end_;
+ 
+diff --git a/src/print/print_eta_estimator.cpp b/src/print/print_eta_estimator.cpp
+index 7f6f381..993d6a9 100644
+--- a/src/print/print_eta_estimator.cpp
++++ b/src/print/print_eta_estimator.cpp
+@@ -55,6 +55,18 @@ double PrintEtaEstimator::progress_fraction(const PrintEtaInputs& in) {
+ double PrintEtaEstimator::seconds_left_at_rate(const PrintEtaInputs& in, double pct_now,
+                                                int mark_duration_s, double mark_pct,
+                                                double mark_file_fraction) {
++    // With M73 the slicer's time percent is the better scale: a first layer
++    // printed slowly writes few bytes, so a rate in bytes runs long early in
++    // the print. display_status equal to the byte position is Klipper's
++    // stand-in for a missing M73, not the slicer's clock.
++    const bool slicer_clock = in.prep_slicer_fraction >= 0.0 && in.progress_fraction >= 0.0 &&
++                              in.progress_fraction != in.file_fraction;
++    const double slicer_printed_pct = mark_pct - in.prep_slicer_fraction * 100.0;
++    if (slicer_clock && in.prep_clock_s > 0 && mark_duration_s >= in.prep_clock_s &&
++        slicer_printed_pct >= kMinPrintedSpanPct) {
++        return (mark_duration_s - in.prep_clock_s) / slicer_printed_pct * (100.0 - pct_now);
++    }
++
+     // Taking the preparation out needs progress on one scale at both ends, and
+     // only the byte position is: display_status reads bytes while M73 has
+     // lapsed and the slicer's time percent once it is fresh. Klipper never
+diff --git a/src/printer/printer_print_state.cpp b/src/printer/printer_print_state.cpp
+index 762ba45..a9cba80 100644
+--- a/src/printer/printer_print_state.cpp
++++ b/src/printer/printer_print_state.cpp
+@@ -1169,8 +1169,18 @@ void PrinterPrintState::publish_lifecycle_state() {
+         derived == static_cast<int>(PrintState::Printing)) {
+         eta_prep_end_.clock_s = lv_subject_get_int(&print_duration_);
+         eta_prep_end_.file_fraction = file_progress_fraction_;
+-        spdlog::debug("[PrinterPrintState] Preparation ended at print_duration={}s, file {:.4f}",
+-                      eta_prep_end_.clock_s, eta_prep_end_.file_fraction);
++        // M73 not yet above zero: the slicer has said P0, or nothing yet, and
++        // its clock starts here. Above zero it counts only when it differs
++        // from the byte position, which Klipper reports when M73 is missing.
++        if (!slicer_progress_active_) {
++            eta_prep_end_.slicer_fraction = 0.0;
++        } else if (file_progress_fraction_ >= 0.0 && slicer_progress_ != file_progress_fraction_) {
++            eta_prep_end_.slicer_fraction = slicer_progress_;
++        }
++        spdlog::debug("[PrinterPrintState] Preparation ended at print_duration={}s, file {:.4f}, "
++                      "M73 {:.4f}",
++                      eta_prep_end_.clock_s, eta_prep_end_.file_fraction,
++                      eta_prep_end_.slicer_fraction);
+     }
+ 
+     if (current != derived) {
+diff --git a/src/printer/printer_print_state_status.cpp b/src/printer/printer_print_state_status.cpp
+index caa036c..26a84f3 100644
+--- a/src/printer/printer_print_state_status.cpp
++++ b/src/printer/printer_print_state_status.cpp
+@@ -442,6 +442,7 @@ PrintEtaInputs PrinterPrintState::eta_inputs() {
+     in.print_duration_s = lv_subject_get_int(&print_duration_);
+     in.prep_clock_s = eta_prep_end_.clock_s;
+     in.prep_file_fraction = eta_prep_end_.file_fraction;
++    in.prep_slicer_fraction = eta_prep_end_.slicer_fraction;
+     in.slicer_estimate_s = estimated_print_time_;
+     in.preprint_remaining_s = lv_subject_get_int(&preprint_remaining_);
+     in.excluded_share = excluded_work_share_;
+diff --git a/tests/unit/test_print_eta_estimator.cpp b/tests/unit/test_print_eta_estimator.cpp
+index 578e698..69ad4df 100644
+--- a/tests/unit/test_print_eta_estimator.cpp
++++ b/tests/unit/test_print_eta_estimator.cpp
+@@ -454,6 +454,50 @@ TEST_CASE("ETA: a sliver of progress past preparation leaves the rate uncorrecte
+     CHECK(est.remaining_seconds(after_prep(fine_job(0.01, 3600), 600, 0.009999)) == 356400);
+ }
+ 
++TEST_CASE("ETA: with M73 the printed span is measured on the slicer's clock",
++          "[print][eta][prep_clock]") {
++    PrintEtaEstimator est;
++    // A slow first layer: 120s after preparation M73 reads 12% while the file
++    // has moved from byte 1% to 5%. 10s per slicer point, 88 points left. In
++    // bytes the same 120s reads as 30s per point, 2850s left.
++    PrintEtaInputs in = fine_job(0.12, 720);
++    in.file_fraction = 0.05;
++    in = after_prep(in, 600, 0.01);
++    in.prep_slicer_fraction = 0.0;
++    CHECK(est.remaining_seconds(in) == 880);
++}
++
++TEST_CASE("ETA: M73 already past zero when preparation ended is not credited to printing",
++          "[print][eta][prep_clock]") {
++    PrintEtaEstimator est;
++    // The slicer's own start moves took M73 to 2%: 100s printed 10 points.
++    PrintEtaInputs in = fine_job(0.12, 700);
++    in.file_fraction = 0.05;
++    in = after_prep(in, 600, 0.01);
++    in.prep_slicer_fraction = 0.02;
++    CHECK(est.remaining_seconds(in) == 880);
++}
++
++TEST_CASE("ETA: progress equal to the byte position is no M73", "[print][eta][prep_clock]") {
++    PrintEtaEstimator est;
++    // Klipper's stand-in for a missing M73: the header's 10% stays out of the
++    // span, 400s for 40 points, 50 points left.
++    PrintEtaInputs in = after_prep(fine_job(0.5, 1000), 600, 0.10);
++    in.prep_slicer_fraction = 0.0;
++    CHECK(est.remaining_seconds(in) == 500);
++}
++
++TEST_CASE("ETA: a sliver of M73 past preparation falls back to the file's bytes",
++          "[print][eta][prep_clock]") {
++    PrintEtaEstimator est;
++    // Half a slicer point past the mark: the 4 byte points give 30s per point.
++    PrintEtaInputs in = fine_job(0.12, 720);
++    in.file_fraction = 0.05;
++    in = after_prep(in, 600, 0.01);
++    in.prep_slicer_fraction = 0.115;
++    CHECK(est.remaining_seconds(in) == 2850);
++}
++
+ TEST_CASE("ETA: an exclusion a sliver past preparation scales the uncorrected rate",
+           "[print][eta][prep_clock][exclude_object]") {
+     PrintEtaEstimator est;
+@@ -488,6 +532,11 @@ nlohmann::json progress_frame(double print_duration_s, double progress) {
+     return frame;
+ }
+ 
++/// The slicer's M73 percent and the file's byte position, as one frame.
++nlohmann::json m73_frame(double m73, double bytes) {
++    return {{"display_status", {{"progress", m73}}}, {"virtual_sdcard", {{"progress", bytes}}}};
++}
++
+ void set_phase(helix::PrinterState& state, helix::PrintStartPhase phase) {
+     state.print_state().set_print_start_state(phase, "", 0);
+     helix::ui::UpdateQueue::instance().drain_until_empty();
+@@ -557,3 +606,30 @@ TEST_CASE_METHOD(HelixTestFixture,
+     state.update_from_status(clock_frame(800));
+     CHECK(lv_subject_get_int(time_left) == 1200);
+ }
++
++TEST_CASE_METHOD(HelixTestFixture,
++                 "ETA: a print with M73 takes its rate from the slicer's percent after "
++                 "preparation",
++                 "[print][eta][prep_clock][printer_state]") {
++    lv_init_safe();
++    helix::PrinterState& state = get_printer_state();
++    state.init_subjects(false);
++    auto* time_left = state.print_state().get_print_time_left_subject();
++    state.update_from_status(nlohmann::json{{"print_stats", {{"state", "standby"}}}});
++    nlohmann::json start = progress_frame(0, 0.0);
++    start["print_stats"]["state"] = "printing";
++    state.update_from_status(start);
++    set_phase(state, helix::PrintStartPhase::HOMING);
++    REQUIRE(state.print_state().get_print_lifecycle() == PrintState::Preparing);
++    // The file's M73 P0 runs before PRINT_START, which purges and then keeps
++    // preparing for ten minutes of print_duration.
++    state.update_from_status(clock_frame(600));
++    state.update_from_status(m73_frame(0.0, 0.01));
++    set_phase(state, helix::PrintStartPhase::IDLE);
++    REQUIRE(state.print_state().get_print_lifecycle() == PrintState::Printing);
++    // A slow first layer: M73 12% with the file at byte 5%, 120s later. 10s per
++    // slicer point, 88 left; the bytes would say 2850s.
++    state.update_from_status(m73_frame(0.12, 0.05));
++    state.update_from_status(clock_frame(720));
++    CHECK(lv_subject_get_int(time_left) == 880);
++}

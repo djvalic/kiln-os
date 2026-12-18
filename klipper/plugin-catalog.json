@@ -1,7 +1,7 @@
 {
   "comment": "Plugins in their own repositories that this release offers (INSTALL_PLUGIN, HelixScreen Settings > Plugins) and is tested with (tools/test_plugin_repos.sh). components: Moonraker components that must load (test only). commit: every plugin is pinned (40 hex; plugin API 1.17 for Kiln's own); community plugins (not Kiln's own repositories) also need author (tools/test_plugin_catalog.py, docs/plugins.md). os_line and serial: printers fetch a newer signed copy for their os_line without an OS update (UPDATE_PLUGIN_CATALOG, tools/catalog_publish.py, docs/plugins.md \"Plugin list updates\").",
   "os_line": "1.3",
-  "serial": 2026121400,
+  "serial": 2026121800,
   "plugins": [
     {
       "name": "notify",
@@ -18,7 +18,7 @@
       "title": "Timelapse",
       "description": "Timelapse videos of your prints from the camera (Fluidd's Timelapse tab)",
       "url": "https://github.com/djvalic/kiln-timelapse.git",
-      "commit": "92e1d68e53e7e6084b38a2e8dafa866646b67fdb",
+      "commit": "c078312de6a3271562aab6a94fb99030230daf1b",
       "requires_os": "1.3",
       "devices": ["*"],
       "hardware": ["camera"],
@@ -50,7 +50,7 @@
       "title": "Macro pack",
       "description": "Everyday printer macros for Fluidd and Mainsail (light, preheat, park, purge, IFS, calibration, camera snapshots, restart and switch off, a plugins menu), grouped and coloured in their macro panels",
       "url": "https://github.com/djvalic/kiln-macro-pack.git",
-      "commit": "5c36d76320b99e6a76ec12d3258d79ac775a10b5",
+      "commit": "e0288a637ef85a7ea17a694a384d9e32f9fd75e3",
       "requires_os": "1.12",
       "devices": ["flashforge,ad5x"],
       "components": ["kiln_macro_pack"]

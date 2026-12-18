@@ -1,0 +1,480 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 19:00:00 -0500
+Subject: [PATCH] probes: read last_probe_position (Klipper 20260109), new
+ PROBE_ACCURACY sample text
+
+Klipper deprecated the probe status value last_z_result on 20260109
+and will remove it; last_probe_position replaces it, an [x, y, z]
+coordinate with the probe's configured offsets already applied (bed
+Z). The probe sensor manager now subscribes to both and reads the Z
+of last_probe_position, adding the z_offset back (when known) so its
+last_z_result keeps the meaning it had. Where the new value is
+missing or not a coordinate (Klipper before 20260109, forks, Beacon,
+load_cell_probe's own object) it reads last_z_result as before.
+
+The same Klipper change rewrote the per-sample console line of PROBE,
+PROBE_ACCURACY and the other probe commands from "probe at X,Y is
+z=Z" to "probe: at X,Y bed will contact at z=Z", so the Probe
+accuracy overlay stopped counting samples (its progress bar stayed at
+0 until the results arrived). It now takes both wordings. The final
+"probe accuracy results: maximum ..., minimum ..., range ...,
+average ..., median ..., standard deviation ..." line kept its wording
+and is parsed as before; its maximum, minimum, average and median are
+now bed-relative heights (range and standard deviation, which the
+quality rating uses, are unchanged).
+
+Not changed here: the bed mesh and print start progress fallbacks
+(moonraker_advanced_api.cpp, print_start_collector.cpp,
+bed_mesh_probe_parser.h) also count "probe at X,Y is z=Z" lines and
+do not see the new wording; their primary "Probing point" path is
+unaffected.
+
+Tests: last_probe_position preferred over last_z_result, the z_offset
+added back, the fallback on a missing or null value; the subscription
+field lists and sensor discovery goldens gain last_probe_position.
+
+Upstream-Status: Pending
+---
+ include/probe_sensor_manager.h                |  4 +--
+ src/sensors/probe_sensor_manager.cpp          | 29 ++++++++++++---
+ src/ui/calibration/ui_probe_overlay.cpp       | 22 +++++++++---
+ .../sensor_discovery_golden/ad5m.json         |  1 +
+ .../sensor_discovery_golden/ad5x.json         |  1 +
+ .../fixtures/sensor_discovery_golden/cc1.json |  1 +
+ .../fixtures/sensor_discovery_golden/cc2.json |  1 +
+ .../sensor_discovery_golden/creator5.json     |  1 +
+ .../sensor_discovery_golden/creator5_afc.json |  1 +
+ .../creator5_zmod.json                        |  1 +
+ .../sensor_discovery_golden/delta.json        |  1 +
+ .../generic_bedslinger.json                   |  1 +
+ .../generic_corexy.json                       |  1 +
+ .../fixtures/sensor_discovery_golden/k1.json  |  1 +
+ .../sensor_discovery_golden/k1max.json        |  1 +
+ .../sensor_discovery_golden/kitchen_sink.json |  3 ++
+ .../multi_extruder.json                       |  1 +
+ .../sensor_discovery_golden/voron_24.json     |  1 +
+ .../voron_trident.json                        |  1 +
+ .../test_moonraker_subscription_fields.cpp    | 16 ++++-----
+ tests/unit/test_probe_sensor_manager.cpp      | 36 +++++++++++++++++--
+ 21 files changed, 104 insertions(+), 21 deletions(-)
+
+diff --git a/include/probe_sensor_manager.h b/include/probe_sensor_manager.h
+index 06b832d..ec19432 100644
+--- a/include/probe_sensor_manager.h
++++ b/include/probe_sensor_manager.h
+@@ -23,8 +23,8 @@ namespace helix::sensors {
+  * object and fields, the Z offset seeded from the configfile, the Klicky macro
+  * upgrade, the single-probe Z_PROBE default and the z_offset subject.
+  *
+- * Status keys read: last_z_result, last_query (the last QUERY_PROBE result) and
+- * z_offset. Which object carries them differs per type. Mainline modules do not
++ * Status keys read: last_probe_position (or the deprecated last_z_result where
++ * it is missing), last_query (the last QUERY_PROBE result) and z_offset. Which object carries them differs per type. Mainline modules do not
+  * publish z_offset, so it is seeded from the configfile; the Creality K1/K2 and
+  * QIDI forks publish it on their probe. Per-type table:
+  * docs/devel/SENSOR_MANAGEMENT.md.
+diff --git a/src/sensors/probe_sensor_manager.cpp b/src/sensors/probe_sensor_manager.cpp
+index 5bce4d8..f64277c 100644
+--- a/src/sensors/probe_sensor_manager.cpp
++++ b/src/sensors/probe_sensor_manager.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <optional>
+ #include <string_view>
+ 
+ #include "hv/json.hpp"
+@@ -40,8 +41,21 @@ bool publishes_last_query(ProbeSensorType type) {
+ }
+ 
+ /// The status fields a probe is subscribed to; last_query first, for the types
+-/// that publish it.
+-constexpr const char* kProbeStatusFields[] = {"last_query", "last_z_result", "z_offset", "name"};
++/// that publish it. Klipper deprecated last_z_result on 20260109 in favour of
++/// last_probe_position; both are asked for, so older Klipper builds, forks and
++/// modules that only publish last_z_result keep working.
++constexpr const char* kProbeStatusFields[] = {"last_query", "last_probe_position",
++                                              "last_z_result", "z_offset", "name"};
++
++/// The Z of a last_probe_position coordinate ([x, y, z], bed-relative), if the
++/// value is one.
++std::optional<float> probe_position_z(const nlohmann::json& sensor) {
++    const auto it = sensor.find("last_probe_position");
++    if (it == sensor.end() || !it->is_array() || it->size() < 3 || !(*it)[2].is_number()) {
++        return std::nullopt;
++    }
++    return (*it)[2].get<float>();
++}
+ 
+ // One physical probe can register several objects: Klipper's probe modules,
+ // Beacon and Cartographer all also register the generic probe object. Keep the
+@@ -412,9 +426,6 @@ bool ProbeSensorManager::parse_status(const nlohmann::json& status) {
+         // z_offset survives on mainline, where no probe module publishes it.
+         // The Creality K1/K2 and QIDI forks do, and K1's Z_OFFSET_APPLY_PROBE
+         // changes it live.
+-        if (const auto z = helix::json_util::read_field<float>(*sensor, "last_z_result")) {
+-            state.last_z_result = *z;
+-        }
+         // A probe built from several folded sections (one inductance_coil per
+         // U1 head) names the one in use; its configured offset applies until
+         // the module publishes a live one.
+@@ -430,6 +441,14 @@ bool ProbeSensorManager::parse_status(const nlohmann::json& status) {
+             state.z_offset = *offset;
+             state.z_offset_known = true;
+         }
++        // last_probe_position has the probe's offsets applied (bed Z); add the
++        // z_offset back so last_z_result keeps its meaning. Without the new
++        // field, the deprecated last_z_result is read as before.
++        if (const auto bed_z = probe_position_z(*sensor)) {
++            state.last_z_result = *bed_z + (state.z_offset_known ? state.z_offset : 0.0f);
++        } else if (const auto z = helix::json_util::read_field<float>(*sensor, "last_z_result")) {
++            state.last_z_result = *z;
++        }
+         // Klipper publishes a bool, Cartographer an int.
+         const auto query = sensor->find("last_query");
+         if (query != sensor->end() && (query->is_boolean() || query->is_number())) {
+diff --git a/src/ui/calibration/ui_probe_overlay.cpp b/src/ui/calibration/ui_probe_overlay.cpp
+index cf72374..29c07c3 100644
+--- a/src/ui/calibration/ui_probe_overlay.cpp
++++ b/src/ui/calibration/ui_probe_overlay.cpp
+@@ -605,10 +605,24 @@ void ProbeOverlay::run_probe_accuracy() {
+             }
+             const std::string& line = *line_param;
+ 
+-            // Check for individual probe sample: "probe at X,Y is z=Z"
+-            auto z_pos = line.find(" is z=");
+-            if (z_pos != std::string::npos && line.find("probe at ") != std::string::npos) {
+-                std::string z_val = line.substr(z_pos + 6); // After " is z="
++            // Check for individual probe sample: "probe: at X,Y bed will contact
++            // at z=Z" (Klipper since 20260109), or "probe at X,Y is z=Z" before.
++            std::string z_val;
++            bool is_sample = false;
++            if (line.find("probe: at ") != std::string::npos) {
++                const auto z_pos = line.find(" contact at z=");
++                if (z_pos != std::string::npos) {
++                    z_val = line.substr(z_pos + 14); // After " contact at z="
++                    is_sample = true;
++                }
++            } else if (line.find("probe at ") != std::string::npos) {
++                const auto z_pos = line.find(" is z=");
++                if (z_pos != std::string::npos) {
++                    z_val = line.substr(z_pos + 6); // After " is z="
++                    is_sample = true;
++                }
++            }
++            if (is_sample) {
+                 // L081_FREEZE_OK: handler is registered when the user taps Probe
+                 // Accuracy (post-startup); samples are a high-frequency stream where
+                 // a dropped progress tick is harmless.
+diff --git a/tests/fixtures/sensor_discovery_golden/ad5m.json b/tests/fixtures/sensor_discovery_golden/ad5m.json
+index c53806b..e0eea0d 100644
+--- a/tests/fixtures/sensor_discovery_golden/ad5m.json
++++ b/tests/fixtures/sensor_discovery_golden/ad5m.json
+@@ -378,6 +378,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/ad5x.json b/tests/fixtures/sensor_discovery_golden/ad5x.json
+index 5026ef2..6138191 100644
+--- a/tests/fixtures/sensor_discovery_golden/ad5x.json
++++ b/tests/fixtures/sensor_discovery_golden/ad5x.json
+@@ -271,6 +271,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/cc1.json b/tests/fixtures/sensor_discovery_golden/cc1.json
+index f69445d..f9d8084 100644
+--- a/tests/fixtures/sensor_discovery_golden/cc1.json
++++ b/tests/fixtures/sensor_discovery_golden/cc1.json
+@@ -301,6 +301,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/cc2.json b/tests/fixtures/sensor_discovery_golden/cc2.json
+index 81d5e27..41b2a7d 100644
+--- a/tests/fixtures/sensor_discovery_golden/cc2.json
++++ b/tests/fixtures/sensor_discovery_golden/cc2.json
+@@ -552,6 +552,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/creator5.json b/tests/fixtures/sensor_discovery_golden/creator5.json
+index 110ad08..ee38de3 100644
+--- a/tests/fixtures/sensor_discovery_golden/creator5.json
++++ b/tests/fixtures/sensor_discovery_golden/creator5.json
+@@ -539,6 +539,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/creator5_afc.json b/tests/fixtures/sensor_discovery_golden/creator5_afc.json
+index 06a9934..a29fe6b 100644
+--- a/tests/fixtures/sensor_discovery_golden/creator5_afc.json
++++ b/tests/fixtures/sensor_discovery_golden/creator5_afc.json
+@@ -829,6 +829,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/creator5_zmod.json b/tests/fixtures/sensor_discovery_golden/creator5_zmod.json
+index bd7d80d..bb45007 100644
+--- a/tests/fixtures/sensor_discovery_golden/creator5_zmod.json
++++ b/tests/fixtures/sensor_discovery_golden/creator5_zmod.json
+@@ -703,6 +703,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/delta.json b/tests/fixtures/sensor_discovery_golden/delta.json
+index e38b928..80bc387 100644
+--- a/tests/fixtures/sensor_discovery_golden/delta.json
++++ b/tests/fixtures/sensor_discovery_golden/delta.json
+@@ -363,6 +363,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/generic_bedslinger.json b/tests/fixtures/sensor_discovery_golden/generic_bedslinger.json
+index e38b928..80bc387 100644
+--- a/tests/fixtures/sensor_discovery_golden/generic_bedslinger.json
++++ b/tests/fixtures/sensor_discovery_golden/generic_bedslinger.json
+@@ -363,6 +363,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/generic_corexy.json b/tests/fixtures/sensor_discovery_golden/generic_corexy.json
+index 7f08bc5..caf98b4 100644
+--- a/tests/fixtures/sensor_discovery_golden/generic_corexy.json
++++ b/tests/fixtures/sensor_discovery_golden/generic_corexy.json
+@@ -378,6 +378,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/k1.json b/tests/fixtures/sensor_discovery_golden/k1.json
+index 601fe09..140658f 100644
+--- a/tests/fixtures/sensor_discovery_golden/k1.json
++++ b/tests/fixtures/sensor_discovery_golden/k1.json
+@@ -393,6 +393,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/k1max.json b/tests/fixtures/sensor_discovery_golden/k1max.json
+index 601fe09..140658f 100644
+--- a/tests/fixtures/sensor_discovery_golden/k1max.json
++++ b/tests/fixtures/sensor_discovery_golden/k1max.json
+@@ -393,6 +393,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/kitchen_sink.json b/tests/fixtures/sensor_discovery_golden/kitchen_sink.json
+index d738d37..f597381 100644
+--- a/tests/fixtures/sensor_discovery_golden/kitchen_sink.json
++++ b/tests/fixtures/sensor_discovery_golden/kitchen_sink.json
+@@ -242,6 +242,7 @@
+       "humidity"
+     ],
+     "beacon": [
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+@@ -256,6 +257,7 @@
+     ],
+     "bltouch": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+@@ -420,6 +422,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/multi_extruder.json b/tests/fixtures/sensor_discovery_golden/multi_extruder.json
+index fa4a37e..06b0417 100644
+--- a/tests/fixtures/sensor_discovery_golden/multi_extruder.json
++++ b/tests/fixtures/sensor_discovery_golden/multi_extruder.json
+@@ -406,6 +406,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/voron_24.json b/tests/fixtures/sensor_discovery_golden/voron_24.json
+index 0ceeda1..cfcc242 100644
+--- a/tests/fixtures/sensor_discovery_golden/voron_24.json
++++ b/tests/fixtures/sensor_discovery_golden/voron_24.json
+@@ -450,6 +450,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/fixtures/sensor_discovery_golden/voron_trident.json b/tests/fixtures/sensor_discovery_golden/voron_trident.json
+index fb3b2b5..08c9f04 100644
+--- a/tests/fixtures/sensor_discovery_golden/voron_trident.json
++++ b/tests/fixtures/sensor_discovery_golden/voron_trident.json
+@@ -434,6 +434,7 @@
+     ],
+     "probe": [
+       "last_query",
++      "last_probe_position",
+       "last_z_result",
+       "z_offset",
+       "name"
+diff --git a/tests/unit/test_moonraker_subscription_fields.cpp b/tests/unit/test_moonraker_subscription_fields.cpp
+index 20a70e5..4b2584f 100644
+--- a/tests/unit/test_moonraker_subscription_fields.cpp
++++ b/tests/unit/test_moonraker_subscription_fields.cpp
+@@ -596,35 +596,35 @@ TEST_CASE("Subscription: probe objects narrow to ProbeSensorManager reads",
+     // z_offset is requested everywhere: the Creality and QIDI forks publish it
+     // on their probe, and Klipper answers a module without it with null. name
+     // says which folded section a multi-coil probe is using.
+-    SECTION("ProbeCommandHelper objects: last_query + last_z_result + z_offset + name") {
++    SECTION("ProbeCommandHelper objects: last_query + last_probe_position + last_z_result + z_offset + name") {
+         for (const auto* name : {"probe", "bltouch", "smart_effector"}) {
+             requires_fields(build_with({name}), name,
+-                            {"last_query", "last_z_result", "z_offset", "name"});
++                            {"last_query", "last_probe_position", "last_z_result", "z_offset", "name"});
+         }
+     }
+ 
+-    SECTION("objects with no usable last_query: last_z_result + z_offset + name") {
+-        requires_fields(build_with({"beacon"}), "beacon", {"last_z_result", "z_offset", "name"});
++    SECTION("objects with no usable last_query: last_probe_position + last_z_result + z_offset + name") {
++        requires_fields(build_with({"beacon"}), "beacon", {"last_probe_position", "last_z_result", "z_offset", "name"});
+         requires_fields(build_with({"probe_eddy_current btt"}), "probe_eddy_current btt",
+-                        {"last_z_result", "z_offset", "name"});
++                        {"last_probe_position", "last_z_result", "z_offset", "name"});
+     }
+ 
+     SECTION("Cartographer reads its status from the probe object it registers") {
+         json subs = build_with({"probe", "cartographer"});
+-        requires_fields(subs, "probe", {"last_query", "last_z_result", "z_offset", "name"});
++        requires_fields(subs, "probe", {"last_query", "last_probe_position", "last_z_result", "z_offset", "name"});
+         // Only its touch setup comes from its own object.
+         requires_fields(subs, "cartographer", {"touch"});
+     }
+ 
+     SECTION("the [probe] alias is not subscribed beside the specific object") {
+         json subs = build_with({"bltouch", "probe"});
+-        requires_fields(subs, "bltouch", {"last_query", "last_z_result", "z_offset", "name"});
++        requires_fields(subs, "bltouch", {"last_query", "last_probe_position", "last_z_result", "z_offset", "name"});
+         REQUIRE_FALSE(subs.contains("probe"));
+     }
+ 
+     SECTION("an eddy object beside a Cartographer is not subscribed") {
+         json subs = build_with({"probe", "probe_eddy_current carto", "cartographer"});
+-        requires_fields(subs, "probe", {"last_query", "last_z_result", "z_offset", "name"});
++        requires_fields(subs, "probe", {"last_query", "last_probe_position", "last_z_result", "z_offset", "name"});
+         requires_fields(subs, "cartographer", {"touch"});
+         REQUIRE_FALSE(subs.contains("probe_eddy_current carto"));
+     }
+diff --git a/tests/unit/test_probe_sensor_manager.cpp b/tests/unit/test_probe_sensor_manager.cpp
+index 98a85f6..8e84626 100644
+--- a/tests/unit/test_probe_sensor_manager.cpp
++++ b/tests/unit/test_probe_sensor_manager.cpp
+@@ -376,6 +376,37 @@ TEST_CASE_METHOD(ProbeSensorTestFixture, "ProbeSensorManager - state updates", "
+         REQUIRE(state->triggered);
+     }
+ 
++    SECTION("last_probe_position (Klipper 20260109) is preferred over last_z_result") {
++        json status;
++        status["bltouch"]["last_probe_position"] = json::array({10.0, 20.0, 0.25});
++        status["bltouch"]["last_z_result"] = 9.0f;
++        mgr().update_from_status(status);
++        // Bed Z plus the z_offset (none known here) keeps last_z_result's meaning.
++        REQUIRE(z_state()->last_z_result == Catch::Approx(0.25f));
++
++        // Without the new field (older Klipper, forks) the old one is read.
++        json old_status;
++        old_status["bltouch"]["last_z_result"] = 0.5f;
++        mgr().update_from_status(old_status);
++        REQUIRE(z_state()->last_z_result == Catch::Approx(0.5f));
++
++        // A null or malformed new field falls back as well.
++        json bad;
++        bad["bltouch"]["last_probe_position"] = nullptr;
++        bad["bltouch"]["last_z_result"] = 0.75f;
++        mgr().update_from_status(bad);
++        REQUIRE(z_state()->last_z_result == Catch::Approx(0.75f));
++    }
++
++    SECTION("last_probe_position adds a known z_offset back") {
++        discover({"bltouch"}, json{{"bltouch", {{"z_offset", "1.500"}}}});
++        set_role("bltouch", ProbeSensorRole::Z_PROBE);
++        json status;
++        status["bltouch"]["last_probe_position"] = json::array({0.0, 0.0, -0.1});
++        mgr().update_from_status(status);
++        REQUIRE(z_state()->last_z_result == Catch::Approx(1.4f));
++    }
++
+     SECTION("last_query accepts the integer form Cartographer publishes") {
+         json status;
+         status["bltouch"]["last_query"] = 1;
+@@ -1005,8 +1036,9 @@ TEST_CASE_METHOD(ProbeSensorTestFixture, "ProbeSensorManager - extra_subscriptio
+     const auto subs_of = [&](const std::vector<std::string>& objects) {
+         return mgr().extra_subscriptions(discovery_of(objects));
+     };
+-    const json full = json::array({"last_query", "last_z_result", "z_offset", "name"});
+-    const json no_query = json::array({"last_z_result", "z_offset", "name"});
++    const json full =
++        json::array({"last_query", "last_probe_position", "last_z_result", "z_offset", "name"});
++    const json no_query = json::array({"last_probe_position", "last_z_result", "z_offset", "name"});
+ 
+     CHECK(subs_of({"bltouch"}) == json{{"bltouch", full}});
+     CHECK(subs_of({"beacon"}) == json{{"beacon", no_query}});

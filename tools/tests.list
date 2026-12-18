@@ -15,6 +15,7 @@ test_klipper_install.py     all
 test_kiln_device.py         all
 test_make_defconfig.py      all
 test_check_patch_order.py   all
+test_bootloader_epoch.py    all
 # The stock-files manifests' tool (docs/stock-files.md)
 test_extract_stock_files.py all
 # The AD5X's image and the recovery OS against upstream's development branch
@@ -32,6 +33,8 @@ test_data_setup.py          all
 test_printer_health.py      all
 # Plugins on the Creator 5 (docs/creator5/plugins.md); the AD5X's part too
 test_plugins_creator5.py    all
+# The plugin-repos check's per-pin test skips (tools/plugin_test_skips.py)
+test_plugin_test_skips.py   all
 test_unit_cfg.py            all
 # The Neptune 4 Max's own
 # The screen emulator and mirror (kiln_screen), S71neptune-display; runs

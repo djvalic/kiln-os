@@ -147,8 +147,10 @@ Output in `$WORK/out/dist` (`WORK` default `~/workspace/u-boot-ad5x-build`):
 nothing here writes a device), `first-mib-plan.json` (what an installer
 may write for it, below) and `first-mib-uboot.img` (`first-mib.img` with
 `u-boot-emmc.img` at 0xA400, checked by `check_first_mib.py --uboot`;
-below, "U-Boot proper at 0xA400"). `SOURCE_DATE_EPOCH` is the last commit to
-`u-boot/`, so a build is reproducible.
+below, "U-Boot proper at 0xA400"). `SOURCE_DATE_EPOCH` comes from `epoch.sh`: the
+last commit to what goes into the binaries (patches, `build.sh`, the tools
+it runs, `Containerfile`; not the READMEs), at least rc6's date, so a build
+is reproducible and a docs edit offers no boot loader update.
 
 The build fails when: the SPL image exceeds what the boot ROM loads (48
 blocks, 24 KiB); code/data/BSS leave the SRAM window or reach the stack

@@ -11,12 +11,96 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.0-rc7 (2026-12-18)
+
+- **More than four IFS slots with a splitter** (PR #126, thanks to
+  DIEHARDave). An IFS splitter board, such as the IFS Jacker or LaneTag Hub,
+  puts two to four IFS units on the printer's one IFS port as 8, 12 or 16
+  slots. Kiln now reads the count from the board (`[ifs] channels: auto`,
+  or a number), and every slot works like slots 1-4: `T4`-`T15`,
+  materials, the tool map, auto-refill across units, pre-feed, tuning, the
+  setup wizard and the slicer's lane list. It works with the Rust host
+  (kiln-host, the default on the AD5X) and with Klipper's own klippy. The
+  touch screen still shows slots 1-4. With one IFS, nothing changes.
+- **Nozzle-hit guard: choose how long a push must last** (nozzle-guard
+  1.2.0). The guard pauses a print when the bed feels a push over the
+  limit for 0.6 s. Set your own time, from 0.2 to 4 seconds, with
+  `NOZZLE_GUARD TIME=` in the console, for example `NOZZLE_GUARD TIME=1`;
+  it is saved for every print. A shorter time catches a crash sooner; a
+  longer one ignores the nozzle pressing on a prime tower for a moment.
+  `NOZZLE_GUARD` alone now shows the time. A pop-up to set it comes with
+  macro pack 1.6.0.
+- **No boot loader update offer when the boot loader hasn't changed.**
+  Its build date now changes only with the boot loader itself, not with
+  edits to its documentation, so the screen no longer asks you to update
+  it for nothing.
+- **The touch screen's Safety & Alerts has a Trip time choice for the
+  nozzle guard.** Under Sensitivity, with the guard on and Settings >
+  Advanced settings on, pick how long a push must last before the print
+  pauses: 0.4 s, 0.6 s (the default), 1 s or 2 s. It needs nozzle-guard
+  1.2.0 or later; with an older one the row doesn't show.
+- **Time remaining is closer early in a print** (issue #115). After the
+  print start (purge, heat soak, mesh), the screen now follows the slicer's
+  own progress, scaled to how fast your printer really runs, instead of how
+  much of the file has been read. A slow first layer no longer makes it run
+  long. Files without slicer progress keep the old estimate. Colour changes
+  during the print are only counted if the slicer's filament change times
+  are set.
+- **The head no longer hits a taller part when a print by object ends**
+  (Discord report #15). When OrcaSlicer prints one object after another
+  and the last one is shorter than an earlier one, the end of the print
+  lowered the bed only 10 mm before the head went to the back, and it
+  could knock a taller part off the plate. The printer now keeps track of
+  the tallest part of the print and lowers the bed at least 10 mm below it
+  before the head crosses the plate: at the end, on a cancel, on a pause,
+  at a colour change, and when the filament is unloaded at the end. For
+  files made for zMod (zmod-compat 1.6.1) the same goes for the trip to
+  the purge box at a colour change and for `M600`; after the purge the
+  head comes back over the print still lifted and only then goes down.
+  Prints of one object, or of objects printed together, move as before.
+  Nothing to do on a printer; your slicer may also pass the height
+  (`PRINT_END MAX_Z=[max_layer_z]`).
+
 - **The screen app is now built the same way every time.** Building it
   twice from the same source now gives exactly the same file, so a new
   version of Kiln OS only changes the screen app when its source changed.
   The first version with this change has a screen app laid out a little
   differently inside; nothing you can see on the screen changes, and there
   is nothing to do on a printer.
+- **The Extended memory notice in Fluidd and Mainsail no longer points
+  to a hidden menu** (issue #121). On a new install with 512 MiB, the
+  notice said to turn Extended memory on in Settings > System, which the
+  touch screen hides until Advanced settings is on. It now says to turn
+  on Advanced settings (at the bottom of Settings) first, or to send
+  `KILN_MEMORY_MODE ENABLE=1` in the console. The touch screen's own
+  notice still waits until Advanced settings is on.
+- **Elegoo Neptune 4 Max (experimental): the heatbreak and mainboard fan
+  no longer switches on and off at idle.** It turns on when the printer's
+  computer reaches 60 °C (or the nozzle is above 50 °C), as before, but
+  now stays on until it has cooled 5 °C below that, instead of stopping
+  as soon as it drops under and starting again soon after. Nothing
+  to do on a printer.
+- **Ready for upcoming Klipper changes.** Kiln OS no longer relies on
+  three things Klipper has marked for removal: the touch screen reads the
+  last probe result from its new place, and the Probe accuracy screen's
+  progress bar counts samples again with Klipper's new wording, as do
+  the bed mesh and print start progress on printers that report each
+  probe sample rather than "Probing point X/Y"; resuming
+  after a power cut finds the extruder position even when extra axes are
+  set up; and the timelapse plugin (1.0.4) does the same when it parks
+  the head. Nothing changes for you now, and there is nothing to do on
+  a printer.
+- kiln-host (test feature, on by default on the AD5X) has both changes
+  too: the nozzle guard's trip time (`NOZZLE_GUARD TIME=`) and the
+  extruder position for power-loss resume with extra axes, as on Python
+  klippy. kiln-host and kiln-agent from kiln-host ac8bde6 (bleeding-edge
+  d6ee42ec).
+- With the Rust update agent turned on, KILN_HOST_OFF now works on a
+  printer that has no kiln-host switch file yet.
+- GitHub release commits credit outside contributors as co-authors.
+- Plugin list: kiln-notify 1.1.0 (security update), kiln-tailscale 0.2.1,
+  kiln-timelapse 1.0.4, kiln-macro-pack 1.6.0, LaneTag v0.14.0 and
+  diehard-pushraker v0.6.5 for every 1.3 printer.
 
 ## v1.3.0-rc6 (2026-12-17)
 

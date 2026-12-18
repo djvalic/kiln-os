@@ -11,18 +11,46 @@
 # watching when the print resumes. NOZZLE_GUARD PRINT_THRESHOLD=<g> (plugin
 # API 1.19) sets a limit for the print running now only, not saved:
 # forgotten when the print ends or the next file is loaded. The largest
-# push is per print: from the file load, kept over ARM=0 and ARM=1. Idea
-# from zMod's NOZZLE_CONTROL; written from its behaviour, no zMod code.
+# push is per print: from the file load, kept over ARM=0 and ARM=1.
+# NOZZLE_GUARD TIME=<s> (plugin 1.2.0, API 1.25) sets the trip time, saved
+# as a number of readings: samples = TIME x rate, rounded half up, 1 to
+# 20. Idea from zMod's NOZZLE_CONTROL; written from its behaviour, no zMod
+# code.
 #
 # Copyright (C) 2026  ad5x-open contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import collections
 import logging
+import math
 
 SENSITIVITY = {'low': 600., 'medium': 300., 'high': 150.}
 VAR_ENABLED = "nozzle_guard_enabled"
 VAR_THRESHOLD = "nozzle_guard_threshold"
+VAR_SAMPLES = "nozzle_guard_samples"
+# NOZZLE_GUARD TIME= limits (s) and the readings in a row it may give
+TIME_MIN, TIME_MAX = 0.2, 4.0
+SAMPLES_MIN, SAMPLES_MAX = 1, 20
+
+
+def round_half_up(x):
+    # Not round(): Python rounds halves to even (2.5 -> 2). The 1e-9 keeps
+    # a product like 0.7 x 5 (3.4999...) on the half it means
+    return int(math.floor(x + 0.5 + 1e-9))
+
+
+def samples_for_time(seconds, rate):
+    return max(SAMPLES_MIN, min(SAMPLES_MAX,
+                                round_half_up(seconds * rate)))
+
+
+def readings(n):
+    return "%d reading%s" % (n, "" if n == 1 else "s")
+
+
+def trip_time(samples, rate):
+    # samples / rate to 0.1 s, halves up (the status's `time`)
+    return round_half_up(samples * 10. / rate) / 10.
 
 
 class NozzleGuard:
@@ -31,7 +59,10 @@ class NozzleGuard:
         self.reactor = self.printer.get_reactor()
         self.gcode = self.printer.lookup_object('gcode')
         self.default_threshold = config.getfloat('threshold', 300., above=20.)
-        self.samples = config.getint('samples', 3, minval=1, maxval=20)
+        self.default_samples = config.getint('samples', 3,
+                                             minval=SAMPLES_MIN,
+                                             maxval=SAMPLES_MAX)
+        self.samples = self.default_samples
         self.rate = config.getfloat('rate', 5., minval=1., maxval=10.)
         # Readings ignored after homing, an IFS change or a resume while the
         # baseline settles again
@@ -86,6 +117,24 @@ class NozzleGuard:
                     v.get(VAR_THRESHOLD, self.default_threshold)))
             except (TypeError, ValueError):
                 self.threshold = self.default_threshold
+            self.samples = self._saved_samples(v)
+    def _saved_samples(self, v):
+        # NOZZLE_GUARD TIME='s readings in a row; a whole number 1 to 20,
+        # else the config's samples
+        if VAR_SAMPLES not in v:
+            return self.default_samples
+        val = v[VAR_SAMPLES]
+        if (isinstance(val, (int, float)) and not isinstance(val, bool)
+                and math.isfinite(val) and val == int(val)
+                and SAMPLES_MIN <= val <= SAMPLES_MAX):
+            logging.info("nozzle-guard: trips after %d readings (saved)",
+                         int(val))
+            return int(val)
+        logging.warning("nozzle-guard: saved %s %r is not a whole number "
+                        "from %d to %d, using samples %d from the config",
+                        VAR_SAMPLES, val, SAMPLES_MIN, SAMPLES_MAX,
+                        self.default_samples)
+        return self.default_samples
     # Homing and probing press on the bed on purpose
     def _homing_begin(self, *args):
         self.homing += 1
@@ -234,6 +283,8 @@ class NozzleGuard:
                 'watching': self.armed and self.suspended is None,
                 'suspended': self.suspended or "",
                 'threshold': self.threshold, 'samples': self.samples,
+                'rate': float(self.rate),
+                'time': trip_time(self.samples, self.rate),
                 'print_threshold': self.print_threshold,
                 'sensitivity': next((k for k, v in SENSITIVITY.items()
                                      if v == self.threshold), "custom"),
@@ -248,6 +299,7 @@ class NozzleGuard:
     cmd_NOZZLE_GUARD_help = ("Nozzle-hit guard: ENABLE=0|1, SENSITIVITY="
                              "low|medium|high or THRESHOLD=g (saved), "
                              "PRINT_THRESHOLD=g (this print, 0 clears), "
+                             "TIME=s (trip time 0.2-4, saved), "
                              "ARM=1|0 (PRINT_START), no option: report")
     def cmd_NOZZLE_GUARD(self, gcmd):
         enable = gcmd.get_int('ENABLE', None, minval=0, maxval=1)
@@ -264,6 +316,22 @@ class NozzleGuard:
         if thr is not None:
             self.threshold = thr
             self._save(VAR_THRESHOLD, thr)
+        tval = gcmd.get('TIME', None)
+        if tval is not None:
+            try:
+                secs = float(tval)
+            except ValueError:
+                secs = float('nan')
+            # Not "secs < TIME_MIN or ...": nan and inf go through that
+            if not (math.isfinite(secs) and TIME_MIN <= secs <= TIME_MAX):
+                raise gcmd.error("NOZZLE_GUARD: TIME is the trip time in "
+                                 "seconds, %.1f to %.1f (got %s)"
+                                 % (TIME_MIN, TIME_MAX, tval))
+            self.samples = samples_for_time(secs, self.rate)
+            self._save(VAR_SAMPLES, self.samples)
+            gcmd.respond_info("NOZZLE_GUARD: trip time %.1f s (%s at %g/s)"
+                              % (trip_time(self.samples, self.rate),
+                                 readings(self.samples), self.rate))
         pthr = gcmd.get_float('PRINT_THRESHOLD', None, minval=0.)
         if pthr is not None:
             if not pthr:
@@ -292,15 +360,15 @@ class NozzleGuard:
             self._disarm("ARM=0")
         st = self.get_status(self.reactor.monotonic())
         if st['print_threshold'] is not None:
-            limit = "limit %.0f g for this print (saved %.0f g, %s)" % (
+            limit = "%.0f g for this print (saved %.0f g, %s)" % (
                 st['print_threshold'], st['threshold'], st['sensitivity'])
         else:
-            limit = "limit %.0f g (%s)" % (st['threshold'],
-                                           st['sensitivity'])
+            limit = "%.0f g (%s)" % (st['threshold'], st['sensitivity'])
         gcmd.respond_info(
-            "Nozzle-hit guard %s, %s, %d readings in a row; "
+            "Nozzle-hit guard %s, trips after %.1f s over %s, %s at %g/s; "
             "%s; largest push this print %.0f g, %d hits" % (
-                "on" if st['enabled'] else "off", limit, st['samples'],
+                "on" if st['enabled'] else "off", st['time'], limit,
+                readings(st['samples']), st['rate'],
                 ("watching" if st['watching'] else "armed, not watching: "
                  + st['suspended']) if st['armed'] else "not armed",
                 st['print_peak'], st['trips']))

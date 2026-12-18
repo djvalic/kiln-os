@@ -354,7 +354,11 @@ They are listed in the image's catalog (`klipper/plugin-catalog.json`,
 `/usr/share/ad5x/plugin-catalog.json`), which `INSTALL_PLUGIN` and
 HelixScreen's Settings > Plugins offer, and each release is tested with
 them (`tools/test_plugin_repos.sh`): their own tests, and Moonraker
-starting with all of them enabled.
+starting with all of them enabled. A plugin's own test that is wrong at
+one pinned release, while the plugin itself works, can be skipped at that
+exact commit only, with its reason (`tools/plugin_test_skips.py`); the
+skip ends when the pin moves. Today: LaneTag v0.14.0's
+`tests/test_flsun_platform.py` (fixed upstream after the tag).
 
 ### Plugin list updates
 

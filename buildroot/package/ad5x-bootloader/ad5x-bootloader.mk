@@ -24,10 +24,10 @@ AD5X_BOOTLOADER_UBOOT = $(BR2_EXTERNAL_AD5X_PATH)/../u-boot
 # (the builder image has them, tools/builder/Dockerfile)
 AD5X_BOOTLOADER_DEPENDENCIES = host-bison host-flex
 
-# The SPL's banner carries the build date: the last commit to u-boot/, as
-# a laptop build of the same tree (u-boot/build.sh) has it, not Buildroot's
-# SOURCE_DATE_EPOCH. Without git, build.sh's own fallback.
-AD5X_BOOTLOADER_EPOCH := $(shell git -C $(AD5X_BOOTLOADER_UBOOT) log -1 --format=%ct -- . 2>/dev/null)
+# The SPL's banner carries the build date: the boot loader content's date
+# (u-boot/epoch.sh), as a laptop build of the same tree (u-boot/build.sh)
+# and kiln-yocto's recipe have it, not Buildroot's SOURCE_DATE_EPOCH
+AD5X_BOOTLOADER_EPOCH := $(shell sh $(AD5X_BOOTLOADER_UBOOT)/epoch.sh 2>/dev/null)
 
 define AD5X_BOOTLOADER_APPLY_KILN_PATCHES
 	for p in $(AD5X_BOOTLOADER_UBOOT)/patches/*.patch; do \

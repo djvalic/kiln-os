@@ -69,12 +69,22 @@ def check_state(st):
     p = st.get('position')
     if not isinstance(p, int) or isinstance(p, bool) or p < 0:
         return "no file position"
-    for key, n, exact in (('gcode_position', 4, True),
+    # gcode_position: X, Y, Z, E and, since Klipper v0.14, any extra axes
+    # (manual_stepper GCODE_AXIS); axis_map says where E is
+    for key, n, exact in (('gcode_position', 4, False),
                           ('homing_origin', 3, False),
                           ('toolhead_position', 3, True),
                           ('axis_maximum', 3, False)):
         if not nums(st.get(key), n, exact):
             return "no %s" % (key,)
+    am = st.get('axis_map')
+    if am is not None and not (isinstance(am, dict) and all(
+            isinstance(k, str) and isinstance(i, int)
+            and not isinstance(i, bool) and i >= 0 for k, i in am.items())):
+        return "bad axis_map"
+    ei = e_index(st)
+    if ei >= len(st['gcode_position']) or not num(st['gcode_position'][ei]):
+        return "no gcode_position E"
     for key in ('time', 'speed_factor', 'extrude_factor', 'speed', 'fan'):
         if not num(st.get(key)):
             return "no %s" % (key,)
@@ -106,6 +116,16 @@ def check_state(st):
             ifs.get('channel'), int) and not isinstance(ifs['channel'], bool)):
         return "bad IFS state"
     return None
+
+
+def e_index(st):
+    """Where E is in st's gcode_position: by the saved axis_map (Klipper
+    v0.14 can put extra axes before it), else 3 (older states, Klipper
+    builds without axis_map)."""
+    am = st.get('axis_map')
+    if isinstance(am, dict) and 'E' in am:
+        return am['E']
+    return 3
 
 
 class Ad5xResume:
@@ -277,13 +297,15 @@ class Ad5xResume:
         if ifs is not None:
             s = ifs.get_status(eventtime)
             ifs_st = {'channel': ifs.channel,
-                      'tool_map': [s['tool_map'][str(t)] for t in range(4)]}
+                      'tool_map': [s['tool_map'][str(t)]
+                                   for t in range(len(s['tool_map']))]}
         return {
             'format': FORMAT,
             'time': time.time(),
             'file': path,
             'position': vsd.get_status(eventtime)['file_position'],
             'gcode_position': list(gm['gcode_position']),
+            'axis_map': dict(gm['axis_map']) if 'axis_map' in gm else None,
             'homing_origin': list(gm['homing_origin']),
             'absolute_coordinates': gm['absolute_coordinates'],
             'absolute_extrude': gm['absolute_extrude'],
@@ -316,7 +338,8 @@ class Ad5xResume:
         """The G-code that continues saved state st (a list of lines)."""
         f = lambda v: "%.4f" % (v,)
         tx, ty, tz = st['toolhead_position']
-        gx, gy, gz, ge = st['gcode_position']
+        gx, gy, gz = st['gcode_position'][:3]
+        ge = st['gcode_position'][e_index(st)]
         ox, oy, oz = st['homing_origin'][:3]
         # The lower of the saved and this config's top of Z: a state saved
         # before an update that lowered position_max (v1.1.1: 230 -> 220)

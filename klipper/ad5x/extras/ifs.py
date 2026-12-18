@@ -1,4 +1,5 @@
-# Support for the Flashforge AD5X IFS (4-channel filament switcher)
+# Support for the Flashforge AD5X IFS (4-channel filament switcher), and
+# boards that chain several IFS units into one link of 4 x n channels
 #
 # Written from docs/ad5x/ifs-protocol.md and docs/ifs-swap-sequence.md, which
 # describe the IFS controller's behavior. No vendor code is used.
@@ -20,7 +21,22 @@ import os
 import re
 import termios
 
-CHANNELS = (1, 2, 3, 4)
+# Channels on one IFS unit. A splitter board (IFS Jacker,
+# github.com/ninjamida/ifs-jacker; protocol only, no code used) puts up to
+# four units on one link and shows them as one IFS with channels 1-16: it
+# sends a command for channel c to unit (c - 1) // 4 as channel
+# (c - 1) % 4 + 1, merges the units' F13 bitmasks 4 bits per unit, and adds
+# "channel_count: n" to F13. Commands without C go to the unit used last.
+UNIT_CHANNELS = 4
+MAX_CHANNELS = 16
+# Slicer tools past one unit's T0-T3 (macros in ifs.cfg): the module's own
+# commands, registered while the channel count covers them (_sync_tools)
+TOOL_COMMANDS = ("T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12",
+                 "T13", "T14", "T15")
+# F13 replies in a row that must report a lower channel count before it is
+# used (a splitter's reply without channel_count reads as 4); never in a
+# print
+SHRINK_REPLIES = 2
 
 # IFS controller state byte (F13 "FFS_state"). The controller accepts
 # F10/F11/F39 only in STATE_READY and returns to it when a move finishes.
@@ -65,13 +81,11 @@ PHASES = ("heating", "cutting", "unloading", "homing", "selecting", "feeding",
 MATERIAL_TEMPS = {"PLA": 220., "PLA-CF": 220., "SILK": 230., "TPU": 230.,
                   "ABS": 250., "PETG": 250., "PETG-CF": 250.}
 
-# Tool map keys: slicer tools T0..T3.
-TOOLS = (0, 1, 2, 3)
-
 # Auto-refill colour matching (IFS_AUTO_REFILL MATCH=)
 REFILL_MATCHES = ("exact", "similar", "any")
-# Tool map: "fixed" = T0-T3 -> slots 1-4; "loaded" = tools use the slots that
-# have filament, in slot order (one loaded slot: every tool uses it)
+# Tool map (one slicer tool per channel, T0..T<n-1>): "fixed" = tool t ->
+# slot t + 1; "loaded" = tools use the slots that have filament, in slot
+# order (one loaded slot: every tool uses it)
 MAP_MODES = ("fixed", "loaded")
 
 # print_stats states that end a print (and the tool map with it). Not
@@ -131,9 +145,11 @@ TUNE_SPEEDS = (300., 600., 900., 1200., 1500., 1800., 2100., 2400., 2700.,
 # sensor clears), from stock's 70 down.
 TUNE_TUBE_STEPS = (70., 50., 35., 25.)
 # Save variables holding the tuned values (variables.cfg).
-TUNE_VARS = ("ifs_speed", "ifs_unload_dist", "ifs_tube_unload",
-             "ifs_flush") + tuple(
-    "ifs_load_dist_%d" % (c,) for c in CHANNELS)
+# (ifs_load_dist_<n> per channel, see load_dist_var)
+TUNE_VARS = ("ifs_speed", "ifs_unload_dist", "ifs_tube_unload", "ifs_flush")
+
+def load_dist_var(chan):
+    return "ifs_load_dist_%d" % (chan,)
 
 class IfsError(Exception):
     """fault: a motor, homing or feed failure (printer.ifs.activity reads
@@ -166,8 +182,11 @@ class HeadNotClear(IfsError):
 LOADED_SOURCES = ("kiln", "user", "adopted")
 SAVED_SOURCES = ("user", "adopted")
 
-def decode_activity(state):
-    """FFS_state -> (activity name, channel or 0); (None, None) if unknown."""
+def decode_activity(state, count=UNIT_CHANNELS, active=0):
+    """FFS_state -> (activity name, channel or 0); (None, None) if unknown.
+    A splitter passes the active unit's state on, shifted to its channels
+    for some states only (IFS Jacker: 7, 11, 12, 15), so a channel move is
+    put on the unit of the active channel (F13 chan) when there is one."""
     if state is None:
         return None, None
     if state in WHOLE_BOARD_ACTIVITY:
@@ -175,13 +194,17 @@ def decode_activity(state):
     for base, name in CHANNEL_ACTIVITY.items():
         off = state - base
         if off >= 0 and off % ACTIVITY_STRIDE == 0 \
-                and off // ACTIVITY_STRIDE < len(CHANNELS):
-            return name, off // ACTIVITY_STRIDE + 1
+                and off // ACTIVITY_STRIDE < count:
+            chan = off // ACTIVITY_STRIDE + 1
+            if active and active <= count:
+                chan = ((chan - 1) % UNIT_CHANNELS + 1
+                        + (active - 1) // UNIT_CHANNELS * UNIT_CHANNELS)
+            return name, chan
     return "unknown(%d)" % (state,), 0
 
-def mask_channels(mask):
+def mask_channels(mask, count=UNIT_CHANNELS):
     """Bitmask (bit 0 = channel 1) -> list of 1-based channels."""
-    return [c for c in CHANNELS if (mask or 0) >> (c - 1) & 1]
+    return [c for c in range(1, count + 1) if (mask or 0) >> (c - 1) & 1]
 
 def parse_color(text):
     """'#RRGGBB', 'RRGGBB', '#RGB' or 'RGB' -> (r, g, b) 0..255, or None."""
@@ -332,9 +355,9 @@ def parse_fields(reply):
             pass
     return fields
 
-def parse_counts(reply, key, count=None):
-    """Parse 'key: a b ...' (one number per channel) from a reply."""
-    count = len(CHANNELS) if count is None else count
+def parse_counts(reply, key, count=UNIT_CHANNELS):
+    """Parse 'key: a b ...' (one number per channel, of one unit on a
+    splitter) from a reply."""
     pat = key + r":\s*" + r"\s+".join([r"(-?\d+)"] * count)
     m = re.search(pat, reply)
     return [int(v) for v in m.groups()] if m else None
@@ -375,6 +398,25 @@ class IFS:
         self.poll_interval = config.getfloat('poll_interval', .5, above=0.)
         self.status_interval = config.getfloat('status_interval', 5.,
                                                minval=0.)
+        # Channels: auto = what the board reports in F13 (channel_count, a
+        # splitter of several units), else 4; or a number, 1-16, for a
+        # splitter that doesn't report it. Slicer tools T0..T<n-1> follow.
+        channels = config.get('channels', 'auto').strip().lower()
+        if channels == 'auto':
+            self.channels_fixed = None
+        else:
+            try:
+                self.channels_fixed = int(channels)
+            except ValueError:
+                self.channels_fixed = 0
+            if not 1 <= self.channels_fixed <= MAX_CHANNELS:
+                raise config.error("ifs: channels must be auto or 1-%d"
+                                   % (MAX_CHANNELS,))
+        self.board_channels = None    # channel_count in F13, None = absent
+        self.tool_cmds = set()        # TOOL_COMMANDS registered by the module
+        self.shrink_to = None         # a lower count seen, not used yet
+        self.shrink_seen = 0          # ... in this many F13 replies in a row
+        self.count_checked = False    # the loaded slot checked against it
         # Moves (lengths and speeds in IFS units, see docs/ad5x/ifs-protocol.md)
         self.load_length = config.getfloat('load_length', 1000., above=0.)
         self.load_speed = config.getfloat('load_speed', 1200., above=0.)
@@ -591,17 +633,24 @@ class IFS:
         self.channel = 0          # channel loaded to the toolhead, 0 = none
         self.channel_source = ""  # LOADED_SOURCES, "" with channel 0
         self.saved_source = None  # ifs_loaded_source as variables.cfg has it
+        # Channels in use (1-based) and slicer tools (0-based); see
+        # _set_channel_count. Per-slot lists below hold MAX_CHANNELS, so
+        # a count change keeps the slots' materials and tuning.
+        self.channels = tuple(range(1, (self.channels_fixed or UNIT_CHANNELS)
+                                    + 1))
+        self.tools = tuple(c - 1 for c in self.channels)
         # Per slot: material type, colour '#RRGGBB', temperature override,
         # the spool's details (SPOOL_FIELDS)
-        self.materials = [empty_material() for c in CHANNELS]
-        self.tool_map = [c for c in CHANNELS]   # slicer tool n -> channel
+        self.materials = [empty_material() for c in range(MAX_CHANNELS)]
+        self.tool_map = list(self.channels)     # slicer tool n -> channel
         self.map_mode = "fixed"                 # see MAP_MODES
         # Set by a zMod-compat START_PRINT (IFS_MAP_MODE ZMOD=1): the map mode
         # from before its print, put back when the print ends (_zmod_restore)
         self.zmod_prev = None
         self.last_status = {}
-        self.silk = [0] * len(CHANNELS)
-        self.stall = [0] * len(CHANNELS)
+        self.last_reply = ""      # the last F13 reply, as the board sent it
+        self.silk = [0] * MAX_CHANNELS
+        self.stall = [0] * MAX_CHANNELS
         self.busy = False
         self.is_ready = False     # klippy:ready seen (MCU mode pre-feeds after it)
         # MCU mode: the status light (LED_RED, LED_GREEN). led_enabled:
@@ -641,7 +690,7 @@ class IFS:
         # Tuned values (None = use the [ifs] option) and tuning progress
         self.tuned = {'speed': None, 'unload_dist': None, 'tube_unload': None,
                       'flush': None,
-                      'load_dist': [None for c in CHANNELS]}
+                      'load_dist': [None for c in range(MAX_CHANNELS)]}
         self.tune_progress = None     # 0..1 while IFS_TUNE runs
         self.first_swap_pending = False  # next swap in a print is its first
         self.tune_unloaded = 0        # lane the last IFS_TUNE cut out of the head
@@ -698,9 +747,111 @@ class IFS:
                     "IFS_FIND_HEAD_SLOT", "IFS_LED"):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=getattr(self, "cmd_%s_help" % cmd))
+    def _sync_tools(self):
+        """T4..T<n-1> while the channel count covers them (T0-T3 are macros
+        in ifs.cfg): registered when the count grows, removed when it
+        shrinks. A name a macro or plugin already has (registered at config
+        time, or by another module before this) is left to it; only the
+        module's own are ever removed. A plain IFS registers none."""
+        for name in TOOL_COMMANDS:
+            tool = int(name[1:])
+            if tool in self.tools and name not in self.tool_cmds:
+                try:
+                    self.gcode.register_command(
+                        name, lambda gcmd, t=tool: self._cmd_tool(gcmd, t),
+                        desc="Load the slot the tool map names for %s"
+                        % (name,))
+                except self.printer.config_error:
+                    logging.info("ifs: %s is defined elsewhere, left to it",
+                                 name)
+                    continue
+                self.tool_cmds.add(name)
+            elif tool not in self.tools and name in self.tool_cmds:
+                self.gcode.register_command(name, None)
+                self.tool_cmds.discard(name)
+    def _cmd_tool(self, gcmd, tool):
+        if tool not in self.tools:
+            raise gcmd.error("T%d: the IFS has %d channels (T0-T%d)" % (
+                tool, len(self.channels), self.tools[-1]))
+        self._tool_change(gcmd, self.tool_map[tool])
+    def _set_channel_count(self, count):
+        """Channels in use: 1..count, tools T0..T<count-1>. The tool map
+        keeps the tools it has; new tools map to their own slot, and a tool
+        aimed at a slot that is gone goes back to its own."""
+        if count == len(self.channels):
+            return
+        logging.info("ifs: %d channels", count)
+        self.channels = tuple(range(1, count + 1))
+        self.tools = tuple(c - 1 for c in self.channels)
+        self.tool_map = [
+            self.tool_map[t] if t < len(self.tool_map)
+            and self.tool_map[t] <= count else t + 1 for t in self.tools]
+        if self.channel > count:
+            # Loaded from a unit that is not on the link now: keep the
+            # record (ifs_loaded) for when it comes back
+            logging.warning("ifs: loaded channel %d is beyond the %d "
+                            "channels", self.channel, count)
+        self._sync_tools()
+    def _update_channel_count(self, st):
+        """From an F13 reply: the board's channel_count (splitter), unless
+        the count is set in [ifs]."""
+        reported = st.get('channel_count')
+        if reported is not None and not 1 <= reported <= MAX_CHANNELS:
+            reported = None
+        if reported != self.board_channels:
+            self.board_channels = reported
+            if reported is not None:
+                logging.info("ifs: the board reports %d channels", reported)
+        if self.channels_fixed:
+            if reported is not None and reported != self.channels_fixed:
+                logging.warning("ifs: [ifs] channels is %d but the board "
+                                "reports %d", self.channels_fixed, reported)
+        else:
+            self._apply_count(reported or UNIT_CHANNELS)
+        self._check_loaded_count()
+    def _apply_count(self, count):
+        """A count from F13. More channels: used now. Fewer: never while a
+        print runs or is paused (its tools stay; a reply without
+        channel_count must not drop slots 5+ from the tool map), else only
+        once SHRINK_REPLIES replies in a row say so."""
+        if count >= len(self.channels):
+            self.shrink_to, self.shrink_seen = None, 0
+            self._set_channel_count(count)
+            return
+        ps = self.printer.lookup_object('print_stats', None)
+        if ps is not None and ps.get_status(self.reactor.monotonic()).get(
+                'state') in ("printing", "paused"):
+            if self.shrink_to != count:
+                logging.info("ifs: the board reports %d channels; kept at "
+                             "%d during the print", count, len(self.channels))
+            self.shrink_to, self.shrink_seen = count, 0
+            return
+        if self.shrink_to == count:
+            self.shrink_seen += 1
+        else:
+            self.shrink_to, self.shrink_seen = count, 1
+        if self.shrink_seen >= SHRINK_REPLIES:
+            self.shrink_to, self.shrink_seen = None, 0
+            self._set_channel_count(count)
+    def _check_loaded_count(self):
+        """Once, at the first count (the first F13; MCU mode: connect): a
+        loaded slot beyond it (ifs_loaded from a splitter's unit that is not
+        on the link now, or a bad value) counts as unknown. Only here:
+        ifs_loaded stays saved, for when the unit comes back."""
+        if self.count_checked:
+            return
+        self.count_checked = True
+        if self.channel > len(self.channels):
+            logging.warning("ifs: saved loaded slot %d is beyond the %d "
+                            "channels: unknown", self.channel,
+                            len(self.channels))
+            self.channel = 0
+            self.channel_source = ""
     # Serial link
     def _handle_connect(self):
         self._load_variables()
+        # [ifs] channels above 4: its tools from the start
+        self._sync_tools()
         has_mcu_ifs = self.printer.lookup_object('mcu ifs', None) is not None
         has_feeder = self.printer.lookup_object('manual_stepper ' + self.feeder_name, None) is not None
         if self.mode == 'mcu' or (self.mode == 'auto' and (has_mcu_ifs or has_feeder)):
@@ -713,6 +864,12 @@ class IFS:
                 logging.warning("ifs: MCU mode without head_sensor: loads "
                                 "are refused (only the toolhead sensor can "
                                 "stop the feeder)")
+            # One IFS unit driven by Klipper: four channels, no splitter
+            if self.channels_fixed and self.channels_fixed != UNIT_CHANNELS:
+                logging.warning("ifs: [ifs] channels is %d, MCU mode has %d",
+                                self.channels_fixed, UNIT_CHANNELS)
+            self._set_channel_count(UNIT_CHANNELS)
+            self._check_loaded_count()
             self._start_status()
             return
         try:
@@ -747,7 +904,15 @@ class IFS:
         self._open()
         with self.mutex:
             reply = self._request("F19")
-        self.version = reply.split("version:")[-1].strip(" .")
+            self.version = reply.split("version:")[-1].strip(" .")
+            # The channel count (a splitter's channel_count) before anything
+            # else uses it. Only the count: the status itself is first read
+            # by the poll, as with one IFS, and a bad reply here is no
+            # failed connect
+            try:
+                self._update_channel_count(parse_fields(self._request("F13")))
+            except IfsError as e:
+                logging.info("ifs: channel count at connect: %s", e)
         return reply
     def _start_status(self):
         if self.status_interval and self.status_timer is None:
@@ -791,7 +956,7 @@ class IFS:
             self.channel = int(v.get('ifs_loaded', v.get('ifs_channel', 0)))
         except (TypeError, ValueError):
             self.channel = 0
-        if self.channel not in CHANNELS:
+        if not 0 <= self.channel <= MAX_CHANNELS:
             self.channel = 0
         src = v.get('ifs_loaded_source')
         self.saved_source = src if src in SAVED_SOURCES else None
@@ -799,7 +964,8 @@ class IFS:
             if self.channel else ""
         mats = v.get('ifs_materials')
         colors = v.get('ifs_colors')
-        if isinstance(mats, (list, tuple)) and len(mats) == len(CHANNELS):
+        # One entry per slot: 4, or as many as a splitter had
+        if isinstance(mats, (list, tuple)) and 1 <= len(mats) <= MAX_CHANNELS:
             for slot, m in zip(self.materials, mats):
                 if not isinstance(m, dict):
                     continue
@@ -824,7 +990,8 @@ class IFS:
                         slot[f] = parse(val)
                     except (TypeError, ValueError):
                         slot[f] = None
-        elif isinstance(colors, (list, tuple)) and len(colors) == len(CHANNELS):
+        elif isinstance(colors, (list, tuple)) \
+                and 1 <= len(colors) <= MAX_CHANNELS:
             for slot, c in zip(self.materials, colors):
                 slot['color'] = format_color(c)
         # Tuned swap values (IFS_TUNE); missing or unusable = not tuned
@@ -855,7 +1022,8 @@ class IFS:
             'unload_dist': num('ifs_unload_dist'),
             'tube_unload': num('ifs_tube_unload'),
             'flush': num('ifs_flush'),
-            'load_dist': [num('ifs_load_dist_%d' % (c,)) for c in CHANNELS]}
+            'load_dist': [num(load_dist_var(c))
+                          for c in range(1, MAX_CHANNELS + 1)]}
     def _save_variable(self, name, value):
         if self.printer.lookup_object('save_variables', None) is not None:
             self.gcode.run_script_from_command(
@@ -972,7 +1140,7 @@ class IFS:
         silk_mask = 0
         silk_counts = [0, 0, 0, 0]
         stall_counts = [0, 0, 0, 0]
-        for idx in range(4):
+        for idx in range(UNIT_CHANNELS):
             chan = idx + 1
             sensor_name = "temperature_sensor ifs_spool%d_inlet" % (chan,)
             sensor = self.printer.lookup_object(sensor_name, None)
@@ -988,15 +1156,15 @@ class IFS:
                 st = stall_sensor.get_status(self.reactor.monotonic())
                 temp = st.get('temperature', 2048.0)
                 stall_counts[idx] = int(temp)
-        self.silk = silk_counts
-        self.stall = stall_counts
+        self.silk[:UNIT_CHANNELS] = silk_counts
+        self.stall[:UNIT_CHANNELS] = stall_counts
         # Like the stock firmware: a spool counts as inserted when it goes
         # in, not while it sits there (none at start), until acknowledged
         if self.mcu_present is not None:
             new = silk_mask & ~self.mcu_present
             if new:
                 logging.info("ifs: inserted %s (inlets %s, before mask %d)",
-                             [c for c in CHANNELS if new >> (c - 1) & 1],
+                             mask_channels(new),
                              silk_counts, self.mcu_present)
             self.mcu_inserted |= new
         self.mcu_inserted &= silk_mask
@@ -1014,10 +1182,14 @@ class IFS:
     def _query_status(self):
         if self.is_mcu_mode:
             return self._query_status_mcu()
-        st = parse_fields(self._request("F13"))
+        reply = self._request("F13")
+        st = parse_fields(reply)
         if 'FFS_state' not in st:
             raise IfsError("bad F13 reply", fault=False)
         self.last_status = st
+        # For plugins: a splitter adds its own fields (docs/plugin-api.md)
+        self.last_reply = reply
+        self._update_channel_count(st)
         return st
     def _presence_event(self, eventtime):
         # MCU mode: the inlet sensors are local objects, so slot presence
@@ -1026,15 +1198,27 @@ class IFS:
         # and no G-code: safe from a timer at any time.
         self._query_status_mcu()
         return eventtime + self.presence_interval
+    def _active_unit(self):
+        """0-based unit of the selected channel (F13 chan; a splitter sends
+        commands without C, as F21, to that unit)."""
+        chan = self.last_status.get('chan') or 0
+        return (chan - 1) // UNIT_CHANNELS if 1 <= chan <= MAX_CHANNELS else 0
+    def _read_counts(self):
+        """F21's silk and stall counters: four numbers, of the active unit
+        on a splitter, stored at that unit's slots."""
+        reply = self._request("F21")
+        first = self._active_unit() * UNIT_CHANNELS
+        for key, store in (("silk", self.silk), ("stall", self.stall)):
+            counts = parse_counts(reply, key)
+            if counts:
+                store[first:first + UNIT_CHANNELS] = counts
     def _status_event(self, eventtime):
         if not self.busy and not self.mutex.test():
             with self.mutex:
                 try:
                     self._query_status()
                     if not self.is_mcu_mode:
-                        reply = self._request("F21")
-                        self.silk = parse_counts(reply, "silk") or self.silk
-                        self.stall = parse_counts(reply, "stall") or self.stall
+                        self._read_counts()
                     adopt = self.adopt_pending
                 except IfsError as e:
                     logging.info("ifs: status poll failed: %s", e)
@@ -1102,7 +1286,7 @@ class IFS:
         prev, self.zmod_prev = self.zmod_prev, None
         self.map_mode = prev
         if prev == "fixed":
-            self.tool_map = list(CHANNELS)
+            self.tool_map = list(self.channels)
         if self.printer.is_shutdown():
             return
         # Only from the print watch timer and the startup callback
@@ -1137,8 +1321,8 @@ class IFS:
         if ended:
             self.file_filaments_cache = self.file_filaments_warned = None
             self._refill_disarm("the print ended")
-        if ended and self.tool_map != list(CHANNELS):
-            self.tool_map = list(CHANNELS)
+        if ended and self.tool_map != list(self.channels):
+            self.tool_map = list(self.channels)
             self.gcode.respond_info("IFS: print ended, tool map reset")
     def _ready_prefeed(self, eventtime):
         with self.mutex:
@@ -1163,8 +1347,7 @@ class IFS:
             return
         if not self.is_mcu_mode and self.fd is None:
             return
-        inserted = self.last_status.get('ffs_channels_insert', 0)
-        chans = [c for c in CHANNELS if inserted >> (c - 1) & 1]
+        chans = self._mask(self.last_status.get('ffs_channels_insert', 0))
         if not chans:
             return
         if not self.is_mcu_mode:
@@ -1323,6 +1506,11 @@ class IFS:
             return IfsError("%s: IFS homing error (E0114)" % (what,))
         return IfsError("%s timed out (state %d, stall %d)" % (
             what, st['FFS_state'], st.get('stall_state', 0)))
+    def _mask(self, mask):
+        return mask_channels(mask, len(self.channels))
+    def _activity(self, st):
+        return decode_activity(st.get('FFS_state'), len(self.channels),
+                               st.get('chan') or 0)
     def get_status(self, eventtime):
         # Cached values only: never touches the serial link or the toolhead.
         self._catch_print_start(eventtime)
@@ -1336,13 +1524,14 @@ class IFS:
             activity, activity_channel = "ready", 0
         else:
             selected = st.get('chan')
-            activity, activity_channel = decode_activity(st.get('FFS_state'))
+            activity, activity_channel = self._activity(st)
         if self.busy and self.step_activity and activity in ("ready", None):
             # The step running now (F13 reads ready between the board's own
             # moves: a cut, a template, the extruder)
             activity, activity_channel = self.step_activity, self.step_channel
         elif self.driver_fault and not self.busy and activity == "ready":
             activity, activity_channel = "driver_error", self.error_channel
+        count = len(self.channels)
         return {
             'connected': self.is_mcu_mode or (self.fd is not None),
             'mode': "mcu" if self.is_mcu_mode else "serial",
@@ -1353,15 +1542,17 @@ class IFS:
             'loaded_source': self.channel_source,
             'state': st.get('FFS_state'),
             'selected': selected,
-            'inserted': [bool(inserted >> (c - 1) & 1) for c in CHANNELS],
-            'silk': list(self.silk),
-            'stall': list(self.stall),
+            'inserted': [bool(inserted >> (c - 1) & 1) for c in self.channels],
+            'silk': self.silk[:count],
+            'stall': self.stall[:count],
             'colors': self.colors,
             # FX "module" contract, read by HelixScreen
-            'channel_count': len(CHANNELS),
+            'channel_count': count,
+            # Reported by a splitter in F13, None for a plain IFS
+            'board_channels': self.board_channels,
             'active_channel': selected,
-            'loaded_channels': mask_channels(st.get('silk_state')),
-            'pending_insert_channels': mask_channels(inserted),
+            'loaded_channels': self._mask(st.get('silk_state')),
+            'pending_insert_channels': self._mask(inserted),
             'activity': activity,
             'activity_channel': activity_channel,
             # Not part of FX's contract: what runs, how far it is, for which
@@ -1382,7 +1573,7 @@ class IFS:
             'refill_pending': ({'slot': self.refill_pending[0],
                                 'backup': self.refill_pending[1]}
                                if self.refill_pending else None),
-            'tool_map': {str(t): self.tool_map[t] for t in TOOLS},
+            'tool_map': {str(t): self.tool_map[t] for t in self.tools},
             # IFS_FIND_HEAD_SLOT (not part of FX's contract): the last
             # outcome (FIND_RESULTS, "" none), its slot, a blocked tube
             'find_result': self.find_result,
@@ -1393,7 +1584,7 @@ class IFS:
             'tune': {
                 'speed': self.tuned['speed'],
                 'load_dist': {str(c): self.tuned['load_dist'][c - 1]
-                              for c in CHANNELS},
+                              for c in self.channels},
                 'unload_dist': self.tuned['unload_dist'],
                 'tube_unload': self.tuned['tube_unload'],
                 'flush': self.tuned['flush'],
@@ -1404,7 +1595,7 @@ class IFS:
         }
     @property
     def colors(self):
-        return [m['color'] for m in self.materials]
+        return [self.materials[c - 1]['color'] for c in self.channels]
     def _slot_temp(self, chan):
         m = self.materials[chan - 1]
         if m['temp']:
@@ -1430,14 +1621,19 @@ class IFS:
     def materials_status(self):
         return {
             'available': True,
-            'channel_count': len(CHANNELS),
-            'slots': {str(c): self._slot_status(c) for c in CHANNELS},
+            'channel_count': len(self.channels),
+            'slots': {str(c): self._slot_status(c) for c in self.channels},
             'loaded': self._slot_status(self.channel) if self.channel
                       else None,
             'temperatures': dict(self.material_temps),
         }
     def _save_materials(self):
-        self._save_variable('ifs_materials', [dict(m) for m in self.materials])
+        # The slots in use, and any set slot beyond them (a unit that is
+        # off the link now keeps its spools)
+        used = [i for i, m in enumerate(self.materials) if any(m.values())]
+        count = max([len(self.channels)] + [i + 1 for i in used])
+        self._save_variable('ifs_materials',
+                            [dict(m) for m in self.materials[:count]])
     # Operations (caller holds the mutex)
     def _fmt(self, v):
         return "%g" % (v,)
@@ -1466,6 +1662,15 @@ class IFS:
             self.gcode.run_script_from_command(
                 "MANUAL_STEPPER STEPPER=%s SET_POSITION=0" % (self.selector_name,))
             self.selector_homed = True
+    def _fmt_move(self, v):
+        """L and S of an IFS move. A splitter (IFS Jacker 3.2) reads them as
+        whole numbers and drops both when either has a decimal point, so
+        with one (it reports channel_count, or [ifs] channels is over 4)
+        they go as integers of at least 1."""
+        if self.board_channels is None \
+                and len(self.channels) <= UNIT_CHANNELS:
+            return self._fmt(v)
+        return "%d" % (max(1, int(round(v))),)
     def _select(self, chan):
         if self.is_mcu_mode:
             self._home_selector()
@@ -1536,7 +1741,7 @@ class IFS:
             logging.info("ifs: no lane adopted at startup: a find of the "
                          "toolhead's slot did not finish")
             return
-        if chan not in mask_channels(self.last_status.get('silk_state')):
+        if chan not in self._mask(self.last_status.get('silk_state')):
             return
         try:
             head = self._head_has_filament()
@@ -1630,7 +1835,7 @@ class IFS:
                 if self._fast_load(chan):
                     return self.last_status
                 self._command("F10 C%d L%s S%s" % (
-                    chan, self._fmt(length), self._fmt(speed)))
+                    chan, self._fmt_move(length), self._fmt_move(speed)))
                 return self._wait_loaded(chan)
             except IfsError as e:
                 if attempt >= self.load_retries:
@@ -1640,8 +1845,8 @@ class IFS:
                 self._track("unloading", "unloading", chan)
                 self._request("F15")
                 self._command("F11 C%d L%s S%s" % (
-                    chan, self._fmt(self.backoff_length),
-                    self._fmt(self.unload_speed)))
+                    chan, self._fmt_move(self.backoff_length),
+                    self._fmt_move(self.unload_speed)))
                 self._wait_ready(self.unload_timeout,
                                  "back off channel %d" % (chan,))
     def _fast_load(self, chan):
@@ -1675,7 +1880,7 @@ class IFS:
             self.last_feed = self.mcu_stop_at if reached else moved
             return reached
         self._command("F10 C%d L%s S%s" % (
-            chan, self._fmt(length), self._fmt(speed)))
+            chan, self._fmt_move(length), self._fmt_move(speed)))
         end = start + self.load_timeout
         next_query = start
         while True:
@@ -1852,7 +2057,7 @@ class IFS:
                 "MANUAL_STEPPER STEPPER=%s ENABLE=0" % (self.feeder_name,))
             return
         self._command("F11 C%d L%s S%s" % (
-            chan, self._fmt(length), self._fmt(speed)))
+            chan, self._fmt_move(length), self._fmt_move(speed)))
     def _release(self, chan):
         # The selector moves; the phase stays (a purge round's release is
         # part of the purge)
@@ -1910,7 +2115,7 @@ class IFS:
         self.gcode.run_script_from_command("M83\nG1 E%s F%s" % (
             self._fmt(length), self._fmt(self.push_speed)))
         self._command("F10 C%d L%s S%s" % (
-            chan, self._fmt(length), self._fmt(self.push_speed)))
+            chan, self._fmt_move(length), self._fmt_move(self.push_speed)))
         toolhead.wait_moves()
         self._wait_ready(self.load_timeout, "purge push channel %d" % (chan,))
         self._request("F112")       # stock stops the feed after the push
@@ -2000,8 +2205,8 @@ class IFS:
         self._select(chan)
         self._track("feeding", "loading", chan)
         self._command("F10 C%d L%s S%s" % (
-            chan, self._fmt(self.prefeed_length),
-            self._fmt(self.prefeed_speed)))
+            chan, self._fmt_move(self.prefeed_length),
+            self._fmt_move(self.prefeed_speed)))
         reached = False
         end = self.reactor.monotonic() + self.load_timeout
         while True:
@@ -2024,8 +2229,8 @@ class IFS:
         if reached and self.prefeed_backoff:
             self._track("unloading", "unloading", chan)
             self._command("F11 C%d L%s S%s" % (
-                chan, self._fmt(self.prefeed_backoff),
-                self._fmt(self.prefeed_speed)))
+                chan, self._fmt_move(self.prefeed_backoff),
+                self._fmt_move(self.prefeed_speed)))
             self._wait_ready(self.unload_timeout, what)
         self._clear_inserted(chan)
         self._release(chan)
@@ -2368,7 +2573,8 @@ class IFS:
                 "pulls it back; pulled out by hand: IFS_SET_CHANNEL "
                 "CHANNEL=0" % (chan, chan))
     def _get_channel(self, gcmd, name='CHANNEL'):
-        return gcmd.get_int(name, minval=CHANNELS[0], maxval=CHANNELS[-1])
+        return gcmd.get_int(name, minval=self.channels[0],
+                            maxval=self.channels[-1])
     # G-code commands
     cmd_IFS_SEND_help = "Send a raw command to the IFS and show the reply"
     def cmd_IFS_SEND(self, gcmd):
@@ -2397,9 +2603,9 @@ class IFS:
         gcmd.respond_info("IFS %s: state %d (%s), selected %d, loaded %d, "
                           "filament in %s, inserted mask %d, stall %d" % (
                               self.version, st['FFS_state'],
-                              decode_activity(st['FFS_state'])[0],
+                              self._activity(st)[0],
                               st.get('chan', 0), self.channel,
-                              mask_channels(st.get('silk_state')),
+                              self._mask(st.get('silk_state')),
                               st.get('ffs_channels_insert', 0),
                               st.get('stall_state', 0)))
     cmd_IFS_SELECT_help = "Point the IFS switch at a channel"
@@ -2495,7 +2701,7 @@ class IFS:
         # CHANNEL=0 also ends a blocked tube (IFS_FIND_HEAD_SLOT): the user
         # pulled the strand out by hand. A slot can't be loaded then: the
         # strand would still sit in the tube for the next swap to feed into
-        chan = gcmd.get_int('CHANNEL', minval=0, maxval=CHANNELS[-1])
+        chan = gcmd.get_int('CHANNEL', minval=0, maxval=self.channels[-1])
         if chan:
             self._refuse_blocked(gcmd)
         self._set_channel(chan, "user")
@@ -2530,7 +2736,7 @@ class IFS:
                                  "spool's; text with spaces or # in "
                                  "double quotes")
     def cmd_IFS_SET_MATERIAL(self, gcmd):
-        slot = gcmd.get_int('SLOT', minval=CHANNELS[0], maxval=CHANNELS[-1])
+        slot = self._get_channel(gcmd, 'SLOT')
         mtype = gcmd.get('TYPE', None)
         color = gcmd.get('COLOR', None)
         temp = gcmd.get('TEMP', None)
@@ -2591,7 +2797,7 @@ class IFS:
     cmd_IFS_MATERIALS_help = "Report each slot's material"
     def cmd_IFS_MATERIALS(self, gcmd):
         lines = []
-        for c in CHANNELS:
+        for c in self.channels:
             st = self._slot_status(c)
             lines.append("slot %d: %s %s%s%s%s" % (
                 c, st['type'] or "-", st['color'] or "-",
@@ -2608,7 +2814,7 @@ class IFS:
             return []
         rgb = parse_color(m['color'])
         found = []
-        for c in CHANNELS:
+        for c in self.channels:
             if c == chan or c not in present:
                 continue
             o = self.materials[c - 1]
@@ -2636,17 +2842,17 @@ class IFS:
     def _refill_backups(self):
         """Per slot with filament: the slots that would take over if it
         ran out (printer.ifs.refill_backups, for the screen)."""
-        present = mask_channels(self.last_status.get('silk_state'))
+        present = self._mask(self.last_status.get('silk_state'))
         return {str(c): self._refill_candidates(c, present) if c in present
-                else [] for c in CHANNELS}
+                else [] for c in self.channels}
     def _refill_check_backup(self, chan):
         """A print loaded chan with auto-refill on and no backup for it:
         say so once per slot and print (printer.ifs.refill_notice). The
         print carries on; it pauses only if the slot really runs out."""
-        if (not self.auto_refill or chan not in CHANNELS
+        if (not self.auto_refill or chan not in self.channels
                 or chan in self.refill_noticed or not self._in_print()):
             return
-        present = mask_channels(self.last_status.get('silk_state'))
+        present = self._mask(self.last_status.get('silk_state'))
         if self._refill_candidates(chan, present):
             return
         self.refill_noticed.add(chan)
@@ -2667,7 +2873,7 @@ class IFS:
                 or self.busy or self.changing
                 or 'silk_state' not in self.last_status):
             return
-        present = mask_channels(self.last_status['silk_state'])
+        present = self._mask(self.last_status['silk_state'])
         if chan in present:
             self.refill_warned = 0
             # A spool put back into the slot: it feeds on, nothing to do
@@ -2707,7 +2913,7 @@ class IFS:
         self.refill_pending = None
     def _refill_map_tools(self, old, new):
         """The tools on slot old (the print's tool map) to slot new."""
-        moved = [t for t in TOOLS if self.tool_map[t] == old]
+        moved = [t for t in self.tools if self.tool_map[t] == old]
         for t in moved:
             self.tool_map[t] = new
         return moved
@@ -2728,7 +2934,7 @@ class IFS:
                     >> (new - 1) & 1:
                 script.append("IFS_PREFEED CHANNEL=%d" % (new,))
             script.append("IFS_SWAP CHANNEL=%d" % (new,))
-            for t in TOOLS:
+            for t in self.tools:
                 if self.tool_map[t] == old:
                     script.append("IFS_MAP_TOOL TOOL=%d SLOT=%d" % (t, new))
             script.append("RESUME")
@@ -2753,7 +2959,7 @@ class IFS:
         if pending is None:
             return
         old, new = pending
-        present = mask_channels(self.last_status.get('silk_state'))
+        present = self._mask(self.last_status.get('silk_state'))
         why = None
         if not self.auto_refill:
             why = "auto-refill is off"
@@ -2913,22 +3119,25 @@ class IFS:
                              "TOOL= SLOT=, or RESET=1")
     def cmd_IFS_MAP_TOOL(self, gcmd):
         if gcmd.get_int('RESET', 0):
-            self.tool_map = list(CHANNELS)
-            gcmd.respond_info("IFS: tool map reset (T0-T3 -> slots 1-4)")
+            self.tool_map = list(self.channels)
+            gcmd.respond_info("IFS: tool map reset (T0-T%d -> slots 1-%d)" % (
+                self.tools[-1], self.channels[-1]))
             return
-        tool = gcmd.get_int('TOOL', minval=TOOLS[0], maxval=TOOLS[-1])
-        slot = gcmd.get_int('SLOT', minval=CHANNELS[0], maxval=CHANNELS[-1])
-        if slot == CHANNELS[tool]:
+        tool = gcmd.get_int('TOOL', minval=self.tools[0],
+                            maxval=self.tools[-1])
+        slot = self._get_channel(gcmd, 'SLOT')
+        if slot == tool + 1:
             # A tool's own slot is the reset map, as a print's end leaves
-            # it: no filament check. HelixScreen maps T0-T3 back to slots
-            # 1-4 when a print ends, empty slots included (issue #104).
+            # it: no filament check. HelixScreen maps each tool back to
+            # its own slot when a print ends, empty slots included
+            # (issue #104).
             self.tool_map[tool] = slot
             gcmd.respond_info("IFS: T%d -> slot %d" % (tool, slot))
             return
         if 'silk_state' not in self.last_status:
             raise gcmd.error("IFS_MAP_TOOL: no IFS reading yet, can't check "
                              "slot %d for filament" % (slot,))
-        if slot not in mask_channels(self.last_status['silk_state']):
+        if slot not in self._mask(self.last_status['silk_state']):
             raise gcmd.error("IFS_MAP_TOOL: slot %d has no filament" % (slot,))
         self.tool_map[tool] = slot
         gcmd.respond_info("IFS: T%d -> slot %d" % (tool, slot))
@@ -2967,8 +3176,7 @@ class IFS:
         return (found.get('filament_type', []),
                 found.get('filament_colour', []),
                 found.get('filament used [mm]', []))
-    @staticmethod
-    def _used_tools(used):
+    def _used_tools(self, used):
         """The tools a file prints with: above 0 mm in its '; filament used
         [mm]' line (issue #67: Orca names every filament of the project,
         used or not). Every tool when the file has no such line, and a tool
@@ -2978,7 +3186,7 @@ class IFS:
                 return float(used[t]) > 0
             except (IndexError, ValueError):
                 return True
-        return [t for t in TOOLS if not used or prints(t)]
+        return [t for t in self.tools if not used or prints(t)]
     def _file_filaments(self):
         """(types, colours, used) per tool from the header or footer of the
         file printing now ('; filament_type', '; filament_colour' and
@@ -3028,7 +3236,7 @@ class IFS:
             parts = [x for x in (types[t] if t < len(types) else '',
                                  colours[t] if t < len(colours) else '') if x]
             return " ".join(parts) or "no filament named"
-        for slot in CHANNELS:
+        for slot in self.channels:
             tools = [t for t in printing if self.tool_map[t] == slot]
             for i, a in enumerate(tools):
                 for b in tools[i + 1:]:
@@ -3058,12 +3266,12 @@ class IFS:
         the loaded slots; none loaded leaves the map as it is. Tools the file
         doesn't print with are matched too: a Tn outside the file (a macro, the
         console) still gets the nearest filament."""
-        loaded = mask_channels(self.last_status.get('silk_state', 0))
+        loaded = self._mask(self.last_status.get('silk_state', 0))
         if not loaded:
             return loaded
         types, colours, _ = self._file_filaments()
         new = []
-        for t in TOOLS:
+        for t in self.tools:
             fallback = loaded[t % len(loaded)]
             if t >= len(colours) and t >= len(types):
                 new.append(fallback)
@@ -3076,7 +3284,7 @@ class IFS:
             new.append(self._match_slot(mtype, color, loaded) or fallback)
         self.tool_map = new
         return loaded
-    cmd_IFS_MAP_MODE_help = ("Tool map mode: fixed (T0-T3 -> slots 1-4) or "
+    cmd_IFS_MAP_MODE_help = ("Tool map mode: fixed (tool n -> slot n + 1) or "
                              "loaded (tools use the slots with filament). "
                              "ZMOD=1 (zMod-compat START_PRINT): put back at "
                              "the print's end")
@@ -3104,12 +3312,13 @@ class IFS:
             self.map_mode = mode
             self._save_variable('ifs_map_mode', mode)
             if mode == "fixed":
-                self.tool_map = list(CHANNELS)
+                self.tool_map = list(self.channels)
             elif not self._map_loaded():
                 gcmd.respond_info("IFS: no slot has filament; the map is "
                                   "applied at the next print")
-        gcmd.respond_info("IFS: map mode %s; T0-T3 -> slots %s" % (
-            self.map_mode, ",".join(str(c) for c in self.tool_map)))
+        gcmd.respond_info("IFS: map mode %s; T0-T%d -> slots %s" % (
+            self.map_mode, self.tools[-1],
+            ",".join(str(c) for c in self.tool_map)))
     cmd_IFS_PREFEED_help = ("Feed a channel's new spool up to the IFS "
                             "(as stock does for a new spool)")
     def cmd_IFS_PREFEED(self, gcmd):
@@ -3157,7 +3366,7 @@ class IFS:
             reason = "flow or speed override not 100 %"
         elif self._head_has_filament() is not True:
             reason = "toolhead sensor doesn't see filament"
-        elif not all(c in mask_channels(self._query_status().get(
+        elif not all(c in self._mask(self._query_status().get(
                 'silk_state')) for c in (old, new)):
             reason = "no filament at the IFS for slot %d or %d" % (old, new)
         if reason:
@@ -3284,7 +3493,7 @@ class IFS:
         the swap does as before."""
         st = self.last_status
         return (self._in_print() and 'silk_state' in st
-                and old not in mask_channels(st['silk_state']))
+                and old not in self._mask(st['silk_state']))
     def _purge_out(self, old, new):
         """The rest of OLD's strand out through the nozzle at the purge
         box, in purge_gcode rounds of flush_length (the box wipe after each),
@@ -3538,7 +3747,7 @@ class IFS:
         # Refuse an empty slot before anything moves: the cut would leave the
         # nozzle with nothing to load. Same check as IFS_MAP_TOOL.
         if ('silk_state' in self.last_status and new not in
-                mask_channels(self.last_status['silk_state'])):
+                self._mask(self.last_status['silk_state'])):
             raise gcmd.error("IFS: slot %d has no filament, the swap is not "
                              "done (nothing was cut)" % (new,))
         if self.refill_pending and self.refill_pending[0] == old:
@@ -3588,7 +3797,7 @@ class IFS:
         # IFS's selected lane), so no lane is pulled on its word
         self._refuse_blocked(gcmd)
         slot = gcmd.get_int('SLOT', self.channel, minval=0,
-                            maxval=CHANNELS[-1])
+                            maxval=self.channels[-1])
         if not slot:
             raise gcmd.error("IFS_UNLOAD: nothing loaded; give SLOT=")
         if self.channel and slot != self.channel:
@@ -3620,7 +3829,7 @@ class IFS:
         IFS, the one the IFS has selected first (most likely the loaded
         one)."""
         st = self._run(self._query_status, wait=False)
-        present = mask_channels(st.get('silk_state'))
+        present = self._mask(st.get('silk_state'))
         first = st.get('chan', 0)
         if first in present:
             present = [first] + [c for c in present if c != first]
@@ -3635,8 +3844,8 @@ class IFS:
                 "MANUAL_STEPPER STEPPER=%s ENABLE=0" % (self.feeder_name,))
             return
         self._command("F%d C%d L%s S%s" % (
-            10 if length > 0 else 11, chan, self._fmt(abs(length)),
-            self._fmt(speed)))
+            10 if length > 0 else 11, chan, self._fmt_move(abs(length)),
+            self._fmt_move(speed)))
         end = self.reactor.monotonic() + self.load_timeout
         while True:
             self._check_stop(what)
@@ -3710,7 +3919,7 @@ class IFS:
             held = self.mcu_selected if self.is_mcu_mode \
                 else self.last_status.get('chan', 0)
             if held or self.is_mcu_mode:
-                self._release(held or CHANNELS[0])
+                self._release(held or self.channels[0])
             self._track("unloading", "unloading", 0)
             back = self._extruder_clears(length)
             if back is not None:
@@ -3842,7 +4051,7 @@ class IFS:
         # Nothing of an earlier find is read as this one's result
         self.head_found = 0
         self.find_result = ""
-        slot = gcmd.get_int('SLOT', 0, minval=0, maxval=CHANNELS[-1])
+        slot = gcmd.get_int('SLOT', 0, minval=0, maxval=self.channels[-1])
         if not self.is_mcu_mode and self.fd is None:
             raise gcmd.error("IFS: not connected")
         ps = self.printer.lookup_object('print_stats', None)
@@ -3956,7 +4165,7 @@ class IFS:
         logging.info("ifs: tune: %s", msg)
     def _save_tuned(self, key, var, value):
         if key == 'load_dist':
-            self.tuned['load_dist'][int(var[-1]) - 1] = value
+            self.tuned['load_dist'][int(var.rsplit('_', 1)[1]) - 1] = value
         else:
             self.tuned[key] = value
         self._save_variable(var, value)
@@ -4004,7 +4213,7 @@ class IFS:
         except IfsError as e:
             logging.info("ifs: tune: status after a failed feed: %s", e)
             return
-        if chan not in mask_channels(st.get('silk_state')):
+        if chan not in self._mask(st.get('silk_state')):
             logging.info("ifs: tune: slot %d has no filament at the IFS",
                          chan)
             raise SlotEmpty(chan)
@@ -4186,7 +4395,7 @@ class IFS:
                                     % (chan,))
                     dist = self._tune_load(chan, speed, settle=not (
                         do_speed and chan == first))
-                    self._save_tuned('load_dist', 'ifs_load_dist_%d' % (chan,),
+                    self._save_tuned('load_dist', load_dist_var(chan),
                                      round(dist, 1))
             if do_tube and len(chans) >= 2:
                 self.target_channel = chans[0]
@@ -4201,7 +4410,8 @@ class IFS:
             self.tune_progress = None
     def _tune_summary(self):
         t = self.tuned
-        dists = ["%d: %.0f mm" % (c, t['load_dist'][c - 1]) for c in CHANNELS
+        dists = ["%d: %.0f mm" % (c, t['load_dist'][c - 1])
+                 for c in self.channels
                  if t['load_dist'][c - 1]]
         return ("speed %s; load %s; unload %s; tube pull-back %s; "
                 "flush %s" % (
@@ -4223,8 +4433,8 @@ class IFS:
                 'state') in ("printing", "paused"):
             raise gcmd.error("IFS tuning: not during a print")
         st = self._run(self._query_status, wait=False)
-        loaded = mask_channels(st.get('silk_state'))
-        chan = gcmd.get_int('CHANNEL', 0, minval=0, maxval=CHANNELS[-1])
+        loaded = self._mask(st.get('silk_state'))
+        chan = gcmd.get_int('CHANNEL', 0, minval=0, maxval=self.channels[-1])
         if chan:
             if chan not in loaded:
                 raise gcmd.error("IFS tuning: slot %d has no filament"
@@ -4289,7 +4499,7 @@ class IFS:
                                 "loaded, loads it first); TUBE=1 also tests "
                                 "the tube pull-back with two slots")
     def cmd_IFS_TUNE_UNLOAD(self, gcmd):
-        chan = gcmd.get_int('CHANNEL', 0, minval=0, maxval=CHANNELS[-1])
+        chan = gcmd.get_int('CHANNEL', 0, minval=0, maxval=self.channels[-1])
         tube = gcmd.get_int('TUBE', 0)
         if not self.channel or self._head_has_filament() is False:
             if not chan:
@@ -4319,8 +4529,13 @@ class IFS:
     def cmd_IFS_TUNE_RESET(self, gcmd):
         for key in ('speed', 'unload_dist', 'tube_unload', 'flush'):
             self.tuned[key] = None
-        self.tuned['load_dist'] = [None for c in CHANNELS]
-        for var in TUNE_VARS:
+        # Load distances of the channels in use and of any other saved one
+        sv = self.printer.lookup_object('save_variables', None)
+        saved = sv.allVariables if sv is not None else {}
+        dists = [load_dist_var(c) for c in range(1, MAX_CHANNELS + 1)
+                 if c in self.channels or load_dist_var(c) in saved]
+        self.tuned['load_dist'] = [None for c in range(MAX_CHANNELS)]
+        for var in TUNE_VARS + tuple(dists):
             self._save_variable(var, None)
         gcmd.respond_info("IFS: tuning reset, swaps use the [ifs] values")
 
