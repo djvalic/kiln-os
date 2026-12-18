@@ -351,9 +351,11 @@ class AD5XSetup:
         if ifs is None:
             return None
         silk = ifs.last_status.get('silk_state') or 0
-        present = [c for c in (1, 2, 3, 4) if silk >> (c - 1) & 1]
+        # The module's channels: 4, or more behind a splitter
+        chans = getattr(ifs, 'channels', (1, 2, 3, 4))
+        present = [c for c in chans if silk >> (c - 1) & 1]
         mats = {}
-        for c in (1, 2, 3, 4):
+        for c in chans:
             m = ifs.materials[c - 1] if len(ifs.materials) >= c else {}
             mats[str(c)] = m.get('type')
         head = self._head_full(ifs)
@@ -1241,7 +1243,7 @@ class AD5XSetup:
         if ifs is None:
             raise self.printer.command_error("No IFS configured")
         mats = {}
-        for n in (1, 2, 3, 4):
+        for n in getattr(ifs, 'channels', (1, 2, 3, 4)):
             val = params.get('MATERIAL_%d' % (n,))
             if val is None:
                 continue
@@ -1251,9 +1253,10 @@ class AD5XSetup:
                     "MATERIAL_%d: '%s' is not a material name" % (n, val))
             mats[n] = "" if val == "?" else val.upper()
         head = str(params.get('HEAD', 'AUTO') or 'AUTO').strip().upper()
-        if head not in ('AUTO', 'KEEP', '0', '1', '2', '3', '4'):
+        chans = getattr(ifs, 'channels', (1, 2, 3, 4))
+        if head not in ('AUTO', 'KEEP', '0') + tuple(str(c) for c in chans):
             raise self.printer.command_error(
-                "HEAD is 1-4, 0 (empty), KEEP or AUTO")
+                "HEAD is 1-%d, 0 (empty), KEEP or AUTO" % (chans[-1],))
         self._act("setting_materials")
         for n, val in sorted(mats.items()):
             self._set("Slot %d: %s" % (n, val or "no material"), .05)
