@@ -172,12 +172,17 @@ class KilnTools:
         if len(motors) == 1:
             self.motor = motors[0]
             st = self.printer.lookup_object(self.motor).extruder_stepper
+            # The motor's configured values (its own connect handler may
+            # not have applied them yet)
+            base_pa = getattr(st, 'config_pa',
+                              getattr(st, 'pressure_advance', 0.))
+            base_st = getattr(st, 'config_smooth_time', getattr(
+                st, 'pressure_advance_smooth_time', .04))
             for k in range(self.count):
                 if self.pa[k] is None:
-                    self.pa[k] = float(getattr(st, 'pressure_advance', 0.))
+                    self.pa[k] = float(base_pa)
                 if self.pa_smooth[k] is None:
-                    self.pa_smooth[k] = float(getattr(
-                        st, 'pressure_advance_smooth_time', .04))
+                    self.pa_smooth[k] = float(base_st)
             self.orig_pa = self.gcode.register_command(
                 "SET_PRESSURE_ADVANCE", None)
             self.gcode.register_command(
