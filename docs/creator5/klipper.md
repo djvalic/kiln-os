@@ -189,7 +189,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[hd_home]`, `[e_stop]`, `[pa_adjust]`, `[temp_ctrl]`, `[stepper_resonance_tester]` | Left out | See below |
 | `[gcode_arcs]`, `[exclude_object]`, `[pause_resume]`, `[idle_timeout]` | Same | `PAUSE`/`RESUME` park at the purge spot (`print.cfg`) |
 | (stock app: print files) | `[virtual_sdcard]` in `creator5.cfg` (with it `print_stats`), `/home/klipper/printer_data/gcodes` as the AD5X | None |
-| (stock app: cancel) | `[gcode_macro CANCEL_PRINT]` over Klipper's (now in `print.cfg`): heaters and fans off, the file stopped, the bed 10 mm down if Z is homed, the tool docked and the empty carriage to the purge spot. `[display_status]` for progress and M117 | As the AD5X's, with the tool docked |
+| (stock app: cancel) | `[gcode_macro CANCEL_PRINT]` over Klipper's (now in `print.cfg`): heaters and fans off, the file stopped, the bed down `PRINT_END`'s `lift` (10 mm) if Z is homed, the tool docked and the empty carriage to the purge spot. `[display_status]` for progress and M117 | As the AD5X's, with the tool docked |
 | (stock app: print start and end) | `PRINT_START`, `PRINT_END` in `print.cfg` | Kiln's own steps ([Print start and end](#print-start-and-end)); untested on the printer |
 
 The batch check below shows mainline Klipper's host configuring all three boards' stock
@@ -1029,11 +1029,12 @@ mm/s, within `[printer]`'s caps; into and out of a dock at the tool change's `do
 
 ### `PRINT_END`, `CANCEL_PRINT`
 
-`PRINT_END`: heaters and fan off, 2 mm retract, the bed down 10 mm (capped at Z's travel),
+`PRINT_END`: heaters and fan off, 2 mm retract, the bed down `lift` mm (10, as stock Klipper's
+`END_PRINT` example; capped at Z's travel, so 250 drops it to the bottom),
 `UNSELECT_TOOL` (the tool goes back hot with its heater off), check the carriage is empty,
 the empty carriage to the purge spot (`park_purge_spot`), motors off, idle timeout restored.
 `CANCEL_PRINT` (moved here from `creator5.cfg`): heaters and fan off, Klipper's cancel, the bed
-down 10 mm, then as `PRINT_END` the tool docked and the carriage to the purge spot. With Z not
+down `PRINT_END`'s `lift`, then as `PRINT_END` the tool docked and the carriage to the purge spot. With Z not
 homed or the switches disagreeing, the tool stays (`TOOL_RECOVER`).
 
 ### Pause, resume, `M600`
