@@ -1241,7 +1241,10 @@ shape AFC uses, for OrcaSlicer's Moonraker printer agent (filament list
 from what is loaded, `docs/orcaslicer.md`). Kiln writes it from
 `printer.ifs_materials` and `printer.ifs.loaded_channels` whenever they
 change, only the records that differ from what it writes; it isn't
-written when Klipper has no `ifs` object. On a tool changer (the Creator
+written when Klipper has neither `ifs_materials` nor `kiln_materials`
+(a plugin drives the IFS or manages the filament): Kiln then deletes the
+`lane1`..`lane4` records it wrote, at each Klipper start, and leaves the
+namespace to the plugin. On a tool changer (the Creator
 5, no IFS) the records come from `printer.kiln_materials` the same way:
 tool n is `lane<n+1>` (`"lane": "<n>"`), and a tool whose filament switch
 reads empty (`present`) is an empty lane; set a tool with

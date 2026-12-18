@@ -59,13 +59,21 @@
 # other record stays. Checked again at each klippy ready: AFC can come or
 # go with a Klipper restart.
 #
+# No source: when Klipper's object list has neither ifs_materials nor
+# kiln_materials (a plugin drives the IFS or manages the filament, or the
+# printer has no lanes), Kiln writes nothing and deletes the lane1..lane4
+# records it wrote (own_record), as with AFC; the plugin's own records, or
+# any other, stay. Checked again at each klippy ready. (Before, Klipper's
+# answer to the subscription, empty fields for a missing object, made
+# Kiln write four empty lanes.)
+#
 # Tool changers: without [ifs], the same records come from Klipper's
 # kiln_materials ([kiln_materials], each tool's material: KILN_SET_MATERIAL
 # T=), tool n as lane n+1 ("lane": "n", the slicer tool), its filament
 # switch as the IFS's loaded_channels (kiln_materials present: a tool
 # whose switch reads no filament is an empty lane). Lanes beyond lane4 are
 # not written (SLOTS). A plugin that manages the filament turns
-# [kiln_materials] off: lane_data is then unused, or the plugin's.
+# [kiln_materials] off: no source (above).
 #
 # [kiln_lanes]
 #
@@ -300,6 +308,15 @@ def uses_tools(objects: Any, status: Dict[str, Any]) -> bool:
     return "kiln_materials" in have and "ifs_materials" not in have
 
 
+def no_source(objects: Any) -> bool:
+    """True when Klipper's object list has neither ifs_materials nor
+    kiln_materials: no IFS slots or tools of Kiln's (a plugin drives the
+    IFS or manages the filament, or the printer has neither). Without an
+    object list, False: the subscription decides, as before."""
+    return isinstance(objects, (list, tuple)) and not (
+        "ifs_materials" in objects or "kiln_materials" in objects)
+
+
 def build_lanes(materials: Dict[str, Any], ifs: Dict[str, Any],
                 prev: Optional[Dict[str, Dict[str, Any]]] = None,
                 now: str = "") -> Dict[str, Dict[str, Any]]:
@@ -324,6 +341,9 @@ class KilnLanes:
         self.stored: Optional[Dict[str, Any]] = None
         # Klipper has AFC (at the last klippy ready): lane_data is AFC's
         self.afc = False
+        # Klipper has neither ifs_materials nor kiln_materials (a plugin
+        # manages the filament): lane_data isn't Kiln's either
+        self.off = False
         self.lock = asyncio.Lock()
         self.server.register_event_handler(
             "server:klippy_ready", self._on_ready)
@@ -335,13 +355,20 @@ class KilnLanes:
             logging.info("kiln_lanes: no object list from Klipper, "
                          "taken as without AFC")
         self.afc = has_afc(objects)
+        self.off = no_source(objects)
         self.tools = None
-        if self.afc:
+        if self.afc or self.off:
             self.materials = {}
             self.ifs = {}
             self.content = None
             self.stored = None
-            logging.info("kiln_lanes: AFC in Klipper, lane_data left to AFC")
+            if self.afc:
+                logging.info("kiln_lanes: AFC in Klipper, lane_data left "
+                             "to AFC")
+            else:
+                logging.info("kiln_lanes: no ifs_materials or "
+                             "kiln_materials in Klipper (a plugin manages "
+                             "the filament?), lane_data left alone")
             await self._remove_own()
             return
         objs = {"ifs_materials": None,
@@ -368,7 +395,7 @@ class KilnLanes:
 
     async def _on_status(self, status: Dict[str, Any],
                          eventtime: float) -> None:
-        if self.afc:
+        if self.afc or self.off:
             return
         changed = False
         if self.tools is not None:
@@ -394,7 +421,7 @@ class KilnLanes:
         the stored one differs (none: no write). Nothing with AFC."""
         async with self.lock:
             # checked under the lock: a pass waiting on _remove_own's
-            if self.afc:
+            if self.afc or self.off:
                 return
             content = slot_content(self.materials, self.ifs)
             try:
