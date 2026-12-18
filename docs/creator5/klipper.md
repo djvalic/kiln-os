@@ -844,11 +844,10 @@ stepper attached); the differences are the tool offsets and the probe's X/Y offs
    `TOOL_ALIGN_MEASURE TARGET=Tn` for each tool, cold.
 4. `TOOL_ALIGN_RESULTS`: each nozzle's X/Y/Z offset from T0 (positive X: that nozzle sees the
    bowl further in X), and the pin's `x_offset`/`y_offset` (T0's center minus the pin's).
-   `TOOL_ALIGN_SAVE` writes `tool_align_t1`..`t3` and `tool_align_probe` to `[save_variables]`,
-   and resets the saved paper-test Z correction (`tool_z_offset_t<n>`) to 0 for each tool whose
-   height it just set (T0 with the pin measured, Tn with Tn measured): the bowl determines the
-   Z. A paper test afterward (`KILN_Z_OFFSET_CALIBRATE`) saves the correction that puts the
-   nozzle where the paper dragged, so it replaces the bowl's height for that tool.
+   `TOOL_ALIGN_SAVE` saves each measured tool's one offset, X, Y and Z ([Main board
+   firmware](#main-board-firmware), "One offset per tool"), replacing what any earlier calibration set: T0 at X/Y 0 with its height from the
+   pin's measurement, the others against it. A paper test afterward replaces a tool's height,
+   printed cylinders its X/Y. The pin's own offset is kept as `tool_align_probe`.
 5. Put the plate back on and home Z again before printing (the results say so too).
 
 `KILN_ALIGN_BOWL [TOOLS=0,1,2,3]` (print.cfg) runs steps 2 to 4 in one go. It docks a tool on
@@ -1249,11 +1248,10 @@ Ready refused: "T0 reads neither in its dock nor on the carriage").
 **The floor with a tool on.** A tool's nozzle meets the plate at a positive Z of the pin's frame:
 its drop below the pin. `[creator5_nozzle_floor]` (in `creator5.cfg`) refuses, before anything
 moves, any move ending below that drop while a grip switch shows the tool on the carriage and
-Z is homed ("Move out of range", the floor in the message). Each tool's drop comes from, in order:
-Kiln's bowl alignment in `[save_variables]` (`tool_align_probe`'s third value for T0, plus
-`tool_align_tN`'s third value for the others); stock's tool calibration from `unit.cfg` (the
-nozzle's Z at the bowl, `variable_t<n>_z`, minus the pin's, `variable_station_z`; 2.84 to
-3.05 mm on the tested unit's bowl data); or 5 mm for a tool without one or outside 0.5 to
+Z is homed ("Move out of range", the floor in the message). The drop is the Z of the tool's one
+saved offset (below); with none saved, the older values (Kiln's bowl alignment or stock's
+`unit.cfg`, nozzle Z at the bowl minus the pin's, 2.84 to 3.05 mm on the tested unit); or
+5 mm for a tool without one. Every height must lie between 2 and
 5 mm. `nozzle_drop` sets them in the config; `NOZZLE_FLOOR`
 reports them. A tool change that picks a tool up with the bed above its floor lowers the bed
 to the floor first and leaves it there. With the carriage empty Z keeps its limits, -2 to
@@ -1262,47 +1260,54 @@ by default): with T0 on, `G1 Z4` refused before moving and Z 6 allowed; T1 picke
 bed at Z 3 lowered it to Z 5 first. The same drops set each tool's Z offset after a
 tool change ([Tool alignment](#tool-alignment)).
 
-**Saved Z offset per tool.** On top of its drop each tool has a saved Z offset, a small
-correction found on a print or a paper test (+ raises the nozzle off the bed, - brings it
-closer; -0.5 to +1.0 mm, `z_offset_min`/`z_offset_max` in `[creator5_nozzle_floor]`). It is
-the save variable `tool_z_offset_t<n>` (0 when missing or out of range), and every pick-up sets
-the G-code Z offset to drop plus offset, so it holds across prints and restarts
-(`PRINT_START` clears the offset, the pick-up brings it back). `KILN_Z_OFFSET` handles it:
+**One offset per tool.** Each tool has one saved offset, `[x, y, z]` in the save variable
+`tool_offset_t<n>`: Z is its nozzle height, the Z where its nozzle meets the plate (its drop
+below the pin, the floor above); X and Y are its offset from T0 (+X moves that tool's printed
+lines toward +X). Every pick-up sets the G-code offset to it, so it holds across prints and
+restarts (`PRINT_START` clears the offset, the pick-up brings it back). Whatever measured it
+last set it, whole; nothing is kept on top:
+
+- the bowl (`TOOL_ALIGN_SAVE`, `KILN_ALIGN_BOWL`): X, Y and Z of every tool measured;
+- the paper test (`KILN_Z_OFFSET_CALIBRATE`, below): that tool's Z;
+- the printed cylinders (`KILN_ALIGN_RESULT APPLY=1`): X/Y, the offset plus the error measured;
+- `KILN_Z_OFFSET` and `KILN_XY_OFFSET` from the console.
+
+The ranges: Z 2 to 5 mm (`min_drop`, `max_drop` in `[creator5_nozzle_floor]`: the nozzle hangs
+about 3 mm below the pin), X/Y within 3 mm of T0 (`xy_offset_max`). A value out of range is
+refused and nothing saved. Before a tool's value is saved (an older Kiln), it is read from the
+older layout, the bowl's values plus the paper test's Z correction (`tool_z_offset_t<n>`) and
+the cylinders' X/Y correction (`tool_xy_offset_t<n>`) on top; the next save writes it whole.
 
 | Command | Does |
 |---|---|
-| `KILN_Z_OFFSET` | Each tool's drop, saved offset and the Z they give |
-| `KILN_Z_OFFSET [T=<n>] SET=<mm>` | Saves tool n's offset (default: the tool on the carriage); for the tool on the carriage the live offset follows (`SET_GCODE_OFFSET Z_ADJUST=`, `MOVE=0`: from the next move) |
-| `KILN_Z_OFFSET [T=<n>] ADJUST=<mm>` | The same, by a step |
-| `KILN_Z_OFFSET SAVE=1` | Saves the tool on the carriage's live Z offset minus its drop: a babystep made during a print (the screen's Z adjust, `SET_GCODE_OFFSET Z_ADJUST=`) kept for the next one, on request only. A Z adjust belongs to its print: `PRINT_END`'s dock drops it, nothing saves it by itself |
+| `KILN_Z_OFFSET` | Each tool's nozzle height and where it came from |
+| `KILN_Z_OFFSET [T=<n>] SET=<mm>` | Saves tool n's height (default: the tool on the carriage); for the tool on the carriage the live offset follows (`SET_GCODE_OFFSET Z_ADJUST=`, `MOVE=0`: from the next move) |
+| `KILN_Z_OFFSET [T=<n>] ADJUST=<mm>` | The same, by a step (+ raises the nozzle off the plate) |
+| `KILN_Z_OFFSET SAVE=1` | Saves the tool on the carriage's live Z offset (its height plus a babystep made during a print, the screen's Z adjust) as its height, on request only. A Z adjust belongs to its print: `PRINT_END`'s dock drops it, nothing saves it by itself |
 | `KILN_Z_OFFSET_CALIBRATE [T=<n>]` | The paper test (below) |
+| `KILN_XY_OFFSET` | Each tool's X/Y offset |
+| `KILN_XY_OFFSET [T=<n>] X=<mm> Y=<mm>` | Saves tool n's X/Y (either axis alone keeps the other) |
+| `KILN_XY_OFFSET [T=<n>] ADJUST_X=<mm> ADJUST_Y=<mm>` | The same, by a step |
 
-The floor stays the drop: a negative offset doesn't lower it, so a first layer below the
-measured nozzle height is still refused rather than printed into the plate.
+`printer.creator5_nozzle_floor` has `offsets` (each tool's `[x, y, z]`) and `drops` (each Z);
+`z_offsets` stays, all 0, for the screen's paper-test page (patch 0132), which reads
+`drops` + `z_offsets` as the height.
 
 **The paper test.** `KILN_Z_OFFSET_CALIBRATE T=<n>` (default: the tool on the carriage) docks
 the tool on the carriage, homes Z with the carriage empty (a fresh zero, at the bed's
 temperature then), clears the bed mesh, picks tool n up and puts its nozzle over the spot where
-the pin homed (X117 Y126: Z 0 is the plate there, no mesh needed), at its saved offset (the
-last mm slowly): the paper's feel there checks the setting, and `ACCEPT` without a step keeps
-it. Else Klipper's manual probe: `TESTZ Z=+0.05` (off the plate) or `Z=-0.025` (closer) until
-the paper drags lightly, `ACCEPT`. The nozzle's Z minus the
-drop is saved as the tool's offset and applied; the bed goes 5 mm down. `ABORT` leaves the offset
-as it was. While the test runs the floor lets that nozzle down to `z_offset_min` (0.5 mm) below
-its drop and no further; a `TESTZ` past it ends the test with nothing saved. Nothing is heated:
-a cold test with a clean nozzle tip, or heat the bed (and the nozzle on the carriage) first.
+the pin homed (X117 Y126: Z 0 is the plate there, no mesh needed), at its saved height (the
+last mm slowly): the paper's feel there checks it, and `ACCEPT` without a step keeps it. A tool
+with no height yet starts at Z 6 instead, about 3 mm over the plate (the nozzle hangs about
+3 mm below the pin), and the message says to come down in bigger steps first. Then Klipper's
+manual probe: `TESTZ Z=+0.05` (off the plate) or `Z=-0.025` (closer) until the paper drags
+lightly, `ACCEPT`. The nozzle's Z is saved as the tool's height, replacing what the bowl or an
+earlier test set, and applied; the bed goes 5 mm down. `ABORT` leaves the height as it was.
+While the test runs the floor lets that nozzle down to `paper_margin` (0.5 mm) below its saved
+height, or to 2 mm with none, and no further. Nothing is heated: a cold test with a clean nozzle
+tip, or heat the bed (and the nozzle on the carriage) first.
 
-**Saved X/Y correction per tool, and the printed alignment test.** On top of the bowl's X/Y
-alignment each tool has a saved correction, `tool_xy_offset_t<n>` (`[x, y]`, mm; 0 when
-missing or past `xy_offset_max`, 3 mm), added at every pick-up as the Z offset is. +X moves
-that tool's printed lines toward +X. `KILN_XY_OFFSET` handles it:
-
-| Command | Does |
-|---|---|
-| `KILN_XY_OFFSET` | Each tool's alignment, correction and the X/Y they give |
-| `KILN_XY_OFFSET [T=<n>] X=<mm> Y=<mm>` | Saves tool n's correction (default: the tool on the carriage; either axis alone keeps the other); for the tool on the carriage the live offset follows (`SET_GCODE_OFFSET X_ADJUST= Y_ADJUST= MOVE=0`) |
-| `KILN_XY_OFFSET [T=<n>] ADJUST_X=<mm> ADJUST_Y=<mm>` | The same, by a step |
-
+**The printed alignment test.**
 The test is a session outside a print that stacks one-layer outlines of the 30 mm test square
 (two loops, 0.2 mm layers, centered at X155 Y130), one layer per call with the tool you name:
 
@@ -1343,8 +1348,8 @@ four tools on our unit):
    in piled filament up on the center.
 3. Every hotend off and the tool docked; the bed stays hot (PETG lets go of a cooling plate).
 4. `KILN_ALIGN_MEASURE` for each cylinder, then `KILN_ALIGN_RESULT REF=<first tool>`: each
-   tool's error against the first and the correction that cancels it. `APPLY=1` saves them
-   (`KILN_XY_OFFSET`); without it they are only reported, and
+   tool's error against the first and the offset that cancels it (the saved one plus the
+   error). `APPLY=1` saves them (`KILN_XY_OFFSET ADJUST_X= ADJUST_Y=`); without it they are only reported, and
    `KILN_ALIGN_RESULT REF=0 APPLY=1` saves them later (the measurements stay until a restart).
 
 `KILN_ALIGN_MEASURE T= X= Y= [R=6] [H=2]` (also on its own, the carriage empty, X/Y/Z homed)

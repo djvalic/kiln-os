@@ -36,7 +36,7 @@ whole plate and the prime line runs along its edge.
   tool at the purge spot and goes back to the print, about 45 s. The process has the prime
   tower off: each tool keeps its own filament, so there is nothing to flush.
 - **The bed mesh covers 0-250 mm** of the 256 mm plate; the outer 6 mm use the mesh's edge.
-- Each tool's Z offset and X/Y correction are the printer's (`KILN_Z_OFFSET`,
+- Each tool's offset (X/Y and nozzle height) is the printer's (`KILN_Z_OFFSET`,
   `KILN_XY_OFFSET`, the printed alignment); nothing here sets offsets.
 
 Checked with kiln-orca's `validate.py` against OrcaSlicer's option lists (main, after 2.5.4,

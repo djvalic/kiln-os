@@ -64,14 +64,13 @@
 # T0's drop below the pin (T0's floor Z minus the pin's): where T0's
 # nozzle meets the bed with Z homed on the pin (a paper test with T3 on
 # our unit dragged at Z 3.05 against its bowl drop of 2.995).
-# TOOL_ALIGN_SAVE writes them to [save_variables] (tool_align_t<n>:
-# [x, y, z], tool_align_probe: [x, y, T0's drop]); creator5_nozzle_floor
-# takes the drops from there and the tool change the offsets. The bowl
-# determines each measured tool's Z: its saved paper-test correction
-# (tool_z_offset_t<n>) is reset to 0 (T0's when the pin was measured, Tn's
-# when Tn was). A paper test afterward (KILN_Z_OFFSET_CALIBRATE) saves the
-# correction that puts the nozzle where the paper dragged, so it replaces
-# the bowl's height for that tool.
+# TOOL_ALIGN_SAVE saves them as each measured tool's one offset
+# (creator5_nozzle_floor's tool_offset_t<n>: [x, y, z], z the nozzle's
+# height, T0's from the pin's measurement): X, Y and Z, whole, replacing
+# what any earlier calibration set. A paper test afterward
+# (KILN_Z_OFFSET_CALIBRATE) replaces that tool's height, printed cylinders
+# afterward its X/Y. The pin's own offset from T0 and T0's drop are kept as
+# tool_align_probe.
 # TOOL_ALIGN_CLEAR forgets this session's measurements. TOOL_ALIGN_QUERY
 # reports the contact (open or closed).
 #
@@ -562,35 +561,58 @@ class Creator5ToolAlign:
     help_TOOL_ALIGN_SAVE = "Save the offsets to [save_variables]"
 
     def cmd_TOOL_ALIGN_SAVE(self, gcmd):
+        name = "TOOL_ALIGN_SAVE"
         off = offsets(self.centers)
         if not off:
-            raise gcmd.error("TOOL_ALIGN_SAVE: measure T0 and at least one"
-                             " other target first")
+            raise gcmd.error("%s: measure T0 and at least one other target"
+                             " first" % (name,))
         if self.printer.lookup_object('save_variables', None) is None:
-            raise gcmd.error("TOOL_ALIGN_SAVE: needs [save_variables]")
-        for t, v in sorted(off.items()):
-            name = "tool_align_%s" % t.lower()
-            # no spaces: G-code parameters can't hold them
-            value = "[%s]" % ",".join("%.4f" % x for x in v)
-            self.gcode.run_script_from_command(
-                "SAVE_VARIABLE VARIABLE=%s VALUE=%s" % (name, value))
-        # The bowl sets each measured tool's height: a paper-test
-        # correction saved before (creator5_nozzle_floor's tool_z_offset_t<n>)
-        # would count twice on top of the new drop, so it goes back to 0. T0's
-        # drop comes from the pin's measurement, the others' from T0's
-        cleared = [n for n in range(4)
-                   if ("PROBE" if n == 0 else "T%d" % (n,)) in off]
+            raise gcmd.error("%s: needs [save_variables]" % (name,))
         floor = self.printer.lookup_object('creator5_nozzle_floor', None)
-        name = getattr(floor, 'z_offset_name', None) or (
-            lambda n: 'tool_z_offset_t%d' % (n,))
-        for n in cleared:
+        if floor is None or not hasattr(floor, 'set_tool_offset'):
+            raise gcmd.error("%s: needs [creator5_nozzle_floor]" % (name,))
+        # One offset per tool (creator5_nozzle_floor): the bowl sets X, Y
+        # and Z of each tool measured, whole. T0 is the reference (X/Y 0);
+        # its height comes from the pin's measurement (else T0's saved
+        # one), the other tools' from T0's plus their Z from T0
+        if "PROBE" in off:
+            t0_z = off["PROBE"][2]
+        else:
+            t0 = floor.tool_offset(0)
+            t0_z = t0[2] if t0 is not None else None
+        new = {0: (0., 0., t0_z)}
+        for n in (1, 2, 3):
+            t = "T%d" % (n,)
+            if t in off:
+                x, y, z = off[t]
+                new[n] = (x, y, None if t0_z is None else t0_z + z)
+        # Every value in range before anything is saved
+        for n, (x, y, z) in sorted(new.items()):
+            if z is not None and not floor.drop_ok(z):
+                raise gcmd.error("%s: T%d height Z %.3f outside %.1f..%.1f"
+                                 " mm (not the bowl?), nothing saved"
+                                 % (name, n, z, floor.min_drop,
+                                    floor.max_drop))
+            if not floor.xy_offset_ok(x, y):
+                raise gcmd.error("%s: T%d X %+.3f Y %+.3f outside +-%.1f mm,"
+                                 " nothing saved" % (name, n, x, y,
+                                                     floor.xy_offset_max))
+        if "PROBE" in off:
+            # The pin's own offset from T0 and T0's drop below it: a record
+            # of the measurement (the probe's x_offset/y_offset)
             self.gcode.run_script_from_command(
-                "SAVE_VARIABLE VARIABLE=%s VALUE=0" % (name(n),))
-        gcmd.respond_info("TOOL_ALIGN_SAVE: saved %s%s" % (
-            ", ".join(sorted(off)),
-            "; paper-test Z corrections reset to 0 for %s (the bowl sets"
-            " their height now; a paper test afterward replaces it)"
-            % ", ".join("T%d" % (n,) for n in cleared) if cleared else ""))
+                "SAVE_VARIABLE VARIABLE=tool_align_probe VALUE=[%s]"
+                % ",".join("%.4f" % v for v in off["PROBE"]))
+        lines = []
+        for n, (x, y, z) in sorted(new.items()):
+            floor.set_tool_offset(n, x=x, y=y, z=z, what=name)
+            lines.append("T%d X %+.3f Y %+.3f%s" % (
+                n, x, y, "" if z is None else " Z %.3f" % (z,)))
+        gcmd.respond_info(
+            "%s: saved as each tool's offset, replacing what any earlier"
+            " calibration set: %s%s" % (
+                name, "; ".join(lines), "" if t0_z is not None else
+                " (no heights: measure the pin, TARGET=PROBE, for them)"))
 
     help_TOOL_ALIGN_QUERY = "Report the bowl's contact (open or closed)"
 

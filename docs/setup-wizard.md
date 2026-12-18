@@ -644,10 +644,10 @@ sensor is offered now), `last` (the last result).
     "is the build plate still on?".
   - After: `_KILN_BOWL_DONE` docks a tool left on the carriage and homes Z
     again on the plate (switches that disagree: `M84`, every axis unhomed).
-  - The bowl determines each measured tool's Z: `TOOL_ALIGN_SAVE` resets
-    its saved paper-test correction (`tool_z_offset_t<n>`) to 0. A paper
-    test run afterward saves the correction that puts the nozzle where the
-    paper dragged, so it replaces the bowl's height for that tool.
+  - Each tool has one saved offset (`tool_offset_t<n>`: X/Y from T0 and
+    the nozzle's height), and whichever way ran last sets it: the bowl X,
+    Y and Z of each tool it measured, the paper test a tool's height, the
+    printed cylinders X/Y. Nothing is kept on top.
 - Paper test and printed test: `KILN_Z_OFFSET_CALIBRATE T={tool}` (saves the
   tool's Z offset on accept), then `KILN_ALIGN_CYLINDERS TOOLS={tools}
   APPLY=1` (a cylinder per tool, measured with the pin).

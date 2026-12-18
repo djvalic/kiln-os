@@ -10,58 +10,52 @@
 # lowest point then).
 #
 #   [creator5_nozzle_floor]
-#   #nozzle_drop:        # four values (mm), T0-T3; default: from unit.cfg
+#   #nozzle_drop:        # four heights (mm), T0-T3: replace the saved ones
 #   #unit_macro: _KILN_UNIT
-#   #default_drop: 5.0   # a tool whose drop is missing or out of range
-#   #min_drop: 0.5
+#   #default_drop: 5.0   # the floor for a tool with no height known
+#   #min_drop: 2.0       # a tool's height (mm), any source; the nozzle
+#                        # hangs about 3 mm below the pin
 #   #max_drop: 5.0
-#   #z_offset_min: -0.5   # the saved per-tool Z offset's range (mm)
-#   #z_offset_max: 1.0
-#   #xy_offset_max: 3.0   # the saved per-tool X/Y correction's range (+-mm)
+#   #paper_margin: 0.5   # a paper test may go this far below the height
+#   #xy_offset_max: 3.0  # a tool's X/Y offset from T0 (+-mm)
 #
-# A tool's drop, first found of:
-# - Kiln's tool alignment (creator5_tool_align's TOOL_ALIGN_SAVE in
-#   [save_variables]): tool_align_probe's third value is T0's drop (T0's
-#   bowl floor Z minus the pin's), tool_align_t<n>'s third value the
-#   other tools' Z from T0;
-# - stock's tool calibration on the bowl, from unit.cfg: variable_t<n>_z
-#   (the nozzle's Z at the bowl) minus variable_station_z (the pin's).
-#   Stock's calibration on the tested unit gives 2.84 to 3.05 mm;
-# - default_drop (also for a drop outside min_drop..max_drop).
-# A paper test with T3 on our unit (2026-12-12) dragged at Z 3.05 against
-# a bowl drop of 2.995: the bowl's drop is where the nozzle meets the bed,
-# the pin's trigger travel too small to count.
+# One offset per tool: [x, y, z] in [save_variables] as tool_offset_t<n>.
+# z is the tool's nozzle height, the Z where its nozzle meets the bed (its
+# drop below the pin: the floor); x, y its offset from T0. Whatever measured
+# it last set it, whole, with nothing kept on top:
+# - the bowl (creator5_tool_align's TOOL_ALIGN_SAVE): X, Y and Z of every
+#   tool measured;
+# - the paper test (KILN_Z_OFFSET_CALIBRATE, below): that tool's Z;
+# - the printed cylinders (KILN_ALIGN_RESULT APPLY=1): X/Y, the offset
+#   plus the error measured;
+# - KILN_Z_OFFSET and KILN_XY_OFFSET from the console (below).
+# set_tool_offset() saves it for all of them, checks the ranges, and moves
+# the live G-code offset by the change when that tool is on the carriage.
+# Before a tool's value is saved (an older Kiln), it is read from the older
+# layout: the bowl's values (tool_align_t<n>, tool_align_probe's T0 drop)
+# or stock's unit.cfg (variable_t<n>_z minus variable_station_z, 2.84 to
+# 3.05 mm on the tested unit), plus the paper test's Z correction
+# (tool_z_offset_t<n>) and the cylinders' X/Y correction
+# (tool_xy_offset_t<n>) on top; the next save writes it whole. A paper
+# test with T3 on our unit (2026-12-12) dragged at Z 3.05 against a bowl
+# drop of 2.995: the pin's trigger travel too small to count.
 #
-# tool_offset(n): the G-code offset for tool n (X, Y from tool alignment,
-# 0 for T0 or without it; Z its drop plus its saved Z offset), or None
-# without a measured drop (default_drop is a floor only, never a nozzle
-# height). The tool change applies it after a pick-up.
+# tool_offset(n): the G-code offset for tool n, or None with no height known
+# (default_drop is a floor only, never a nozzle height). The tool change
+# applies it after a pick-up.
 #
-# Each tool's saved Z offset: a small correction on top of its drop (+
-# raises the nozzle off the bed, - brings it closer), in [save_variables]
-# as tool_z_offset_t<n>; 0 when missing or outside z_offset_min..max.
-# KILN_Z_OFFSET reports, sets, adjusts or saves it:
-#   KILN_Z_OFFSET                      each tool's drop, offset and total
-#   KILN_Z_OFFSET [T=n] SET=<mm>       the offset of tool n (default: the
-#   KILN_Z_OFFSET [T=n] ADJUST=<mm>    tool on the carriage); on the carriage
-#                                      the live G-code offset follows
-#                                      (Z_ADJUST, MOVE=0: the next move)
+#   KILN_Z_OFFSET                      each tool's height and its source
+#   KILN_Z_OFFSET [T=n] SET=<mm>       tool n's height (default: the tool on
+#   KILN_Z_OFFSET [T=n] ADJUST=<mm>    the carriage): + raises the nozzle off
+#                                      the bed; on the carriage the live
+#                                      G-code offset follows (MOVE=0)
 #   KILN_Z_OFFSET SAVE=1               the tool on the carriage's live Z
-#                                      offset (a babystep, the screen's Z
-#                                      adjust) minus its drop, saved
-# The floor stays the drop: a negative offset never lowers it, so a move
-# below the measured nozzle height is still refused.
-#
-# Each tool's saved X/Y correction: on top of tool alignment's X/Y (the
-# bowl's), found by printing (KILN_ALIGN_LAYER, print.cfg): + moves that
-# tool's printed lines toward +X / +Y. In [save_variables] as
-# tool_xy_offset_t<n> ([x, y]); 0, 0 when missing or outside
-# +-xy_offset_max. KILN_XY_OFFSET reports, sets or adjusts it:
-#   KILN_XY_OFFSET                     each tool's alignment, correction, total
-#   KILN_XY_OFFSET [T=n] [X=|Y=]       the correction of tool n (default: the
-#   KILN_XY_OFFSET [T=n] [ADJUST_X=|ADJUST_Y=]   tool on the carriage); on
-#                                      the carriage the live offset follows
-#                                      (X_ADJUST/Y_ADJUST, MOVE=0)
+#                                      offset (its height plus a babystep,
+#                                      the screen's Z adjust) saved as its
+#                                      height
+#   KILN_XY_OFFSET                     each tool's X/Y offset
+#   KILN_XY_OFFSET [T=n] [X=|Y=]       set or adjust tool n's (+ moves its
+#   KILN_XY_OFFSET [T=n] [ADJUST_X=|ADJUST_Y=]   printed lines toward +X/+Y)
 #
 # The printed alternative to the bowl for X/Y (KILN_ALIGN_CYLINDERS,
 # print.cfg, prints one small cylinder per tool):
@@ -77,23 +71,25 @@
 #     print spot is saved (kiln_align_hint): the next starts near it.
 #     NOZZLES_OFF_ON_ERROR=1: hotends off when it gives up; the bed stays.
 #   KILN_ALIGN_RESULT [REF=0] [APPLY=0]
-#     each measured tool's error against REF and the correction that
-#     cancels it (on top of the saved one); APPLY=1 saves them
-#     (KILN_XY_OFFSET). Refused when two cylinders' widths differ by more
-#     than WIDTH_MATCH (one moved or misprinted).
+#     each measured tool's error against REF and the offset that cancels
+#     it (the saved one plus the error); APPLY=1 saves them
+#     (KILN_XY_OFFSET ADJUST_X= ADJUST_Y=). Refused when two cylinders'
+#     widths differ by more than WIDTH_MATCH (one moved or misprinted).
 #
 # KILN_Z_OFFSET_CALIBRATE [T=n]: the paper test for tool n (default: the
 # tool on the carriage). Docks any other tool, homes Z with the carriage
 # empty (a fresh zero), clears the bed mesh, picks tool n up, puts its
 # nozzle over the spot where Z homed (the pin's: Z 0 is the bed there, no
-# mesh needed) and lowers it to where its saved offset says the bed is
-# (the last mm slowly): the paper's feel there checks the saved setting.
-# Then Klipper's manual probe: TESTZ (Z=+0.05 off the bed, Z=-0.025
-# closer) until the paper drags lightly, ACCEPT (or ABORT). ACCEPT saves
-# the nozzle's Z minus the drop as the
-# tool's offset, applies it and lowers the bed 5 mm. While it runs the
-# floor for that tool lets the nozzle down to z_offset_min below its drop,
-# no further. Nothing is heated.
+# mesh needed) and lowers it to its saved height (the last mm slowly): the
+# paper's feel there checks it. Then Klipper's manual probe: TESTZ
+# (Z=+0.05 off the bed, Z=-0.025 closer) until the paper drags lightly,
+# ACCEPT (or ABORT). ACCEPT saves the nozzle's Z as the tool's height,
+# replacing what the bowl or an earlier test set, applies it and lowers the
+# bed 5 mm. While it runs the floor for that tool lets the nozzle down to
+# paper_margin below its height, no further. A tool with no height yet
+# starts at default_drop + 1 (Z 6, about 3 mm over the bed: the nozzle
+# hangs about 3 mm below the pin) and may come down to min_drop. Nothing
+# is heated.
 #
 # The bowl: tool alignment (creator5_tool_align) touches a nozzle and the
 # pin to the bowl, which sits in a cutout of the bed below its surface. For
@@ -127,17 +123,18 @@ class Creator5NozzleFloor:
     def __init__(self, config):
         self.printer = config.get_printer()
         self.unit_macro = config.get('unit_macro', '_KILN_UNIT')
-        self.min_drop = config.getfloat('min_drop', 0.5, minval=0.)
+        # The nozzle hangs about 3 mm below the pin (stock's calibration
+        # 2.84-3.05 mm, the bowl's 3.0): no height lower than 2 mm
+        self.min_drop = config.getfloat('min_drop', 2.0, minval=0.)
         self.max_drop = config.getfloat('max_drop', 5.0,
                                         above=self.min_drop)
         self.default_drop = config.getfloat('default_drop', self.max_drop,
                                             minval=self.min_drop,
                                             maxval=self.max_drop)
-        self.z_offset_min = config.getfloat('z_offset_min', -0.5, maxval=0.)
-        self.z_offset_max = config.getfloat('z_offset_max', 1.0, minval=0.)
-        self.z_offsets = [0.] * TOOLS
+        # How far below its saved height a paper test may take a nozzle
+        self.paper_margin = config.getfloat('paper_margin', 0.5, above=0.)
         self.xy_offset_max = config.getfloat('xy_offset_max', 3.0, above=0.)
-        self.xy_offsets = [(0., 0.)] * TOOLS
+        self.offsets = [[0., 0., None] for n in range(TOOLS)]
         # KILN_ALIGN_MEASURE: each tool's cylinder, (dx, dy) of its center
         # from where it was printed, until the next restart
         self.measured = [None] * TOOLS
@@ -146,6 +143,9 @@ class Creator5NozzleFloor:
         # next one's touches start
         self.align_hint = None
         self.paper = None
+        # The paper test's lowest Z for its tool (saved height minus
+        # paper_margin, or min_drop with none)
+        self.paper_low = None
         self.override = None
         raw = config.get('nozzle_drop', None)
         if raw is not None:
@@ -210,14 +210,12 @@ class Creator5NozzleFloor:
         kin.check_move = self._check_move
 
     def _handle_ready(self):
-        self.load_drops()
-        self.load_z_offsets()
-        self.load_xy_offsets()
+        self.load_offsets()
         hint = self._numbers(self._saved().get('kiln_align_hint'), 2)
         if hint and all(abs(v) < 5. for v in hint):
             self.align_hint = tuple(hint)
 
-    # Each tool's drop below the pin
+    # Each tool's offset: one saved value per tool
     def _saved(self):
         """[save_variables]' variables, or {}"""
         sv = self.printer.lookup_object('save_variables', None)
@@ -232,119 +230,145 @@ class Creator5NozzleFloor:
             v = [float(x) for x in value]
         except (TypeError, ValueError):
             return None
-        return v if len(v) >= count else None
+        if len(v) < count or any(math.isnan(x) for x in v[:count]):
+            return None
+        return v
 
-    def _align(self):
-        """Tool alignment's [x, y, z] from T0 per tool (T0: 0, 0, 0) and
-        T0's drop, or (None, None) per part that isn't saved"""
-        saved = self._saved()
-        probe = self._numbers(saved.get('tool_align_probe'), 3)
-        t0_drop = probe[2] if probe is not None else None
-        rel = [[0., 0., 0.]] + [self._numbers(saved.get('tool_align_t%d'
-                                                         % (n,)), 3)
-                                for n in range(1, TOOLS)]
-        return rel, t0_drop
-
-    def load_drops(self):
-        if self.override is not None:
-            self.drops = list(self.override)
-            self.sources = ['config'] * TOOLS
-            return
-        macro = self.printer.lookup_object('gcode_macro ' + self.unit_macro,
-                                           None)
-        var = {}
-        if macro is not None:
-            var = macro.get_status(None)
-        rel, t0_drop = self._align()
-        drops, sources = [], []
-        for n in range(TOOLS):
-            found = []
-            if t0_drop is not None and rel[n] is not None:
-                found.append((t0_drop + rel[n][2], 'tool_align'))
-            try:
-                found.append((float(var['t%d_z' % (n,)])
-                              - float(var['station_z']), 'unit'))
-            except (KeyError, TypeError, ValueError):
-                pass
-            for drop, source in found:
-                if self.min_drop <= drop <= self.max_drop:
-                    drops.append(drop)
-                    sources.append(source)
-                    break
-                logging.info("creator5_nozzle_floor: T%d drop %.3f from"
-                             " %s outside %.1f..%.1f", n, drop, source,
-                             self.min_drop, self.max_drop)
-            else:
-                drops.append(self.default_drop)
-                sources.append('default')
-        self.drops, self.sources = drops, sources
-
-    # Each tool's saved Z offset on top of its drop
     @staticmethod
-    def z_offset_name(number):
-        return 'tool_z_offset_t%d' % (number,)
+    def offset_name(number):
+        return 'tool_offset_t%d' % (number,)
 
-    def z_offset_ok(self, value):
-        return self.z_offset_min - 1e-9 <= value <= self.z_offset_max + 1e-9
-
-    def load_z_offsets(self):
-        saved = self._saved()
-        vals = []
-        for n in range(TOOLS):
-            raw = saved.get(self.z_offset_name(n))
-            if raw is None:
-                vals.append(0.)
-                continue
-            try:
-                v = float(raw)
-            except (TypeError, ValueError):
-                v = None
-            if v is None or math.isnan(v) or not self.z_offset_ok(v):
-                logging.info("creator5_nozzle_floor: T%d saved Z offset %r"
-                             " outside %.2f..%.2f, 0 used", n, raw,
-                             self.z_offset_min, self.z_offset_max)
-                v = 0.
-            vals.append(v)
-        self.z_offsets = vals
-
-    # Each tool's saved X/Y correction on top of tool alignment's
-    @staticmethod
-    def xy_offset_name(number):
-        return 'tool_xy_offset_t%d' % (number,)
+    def drop_ok(self, z):
+        return self.min_drop - 1e-9 <= z <= self.max_drop + 1e-9
 
     def xy_offset_ok(self, x, y):
         lim = self.xy_offset_max + 1e-9
         return abs(x) <= lim and abs(y) <= lim
 
-    def load_xy_offsets(self):
-        saved = self._saved()
-        vals = []
+    def _legacy(self, saved, var):
+        """Before one value per tool (Kiln until 2026-12-17): the bowl's
+        values (tool_align_t<n>, tool_align_probe's T0 drop) or stock's
+        unit.cfg, plus the paper test's Z correction (tool_z_offset_t<n>)
+        and the printed cylinders' X/Y correction (tool_xy_offset_t<n>) on
+        top. Per tool ([x, y, z or None], source)"""
+        probe = self._numbers(saved.get('tool_align_probe'), 3)
+        t0_drop = probe[2] if probe is not None else None
+        out = []
         for n in range(TOOLS):
-            raw = saved.get(self.xy_offset_name(n))
-            if raw is None:
-                vals.append((0., 0.))
-                continue
-            v = self._numbers(raw, 2)
-            if (v is None or any(math.isnan(c) for c in v[:2])
-                    or not self.xy_offset_ok(v[0], v[1])):
-                logging.info("creator5_nozzle_floor: T%d saved X/Y correction"
-                             " %r not used", n, raw)
-                v = (0., 0.)
-            vals.append((v[0], v[1]))
-        self.xy_offsets = vals
+            rel = [0., 0., 0.] if n == 0 else self._numbers(
+                saved.get('tool_align_t%d' % (n,)), 3)
+            x, y, z, source = 0., 0., None, 'default'
+            if rel is not None:
+                x, y = rel[0], rel[1]
+            found = []
+            if t0_drop is not None and rel is not None:
+                found.append((t0_drop + rel[2], 'tool_align'))
+            try:
+                found.append((float(var['t%d_z' % (n,)])
+                              - float(var['station_z']), 'unit'))
+            except (KeyError, TypeError, ValueError):
+                pass
+            for drop, src in found:
+                if self.drop_ok(drop):
+                    z, source = drop, src
+                    break
+                logging.info("creator5_nozzle_floor: T%d drop %.3f from"
+                             " %s outside %.1f..%.1f", n, drop, src,
+                             self.min_drop, self.max_drop)
+            try:
+                zc = float(saved.get('tool_z_offset_t%d' % (n,), 0.))
+            except (TypeError, ValueError):
+                zc = 0.
+            if z is not None and not math.isnan(zc) and -.5 <= zc <= 1.:
+                z += zc
+            xyc = self._numbers(saved.get('tool_xy_offset_t%d' % (n,)), 2)
+            if xyc is not None:
+                x, y = x + xyc[0], y + xyc[1]
+            out.append(([x, y, z], source))
+        return out
+
+    def load_offsets(self):
+        """Each tool's [x, y, z] (z None: no height known) and its source:
+        'saved' (tool_offset_t<n>), 'config' (nozzle_drop), the older
+        values' 'tool_align' or 'unit', or 'default'"""
+        saved = self._saved()
+        macro = self.printer.lookup_object('gcode_macro ' + self.unit_macro,
+                                           None)
+        var = macro.get_status(None) if macro is not None else {}
+        legacy = None
+        offsets, sources = [], []
+        for n in range(TOOLS):
+            v = self._numbers(saved.get(self.offset_name(n)), 3)
+            if v is not None and not (self.drop_ok(v[2])
+                                      and self.xy_offset_ok(v[0], v[1])):
+                logging.info("creator5_nozzle_floor: T%d saved offset %r"
+                             " out of range, not used", n,
+                             saved.get(self.offset_name(n)))
+                v = None
+            if v is not None:
+                off, source = list(v[:3]), 'saved'
+            else:
+                if legacy is None:
+                    legacy = self._legacy(saved, var)
+                off, source = legacy[n]
+                if off[2] is not None and not self.xy_offset_ok(off[0],
+                                                                off[1]):
+                    off[0], off[1] = 0., 0.
+            if self.override is not None:
+                off[2], source = self.override[n], 'config'
+            offsets.append(off)
+            sources.append(source)
+        self.offsets, self.sources = offsets, sources
+        self.drops = [o[2] if o[2] is not None else self.default_drop
+                      for o in offsets]
 
     def tool_offset(self, number):
         """(x, y, z) G-code offset for tool `number`, or None without a
-        measured drop"""
-        self.load_drops()
-        self.load_z_offsets()
-        self.load_xy_offsets()
-        if self.sources[number] == 'default':
+        known height (default_drop is a floor only, never a nozzle
+        height)"""
+        self.load_offsets()
+        off = self.offsets[number]
+        if off[2] is None:
             return None
-        rel, _ = self._align()
-        x, y = (rel[number][0], rel[number][1]) if rel[number] else (0., 0.)
-        cx, cy = self.xy_offsets[number]
-        return x + cx, y + cy, self.drops[number] + self.z_offsets[number]
+        return tuple(off)
+
+    def set_tool_offset(self, number, x=None, y=None, z=None, what=None):
+        """Save tool `number`'s offset with the parts given (the others as
+        they are), the one value every calibration writes; the live G-code
+        offset follows when that tool is on the carriage. Returns the old
+        and new [x, y, z]."""
+        what = what or "creator5_nozzle_floor"
+        if self.printer.lookup_object('save_variables', None) is None:
+            raise self.printer.command_error("%s: needs [save_variables]"
+                                             % (what,))
+        self.load_offsets()
+        old = list(self.offsets[number])
+        new = [old[0] if x is None else x, old[1] if y is None else y,
+               old[2] if z is None else z]
+        if new[2] is None:
+            raise self.printer.command_error(
+                "%s: T%d has no nozzle height yet (the bowl or a paper test"
+                " first)" % (what, number))
+        if not self.drop_ok(new[2]):
+            raise self.printer.command_error(
+                "%s: T%d height Z %.3f outside %.1f..%.1f mm, not saved"
+                % (what, number, new[2], self.min_drop, self.max_drop))
+        if not self.xy_offset_ok(new[0], new[1]):
+            raise self.printer.command_error(
+                "%s: T%d X %+.3f Y %+.3f outside +-%.1f mm, not saved"
+                % (what, number, new[0], new[1], self.xy_offset_max))
+        gcode = self.printer.lookup_object('gcode')
+        gcode.run_script_from_command(
+            "SAVE_VARIABLE VARIABLE=%s VALUE=[%.4f,%.4f,%.4f]"
+            % ((self.offset_name(number),) + tuple(new)))
+        self.load_offsets()
+        if self.tools_on() == [number] and old[2] is not None:
+            d = [b - a for a, b in zip(old, new)]
+            if any(abs(v) > 1e-9 for v in d):
+                gcode.run_script_from_command(
+                    "SET_GCODE_OFFSET X_ADJUST=%.4f Y_ADJUST=%.4f"
+                    " Z_ADJUST=%.4f MOVE=0" % tuple(d))
+        return old, new
 
     # The floor now
     def tools_on(self):
@@ -374,7 +398,7 @@ class Creator5NozzleFloor:
         if not on:
             return None
         paper = self._paper_tool()
-        return max(self.drops[n] + (self.z_offset_min if n == paper else 0.)
+        return max(self.paper_low if n == paper else self.drops[n]
                    for n in on)
 
     def z_homed(self):
@@ -429,9 +453,15 @@ class Creator5NozzleFloor:
         floor = self.floor()
         return {'floor': floor if floor is not None else 0.,
                 'active': floor is not None,
+                # Each tool's height (where its nozzle meets the bed), the
+                # floor's (default_drop where none is known)
                 'drops': list(self.drops),
-                'z_offsets': list(self.z_offsets),
-                'xy_offsets': [list(v) for v in self.xy_offsets],
+                # One value per tool now: nothing on top of the height. The
+                # screen's paper-test page (HelixScreen patch 0132) still
+                # reads drops + z_offsets as the height
+                'z_offsets': [0.] * TOOLS,
+                'xy_offsets': [o[:2] for o in self.offsets],
+                'offsets': [list(o) for o in self.offsets],
                 'bowl_zone': self.zone is not None,
                 'sources': list(self.sources)}
 
@@ -439,7 +469,7 @@ class Creator5NozzleFloor:
                              " the Z floor now")
 
     def cmd_NOZZLE_FLOOR(self, gcmd):
-        self.load_drops()
+        self.load_offsets()
         lines = ["T%d: drop %.3f mm (%s)" % (n, self.drops[n],
                                              self.sources[n])
                  for n in range(TOOLS)]
@@ -452,158 +482,106 @@ class Creator5NozzleFloor:
                                              for n in self.tools_on())))
         gcmd.respond_info("\n".join(lines))
 
-    cmd_KILN_Z_OFFSET_help = ("Report, set, adjust or save each tool's Z"
-                              " offset on top of its drop")
+    cmd_KILN_Z_OFFSET_help = ("Report, set, adjust or save each tool's"
+                              " nozzle height (its Z offset)")
 
-    def _mounted(self, gcmd):
+    def _mounted(self, gcmd, name):
         on = self.tools_on()
         if len(on) != 1:
-            raise gcmd.error("KILN_Z_OFFSET: %s on the carriage: name the"
-                             " tool with T=" % ("no tool" if not on else
-                                                " and ".join("T%d" % n
-                                                             for n in on)))
+            raise gcmd.error("%s: %s on the carriage: name the tool with T="
+                             % (name, "no tool" if not on else
+                                " and ".join("T%d" % n for n in on)))
         return on[0]
 
-    def _store(self, gcmd, number, value):
-        if self.printer.lookup_object('save_variables', None) is None:
-            raise gcmd.error("KILN_Z_OFFSET: needs [save_variables]")
-        gcode = self.printer.lookup_object('gcode')
-        gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=%s VALUE=%.4f"
-                                      % (self.z_offset_name(number), value))
-        self.z_offsets[number] = value
-
-    def _check_range(self, gcmd, number, value):
-        if not self.z_offset_ok(value):
-            raise gcmd.error("KILN_Z_OFFSET: T%d offset %.3f mm outside"
-                             " %.2f..%.2f mm, not saved"
-                             % (number, value, self.z_offset_min,
-                                self.z_offset_max))
+    def _tool(self, gcmd, name):
+        if gcmd.get('T', None) is None:
+            return self._mounted(gcmd, name)
+        return gcmd.get_int('T', minval=0, maxval=TOOLS - 1)
 
     def cmd_KILN_Z_OFFSET(self, gcmd):
-        self.load_drops()
-        self.load_z_offsets()
+        name = "KILN_Z_OFFSET"
+        self.load_offsets()
         set_v = gcmd.get_float('SET', None)
         adjust = gcmd.get_float('ADJUST', None)
         save = gcmd.get_int('SAVE', 0, minval=0, maxval=1)
         if (set_v is not None) + (adjust is not None) + save > 1:
-            raise gcmd.error("KILN_Z_OFFSET: one of SET=, ADJUST= or SAVE=1")
+            raise gcmd.error("%s: one of SET=, ADJUST= or SAVE=1" % (name,))
         if set_v is None and adjust is None and not save:
             if gcmd.get('T', None) is not None:
-                raise gcmd.error("KILN_Z_OFFSET: T= with SET=, ADJUST= or"
-                                 " SAVE=1")
+                raise gcmd.error("%s: T= with SET=, ADJUST= or SAVE=1"
+                                 % (name,))
             on = self.tools_on()
             lines = []
             for n in range(TOOLS):
-                if self.sources[n] == 'default':
-                    lines.append("T%d: no measured drop (offset %+.3f mm)"
-                                 % (n, self.z_offsets[n]))
-                    continue
-                lines.append("T%d: drop %.3f %+.3f offset = Z %.3f%s"
-                             % (n, self.drops[n], self.z_offsets[n],
-                                self.drops[n] + self.z_offsets[n],
-                                " (on the carriage)" if n in on else ""))
-            lines.append("offsets allowed: %.2f..%.2f mm"
-                         % (self.z_offset_min, self.z_offset_max))
+                z = self.offsets[n][2]
+                lines.append("T%d: %s%s" % (
+                    n, "no nozzle height yet" if z is None else
+                    "nozzle height Z %.3f (%s)" % (z, self.sources[n]),
+                    " (on the carriage)" if n in on else ""))
+            lines.append("heights allowed: %.1f..%.1f mm"
+                         % (self.min_drop, self.max_drop))
             gcmd.respond_info("\n".join(lines))
             return
-        gcode_move = self.printer.lookup_object('gcode_move')
         if save:
             if gcmd.get('T', None) is not None:
-                raise gcmd.error("KILN_Z_OFFSET: SAVE=1 saves the tool on the"
-                                 " carriage; no T=")
-            number = self._mounted(gcmd)
-            if self.sources[number] == 'default':
-                raise gcmd.error("KILN_Z_OFFSET: T%d has no measured drop"
-                                 % (number,))
-            live = gcode_move.get_status()['homing_origin'][2]
-            value = live - self.drops[number]
-            self._check_range(gcmd, number, value)
-            self._store(gcmd, number, value)
-            gcmd.respond_info("KILN_Z_OFFSET: T%d offset %+.3f mm saved (live"
-                              " Z offset %.3f, drop %.3f)"
-                              % (number, value, live, self.drops[number]))
+                raise gcmd.error("%s: SAVE=1 saves the tool on the carriage;"
+                                 " no T=" % (name,))
+            number = self._mounted(gcmd, name)
+            if self.offsets[number][2] is None:
+                raise gcmd.error("%s: T%d has no nozzle height yet"
+                                 % (name, number))
+            live = self.printer.lookup_object('gcode_move').get_status()[
+                'homing_origin'][2]
+            # The live offset is the saved height applied at the pick-up
+            # plus any babystep since: saved as the height, nothing to apply
+            self.set_tool_offset(number, z=live, what=name)
+            gcmd.respond_info("%s: T%d nozzle height Z %.3f saved (the live"
+                              " Z offset)" % (name, number, live))
             return
-        raw_t = gcmd.get('T', None)
-        if raw_t is None:
-            number = self._mounted(gcmd)
-        else:
-            number = gcmd.get_int('T', minval=0, maxval=TOOLS - 1)
-        old = self.z_offsets[number]
+        number = self._tool(gcmd, name)
+        old = self.offsets[number][2]
+        if set_v is None and old is None:
+            raise gcmd.error("%s: T%d has no nozzle height yet: SET= it"
+                             % (name, number))
         value = set_v if set_v is not None else old + adjust
-        self._check_range(gcmd, number, value)
-        self._store(gcmd, number, value)
-        applied = ""
-        if self.tools_on() == [number] and self.sources[number] != 'default':
-            delta = value - old
-            if abs(delta) > 1e-9:
-                gcode = self.printer.lookup_object('gcode')
-                gcode.run_script_from_command(
-                    "SET_GCODE_OFFSET Z_ADJUST=%.4f MOVE=0" % (delta,))
-            applied = ", applied (on the carriage)"
-        gcmd.respond_info("KILN_Z_OFFSET: T%d offset %+.3f mm saved%s"
-                          % (number, value, applied))
+        self.set_tool_offset(number, z=value, what=name)
+        gcmd.respond_info("%s: T%d nozzle height Z %.3f saved%s" % (
+            name, number, value, " (was %.3f)" % (old,)
+            if old is not None else ""))
 
-    cmd_KILN_XY_OFFSET_help = ("Report, set or adjust each tool's X/Y"
-                               " correction on top of tool alignment")
+    cmd_KILN_XY_OFFSET_help = ("Report, set or adjust each tool's X/Y offset"
+                               " from T0")
 
     def cmd_KILN_XY_OFFSET(self, gcmd):
-        self.load_drops()
-        self.load_xy_offsets()
+        name = "KILN_XY_OFFSET"
+        self.load_offsets()
         vals = {k: gcmd.get_float(k, None)
                 for k in ('X', 'Y', 'ADJUST_X', 'ADJUST_Y')}
         if (vals['X'] is not None and vals['ADJUST_X'] is not None) or (
                 vals['Y'] is not None and vals['ADJUST_Y'] is not None):
-            raise gcmd.error("KILN_XY_OFFSET: X= or ADJUST_X= (Y= or"
-                             " ADJUST_Y=), not both")
+            raise gcmd.error("%s: X= or ADJUST_X= (Y= or ADJUST_Y=), not"
+                             " both" % (name,))
         if all(v is None for v in vals.values()):
             if gcmd.get('T', None) is not None:
-                raise gcmd.error("KILN_XY_OFFSET: T= with X=, Y=, ADJUST_X="
-                                 " or ADJUST_Y=")
-            rel, _ = self._align()
+                raise gcmd.error("%s: T= with X=, Y=, ADJUST_X= or ADJUST_Y="
+                                 % (name,))
             on = self.tools_on()
-            lines = []
-            for n in range(TOOLS):
-                ax, ay = (rel[n][0], rel[n][1]) if rel[n] else (0., 0.)
-                cx, cy = self.xy_offsets[n]
-                lines.append(
-                    "T%d: alignment X %+.3f Y %+.3f, correction X %+.3f"
-                    " Y %+.3f = X %+.3f Y %+.3f%s"
-                    % (n, ax, ay, cx, cy, ax + cx, ay + cy,
-                       " (on the carriage)" if n in on else ""))
-            lines.append("corrections allowed: +-%.1f mm"
-                         % (self.xy_offset_max,))
+            lines = ["T%d: X %+.3f Y %+.3f (%s)%s" % (
+                n, self.offsets[n][0], self.offsets[n][1], self.sources[n],
+                " (on the carriage)" if n in on else "")
+                for n in range(TOOLS)]
+            lines.append("offsets allowed: +-%.1f mm" % (self.xy_offset_max,))
             gcmd.respond_info("\n".join(lines))
             return
-        if gcmd.get('T', None) is None:
-            number = self._mounted(gcmd)
-        else:
-            number = gcmd.get_int('T', minval=0, maxval=TOOLS - 1)
-        ox, oy = self.xy_offsets[number]
+        number = self._tool(gcmd, name)
+        ox, oy = self.offsets[number][:2]
         nx = vals['X'] if vals['X'] is not None else ox + (
             vals['ADJUST_X'] or 0.)
         ny = vals['Y'] if vals['Y'] is not None else oy + (
             vals['ADJUST_Y'] or 0.)
-        if not self.xy_offset_ok(nx, ny):
-            raise gcmd.error("KILN_XY_OFFSET: T%d correction X %+.3f Y %+.3f"
-                             " outside +-%.1f mm, not saved"
-                             % (number, nx, ny, self.xy_offset_max))
-        if self.printer.lookup_object('save_variables', None) is None:
-            raise gcmd.error("KILN_XY_OFFSET: needs [save_variables]")
-        gcode = self.printer.lookup_object('gcode')
-        gcode.run_script_from_command(
-            "SAVE_VARIABLE VARIABLE=%s VALUE=[%.4f,%.4f]"
-            % (self.xy_offset_name(number), nx, ny))
-        self.xy_offsets[number] = (nx, ny)
-        applied = ""
-        if self.tools_on() == [number] and self.sources[number] != 'default':
-            dx, dy = nx - ox, ny - oy
-            if abs(dx) > 1e-9 or abs(dy) > 1e-9:
-                gcode.run_script_from_command(
-                    "SET_GCODE_OFFSET X_ADJUST=%.4f Y_ADJUST=%.4f MOVE=0"
-                    % (dx, dy))
-            applied = ", applied (on the carriage)"
-        gcmd.respond_info("KILN_XY_OFFSET: T%d correction X %+.3f Y %+.3f mm"
-                          " saved%s" % (number, nx, ny, applied))
+        self.set_tool_offset(number, x=nx, y=ny, what=name)
+        gcmd.respond_info("%s: T%d offset X %+.3f Y %+.3f mm saved"
+                          % (name, number, nx, ny))
 
     cmd_KILN_Z_OFFSET_CALIBRATE_help = ("Paper test for a tool's Z offset:"
                                         " TESTZ, then ACCEPT saves it")
@@ -633,11 +611,7 @@ class Creator5NozzleFloor:
             number = on[0]
         else:
             number = gcmd.get_int('T', minval=0, maxval=TOOLS - 1)
-        self.load_drops()
-        self.load_z_offsets()
-        if self.sources[number] == 'default':
-            raise gcmd.error("%s: T%d has no measured drop (tool alignment"
-                             " first)" % (name, number))
+        self.load_offsets()
         settings = self.printer.lookup_object('configfile').get_status(
             None)['settings']
         probe = self.printer.lookup_object('probe', None)
@@ -679,23 +653,39 @@ class Creator5NozzleFloor:
         if self.tools_on() != [number]:
             raise gcmd.error("%s: T%d isn't on the carriage after the pick-up"
                              % (name, number))
-        drop = self.drops[number]
-        bed_down(drop + 10.)
+        height = self.offsets[number][2]
+        # No height known: start well clear. The nozzle hangs about 3 mm
+        # below the pin, so default_drop + 1 (Z 6) is about 3 mm over the
+        # bed, and the test may come down to min_drop, no lower
+        start = height if height is not None else self.default_drop + 1.
+        self.paper_low = (height - self.paper_margin if height is not None
+                          else self.min_drop)
+        bed_down(start + 10.)
         run("G90")
         run("G1 X%.3f Y%.3f F6000" % spot)
         origin = self.printer.lookup_object('gcode_move').get_status(
             None)['homing_origin'][2]
-        start = drop + self.z_offsets[number]
         run("G1 Z%.3f F600" % (start + 1. - origin,))
         run("G1 Z%.3f F120" % (start - origin,))
         toolhead.wait_moves()
-        gcmd.respond_info(
-            "%s: T%d over X%.1f Y%.1f at its saved offset %+.3f mm (Z %.3f,"
-            " drop %.3f). A light drag on the paper here confirms it: ACCEPT"
-            " keeps it. Else TESTZ Z=+0.05 (off the bed) or Z=-0.025"
-            " (closer), then ACCEPT (ABORT to leave)"
-            % (name, number, spot[0], spot[1], self.z_offsets[number],
-               start, drop))
+        if height is None:
+            gcmd.respond_info(
+                "%s: T%d has no saved nozzle height: its nozzle is over X%.1f"
+                " Y%.1f at Z %.3f, about 3 mm above the bed (it hangs about"
+                " 3 mm below the probe pin). Bring it down with TESTZ Z=-0.5"
+                " while it is clear of the paper, then Z=-0.1 and Z=-0.025"
+                " until the paper drags lightly, then ACCEPT (ABORT to"
+                " leave). It stops at Z %.1f." % (name, number, spot[0],
+                                                 spot[1], start,
+                                                 self.min_drop))
+        else:
+            gcmd.respond_info(
+                "%s: T%d over X%.1f Y%.1f at its saved nozzle height Z %.3f."
+                " A light drag on the paper here confirms it: ACCEPT keeps"
+                " it. Else TESTZ Z=+0.05 (off the bed) or Z=-0.025 (closer),"
+                " then ACCEPT (ABORT to leave). ACCEPT saves where the paper"
+                " drags as T%d's height, whatever set it before"
+                % (name, number, spot[0], spot[1], start, number))
         self.paper = number
         try:
             from . import manual_probe
@@ -707,35 +697,25 @@ class Creator5NozzleFloor:
 
     def _paper_done(self, number, kin_pos):
         self.paper = None
+        name = "KILN_Z_OFFSET_CALIBRATE"
         gcode = self.printer.lookup_object('gcode')
         toolhead = self.printer.lookup_object('toolhead')
         try:
             if kin_pos is None:
-                gcode.respond_info("KILN_Z_OFFSET_CALIBRATE: T%d left, offset"
-                                   " unchanged" % (number,))
+                gcode.respond_info("%s: T%d left, height unchanged"
+                                   % (name, number))
                 return
-            drop = self.drops[number]
-            value = kin_pos[2] - drop
-            if not self.z_offset_ok(value):
-                gcode.respond_info(
-                    "KILN_Z_OFFSET_CALIBRATE: T%d at Z %.3f gives an offset"
-                    " of %+.3f mm, outside %.2f..%.2f: not saved (check the"
-                    " nozzle and the plate)" % (number, kin_pos[2], value,
-                                               self.z_offset_min,
-                                               self.z_offset_max))
+            old = self.offsets[number][2]
+            try:
+                self.set_tool_offset(number, z=kin_pos[2], what=name)
+            except self.printer.command_error as e:
+                gcode.respond_info("%s (check the nozzle and the plate)"
+                                   % (e,))
                 return
-            old = self.z_offsets[number]
-            gcode.run_script_from_command(
-                "SAVE_VARIABLE VARIABLE=%s VALUE=%.4f"
-                % (self.z_offset_name(number), value))
-            self.z_offsets[number] = value
-            if self.tools_on() == [number]:
-                gcode.run_script_from_command(
-                    "SET_GCODE_OFFSET Z_ADJUST=%.4f MOVE=0" % (value - old,))
             gcode.respond_info(
-                "KILN_Z_OFFSET_CALIBRATE: T%d paper at Z %.3f: offset %+.3f"
-                " mm saved (was %+.3f; drop %.3f)"
-                % (number, kin_pos[2], value, old, drop))
+                "%s: T%d paper at Z %.3f: saved as its nozzle height%s"
+                % (name, number, kin_pos[2], " (was %.3f)" % (old,)
+                   if old is not None else ""))
         finally:
             # the bed 5 mm down off the nozzle
             if self.z_homed():
@@ -1129,8 +1109,8 @@ class Creator5NozzleFloor:
                     " nothing saved" % (name, n, wx, wy, ref, rwx, rwy))
             ax = -(self.measured[n][0] - rx)
             ay = -(self.measured[n][1] - ry)
-            cx, cy = self.xy_offsets[n]
-            lines.append("T%d: off T%d by X %+.3f Y %+.3f: correction"
+            cx, cy = self.offsets[n][:2]
+            lines.append("T%d: off T%d by X %+.3f Y %+.3f: offset"
                          " X %+.3f Y %+.3f -> X %+.3f Y %+.3f"
                          % (n, ref, -ax, -ay, cx, cy, cx + ax, cy + ay))
             if not self.xy_offset_ok(cx + ax, cy + ay):
