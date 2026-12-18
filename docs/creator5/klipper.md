@@ -1102,6 +1102,17 @@ extruder motor is the only filament motor): a console line and a screen dialog t
 pull it out of the tube by hand. Without a wiper set up (`NOZZLE_WIPER_SETUP`), a purged strand
 is pulled off by hand.
 
+**Materials.** `[kiln_materials]` (print.cfg, `klipper/common/extras/kiln_materials.py`) keeps
+each tool's material as the AD5X keeps its IFS slots', with the same helpers: `KILN_SET_MATERIAL
+T=<n> TYPE= COLOR= TEMP= SPOOL_ID= VENDOR= NAME= FILAMENT_ID= BED_TEMP=` (absent keeps, empty
+clears, a new type clears the spool's details; `BED_TEMP` up to the bed's `max_temp`, 120),
+`KILN_MATERIALS`, `printer.kiln_materials`, saved as `kiln_materials` in variables.cfg. Load,
+unload and purge heat a tool to the print's temperature, else its material's (`TEMP=`, else
+the type's: PLA 220, PETG 250, ...; `temp_<type>` options change them), else 220. The wizard's
+filament step sets the types. A plugin that manages the filament turns it off (`enable: False`
+in its plugin.cfg) and replaces the load macros (`docs/plugin-api.md`, "A plugin that manages
+the filament").
+
 **Filament inserted.** Each `filament_t<n>` also has `insert_gcode: _KILN_FILAMENT_INSERTED
 TOOL=<n>` (Klipper runs it only when no print is running). It shows a dialog on the screen
 (Klipper's `action:prompt`, as `TOOL_RECOVER`'s): *Load and purge* (`LOAD_FILAMENT`), *Purge

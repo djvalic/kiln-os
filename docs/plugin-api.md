@@ -688,7 +688,7 @@ def _register(self):
 
 | Call | What |
 |---|---|
-| `register_step(name, label, handler, after=None, replaces=False, available=None)` | `name`: `a-z0-9_`, starting with a letter, up to 32. `label`: the menu button. `handler(params)` runs the step in the wizard's thread; `params` are the command's parameters (upper-case names, `STEP` and `ACTION` too); returning is done, a command error is failed. `replaces=True` takes one of Kiln's steps by its name and place (not `selfcheck`, `summary`, `finish`); otherwise the name is new and the step goes after `after` (a step name), else before `summary`. `available()` returning False leaves the step out on this printer (asked at connect). A config error for a bad name, a name a plugin registered already, or one of Kiln's without `replaces`. Returns True when added |
+| `register_step(name, label, handler, after=None, replaces=False, available=None)` | `name`: `a-z0-9_`, starting with a letter, up to 32. `label`: the menu button. `handler(params)` runs the step in the wizard's thread; `params` are the command's parameters (upper-case names, `STEP` and `ACTION` too); returning is done, a command error is failed. `replaces=True` takes one of Kiln's steps by its name and place (not `selfcheck`, `summary`, `finish`), also one that a Kiln module adds on some printers (the Creator 5's `purge_spot`, `tool_offsets`, `wiper`, and `filament` from `[kiln_materials]`): the plugin's step takes its place whichever registers first, and Kiln's is left out; otherwise the name is new and the step goes after `after` (a step name), else before `summary`. `available()` returning False leaves the step out on this printer (asked at connect). A config error for a bad name, a name a plugin registered already, or one of Kiln's without `replaces`. Returns True when added. (`kiln=True` is for Kiln's own modules only) |
 | `register_z_homeable(callback)` | `callback()` False: Z can't home now (a probe Z homes on isn't calibrated). The self-check then homes X and Y only, and mesh, shaper and Z offset refuse to start |
 
 Helpers for the handler (all on the same object):
@@ -711,6 +711,39 @@ Helpers for the handler (all on the same object):
 | `save_and_restart(message, params=None)` | `SAVE_CONFIG` (nothing waiting: `RESTART`). After the restart the wizard waits with prompt `resume`; Continue (`ACTION=accept`) runs the step again with `params` plus `RESUMED=1`, Not now (`ACTION=abort`) drops it. A step that is gone by then (its plugin off) isn't resumed. Doesn't return |
 
 Everything else on the object is internal.
+
+### A plugin that manages the filament (tool changers)
+
+On a printer with several tools (the Creator 5), Kiln keeps each tool's
+material in `[kiln_materials]` (print.cfg), the same fields and rules as
+the AD5X's IFS slots: `KILN_SET_MATERIAL T=<n> TYPE= COLOR= TEMP=
+SPOOL_ID= VENDOR= NAME= FILAMENT_ID= BED_TEMP=` (as `IFS_SET_MATERIAL
+SLOT=`), `KILN_MATERIALS`, `printer.kiln_materials` (`available`,
+`tool_count`, `tools` "0".."n-1" with `type`, `color`, `temp`, `spool_id`,
+`vendor`, `name`, `filament_id`, `bed_temp`; `mounted`, the tool on the
+carriage's, or null; `temperatures`; `last`), saved as the variable
+`kiln_materials`. `LOAD_FILAMENT`, `UNLOAD_FILAMENT` and `PURGE_FILAMENT`
+heat a tool to its material's temperature when no print set one. The
+setup wizard's `filament` step sets the types (`MATERIAL_<n>=` for tool
+n, or asked tool by tool).
+
+A plugin that manages the filament itself (its own spool tracking,
+loading, runout handling) takes over as a plugin that drives the AD5X's
+IFS does:
+
+- Its `plugin.cfg` sets `[kiln_materials]` `enable: False`. Kiln then
+  makes no `printer.kiln_materials`, no `KILN_SET_MATERIAL` or
+  `KILN_MATERIALS`, and no wizard `filament` step (the section's other
+  options are accepted and unused).
+- It replaces `LOAD_FILAMENT`, `UNLOAD_FILAMENT` and `PURGE_FILAMENT`
+  (print.cfg) with its own `[gcode_macro ...]` as it needs (plugins.cfg
+  comes after print.cfg). Kiln's work only with the tool's own extruder,
+  so they keep working while it doesn't replace them. Kiln's runout
+  (`_KILN_RUNOUT`) and filament-inserted (`_KILN_FILAMENT_INSERTED`)
+  macros, which the tools' switches call, can be replaced the same way.
+- Its own wizard step: `register_step("filament", label, handler,
+  replaces=True)` (above). With `[kiln_materials]` still on, its step
+  takes the place of Kiln's too.
 
 ### Manual moves: the safe area (1.18)
 

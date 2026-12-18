@@ -88,6 +88,11 @@ STEP_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 ANSWER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 # Core steps a plugin can't replace (register_step replaces=True)
 FIXED_STEPS = ("selfcheck", "summary", "finish")
+# Steps Kiln's own modules add (register_step kiln=True) where a printer
+# has their section: a plugin may replace them as it does a core step
+# (replaces=True: its step takes theirs, in their place). filament
+# ([kiln_materials], a step of KILN_STEPS) works the same way.
+KILN_MODULE_STEPS = ("purge_spot", "tool_offsets", "wiper")
 
 # PRINT_START's status lines (_PRINT_STATUS, M117) -> printer.ad5x_setup
 # action while the Z offset step's PRINT_START runs
@@ -2677,13 +2682,17 @@ class AD5XSetup:
     # step's handler (it runs as the core steps do, in the background,
     # taking the G-code lock per command).
     def register_step(self, name, label, handler, after=None,
-                      replaces=False, available=None):
+                      replaces=False, available=None, kiln=False):
         """Add a step (or replace one of Kiln's, replaces=True: its name
         and place). handler(params): the step, params the command's
         parameters (upper case names); returning is done, a command error
         failed (step_failed). after: the step it follows (default: before
         the summary). available(): False leaves the step out on this
-        printer (asked at Klipper's connect). True when added."""
+        printer (asked at Klipper's connect). kiln: a step of Kiln's own
+        modules (KILN_MODULE_STEPS, or replacing a core step): a plugin's
+        step with replaces=True takes its place, whichever registers
+        first. True when added (False also for a Kiln module's step a
+        plugin already replaced)."""
         if not self.kiln:
             return False
         error = self.printer.config_error
@@ -2695,27 +2704,46 @@ class AD5XSetup:
                                      and not callable(available)):
             raise error("register_step %s: handler and available must be "
                         "callable" % (name,))
-        if replaces and (name not in KILN_STEPS or name in FIXED_STEPS):
+        kiln_names = KILN_STEPS + KILN_MODULE_STEPS
+        if replaces and (name not in kiln_names or name in FIXED_STEPS):
             raise error("register_step %s: replaces=True takes one of "
                         "Kiln's steps: %s" % (name, ", ".join(
-                            s for s in KILN_STEPS if s not in FIXED_STEPS)))
-        if not replaces and name in KILN_STEPS:
+                            s for s in kiln_names if s not in FIXED_STEPS)))
+        if not replaces and name in KILN_STEPS or not kiln and not replaces \
+                and name in KILN_MODULE_STEPS:
             raise error("register_step %s: one of Kiln's steps; "
                         "replaces=True to take its place" % (name,))
-        if name in self.plugin_steps:
-            raise error("register_step %s: another plugin %s it already"
-                        % (name, "replaced" if replaces else "added"))
         if after is not None and (after == "finish" or not
                                   STEP_NAME_RE.match(str(after))):
             raise error("register_step %s: after='%s' is not a step it can "
                         "follow" % (name, after))
+        held = self.plugin_steps.get(name)
+        # A core step keeps its place (KILN_STEPS); a Kiln module's step
+        # its after, also when a plugin's step replaces it
+        core = name in KILN_STEPS
+        if held is not None:
+            if kiln and not held['kiln']:
+                # A plugin replaced it already: it stays, in this place
+                if not core:
+                    held['after'] = after
+                    self._restep()
+                return False
+            if not held['kiln'] or kiln:
+                raise error("register_step %s: another plugin %s it already"
+                            % (name, "replaced" if replaces else "added"))
+            # A plugin's step replaces the Kiln module's
+            after = held['after']
+        elif replaces and not kiln and not core:
+            after = None     # set when the Kiln module's step registers
         self.plugin_steps[name] = {
             'name': name, 'label': str(label or name), 'handler': handler,
-            'after': None if replaces else after, 'replaces': bool(replaces),
-            'available': available}
+            'after': None if core else after, 'replaces': core,
+            'available': available, 'kiln': bool(kiln)}
+        self._restep()
+        return True
+    def _restep(self):
         if self.connected:
             self.steps = self._kiln_steps()
-        return True
     def register_z_homeable(self, callback):
         """callback() False: Z can't home now (a probe Z homes on isn't
         calibrated): the self-check homes X and Y only, mesh, shaper and Z

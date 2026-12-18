@@ -164,7 +164,8 @@ class KilnNozzleWipe:
                              " wiper; none used", self.variable)
         setup = self.printer.lookup_object('kiln_setup', None)
         if setup is not None and hasattr(setup, 'register_step') and \
-                setup.register_step("wiper", "Nozzle wiper", self._step):
+                setup.register_step("wiper", "Nozzle wiper", self._step,
+                                    kiln=True):
             self.setup = setup
 
     # Positions and checks

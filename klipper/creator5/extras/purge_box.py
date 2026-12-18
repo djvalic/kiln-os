@@ -86,7 +86,7 @@ class PurgeBox:
         setup = self.printer.lookup_object('kiln_setup', None)
         if setup is not None and hasattr(setup, 'register_step') and \
                 setup.register_step("purge_spot", "Purge spot check",
-                                    self._step, after="mesh"):
+                                    self._step, after="mesh", kiln=True):
             self.setup = setup
 
     def _in_range(self, dx, dy):

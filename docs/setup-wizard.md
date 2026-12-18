@@ -555,7 +555,7 @@ The Creator 5 (`klipper/creator5/setup.cfg`, included by `creator5.cfg`;
 draft, not yet run on the printer):
 
 - **Steps:** self-check, PID, bed mesh, purge spot check, vibration
-  compensation, tool offsets, nozzle wiper, summary, Save.
+  compensation, tool offsets, filament, nozzle wiper, summary, Save.
 - **PID:** `pid_tools_gcode: TOOLS_PID_CALIBRATE TARGET={target:g}
   TOOLS={tools}` picks each tool up and tunes it on the carriage, so it
   needs tool changes on.
@@ -573,6 +573,17 @@ draft, not yet run on the printer):
   lane); T0 stays on the carriage.
 - **Tool offsets** (`tool_offsets`, `[kiln_tool_offsets]` in
   `setup.cfg`): see below.
+- **Filament** (`filament`, `[kiln_materials]`'s own step, in place of the
+  AD5X's): each tool's material type, as the AD5X's slots.
+  `MATERIAL_<n>=<type>` sets tool n's (`?` or empty clears it), as the
+  AD5X's `MATERIAL_<slot>=`; with none given, the step asks tool by tool
+  (PLA, PETG, ABS, TPU, the tool's current type if it is another, No
+  filament, Keep) and says what the tool's filament switch reads. The type
+  sets the temperature `LOAD_FILAMENT` and the like heat the tool to; the
+  slicer still sets the printing temperature. No `HEAD=`: each tool has its
+  own nozzle. The result lists each tool's type and switch. A plugin that
+  manages the filament (`[kiln_materials] enable: False`,
+  `docs/plugin-api.md`) leaves the step out, or brings its own.
 - **Saving:** `tuning_sections` lists the four hotends, the bed and the
   input shaper. `creator5.cfg` sets them, so `SAVE_CONFIG` writes them to
   `kiln-tuning.cfg`.
@@ -583,8 +594,7 @@ draft, not yet run on the printer):
 Still to do on the Creator 5, in order:
 
 1. Run each step on the printer.
-2. A filament step: each tool's material.
-3. The wizard's pages on the screen for `printer.kiln_setup` (its `steps`
+2. The wizard's pages on the screen for `printer.kiln_setup` (its `steps`
    come from the printer, so the pages can be shared between printers).
 
 ### Tool offsets (`[kiln_tool_offsets]`)

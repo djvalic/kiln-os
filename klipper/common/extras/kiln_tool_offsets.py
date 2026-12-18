@@ -123,7 +123,7 @@ class KilnToolOffsets:
         if setup is not None and hasattr(setup, 'register_step') and \
                 setup.register_step("tool_offsets", "Tool offsets",
                                     self._step, after="shaper",
-                                    available=self._available):
+                                    available=self._available, kiln=True):
             self.setup = setup
 
     def _available(self):

@@ -20,6 +20,13 @@ import math
 import os
 import re
 import termios
+from .kiln_materials import (  # noqa: F401
+    BED_TEMP_MAX, MATERIAL_TEMPS, SPOOL_FIELDS, SPOOL_ID_MAX, SPOOL_TEXT_BAD,
+    SPOOL_TEXT_MAX, MaterialError, empty_material, format_color,
+    load_material, material_args, material_status, material_temp,
+    material_temps, parse_bed_temp, parse_color, parse_material,
+    parse_slot_text, parse_spool_id, set_material_type, spool_text,
+    update_material)
 
 # Channels on one IFS unit. A splitter board (IFS Jacker,
 # github.com/ninjamida/ifs-jacker; protocol only, no code used) puts up to
@@ -77,9 +84,8 @@ PHASES = ("heating", "cutting", "unloading", "homing", "selecting", "feeding",
           "purging", "priming", "homing_printer")
 
 # Nozzle temperature to move each material at (handling, not printing),
-# as FX's ifs_materials.py uses. Override or add with temp_<type> in [ifs].
-MATERIAL_TEMPS = {"PLA": 220., "PLA-CF": 220., "SILK": 230., "TPU": 230.,
-                  "ABS": 250., "PETG": 250., "PETG-CF": 250.}
+# as FX's ifs_materials.py uses: MATERIAL_TEMPS (kiln_materials.py, shared
+# with the tools' materials). Override or add with temp_<type> in [ifs].
 
 # Auto-refill colour matching (IFS_AUTO_REFILL MATCH=)
 REFILL_MATCHES = ("exact", "similar", "any")
@@ -206,104 +212,10 @@ def mask_channels(mask, count=UNIT_CHANNELS):
     """Bitmask (bit 0 = channel 1) -> list of 1-based channels."""
     return [c for c in range(1, count + 1) if (mask or 0) >> (c - 1) & 1]
 
-def parse_color(text):
-    """'#RRGGBB', 'RRGGBB', '#RGB' or 'RGB' -> (r, g, b) 0..255, or None."""
-    m = re.match(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$", (text or "").strip())
-    if not m:
-        return None
-    digits = m.group(1)
-    if len(digits) == 3:
-        digits = "".join(c * 2 for c in digits)
-    v = int(digits, 16)
-    return (v >> 16 & 0xff, v >> 8 & 0xff, v & 0xff)
-
-def format_color(text):
-    """Normalised '#RRGGBB', or None for an empty or invalid colour."""
-    rgb = parse_color(text)
-    return "#%02X%02X%02X" % rgb if rgb else None
-
-def parse_material(text):
-    """Material name (upper case) or None; raises ValueError if unusable.
-    The stock UI writes '?' for an unset slot."""
-    text = (text or "").strip()
-    if text in ("", "?"):
-        return None
-    if not re.match(r"^[A-Za-z0-9+_.-]{1,16}$", text):
-        raise ValueError(text)
-    return text.upper()
-
-# A slot's spool details (IFS_SET_MATERIAL SPOOL_ID= VENDOR= NAME=
-# FILAMENT_ID= BED_TEMP=, plugin API 1.12, issue #101): kept per slot with
-# the type, colour and temperature, written by kiln_lanes into lane_data.
-SPOOL_FIELDS = ('spool_id', 'vendor', 'name', 'filament_id', 'bed_temp')
-SPOOL_TEXT_MAX = 64
-# Characters a slot text can't hold: quotes and the backslash would break
-# the SAVE_VARIABLE line the materials are saved with (a Python repr in
-# double quotes), ";" starts a G-code comment, "%" breaks save_variables'
-# file (configparser interpolation: the save fails, Klipper shuts down;
-# "%(x)s" is written but the file can't be read back at the next start)
-SPOOL_TEXT_BAD = frozenset('"\'\\;%')
-# [heater_bed] max_temp in ad5x.cfg
-BED_TEMP_MAX = 130
-SPOOL_ID_MAX = 2 ** 31 - 1
-
-def empty_material():
-    m = {'type': None, 'color': None, 'temp': None}
-    m.update((f, None) for f in SPOOL_FIELDS)
-    return m
-
-def set_material_type(m, mtype):
-    """Set a slot entry's type (parsed). Another type is another spool:
-    its details (SPOOL_FIELDS) are cleared; the same type keeps them (the
-    screen and the setup wizard send TYPE= again). Every change of a
-    slot's type goes through here."""
-    if mtype != m.get('type'):
-        m.update((f, None) for f in SPOOL_FIELDS)
-    m['type'] = mtype
-
-def parse_slot_text(text):
-    """VENDOR=, NAME=, FILAMENT_ID=: the text as sent (spaces around
-    dropped), None for empty; raises ValueError if it can't be kept."""
-    text = ("" if text is None else str(text)).strip()
-    if not text:
-        return None
-    if (len(text) > SPOOL_TEXT_MAX or not text.isprintable()
-            or SPOOL_TEXT_BAD.intersection(text)):
-        raise ValueError(text)
-    return text
-
-def parse_spool_id(text):
-    """SPOOL_ID=: a Spoolman spool id (whole number from 1), None for
-    empty; raises ValueError otherwise."""
-    if isinstance(text, bool):
-        raise ValueError(text)
-    text = ("" if text is None else str(text)).strip()
-    if not text:
-        return None
-    # No leading zeros: "012" is refused, not read as 12
-    if not re.match(r"^[1-9][0-9]{0,9}$", text) or \
-            int(text) > SPOOL_ID_MAX:
-        raise ValueError(text)
-    return int(text)
-
-def parse_bed_temp(text):
-    """BED_TEMP=: degrees 0..BED_TEMP_MAX, a plain whole number or decimal
-    (rounded to whole degrees); None for empty or 0. Raises ValueError
-    otherwise, also for a value above 0 that rounds to 0."""
-    if isinstance(text, bool):
-        raise ValueError(text)
-    text = ("" if text is None else str(text)).strip()
-    if not text:
-        return None
-    if not re.match(r"^[0-9]{1,3}(\.[0-9]{1,3})?$", text):
-        raise ValueError(text)
-    t = float(text)
-    if t > BED_TEMP_MAX:
-        raise ValueError(text)
-    deg = int(round(t))
-    if t > 0. and not deg:
-        raise ValueError(text)
-    return deg or None
+# The material helpers (parse_color, format_color, parse_material, the
+# spool's details: SPOOL_FIELDS, parse_slot_text, parse_spool_id,
+# parse_bed_temp, ...) are in kiln_materials.py, shared with the tools'
+# materials ([kiln_materials]) on a printer with several hotends.
 
 def flush_volume(old, new):
     """Purge volume for a colour change, in the slicer's units (60..800).
@@ -496,10 +408,7 @@ class IFS:
         # their temperature (the hottest of them, as a swap heats).
         self.find_temp = config.getfloat('find_temp', 240., above=0.)
         self.find_settle = config.getfloat('find_settle', .4, minval=0.)
-        self.material_temps = dict(MATERIAL_TEMPS)
-        for opt in config.get_prefix_options('temp_'):
-            self.material_temps[opt[5:].upper()] = config.getfloat(
-                opt, above=0.)
+        self.material_temps = material_temps(config)
         # Swap tuning (IFS_TUNE). Tuned values live in variables.cfg and
         # replace the lengths/speeds above; without them nothing changes.
         # The head sensor is polled every sensor_poll seconds while a tuned
@@ -967,29 +876,8 @@ class IFS:
         # One entry per slot: 4, or as many as a splitter had
         if isinstance(mats, (list, tuple)) and 1 <= len(mats) <= MAX_CHANNELS:
             for slot, m in zip(self.materials, mats):
-                if not isinstance(m, dict):
-                    continue
-                try:
-                    slot['type'] = parse_material(m.get('type'))
-                except ValueError:
-                    pass
-                slot['color'] = format_color(m.get('color'))
-                t = m.get('temp')
-                slot['temp'] = float(t) if isinstance(t, (int, float)) \
-                    and t > 0 else None
-                # Spool details (1.12); one that can't be used is dropped
-                for f, parse in (('spool_id', parse_spool_id),
-                                 ('vendor', parse_slot_text),
-                                 ('name', parse_slot_text),
-                                 ('filament_id', parse_slot_text),
-                                 ('bed_temp', parse_bed_temp)):
-                    val = m.get(f)
-                    if parse is parse_slot_text and not isinstance(val, str):
-                        val = None
-                    try:
-                        slot[f] = parse(val)
-                    except (TypeError, ValueError):
-                        slot[f] = None
+                if isinstance(m, dict):
+                    slot.update(load_material(m))
         elif isinstance(colors, (list, tuple)) \
                 and 1 <= len(colors) <= MAX_CHANNELS:
             for slot, c in zip(self.materials, colors):
@@ -1597,27 +1485,12 @@ class IFS:
     def colors(self):
         return [self.materials[c - 1]['color'] for c in self.channels]
     def _slot_temp(self, chan):
-        m = self.materials[chan - 1]
-        if m['temp']:
-            return m['temp']
-        return self.material_temps.get(m['type']) if m['type'] else None
+        return material_temp(self.materials[chan - 1], self.material_temps)
     def _slot_status(self, chan):
-        m = self.materials[chan - 1]
-        st = {'type': m['type'], 'color': m['color'],
-              'temp': self._slot_temp(chan)}
-        st.update((f, m.get(f)) for f in SPOOL_FIELDS)
-        return st
+        return material_status(self.materials[chan - 1], self.material_temps)
     def _slot_spool_text(self, st):
         """The spool details of a _slot_status for a reply, "" none."""
-        parts = []
-        if st['spool_id'] is not None:
-            parts.append("spool %d" % (st['spool_id'],))
-        parts.extend(st[f] for f in ('vendor', 'name') if st[f])
-        if st['filament_id']:
-            parts.append("[%s]" % (st['filament_id'],))
-        if st['bed_temp']:
-            parts.append("bed %dC" % (st['bed_temp'],))
-        return (" " + " ".join(parts)) if parts else ""
+        return spool_text(st)
     def materials_status(self):
         return {
             'available': True,
@@ -2737,56 +2610,11 @@ class IFS:
                                  "double quotes")
     def cmd_IFS_SET_MATERIAL(self, gcmd):
         slot = self._get_channel(gcmd, 'SLOT')
-        mtype = gcmd.get('TYPE', None)
-        color = gcmd.get('COLOR', None)
-        temp = gcmd.get('TEMP', None)
-        spool = {f: gcmd.get(f.upper(), None) for f in SPOOL_FIELDS}
-        if mtype is None and color is None and temp is None and all(
-                v is None for v in spool.values()):
-            raise gcmd.error("IFS_SET_MATERIAL needs TYPE=, COLOR=, TEMP=, "
-                             "SPOOL_ID=, VENDOR=, NAME=, FILAMENT_ID= or "
-                             "BED_TEMP=")
-        m = dict(self.materials[slot - 1])
-        if mtype is not None:
-            try:
-                set_material_type(m, parse_material(mtype))
-            except ValueError:
-                raise gcmd.error("IFS_SET_MATERIAL: bad TYPE '%s'" % (mtype,))
-        if color is not None:
-            if color.strip() and parse_color(color) is None:
-                raise gcmd.error("IFS_SET_MATERIAL: COLOR must be RRGGBB "
-                                 "or RGB hex")
-            m['color'] = format_color(color)
-        if temp is not None:
-            try:
-                t = float(temp) if temp.strip() else 0.
-            except ValueError:
-                raise gcmd.error("IFS_SET_MATERIAL: bad TEMP '%s'" % (temp,))
-            if t and not 150. <= t <= 350.:
-                raise gcmd.error("IFS_SET_MATERIAL: TEMP must be 150-350")
-            m['temp'] = t or None
-        # The spool's details (1.12): stored as sent, empty = clear; given
-        # with a new TYPE, set after the type change cleared them
-        for f, parse, what in (
-                ('spool_id', parse_spool_id,
-                 "must be a whole number from 1, no leading zeros"),
-                ('vendor', parse_slot_text, None),
-                ('name', parse_slot_text, None),
-                ('filament_id', parse_slot_text, None),
-                ('bed_temp', parse_bed_temp,
-                 "must be 0-%d (whole degrees or a plain decimal, 0 "
-                 "clears)" % (BED_TEMP_MAX,))):
-            v = spool[f]
-            if v is None:
-                continue
-            try:
-                m[f] = parse(v)
-            except ValueError:
-                raise gcmd.error("IFS_SET_MATERIAL: %s %s" % (
-                    f.upper(), what or "must be at most %d printable "
-                    "characters, without \" ' \\ ; or %% (text with "
-                    "spaces or # goes in double quotes)"
-                    % (SPOOL_TEXT_MAX,)))
+        try:
+            m = update_material(self.materials[slot - 1], material_args(gcmd),
+                                "IFS_SET_MATERIAL")
+        except MaterialError as e:
+            raise gcmd.error(str(e))
         self.materials[slot - 1] = m
         self._save_materials()
         st = self._slot_status(slot)
