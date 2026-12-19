@@ -136,7 +136,7 @@ since = "1.22"
 addable = false
 
 ["motion.drivers"]
-meaning = "stepper drivers Kiln can set"
+meaning = "stepper drivers Kiln can set; type: the X/Y drivers' kind, tmc (Trinamic, registers over UART or SPI) or integrated (the printer's own motor control)"
 params = { type = ["tmc", "integrated"] }
 since = "1.20"
 addable = false

@@ -216,7 +216,7 @@ without `addable` counts as not addable.
 | `purge.location` | a place to purge filament | yes | no | yes | 1.22 | |
 | `safety.nozzle_force` | a push on the nozzle can be felt during a print | yes | no | no | 1.20 | nozzle-hit guard |
 | `bed.plate_detect` | the printer knows whether the build plate is on | no | no | no | 1.22 | |
-| `motion.drivers` | stepper drivers Kiln can set | yes | yes | no | 1.20 | driver settings |
+| `motion.drivers` | stepper drivers Kiln can set; parameter `type`, the X/Y drivers' kind: `tmc` (Trinamic, registers over UART or SPI) or `integrated` (the printer's own motor control) | yes (`tmc`) | yes (`integrated`) | no | 1.20 | driver settings; a plugin that reads or sets Trinamic registers asks for `"params": {"motion.drivers.type": "tmc"}` (klipper-phase-correction's kind) |
 | `motion.current_control` | motor currents can be set | yes | yes | no | 1.20 | Z current setting |
 | `motion.stall_detect` | the drivers report a stall | yes | no | no | 1.20 | StallGuard features |
 | `motion.accelerometer` | an accelerometer (input shaping) | yes | yes | yes | 1.22 | |

@@ -407,7 +407,8 @@ AD5X_FEATURES = {
     'probe.z_reference': False, 'purge.location': True,
     'safety.nozzle_force': True, 'sound.buzzer': True, 'tool.multi': False,
     'z.multi': False}
-AD5X_FEATURE_PARAMS = {'filament.lanes': {'count': 4}}
+AD5X_FEATURE_PARAMS = {'filament.lanes': {'count': 4},
+                       'motion.drivers': {'type': 'tmc'}}
 RULES_API = (1, 22)
 ANY_DEVICE = "*"
 COMPATIBLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*,[a-z0-9][a-z0-9_.-]*$")

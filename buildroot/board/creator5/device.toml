@@ -340,7 +340,8 @@ notes = "310 x 260 x 270 mm. Four tools in docks, picked up by the carriage; one
 # pressing the plate moves no sensor: no nozzle-force guard
 "safety.nozzle_force" = false
 # X/Y/Z driven by the main MCU (GD32 + motor control), no TMC drivers
-"motion.drivers" = true
+# (type: the X/Y drivers' kind; the extruder's TMC2209 doesn't count)
+"motion.drivers" = { present = true, type = "integrated" }
 "motion.current_control" = true
 "motion.stall_detect" = false
 "chamber.heater" = "runtime"

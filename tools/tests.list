@@ -37,6 +37,7 @@ test_plugins_creator5.py    all
 test_plugin_test_skips.py   all
 test_plugin_provides.py     all
 test_zmod_compat_parts.py   all
+test_plugin_tmc_drivers.py  all
 test_unit_cfg.py            all
 # The Neptune 4 Max's own
 # The screen emulator and mirror (kiln_screen), S71neptune-display; runs
