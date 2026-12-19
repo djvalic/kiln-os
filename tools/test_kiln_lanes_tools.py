@@ -93,6 +93,10 @@ class KApis:
     async def get_object_list(self, default=None):
         return self.objects
 
+    async def query_objects(self, objs, default=None):
+        return {name: self.status[name] for name in objs
+                if name in self.status}
+
     async def subscribe_objects(self, objs, cb):
         self.cb = cb
         out = {}
@@ -172,15 +176,35 @@ asyncio.run(srv.kapis.cb({'kiln_materials': {'tools': None}}, 1.))
 check("AD5X: a kiln_materials field changes nothing",
       db.data['lane1']['material'] == 'PLA')
 
-# --- No source: a plugin manages the filament ---
-# Klipper answers the subscription with empty fields for missing objects
-# (the stand-in does too): Kiln must still write nothing
-check("no_source: neither object", kl.no_source(['toolhead', 'ifs']))
-check("no_source: not with either, nor without a list",
-      not kl.no_source(['kiln_materials']) and
-      not kl.no_source(['ifs_materials']) and not kl.no_source(None))
-comp, srv, db = component(['toolhead'], {})
-check("neither object: nothing written (%s)" % (db.data,), db.data == {})
+# --- A plugin that provides the lanes (plugin API 1.27) ---
+HH = {'enabled': ['kiln-happy-hare'],
+      'available': {'kiln-happy-hare': {'provides': []}}}
+LANES = {'enabled': ['mmu-lanes'],
+         'available': {'mmu-lanes': {'provides': ['lanes']},
+                       'other': {'provides': ['lanes']}}}
+check("lanes_plugin: the enabled one that provides lanes",
+      kl.lanes_plugin(LANES) == 'mmu-lanes')
+check("lanes_plugin: none without provides lanes, or not enabled",
+      kl.lanes_plugin(HH) is None and kl.lanes_plugin(
+          {'enabled': [], 'available': LANES['available']}) is None
+      and kl.lanes_plugin({'enabled': ['x'], 'available': {
+          'x': {'provides': ['probe']}}}) is None)
+check("lanes_plugin: a status it can't read is None",
+      kl.lanes_plugin(None) is None and kl.lanes_plugin({}) is None
+      and kl.lanes_plugin({'enabled': 'x', 'available': {}}) is None)
+# Happy Hare on the AD5X ([ifs] enable: False, no provides): Klipper
+# answers the subscription with empty fields for missing objects (the
+# stand-in does too); Kiln's four lanes stay, empty, as before 1.27
+comp, srv, db = component(['toolhead', 'ad5x_plugins'],
+                          {'ad5x_plugins': HH})
+check("a plugin without provides lanes, neither object: Kiln's four empty"
+      " lanes (%s)" % (sorted(db.data),), sorted(db.data) == kl.KEYS
+      and all(r['writer'] == 'kiln' and r['material'] == ''
+              for r in db.data.values()))
+comp, srv, db = component(['toolhead', 'kiln_plugins'],
+                          {'kiln_plugins': LANES})
+check("a plugin provides the lanes (kiln_plugins): nothing written (%s)"
+      % (db.data,), db.data == {} and comp.off == 'mmu-lanes')
 check("... and no subscription", srv.kapis.cb is None)
 
 
@@ -196,15 +220,17 @@ def with_db(objects, status, data):
 
 # Kiln's records from before the plugin came: removed; the plugin's stay
 old = kl.build_lanes(*kl.tool_view(KM))
-other = {'lane': '0', 'material': 'PLA', 'writer': 'happy_hare'}
-comp, srv, db = with_db(['toolhead'], {},
+other = {'lane': '0', 'material': 'PLA', 'writer': 'mmu-lanes'}
+comp, srv, db = with_db(['toolhead', 'ad5x_plugins'],
+                        {'ad5x_plugins': LANES},
                         dict(old, lane1=other, T0={'x': 1}))
 check("a plugin takes over: Kiln's records removed, others kept (%s)"
       % (sorted(db.data),), sorted(db.data) == ['T0', 'lane1']
       and db.data['lane1'] == other)
 # The plugin off again (next Klipper start): Kiln writes again
-comp.server.kapis.objects = ['kiln_materials']
-comp.server.kapis.status = {'kiln_materials': KM}
+comp.server.kapis.objects = ['kiln_materials', 'ad5x_plugins']
+comp.server.kapis.status = {'kiln_materials': KM,
+                            'ad5x_plugins': dict(LANES, enabled=[])}
 asyncio.run(srv.ready())
 check("plugin off again: Kiln's lanes back (%s)" % (sorted(db.data),),
       db.data['lane2']['writer'] == 'kiln'

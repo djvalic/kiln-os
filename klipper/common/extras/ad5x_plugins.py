@@ -421,9 +421,14 @@ PART_KEYS = ('requires', 'requires_any', 'params')
 DECLARE_KEYS = ('devices', 'hardware', 'parts')
 # Roles a plugin can take over from the printer's own config (plugin API
 # 1.23, plugin.json "provides"; read only with requires_os 1.23 or later):
-# probe, the printer's probe (probe_text, PROBE_NAME)
+# probe, the printer's probe (probe_text, PROBE_NAME); lanes (1.27, needs
+# requires_os 1.27), Moonraker's lane_data: Kiln's kiln_lanes writes none
+# while the plugin is enabled (it manages the filament and its lanes).
+# At most one enabled plugin provides each.
 PROVIDES_API = (1, 23)
-PROVIDE_ROLES = ('probe',)
+PROVIDE_ROLES = ('probe', 'lanes')
+ROLE_API = {'probe': (1, 23), 'lanes': (1, 27)}
+ROLE_NAMES = {'probe': 'probe', 'lanes': 'filament lanes'}
 # The probe slot (plugin API 1.23): next to plugins-active.cfg, written
 # with it; on a printer whose device.json names its stock probe file
 # (probe_config) and whose printer.cfg includes this file instead of that
@@ -553,7 +558,7 @@ def read_metadata(plugin_dir, name):
     # older requires_os: not read, as an older Kiln OS doesn't)
     req = parse_version(meta['requires_os'])
     if req is not None and req >= PROVIDES_API:
-        meta['provides'], err = parse_provides(data.get('provides'))
+        meta['provides'], err = parse_provides(data.get('provides'), req)
         if err and not meta['error']:
             meta['error'] = "plugin.json: provides: %s" % (err,)
         meta['saved_sections'], err = parse_saved_sections(
@@ -597,8 +602,9 @@ def parse_saved_sections(val, provides, cfg_path):
             out.append(" ".join(v.split()))
     return out, None
 
-def parse_provides(val):
-    """plugin.json "provides" (plugin API 1.23): (roles, error)"""
+def parse_provides(val, req=None):
+    """plugin.json "provides" (plugin API 1.23): (roles, error). req, the
+    plugin's requires_os: a role newer than it is an error"""
     if val is None:
         return [], None
     if not isinstance(val, list) or not all(isinstance(v, str)
@@ -608,6 +614,11 @@ def parse_provides(val):
     if unknown:
         return [], "unknown %s (this system knows %s)" % (
             ", ".join(unknown), ", ".join(PROVIDE_ROLES))
+    if req is not None:
+        newer = [v for v in val if ROLE_API[v] > req]
+        if newer:
+            return [], "%s needs requires_os %s or later" % (
+                newer[0], ".".join(str(x) for x in ROLE_API[newer[0]]))
     return sorted(set(val)), None
 
 def is_legacy(requires_os):
@@ -1353,7 +1364,7 @@ def plan(names, found, dirs=None, ifs_flag=None):
     with a plugin listed before it, owns_ifs while the IFS doesn't answer
     as Klipper (ifs_flag missing, ifs_klipper) or when a plugin listed
     before it drives the IFS already (only one can), a second plugin that
-    provides the probe (plugin API 1.23)."""
+    provides the probe (plugin API 1.23) or the lanes (1.27)."""
     skipped = {}
     on_klipper = None
     for name in names:
@@ -1383,8 +1394,8 @@ def plan(names, found, dirs=None, ifs_flag=None):
                      or name in found[c]['conflicts']]
             owner = [c for c in active[:i]
                      if info['owns_ifs'] and found[c]['owns_ifs']]
-            probe = [c for c in active[:i] if 'probe' in info['provides']
-                     and 'probe' in found[c]['provides']]
+            role = [(r, c) for r in info['provides'] for c in active[:i]
+                    if r in found[c]['provides']]
             if missing:
                 skipped[name] = "needs plugin %s, which is not loaded" % (
                     ", ".join(missing),)
@@ -1398,10 +1409,11 @@ def plan(names, found, dirs=None, ifs_flag=None):
                                  "before it in plugins.cfg; only one plugin "
                                  "can" % (owner[0],))
                 break
-            if probe:
-                skipped[name] = ("provides the probe, and so does %s, "
+            if role:
+                skipped[name] = ("provides the %s, and so does %s, "
                                  "listed before it in plugins.cfg; only one "
-                                 "plugin can" % (probe[0],))
+                                 "plugin can" % (ROLE_NAMES[role[0][0]],
+                                                 role[0][1]))
                 break
         else:
             return active, skipped

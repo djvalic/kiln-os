@@ -347,7 +347,7 @@ Plugins on the touch screen). Plugins with submodules need
 | `devices` | no | The printers the plugin is made for: their `compatible` names (`"flashforge,ad5x"`, `/etc/kiln/device.json` `compatible`), or `["*"]` for any printer. Read only with `requires_os` 1.22 or later ("Which printers") | 1.22 |
 | `hardware` | no | What the plugin needs from the printer: a list of the feature names it requires (docs/devices.md "Feature names"), or an object with `requires` (that list), `requires_any` (lists of names of which one will do), `uses` (features it uses when they are there) and `params` (`{"filament.lanes.count": ">=4"}`). A feature a printer finds at start (docs/devices.md "Features found at start": the Neptune 4 Max's `camera`, an add-on there) counts when it was found; the plugin manager reads the answer again at its next plugin command (such as `INSTALL_PLUGIN`), so a camera plugged in later counts from then on. Read only with `requires_os` 1.22 or later | 1.22 |
 | `parts` | no | Config files of the plugin loaded only on printers that have what they need: `{"ifs.cfg": {"requires": ["filament.ifs"]}}`, each with `requires`, `requires_any` and `params` as in `hardware`. Kiln adds `[include <plugin>/<file>]` under the plugin's line in `plugins-active.cfg` for each part whose needs hold, decided at every start; a feature not detected yet leaves its part out until it is. Read only with `requires_os` 1.22 or later | 1.22 |
-| `provides` | no | A part of the printer the plugin provides instead of Kiln's: `["probe"]` (the only one now; "Probe plugins"). At most one enabled plugin provides each; a printer without a probe slot (`device.json` `probe_config`; the AD5X and the Creator 5 now) refuses the plugin. Read only with `requires_os` 1.23 or later; an unknown name is an error | 1.23 |
+| `provides` | no | A part of the printer the plugin provides instead of Kiln's: `"probe"` ("Probe plugins"; a printer without a probe slot, `device.json` `probe_config`, the AD5X and the Creator 5 now, refuses the plugin) and, from 1.27, `"lanes"` (Moonraker's `lane_data`: Kiln's `kiln_lanes` writes none while the plugin is enabled; needs `requires_os` 1.27 or later). At most one enabled plugin provides each. Read only with `requires_os` 1.23 or later; an unknown name is an error | 1.23 |
 | `saved_sections` | no | Only with `provides`: the sections Klipper's `SAVE_CONFIG` writes for the plugin into `printer.cfg`'s SAVE_CONFIG block (its calibration), `["probe_eddy_current btt_eddy", "temperature_probe btt_eddy"]`. Each must be a section of the plugin's own `plugin.cfg` (at most 8, Klipper section names). Turned off, the plugin manager moves them aside; turned on, it puts them back ("Probe plugins", "Calibration saved by SAVE_CONFIG"). Read only with `requires_os` 1.23 or later; anything else is an error | 1.23 |
 
 ### Which printers (1.22)
@@ -734,9 +734,13 @@ IFS does:
 - Its `plugin.cfg` sets `[kiln_materials]` `enable: False`. Kiln then
   makes no `printer.kiln_materials`, no `KILN_SET_MATERIAL` or
   `KILN_MATERIALS`, and no wizard `filament` step (the section's other
-  options are accepted and unused). Moonraker's `kiln_lanes` writes no
-  `lane_data` and deletes the `lane1`..`lane4` records Kiln wrote; the
-  plugin may write its own.
+  options are accepted and unused).
+- If it writes Moonraker's `lane_data` itself, its `plugin.json` says
+  `"provides": ["lanes"]` (with `requires_os` 1.27 or later): while it is
+  enabled, Moonraker's `kiln_lanes` writes no `lane_data` and deletes the
+  `lane1`..`lane4` records Kiln wrote (at each Klipper start). Without
+  it, Kiln keeps writing the lanes, empty ones when there is nothing to
+  read.
 - It replaces `LOAD_FILAMENT`, `UNLOAD_FILAMENT` and `PURGE_FILAMENT`
   (print.cfg) with its own `[gcode_macro ...]` as it needs (plugins.cfg
   comes after print.cfg). Kiln's work only with the tool's own extruder,
@@ -809,9 +813,9 @@ scripts with `ROOT=1`); it must not flash the IFS itself. With
   then makes no `printer.ifs`, `printer.ifs_materials` or `IFS_*`
   commands (the section's other options, such as templates, are
   accepted and unused), and the setup wizard skips its IFS step.
-  Moonraker's `kiln_lanes` then writes no `lane_data` and deletes the
-  `lane1`..`lane4` records Kiln wrote (at each Klipper start); the plugin
-  may write its own.
+  Moonraker's `kiln_lanes` keeps writing `lane_data` (four empty lanes
+  then) unless the plugin also says `"provides": ["lanes"]` (1.27, as
+  above).
   `PRINT_START` loads no first tool then (it checks `'ifs' in printer`);
   the slicer's tool change does.
 - `T0`-`T3` (`ifs.cfg`) are Kiln's IFS swaps, and `UNLOAD_FILAMENT`
