@@ -179,7 +179,7 @@ class PurgeBox:
         else:
             s.home()
         start = (self.dx, self.dy)
-        saved = moved = False
+        moved = False
         step = 1.
         try:
             s.status("To the purge spot")
@@ -219,7 +219,6 @@ class PurgeBox:
                 s.run_gcode("TRASH_OFFSET X=%.3f Y=%.3f MOVE=1 SAVE=0"
                             % (dx, dy))
             s.run_gcode("TRASH_OFFSET X=%.3f Y=%.3f" % (self.dx, self.dy))
-            saved = True
         except Exception:
             # Abort or an error: the spot as it was (nothing was saved),
             # and out of the spot as after Accept

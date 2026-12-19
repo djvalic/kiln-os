@@ -537,8 +537,9 @@ class Creator5Toolchange:
                                       lane=current >= 0
                                       or pos[0] <= self.approach_x)
         # Back from the docks' lane in one diagonal (X <= approach_x: clear
-        # of the docks), then Z (and the G-code state) with the restore. Z stays where it is when it
-        # isn't homed, and at the new tool's floor when that is lower
+        # of the docks), then Z (and the G-code state) with the restore. Z
+        # stays where it is when it isn't homed, and at the new tool's
+        # floor when that is lower
         steps.append(('phase', '', -1))
         if not back:
             steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=0"
