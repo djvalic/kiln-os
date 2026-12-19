@@ -748,6 +748,10 @@ class AD5XSetup:
                     self._kiln_step_ended(step)
     # Abort
     def _abort(self):
+        # Several hotends: nothing queued may start once they are off
+        tools = self.printer.lookup_object('kiln_tools', None)
+        if tools is not None:
+            tools.clear_queue()
         if self.state not in ("running", "waiting_user"):
             pheaters = self.printer.lookup_object('heaters', None)
             if pheaters is not None:
@@ -1093,6 +1097,15 @@ class AD5XSetup:
         results = {}
         self._act("heater_test")
         for gi, group in enumerate(groups or [[]]):
+            # Hotends heating up outside the test (a print's idle
+            # temperatures, the screen) count against max_heating too
+            skip = [names.index(n) for n in group]
+            while tools.max_heating and not self._batch() and (
+                    tools.heating_up(self.reactor.monotonic(), skip)
+                    + len(group) > tools.max_heating):
+                self._set("Heater test: waiting for the other hotends to"
+                          " finish heating up")
+                self._pause(1.)
             heaters = {n: self._heater(n) for n in group}
             if gi == 0:
                 heaters['heater_bed'] = bed

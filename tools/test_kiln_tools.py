@@ -228,11 +228,20 @@ class Heater:
     def __init__(self, name):
         self.name, self.temp, self.target = name, 25., 0.
         self.rate = 10.     # C per second toward the target in tick()
+        self.min_temp, self.max_temp = 0., 300.
+        self.fail = None    # set_temp raises this (a heater's own error)
 
     def get_temp(self, eventtime):
         return self.temp, self.target
 
     def set_temp(self, degrees):
+        # Klipper's heaters.py Heater.set_temp
+        if degrees and (degrees < self.min_temp or degrees > self.max_temp):
+            raise CommandError("Requested temperature (%.1f) out of range"
+                               " (%.1f:%.1f)" % (degrees, self.min_temp,
+                                                 self.max_temp))
+        if degrees and self.fail:
+            raise CommandError(self.fail)
         self.target = degrees
 
     def check_busy(self, eventtime):
@@ -664,6 +673,64 @@ run(p, "KILN_TOOL_TEMP", T="3", S="240")
 run(p, "KILN_TOOL_TEMP", T="1", S="170")
 check("lowering a target applies at once, even with two heating up",
       target(p, 'extruder1') == 170.)
+# --- The queue and the heaters' own limits (PR #125 review) ---------------
+p, mod = make()
+run(p, "KILN_TOOL_TEMP", T="0", S="240")
+run(p, "KILN_TOOL_TEMP", T="1", S="240")
+err = run(p, "KILN_TOOL_TEMP", T="2", S="350")
+check("above max_temp: refused at once, not queued, not kept (%s)" % (err,),
+      err is not None and "out of range (0.0:300.0)" in err
+      and mod.heat_queue == [] and mod.tool_temps[2] == 0.)
+err = run(p, "KILN_TOOL_TEMP", T="2", S="350", IDLE="1")
+check("IDLE=1 above max_temp: refused, no idle temperature (%s)" % (err,),
+      err is not None and "out of range" in err and mod.idle_temps[2] == 0.)
+err = run(p, "KILN_TOOL_TEMP", T="2", S="350", STORE="1")
+check("STORE=1 above max_temp: refused, nothing kept (%s)" % (err,),
+      err is not None and "out of range" in err and mod.tool_temps[2] == 0.)
+p.heater_objs['extruder3'].min_temp = 50.
+err = run(p, "KILN_TOOL_TEMP", T="3", S="20")
+check("below min_temp: refused too (%s)" % (err,),
+      err is not None and "out of range" in err and mod.heat_queue == [])
+check("S0 is never out of range",
+      run(p, "KILN_TOOL_TEMP", T="3", S="0") is None)
+p, mod = make()
+run(p, "KILN_TOOL_TEMP", T="0", S="240")
+run(p, "KILN_TOOL_TEMP", T="1", S="240")
+run(p, "KILN_TOOL_TEMP", T="2", S="240")
+run(p, "KILN_TOOL_TEMP", T="3", S="230")
+p.heater_objs['extruder2'].fail = "Heater extruder2 not heating"
+for _ in range(40):
+    p.reactor.pause(p.reactor.t + 1.)
+check("a queued heat-up that fails is dropped alone, with a console line;"
+      " the next one still heats (%s)" % (p.gcode.said[-3:],),
+      mod.heat_queue == [] and target(p, 'extruder2') == 0.
+      and target(p, 'extruder3') == 230.
+      and any("T2: the queued 240 C was not set" in m
+              for m in p.gcode.said))
+p, mod = make()
+run(p, "KILN_TOOL_TEMP", T="0", S="240")
+run(p, "KILN_TOOL_TEMP", T="1", S="240")
+p.heater_objs['extruder2'].fail = "Heater extruder2 not heating"
+err = run(p, "KILN_TOOL_TEMP", T="2", S="240", WAIT="1")
+check("WAIT=1 whose queued heat-up failed: an error, not a return with the"
+      " hotend at 0 (%s)" % (err,),
+      err is not None and "dropped" in err and target(p, 'extruder2') == 0.)
+p, mod = make()
+run(p, "KILN_TOOL_TEMP", T="0", S="240")
+run(p, "KILN_TOOL_TEMP", T="1", S="240")
+run(p, "KILN_TOOL_TEMP", T="2", S="240")
+p.shutdown = True
+for cb in p.handlers.get("klippy:shutdown", []):
+    cb()
+check("klippy:shutdown empties the queue", mod.heat_queue == [])
+p.shutdown = False
+run(p, "KILN_TOOL_TEMP", T="2", S="240")
+p.heater_objs['extruder2'].fail = "MCU shutdown"
+p.shutdown = True
+for _ in range(40):
+    p.reactor.pause(p.reactor.t + 1.)
+check("a failure in a shutdown: the queue emptied, the timer stops",
+      mod.heat_queue == [])
 p, mod = make({'max_heating': 0})
 for n in range(4):
     run(p, "KILN_TOOL_TEMP", T=str(n), S="240")

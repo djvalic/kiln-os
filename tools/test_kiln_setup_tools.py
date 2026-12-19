@@ -53,6 +53,13 @@ class Heaters:
         heater.target = temp
         self.world.log.append(("set", heater.name, temp))
 
+    def turn_off_all_heaters(self):
+        tools = self.world.tools
+        self.world.log.append(("all off", list(tools.queue) if tools
+                               else None))
+        for h in self.world.heaters.values():
+            h.target = 0.
+
 
 class Tools:
     def __init__(self, idle_heating=True, max_heating=2, mounted=-1):
@@ -61,9 +68,19 @@ class Tools:
         self.m = mounted
         self.changer = types.SimpleNamespace(
             explain=lambda: "T0 docked, T1 docked, T2 docked, T3 docked")
+        # Hotends heating up outside the test: tool -> seconds still to go
+        self.outside = {}
+        self.queue = [[3, 200.]]
 
     def mounted(self):
         return self.m
+
+    def heating_up(self, eventtime, skip=()):
+        return sum(1 for k, left in self.outside.items()
+                   if left > 0 and k not in skip)
+
+    def clear_queue(self):
+        self.queue = []
 
 
 class Printer:
@@ -87,6 +104,7 @@ class World:
         rates = rates or {}
         self.heaters = {n: Heater(n, rates.get(n, 2.))
                         for n in HOTENDS + ['heater_bed']}
+        self.tools = tools
         objs = {'heaters': Heaters(self), 'toolhead': object()}
         if tools is not None:
             objs['kiln_tools'] = tools
@@ -123,6 +141,9 @@ class World:
 
     def pause(self, seconds):
         self.t += seconds
+        if self.tools is not None:
+            for k in self.tools.outside:
+                self.tools.outside[k] -= seconds
         heating = [h for h in self.heaters.values() if h.target > 0]
         self.log.append(("heating", tuple(sorted(
             h.name for h in heating if h.name != 'heater_bed'))))
@@ -211,6 +232,36 @@ world.wizard._multi_heater_test(add, world.wizard._tools())
 bad = [c[0] for c in checks if not c[1]]
 check("a hotend that doesn't heat fails its own check (%s)" % (bad,),
       bad == ["Nozzle heater T3"])
+
+tools = Tools()
+tools.outside = {3: 30.}     # T3 heating up to an idle temperature
+world = World(tools)
+checks = []
+world.wizard._multi_heater_test(add, tools)
+first = [i for i, e in enumerate(world.log) if e[0] == "set" and e[2] > 0]
+waited = sum(1 for e in world.log[:first[0]] if e[0] == "heating")
+check("a hotend heating up outside the test: the first group waits for it"
+      " (%d s), never three at once" % (waited,), waited >= 30)
+check("... the group with that hotend itself doesn't wait for it",
+      all(c[1] for c in checks))
+
+tools = Tools(max_heating=0)
+tools.outside = {3: 30.}
+world = World(tools)
+checks = []
+world.wizard._multi_heater_test(add, tools)
+first = [i for i, e in enumerate(world.log) if e[0] == "set" and e[2] > 0]
+check("max_heating 0: no wait", first[0] == 0)
+
+# --- Abort -----------------------------------------------------------------
+tools = Tools()
+world = World(tools)
+w = world.wizard
+w.state, w.label = "idle", "Setup"
+w._abort()
+check("abort with nothing running: kiln_tools' queue emptied before the"
+      " heaters went off (%s)" % (world.log,),
+      tools.queue == [] and ("all off", []) in world.log)
 
 tools = Tools(mounted=-2)
 checks = []

@@ -13,9 +13,11 @@
 #       (kiln-tools.cfg's M104, M109 and SET_HEATER_TEMPERATURE call it).
 #       Sets that hotend's target and keeps S as the tool's temperature
 #       (tool_temps, for a tool change in a print). No T or HEATER: the tool
-#       in use (`mounted`, below); S above 0 with none in use is refused (no
-#       tool named), S=0 then turns every hotend off. WAIT=1 waits as M109
-#       does; a cancel during the print start ends the wait.
+#       in use (`mounted`, below), else Klipper's active extruder, as stock
+#       Klipper's M104 (T0 after a start). S outside the hotend's min_temp
+#       to max_temp is refused at once, as Klipper refuses it, never queued.
+#       WAIT=1 waits as M109 does; a cancel during the print start ends the
+#       wait.
 #   KILN_TOOL_TEMP T=<n> S=<C> STORE=1   keeps S as tool n's temperature
 #       only (PRINT_START's per-tool temperatures); RESET=1 forgets them,
 #       the idle temperatures and the heat-up queue.
@@ -48,8 +50,10 @@
 # heat_margin; WAIT=1 waits for that too. Lowering a target or turning a
 # hotend off applies at once and drops it from the queue, and so does
 # TURN_OFF_HEATERS (wrapped here: a cancel, PRINT_END, an error, the idle
-# timeout) for every hotend. Targets set around this module (PID_CALIBRATE,
-# M104.1) are counted but not held back.
+# timeout) for every hotend; a shutdown empties it too. A queued heat-up
+# that fails when it is set (the hotend's own error) is dropped alone, with
+# a console line; the rest of the queue waits on. Targets set around this
+# module (PID_CALIBRATE, M104.1) are counted but not held back.
 #
 # Which tool is in use: the tool changer's object (`toolchanger`, the name
 # klipper-toolchanger and Kiln's changers publish). A Kiln changer gives
@@ -134,6 +138,8 @@ class KilnTools:
                                             self._handle_connect)
         self.printer.register_event_handler("klippy:ready",
                                             self._handle_ready)
+        self.printer.register_event_handler("klippy:shutdown",
+                                            self.clear_queue)
         for cmd in ("KILN_TOOL_TEMP", "KILN_REQUIRE_TOOL"):
             self.gcode.register_command(
                 cmd, getattr(self, "cmd_" + cmd),
@@ -207,7 +213,7 @@ class KilnTools:
         orig = self.gcode.register_command("TURN_OFF_HEATERS", None)
         if orig is not None:
             def turn_off_heaters(gcmd):
-                self.heat_queue = []
+                self.clear_queue()
                 orig(gcmd)
             self.gcode.register_command(
                 "TURN_OFF_HEATERS", turn_off_heaters,
@@ -289,10 +295,12 @@ class KilnTools:
         return self.printer.lookup_object(self.hotends[n]).get_heater()
 
     # The heat-up limit
-    def _heating_up(self, eventtime, skip=None):
+    def heating_up(self, eventtime, skip=()):
+        """How many hotends are heating up (more than heat_margin under
+        their target), the tools in skip not counted"""
         count = 0
         for k in range(self.count):
-            if k == skip:
+            if k in skip:
                 continue
             temp, target = self._heater(k).get_temp(eventtime)
             if target > 0. and temp < target - self.heat_margin:
@@ -305,9 +313,26 @@ class KilnTools:
     def _queued(self, n):
         return any(q[0] == n for q in self.heat_queue)
 
+    def clear_queue(self):
+        """Forget every queued heat-up (before turning the heaters off, a
+        shutdown)"""
+        self.heat_queue = []
+
+    def _check_range(self, gcmd, n, temp):
+        """Klipper's own range check, before the target is kept or queued:
+        a queued one must not fail when it is set later"""
+        heater = self._heater(n)
+        lo = getattr(heater, 'min_temp', None)
+        hi = getattr(heater, 'max_temp', None)
+        if temp and lo is not None and hi is not None and not (
+                lo <= temp <= hi):
+            raise gcmd.error("T%d: requested temperature (%.1f) out of range"
+                             " (%.1f:%.1f)" % (n, temp, lo, hi))
+
     def _set_target(self, gcmd, n, temp):
         """Tool n's target to temp now, or queued when that would make
         more than max_heating hotends heat up at once"""
+        self._check_range(gcmd, n, temp)
         if [n, temp] in self.heat_queue:
             return      # asked again: keeps its place
         if temp > 0. and not self._may_heat(n):
@@ -323,7 +348,7 @@ class KilnTools:
         rises = temp > 0. and temp > cur_target and (
             cur_temp < temp - self.heat_margin)
         if (rises and self.max_heating
-                and self._heating_up(now, skip=n) >= self.max_heating):
+                and self.heating_up(now, skip=(n,)) >= self.max_heating):
             self.heat_queue.append([n, temp])
             if self.heat_timer is not None:
                 self.reactor.update_timer(self.heat_timer, now + 1.)
@@ -336,17 +361,21 @@ class KilnTools:
 
     def _heat_next(self, eventtime):
         while self.heat_queue and (
-                self._heating_up(eventtime) < self.max_heating):
+                self.heating_up(eventtime) < self.max_heating):
             n, temp = self.heat_queue.pop(0)
             if not self._may_heat(n):
                 continue        # put away while it waited
             try:
                 self.printer.lookup_object('heaters').set_temperature(
                     self._heater(n), temp, False)
-            except Exception:
-                # A shutdown: nothing more to heat
-                self.heat_queue = []
-                return self.reactor.NEVER
+            except Exception as e:
+                if self.printer.is_shutdown():
+                    self.clear_queue()
+                    return self.reactor.NEVER
+                # This heat-up alone: the others still wait their turn
+                logging.exception("kiln_tools: queued T%d to %.1f", n, temp)
+                self.gcode.respond_info("T%d: the queued %.0f C was not set"
+                                        " (%s)" % (n, temp, e))
         if not self.heat_queue:
             return self.reactor.NEVER
         return eventtime + 1.
@@ -416,13 +445,14 @@ class KilnTools:
         if gcmd.get_int('RESET', 0):
             self.tool_temps = [0.] * self.count
             self.idle_temps = [0.] * self.count
-            self.heat_queue = []
+            self.clear_queue()
             return
         temp = gcmd.get_float('S', 0., minval=0.)
         n = self._tool_of(gcmd)
         if gcmd.get_int('STORE', 0):
             if n is None:
                 raise gcmd.error("KILN_TOOL_TEMP STORE=1: T= missing")
+            self._check_range(gcmd, n, temp)
             self.tool_temps[n] = temp
             return
         if gcmd.get_int('IDLE', 0):
@@ -431,6 +461,7 @@ class KilnTools:
             if temp > 0. and not self.idle_heating:
                 raise gcmd.error("KILN_TOOL_TEMP IDLE=1: this printer heats"
                                  " only the tool in use (idle_heating)")
+            self._check_range(gcmd, n, temp)
             self.idle_temps[n] = temp
             self._set_target(gcmd, n, temp)
             return
@@ -442,6 +473,7 @@ class KilnTools:
         if n is None:
             raise gcmd.error("KILN_TOOL_TEMP: no tool in use and none"
                              " named (T=)")
+        self._check_range(gcmd, n, temp)
         # The tool's print temperature, kept for its pick-up: set for the
         # tool in use, by a wait, or a tool's first one. A later M104 to a
         # parked tool (a slicer's standby temperature, ooze prevention)
@@ -453,7 +485,13 @@ class KilnTools:
         self._set_target(gcmd, n, temp)
         if gcmd.get_int('WAIT', 0) and temp > 0. and self._may_heat(n):
             self._wait_queue(gcmd, n)
-            self._wait(gcmd, self._heater(n))
+            heater = self._heater(n)
+            if not self._batch() and heater.get_temp(
+                    self.reactor.monotonic())[1] <= 0.:
+                # Dropped while it waited: turned off, or its heat-up failed
+                raise gcmd.error("T%d: not heating (its queued heat-up to"
+                                 " %.0f C was dropped)" % (n, temp))
+            self._wait(gcmd, heater)
 
     cmd_KILN_REQUIRE_TOOL_help = ("Stop unless tool T= is in use and the"
                                    " others parked (T=-1: all parked)")
