@@ -1188,7 +1188,25 @@ def is_official(name, source, catalog):
     entry = catalog.get(name)
     return bool(entry) and entry['url'].startswith(OFFICIAL_URL_PREFIXES)
 
-def reserved_names(plugin_dir, probe=False):
+def cfg_files(plugin_dir, parts=()):
+    """A plugin's config files: plugin.cfg, then the given parts (plugin
+    API 1.22, file names inside the plugin)"""
+    return [os.path.join(plugin_dir, 'plugin.cfg')] + [
+        os.path.join(plugin_dir, *fn.split('/')) for fn in parts]
+
+def parts_cfg_error(plugin_dir, parts):
+    """cfg_error for each part file there is (a part Klipper would read
+    stops it as plugin.cfg would), naming the part; None when all parse"""
+    for fn in sorted(parts or ()):
+        path = os.path.join(plugin_dir, *fn.split('/'))
+        if not os.path.isfile(path):
+            continue
+        err = cfg_error(path)
+        if err:
+            return err.replace("plugin.cfg", fn, 1)
+    return None
+
+def reserved_names(plugin_dir, probe=False, parts=()):
     """Where a plugin uses a name kept for Kiln OS (RESERVED_PREFIXES), as
     the loader reads it: extras/ modules and packages, Moonraker
     components, plugin.cfg sections ([kiln_x], [ad5x_x name]) and macros
@@ -1196,7 +1214,8 @@ def reserved_names(plugin_dir, probe=False):
     "extras/kiln_x.py", "moonraker/components/kiln_x.py",
     "plugin.cfg [kiln_x]"; [] when there is none. probe: the plugin
     provides the probe (plugin API 1.23), its hook macros (PROBE_HOOKS)
-    are fine."""
+    are fine. parts: its part files (plugin API 1.22), checked as
+    plugin.cfg is."""
     out = []
     for ext in [os.path.join(plugin_dir, 'extras')] + module_dirs(plugin_dir):
         if os.path.isdir(ext):
@@ -1210,15 +1229,17 @@ def reserved_names(plugin_dir, probe=False):
             fn = mod + '.py' if os.path.isfile(
                 os.path.join(comps, mod + '.py')) else mod
             out.append("moonraker/components/%s" % (fn,))
-    for sec in _cfg_sections(os.path.join(plugin_dir, 'plugin.cfg')):
-        words = sec.split()
-        name = words[0].lower()
-        if name == 'gcode_macro' and len(words) > 1:
-            name = words[1].lower().lstrip('_')
-            if probe and words[1].lower() in PROBE_HOOKS:
-                continue
-        if name.startswith(RESERVED_PREFIXES):
-            out.append("plugin.cfg [%s]" % (sec,))
+    for label, path in zip(['plugin.cfg'] + list(parts),
+                           cfg_files(plugin_dir, parts)):
+        for sec in _cfg_sections(path):
+            words = sec.split()
+            name = words[0].lower()
+            if name == 'gcode_macro' and len(words) > 1:
+                name = words[1].lower().lstrip('_')
+                if probe and words[1].lower() in PROBE_HOOKS:
+                    continue
+            if name.startswith(RESERVED_PREFIXES):
+                out.append("%s [%s]" % (label, sec))
     return out
 
 def reserved_error(names):
@@ -1278,11 +1299,13 @@ def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
                 continue
             info = read_metadata(d, name)
             if not info['error']:
-                info['error'] = cfg_error(os.path.join(d, 'plugin.cfg'))
+                info['error'] = cfg_error(os.path.join(d, 'plugin.cfg')) \
+                    or parts_cfg_error(d, info.get('parts') or {})
             official = is_official(name, source, catalog)
             if not info['error'] and not official:
                 info['error'] = reserved_error(reserved_names(
-                    d, 'probe' in info['provides']))
+                    d, 'probe' in info['provides'],
+                    sorted(info.get('parts') or {})))
             info.update({
                 'dir': d, 'source': source, 'official': official,
                 'compatible': api_compatible(info['requires_os']),
@@ -1743,7 +1766,8 @@ def collisions(names, found, ifs_flag=None):
                 d, 'moonraker', 'components')) if info['components'] else []),
             ('library', _module_names(os.path.join(d, 'python'))
              if info['python'] else []),
-            ('section', _cfg_sections(os.path.join(d, 'plugin.cfg'))))
+            ('section', [sec for path in cfg_files(
+                d, info.get('parts_on', ())) for sec in _cfg_sections(path)]))
         for kind, items in kinds:
             for item in items:
                 first = owners[kind].setdefault(item, name)
@@ -3066,8 +3090,8 @@ def choose_host(plugins_file, klippy_dir=IMAGE_KLIPPY_DIR,
         # S61klipper asks as root: read only what Klipper's user can read
         with _klipper_ids():
             sections = read_config_sections(
-                config_file, [os.path.join(d, 'plugin.cfg')
-                              for d in dirs.values()])[0]
+                config_file, [path for n in active for path in cfg_files(
+                    found[n]['dir'], found[n].get('parts_on', ()))])[0]
         # A plugin named already: its sections add nothing
         named = set(n for n, _ in problems)
         problems += [(p, why) for p, why in section_problems(
@@ -3373,8 +3397,8 @@ class AD5XPlugins:
         table = record_unported(self.host_record.get('unported'))
         if not why and table is not None:
             config_dir = os.path.dirname(os.path.abspath(self.plugins_file))
-            sections = read_config_sections(
-                os.path.join(info['dir'], 'plugin.cfg'))[0]
+            files = cfg_files(info['dir'], info.get('parts_on', ()))
+            sections = read_config_sections(files[0], files[1:])[0]
             problems = section_problems(sections, table,
                                         {name: info['dir']}, config_dir)
             why = problem_text([(None, w) for _, w in problems])
