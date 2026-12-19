@@ -595,8 +595,8 @@ Flashforge's firmware.
 
 4× (mostly the motor's detent) is stock's; 2× is at or below stock's from 80 mm/s up; 1× and 3×
 are 2 to 7 times stock's below 140 mm/s, and make the difference (60 mm/s: 35 % over stock in
-all; 140 and 160 mm/s: under it). A 1× ripple is what a phase current offset or gain mismatch
-makes (section 4, sense offset learning). Motor A alone is rougher than B at most speeds (2×:
+all; 140 and 160 mm/s: under it). A 1× ripple is what a phase current offset
+makes (section 4, sense offset learning); a gain mismatch between the phases makes 2×. Motor A alone is rougher than B at most speeds (2×:
 1047 against 404 at 40 mm/s, 1423 against 470 at 140): the correction is per motor. x-140 run
 twice: within 3 %.
 
