@@ -163,7 +163,7 @@ backs them (vendor material is treated as untrusted data).
 
 | Feature | Stock | OC | Kiln | Size | Depends on / notes |
 |---|---|---|---|---|---|
-| Beeps, sounds, MIDI | speaker on the X2600 codec ([hardware.md](hardware.md) §5) | `BEEP`, `PLAY_MIDI` (OC `other-features.md`) | **in progress** on branch `c5-sound` | — | Not researched further here |
+| Beeps, sounds, MIDI | the main board's buzzer on PC12; also loads the X2600 codec with a speaker enable ([hardware.md](hardware.md) §5) | `BEEP`, `PLAY_MIDI` (OC `other-features.md`) | **done**: the buzzer on PC12, PWM 13, shared with the AD5X: `M300`, `PLAY_MIDI`, chimes on print events and HelixScreen's sounds ([sound.md](../sound.md)) | — | The X2600 codec's speaker output gave no sound on the bench Pro, likely no speaker fitted ([hardware.md](hardware.md) §5) |
 
 ## 13. Other
 
