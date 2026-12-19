@@ -321,9 +321,16 @@ notes = "310 x 260 x 270 mm. Four tools in docks, picked up by the carriage; one
 # optional, found at start (the Pro's extras: kiln-model, probe-features),
 # false or not listed = never. Dotted names are quoted
 "filament.ifs" = false
-# filament.lanes not listed: nothing on the Creator 5 publishes lane
-# data yet (each of the 4 tools has its own spool)
-"tool.multi" = true
+# filament.lanes: each of the 4 tools has its own spool, published as
+# lane1..lane4 in lane_data (Moonraker's kiln_lanes, from Klipper's
+# [kiln_materials])
+"filament.lanes" = { present = true, count = 4 }
+# idle_heating: a docked tool may heat, as on OpenCreator and zMod (its
+# dock's nozzle holder stops the ooze; owner, 2026-12-17). max_heating: the
+# four hotends share the 24 V supply (150 W); more than two heating up at
+# full power can brown it out (OpenCreator's finding). Klipper's kiln_tools
+# reads both (device.json feature_params)
+"tool.multi" = { present = true, count = 4, kind = "docked_head", idle_heating = true, max_heating = 2 }
 # the bed probe is a contact pin on the toolhead, not an eddy probe
 # (Jolting's tests on his Creator 5 Pro, device support spec draft 5)
 "probe.bed" = true
@@ -333,7 +340,8 @@ notes = "310 x 260 x 270 mm. Four tools in docks, picked up by the carriage; one
 # pressing the plate moves no sensor: no nozzle-force guard
 "safety.nozzle_force" = false
 # X/Y/Z driven by the main MCU (GD32 + motor control), no TMC drivers
-"motion.drivers" = true
+# (type: the X/Y drivers' kind; the extruder's TMC2209 doesn't count)
+"motion.drivers" = { present = true, type = "integrated" }
 "motion.current_control" = true
 "motion.stall_detect" = false
 "chamber.heater" = "runtime"
@@ -390,6 +398,7 @@ camera = "USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer)"
 "fan.exhaust" = "optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (circulation, heater, loop, cooling)"
 "fan.circulation" = "optional (Pro), found at run time with the chamber heater (the fans above)"
 "filament.runout" = "per tool: filament present and filament motion (heater board)"
+"filament.lanes" = "one spool per tool: T0..T3 as lane1..lane4 in lane_data (kiln_lanes, from [kiln_materials])"
 "bed.mesh" = "10x10"
 "motion.accelerometer" = "LIS2DW on the toolhead board (SPI1)"
 "light.chamber" = "optional (Pro), found at run time with the enclosure: main board PB5, Klipper [led chamber_led] (creator5-pro.cfg)"
@@ -398,7 +407,7 @@ camera = "USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer)"
 "net.wifi" = "RTL8821CU on USB (rtw88), power PB7"
 mmu = "none"
 nfc = "no"
-sound = "X2600 internal codec, amplifier enable PE17"
+sound = "buzzer on PC12, PWM channel 13, as the AD5X's piezo (docs/sound.md); the X2600 codec gave no sound (no speaker fitted, likely)"
 filament_sensor = "per tool: filament present and filament motion (heater board)"
 wifi = "RTL8821CU on USB (rtw88), power PB7"
 chamber_light = "main board PB5, Klipper [led chamber_led] (Pro)"

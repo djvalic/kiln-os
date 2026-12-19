@@ -1,0 +1,91 @@
+{
+    "type": "machine",
+    "name": "Creator 5 Pro 0.4 nozzle (Kiln)",
+    "inherits": "Flashforge Creator 5 Pro 0.4 nozzle",
+    "from": "User",
+    "instantiation": "true",
+    "version": "2.4.0.0",
+    "printer_settings_id": "Creator 5 Pro 0.4 nozzle (Kiln)",
+    "default_print_profile": "0.20mm Standard @Kiln Creator 5 Pro",
+    "default_filament_profile": [
+        "Flashforge HS PETG @Kiln Creator 5 Pro"
+    ],
+    "printer_notes": "Kiln OS (Klipper) on the Flashforge Creator 5 Pro: Flashforge's printer preset with Kiln's G-code and limits. Four tools; a tool change in a print heats the new tool at the purge spot (about 45 s), no prime tower needed.",
+    "machine_start_gcode": "PRINT_START BED=[bed_temperature_initial_layer_single] TOOL=[initial_tool] EXTRUDER=[nozzle_temperature_initial_layer] T0_TEMP={is_extruder_used[0] ? nozzle_temperature_initial_layer[0] : 0} T1_TEMP={is_extruder_used[1] ? nozzle_temperature_initial_layer[1] : 0} T2_TEMP={is_extruder_used[2] ? nozzle_temperature_initial_layer[2] : 0} T3_TEMP={is_extruder_used[3] ? nozzle_temperature_initial_layer[3] : 0} CHAMBER=[chamber_temperature]\nSET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]",
+    "machine_end_gcode": "PRINT_END",
+    "machine_pause_gcode": "PAUSE",
+    "change_filament_gcode": "T[next_extruder]",
+    "before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0",
+    "layer_change_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]\nSET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}",
+    "machine_tool_change_time": "45",
+    "machine_max_speed_x": [
+        "600",
+        "600",
+        "600",
+        "600",
+        "600",
+        "600",
+        "600",
+        "600"
+    ],
+    "machine_max_speed_y": [
+        "600",
+        "600",
+        "600",
+        "600",
+        "600",
+        "600",
+        "600",
+        "600"
+    ],
+    "machine_max_speed_z": [
+        "20",
+        "20",
+        "20",
+        "20",
+        "20",
+        "20",
+        "20",
+        "20"
+    ],
+    "machine_max_acceleration_x": [
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000"
+    ],
+    "machine_max_acceleration_y": [
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000"
+    ],
+    "machine_max_acceleration_extruding": [
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000"
+    ],
+    "machine_max_acceleration_travel": [
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000",
+        "30000"
+    ]
+}

@@ -2,8 +2,8 @@
 # Host build of SimpleFOC (pinned, as fetched) + Kiln's shim + the stepper
 # simulation, and of the step glue's simulation (stepglue_sim) with, given
 # KLIPPER=<a Klipper checkout>, the step generator on Klipper's own code
-# (stepgen). tools/test_creator5_simplefoc.sh and
-# tools/test_creator5_stepglue.sh fetch SimpleFOC and call this with
+# (stepgen). tools/fetch_simplefoc.sh fetches SimpleFOC;
+# tools/test_creator5_simplefoc.sh and test_creator5_stepglue.sh call this with
 # SIMPLEFOC=<dir holding Arduino-FOC and Arduino-FOC-drivers>.
 SIMPLEFOC ?= $(error set SIMPLEFOC=<checkout dir>)
 OUT ?= build

@@ -88,6 +88,11 @@ STEP_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 ANSWER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 # Core steps a plugin can't replace (register_step replaces=True)
 FIXED_STEPS = ("selfcheck", "summary", "finish")
+# Steps Kiln's own modules add (register_step kiln=True) where a printer
+# has their section: a plugin may replace them as it does a core step
+# (replaces=True: its step takes theirs, in their place). filament
+# ([kiln_materials], a step of KILN_STEPS) works the same way.
+KILN_MODULE_STEPS = ("purge_spot", "tool_offsets", "wiper")
 
 # PRINT_START's status lines (_PRINT_STATUS, M117) -> printer.ad5x_setup
 # action while the Z offset step's PRINT_START runs
@@ -743,6 +748,10 @@ class AD5XSetup:
                     self._kiln_step_ended(step)
     # Abort
     def _abort(self):
+        # Several hotends: nothing queued may start once they are off
+        tools = self.printer.lookup_object('kiln_tools', None)
+        if tools is not None:
+            tools.clear_queue()
         if self.state not in ("running", "waiting_user"):
             pheaters = self.printer.lookup_object('heaters', None)
             if pheaters is not None:
@@ -906,6 +915,9 @@ class AD5XSetup:
     def _step_selfcheck(self, params):
         self.checks = []
         total = 7. + len(self.fans)
+        if self._tools() is not None:
+            # the tool sensors, and a heater check per hotend after the first
+            total += len(self._tools().hotends)
         def add(name, ok, detail, required=True):
             self.checks = self.checks + [{'name': name, 'ok': bool(ok),
                                           'detail': detail,
@@ -1006,6 +1018,12 @@ class AD5XSetup:
             try_gcode("Homing", "G28", "X, Y and Z home")
         # Heaters, together: check_time on, then off; rise measured until
         # check_watch after switching off
+        tools = self._tools()
+        if tools is not None:
+            self._tool_checks(add, tools)
+            self._multi_heater_test(add, tools)
+            self._selfcheck_end()
+            return
         ext, bed = self._heater('extruder'), self._heater('heater_bed')
         t_ext, t_bed = self._temp(ext), self._temp(bed)
         tgt_ext = min(max(self.check_nozzle_temp, t_ext + 40.), 200.)
@@ -1044,6 +1062,8 @@ class AD5XSetup:
                 "+%.1f C in %.0f s" % (max_ext - t_ext, self.check_time))
             add("Bed heater", max_bed - t_bed >= self.bed_rise,
                 "+%.1f C in %.0f s" % (max_bed - t_bed, self.check_time))
+        self._selfcheck_end()
+    def _selfcheck_end(self):
         failed = [c['name'] for c in self.checks
                   if not c['ok'] and c['required']]
         ok = len([c for c in self.checks if c['ok']])
@@ -1053,10 +1073,99 @@ class AD5XSetup:
             raise self.printer.command_error(
                 "Self-check failed: %s" % (", ".join(failed),))
         self._set("All checks passed", 1.)
+    def _tool_checks(self, add, tools):
+        """Several tools: the tool changer's sensors agree"""
+        changer = getattr(tools, 'changer', None)
+        mounted = tools.mounted()
+        explain = getattr(changer, 'explain', None)
+        detail = explain() if explain is not None else (
+            "none in use" if mounted == -1 else "T%d in use" % (mounted,))
+        add("Tool sensors", mounted != -2, detail)
+    def _multi_heater_test(self, add, tools):
+        """Every hotend that may heat now (all of them with idle_heating,
+        else the tool in use), at most max_heating at a time, the bed with
+        the first group: check_time on, then off, the rise watched until
+        check_watch after switching off"""
+        pheaters = self.printer.lookup_object('heaters')
+        names = list(tools.hotends)
+        mounted = tools.mounted()
+        may = [n for i, n in enumerate(names)
+               if tools.idle_heating or i == mounted]
+        size = tools.max_heating or len(may) or 1
+        groups = [may[i:i + size] for i in range(0, len(may), size)]
+        bed = self._heater('heater_bed')
+        results = {}
+        self._act("heater_test")
+        for gi, group in enumerate(groups or [[]]):
+            # Hotends heating up outside the test (a print's idle
+            # temperatures, the screen) count against max_heating too
+            skip = [names.index(n) for n in group]
+            while tools.max_heating and not self._batch() and (
+                    tools.heating_up(self.reactor.monotonic(), skip)
+                    + len(group) > tools.max_heating):
+                self._set("Heater test: waiting for the other hotends to"
+                          " finish heating up")
+                self._pause(1.)
+            heaters = {n: self._heater(n) for n in group}
+            if gi == 0:
+                heaters['heater_bed'] = bed
+            start = {n: self._temp(h) for n, h in heaters.items()}
+            peak = dict(start)
+            targets = {n: (min(max(self.check_bed_temp, t + 15.), 90.)
+                           if n == 'heater_bed' else
+                           min(max(self.check_nozzle_temp, t + 40.), 200.))
+                       for n, t in start.items()}
+            try:
+                for n, h in heaters.items():
+                    pheaters.set_temperature(h, targets[n])
+                on = self.reactor.monotonic()
+                while self.reactor.monotonic() - on < self.check_time:
+                    self._heater_watch("Heater test", heaters, peak, names)
+                    self._pause(.5)
+            finally:
+                for h in heaters.values():
+                    pheaters.set_temperature(h, 0.)
+            off = self.reactor.monotonic()
+            while self.reactor.monotonic() - off < self.check_watch and any(
+                    peak[n] - start[n] < (self.bed_rise if n == 'heater_bed'
+                                          else self.nozzle_rise)
+                    for n in heaters):
+                self._heater_watch("Heaters off", heaters, peak, names)
+                self._pause(.5)
+            for n in heaters:
+                results[n] = peak[n] - start[n]
+        for i, n in enumerate(names):
+            label = "Nozzle heater T%d" % (i,)
+            if n not in may:
+                add(label, True, "not tested: only the tool in use heats on"
+                    " this printer", False)
+            elif self._batch():
+                add(label, True, "not tested (Klipper test mode)")
+            else:
+                add(label, results[n] >= self.nozzle_rise,
+                    "+%.1f C in %.0f s" % (results[n], self.check_time))
+        if self._batch():
+            add("Bed heater", True, "not tested (Klipper test mode)")
+        else:
+            rise = results['heater_bed']
+            add("Bed heater", rise >= self.bed_rise,
+                "+%.1f C in %.0f s" % (rise, self.check_time))
+    def _heater_watch(self, what, heaters, peak, names):
+        """The heater test's peaks and its line on the screen"""
+        for n, h in heaters.items():
+            peak[n] = max(peak[n], self._temp(h))
+        self._set("%s: %s" % (what, ", ".join(
+            "%s %.1f C" % ("bed" if n == 'heater_bed'
+                           else "T%d" % (names.index(n),), self._temp(h))
+            for n, h in heaters.items())))
     def _step_pid(self, params):
         # HEATERS=extruder after a nozzle change (the bed didn't change),
         # bed, or both (default)
         which = str(params.get('HEATERS', 'both') or 'both').lower()
+        tools = self._tools()
+        if tools is not None:
+            self._multi_pid(which, tools)
+            return
         heaters = [h for h in (
             ("extruder", "nozzle", self.pid_nozzle),
             ("heater_bed", "bed", self.pid_bed))
@@ -1094,6 +1203,97 @@ class AD5XSetup:
                     "PID_CALIBRATE gave no result for %s" % (name,))
             results.append("%s Kp=%s Ki=%s Kd=%s" % (
                 label, vals['pid_kp'], vals['pid_ki'], vals['pid_kd']))
+        self._result("pid", ", ".join(results))
+        self.pending_save = True
+        self._set("PID values ready to save", 1.)
+    def _multi_pid(self, which, tools):
+        """Several hotends: HEATERS=both (every hotend, then the bed),
+        nozzle (every hotend), bed, or one hotend's name. The hotends with
+        pid_tools_gcode (the printer's own, which tunes each tool where it
+        must be), else PID_CALIBRATE each where it is."""
+        names = list(tools.hotends)
+        if which in ('both', 'nozzle'):
+            hotends = names
+        elif which == 'bed':
+            hotends = []
+        elif which in names:
+            hotends = [which]
+        else:
+            raise self.printer.command_error(
+                "HEATERS is both, nozzle, bed or one of %s"
+                % (", ".join(names),))
+        bed = which in ('both', 'bed')
+        self._home()
+        if self._batch():
+            self._result("pid", "not tuned (Klipper test mode)")
+            self._set("PID: not tuned in Klipper test mode", 1.)
+            return
+        parts = len(hotends) + bed
+        results = []
+        if hotends and self.pid_tools_gcode:
+            numbers = ",".join(str(names.index(n)) for n in hotends)
+            before = {n: self._autosave(n).get('pid_kp') for n in hotends}
+            self._act("pid_nozzle")
+            self._set("PID tuning %s at %.0f C, one tool at a time (takes a"
+                      " few minutes each)" % (
+                          ", ".join("T%d" % (names.index(n),)
+                                    for n in hotends), self.pid_nozzle), 0.)
+            self.progress_fn = lambda: len(
+                [n for n in hotends
+                 if self._autosave(n).get('pid_kp') != before[n]]) / float(
+                     parts)
+            try:
+                self._gcode(self.pid_tools_gcode.format(
+                    target=self.pid_nozzle, tools=numbers))
+            finally:
+                self.progress_fn = None
+        elif hotends:
+            mounted = tools.mounted()
+            for n in hotends:
+                if not tools.idle_heating and names.index(n) != mounted:
+                    raise self.printer.command_error(
+                        "T%d is not in use and this printer heats only the"
+                        " tool in use: set pid_tools_gcode, or tune it on"
+                        " the carriage" % (names.index(n),))
+            self._to_centre()
+            for i, n in enumerate(hotends):
+                prog = (i / float(parts), (i + 1) / float(parts))
+                self._act("pid_nozzle")
+                self._set("PID tuning T%d at %.0f C (takes a few minutes)"
+                          % (names.index(n), self.pid_nozzle), prog[0])
+                self.progress_fn = (lambda n=n, p=prog:
+                                    self._pid_progress(n, p[0], p[1]))
+                try:
+                    self._gcode("PID_CALIBRATE HEATER=%s TARGET=%g"
+                                % (n, self.pid_nozzle))
+                finally:
+                    self.progress_fn = None
+        for n in hotends:
+            vals = self._autosave(n)
+            if 'pid_kp' not in vals:
+                raise self.printer.command_error(
+                    "PID tuning gave no result for T%d" % (names.index(n),))
+            results.append("T%d Kp=%s Ki=%s Kd=%s" % (
+                names.index(n), vals['pid_kp'], vals['pid_ki'],
+                vals['pid_kd']))
+        if bed:
+            prog = (len(hotends) / float(parts), 1.)
+            self._act("pid_bed")
+            self._set("PID tuning the bed at %.0f C (takes a few minutes)"
+                      % (self.pid_bed,), prog[0])
+            self.progress_fn = (lambda p=prog: self._pid_progress(
+                'heater_bed', p[0], p[1]))
+            try:
+                self._gcode("PID_CALIBRATE HEATER=heater_bed TARGET=%g"
+                            % (self.pid_bed,))
+            finally:
+                self.progress_fn = None
+            vals = self._autosave('heater_bed')
+            if 'pid_kp' not in vals:
+                raise self.printer.command_error(
+                    "PID_CALIBRATE gave no result for the bed")
+            results.append("bed Kp=%s Ki=%s Kd=%s" % (
+                vals['pid_kp'], vals['pid_ki'], vals['pid_kd']))
         self._result("pid", ", ".join(results))
         self.pending_save = True
         self._set("PID values ready to save", 1.)
@@ -1903,6 +2103,12 @@ class AD5XSetup:
         # mesh hook, so the wizard's mesh has a print's Z reference, and a
         # probe plugin's way of meshing), else BED_MESH_CALIBRATE
         self.mesh_gcode = config.get('mesh_gcode', '')
+        # PID step on a printer with several hotends ([kiln_tools]): the
+        # printer's own command that tunes the hotends where they must be
+        # tuned ({target}: the temperature, {tools}: their numbers, as
+        # "0,1,2,3"; the Creator 5's TOOLS_PID_CALIBRATE picks each tool
+        # up). Empty: PID_CALIBRATE each hotend where it is.
+        self.pid_tools_gcode = config.get('pid_tools_gcode', '')
         # place_height (mm): the nozzle is put this far above the bed by
         # hand before a probe Z can't home on yet is calibrated
         # (place_nozzle)
@@ -1961,11 +2167,17 @@ class AD5XSetup:
         # in its config; SET_NOZZLE_SIZE refuses there)
         if self._has('kiln_nozzle') and not self._has('extruder1'):
             have.add("nozzle")
+        # Several hotends ([kiln_tools]): each tool's nozzle has its own
+        # height, so the one-nozzle probe calibration and first-layer Z
+        # offset don't apply (a per-tool offsets step will)
+        tools = self._tools()
         if kind:
-            have.add("probe")
+            if tools is None:
+                have.add("probe")
             if self._has('bed_mesh'):
                 have.add("mesh")
-            if self._has('gcode_macro ' + self.start_gcode.split()[0]):
+            if tools is None and self._has(
+                    'gcode_macro ' + self.start_gcode.split()[0]):
                 have.add("zoffset")
         if self._accelerometer() and self._has('resonance_tester'):
             have.add("shaper")
@@ -1985,9 +2197,12 @@ class AD5XSetup:
                 added.append(name)
         steps = [s for s in KILN_STEPS if s in have]
         for name in added:
-            after = self.plugin_steps[name]['after']
-            at = steps.index(after) + 1 if after in steps \
-                else steps.index("summary")
+            # after: a step name, or several, the first one present
+            at = steps.index("summary")
+            for after in self.plugin_steps[name]['after'] or ():
+                if after in steps:
+                    at = steps.index(after) + 1
+                    break
             steps.insert(at, name)
         return tuple(steps)
     def _step_available(self, entry):
@@ -1999,6 +2214,11 @@ class AD5XSetup:
             logging.exception("ad5x_setup: step %s availability",
                               entry['name'])
             return False
+    def _tools(self):
+        """[kiln_tools] (several hotends) on another printer, else None"""
+        if not self.kiln:
+            return None
+        return self.printer.lookup_object('kiln_tools', None)
     def _accelerometer(self):
         return any(self.printer.lookup_objects(c) for c in ACCEL_CHIPS)
     def _z_homeable(self):
@@ -2478,13 +2698,18 @@ class AD5XSetup:
     # step's handler (it runs as the core steps do, in the background,
     # taking the G-code lock per command).
     def register_step(self, name, label, handler, after=None,
-                      replaces=False, available=None):
+                      replaces=False, available=None, kiln=False):
         """Add a step (or replace one of Kiln's, replaces=True: its name
         and place). handler(params): the step, params the command's
         parameters (upper case names); returning is done, a command error
-        failed (step_failed). after: the step it follows (default: before
-        the summary). available(): False leaves the step out on this
-        printer (asked at Klipper's connect). True when added."""
+        failed (step_failed). after: the step it follows, or a list of
+        them (the first one this printer has; default: before the
+        summary). available(): False leaves the step out on this
+        printer (asked at Klipper's connect). kiln: a step of Kiln's own
+        modules (KILN_MODULE_STEPS, or replacing a core step): a plugin's
+        step with replaces=True takes its place, whichever registers
+        first. True when added (False also for a Kiln module's step a
+        plugin already replaced)."""
         if not self.kiln:
             return False
         error = self.printer.config_error
@@ -2496,27 +2721,50 @@ class AD5XSetup:
                                      and not callable(available)):
             raise error("register_step %s: handler and available must be "
                         "callable" % (name,))
-        if replaces and (name not in KILN_STEPS or name in FIXED_STEPS):
+        kiln_names = KILN_STEPS + KILN_MODULE_STEPS
+        if replaces and (name not in kiln_names or name in FIXED_STEPS):
             raise error("register_step %s: replaces=True takes one of "
                         "Kiln's steps: %s" % (name, ", ".join(
-                            s for s in KILN_STEPS if s not in FIXED_STEPS)))
-        if not replaces and name in KILN_STEPS:
+                            s for s in kiln_names if s not in FIXED_STEPS)))
+        if not replaces and name in KILN_STEPS or not kiln and not replaces \
+                and name in KILN_MODULE_STEPS:
             raise error("register_step %s: one of Kiln's steps; "
                         "replaces=True to take its place" % (name,))
-        if name in self.plugin_steps:
-            raise error("register_step %s: another plugin %s it already"
-                        % (name, "replaced" if replaces else "added"))
-        if after is not None and (after == "finish" or not
-                                  STEP_NAME_RE.match(str(after))):
-            raise error("register_step %s: after='%s' is not a step it can "
-                        "follow" % (name, after))
+        if isinstance(after, (list, tuple)):
+            after = tuple(str(a) for a in after) or None
+        elif after is not None:
+            after = (str(after),)
+        for a in after or ():
+            if a == "finish" or not STEP_NAME_RE.match(a):
+                raise error("register_step %s: after='%s' is not a step it "
+                            "can follow" % (name, a))
+        held = self.plugin_steps.get(name)
+        # A core step keeps its place (KILN_STEPS); a Kiln module's step
+        # its after, also when a plugin's step replaces it
+        core = name in KILN_STEPS
+        if held is not None:
+            if kiln and not held['kiln']:
+                # A plugin replaced it already: it stays, in this place
+                if not core:
+                    held['after'] = after
+                    self._restep()
+                return False
+            if not held['kiln'] or kiln:
+                raise error("register_step %s: another plugin %s it already"
+                            % (name, "replaced" if replaces else "added"))
+            # A plugin's step replaces the Kiln module's
+            after = held['after']
+        elif replaces and not kiln and not core:
+            after = None     # set when the Kiln module's step registers
         self.plugin_steps[name] = {
             'name': name, 'label': str(label or name), 'handler': handler,
-            'after': None if replaces else after, 'replaces': bool(replaces),
-            'available': available}
+            'after': None if core else after, 'replaces': core,
+            'available': available, 'kiln': bool(kiln)}
+        self._restep()
+        return True
+    def _restep(self):
         if self.connected:
             self.steps = self._kiln_steps()
-        return True
     def register_z_homeable(self, callback):
         """callback() False: Z can't home now (a probe Z homes on isn't
         calibrated): the self-check homes X and Y only, mesh, shaper and Z

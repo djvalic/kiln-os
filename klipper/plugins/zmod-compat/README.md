@@ -1,7 +1,10 @@
 # zmod-compat
 
 Lets G-code and slicer profiles made for zMod print on this system. zMod's
-macro names and parameters, mapped onto this system's own macros:
+macro names and parameters, mapped onto this system's own macros. On the
+AD5X (the part `ad5x.cfg`), all of the table below; on the Creator 5 (the
+part `creator5.cfg`), `START_PRINT` and `END_PRINT` only, run as its
+`PRINT_START` and `PRINT_END` (docs/zmod-compat.md, "The Creator 5"):
 
 | zMod | Here |
 |---|---|

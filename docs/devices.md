@@ -132,8 +132,8 @@ build makes, from it alone (`board/common/post-build.sh`):
 - `/etc/kiln/device.json`: id, codename, name, status, maintainers,
   features, `klipper_host`, update board and revision; from plugin API
   1.22 also `compatible` (from `dt_compatible`) and `feature_params`
-  (feature -> the parameters `device.toml` gives it, today only
-  `filament.lanes` `count`), and from 1.23 `probe_config` when
+  (feature -> the parameters `device.toml` gives it, such as
+  `filament.lanes` `count` and `tool.multi`'s, which Klipper's `kiln_tools` reads), and from 1.23 `probe_config` when
   `device.toml` sets it, and from v1.3.0-rc6 `release.asset_prefix`
   (Moonraker's `kiln_os` finds the update file by it). Its `schema`
   stays 1: fields are only added;
@@ -199,10 +199,10 @@ without `addable` counts as not addable.
 
 | Feature | Meaning | AD5X | Creator 5 | Addable | Since | Used by |
 |---|---|---|---|---|---|---|
-| `filament.lanes` | filament lanes the printer feeds from (an IFS, an MMU, one spool per tool) | yes | yes | yes | 1.20 | lane plugins, `lane_data` readers |
-| `filament.ifs` | Flashforge's IFS filament unit | yes | no | no | 1.20 | IFS screens and macros, kiln-happy-hare, slot plugins; kiln_os `ifs`, `ifs_firmware`, `lane_data` |
+| `filament.lanes` | filament lanes the printer feeds from (an IFS, an MMU, one spool per tool) | yes | yes | yes | 1.20 | lane plugins, `lane_data` readers; kiln_os `lane_data` |
+| `filament.ifs` | Flashforge's IFS filament unit | yes | no | no | 1.20 | IFS screens and macros, kiln-happy-hare, slot plugins; kiln_os `ifs`, `ifs_firmware` |
 | `filament.runout` | filament runout or motion sensors | yes | yes | yes | 1.22 | |
-| `tool.multi` | more than one tool | no | yes | no | 1.20 | tool macros (to come) |
+| `tool.multi` | more than one tool; parameters `count`, `kind`, `idle_heating` (a tool not in use may heat), `max_heating` (hotends heating up at once) | no | yes | no | 1.20 | Klipper's `kiln_tools` (`idle_heating`, `max_heating`, from `device.json`) |
 | `home.z` | Z homes on its own (how: kind) | yes | yes | no | 1.22 | |
 | `probe.bed` | a bed probe (any kind) | yes | yes | yes | 1.20 | probe and mesh macros |
 | `probe.load_cell` | a load cell probe | yes | no | no | 1.20 | Z from force, weighing board calibration |
@@ -216,7 +216,7 @@ without `addable` counts as not addable.
 | `purge.location` | a place to purge filament | yes | no | yes | 1.22 | |
 | `safety.nozzle_force` | a push on the nozzle can be felt during a print | yes | no | no | 1.20 | nozzle-hit guard |
 | `bed.plate_detect` | the printer knows whether the build plate is on | no | no | no | 1.22 | |
-| `motion.drivers` | stepper drivers Kiln can set | yes | yes | no | 1.20 | driver settings |
+| `motion.drivers` | stepper drivers Kiln can set; parameter `type`, the X/Y drivers' kind: `tmc` (Trinamic, registers over UART or SPI) or `integrated` (the printer's own motor control) | yes (`tmc`) | yes (`integrated`) | no | 1.20 | driver settings; a plugin that reads or sets Trinamic registers asks for `"params": {"motion.drivers.type": "tmc"}` (klipper-phase-correction's kind) |
 | `motion.current_control` | motor currents can be set | yes | yes | no | 1.20 | Z current setting |
 | `motion.stall_detect` | the drivers report a stall | yes | no | no | 1.20 | StallGuard features |
 | `motion.accelerometer` | an accelerometer (input shaping) | yes | yes | yes | 1.22 | |
@@ -277,8 +277,8 @@ is a different list, of what the OS offers clients, and keeps its names.
 from `device.json` (`docs/api.md`); plugin API 1.22 adds `compatible`,
 `pending` and `feature_params` (each feature's parameters, such as
 `filament.lanes` `count`). Its `features` list (Kiln OS's own
-feature names) follows the device: `ifs`, `ifs_firmware` and `lane_data`
-need `filament.ifs`, `boot_recovery` and `return_stock`
+feature names) follows the device: `ifs` and `ifs_firmware` need
+`filament.ifs`, `lane_data` `filament.lanes`, `boot_recovery` and `return_stock`
 `os.boot_recovery` and `os.return_stock`, `memory_mode`
 `os.extended_memory`; `soak`, `setup_wizard`, `kernel_retry`
 and `updates` stay the AD5X's. On the AD5X the list is the same as before

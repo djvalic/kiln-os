@@ -49,7 +49,11 @@ addable = true
 
 ["tool.multi"]
 meaning = "more than one tool"
-params = { count = "int", kind = ["docked_head", "full_tool", "nozzle_swap", "fixed_nozzle", "idex_carriage"] }
+params = { count = "int", kind = ["docked_head", "full_tool", "nozzle_swap", "fixed_nozzle", "idex_carriage"], idle_heating = "bool", max_heating = "int" }
+# idle_heating: a tool not in use may heat where it waits (a dock that
+# stops the ooze); max_heating: hotends that may heat up at once, for the
+# supply's current (0 or missing: no limit). Klipper's kiln_tools reads
+# both from device.json (klipper/common/extras/kiln_tools.py).
 since = "1.20"
 addable = false
 
@@ -132,7 +136,7 @@ since = "1.22"
 addable = false
 
 ["motion.drivers"]
-meaning = "stepper drivers Kiln can set"
+meaning = "stepper drivers Kiln can set; type: the X/Y drivers' kind, tmc (Trinamic, registers over UART or SPI) or integrated (the printer's own motor control)"
 params = { type = ["tmc", "integrated"] }
 since = "1.20"
 addable = false

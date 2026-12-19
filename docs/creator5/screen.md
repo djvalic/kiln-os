@@ -56,6 +56,15 @@ preset and the type "FlashForge Creator 5". At the first start HelixScreen merge
 | `0124-creator5-kiln-toolchange-provider` | Kiln's tool change as a tool changer of its own ([below](#the-tool-change)): a provider row in `toolchanger_addon.cpp` and a read-only row in `tool_offsets.cpp`, both detected by the `creator5_toolchange` object, under `HELIX_KILN_CREATOR5` |
 | `0127-creator5-presets-kiln-objects` | Both presets name Kiln's objects: part fan `fan`, hotend fan `heater_fan hotend_fan`, no LED strip (discovery finds the Pro's light), runout switches `filament_t0..3`, Cool Down `TURN_OFF_HEATERS` (whatever heaters the config has), no stock macro entries. The Pro's chamber names stay: they are Kiln's, and a missing one falls back to what discovery finds |
 | `0128-creator5-purge-location` | Settings > Printing > Purge Location, on a printer with Kiln's `purge_box` ([klipper.md](klipper.md#purge-location)): the spot, the X and Y offsets, 1 mm steps, Move There (X and Y homed) and Factory, all through `TRASH_OFFSET`; the status parse and the command line in `purge_box.cpp`, with a unit test |
+| `0130-creator5-printer-manager-exact-size-image` | The Printer Manager shows the printer picture through upstream's `ExactSizeImage`, as the home panel does: a copy cut for its box, made once and cached, instead of the full PNG (718 x 800 for the Pro), which with the image cache at 0 was decoded and scaled down on every repaint, so its scroll was slow |
+| `0132-creator5-z-offset-kiln-paper-test` | Calibration > Z offset runs Kiln's per-tool paper test where `creator5_nozzle_floor` is present: a head chooser on the start page (arrows, "Tool 4 (T3)", the mounted head first) with its saved offset read from Kiln, Start sends `KILN_Z_OFFSET_CALIBRATE T=<n>` (no approach move, no probe preparation), the steps `TESTZ`, Accept `ACCEPT` with no `SAVE_CONFIG` (Kiln saves it). The test starts at the saved offset, so the first feel checks it; the readout and the result show the head's offset, not the raw Z; Next beside Done calibrates the next head. Upstream's gcode-offset run would lower the empty carriage's pin and set the offset to the jog |
+| `0131-creator5-fbdev-page-flip` | Against tearing: where the framebuffer has two pages (480 x 2400 virtual on the X2600), the fbdev backend composes each frame in memory and pans to the hidden page once it is complete, instead of LVGL drawing into the page on screen. The page just left is written again one refresh after the pan. The X2600's `FBIO_WAITFORVSYNC` isn't used: it waits for an interrupt that doesn't come in the driver's RDMA mode, so each call times out after 3 s. At exit the display goes back to page 0. `HELIX_FBDEV_PAGEFLIP=0` turns it off |
+
+The shared patch `0138-settings-no-guessed-led-strip` (both printers) stops
+HelixScreen guessing an LED strip: a settings file without a `leds` block
+used to get `neopixel chamber_light`, which neither printer has, so the
+light buttons did nothing. Now no strip is selected until one is chosen in
+Settings or set by the printer's preset.
 
 Home layout (tracks of half a cell, 12 x 8):
 
@@ -67,17 +76,26 @@ print status                | temperature graph
 
 Nozzle Temperatures lists the four hotends. The light and chamber cells are gated on their
 objects, so a Creator 5 leaves them empty. A home layout the owner has edited is kept. Once a
-tool changer object is there (`toolchanger.cfg` included), upstream's tool changer arrangement
+tool changer object is there (`creator5_toolchange`, in `creator5.cfg`), upstream's tool changer arrangement
 takes over (tool switcher, no temperature tiles).
 
 The chamber controls already follow the hardware: the chamber sensor, heater and fans are
 Klipper objects only where `kiln-model` included `creator5-pro.cfg`, and HelixScreen shows a
 chamber control only for an object it found. No change was needed for that.
 
+## The screen in Fluidd
+
+Fluidd's "screen" camera is `ad5x-fbstream` (kiln-system, `/screen/`), the touch screen with
+touch, shared with the AD5X. The Creator 5's panel is portrait (480x800) and HelixScreen
+draws the landscape screen into it on its side (`display.rotate` 90); the streamer reads that
+setting, turns each frame upright and turns a click on it back into the panel's pixel before
+the touch. Checked on our unit (2026-12-14): upright, touch lands where clicked.
+
 ## The tool change
 
 Kiln's tool change is `[creator5_toolchange]` (`klipper/creator5/extras/creator5_toolchange.py`,
-[klipper.md](klipper.md#tool-change)), in `toolchanger.cfg`, which nothing includes yet. It
+[klipper.md](klipper.md#tool-change)), loaded by `creator5.cfg` with tool changes off (it
+offers `TOOL_RECOVER` on the screen); `toolchanger.cfg` adds `T0`-`T3`. It
 publishes `toolchanger` (`status`, `tool_number`, `tool_numbers`, `tool_names`) and
 `tool T0`..`tool T3` (`active`, `mounted`, `detect_state`, `extruder`, `fan`), the fields
 upstream's tool changer backend reads, so HelixScreen shows the tool switcher, a slot per tool
@@ -136,7 +154,7 @@ removed so the seed is copied again):
    "unknown heater" error in the console.
 5. `kiln-model set model Creator5Pro` on a Creator 5 (and back with `auto`), restart
    HelixScreen: the type and picture follow.
-6. With `toolchanger.cfg` included (and the extras installed): the home screen shows the tool
+6. With the extras installed: the home screen shows the tool
    switcher and the filament screen four tools; the mounted tool follows the dock and grip
    switches. A tool tap answers "tool change is off" (`enable: False`); Reset and the offset
    editor are not offered.

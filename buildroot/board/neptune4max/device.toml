@@ -196,7 +196,8 @@ notes = "430 x 430 x 505 mm. Stock config from OpenNept4une's printer-confs/n4ma
 "probe.eddy" = "runtime"
 "bed.mesh" = true
 "z.multi" = false
-"motion.drivers" = true
+# type: the X/Y drivers' kind (TMC2209 over UART)
+"motion.drivers" = { present = true, type = "tmc" }
 "motion.current_control" = true
 "motion.stall_detect" = true
 "motion.accelerometer" = false

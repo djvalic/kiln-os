@@ -16,6 +16,22 @@ Checked against the developer's G-code files (about 140, two profile families):
 batch runs of their tool-change blocks against the fake IFS: every command
 exists and does what is described below.
 
+## The Creator 5
+
+zmod-compat 1.7.0 also runs on the Creator 5 (off by default:
+`ENABLE_PLUGIN NAME=zmod-compat`). Its macros are in two parts
+(`plugin.json` `parts`), and each printer loads only its own: `ad5x.cfg`
+(the printer has Flashforge's IFS, `filament.ifs`) holds everything in
+this page, unchanged; `creator5.cfg` (several tools, `tool.multi`) holds
+the two commands of zMod's Creator 5 and 5 Pro profiles (ghzserg/
+zmod_preprocess `profiles/Creator_5`): `START_PRINT EXTRUDER_TEMP=
+BED_TEMP= MESH=<bed temperature>` runs the Creator 5's `PRINT_START`
+(`FORCE_LEVELING=`, `FORCE_KAMP=`, `TOOL=`, `SOAK=` and `BRIM=` as on the
+AD5X; `MESH=`, `Z_OFFSET=`, `INTERNAL=` and `EXTERNAL=` are left out), and
+`END_PRINT` runs `PRINT_END`. The profiles' `M190`, `M104 T<n>`,
+`SET_PRINT_STATS_INFO` and the slicer's own `T<n>` need nothing from the
+plugin. Not checked against real zMod files for the Creator 5 yet.
+
 ## Command mapping
 
 | zMod / slicer | Count in the files | Here | Plugin |

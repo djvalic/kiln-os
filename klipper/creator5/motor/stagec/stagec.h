@@ -32,6 +32,7 @@ enum stagec_state {
 struct stagec_config {
     float up_rps, down_rps;    // crossover with hysteresis, motor rev/s
     float blend_ms;            // handover blend, each way
+    float down_blend_ms;       // the blend to open loop below the crossover (0: blend_ms)
     float lost_blend_ms;       // the blend back after a loss of tracking
     float fast_lag_deg;        // where open loop can't make the run current at the commanded speed
                                // (a fallback could only end in a stall): no fallback on the load
@@ -110,10 +111,13 @@ struct stagec_in {
     float run, hold;     // A, the run and hold currents
     uint8_t stepping;    // steps came within the hold delay
     uint8_t sense_ok;    // the sense's offset known: closed loop and online R allowed
+    float rip;           // el. rad, the ripple correction (motor_set_ripple) added to
+                         // the open loop's current angle (its share in the blend)
 };
 #define STAGEC_EV_STALL     0x01 // a new stall (latched)
 #define STAGEC_EV_SATURATED 0x02 // open loop's current cut by the bus voltage
 #define STAGEC_EV_FAULT     0x04 // the stall is a fault (stall_fault): the glue shuts down
+#define STAGEC_EV_FALLBACK  0x08 // a new fallback to open loop
 int stagec_run(uint8_t ch, const struct stagec_in *in);
 // The alpha/beta voltage applied during the period before the last run, V;
 // returns 1 if that period was all open loop (no blend)
@@ -143,6 +147,10 @@ struct stagec_status {
     float frame;         // el. rad
 };
 void stagec_get_status(uint8_t ch, struct stagec_status *st);
+// For the glue's fault history, from the control interrupt (reads only):
+// load angle (el. deg), the tracker's speed (el. rad/s), the blend (0 open
+// .. 1 closed), the d and q current set points (A), the flux ratio.
+void stagec_diag(uint8_t ch, float out[6]);
 
 // Why the observer was not confident (or the loop was given up): bits
 #define STAGEC_WHY_SLOW   0x01 // below the speed the observer needs

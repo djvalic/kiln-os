@@ -1,4 +1,4 @@
-From 0068ab4a0f3be00c83c6dfee8d48dc364801a9e7 Mon Sep 17 00:00:00 2001
+From f31697d55ce96e3002509a8e5d19be3bc970ee3b Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
 Date: Sat, 12 Dec 2026 21:42:08 -0700
 Subject: [PATCH] stepper: give the Creator 5 main board each step's scheduled
@@ -16,16 +16,24 @@ at the wrong time (37 % of the steps more than 2 us late).
 
 stepper_event() now records the step's scheduled time
 (stepper_event_time) before running it, so the glue stamps each step
-with the time Klipper meant. Other boards are unchanged.
+with the time Klipper meant. The GD32H7 has no edge optimization, so
+the step runs in stepper_event_full(), where a step whose time has
+already passed gets a waketime of now plus step_pulse_ticks: the
+scheduled time is next_step_time there. Stamped with the waketime, a
+step held back by more than two step intervals and the one after it
+came 100 ns apart, and at a 849 mm/s motor speed (a 14.9 us step
+interval, the control interrupt taking up to about 32 us) the glue
+shut the printer down ("Motor steps too close"). Other boards are
+unchanged.
 ---
- src/stepper.c | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ src/stepper.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
 
 diff --git a/src/stepper.c b/src/stepper.c
-index 57df14705..34c9beb50 100644
+index 57df14705..f416f9a9e 100644
 --- a/src/stepper.c
 +++ b/src/stepper.c
-@@ -205,10 +205,21 @@ reschedule_min:
+@@ -205,10 +205,25 @@ reschedule_min:
      return SF_RESCHEDULE;
  }
  
@@ -33,7 +41,10 @@ index 57df14705..34c9beb50 100644
 +// The scheduled time of the step being run. The Creator 5 main board's
 +// virtual step pins stamp each step with it: the motor control interrupt
 +// runs at a higher priority than the step timer, and a step that falls
-+// due while it runs comes up to one control period's work late
++// due while it runs comes up to one control period's work late. Without
++// the edge optimization (the GD32H7 has none) a step whose time has
++// passed runs at once (its timer's waketime: now plus step_pulse_ticks),
++// so the step's own time is next_step_time, not the waketime
 +uint32_t stepper_event_time;
 +#endif
 +
@@ -42,7 +53,8 @@ index 57df14705..34c9beb50 100644
  stepper_event(struct timer *t)
  {
 +#if CONFIG_GD32H7_CREATOR5_MOTORS
-+    stepper_event_time = t->waketime;
++    stepper_event_time = HAVE_EDGE_OPTIMIZATION ? t->waketime
++        : container_of(t, struct stepper, time)->next_step_time;
 +#endif
      if (HAVE_EDGE_OPTIMIZATION)
          return stepper_event_edge(t);

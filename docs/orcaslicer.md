@@ -148,6 +148,11 @@ Kiln OS keeps the IFS slots in Moonraker's database, namespace `lane_data`,
 in the format the AFC filament changer uses (Moonraker component
 `kiln_lanes`, `moonraker/components/kiln_lanes.py`):
 
+On the Creator 5 the same records hold the four tools: T0 is `lane1`
+(`"lane": "0"`) through T3 `lane4`, set with `KILN_SET_MATERIAL T=<n>`
+(the same parameters as `IFS_SET_MATERIAL SLOT=`) or the setup wizard's
+Filament step; a tool whose filament switch reads empty is an empty lane.
+
 | Record | Fields |
 |---|---|
 | `lane1` .. `lane4` (IFS slot 1-4) | `lane`: slicer tool `"0"`..`"3"` (slot 1 = T0); `material` (`""` when the slot has no filament or no type); `color` (`#RRGGBB`); `nozzle_temp`; `bed_temp` (the slot's `BED_TEMP`, else 0); `filament_id` (the slot's `FILAMENT_ID` exactly as set, else Kiln's OrcaSlicer profile for the slot's type, see below; no key for other types or an empty slot); `spool_id` (the slot's `SPOOL_ID`, else null); `vendor_name`, `name` (the slot's `VENDOR` and `NAME`, no key when not set); `scan_time` (UTC, set when the slot changes; empty until the first change); `writer`: `"kiln"`. The slot's values are set with `IFS_SET_MATERIAL` (plugin API 1.12) |

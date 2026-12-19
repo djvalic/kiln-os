@@ -116,7 +116,7 @@ if [ "$PRINTER" = creator5 ]; then
         # SimpleFOC, pinned and patched (klipper/mcu-deps/simplefoc)
         arm_toolchain_cxx || exit 1
         SIMPLEFOC=${SIMPLEFOC_SRC:-$REPO/firmware/builds/simplefoc}
-        SIMPLEFOC_SRC=$SIMPLEFOC "$REPO/tools/test_creator5_simplefoc.sh" --fetch-only
+        SIMPLEFOC_SRC=$SIMPLEFOC "$REPO/tools/fetch_simplefoc.sh"
     fi
     [ "$BENCH" = 1 ] && BOARDS="$BOARDS mainboard-bench"
 else

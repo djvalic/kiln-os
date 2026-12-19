@@ -90,6 +90,54 @@ flag and the kernel are the platform's; a few tools are the printer's.
 (`tools/make_defconfig.py` takes another printer's defconfig as a base,
 not a platform's), and replaces its overlay list and post-build scripts.
 
+## Capabilities
+
+The layers above say who owns a file. Behavior that depends on what a
+printer has (several hotends, a tool changer, filament lanes, a bed probe)
+goes by capability instead: one shared module for the capability, which
+every printer that has it loads, never a copy per printer. What differs
+between printers is given, not coded:
+
+- **Properties** in the printer's `device.toml` `[features]`
+  (`klipper/common/features.toml` lists every name and its parameters;
+  `device.json` `feature_params` carries them to the printer). Klipper
+  modules read them from `/etc/kiln/device.json`, and a config option of
+  the same name overrides them (a test, an owner's own hardware).
+- **Interfaces** a printer's own hardware module implements, so a shared
+  module asks "which tool is in use" without knowing about switches,
+  docks or motors.
+- **Klipper config** in the printer's folder, for wiring only: object
+  names, pins, positions.
+
+| Capability | Shared module | Properties (`device.toml`) | Interface the printer provides | Printers |
+|---|---|---|---|---|
+| Several hotends (`tool.multi`) | `klipper/common/extras/kiln_tools.py` (`[kiln_tools]`: `KILN_TOOL_TEMP`, idle temperatures, the heat-up limit, `KILN_REQUIRE_TOOL`, pressure advance per tool on a shared extruder motor), `klipper/common/kiln-tools.cfg` (`M104`, `M109`, `SET_HEATER_TEMPERATURE`) | `idle_heating` (a tool not in use may heat), `max_heating` (hotends heating up at once, for the supply's current), `count`, `kind` | a `toolchanger` object: `mounted()` (the tool in use, the others parked; -1 none, -2 the sensors disagree) and `explain()`, or klipper-toolchanger's status `tool_number`; without one, the active extruder | Creator 5 (`creator5_toolchange` provides `toolchanger`) |
+| Nozzle wiper (`nozzle.clean`) | `klipper/common/extras/kiln_nozzle_wipe.py` (`[kiln_nozzle_wipe]`: the setup step, `KILN_NOZZLE_WIPE`) | none: the wiper is the owner's, saved by the setup | config: `prepare_gcode`, `travel_gcode` (a safe way to X/Y), `keep_out` areas | Creator 5 |
+| Print start waits | `klipper/common/extras/kiln_print_start.py` (`[kiln_print_start]`: `_PRINT_START_HEAT`, `_PRINT_START_SLEEP`, the cancel) | none | none | Creator 5; the AD5X's `ad5x_soak` imports its helpers (its section names stay the AD5X's in 1.x) |
+| Filament lanes (`filament.lanes`) | Moonraker's `kiln_lanes.py` | `count`, `primary`, `eject`, ... | lane data (`lane_data`) | AD5X (IFS) |
+
+Not done yet, in the order a second printer with the capability would
+need them:
+
+- **Docked tool changer** (`tool.multi` `kind = "docked_head"`): the change
+  sequence in `creator5_toolchange.py` (dock positions, approach path,
+  switch checks, the plan, `TOOL_RECOVER`) is generic; the grip motor is
+  the Creator 5's. A shared changer module with the grip and release as
+  printer hooks, and the tool-change and print-start macros in
+  `klipper/creator5/print.cfg` (`_KILN_TOOL_CHANGE`, the idle and pick-up
+  steps of `PRINT_START`) as shared macros over it. Its purge spot and
+  prime line are printer positions.
+- **One spool per tool as filament lanes**: the Creator 5 lists no
+  `filament.lanes` yet; its per-tool filament switches and motion sensors
+  could publish lane data as the IFS does, so lane plugins and screens work
+  on both.
+- **An MMU as filament lanes**: the IFS macros and Happy Hare support
+  (plugin) are the AD5X's; a second MMU would get a shared lane-change
+  interface (load, unload, select lane) that `PRINT_START`, `M600` and
+  runout call, with the IFS as one implementation.
+- **The AD5X's own sections** (`ad5x_soak`) move onto the shared ones in
+  2.0, when Klipper section names may change.
+
 ## Still to do
 
 - Shared scripts still decide some things by printer (`kiln_ad5x`,

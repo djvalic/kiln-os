@@ -1,4 +1,5 @@
 # The IFS slots in Moonraker's database, namespace "lane_data", for slicers
+# (on a tool changer, the Creator 5, the tools: see "Tool changers" below)
 #
 # OrcaSlicer's Moonraker printer agent (nightlies after 2.4.2, Preferences >
 # Developer > "Use printer agents instead of print hosts") reads
@@ -57,6 +58,24 @@
 # unsigned one with only Kiln's keys from a release before signing); any
 # other record stays. Checked again at each klippy ready: AFC can come or
 # go with a Klipper restart.
+#
+# A plugin that provides the lanes (plugin.json "provides": ["lanes"],
+# plugin API 1.27; enabled, in the plugin manager's printer.ad5x_plugins
+# or printer.kiln_plugins): the plugin manages the filament and its
+# lane_data, so Kiln writes nothing and deletes the lane1..lane4 records it
+# wrote (own_record), as with AFC; the plugin's own records, or any other,
+# stay. Checked again at each klippy ready (a plugin comes or goes with a
+# Klipper restart). Only that says so: a plugin that drives the IFS
+# without it (Happy Hare, [ifs] enable: False) still gets Kiln's lanes,
+# empty ones when Klipper has no slots to read.
+#
+# Tool changers: without [ifs], the same records come from Klipper's
+# kiln_materials ([kiln_materials], each tool's material: KILN_SET_MATERIAL
+# T=), tool n as lane n+1 ("lane": "n", the slicer tool), its filament
+# switch as the IFS's loaded_channels (kiln_materials present: a tool
+# whose switch reads no filament is an empty lane). Lanes beyond lane4 are
+# not written (SLOTS). A plugin that manages the filament says so with
+# "provides": ["lanes"] (above).
 #
 # [kiln_lanes]
 #
@@ -265,6 +284,53 @@ def own_record(key: str, rec: Any) -> bool:
     return kilns(rec)
 
 
+def tool_view(km: Dict[str, Any]
+              ) -> "tuple[Dict[str, Any], Dict[str, Any]]":
+    """printer.kiln_materials (a tool changer's tools) as the
+    (ifs_materials, ifs) pair slot_content reads: tool n is slot n+1, its
+    filament switch (present) the IFS's loaded_channels."""
+    tools = km.get("tools") or {}
+    slots = {str(int(k) + 1): v for k, v in tools.items()
+             if isinstance(k, str) and k.isdigit()}
+    present = km.get("present")
+    ifs: Dict[str, Any] = {}
+    if isinstance(present, list):
+        ifs = {"connected": True,
+               "loaded_channels": [n + 1 for n in present
+                                   if isinstance(n, int)]}
+    return {"slots": slots}, ifs
+
+
+def uses_tools(objects: Any, status: Dict[str, Any]) -> bool:
+    """True on a tool changer: Klipper has kiln_materials and no
+    ifs_materials. Klipper's object list decides (a subscription answers
+    an object it doesn't have with empty fields); without one, the status
+    keys."""
+    have = objects if isinstance(objects, (list, tuple)) else status
+    return "kiln_materials" in have and "ifs_materials" not in have
+
+
+# The plugin manager's Klipper objects (the AD5X's name first)
+PLUGIN_OBJECTS = ("ad5x_plugins", "kiln_plugins")
+
+
+def lanes_plugin(status: Any) -> Optional[str]:
+    """The enabled plugin that provides the lanes (plugin API 1.27), from
+    the plugin manager's status (its enabled and available), else None."""
+    if not isinstance(status, dict):
+        return None
+    enabled = status.get("enabled")
+    available = status.get("available")
+    if not isinstance(enabled, list) or not isinstance(available, dict):
+        return None
+    for name in enabled:
+        info = available.get(name)
+        provides = info.get("provides") if isinstance(info, dict) else None
+        if isinstance(provides, list) and "lanes" in provides:
+            return name
+    return None
+
+
 def build_lanes(materials: Dict[str, Any], ifs: Dict[str, Any],
                 prev: Optional[Dict[str, Dict[str, Any]]] = None,
                 now: str = "") -> Dict[str, Dict[str, Any]]:
@@ -281,12 +347,17 @@ class KilnLanes:
         self.db = self.server.load_component(config, "database")
         self.materials: Dict[str, Any] = {}
         self.ifs: Dict[str, Any] = {}
+        # A tool changer's printer.kiln_materials (no IFS), else None
+        self.tools: Optional[Dict[str, Any]] = None
         # Kiln's content at the last pass, None before the first; the
         # records Kiln wrote or kept at that pass
         self.content: Optional[Dict[str, Dict[str, Any]]] = None
         self.stored: Optional[Dict[str, Any]] = None
         # Klipper has AFC (at the last klippy ready): lane_data is AFC's
         self.afc = False
+        # An enabled plugin provides the lanes (its name; plugin API 1.27):
+        # lane_data isn't Kiln's either
+        self.off: Optional[str] = None
         self.lock = asyncio.Lock()
         self.server.register_event_handler(
             "server:klippy_ready", self._on_ready)
@@ -298,38 +369,76 @@ class KilnLanes:
             logging.info("kiln_lanes: no object list from Klipper, "
                          "taken as without AFC")
         self.afc = has_afc(objects)
-        if self.afc:
+        self.off = await self._lanes_plugin(kapis, objects)
+        self.tools = None
+        if self.afc or self.off:
             self.materials = {}
             self.ifs = {}
             self.content = None
             self.stored = None
-            logging.info("kiln_lanes: AFC in Klipper, lane_data left to AFC")
+            if self.afc:
+                logging.info("kiln_lanes: AFC in Klipper, lane_data left "
+                             "to AFC")
+            else:
+                logging.info(f"kiln_lanes: plugin {self.off} provides the "
+                             "lanes, lane_data left to it")
             await self._remove_own()
             return
         objs = {"ifs_materials": None,
-                "ifs": ["connected", "loaded_channels"]}
+                "ifs": ["connected", "loaded_channels"],
+                "kiln_materials": ["tools", "present"]}
         try:
             status = await kapis.subscribe_objects(objs, self._on_status)
         except self.server.error as e:
             logging.info(f"kiln_lanes: no IFS in Klipper ({e})")
             return
-        if "ifs_materials" not in status:
-            logging.info("kiln_lanes: no [ifs] in Klipper, lane_data unused")
+        if uses_tools(objects, status):
+            # A tool changer: the tools' materials
+            self.tools = dict(status.get("kiln_materials") or {})
+            self.materials, self.ifs = tool_view(self.tools)
+        elif "ifs_materials" not in status:
+            logging.info("kiln_lanes: no [ifs] or [kiln_materials] in "
+                         "Klipper, lane_data unused")
             return
-        self.materials = status.get("ifs_materials") or {}
-        self.ifs = status.get("ifs") or {}
+        else:
+            self.materials = status.get("ifs_materials") or {}
+            self.ifs = status.get("ifs") or {}
         # the takeover: every lane rewritten that isn't Kiln's record
         await self._sync()
 
+    async def _lanes_plugin(self, kapis: Any, objects: Any
+                            ) -> Optional[str]:
+        """The enabled plugin that provides the lanes, asked of the plugin
+        manager's object (None without one, or when Klipper doesn't
+        answer)"""
+        for name in PLUGIN_OBJECTS:
+            if isinstance(objects, (list, tuple)) and name not in objects:
+                continue
+            try:
+                res = await kapis.query_objects(
+                    {name: ["enabled", "available"]}, None)
+            except Exception as e:
+                logging.info(f"kiln_lanes: no plugin list from {name} ({e})")
+                return None
+            if isinstance(res, dict) and isinstance(res.get(name), dict):
+                return lanes_plugin(res[name])
+        return None
+
     async def _on_status(self, status: Dict[str, Any],
                          eventtime: float) -> None:
-        if self.afc:
+        if self.afc or self.off:
             return
         changed = False
-        if "ifs_materials" in status:
+        if self.tools is not None:
+            if "kiln_materials" not in status:
+                return
+            self.tools.update(status["kiln_materials"])
+            self.materials, self.ifs = tool_view(self.tools)
+            changed = True
+        elif "ifs_materials" in status:
             self.materials.update(status["ifs_materials"])
             changed = True
-        if "ifs" in status:
+        if "ifs" in status and self.tools is None:
             self.ifs.update(status["ifs"])
             changed = True
         if not changed or not self.materials:
@@ -343,7 +452,7 @@ class KilnLanes:
         the stored one differs (none: no write). Nothing with AFC."""
         async with self.lock:
             # checked under the lock: a pass waiting on _remove_own's
-            if self.afc:
+            if self.afc or self.off:
                 return
             content = slot_content(self.materials, self.ifs)
             try:

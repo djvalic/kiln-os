@@ -498,6 +498,205 @@ differs from the AD5X:
 
 The Neptune 4 Max's settings and steps: `docs/neptune4max/setup-and-print.md`.
 
+### Nozzle wiper (`[kiln_nozzle_wipe]`)
+
+A printer whose config has `[kiln_nozzle_wipe]` gets a `wiper` step,
+before the summary, and the menu item `NOZZLE_WIPER_SETUP` runs it alone.
+The wiper is the owner's, so its place is never in a config file:
+
+1. **Ready:** the printer's `prepare_gcode` (the Creator 5: home with the
+   carriage empty, the bed down, T0 picked up), else `G28` when not homed.
+2. **Kind:** silicone or rubber strip, brush, bed edge, or "No wiper"
+   (removes a saved one).
+3. **Start and end:** jog buttons (X-, X+, Y-, Y+, the step 10/1/0.1 mm)
+   at `travel_z`, at `jog_speed` (default `travel_speed`; the Creator 5:
+   50 mm/s); the longer axis of start-to-end gives the direction,
+   2-50 mm long.
+4. **Height:** Down/Up (2/0.5/0.1 mm) until the tip just touches; the wipe
+   runs lower by the kind's press (strip 0.3 mm, brush 1 mm, bed edge 0).
+   Never under `z_min`.
+5. **Test wipe** as often as wanted, then **Save** (`variables.cfg`,
+   `nozzle_wiper`) or **Start over**.
+
+Each move is checked first against the axis limits and the printer's
+`keep_out` areas; a refused move is shown and nothing moves. Positions are
+the nozzle's, so every tool on a tool changer meets the wiper at the same
+place. `KILN_NOZZLE_WIPE` wipes on the saved wiper (`PLAN=1`: the moves
+only); `printer.kiln_nozzle_wipe` has `ready`, `after_purge`, `wiper`,
+`wiper_error`. A wiper saved in `variables.cfg` that fails the checks
+(for example a stroke over 50 mm) is not used: `ready` is false, and
+`KILN_NOZZLE_WIPE` and `KILN_NOZZLE_WIPER` say why (`wiper_error`). The
+Creator 5's wipe after a purge (print start, tool change, resume) is
+skipped with a console line when the print is taller than the wiper's
+height, since going down to the wiper raises the bed.
+
+Without the guided step (the console, a screen setting),
+`KILN_NOZZLE_WIPER` sets the same things. With no parameters it shows the
+saved wiper. Nothing moves except with `FIND=`.
+
+- `KIND=` `X=` `Y=` `Z=` `DIRECTION=` (`x`, `-x`, `y`, `-y`) `LENGTH=`
+  `STROKES=` `STEP=` change the saved wiper. A new one needs the first
+  six; strokes and step default to the kind's. Until all are given they
+  are kept, not saved (a restart loses them), and the reply says what is
+  missing. Then every stroke point is checked as above and the wiper saved.
+- `HERE=START`, `HERE=END`, `HERE=TOUCH` take the start, the end (direction
+  and length) or the wipe height from where the nozzle is now, jogged there
+  with X, Y and Z homed and a tool on.
+- `FIND=START`, `FIND=END` for a head pushed by hand: turn the motors off
+  (`M84`), push the head until the nozzle is over the stroke's start or
+  end, then `FIND=`. It homes X and Y and works out where the nozzle was
+  from the steps each motor made to its endstop. A tool must be on.
+  X homes first, toward X 0; on the Creator 5 that is away from the docks.
+  The height then needs `Z=` or `HERE=TOUCH`.
+- `KIND=none` removes the wiper. `AUTO=0`/`AUTO=1` turns the wipe after
+  each purge off or on (saved as `nozzle_wiper_auto`).
+
+### Printers with several tools (`[kiln_tools]`)
+
+A printer with more than one hotend loads Kiln's `[kiln_tools]`
+(`docs/layers.md`, "Capabilities"). The wizard goes by that, never by the
+printer's name. The steps change as follows:
+
+- **Left out:** `probe` and `zoffset`. They calibrate one nozzle against the
+  probe, but each tool's nozzle has its own height. `nozzle` was already
+  left out with more than one extruder.
+- **Self-check:**
+  - It checks that the tool changer's sensors agree (`Tool sensors`: the
+    changer's `mounted()` isn't -2, its `explain()` as the detail).
+  - It heater-tests every hotend, as one check each (`Nozzle heater T<n>`).
+    At most `max_heating` hotends heat at once; the bed heats with the first
+    group.
+  - Without `idle_heating`, only the tool in use is tested. The others show
+    "not tested", which doesn't fail the check.
+  - The targets are set directly, not through `KILN_TOOL_TEMP`, so no tool
+    keeps the test temperature as its print temperature.
+- **PID:** `HEATERS=` is `both` (every hotend, then the bed, the default),
+  `nozzle`, `bed`, or one hotend's name.
+  - With `pid_tools_gcode` (`{target}`, `{tools}` as `0,1,2,3`), the hotends
+    are tuned by the printer's own command, which puts each tool where it
+    must be tuned.
+  - Without it, `PID_CALIBRATE` tunes each hotend where it is. Without
+    `idle_heating`, a tool not in use is refused.
+  - The result lists each tool's values, then the bed's.
+
+The Creator 5 (`klipper/creator5/setup.cfg`, included by `creator5.cfg`;
+draft, not yet run on the printer):
+
+- **Steps:** self-check, PID, bed mesh, purge spot check, vibration
+  compensation, filament, tool offsets, nozzle wiper, summary, Save. The
+  filament step comes first: the printed test heats each tool to its
+  material's temperature. Tool offsets with a tool that has no material
+  warns before anything runs, and offers to stop (set the materials, then
+  run it again) or do the paper test only. `KILN_ALIGN_CYLINDERS` from the
+  console stops with the same warning, unless `EXTRUDER=` is given.
+- **PID:** `pid_tools_gcode: TOOLS_PID_CALIBRATE TARGET={target:g}
+  TOOLS={tools}` picks each tool up and tunes it on the carriage, so it
+  needs tool changes on.
+- **Mesh:** `mesh_gcode: _PRINT_START_MESH MESH=1 ADAPTIVE=0` homes Z on
+  the pin with the carriage empty and meshes the whole bed.
+- **Purge spot check** (`purge_spot`, `[purge_box]`'s own step): T0 picked
+  up (`prepare_gcode: _KILN_SETUP_TOOL_ON`), the nozzle at the purge spot
+  at the travel height. Buttons X-, X+, Y-, Y+ (1 or 0.2 mm a press),
+  Factory spot, and It's over the box. The offset stays in its range
+  (X -10 to 10, Y -2 to 5: Y 248-255 keeps the head clear of T3's dock);
+  a press past it is shown and nothing moves. A Y jog goes out to X 250,
+  along Y, and back in, as every move at the spot does. The jogs are
+  `TRASH_OFFSET ... SAVE=0`; the answer saves the spot once, and an abort
+  puts the one from before back. Then `_KILN_LEAVE_PURGE` (out to the
+  lane), also after an abort or an error once the head went to the spot
+  (X and Y still homed); T0 stays on the carriage.
+- **Tool offsets** (`tool_offsets`, `[kiln_tool_offsets]` in
+  `setup.cfg`): see below.
+- **Filament** (`filament`, `[kiln_materials]`'s own step, in place of the
+  AD5X's): each tool's material type, as the AD5X's slots.
+  `MATERIAL_<n>=<type>` sets tool n's (`?` or empty clears it), as the
+  AD5X's `MATERIAL_<slot>=`; with none given, the step asks tool by tool
+  (PLA, PETG, ABS, TPU, the tool's current type if it is another, No
+  filament, Keep) and says what the tool's filament switch reads. The type
+  sets the temperature `LOAD_FILAMENT` and the like heat the tool to; the
+  slicer still sets the printing temperature. No `HEAD=`: each tool has its
+  own nozzle. The result lists each tool's type and switch. A plugin that
+  manages the filament (`[kiln_materials] enable: False`,
+  `docs/plugin-api.md`) leaves the step out, or brings its own.
+- **Saving:** `tuning_sections` lists the four hotends, the bed and the
+  input shaper. `creator5.cfg` sets them, so `SAVE_CONFIG` writes them to
+  `kiln-tuning.cfg`.
+- **No screen yet:** the screen has no wizard yet (the AD5X's wizard pages
+  are AD5X patches), so `SETUP_WIZARD` opens it as a Fluidd/Mainsail
+  prompt.
+
+Still to do on the Creator 5, in order:
+
+1. Run each step on the printer.
+2. The wizard's pages on the screen for `printer.kiln_setup` (its `steps`
+   come from the printer, so the pages can be shared between printers).
+
+### Tool offsets (`[kiln_tool_offsets]`)
+
+A printer with more than one tool (`[kiln_tools]`) and a
+`[kiln_tool_offsets]` section gets a `tool_offsets` step, after vibration
+compensation: each nozzle's height and X/Y, by the printer's own commands.
+
+**Two ways, the owner's choice.** With a bed sensor set up (`sensor_gcode`,
+and `sensor_object`'s status `enabled`), the step first explains both ways
+(`sensor_text`, `manual_text`) and asks, with neither one preselected:
+
+- **Bed sensor** (`sensor_gcode`, `{tools}` as `0,1,2,3`): the sensor
+  measures every nozzle's height and X/Y, and the paper test and printed
+  test are left out.
+  1. **Clean the nozzles** (with `clean_gcode`): heat each nozzle in turn,
+     or "They are clean already". Heating runs `clean_gcode` (`{tool}`) for
+     each tool, asks to wipe it (`clean_text`), then `clean_done_gcode`
+     turns it off, also after an error or abort.
+  2. **Before** (`sensor_warning`, confirmed with `sensor_ready`): the
+     Creator 5 says to take the build plate off and that every nozzle must
+     be extremely clean.
+  3. `sensor_gcode` runs.
+  4. **After** (`sensor_after`, confirmed with `sensor_after_ready`), then
+     `sensor_after_gcode`. This also runs when the measurement fails, so a
+     plate left off is always put back and Z homed again on it before the
+     step reports the error.
+- **Paper test and printed test:**
+  - `z_gcode` (needed; `{tool}`): one tool's paper test, through
+    `paper_test` (prompt `paper_test`, as the `probe` step: `ACTION=adjust
+    DELTA=`, `ACTION=accept`, `ACTION=abort`). Each tool is asked first:
+    Paper test, Skip Tn, or Skip the rest.
+  - `xy_gcode` (optional; `{tools}`): the X/Y alignment, run after the
+    question "Print and measure" or "Skip" (`xy_text`), with more than one
+    tool.
+
+`TOOLS=1,3` (endpoint param `tools`) runs only those tools. The result names
+the tools measured or set, the ones skipped, and whether X/Y was aligned.
+`printer.kiln_tool_offsets`: `xy` (an `xy_gcode` is set), `sensor` (the bed
+sensor is offered now), `last` (the last result).
+
+**The Creator 5** (`klipper/creator5/setup.cfg`):
+
+- Bed sensor: `KILN_ALIGN_BOWL TOOLS={tools}` (print.cfg). The alignment
+  bowl under the plate measures the pin and each nozzle, cold, and
+  `TOOL_ALIGN_SAVE` keeps each tool's X/Y/Z. It is offered only with
+  `[creator5_tool_align] enable: True`, which needs the level board in the
+  config (still commented out in `creator5.cfg`).
+  - Cleaning: `_KILN_NOZZLE_CLEAN_HEAT` picks the tool up, takes it to the
+    purge spot (its ooze drops into the box) and heats it to its filament's
+    printing temperature (`KILN_SET_MATERIAL`), 240 °C when none is set.
+    `_KILN_NOZZLE_CLEAN_DONE` turns it off. `KILN_ALIGN_BOWL` waits for every
+    nozzle to cool below 50 °C before it measures.
+  - The build plate check: before anything touches the bowl, the pin probes
+    down over it to Z −0.6 (`plate_check_z`). Z has just homed on whatever
+    is on the bed. With the plate off, the bed's cutout is open there; with
+    it on, the pin meets the plate at about Z 0, and the step stops with
+    "is the build plate still on?".
+  - After: `_KILN_BOWL_DONE` docks a tool left on the carriage and homes Z
+    again on the plate (switches that disagree: `M84`, every axis unhomed).
+  - Each tool has one saved offset (`tool_offset_t<n>`: X/Y from T0 and
+    the nozzle's height), and whichever way ran last sets it: the bowl X,
+    Y and Z of each tool it measured, the paper test a tool's height, the
+    printed cylinders X/Y. Nothing is kept on top.
+- Paper test and printed test: `KILN_Z_OFFSET_CALIBRATE T={tool}` (saves the
+  tool's Z offset on accept), then `KILN_ALIGN_CYLINDERS TOOLS={tools}
+  APPLY=1` (a cylinder per tool, measured with the pin).
+
 ## Klipper side: implementation notes
 
 - Klipper has one G-code lock. A step runs in a reactor callback and
@@ -533,6 +732,7 @@ SETUP_WIZARD_STEP STEP=pid                  ; ~10-20 min (bed is slow)
 SETUP_WIZARD_STEP STEP=pid HEATERS=extruder ; the nozzle only (after a nozzle change)
 SETUP_WIZARD_STEP STEP=mesh KEEP_BED=1
 SETUP_WIZARD_STEP STEP=shaper               ; X, then Y
+SETUP_WIZARD_STEP STEP=tool_offsets TOOLS=0,1   ; tool changers: paper test, then X/Y
 SETUP_WIZARD_STEP STEP=filament MATERIAL_2=PETG   ; HEAD=AUTO finds the slot in the toolhead
 SETUP_WIZARD_STEP STEP=ifs                  ; slots loaded in the IFS first
 SETUP_WIZARD_STEP STEP=zoffset MATERIAL=PLA

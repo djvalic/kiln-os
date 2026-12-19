@@ -23,7 +23,8 @@
 #   phase_resistance: 1.7     # ohm
 #   phase_inductance: 0.0026  # henry
 #   torque_constant: 0.1729   # V s/rad (= N m/A, the back-EMF constant)
-#   #bus_voltage: 24          # volt
+#   #bus_voltage: 24          # volt: the host's speed caps and MOTOR_PROBE
+#                             # only; the firmware takes 24 V (stepglue_board)
 #   #lead: 0.000075           # s, where on the step path each period aims
 #   #ripple_1: 0, 0           # ripple correction, open loop: harmonic 1..8
 #   #ripple_8: 0, 0           # of the electrical angle, cos and sin, mrad
@@ -35,6 +36,11 @@
 #   #   100: 12.0, 20.5       # interpolated, held beyond the ends.
 #                             # 'cos, sin / cos, sin': forward / reverse
 #                             # (the stepper's position counting up / down)
+#   #default_ripple_1:        # the same, used when ripple_K is unset: the
+#   #default_ripple_8:        # terms a printer config ships (creator5.cfg);
+#                             # SAVE_CONFIG writes ripple_K, which an
+#                             # included file must not set (Klipper refuses
+#                             # the save), so the shipped ones go here
 #   #sense_offset: 0, 0       # mA, phases A and B: the current sense's
 #                             # offset fixed (not learned), as calibrated;
 #                             # unset: learned while moving
@@ -54,8 +60,10 @@
 #
 # Limits are checked here first, for a clear message; the firmware checks
 # them again (docs/creator5/stepglue.md, "Commands"). Run current at most
-# 2.0 A on channels 0 and 1 (X, Y), the board's limits, and 1.2 A on
-# channel 2 (Z): the firmware's overcurrent trip is twice the run current
+# 2.0 A on channels 0 and 1 (X, Y), our own margin well under the AT8236
+# bridges' 4 A continuous (docs/creator5/hardware.md; how hot the board
+# runs them is not measured), and 1.2 A on channel 2 (Z): the firmware's
+# overcurrent trip is twice the run current
 # but at most 2.0 A on Z, and at 1.4 A open-loop Z at 2 mm/s went past it
 # ("Motor overcurrent", 2026-12-12; 1.2 A ran clean at 2-10 mm/s). Hold at
 # most run.
@@ -120,11 +128,12 @@
 # Copyright (C) 2026  Kiln OS contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
+import functools
 import logging
 import math
 
 CHANNELS = 3
-# The board's limits (the firmware's stepglue_board), amps of run current
+# Our run current limits (the firmware's stepglue_board), amps
 MAX_RUN_CURRENT = {0: 2.0, 1: 2.0, 2: 1.2}
 MIN_RUN_CURRENT = 0.1
 MAX_HOLD_DELAY = 60.
@@ -223,7 +232,7 @@ CMD_STAGEC_QUERY = "motor_stagec_query oid=%c"
 RESP_STAGEC_STATUS = (
     "motor_stagec_status oid=%c state=%c flags=%c load_mdeg=%i"
     " max_load_mdeg=%i alpha=%hu r_uohm=%u l_nh=%u ke_uvs=%u vdt_mv=%u"
-    " ident_r_uohm=%u ident_l_nh=%u ident_vdt_mv=%u"
+    " ident_r_uohm=%i ident_l_nh=%i ident_vdt_mv=%i"
     " handovers=%hu fallbacks=%hu stalls=%hu vel_mrad=%i"
     " reclosures=%hu")
 RESP_STATUS = ("motor_status oid=%c flags=%c fault=%c position=%i"
@@ -288,6 +297,9 @@ def motor_pin(chip, pin):
     return int(num), kind
 
 
+# Pure functions of the config's motor data, asked for on every status
+# poll (speed_cap): cached, the bisection costs tens of ms on the X2600
+@functools.lru_cache(maxsize=64)
 def open_loop_top_speed(rs, ls, ke, bus_voltage, current, full_steps,
                         travel_per_rev):
     """Motor travel speed (mm/s) where open loop runs out of the bus
@@ -304,6 +316,7 @@ def open_loop_top_speed(rs, ls, ke, bus_voltage, current, full_steps,
     return w * travel_per_rev / (2. * math.pi)
 
 
+@functools.lru_cache(maxsize=64)
 def hybrid_top_speed(rs, ls, ke, vlimit, current, full_steps,
                      travel_per_rev, share=None, fw_share=None):
     """Motor travel speed (mm/s) up to which stage C's steady state fits
@@ -695,9 +708,14 @@ class Creator5Motor:
     @classmethod
     def _read_ripple(cls, config, k):
         """ripple_K: a constant, or a schedule by speed (then the constant
-        is 0) -> ((fwd, rev), knots)"""
+        is 0) -> ((fwd, rev), knots); default_ripple_K when it is unset"""
+        # Both read: Klipper refuses an option nothing reads, and a
+        # printer's own ripple_K leaves the shipped default unused
+        default = config.get('default_ripple_%d' % (k,), None)
         option = 'ripple_%d' % (k,)
         text = config.get(option, None)
+        if text is None:
+            option, text = 'default_ripple_%d' % (k,), default
         try:
             if text is None:
                 return ZERO_TERM, []
@@ -886,7 +904,8 @@ class Creator5Motor:
                                      note_valid=False)
         else:
             # CoreXY: each motor runs at |vx +- vy|, up to sqrt(2) times
-            # the toolhead's speed
+            # the toolhead's speed; limited_corexy holds each motor to
+            # max_velocity itself
             self.speed_factor = math.sqrt(2.) if kin == 'corexy' else 1.
             self.limit_option = 'max_velocity'
         self.config_velocity = max_v

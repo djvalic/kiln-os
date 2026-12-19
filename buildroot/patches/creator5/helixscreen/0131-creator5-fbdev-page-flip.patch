@@ -1,0 +1,383 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 14 Dec 2026 13:00:00 -0700
+Subject: [PATCH] fbdev: page flipping where the framebuffer has two pages
+
+LVGL's fbdev driver writes each changed area straight into the page on
+screen, so a frame is visible while it is drawn: on the Creator 5 a
+scroll that redraws most of the screen (the Printer Manager) tears. The
+X2600's framebuffer has room for three pages (480x2400 virtual) and pans
+by switching the display DMA to another page.
+
+Where the framebuffer holds two pages and the colors need no R/B swap,
+the fbdev backend now installs its own flush: frames are composed in a
+full-screen copy in ordinary memory (rotated as LVGL's driver rotates),
+and at the end of each frame the hidden page gets this frame's areas
+plus the ones it missed, then FBIOPAN_DISPLAY shows it. The page just
+left is written again only one refresh after the pan (from the mode's
+pixel clock, else 17 ms), since it may still be scanned out until the
+panel's next frame. FBIO_WAITFORVSYNC is not used: the X2600's vendor
+driver (fb_stage_wip) waits there for a display-end interrupt that does
+not come while it scans out through the RDMA, so each call runs into its
+3 s timeout (with HELIX_FBDEV_VSYNC=1, dmesg showed "wait vblank
+timeout" every 3.1 s).
+
+The page on screen is read back each frame, so unblank()'s pan to page 0
+(start and wake) is followed. At exit (backend teardown and the SIGTERM
+clear) the display goes back to page 0, where the boot screen and the
+recovery UI draw. HELIX_FBDEV_PAGEFLIP=0 keeps LVGL's direct drawing.
+
+Upstream: worth offering once tested on more fbdev targets.
+
+---
+diff --git a/src/platform/display/display_backend_fbdev.cpp b/src/platform/display/display_backend_fbdev.cpp
+index b3f5bc8ac3..f7217f6cd8 100644
+--- a/src/platform/display/display_backend_fbdev.cpp
++++ b/src/platform/display/display_backend_fbdev.cpp
+@@ -22,6 +22,7 @@
+ #include <spdlog/spdlog.h>
+ 
+ #include <lvgl.h>
++#include "lvgl/src/misc/lv_area_private.h" // lv_area_intersect, lv_area_join
+ 
+ // System includes for device access checks
+ #include <algorithm>
+@@ -34,7 +35,9 @@
+ #include <sys/ioctl.h>
+ #include <sys/mman.h>
+ #include <sys/stat.h>
++#include <time.h>
+ #include <unistd.h>
++#include <vector>
+ 
+ // The kernel writes input_event with its timestamp as two native longs. A libc with a
+ // 64-bit time_t on a 32-bit target paired with pre-4.16 uapi headers gets a larger
+@@ -47,6 +50,277 @@ static_assert(sizeof(struct input_event) == 2 * sizeof(long) + 8,
+ extern "C" void lv_linux_fbdev_set_skip_unblank(lv_display_t* disp, bool enabled)
+     __attribute__((weak));
+ 
++// Page flipping on a framebuffer with room for two screens (Kiln OS, Creator 5).
++//
++// LVGL's fbdev driver draws each changed area straight into the page on screen,
++// so a frame is visible while it is being written: a scroll that redraws most of
++// the screen tears. Where yres_virtual holds two pages and the driver pans
++// (FBIOPAN_DISPLAY), frames are composed in a full-screen copy in ordinary
++// memory instead, and at the end of each frame the hidden page gets the areas
++// it lacks (this frame's and the previous one's) and is panned to. The page
++// just left may still be scanned out until the panel's next frame starts, so it
++// is written again only one refresh period after the pan. The X2600's
++// FBIO_WAITFORVSYNC waits for a display-end interrupt that does not come while
++// the vendor driver scans out through the RDMA (a 3 s timeout per call), so
++// nothing here waits on it.
++// HELIX_FBDEV_PAGEFLIP=0 keeps LVGL's direct drawing.
++namespace {
++
++struct FbPageFlip {
++    static constexpr int kMaxRects = 16;
++    struct RectList {
++        lv_area_t r[kMaxRects];
++        int n = 0;
++        void add(const lv_area_t& a) {
++            if (n < kMaxRects) {
++                r[n++] = a;
++                return;
++            }
++            // Too many pieces: one box over all of them (a superset is always right,
++            // the full-screen copy holds every pixel).
++            lv_area_t box = a;
++            for (int i = 0; i < n; ++i)
++                lv_area_join(&box, &box, &r[i]);
++            r[0] = box;
++            n = 1;
++        }
++        void add_all(const RectList& o) {
++            for (int i = 0; i < o.n; ++i)
++                add(o.r[i]);
++        }
++    };
++
++    bool active = false;
++    int fd = -1;
++    uint8_t* fbp = nullptr;
++    size_t map_len = 0;
++    uint32_t line_length = 0;
++    int32_t xres = 0;
++    int32_t yres = 0;
++    uint32_t px = 0;
++    std::vector<uint8_t> shadow;
++    std::vector<uint8_t> rot_buf;
++    RectList frame;
++    RectList missing[2];
++    int64_t released_us[2] = {0, 0};
++    int64_t period_us = 17000;
++    bool pan_failed_logged = false;
++};
++
++FbPageFlip g_flip;
++
++int64_t mono_us() {
++    struct timespec ts {};
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return static_cast<int64_t>(ts.tv_sec) * 1000000 + ts.tv_nsec / 1000;
++}
++
++void page_flip_copy(int page, const lv_area_t& a) {
++    auto& f = g_flip;
++    const size_t bytes = static_cast<size_t>(lv_area_get_width(&a)) * f.px;
++    const size_t off = static_cast<size_t>(a.y1) * f.line_length + static_cast<size_t>(a.x1) * f.px;
++    const uint8_t* src = f.shadow.data() + off;
++    uint8_t* dst = f.fbp + static_cast<size_t>(page) * f.yres * f.line_length + off;
++    for (int32_t y = a.y1; y <= a.y2; ++y) {
++        std::memcpy(dst, src, bytes);
++        src += f.line_length;
++        dst += f.line_length;
++    }
++}
++
++void page_flip_present() {
++    auto& f = g_flip;
++    if (f.frame.n == 0)
++        return;
++
++    struct fb_var_screeninfo var {};
++    int cur = 0;
++    const bool have_var = ioctl(f.fd, FBIOGET_VSCREENINFO, &var) == 0;
++    if (have_var && f.yres > 0)
++        cur = static_cast<int>(var.yoffset / static_cast<uint32_t>(f.yres));
++    if (cur < 0 || cur > 1)
++        cur = 0;
++    const int target = cur == 0 ? 1 : 0;
++
++    // The page on screen (and any other) now lacks this frame's areas.
++    f.missing[cur].add_all(f.frame);
++
++    // The target may still be scanned out if the pan away from it was recent.
++    const int64_t ready = f.released_us[target] + f.period_us;
++    const int64_t now = mono_us();
++    if (now < ready)
++        usleep(static_cast<useconds_t>(ready - now));
++
++    for (int i = 0; i < f.missing[target].n; ++i)
++        page_flip_copy(target, f.missing[target].r[i]);
++    for (int i = 0; i < f.frame.n; ++i)
++        page_flip_copy(target, f.frame.r[i]);
++    f.missing[target].n = 0;
++    f.frame.n = 0;
++
++    if (!have_var) {
++        // No pan without the screen info: show the frame on the page itself.
++        for (int i = 0; i < f.missing[cur].n; ++i)
++            page_flip_copy(cur, f.missing[cur].r[i]);
++        f.missing[cur].n = 0;
++        return;
++    }
++    var.xoffset = 0;
++    var.yoffset = static_cast<uint32_t>(target * f.yres);
++    if (ioctl(f.fd, FBIOPAN_DISPLAY, &var) == 0) {
++        f.released_us[cur] = mono_us();
++    } else {
++        if (!f.pan_failed_logged) {
++            spdlog::warn("[Fbdev Backend] Page flip: FBIOPAN_DISPLAY failed: {}", strerror(errno));
++            f.pan_failed_logged = true;
++        }
++        for (int i = 0; i < f.missing[cur].n; ++i)
++            page_flip_copy(cur, f.missing[cur].r[i]);
++        f.missing[cur].n = 0;
++    }
++}
++
++void page_flip_flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px_map) {
++    auto& f = g_flip;
++    if (!f.active) {
++        lv_display_flush_ready(disp);
++        return;
++    }
++    const lv_color_format_t cf = lv_display_get_color_format(disp);
++    lv_area_t a = *area;
++    const uint8_t* src = px_map;
++    int32_t src_stride = static_cast<int32_t>(lv_draw_buf_width_to_stride(lv_area_get_width(area), cf));
++
++    // Not all framebuffers rotate: as LVGL's driver, rotate each area in software.
++    const lv_display_rotation_t rotation = lv_display_get_rotation(disp);
++    if (rotation != LV_DISPLAY_ROTATION_0) {
++        const int32_t w = lv_area_get_width(area);
++        const int32_t h = lv_area_get_height(area);
++        lv_display_rotate_area(disp, &a);
++        const int32_t dst_stride =
++            static_cast<int32_t>(lv_draw_buf_width_to_stride(lv_area_get_width(&a), cf));
++        const size_t need = static_cast<size_t>(dst_stride) * lv_area_get_height(&a);
++        if (f.rot_buf.size() < need)
++            f.rot_buf.resize(need);
++        lv_draw_rotate(px_map, f.rot_buf.data(), w, h, src_stride, dst_stride, rotation, cf);
++        src = f.rot_buf.data();
++        src_stride = dst_stride;
++    }
++
++    lv_area_t screen;
++    lv_area_set(&screen, 0, 0, f.xres - 1, f.yres - 1);
++    lv_area_t clip;
++    if (lv_area_intersect(&clip, &a, &screen)) {
++        src += (clip.y1 - a.y1) * src_stride + (clip.x1 - a.x1) * static_cast<int32_t>(f.px);
++        const size_t bytes = static_cast<size_t>(lv_area_get_width(&clip)) * f.px;
++        uint8_t* dst = f.shadow.data() + static_cast<size_t>(clip.y1) * f.line_length +
++                       static_cast<size_t>(clip.x1) * f.px;
++        for (int32_t y = clip.y1; y <= clip.y2; ++y) {
++            std::memcpy(dst, src, bytes);
++            dst += f.line_length;
++            src += src_stride;
++        }
++        f.frame.add(clip);
++    }
++
++    if (lv_display_flush_is_last(disp))
++        page_flip_present();
++    lv_display_flush_ready(disp);
++}
++
++void page_flip_install(lv_display_t* disp, const std::string& device) {
++    auto& f = g_flip;
++    const char* env = std::getenv("HELIX_FBDEV_PAGEFLIP");
++    if (env != nullptr && !helix::env_truthy(env)) {
++        spdlog::info("[Fbdev Backend] Page flip off (HELIX_FBDEV_PAGEFLIP={})", env);
++        return;
++    }
++    if (lv_linux_fbdev_get_swap_rb(disp)) {
++        spdlog::info("[Fbdev Backend] Page flip off: R/B swapped framebuffer");
++        return;
++    }
++    const int fd = open(device.c_str(), O_RDWR | O_CLOEXEC);
++    if (fd < 0)
++        return;
++    struct fb_var_screeninfo var {};
++    struct fb_fix_screeninfo fix {};
++    if (ioctl(fd, FBIOGET_VSCREENINFO, &var) != 0 || ioctl(fd, FBIOGET_FSCREENINFO, &fix) != 0) {
++        close(fd);
++        return;
++    }
++    const uint32_t px = lv_color_format_get_size(lv_display_get_color_format(disp));
++    const size_t page_len = static_cast<size_t>(fix.line_length) * var.yres;
++    if (var.xres == 0 || var.yres == 0 || var.yres_virtual < 2 * var.yres ||
++        fix.smem_len < 2 * page_len || px == 0 ||
++        helix::framebuffer_fill_bpp(var.xres, fix.line_length) != px * 8) {
++        spdlog::info("[Fbdev Backend] Page flip off: {}x{} virtual {}x{}, {} B/line, {} B/px",
++                     var.xres, var.yres, var.xres_virtual, var.yres_virtual, fix.line_length, px);
++        close(fd);
++        return;
++    }
++    void* map = mmap(nullptr, 2 * page_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++    if (map == MAP_FAILED) {
++        close(fd);
++        return;
++    }
++    f.fd = fd;
++    f.fbp = static_cast<uint8_t*>(map);
++    f.map_len = 2 * page_len;
++    f.line_length = fix.line_length;
++    f.xres = static_cast<int32_t>(var.xres);
++    f.yres = static_cast<int32_t>(var.yres);
++    f.px = px;
++    f.shadow.assign(page_len, 0);
++
++    // Start from what is on screen; the other page lacks all of it.
++    int cur = static_cast<int>(var.yoffset / var.yres);
++    if (cur < 0 || cur > 1)
++        cur = 0;
++    std::memcpy(f.shadow.data(), f.fbp + static_cast<size_t>(cur) * page_len, page_len);
++    lv_area_t all;
++    lv_area_set(&all, 0, 0, f.xres - 1, f.yres - 1);
++    f.missing[cur].n = 0;
++    f.missing[1 - cur].n = 0;
++    f.missing[1 - cur].add(all);
++
++    // One refresh: pixel clock (ps) times the whole frame, a margin on top.
++    const uint64_t htotal = uint64_t{var.xres} + var.left_margin + var.right_margin + var.hsync_len;
++    const uint64_t vtotal = uint64_t{var.yres} + var.upper_margin + var.lower_margin + var.vsync_len;
++    int64_t period = var.pixclock ? static_cast<int64_t>(uint64_t{var.pixclock} * htotal * vtotal / 1000000)
++                                  : 0;
++    if (period < 8000 || period > 50000)
++        period = 17000;
++    f.period_us = period + 1500;
++
++    f.active = true;
++    lv_display_set_flush_cb(disp, page_flip_flush_cb);
++    spdlog::info("[Fbdev Backend] Page flip on: 2 pages of {}x{}, refresh {} us", f.xres, f.yres,
++                 f.period_us);
++}
++
++void page_flip_remove() {
++    auto& f = g_flip;
++    if (!f.active)
++        return;
++    f.active = false;
++    // Whatever draws next (boot screen, recovery UI) draws on page 0: show it there.
++    lv_area_t all;
++    lv_area_set(&all, 0, 0, f.xres - 1, f.yres - 1);
++    page_flip_copy(0, all);
++    struct fb_var_screeninfo var {};
++    if (ioctl(f.fd, FBIOGET_VSCREENINFO, &var) == 0 && var.yoffset != 0) {
++        var.xoffset = 0;
++        var.yoffset = 0;
++        ioctl(f.fd, FBIOPAN_DISPLAY, &var);
++    }
++    munmap(f.fbp, f.map_len);
++    close(f.fd);
++    f.fbp = nullptr;
++    f.fd = -1;
++}
++
++} // namespace
++
+ DisplayBackendFbdev::DisplayBackendFbdev() = default;
+ 
+ DisplayBackendFbdev::~DisplayBackendFbdev() {
+@@ -59,6 +333,7 @@ DisplayBackendFbdev::~DisplayBackendFbdev() {
+     pointer_frames_.restore_all();
+     helix::uninstall_calibration_wrapper(touch_, calibration_context_);
+ 
++    page_flip_remove();
+     restore_console();
+ }
+ 
+@@ -230,6 +505,13 @@ lv_display_t* DisplayBackendFbdev::create_display(int width, int height) {
+ 
+     apply_render_scale();
+ 
++    // A render scale upscales in LVGL's own flush, which page flipping replaces.
++    if (applied_render_scale() > 1.0f) {
++        spdlog::info("[Fbdev Backend] Page flip off: render scale {:.2f}", applied_render_scale());
++    } else {
++        page_flip_install(display_, fb_device_);
++    }
++
+     // Suppress kernel console output to framebuffer.
+     // Prevents dmesg/undervoltage warnings from bleeding through LVGL's partial repaints.
+     suppress_console();
+diff --git a/src/platform/display/fbdev_signal_clear.cpp b/src/platform/display/fbdev_signal_clear.cpp
+index 7992b685bd..2c042edc4c 100644
+--- a/src/platform/display/fbdev_signal_clear.cpp
++++ b/src/platform/display/fbdev_signal_clear.cpp
+@@ -9,6 +9,8 @@
+ #include <cstdint>
+ #include <cstring>
+ #include <fcntl.h>
++#include <linux/fb.h>
++#include <sys/ioctl.h>
+ #include <unistd.h>
+ 
+ namespace helix {
+@@ -79,6 +81,15 @@ void clear_framebuffer_signal_safe() {
+             }
+             written += static_cast<size_t>(n);
+         }
++        // Page flipping (the fbdev backend) may have left a later page on screen;
++        // whatever draws next (a boot screen, the recovery UI) draws on page 0.
++        struct fb_var_screeninfo var;
++        std::memset(&var, 0, sizeof(var));
++        if (::ioctl(fd, FBIOGET_VSCREENINFO, &var) == 0 && var.yoffset != 0) {
++            var.xoffset = 0;
++            var.yoffset = 0;
++            ::ioctl(fd, FBIOPAN_DISPLAY, &var);
++        }
+         ::close(fd);
+     }
+     errno = saved_errno;

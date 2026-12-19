@@ -568,19 +568,38 @@ class Checker:
             self.error(err)
             self.sections = []
             return
-        text = ap.read_regular(path)
-        text = "\n".join(l.split('#', 1)[0] for l in text.split('\n'))
-        parser = configparser.RawConfigParser(
-            strict=False, inline_comment_prefixes=(';', '#'))
-        parser.read_string(text, path)
-        self.sections = parser.sections()
-        for sec in self.sections:
-            words = sec.split()
-            if words[0] == "gcode_macro" and len(words) > 1 and \
-                    not command_name_ok(words[1]):
-                self.error("plugin.cfg: [%s]: Klipper refuses this command "
-                           "name (letters, digits and _, no digit as the "
-                           "first or second character)" % (sec,))
+        # plugin.cfg, then its parts (plugin API 1.22) that are there
+        try:
+            with open(os.path.join(self.dir, "plugin.json")) as f:
+                parts = json.load(f).get("parts")
+        except (OSError, ValueError, AttributeError):
+            parts = None
+        parts = sorted(fn for fn in (parts if isinstance(parts, dict)
+                                     else {})
+                       if isinstance(fn, str) and os.path.isfile(
+                           os.path.join(self.dir, *fn.split('/'))))
+        self.sections = []
+        for label in ["plugin.cfg"] + parts:
+            fpath = os.path.join(self.dir, *label.split('/'))
+            if label != "plugin.cfg":
+                err = ap.cfg_error(fpath)
+                if err:
+                    self.error(err.replace("plugin.cfg", label, 1))
+                    continue
+            text = ap.read_regular(fpath)
+            text = "\n".join(l.split('#', 1)[0] for l in text.split('\n'))
+            parser = configparser.RawConfigParser(
+                strict=False, inline_comment_prefixes=(';', '#'))
+            parser.read_string(text, fpath)
+            self.sections += parser.sections()
+            for sec in parser.sections():
+                words = sec.split()
+                if words[0] == "gcode_macro" and len(words) > 1 and \
+                        not command_name_ok(words[1]):
+                    self.error("%s: [%s]: Klipper refuses this command "
+                               "name (letters, digits and _, no digit as "
+                               "the first or second character)"
+                               % (label, sec))
 
     # Python files: syntax only, nothing is run
     def check_python(self):

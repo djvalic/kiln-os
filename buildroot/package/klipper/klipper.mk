@@ -85,6 +85,10 @@ define KLIPPER_INSTALL_KILN
 	# Creator 5's print.cfg include it)
 	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/common/kiln-print.cfg \
 		$(TARGET_DIR)/usr/share/ad5x/config/kiln-print.cfg
+	# Hotend temperatures for printers with more than one hotend
+	# ([kiln_tools]; the Creator 5's print.cfg includes it)
+	$(INSTALL) -D -m 0644 $(KLIPPER_AD5X)/common/kiln-tools.cfg \
+		$(TARGET_DIR)/usr/share/ad5x/config/kiln-tools.cfg
 	# Shipped plugins (docs/plugins.md), read-only; the printer's
 	# plugins.cfg says which are on
 	rm -rf $(TARGET_DIR)/usr/share/ad5x/plugins

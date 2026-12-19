@@ -79,6 +79,12 @@ they are loaded".
 | 1.24 | 2026-12-14 | v1.3.0 | Pause at a layer on every printer ("What every printer config provides", "Print"): `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER` and the `SET_PRINT_STATS_INFO` that checks them (the variables `pause_next_layer` and `pause_at_layer`, Mainsail's and Fluidd's names) are in Kiln's own config (`klipper/common/kiln-macros.cfg`, which the AD5X's `ad5x.cfg` and every other printer's `kiln.cfg` include) instead of the zmod-compat plugin, the same text. zmod-compat 1.6.0 has them no more and asks for 1.24, so it runs only where Kiln has them; an older zmod-compat on 1.24 still loads (Klipper merges the same sections). On the AD5X they are now there with zmod-compat off too |
 | 1.25 | 2026-12-17 | v1.3.0 | The nozzle-guard plugin 1.2.0's trip time (docs/nozzle-guard.md): `NOZZLE_GUARD TIME=<s>` (0.2 to 4.0 s; the readings in a row, `TIME` x `rate` rounded half up, 1 to 20, saved as `nozzle_guard_samples` and read at start, the config's `samples` when missing or not a whole number 1 to 20; anything else outside the range is an error), the reply "NOZZLE_GUARD: trip time 0.6 s (3 readings at 5/s)"; `printer.ad5x_nozzle_guard` `rate` (readings a second) and `time` (`samples` / `rate`, to 0.1 s); `NOZZLE_GUARD` alone reports "trips after 0.6 s over 300 g (medium), 3 readings at 5/s" (before: "limit 300 g (medium), 3 readings in a row"). Nothing else changes; without `TIME=` the guard trips as before |
 | 1.26 | 2026-12-18 | v1.3.0 | More than four IFS slots behind a splitter board (IFS Jacker, LaneTag Hub; PR #126 by DIEHARDave): `[ifs] channels` (`auto`, the default: F13's `channel_count`, else 4; or 1-16), `printer.ifs.board_channels` (the splitter's count, null for a plain IFS); `printer.ifs` and `printer.ifs_materials` per-slot fields, `tool_map`, `tune.load_dist` and `refill_backups` cover slots 1-n; `T4` up to `T<n-1>` are the IFS module's commands, registered while the count covers them. A lower count from the board is used outside a print only, after two F13 replies in a row agree; a saved loaded slot above the count counts as unknown. With one IFS nothing changes |
+| 1.27 | (not yet) | (not yet) | Several tools on one printer (the Creator 5; "Several tools" below): `KILN_TOOL_TEMP`, `KILN_REQUIRE_TOOL`, kiln-tools.cfg's `M104`, `M109`, `SET_HEATER_TEMPERATURE` and `M900`, `SET_PRESSURE_ADVANCE` `T=`, `ACTIVATE_EXTRUDER` and `TURN_OFF_HEATERS` wrapped, `printer.kiln_tools`; each tool's material (`KILN_SET_MATERIAL`, `KILN_MATERIALS`, `printer.kiln_materials`, "A plugin that manages the filament"); the nozzle wiper (`KILN_NOZZLE_WIPE`, `KILN_NOZZLE_WIPER`, `NOZZLE_WIPER_SETUP`, `printer.kiln_nozzle_wipe`); `printer.kiln_tool_offsets` and `printer.kiln_print_start` `cancel`; `plugin.json` `provides` `"lanes"`; a plugin's `parts` checked as its `plugin.cfg` is (Klipper's parser, names reserved by Kiln); the `motion.drivers` parameter `type` (`tmc`, `integrated`; docs/devices.md) for `hardware` `params`. Nothing else changes; on a printer with one hotend none of the new modules is loaded |
+
+**1.27**: not released yet. `PLUGIN_API_VERSION` (and kiln-host's)
+moves to 1.27 with the release that carries it, as 1.25 and 1.26 did
+in v1.3.0-rc7; until then a plugin that asks `requires_os` 1.27 is
+refused as too new.
 
 **1.5\*** marks the few items that came with a later 1.5 release:
 `LOG_MODE` and `printer.ad5x_log` (v0.0.53), `printer.ad5x_soak.cancel`
@@ -347,7 +353,7 @@ Plugins on the touch screen). Plugins with submodules need
 | `devices` | no | The printers the plugin is made for: their `compatible` names (`"flashforge,ad5x"`, `/etc/kiln/device.json` `compatible`), or `["*"]` for any printer. Read only with `requires_os` 1.22 or later ("Which printers") | 1.22 |
 | `hardware` | no | What the plugin needs from the printer: a list of the feature names it requires (docs/devices.md "Feature names"), or an object with `requires` (that list), `requires_any` (lists of names of which one will do), `uses` (features it uses when they are there) and `params` (`{"filament.lanes.count": ">=4"}`). A feature a printer finds at start (docs/devices.md "Features found at start": the Neptune 4 Max's `camera`, an add-on there) counts when it was found; the plugin manager reads the answer again at its next plugin command (such as `INSTALL_PLUGIN`), so a camera plugged in later counts from then on. Read only with `requires_os` 1.22 or later | 1.22 |
 | `parts` | no | Config files of the plugin loaded only on printers that have what they need: `{"ifs.cfg": {"requires": ["filament.ifs"]}}`, each with `requires`, `requires_any` and `params` as in `hardware`. Kiln adds `[include <plugin>/<file>]` under the plugin's line in `plugins-active.cfg` for each part whose needs hold, decided at every start; a feature not detected yet leaves its part out until it is. Read only with `requires_os` 1.22 or later | 1.22 |
-| `provides` | no | A part of the printer the plugin provides instead of Kiln's: `["probe"]` (the only one now; "Probe plugins"). At most one enabled plugin provides each; a printer without a probe slot (`device.json` `probe_config`; the AD5X and the Creator 5 now) refuses the plugin. Read only with `requires_os` 1.23 or later; an unknown name is an error | 1.23 |
+| `provides` | no | A part of the printer the plugin provides instead of Kiln's: `"probe"` ("Probe plugins"; a printer without a probe slot, `device.json` `probe_config`, the AD5X and the Creator 5 now, refuses the plugin) and, from 1.27, `"lanes"` (Moonraker's `lane_data`: Kiln's `kiln_lanes` writes none while the plugin is enabled; needs `requires_os` 1.27 or later). At most one enabled plugin provides each. Read only with `requires_os` 1.23 or later; an unknown name is an error | 1.23 |
 | `saved_sections` | no | Only with `provides`: the sections Klipper's `SAVE_CONFIG` writes for the plugin into `printer.cfg`'s SAVE_CONFIG block (its calibration), `["probe_eddy_current btt_eddy", "temperature_probe btt_eddy"]`. Each must be a section of the plugin's own `plugin.cfg` (at most 8, Klipper section names). Turned off, the plugin manager moves them aside; turned on, it puts them back ("Probe plugins", "Calibration saved by SAVE_CONFIG"). Read only with `requires_os` 1.23 or later; anything else is an error | 1.23 |
 
 ### Which printers (1.22)
@@ -688,7 +694,7 @@ def _register(self):
 
 | Call | What |
 |---|---|
-| `register_step(name, label, handler, after=None, replaces=False, available=None)` | `name`: `a-z0-9_`, starting with a letter, up to 32. `label`: the menu button. `handler(params)` runs the step in the wizard's thread; `params` are the command's parameters (upper-case names, `STEP` and `ACTION` too); returning is done, a command error is failed. `replaces=True` takes one of Kiln's steps by its name and place (not `selfcheck`, `summary`, `finish`); otherwise the name is new and the step goes after `after` (a step name), else before `summary`. `available()` returning False leaves the step out on this printer (asked at connect). A config error for a bad name, a name a plugin registered already, or one of Kiln's without `replaces`. Returns True when added |
+| `register_step(name, label, handler, after=None, replaces=False, available=None)` | `name`: `a-z0-9_`, starting with a letter, up to 32. `label`: the menu button. `handler(params)` runs the step in the wizard's thread; `params` are the command's parameters (upper-case names, `STEP` and `ACTION` too); returning is done, a command error is failed. `replaces=True` takes one of Kiln's steps by its name and place (not `selfcheck`, `summary`, `finish`), also one that a Kiln module adds on some printers (the Creator 5's `purge_spot`, `tool_offsets`, `wiper`, and `filament` from `[kiln_materials]`): the plugin's step takes its place whichever registers first, and Kiln's is left out; otherwise the name is new and the step goes after `after` (a step name, or a list of them: the first one the printer has), else before `summary`. `available()` returning False leaves the step out on this printer (asked at connect). A config error for a bad name, a name a plugin registered already, or one of Kiln's without `replaces`. Returns True when added. (`kiln=True` is for Kiln's own modules only) |
 | `register_z_homeable(callback)` | `callback()` False: Z can't home now (a probe Z homes on isn't calibrated). The self-check then homes X and Y only, and mesh, shaper and Z offset refuse to start |
 
 Helpers for the handler (all on the same object):
@@ -711,6 +717,45 @@ Helpers for the handler (all on the same object):
 | `save_and_restart(message, params=None)` | `SAVE_CONFIG` (nothing waiting: `RESTART`). After the restart the wizard waits with prompt `resume`; Continue (`ACTION=accept`) runs the step again with `params` plus `RESUMED=1`, Not now (`ACTION=abort`) drops it. A step that is gone by then (its plugin off) isn't resumed. Doesn't return |
 
 Everything else on the object is internal.
+
+### A plugin that manages the filament (tool changers)
+
+On a printer with several tools (the Creator 5), Kiln keeps each tool's
+material in `[kiln_materials]` (print.cfg), the same fields and rules as
+the AD5X's IFS slots: `KILN_SET_MATERIAL T=<n> TYPE= COLOR= TEMP=
+SPOOL_ID= VENDOR= NAME= FILAMENT_ID= BED_TEMP=` (as `IFS_SET_MATERIAL
+SLOT=`), `KILN_MATERIALS`, `printer.kiln_materials` (`available`,
+`tool_count`, `tools` "0".."n-1" with `type`, `color`, `temp`, `spool_id`,
+`vendor`, `name`, `filament_id`, `bed_temp`; `mounted`, the tool on the
+carriage's, or null; `temperatures`; `last`), saved as the variable
+`kiln_materials`. `LOAD_FILAMENT`, `UNLOAD_FILAMENT` and `PURGE_FILAMENT`
+heat a tool to its material's temperature when no print set one. The
+setup wizard's `filament` step sets the types (`MATERIAL_<n>=` for tool
+n, or asked tool by tool).
+
+A plugin that manages the filament itself (its own spool tracking,
+loading, runout handling) takes over as a plugin that drives the AD5X's
+IFS does:
+
+- Its `plugin.cfg` sets `[kiln_materials]` `enable: False`. Kiln then
+  makes no `printer.kiln_materials`, no `KILN_SET_MATERIAL` or
+  `KILN_MATERIALS`, and no wizard `filament` step (the section's other
+  options are accepted and unused).
+- If it writes Moonraker's `lane_data` itself, its `plugin.json` says
+  `"provides": ["lanes"]` (with `requires_os` 1.27 or later): while it is
+  enabled, Moonraker's `kiln_lanes` writes no `lane_data` and deletes the
+  `lane1`..`lane4` records Kiln wrote (at each Klipper start). Without
+  it, Kiln keeps writing the lanes, empty ones when there is nothing to
+  read.
+- It replaces `LOAD_FILAMENT`, `UNLOAD_FILAMENT` and `PURGE_FILAMENT`
+  (print.cfg) with its own `[gcode_macro ...]` as it needs (plugins.cfg
+  comes after print.cfg). Kiln's work only with the tool's own extruder,
+  so they keep working while it doesn't replace them. Kiln's runout
+  (`_KILN_RUNOUT`) and filament-inserted (`_KILN_FILAMENT_INSERTED`)
+  macros, which the tools' switches call, can be replaced the same way.
+- Its own wizard step: `register_step("filament", label, handler,
+  replaces=True)` (above). With `[kiln_materials]` still on, its step
+  takes the place of Kiln's too.
 
 ### Manual moves: the safe area (1.18)
 
@@ -774,6 +819,9 @@ scripts with `ROOT=1`); it must not flash the IFS itself. With
   then makes no `printer.ifs`, `printer.ifs_materials` or `IFS_*`
   commands (the section's other options, such as templates, are
   accepted and unused), and the setup wizard skips its IFS step.
+  Moonraker's `kiln_lanes` keeps writing `lane_data` (four empty lanes
+  then) unless the plugin also says `"provides": ["lanes"]` (1.27, as
+  above).
   `PRINT_START` loads no first tool then (it checks `'ifs' in printer`);
   the slicer's tool change does.
 - `T0`-`T3` (`ifs.cfg`) are Kiln's IFS swaps, and `UNLOAD_FILAMENT`
@@ -934,6 +982,28 @@ check that a variable is there before using it.
 | `z_lift` | 5 | mm the bed is lifted off the bottom Z switch before homing when it rests on it | 1.13 |
 | `box_z` | 5 | Z at the purge box | 1.13 |
 
+### Several tools (1.27)
+
+On a printer with more than one hotend (`device.json` `tool.multi`; the
+Creator 5), its config loads `[kiln_tools]` and includes kiln-tools.cfg
+(klipper/common/kiln-tools.cfg). A printer with one hotend has none of
+these; check `'kiln_tools' in printer` first.
+
+| Command | Parameters | What | Since |
+|---|---|---|---|
+| `KILN_TOOL_TEMP` | `[T=<n>\|HEATER=<extruder name>]` `S=<C>` `[WAIT=1]`; `T= S= STORE=1`; `T= S= IDLE=1`; `RESET=1` | Sets that hotend's target and keeps S as the tool's print temperature (for its tool change). No `T`/`HEATER`: the tool in use, else Klipper's active extruder. S outside the hotend's `min_temp`..`max_temp` is refused, never queued. `WAIT=1` waits as `M109` (a cancel during the print start ends it). A tool not in use heats where it waits only on a printer whose docks allow it (`tool.multi` `idle_heating`), else its temperature is kept, with a console line. At most `max_heating` hotends heat up at once: one more waits in `heat_queue`, then is set; a queued heat-up that fails is dropped alone, with a console line. `STORE=1`: keep S as tool n's temperature only. `IDLE=1`: tool n's idle temperature in a print (S=0 drops it). `RESET=1`: forget the kept, idle and queued temperatures | 1.27 |
+| `KILN_REQUIRE_TOOL` | `T=<n>` (-1: none) `[WHAT=<name>]` | Stops with an error unless tool n is in use and every other tool parked (`T=-1`: all parked); asks the tool changer when it runs | 1.27 |
+| `M104`, `M109` | `S=` `[T=]` | kiln-tools.cfg: `KILN_TOOL_TEMP` (`M109`: `WAIT=1`); without T the tool in use | 1.27 |
+| `SET_HEATER_TEMPERATURE` | Klipper's | kiln-tools.cfg: a hotend through `KILN_TOOL_TEMP HEATER=`, every other heater as Klipper's | 1.27 |
+| `SET_PRESSURE_ADVANCE` | Klipper's, 1.27: `[T=<n>]` | With tools sharing one extruder motor: kept per tool (`T=`, `EXTRUDER=` a hotend, default the tool in use, else the active extruder's) and put on the motor at each pick-up | 1.27 |
+| `M900` | `K=` | kiln-tools.cfg: the tool in use's pressure advance | 1.27 |
+| `ACTIVATE_EXTRUDER` | Klipper's | Klipper's, then the shared motor gets that tool's pressure advance | 1.27 |
+| `TURN_OFF_HEATERS` | Klipper's | Empties `kiln_tools`' heat-up queue, then Klipper's | 1.27 |
+| `KILN_SET_MATERIAL`, `KILN_MATERIALS` | "A plugin that manages the filament" | Each tool's material (`[kiln_materials]`) | 1.27 |
+| `KILN_NOZZLE_WIPE` | `[PLAN=1]` | With a wiper set up (`[kiln_nozzle_wipe]`): travel to it at its `travel_z`, the strokes, back up; refused unless X, Y and Z are homed, every point is in the axis limits and outside `keep_out`, and (with `kiln_tools`) a tool is in use. `PLAN=1` lists the moves only. No wiper: a console line, nothing moves | 1.27 |
+| `KILN_NOZZLE_WIPER` | `[KIND=silicone\|brush\|bed_edge\|none]` `[X=] [Y=] [Z=] [DIRECTION=x\|-x\|y\|-y] [LENGTH=] [STROKES=] [STEP=] [AUTO=0\|1]`; `HERE=START\|END\|TOUCH`; `FIND=START\|END` | The wiper's settings without the guided step; no parameters shows them. Checked against the axis limits, `keep_out` and `z_min` before they are saved. Nothing moves but `FIND=` (homes X and Y) | 1.27 |
+| `NOZZLE_WIPER_SETUP` | | The printer's macro: the setup wizard's wiper step on its own (`SETUP_WIZARD_STEP STEP=wiper`) | 1.27 |
+
 ### IFS (`klipper/ad5x/extras/ifs.py`)
 
 | Command | Parameters | What | Since |
@@ -1044,7 +1114,8 @@ names and parameters within a major version.
   plugins already call. New public names don't start with `_`. The other
   steps of the start stay internal (`_PRINT_START_HEAT`,
   `_PRINT_START_LIFT`, `_PRINT_START_TO_BOX`, `_PRINT_START_MESH`,
-  `_PRINT_START_END`, `_CHECK_Z`, `_CHECK_Z_SCRUB`, `_HOME_ZXY`; 1.19:
+  `_PRINT_START_END`, `_CHECK_Z`, `_CHECK_Z_SCRUB`, `_HOME_ZXY`; 1.27:
+  `_PRINT_START_SLEEP`; 1.19:
   `_KILN_EDGE_SCRUB_MOVES`, `_KILN_POWER_OFF_CHECK`, and the pause park's
   steps and state `_KILN_PAUSE`, `_KILN_RESUME`, `_KILN_PAUSE_STATE`,
   `_KILN_PAUSE_TO_BOX`, `_KILN_PAUSE_STANDBY_APPLY`, `_KILN_RESUME_PRIME`,
@@ -1078,6 +1149,11 @@ step.
 | `printer.ad5x_mlock` | `locked` (Klipper's memory is locked in RAM), `flags` (`current,future,onfault`), `limit` (bytes, null: unlimited), `error` (why not, null; `off (...)` with `/data/ad5x/klipper-mlock.disable`) | 1.8 |
 | `printer.ad5x_envelope` | `enabled` (moves sent by hand are limited now), `x_min`, `x_max`, `y_min`, `y_max` (the safe area, mm: `[ad5x_envelope]` intersected with the config range), `z_floor` (mm, toolhead Z: a hand move may not go down below it), `z_floor_source` (`saved_center` the bed centre saved with the default mesh, `bed_mesh` the default mesh's points, `probe` the last `PROBE` since Klipper started, `position_min` nothing known yet), `machine_minimum`, `machine_maximum` (`[x, y, z]`, the config limits); the area fields are null when the module could not start | 1.18 |
 | `printer.ad5x_plugins` | `api_version`, `enabled`, `available` (per plugin: `source`, `description`, `version`, `author`, `url`, `requires_os`, `compatible`; 1.5: `owns_ifs`; 1.6: `root` (it has root scripts), `root_installed` (its `install.sh` ran); 1.11: `community` (not Kiln OS's own: a community catalog plugin, or installed by hand), `pinned` (installed pinned from the catalog); 1.17: `update` (pinned and the catalog names another commit: `UPDATE_PLUGIN` moves it), `commit` (the checked-out commit of a git install, "" otherwise); 1.22, on this printer ("Which printers"): `group` (`fits`, `addable`: needs extra hardware, `other`: made for another printer or not for its hardware), `missing` (the needs that don't hold, as English text: a `requires_any` group reads "a or b"), `missing_choices` (the same needs, each a list of its alternatives, `["a", "b"]` for a `requires_any` group and one item otherwise, for a screen to join in its own language), `reason` (`device`, `hardware` or ""), `pending` (features not detected yet), `uses_missing` (features it uses that this printer lacks), `legacy`, `declared` (it says which printers or hardware), `devices` (the effective `devices`: the catalog entry's for a catalog install, else `plugin.json`'s; `null` when none), `confirm` ("" when it runs without a confirmation, always on the AD5X; `undeclared` or `other`), `confirmed` (its owner confirmed this copy with `FORCE=1`), `blocked` (why it doesn't run on this printer now, ""), `parts` (part file -> whether it loads); 1.23: `provides` (`plugin.json` `provides`, `[]` when none), `saved_sections` (`plugin.json` `saved_sections`, `[]` when none), `saved_aside` (its calibration is moved aside, "Probe plugins")), `warnings`; 1.4: `catalog` (per plugin: `title`, `description`, `url`, `requires_os`, `compatible`, `installed`; 1.11: `author`, `commit` ("" when not pinned), `community`; 1.22: `devices`, `hardware`, `parts` (as the entry gives them, `null` when absent), `group`, `missing`, `missing_choices`, `reason`, `pending`, `uses_missing`, `declared` (the entry names devices or hardware), `legacy`), `job` (`name`, `action`, `state` idle/running/done/failed, `message`; 1.6: `action` `root install`/`root update`/`root uninstall` for the root scripts); 1.5: `ifs_owner` (the plugin driving the IFS at this start, "" Kiln's `[ifs]`); 1.13: `host` (the Klipper host of this start, `klippy` or `kiln-host`, docs/kiln-host.md) and `host_reason` ("" normally; with the kiln-host switch on but Python klippy running, why: the plugin and its reason, or why kiln-host stopped); 1.22: `device` (`id`, `ad5x`, `compatible`: the printer the groups are for); 1.17: `catalog_info` (`source`: `image` (the OS's catalog) or `download` (a newer one `UPDATE_PLUGIN_CATALOG` fetched), its `os_line` and `serial`, the `url` it is fetched from) | 1.0 |
+| `printer.kiln_tools` | ("Several tools") `count`, `hotends` (extruder names, tool order), `mounted` (the tool in use and every other parked, -1 none in use, -2 anything else: a tool between docks, a changer that does not know), `tool_temps`, `idle_temps` (per tool, C, 0 none), `idle_heating`, `max_heating` (0 no limit), `heat_queue` (`[tool, C]` waiting to heat up), `pressure_advance`, `pressure_advance_smooth_time` (per tool) | 1.27 |
+| `printer.kiln_materials` | `available`, `tool_count`, `tools`, `mounted`, `temperatures`, `last` ("A plugin that manages the filament") | 1.27 |
+| `printer.kiln_nozzle_wipe` | `ready` (a wiper is set up), `after_purge` (the printer's macros wipe after each purge), `wiper` (`kind`, `x`, `y`, `z`, `direction`, `length`, `strokes`, `step`; null none), `wiper_error` (why the saved one was not used, null) | 1.27 |
+| `printer.kiln_tool_offsets` | `xy` (the printer aligns the tools in X/Y), `sensor` (a sensor that measures every nozzle is there now), `last` (the step's last result) | 1.27 |
+| `printer.kiln_print_start` | `cancel` (a cancel arrived during the print start and waits for it to end, as `printer.ad5x_soak.cancel`) | 1.27 |
 | `printer['gcode_macro _AD5X_UNIT']` | `z_offset`, `cut_x_offset`, `cut_y_offset`, `x_offset`, `y_offset` (purge box at X 52.5 + `x_offset`, Y 229 + `y_offset`; cut at X `cut_x_offset` - 2.5, Y `cut_y_offset` - 7.5) | 1.0 |
 | `printer['gcode_macro _PURGE_BOX_POS']` | `x`, `y` (the purge box spot, with the saved `TRASH_OFFSET`), `dx`, `dy` (its offset from X 52.5 / Y 229: `TRASH_OFFSET`, else unit.cfg's `x_offset`/`y_offset`); what every Kiln box move uses | 1.5\* |
 | `printer['filament_switch_sensor toolhead']` | Klipper's runout fields (`enabled`, `filament_detected`); also `adc_filament_sensor toolhead`; `SET_FILAMENT_SENSOR SENSOR=toolhead` | 1.0 |
