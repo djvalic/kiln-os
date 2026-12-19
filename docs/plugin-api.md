@@ -81,10 +81,10 @@ they are loaded".
 | 1.26 | 2026-12-18 | v1.3.0 | More than four IFS slots behind a splitter board (IFS Jacker, LaneTag Hub; PR #126 by DIEHARDave): `[ifs] channels` (`auto`, the default: F13's `channel_count`, else 4; or 1-16), `printer.ifs.board_channels` (the splitter's count, null for a plain IFS); `printer.ifs` and `printer.ifs_materials` per-slot fields, `tool_map`, `tune.load_dist` and `refill_backups` cover slots 1-n; `T4` up to `T<n-1>` are the IFS module's commands, registered while the count covers them. A lower count from the board is used outside a print only, after two F13 replies in a row agree; a saved loaded slot above the count counts as unknown. With one IFS nothing changes |
 | 1.27 | (not yet) | (not yet) | Several tools on one printer (the Creator 5; "Several tools" below): `KILN_TOOL_TEMP`, `KILN_REQUIRE_TOOL`, kiln-tools.cfg's `M104`, `M109`, `SET_HEATER_TEMPERATURE` and `M900`, `SET_PRESSURE_ADVANCE` `T=`, `ACTIVATE_EXTRUDER` and `TURN_OFF_HEATERS` wrapped, `printer.kiln_tools`; each tool's material (`KILN_SET_MATERIAL`, `KILN_MATERIALS`, `printer.kiln_materials`, "A plugin that manages the filament"); the nozzle wiper (`KILN_NOZZLE_WIPE`, `KILN_NOZZLE_WIPER`, `NOZZLE_WIPER_SETUP`, `printer.kiln_nozzle_wipe`); `printer.kiln_tool_offsets` and `printer.kiln_print_start` `cancel`; `plugin.json` `provides` `"lanes"`; a plugin's `parts` checked as its `plugin.cfg` is (Klipper's parser, names reserved by Kiln); the `motion.drivers` parameter `type` (`tmc`, `integrated`; docs/devices.md) for `hardware` `params`. Nothing else changes; on a printer with one hotend none of the new modules is loaded |
 
-**1.27**: numbered after development's 1.25 and 1.26. On the Creator 5
-branch `PLUGIN_API_VERSION` is still 1.24; it becomes 1.27 when this
-work is merged after them, and a plugin that uses what 1.27 lists asks
-`requires_os` 1.27.
+**1.27**: not released yet. `PLUGIN_API_VERSION` (and kiln-host's)
+moves to 1.27 with the release that carries it, as 1.25 and 1.26 did
+in v1.3.0-rc7; until then a plugin that asks `requires_os` 1.27 is
+refused as too new.
 
 **1.5\*** marks the few items that came with a later 1.5 release:
 `LOG_MODE` and `printer.ad5x_log` (v0.0.53), `printer.ad5x_soak.cancel`
