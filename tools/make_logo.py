@@ -2,7 +2,7 @@
 """Boot logo for Kiln OS: 800x480 baseline JPEG (the panel size).
 
 usage: make_logo.py [--recovery] [-o logo.jpg] [--rgb565 preview.png]
-                    [--wordmark-font TTF] [--tagline TEXT]
+                    [--wordmark-font TTF] [--tagline TEXT] [--size WxH]
 The brand lockup (docs/brand/logo/kiln-lockup-single-dark.svg) on the
 brand ground: the mark (ring with four gaps and the K, drawn from the SVG's
 own geometry, no font), "KILN OS" in Fira Sans Compressed ExtraBold (the
@@ -17,6 +17,8 @@ the same mark and scale, "RECOVERY" in the warning colour in place of
 --tagline: the main logo's line under the wordmark, the printer's name
 (default "for the Flashforge AD5X"; the Creator 5's logo has "for the
 Flashforge Creator 5", board/creator5/rootfs-overlay).
+--size: another panel (e.g. 480x272 or 1024x600); the lockup scales with
+the panel, by the smaller of the two ratios to 800x480.
 --raw JPEG / --raw-turned JPEG OUT: framebuffer frames (below).
 --rgb565: also write a PNG of what a 16 bpp panel shows (ad5x-fb-show's
 packing). The fonts are needed only to make the JPEGs, not on the printer.
@@ -105,8 +107,11 @@ def rgb565_view(img):
                                b.point(lambda v: (v & 0xf8) | (v >> 5))))
 
 
-def render(recovery, wordmark_path=None, tagline=None):
-    s = SCALE * SS
+def render(recovery, wordmark_path=None, tagline=None, size=(W, H)):
+    w, h = size
+    # The lockup keeps its share of the panel: SCALE at 800x480, scaled by
+    # the smaller of the two ratios on another panel
+    s = SCALE * min(w / W, h / H) * SS
     word_f = wordmark_font(wordmark_path, round(WORD_SIZE * s))
     tag_f = font("Regular", round(TAG_SIZE * s))
     tagline = ("update  ·  backup  ·  rescue" if recovery
@@ -123,13 +128,13 @@ def render(recovery, wordmark_path=None, tagline=None):
     left, top = min(xs), min(ys + [WORD_Y + wb[1] / s, TAG_Y + tb[1] / s])
     right = max(xs + [WORD_X + wb[2] / s, TAG_X + tb[2] / s])
     bottom = max(ys + [WORD_Y + wb[3] / s, TAG_Y + tb[3] / s])
-    ox = (W * SS - (right - left) * s) / 2 - left * s
-    oy = (H * SS - (bottom - top) * s) / 2 - top * s
+    ox = (w * SS - (right - left) * s) / 2 - left * s
+    oy = (h * SS - (bottom - top) * s) / 2 - top * s
 
     def at(x, y):
         return ox + x * s, oy + y * s
 
-    img = Image.new("RGB", (W * SS, H * SS), GROUND)
+    img = Image.new("RGB", (w * SS, h * SS), GROUND)
     d = ImageDraw.Draw(img)
     for p in polys:
         d.polygon([at(x, y) for x, y in p], fill=MARK)
@@ -138,7 +143,7 @@ def render(recovery, wordmark_path=None, tagline=None):
         d.text((x, y), text, font=word_f, fill=colour, anchor="ls")
         x += d.textlength(text, font=word_f)
     d.text(at(TAG_X, TAG_Y), tagline, font=tag_f, fill=TAGLINE, anchor="ls")
-    return img.resize((W, H), Image.LANCZOS)
+    return img.resize((w, h), Image.LANCZOS)
 
 
 def main():
@@ -153,8 +158,16 @@ def main():
     ap.add_argument("--tagline", metavar="TEXT",
                     help="the main logo's line under the wordmark "
                     "(default: for the Flashforge AD5X)")
+    ap.add_argument("--size", metavar="WxH", default="%dx%d" % (W, H),
+                    help="panel size in pixels (default %(default)s)")
     args = ap.parse_args()
-    img = render(args.recovery, args.wordmark_font, args.tagline)
+    try:
+        size = tuple(int(v) for v in args.size.lower().split("x"))
+        if len(size) != 2 or min(size) < 1:
+            raise ValueError
+    except ValueError:
+        ap.error("--size: WIDTHxHEIGHT, e.g. 480x272")
+    img = render(args.recovery, args.wordmark_font, args.tagline, size)
     # baseline, full-resolution colour: what stock's cmd_jpeg_display reads
     img.save(args.output, "JPEG", quality=90, optimize=True, progressive=False,
              subsampling=0)
