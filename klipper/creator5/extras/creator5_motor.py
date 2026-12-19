@@ -36,6 +36,11 @@
 #   #   100: 12.0, 20.5       # interpolated, held beyond the ends.
 #                             # 'cos, sin / cos, sin': forward / reverse
 #                             # (the stepper's position counting up / down)
+#   #default_ripple_1:        # the same, used when ripple_K is unset: the
+#   #default_ripple_8:        # terms a printer config ships (creator5.cfg);
+#                             # SAVE_CONFIG writes ripple_K, which an
+#                             # included file must not set (Klipper refuses
+#                             # the save), so the shipped ones go here
 #   #sense_offset: 0, 0       # mA, phases A and B: the current sense's
 #                             # offset fixed (not learned), as calibrated;
 #                             # unset: learned while moving
@@ -703,9 +708,14 @@ class Creator5Motor:
     @classmethod
     def _read_ripple(cls, config, k):
         """ripple_K: a constant, or a schedule by speed (then the constant
-        is 0) -> ((fwd, rev), knots)"""
+        is 0) -> ((fwd, rev), knots); default_ripple_K when it is unset"""
+        # Both read: Klipper refuses an option nothing reads, and a
+        # printer's own ripple_K leaves the shipped default unused
+        default = config.get('default_ripple_%d' % (k,), None)
         option = 'ripple_%d' % (k,)
         text = config.get(option, None)
+        if text is None:
+            option, text = 'default_ripple_%d' % (k,), default
         try:
             if text is None:
                 return ZERO_TERM, []
