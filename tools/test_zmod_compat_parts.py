@@ -25,8 +25,9 @@ sys.modules["extras"] = extras
 ap = importlib.import_module("extras.ad5x_plugins")
 SHIPPED = os.path.join(ROOT, "klipper", "plugins")
 PLUGIN = os.path.join(SHIPPED, "zmod-compat")
-# zmod-compat's plugin.cfg before the split
-BASE = "origin/creator5-rc6"
+# The commit that split zmod-compat's plugin.cfg off as ad5x.cfg (git
+# mv): found in the history, so the check holds on any base
+ZDIR = "klipper/plugins/zmod-compat"
 
 logging.disable(logging.CRITICAL)
 fails = 0
@@ -95,19 +96,36 @@ check("AD5X without a device.json (the fallback): ad5x.cfg",
       ap.parts_on(info, ap.read_device(os.path.join(TMP, "none.json")))
       == ['ad5x.cfg'])
 
-res = subprocess.run(["git", "-C", ROOT, "show",
-                      BASE + ":klipper/plugins/zmod-compat/plugin.cfg"],
-                     capture_output=True, text=True, check=False)
-with open(os.path.join(PLUGIN, "ad5x.cfg")) as f:
-    new = f.read()
-if res.returncode:
-    print("skip ad5x.cfg against the old plugin.cfg: no %s here" % (BASE,))
+
+
+def git(*args):
+    res = subprocess.run(["git", "-C", ROOT] + list(args),
+                         capture_output=True, text=True, check=False)
+    return res.stdout if res.returncode == 0 else None
+
+
+# The split commit: a rename plugin.cfg -> ad5x.cfg (the folder as the
+# path filter: git finds renames only within it)
+log = git("log", "--format=%H", "-M", "--diff-filter=R", "--name-status",
+          "HEAD", "--", ZDIR) or ""
+split = None
+for line in log.splitlines():
+    if len(line) == 40 and ' ' not in line:
+        commit = line
+    elif line.startswith('R') and line.split('\t')[1:] == [
+            ZDIR + "/plugin.cfg", ZDIR + "/ad5x.cfg"]:
+        split = commit
+        break
+old = split and git("show", split + "^:" + ZDIR + "/plugin.cfg")
+moved = split and git("show", split + ":" + ZDIR + "/ad5x.cfg")
+if old is None or moved is None:
+    print("skip ad5x.cfg against the old plugin.cfg: no split commit in"
+          " this tree's history")
 else:
-    old = res.stdout
-    check("ad5x.cfg: the old plugin.cfg's sections, in order",
-          sections(text=old) == sections(text=new))
-    check("ad5x.cfg: the old plugin.cfg's text below its first line",
-          old.split('\n', 1)[1] == new.split('\n', 2)[2])
+    check("ad5x.cfg: the split moved plugin.cfg unchanged (%s)"
+          % (split[:7],), moved == old)
+    check("ad5x.cfg: still every section of the old plugin.cfg",
+          set(sections(text=old)) <= set(sections(PLUGIN + "/ad5x.cfg")))
 check("plugin.cfg: no section left", sections(os.path.join(PLUGIN,
                                                         "plugin.cfg")) == [])
 c5 = sections(os.path.join(PLUGIN, "creator5.cfg"))

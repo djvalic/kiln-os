@@ -17,6 +17,9 @@ spec = importlib.util.spec_from_file_location(
                                "kiln_lanes.py"))
 kl = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(kl)
+# Kiln's lanes on a printer with four (IFS slots or tools); kl.KEYS is
+# every lane Kiln may write, up to 16 behind an IFS splitter
+FOUR_LANES = ["lane%d" % s for s in kl.SLOTS]
 
 fails = 0
 
@@ -142,7 +145,7 @@ def component(objects, status):
 comp, srv, db = component(['kiln_materials', 'toolhead'],
                           {'kiln_materials': KM})
 check("C5: four signed records (%s)" % (sorted(db.data),),
-      sorted(db.data) == kl.KEYS and all(r['writer'] == 'kiln'
+      sorted(db.data) == FOUR_LANES and all(r['writer'] == 'kiln'
                                          for r in db.data.values()))
 check("C5: lane2 is T1's PETG", db.data['lane2']['material'] == 'PETG'
       and db.data['lane2']['lane'] == '1'
@@ -198,7 +201,7 @@ check("lanes_plugin: a status it can't read is None",
 comp, srv, db = component(['toolhead', 'ad5x_plugins'],
                           {'ad5x_plugins': HH})
 check("a plugin without provides lanes, neither object: Kiln's four empty"
-      " lanes (%s)" % (sorted(db.data),), sorted(db.data) == kl.KEYS
+      " lanes (%s)" % (sorted(db.data),), sorted(db.data) == FOUR_LANES
       and all(r['writer'] == 'kiln' and r['material'] == ''
               for r in db.data.values()))
 comp, srv, db = component(['toolhead', 'kiln_plugins'],
