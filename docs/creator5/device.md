@@ -17,7 +17,7 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 
 | Feature | | Notes |
 |---|---|---|
-| `filament.lanes` | no |  |
+| `filament.lanes` | yes | one spool per tool: T0..T3 as lane1..lane4 in lane_data (kiln_lanes, from [kiln_materials]) |
 | `filament.ifs` | no |  |
 | `filament.runout` | yes | per tool: filament present and filament motion (heater board) |
 | `tool.multi` | yes | 4 tools in docks: dock switches 'present' and 'gripped' per tool, a grip motor on the carriage |
