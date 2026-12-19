@@ -75,6 +75,14 @@ def read_cfg(path):
 
 PRINT = read_cfg(os.path.join(C5, "print.cfg"))
 MAIN = read_cfg(os.path.join(C5, "creator5.cfg"))
+# zMod's START_PRINT and END_PRINT: the zmod-compat plugin's Creator 5
+# part, run here as with the plugin on (it comes after print.cfg)
+ZMOD = read_cfg(os.path.join(ROOT, "klipper", "plugins", "zmod-compat",
+                             "creator5.cfg"))
+for _sec in ZMOD.sections():
+    PRINT.add_section(_sec)
+    for _k, _v in ZMOD.items(_sec):
+        PRINT.set(_sec, _k, _v)
 
 
 class CommandError(Exception):
@@ -1765,6 +1773,17 @@ for extra, want in (("FORCE_LEVELING=1", "LEVEL=1 ADAPTIVE=0"),
     starts = [ln for ln, c, p in s.log if ln.startswith("PRINT_START")]
     check("START_PRINT %s: PRINT_START ... %s (%s)" % (extra, want, starts),
           starts == ["PRINT_START EXTRUDER=230 BED=65 " + want])
+s = Sim()
+s.objects = OBJECTS
+attempt(s, "START_PRINT EXTRUDER_TEMP=230 BED_TEMP=65 MESH=65")
+starts = [ln for ln, c, p in s.log if ln.startswith("PRINT_START")]
+check("START_PRINT MESH= (zMod's Creator 5 profiles): left out (%s)"
+      % (starts,), starts == ["PRINT_START EXTRUDER=230 BED=65"])
+s = Sim()
+s.objects = OBJECTS
+attempt(s, "END_PRINT")
+check("END_PRINT (zMod's Creator 5 profiles' end G-code): PRINT_END",
+      "PRINT_END" in [ln for ln, c, p in s.log])
 
 # --- The wipe after a purge, never below the print -------------------------
 for wz, pz, wipes in ((8.7, 0.3, True), (8.7, 8.7, True), (8.7, 20.0, False)):
